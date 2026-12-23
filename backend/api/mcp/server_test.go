@@ -207,6 +207,15 @@ func TestExtractTokenIdentityRequiresWorkspace(t *testing.T) {
 	require.Equal(t, "invalid token: missing workspace", errMsg)
 }
 
+func TestSessionFingerprintCoversTheProjects(t *testing.T) {
+	seen := map[string][]string{}
+	for _, projects := range [][]string{nil, {}, {"a"}, {"a", "b"}, {"ab"}} {
+		fingerprint := sessionFingerprint(auth.DelegatedMCPCredential{Principal: "p", WorkspaceID: "w", ClientID: "c", Projects: projects})
+		require.NotContains(t, seen, fingerprint, "%v reads as %v", projects, seen[fingerprint])
+		seen[fingerprint] = projects
+	}
+}
+
 func TestMCPAuthMiddlewareValidToken(t *testing.T) {
 	secret := "test-secret-key"
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
@@ -349,7 +358,7 @@ func TestMCPAuthMiddlewareAudienceMatrix(t *testing.T) {
 
 	mintResourceToken := func(t *testing.T, resource string) string {
 		t.Helper()
-		token, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", resource, "", secret, time.Hour)
+		token, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", resource, "", nil, secret, time.Hour)
 		require.NoError(t, err)
 		return token
 	}
@@ -648,6 +657,9 @@ func TestInitializeServesInstructions(t *testing.T) {
 	for _, name := range []string{"query_database", "get_schema", "propose_database_change", "search_api", "call_api"} {
 		require.Contains(t, serverInstructions, name)
 	}
+	// The same instructions reach every session, so where they say writes run
+	// they name both limits: the workspace's mode and the connection's.
+	require.Contains(t, serverInstructions, "When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL")
 	for _, tool := range tools {
 		require.NotEqual(t, "get_skill", tool.Name)
 	}

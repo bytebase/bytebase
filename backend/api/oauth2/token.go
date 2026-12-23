@@ -46,8 +46,7 @@ type tokenResponse struct {
 type issuedGrant struct {
 	userEmail   string
 	workspaceID string
-	resource    string
-	scope       string
+	grantParams
 }
 
 // tokenLogContext carries non-secret correlation fields for structured token
@@ -187,8 +186,7 @@ func (s *Service) handleAuthorizationCodeGrant(c *echo.Context, client *store.OA
 	return s.issueTokens(c, client, issuedGrant{
 		userEmail:   user.Email,
 		workspaceID: workspaceID,
-		resource:    authCode.Config.Resource,
-		scope:       authCode.Config.Scope,
+		grantParams: grantFromStore(authCode.Config),
 	}, logCtx)
 }
 
@@ -247,13 +245,14 @@ func checkAuthorizationCode(authCode *store.OAuth2AuthorizationCodeMessage, clie
 		return &oauth2Failure{code: "invalid_grant", description: "invalid code_verifier", reason: "pkce_mismatch"}
 	}
 
-	if failure := checkConsentedResource(formValues, authCode.Config.Resource); failure != nil {
+	grant := grantFromStore(authCode.Config)
+	if failure := checkConsentedResource(formValues, grant.resource); failure != nil {
 		return failure
 	}
-	if failure := checkConsentedScope(formValues, authCode.Config.Scope); failure != nil {
+	if failure := checkConsentedScope(formValues, grant.scope); failure != nil {
 		return failure
 	}
-	if authCode.Config.Resource == "" {
+	if grant.resource == "" {
 		return legacyGrantFailure()
 	}
 	return nil
@@ -394,8 +393,7 @@ func (s *Service) handleRefreshTokenGrant(c *echo.Context, client *store.OAuth2C
 	return s.issueTokens(c, client, issuedGrant{
 		userEmail:   user.Email,
 		workspaceID: workspaceID,
-		resource:    refreshToken.Config.GetResource(),
-		scope:       refreshToken.Config.GetScope(),
+		grantParams: grantFromStore(refreshToken.Config),
 	}, logCtx)
 }
 
@@ -446,16 +444,18 @@ func checkRefreshToken(refreshToken *store.OAuth2RefreshTokenMessage, clientID s
 	}
 
 	// A refresh re-issues the grant as consented: the stored resource and scope
-	// are carried forward verbatim, and a request naming different ones is
-	// rejected rather than honored. Checked before the token is consumed so a
-	// rejected refresh leaves the client able to retry correctly.
-	if failure := checkConsentedResource(formValues, refreshToken.Config.GetResource()); failure != nil {
+	// are carried forward verbatim. A request naming another resource or a
+	// narrower scope is rejected; a wider scope gets the stored one. Checked
+	// before the token is consumed so a rejected refresh leaves the client able
+	// to retry correctly.
+	grant := grantFromStore(refreshToken.Config)
+	if failure := checkConsentedResource(formValues, grant.resource); failure != nil {
 		return failure
 	}
-	if failure := checkConsentedScope(formValues, refreshToken.Config.GetScope()); failure != nil {
+	if failure := checkConsentedScope(formValues, grant.scope); failure != nil {
 		return failure
 	}
-	if refreshToken.Config.GetResource() == "" {
+	if grant.resource == "" {
 		return legacyGrantFailure()
 	}
 	return nil
@@ -604,7 +604,7 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 	// downstream APIs (gRPC services, MCP middleware) use to scope requests.
 	// The audience is the grant's stored canonical resource, so the token is
 	// only accepted at the /mcp endpoint the user consented to.
-	accessToken, err := auth.GenerateOAuth2AccessToken(grant.userEmail, client.ClientID, grant.workspaceID, grant.resource, grant.scope, s.secret, accessTokenExpiry)
+	accessToken, err := auth.GenerateOAuth2AccessToken(grant.userEmail, client.ClientID, grant.workspaceID, grant.resource, grant.scope, grant.projects, s.secret, accessTokenExpiry)
 	if err != nil {
 		return logTokenReject(c, http.StatusInternalServerError, "server_error", fmt.Sprintf("failed to generate access token with error: %v", err), "access_token_generate_failed", logCtx, err)
 	}
@@ -621,16 +621,18 @@ func (s *Service) issueTokens(c *echo.Context, client *store.OAuth2ClientMessage
 		}
 		newRefreshTokenHash = auth.HashToken(refreshTokenStr)
 
+		storedResource, projectLimit := grant.stored()
 		// Store the refresh token with the whole grant preserved so a subsequent
-		// /token refresh re-issues for the same workspace, resource, and scope.
+		// /token refresh re-issues for the same workspace, resource, scope, and projects.
 		if _, err := s.store.CreateOAuth2RefreshToken(ctx, &store.OAuth2RefreshTokenMessage{
 			TokenHash: newRefreshTokenHash,
 			ClientID:  client.ClientID,
 			UserEmail: grant.userEmail,
 			Workspace: grant.workspaceID,
 			Config: &storepb.OAuth2RefreshTokenConfig{
-				Resource: grant.resource,
-				Scope:    grant.scope,
+				Resource:     storedResource,
+				Scope:        grant.scope,
+				ProjectLimit: projectLimit,
 			},
 			ExpiresAt: now.Add(refreshTokenExpiry),
 		}); err != nil {

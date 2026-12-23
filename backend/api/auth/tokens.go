@@ -59,6 +59,9 @@ type oauth2ClaimsMessage struct {
 	// /mcp boundary can copy the grant state onto the delegated credential
 	// without a store lookup. Absent on legacy grants that stored no scope.
 	Scope string `json:"scope,omitempty"`
+	// Projects are the project IDs the grant is held to. Absent for a grant
+	// held to none, which is not the same as an empty list.
+	Projects []string `json:"projects,omitzero"`
 }
 
 func (c *claimsMessage) federatedIdentity() *common.FederatedIdentity {
@@ -164,10 +167,11 @@ func generateTokenWithLoginMethod(userEmail string, workspaceID string, aud stri
 // outstanding tokens at /mcp (audience mismatch, clean 401 driving a re-auth)
 // instead of quietly rebinding them to a resource the user never approved.
 //
-// scope is the grant's stored scope, carried verbatim like the audience.
-func GenerateOAuth2AccessToken(userEmail, clientID, workspaceID, audience, scope, secret string, duration time.Duration) (string, error) {
+// scope and projects are the grant's stored values, carried verbatim like the
+// audience.
+func GenerateOAuth2AccessToken(userEmail, clientID, workspaceID, audience, scope string, projects []string, secret string, duration time.Duration) (string, error) {
 	expirationTime := time.Now().Add(duration)
-	return generateOAuth2Token(userEmail, clientID, workspaceID, audience, scope, expirationTime, []byte(secret))
+	return generateOAuth2Token(userEmail, clientID, workspaceID, audience, scope, projects, expirationTime, []byte(secret))
 }
 
 // ExpiredTokenClaims holds the claims extracted from an expired JWT.
@@ -204,10 +208,11 @@ func ExtractClaimsFromExpiredToken(tokenString, secret string) (*ExpiredTokenCla
 }
 
 // generateOAuth2Token creates a JWT token with OAuth2-specific claims including client_id.
-func generateOAuth2Token(userEmail, clientID, workspaceID, aud, scope string, expirationTime time.Time, secret []byte) (string, error) {
+func generateOAuth2Token(userEmail, clientID, workspaceID, aud, scope string, projects []string, expirationTime time.Time, secret []byte) (string, error) {
 	claims := &oauth2ClaimsMessage{
 		ClientID: clientID,
 		Scope:    scope,
+		Projects: projects,
 		claimsMessage: claimsMessage{
 			RegisteredClaims: jwt.RegisteredClaims{
 				Audience:  jwt.ClaimStrings{aud},

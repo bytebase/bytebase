@@ -41,6 +41,11 @@ export const getListProjectFilter = (params: ProjectFilter): string => {
     const value = celString(search);
     list.push(`(name.contains(${value}) || resource_id.contains(${value}))`);
   }
+  if (params.names) {
+    list.push(
+      `resource_id in ${celStringList(params.names.map(getProjectName))}`
+    );
+  }
   if (params.labels) {
     list.push(...getLabelFilter(params.labels));
   }
@@ -310,7 +315,8 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
     fetchProjectList: async (params) => {
       const filter = getListProjectFilter(params.filter ?? {});
       const showDeleted = params.filter?.state !== State.ACTIVE;
-      const canList = hasWorkspacePermissionV2("bb.projects.list");
+      const canList =
+        !params.mcpOnly && hasWorkspacePermissionV2("bb.projects.list");
       let pageToken = params.pageToken;
       const pageSize = Math.min(
         params.pageSize && params.pageSize > 0 ? params.pageSize : 10,
@@ -343,7 +349,10 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
               }
             )
           : await projectServiceClientConnect.searchProjects(
-              createProto(SearchProjectsRequestSchema, request),
+              createProto(SearchProjectsRequestSchema, {
+                ...request,
+                mcpOnly: params.mcpOnly,
+              }),
               {
                 signal: params.signal,
                 contextValues: createContextValues().set(

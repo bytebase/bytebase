@@ -3,12 +3,16 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
-import { MCPConsentPolicyCard } from "./MCPConsentPolicyCard";
+import {
+  MCPConsentCard,
+  MCPConsentLines,
+  MCPConsentMode,
+} from "./MCPConsentCard";
 
 interface Props {
   readonly workspaceTitle: string;
-  /** The workspace row, so a SaaS user can switch to one that permits MCP. */
-  readonly workspaceCard: ReactNode;
+  /** The workspace and account rows; the switcher lets a SaaS user move to a workspace that permits MCP. */
+  readonly facts: ReactNode;
   readonly onDismiss: () => void;
   readonly dismissing: boolean;
 }
@@ -25,35 +29,55 @@ interface Props {
  */
 export function MCPConsentDisabled({
   workspaceTitle,
-  workspaceCard,
+  facts,
   onDismiss,
   dismissing,
 }: Props) {
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="text-center text-balance flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold text-main">
-          {t("oauth2.consent.mcp.disabled.title")}
-        </h1>
-        <p className="text-control">
-          {/* The workspace load is fire-and-forget and swallows its error, so
-              the title can be empty. Naming a workspace with nothing in the
-              blank reads worse than not naming one. */}
+    <MCPConsentCard
+      title={t("oauth2.consent.mcp.disabled.title")}
+      // The workspace load is fire-and-forget and swallows its error, so the
+      // title can be empty. Naming a workspace with nothing in the blank reads
+      // worse than not naming one.
+      description={
+        <span className="wrap-anywhere">
           {workspaceTitle
             ? t("oauth2.consent.mcp.disabled.description", {
                 workspace: workspaceTitle,
               })
             : t("oauth2.consent.mcp.disabled.description-no-workspace")}
-        </p>
-      </div>
-
-      {workspaceCard}
-
-      <MCPConsentPolicyCard
-        label={t("oauth2.consent.mcp.disabled.policy-label")}
-        mode={MCPSetting_Capability.DISABLED}
+        </span>
+      }
+      label={t("oauth2.consent.mcp.disabled.policy-label")}
+      facts={
+        <>
+          {facts}
+          <MCPConsentMode
+            label={t("oauth2.consent.mcp.disabled.policy-label")}
+            mode={MCPSetting_Capability.DISABLED}
+          />
+        </>
+      }
+      footer={
+        <div className="flex flex-col gap-2 border-t border-block-border px-4 py-3 sm:px-6 sm:py-4">
+          <Button
+            appearance="outline"
+            size="lg"
+            className="sm:min-w-38 sm:self-end"
+            disabled={dismissing}
+            onClick={onDismiss}
+          >
+            {t("common.close")}
+          </Button>
+          <p className="text-xs text-control-light text-center sm:text-right">
+            {t("oauth2.consent.mcp.disabled.ask-admin")}
+          </p>
+        </div>
+      }
+    >
+      <MCPConsentLines
         lines={[
           {
             key: "no-session",
@@ -67,20 +91,6 @@ export function MCPConsentDisabled({
           },
         ]}
       />
-
-      <div className="flex flex-col gap-2">
-        <Button
-          appearance="outline"
-          size="lg"
-          disabled={dismissing}
-          onClick={onDismiss}
-        >
-          {t("common.close")}
-        </Button>
-        <p className="text-xs text-control-light text-center">
-          {t("oauth2.consent.mcp.disabled.ask-admin")}
-        </p>
-      </div>
-    </div>
+    </MCPConsentCard>
   );
 }

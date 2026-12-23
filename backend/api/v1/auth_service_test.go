@@ -77,7 +77,7 @@ func TestSwitchWorkspaceMCPRecognition(t *testing.T) {
 
 	// Current external MCP token: recognized by token_use, since its audience is
 	// a per-deployment resource URI that cannot be matched by value.
-	mcpToken, err := auth.GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", "https://bb.example.com/mcp", "", secret, time.Hour)
+	mcpToken, err := auth.GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", "https://bb.example.com/mcp", "", nil, secret, time.Hour)
 	require.NoError(t, err)
 	require.True(t, auth.IsMCPOriginatedToken(mcpToken, secret))
 

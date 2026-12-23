@@ -1,4 +1,5 @@
-import { Building2, Loader2 } from "lucide-react";
+import { Building2, Loader2, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -15,22 +16,52 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useWorkspace } from "@/hooks/useAppState";
+import { useCurrentUser, useWorkspace } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import type { MCPSetting } from "@/types/proto-es/v1/setting_service_pb";
-import { MCPConsentCeiling } from "./MCPConsentCeiling";
+import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
+import { confirmedClientName, consentClientName } from "./consentClientName";
+import {
+  MCP_CONSENT_ACTION_CLASS,
+  MCP_CONSENT_FOOTER_LINE_CLASS,
+  MCPConsentActions,
+  MCPConsentCard,
+  MCPConsentFact,
+  MCPConsentFolds,
+} from "./MCPConsentCard";
+import type { MCPConsentPermissionScope } from "./MCPConsentCeiling";
+import {
+  consentPermissionMode,
+  MCPConsentCaption,
+  MCPConsentFullList,
+  MCPConsentPermission,
+  MCPConsentSummary,
+} from "./MCPConsentCeiling";
 import { MCPConsentDisabled } from "./MCPConsentDisabled";
+import { MCPConsentReveal } from "./MCPConsentMotion";
+import {
+  ALL_CONSENT_PROJECTS,
+  type ConsentProjects,
+  MCP_CONSENT_PROJECTS_VALUE_ID,
+  MCPConsentProjects,
+  pickedNoProject,
+} from "./MCPConsentProjects";
 import type { UndisclosedReason } from "./MCPConsentUndisclosed";
 import { MCPConsentUndisclosed } from "./MCPConsentUndisclosed";
 
 const AUTHORIZE_URL = "/api/oauth2/authorize";
+const CAUTION_ID = "oauth2-consent-caution";
+
+// Beside the project fields, so that a server too old to read them refuses the
+// approval instead of storing one that reaches every project (D20).
+const PROJECT_LIMIT_SCOPE = "mcp:selected-projects";
 
 export function OAuth2ConsentPage() {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [clientName, setClientName] = useState("");
+  const [registeredName, setRegisteredName] = useState("");
   // What the workspace's MCP ceiling lets this session do. Every grant this
   // server issues is an MCP grant, so the ceiling decides the POST too — this
   // is the same answer, shown before the person presses Approve.
@@ -41,6 +72,11 @@ export function OAuth2ConsentPage() {
     undefined
   );
   const [retrying, setRetrying] = useState(false);
+  // What the person picks where there is a choice; Read and write first (D13).
+  const [permission, setPermission] =
+    useState<MCPConsentPermissionScope>("mcp:read-write");
+  const [projects, setProjects] =
+    useState<ConsentProjects>(ALL_CONSENT_PROJECTS);
 
   const loadWorkspace = useAppStore((state) => state.loadWorkspace);
   const loadWorkspaceList = useAppStore((state) => state.loadWorkspaceList);
@@ -54,6 +90,7 @@ export function OAuth2ConsentPage() {
   // workspace this OAuth grant will be bound to.
   const isSaaSMode = useAppStore((state) => state.isSaaSMode());
   const currentWorkspace = useWorkspace();
+  const currentUser = useCurrentUser();
   const workspaceList = useAppStore((state) => state.workspaceList);
 
   // Ensure the app store has loaded the current workspace for the consent
@@ -65,6 +102,8 @@ export function OAuth2ConsentPage() {
   const query = router.currentRoute.value.query;
   const clientId = (query.client_id as string) || "";
   const redirectUri = (query.redirect_uri as string) || "";
+  const confirmedName = confirmedClientName(redirectUri);
+  const clientName = confirmedName ?? registeredName;
   const oauthState = (query.state as string) || "";
   const codeChallenge = (query.code_challenge as string) || "";
   const codeChallengeMethod = (query.code_challenge_method as string) || "";
@@ -124,7 +163,9 @@ export function OAuth2ConsentPage() {
           return;
         }
         const data = await response.json();
-        setClientName(data.client_name || clientId);
+        setRegisteredName(
+          consentClientName(data.client_name?.trim() || clientId)
+        );
       } catch {
         // Same shape as the !response.ok branch above: with no client there is
         // nothing for the policy lookup to enrich, and the render checks
@@ -152,6 +193,15 @@ export function OAuth2ConsentPage() {
     loadWorkspaceList().catch(() => {});
   }, [isSaaSMode, loadWorkspaceList]);
 
+  // Back from the AI tool, the browser can show this page as it was left.
+  useEffect(() => {
+    const onPageShow = ({ persisted }: PageTransitionEvent) => {
+      if (persisted) setSubmitting(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   // Switch the active workspace in-place, preserving the consent flow.
   // Calls switchWorkspace with redirect=false so that
   //   (a) the bb-workspace-switch channel notification is posted on the
@@ -177,43 +227,57 @@ export function OAuth2ConsentPage() {
   // Rendered in BOTH branches. A disabled workspace is exactly when a SaaS
   // user needs the switcher: another workspace may permit MCP, and without it
   // they have to abandon the OAuth flow, switch, and start over.
-  const workspaceCard = currentWorkspace ? (
-    <div className="bg-control-bg rounded-sm p-4 flex items-center gap-3">
-      <Building2 className="size-5 text-control-light shrink-0" />
-      <div className="flex-1 min-w-0">
-        <p className="text-xs text-control-light">
-          {t("oauth2.consent.workspace-label")}
-        </p>
-        {isSaaSMode && workspaceList.length > 1 ? (
-          <Select
-            value={currentWorkspace.name}
-            onValueChange={onSwitchWorkspace}
-            disabled={submitting}
+  const workspaceFact = currentWorkspace ? (
+    <MCPConsentFact
+      icon={<Building2 className="size-5 text-control-light" />}
+      label={t("oauth2.consent.workspace-label")}
+    >
+      {isSaaSMode && workspaceList.length > 1 ? (
+        <Select
+          value={currentWorkspace.name}
+          onValueChange={onSwitchWorkspace}
+          disabled={submitting}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-full"
+            aria-label={t("oauth2.consent.workspace-label")}
           >
-            <SelectTrigger size="sm" className="mt-1 w-full">
-              <SelectValue>
-                {(name) => {
-                  const ws = workspaceList.find((w) => w.name === name);
-                  return ws?.title || ws?.name || name || "";
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {workspaceList.map((ws) => (
-                <SelectItem key={ws.name} value={ws.name}>
-                  {ws.title || ws.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : (
-          <p className="text-sm text-main truncate">
-            {currentWorkspace.title || currentWorkspace.name}
-          </p>
-        )}
-      </div>
-    </div>
+            <SelectValue className="min-w-0 truncate">
+              {(name) => {
+                const ws = workspaceList.find((w) => w.name === name);
+                return ws?.title || ws?.name || name || "";
+              }}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {workspaceList.map((ws) => (
+              <SelectItem key={ws.name} value={ws.name}>
+                {ws.title || ws.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <p className="text-sm text-main truncate">
+          {currentWorkspace.title || currentWorkspace.name}
+        </p>
+      )}
+    </MCPConsentFact>
   ) : null;
+
+  // Which account the AI tool will act as, for a person with more than one.
+  const facts = (
+    <>
+      {workspaceFact}
+      <MCPConsentFact
+        icon={<UserRound className="size-5 text-control-light" />}
+        label={t("oauth2.consent.account-label")}
+      >
+        <p className="text-sm text-main truncate">{currentUser.email}</p>
+      </MCPConsentFact>
+    </>
+  );
 
   const goBack = () => {
     router.back();
@@ -262,17 +326,19 @@ export function OAuth2ConsentPage() {
     };
   };
 
-  // Five branches share this slot and only the last offers a grant.
-  const consentBody = () => {
-    if (loading) {
-      return (
+  // Of the five branches below only the last offers a grant.
+  if (loading) {
+    return (
+      <PlainCard>
         <div className="flex justify-center py-8">
           <Loader2 className="size-6 animate-spin" />
         </div>
-      );
-    }
-    if (error) {
-      return (
+      </PlainCard>
+    );
+  }
+  if (error) {
+    return (
+      <PlainCard>
         <Alert
           variant="error"
           description={error}
@@ -290,51 +356,70 @@ export function OAuth2ConsentPage() {
             </AlertActions>
           }
         />
-      );
-    }
-    // Allow renders only below this line, and only where the page holds a
-    // ceiling this bundle can name (BOT-106).
-    const ceiling = readConsentCeiling(mcpSetting);
-    if (ceiling.kind !== "mode") {
-      return (
-        <MCPConsentUndisclosed
-          reason={ceiling.kind}
-          workspaceCard={workspaceCard}
-          onRetry={retryFor(ceiling.kind)}
-          retrying={retrying}
-          // Not goBack: history leaves the client waiting on a callback that
-          // never comes. A deny POST returns access_denied to the registered
-          // redirect_uri, which is the answer the OAuth client is blocked on.
-          onDismiss={deny}
-          dismissing={submitting}
-        />
-      );
-    }
-    if (!isServingMode(ceiling.mode)) {
-      return (
-        <MCPConsentDisabled
-          workspaceTitle={
-            currentWorkspace?.title || currentWorkspace?.name || ""
-          }
-          workspaceCard={workspaceCard}
-          onDismiss={deny}
-          dismissing={submitting}
-        />
-      );
-    }
+      </PlainCard>
+    );
+  }
+  // Allow renders only below this line, and only where the page holds a
+  // ceiling this bundle can name (BOT-106).
+  const ceiling = readConsentCeiling(mcpSetting);
+  if (ceiling.kind !== "mode") {
     return (
-      <div className="flex flex-col gap-6">
-        <div className="text-center text-balance">
-          <h1 className="text-2xl font-semibold text-main mb-2">
-            {t("oauth2.consent.title")}
-          </h1>
-          <p className="text-control">
-            {t("oauth2.consent.description", { clientName })}
-          </p>
-        </div>
-        {workspaceCard}
-        <MCPConsentCeiling mode={ceiling.mode} />
-        <form method="POST" action={AUTHORIZE_URL}>
+      <MCPConsentUndisclosed
+        reason={ceiling.kind}
+        facts={facts}
+        onRetry={retryFor(ceiling.kind)}
+        retrying={retrying}
+        // Not goBack: history leaves the client waiting on a callback that
+        // never comes. A deny POST returns access_denied to the registered
+        // redirect_uri, which is the answer the OAuth client is blocked on.
+        onDismiss={deny}
+        dismissing={submitting}
+      />
+    );
+  }
+  if (!isServingMode(ceiling.mode)) {
+    return (
+      <MCPConsentDisabled
+        workspaceTitle={currentWorkspace?.title || currentWorkspace?.name || ""}
+        facts={facts}
+        onDismiss={deny}
+        dismissing={submitting}
+      />
+    );
+  }
+  // The person chooses only where the workspace serves writes and the client
+  // did not ask for reads alone; the form posts what the page shows (D13, D14).
+  const choice =
+    ceiling.mode === MCPSetting_Capability.READ_WRITE &&
+    !asksForReadsOnly(scope);
+  const postedScope: MCPConsentPermissionScope = choice
+    ? permission
+    : "mcp:read-only";
+  const mode = consentPermissionMode(postedScope);
+  const writes = mode === MCPSetting_Capability.READ_WRITE;
+  const noProject = pickedNoProject(projects);
+  const allowDescribedBy = [
+    noProject && MCP_CONSENT_PROJECTS_VALUE_ID,
+    writes && CAUTION_ID,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <MCPConsentCard
+      framed
+      title={
+        <NamedText i18nKey="oauth2.consent.title" clientName={clientName} />
+      }
+      label={t("oauth2.consent.mcp.access-label")}
+      facts={facts}
+      footer={
+        <form
+          method="POST"
+          action={AUTHORIZE_URL}
+          onSubmit={() => setSubmitting(true)}
+        >
+          {/* Not on the button: a disabled button posts nothing. */}
+          <Input type="hidden" name="action" value="allow" />
           <Input type="hidden" name="client_id" value={clientId} />
           <Input type="hidden" name="redirect_uri" value={redirectUri} />
           <Input type="hidden" name="state" value={oauthState} />
@@ -345,47 +430,126 @@ export function OAuth2ConsentPage() {
             value={codeChallengeMethod}
           />
           <Input type="hidden" name="resource" value={resource} />
-          <Input type="hidden" name="scope" value={scope} />
-          <div className="flex gap-x-2">
+          <Input
+            type="hidden"
+            name="scope"
+            value={
+              projects.all
+                ? postedScope
+                : `${postedScope} ${PROJECT_LIMIT_SCOPE}`
+            }
+          />
+          {!projects.all &&
+            projects.picked.map(({ name }) => (
+              <Input key={name} type="hidden" name="project" value={name} />
+            ))}
+          <MCPConsentCaption />
+          <MCPConsentReveal shown={writes}>
+            <Alert
+              id={CAUTION_ID}
+              variant="warning"
+              className="rounded-none border-x-0 border-b-0 py-2 shadow-none sm:px-6 sm:py-3"
+              description={t("oauth2.consent.mcp.write-caution")}
+            />
+          </MCPConsentReveal>
+          {!confirmedName && (
+            <p
+              data-testid="oauth2-consent-name-line"
+              className={MCP_CONSENT_FOOTER_LINE_CLASS}
+            >
+              <NamedText
+                i18nKey="oauth2.consent.mcp.unverified"
+                clientName={clientName}
+              />
+            </p>
+          )}
+          <MCPConsentActions>
             <Button
               type="button"
               appearance="outline"
               size="lg"
-              className="flex-1"
+              className={MCP_CONSENT_ACTION_CLASS}
               disabled={submitting}
               onClick={deny}
             >
-              {t("common.deny")}
+              {t("common.cancel")}
             </Button>
             <Button
               type="submit"
               size="lg"
-              className="flex-1"
-              disabled={submitting}
-              name="action"
-              value="allow"
+              className={MCP_CONSENT_ACTION_CLASS}
+              disabled={submitting || noProject}
+              aria-describedby={allowDescribedBy || undefined}
             >
               {t("oauth2.consent.allow-access")}
             </Button>
-          </div>
+          </MCPConsentActions>
         </form>
-      </div>
-    );
-  };
+      }
+    >
+      <MCPConsentPermission
+        choice={choice}
+        value={permission}
+        onChange={setPermission}
+      />
+      <MCPConsentSummary mode={mode} />
+      <MCPConsentFolds>
+        <MCPConsentProjects value={projects} onChange={setProjects} />
+        <MCPConsentFullList mode={mode} />
+      </MCPConsentFolds>
+    </MCPConsentCard>
+  );
+}
 
+/**
+ * Whether the client asked for `mcp:read-only` and nothing wider. The scope
+ * was validated at /authorize, so every token is a known mode.
+ */
+const asksForReadsOnly = (scope: string) => {
+  const tokens = scope.split(" ").filter(Boolean);
+  return tokens.length > 0 && !tokens.includes("mcp:read-write");
+};
+
+// Stands in for the name while the title is translated, so the name can be
+// laid out on its own in every locale's word order.
+const NAME_SLOT = "\uFFFC";
+
+/**
+ * Names the client without letting it shape the page: a registered name can be
+ * 200 bytes of anything (D4).
+ */
+function NamedText({
+  i18nKey,
+  clientName,
+}: {
+  readonly i18nKey: string;
+  readonly clientName: string;
+}) {
+  const { t } = useTranslation();
+  const [before, after = ""] = t(i18nKey, {
+    clientName: NAME_SLOT,
+  }).split(NAME_SLOT);
   return (
-    // An interstitial centered on the whole viewport: the card keeps one width
-    // wherever it fits and narrows only on narrower screens. It stays outside
-    // SplashLayout, whose column reserves `pb-24` for an AuthFooter this page
-    // does not render and widens the gutter to 24px from sm, while the e2e
-    // spec pins a 16px gutter at every width.
-    <div className="min-h-screen flex flex-col items-center justify-center gap-8 px-4 py-8">
+    <>
+      {before}
+      <bdi className="inline-clamp-2 max-w-full align-bottom wrap-anywhere">
+        {clientName}
+      </bdi>
+      <span>{after}</span>
+    </>
+  );
+}
+
+/** Loading, and an error that leaves nothing to decide. */
+function PlainCard({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="min-h-dvh flex flex-col items-center justify-center gap-8 px-4 py-8">
       <BytebaseLogo />
       <div
         data-testid="oauth2-consent-card"
         className="w-full max-w-2xl rounded-sm border border-control-border bg-background p-6"
       >
-        {consentBody()}
+        {children}
       </div>
     </div>
   );

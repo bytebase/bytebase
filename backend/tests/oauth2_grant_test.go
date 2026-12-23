@@ -291,8 +291,8 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 		require.NotEmpty(t, refreshToken)
 		require.Equal(t, &storedGrant{Resource: canonical, Scope: "mcp:read-write"}, storedRefreshToken(ctx, t, db, clientID, refreshToken))
 
-		// A refresh that names a different scope or resource is refused, and
-		// refusal happens before consumption so the client can retry correctly.
+		// A refresh that names a narrower scope or another resource is refused,
+		// and refusal happens before consumption so the client can retry correctly.
 		errCode, _ := oauth2Error(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"scope": {"mcp:read-only"}}), http.StatusBadRequest)
 		require.Equal(t, "invalid_scope", errCode)
 		errCode, _ = oauth2Error(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"resource": {"https://evil.example.com/mcp"}}), http.StatusBadRequest)
@@ -386,9 +386,8 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 	})
 
 	t.Run("a requested scope set is consented as its maximum", func(t *testing.T) {
-		// One `scope` value naming both tiers, which is what the v1 bootstrap
-		// produces — the 401 challenge advertises every mode
-		// pre-authentication, so clients ask for all of them. The set resolves
+		// One `scope` value naming both tiers, as a client that asks for every
+		// mode sends it. The set resolves
 		// to one stored mode; a multi-mode string must never reach the grant
 		// record. And the client can keep sending the set it asked for: it
 		// normalizes to the same mode, so the exchange matches.
@@ -399,6 +398,19 @@ func TestOAuth2GrantLifecycle(t *testing.T) {
 		require.Equal(t, "mcp:read-write", first["scope"])
 		refreshToken := stringField(t, first, "refresh_token")
 		require.Equal(t, "mcp:read-write", storedRefreshToken(ctx, t, db, clientID, refreshToken).Scope)
+	})
+
+	t.Run("a Read only grant answers a client resending a wider scope with Read only", func(t *testing.T) {
+		// The client asked for every mode and the person picked Read only on the
+		// consent page, so the client resends more than was granted.
+		code := consentOAuth2Code(t, ctl, bearer, clientID, url.Values{"resource": {canonical}, "scope": {"mcp:read-only"}})
+		first := oauth2TokenOK(t, ctl, oauth2ExchangeForm(clientID, code, url.Values{"scope": {"mcp:read-only mcp:read-write"}}))
+		require.Equal(t, "mcp:read-only", first["scope"])
+		refreshToken := stringField(t, first, "refresh_token")
+		require.Equal(t, &storedGrant{Resource: canonical, Scope: "mcp:read-only"}, storedRefreshToken(ctx, t, db, clientID, refreshToken))
+
+		second := oauth2TokenOK(t, ctl, oauth2RefreshForm(clientID, refreshToken, url.Values{"scope": {"mcp:read-write"}}))
+		require.Equal(t, "mcp:read-only", second["scope"])
 	})
 }
 

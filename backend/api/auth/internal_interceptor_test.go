@@ -35,7 +35,7 @@ func callInternalUnary(t *testing.T, authHeader string) (nextCalled bool, err er
 func TestInternalInterceptorRejectsPublicTokens(t *testing.T) {
 	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", testSecret, time.Hour)
 	require.NoError(t, err)
-	mcpToken, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", testSecret, time.Hour)
+	mcpToken, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", nil, testSecret, time.Hour)
 	require.NoError(t, err)
 
 	for name, header := range map[string]string{
@@ -84,6 +84,7 @@ func TestAuthenticateDelegatedCarriesGrantVerbatim(t *testing.T) {
 				CorrelationID: "corr-1",
 				Scope:         "mcp:read-only",
 				Resource:      testResource,
+				Projects:      []string{"a", "b"},
 			},
 		},
 		{
@@ -125,6 +126,7 @@ func TestAuthenticateDelegatedCarriesGrantVerbatim(t *testing.T) {
 				"every internal-chain request must carry its delegated grant state")
 			require.Equal(t, row.cred.Scope, authContext.DelegatedGrant.Scope)
 			require.Equal(t, row.cred.Resource, authContext.DelegatedGrant.Resource)
+			require.Equal(t, row.cred.Projects, authContext.DelegatedGrant.Projects)
 			require.Equal(t, row.cred.ClientID, authContext.DelegatedGrant.ClientID)
 			require.Equal(t, row.cred.CorrelationID, authContext.DelegatedGrant.CorrelationID)
 		})

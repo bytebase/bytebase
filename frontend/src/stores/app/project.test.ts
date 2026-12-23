@@ -19,6 +19,12 @@ describe("getListProjectFilter", () => {
     expect(filter).not.toContain(QUOTED.toLowerCase());
     expect(filter).toContain(ESCAPED.toLowerCase());
   });
+
+  test("filters by resource name", () => {
+    expect(getListProjectFilter({ names: ["projects/a"] })).toBe(
+      'resource_id in ["a"]'
+    );
+  });
 });
 
 const mocks = vi.hoisted(() => ({
@@ -166,6 +172,23 @@ describe("fetchProjectList", () => {
     expect(mocks.searchProjects).not.toHaveBeenCalled();
     expect(store.projectsByName).toEqual({});
   });
+
+  test.each([true, false])(
+    "searches for the projects MCP may reach, when listing is %s",
+    async (canList) => {
+      mocks.hasWorkspacePermissionV2.mockReturnValue(canList);
+      mocks.searchProjects.mockResolvedValue({
+        projects: [project("a")],
+        nextPageToken: "",
+      });
+      expect(await createStore().fetchProjectList({ mcpOnly: true })).toEqual({
+        projects: [project("a")],
+        nextPageToken: "",
+      });
+      expect(mocks.searchProjects.mock.calls[0][0].mcpOnly).toBe(true);
+      expect(mocks.listProjects).not.toHaveBeenCalled();
+    }
+  );
 
   test("does not start an already canceled fetch", async () => {
     const controller = new AbortController();

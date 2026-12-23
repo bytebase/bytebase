@@ -7,10 +7,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -25,17 +30,87 @@ const mcpResourcePath = "/mcp"
 // Metadata-only tier is deferred, so there are two rungs.
 //
 // The scopes are tiers rather than additive permissions, which is why a request
-// naming several of them reduces to the highest one instead of their union. P1a
-// persists and echoes the selected mode; enforcement is P1b, and the consent-time
-// picker that lets a user choose below the requested maximum lands with it.
-var scopeLadder = []string{"mcp:read-only", "mcp:read-write"}
+// naming several of them reduces to the highest one instead of their union. The
+// consent page posts the one mode the person picked, and the MCP gate enforces
+// it (auth.RefuseMCPMethodByCeiling).
+var scopeLadder = []string{auth.MCPScopeReadOnly, auth.MCPScopeReadWrite}
 
-// grantParams is the validated resource/scope pair consented for one grant.
+// maxGrantProjects bounds the projects one grant can be held to. The access
+// token carries them in a header on every request, and proxies commonly refuse a
+// header line over 8 KB. The consent page stops at the same number.
+const maxGrantProjects = 50
+
+// projectLimitScope is posted beside the mode by a consent form that posts
+// projects. A release that cannot read the projects refuses the scope, where it
+// would otherwise ignore them and store a grant that reaches every project. It
+// is not in scopeLadder, so it is never stored and a client cannot ask for it.
+const projectLimitScope = "mcp:selected-projects"
+
+// maxGrantProjectIDLength is above the 63 characters a new project's ID can
+// have, since an older project's may not follow today's rule.
+const maxGrantProjectIDLength = 100
+
+// grantParams is what one grant was consented for.
 type grantParams struct {
 	// resource is canonical or empty.
 	resource string
 	// scope is the single mode the requested scope set resolved to, or empty.
 	scope string
+	// projects are the IDs of the projects picked, or nil when the person did
+	// not limit the connection.
+	projects []string
+}
+
+// storedGrant is the grant half of an authorization code's or a refresh token's
+// stored config.
+type storedGrant interface {
+	GetResource() string
+	GetScope() string
+	GetProjectLimit() *storepb.OAuth2ProjectLimit
+}
+
+func grantFromStore(config storedGrant) grantParams {
+	grant := grantParams{resource: config.GetResource(), scope: config.GetScope()}
+	if limit := config.GetProjectLimit(); limit != nil {
+		grant.resource = limit.GetResource()
+		// Not nil even when empty: a limit with no project reaches none.
+		grant.projects = append([]string{}, limit.GetProjects()...)
+	}
+	return grant
+}
+
+// stored returns the resource and project limit to store. The resource is in
+// only one of them; storepb.OAuth2ProjectLimit says why.
+func (g grantParams) stored() (string, *storepb.OAuth2ProjectLimit) {
+	if g.projects == nil {
+		return g.resource, nil
+	}
+	return "", &storepb.OAuth2ProjectLimit{Resource: g.resource, Projects: g.projects}
+}
+
+// parseGrantProjects reads the consent form's project fields, one name each, or
+// nil when there is none. Whether a project is available is not checked: a grant
+// only narrows, so one the workspace or the person's roles refuse stays refused.
+func parseGrantProjects(values url.Values) ([]string, error) {
+	names := values["project"]
+	if len(names) == 0 {
+		return nil, nil
+	}
+	projects := make([]string, 0, len(names))
+	for _, name := range names {
+		project, err := common.GetProjectID(name)
+		if err != nil || project == "-" || len(project) > maxGrantProjectIDLength ||
+			!utf8.ValidString(project) || strings.ContainsFunc(project, unicode.IsControl) {
+			return nil, errors.Errorf("invalid project %q", name)
+		}
+		projects = append(projects, project)
+	}
+	slices.Sort(projects)
+	projects = slices.Compact(projects)
+	if len(projects) > maxGrantProjects {
+		return nil, errors.Errorf("a connection can be limited to at most %d projects, got %d", maxGrantProjects, len(projects))
+	}
+	return projects, nil
 }
 
 // oauth2Failure carries an RFC 6749 error code plus a description so a helper
@@ -51,9 +126,9 @@ type oauth2Failure struct {
 }
 
 // parseGrantParams extracts and validates the `resource` (RFC 8707) and `scope`
-// (RFC 6749) parameters of an authorization request. Both parameters are
-// optional, and a value that is present is validated strictly; multiple
-// occurrences of either are rejected.
+// (RFC 6749) parameters of an authorization request, and the projects the
+// consent page posts. All are optional, and a value that is present is validated
+// strictly; multiple occurrences of resource or scope are rejected.
 //
 // The resulting grant is always resource-bound (P1a PR 3): the stored resource
 // becomes the access token's audience, so a client that omits `resource`
@@ -70,9 +145,20 @@ func (s *Service) parseGrantParams(ctx context.Context, values url.Values, works
 	if err != nil {
 		return grantParams{}, &oauth2Failure{code: "invalid_scope", description: err.Error()}
 	}
-	scope, err := canonicalizeScope(requestedScope)
+	scopes := strings.Fields(requestedScope)
+	limited := slices.Contains(scopes, projectLimitScope)
+	scopes = slices.DeleteFunc(scopes, func(scope string) bool { return scope == projectLimitScope })
+	scope, err := canonicalizeScope(strings.Join(scopes, " "))
 	if err != nil {
 		return grantParams{}, &oauth2Failure{code: "invalid_scope", description: err.Error()}
+	}
+
+	projects, err := parseGrantProjects(values)
+	if err != nil {
+		return grantParams{}, &oauth2Failure{code: "invalid_request", description: err.Error()}
+	}
+	if limited != (projects != nil) {
+		return grantParams{}, &oauth2Failure{code: "invalid_request", description: "project and the scope " + projectLimitScope + " must be sent together"}
 	}
 
 	// Every consent needs the trusted external URL now that every grant is
@@ -87,13 +173,13 @@ func (s *Service) parseGrantParams(ctx context.Context, values url.Values, works
 	}
 
 	if resource == "" {
-		return grantParams{resource: externalURL + mcpResourcePath, scope: scope}, nil
+		return grantParams{resource: externalURL + mcpResourcePath, scope: scope, projects: projects}, nil
 	}
 	canonical, err := validateResource(resource, externalURL)
 	if err != nil {
 		return grantParams{}, &oauth2Failure{code: "invalid_target", description: err.Error()}
 	}
-	return grantParams{resource: canonical, scope: scope}, nil
+	return grantParams{resource: canonical, scope: scope, projects: projects}, nil
 }
 
 // checkConsentedResource verifies a token request's `resource` against the value
@@ -141,10 +227,13 @@ func checkConsentedResource(values url.Values, consented string) *oauth2Failure 
 }
 
 // checkConsentedScope verifies a token request's `scope` against the consented
-// scope. Omitting it is allowed (the consented scope stands); anything else must
-// match exactly. Narrowing is not supported here either: the grant record is the
-// authority, and changing what a session may do happens on the grant page, never
-// by asking for a different scope at the token endpoint.
+// scope. Omitting it is allowed (the consented scope stands). A request for the
+// consented mode or a wider one gets the consented mode, which the response
+// echoes: a client resends what it first asked for, and the person may have
+// picked less on the consent page, so refusing the wider request would break the
+// connection over the client's habit. A narrower request is refused: the grant
+// record is the authority, and changing what a session may do happens on the
+// consent page, never by asking for a different scope at the token endpoint.
 //
 // The requested value is normalized the same way consent normalized it, so a
 // client that keeps sending its full requested set matches the single mode that
@@ -168,7 +257,7 @@ func checkConsentedScope(values url.Values, consented string) *oauth2Failure {
 	if err != nil {
 		return &oauth2Failure{code: "invalid_scope", description: err.Error(), reason: "invalid_scope"}
 	}
-	if canonical != consented {
+	if slices.Index(scopeLadder, canonical) < slices.Index(scopeLadder, consented) {
 		return &oauth2Failure{
 			code:        "invalid_scope",
 			description: "scope cannot be changed when exchanging or refreshing a token; reconnect to authorize a different scope",
@@ -221,13 +310,12 @@ func validateResource(resource, externalURL string) (string, error) {
 // bound to: the requested maximum, the highest rung named. Returns "" for an
 // empty or whitespace-only request.
 //
-// A set is normal input, not a malformed request. The v1 bootstrap has the 401
-// challenge advertise every mode — it is pre-authentication, so it cannot be
-// capped by a workspace ceiling — and clients therefore ask for everything; the
-// consent picker then selects a mode at or below that maximum (research doc §5.4,
-// "Scope normalization"). Two values are tracked separately: the client's
-// requested maximum, which this produces, and the durable consented grant, which
-// is always exactly one mode.
+// A set is normal input, not a malformed request, though most clients send no
+// scope at all: neither the 401 challenge nor the metadata advertises one. The
+// consent page posts the person's one pick, which may be below the client's
+// requested maximum. Two values are tracked separately: the client's requested
+// maximum, which this produces, and the durable consented grant, which is always
+// exactly one mode.
 //
 // Unknown tokens are rejected rather than dropped, so a client never believes it
 // holds something we did not grant.

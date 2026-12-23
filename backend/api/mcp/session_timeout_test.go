@@ -174,7 +174,8 @@ func newIdleTimeoutServer(t *testing.T) (*Server, *rawMCPClient) {
 		t:          t,
 		httpClient: ts.Client(),
 		endpoint:   ts.URL + mcpResourcePath,
-		token:      mintMCPToken(t, "test@example.com", "client-A", "ws-test", "mcp:read-only", time.Hour),
+		// Read and write, so a confirmed write reaches its form.
+		token: mintMCPToken(t, "test@example.com", "client-A", "ws-test", "mcp:read-write", time.Hour),
 	}
 }
 

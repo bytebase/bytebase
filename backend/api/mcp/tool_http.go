@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/pkg/errors"
@@ -114,6 +115,15 @@ func hiddenNames(resp *apiResponse) []string {
 		}
 	}
 	return names
+}
+
+// hiddenBy returns what kept the hiddenNames of a list out.
+func hiddenBy(resp *apiResponse) auth.MCPProjectLimitCause {
+	cause, err := strconv.Atoi(resp.Headers.Get(auth.MCPHiddenCauseHeader))
+	if err != nil {
+		return auth.MCPProjectsLimitedByWorkspace
+	}
+	return auth.MCPProjectLimitCause(cause)
 }
 
 // internalAPITimeout bounds one internal API call, matching the 30s

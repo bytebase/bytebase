@@ -398,7 +398,7 @@ The first version put the sub-items behind one "Show details" toggle for every r
 line under each of sixteen rows, and an admin choosing a mode needs the titles, while the
 sub-items are reference for the few who audit a row. Their caveats do not disappear from the
 product's promises: the titles are bounded once by the section description (and on the consent
-page by the same line, D10), and the docs carry the rest. Three sub-items are caveats rather than
+page by its one caption, D10), and the docs carry the rest. Three sub-items are caveats rather than
 reference — a write query runs without asking in a client that cannot show confirmations, a CI
 identity is not limited by this policy and lasts until removed, an added instance's databases join
 the project for good. The first goes on the consent page, in the Read-write caution (D10), because
@@ -427,10 +427,11 @@ the rendered name rather than the attribute, which satisfies a DOM query while n
 **D4 — The two notes under the card move and shrink.** "A ceiling change applies to the next
 request…" shows only while editing, as "Applies to every running session's next request.", and
 names the change when the form is dirty: "Read-only → Read-write applies to every running
-session's next request." The note on what the audit log records is a fact about the
+session's next request." Since 2026-12-20 a connection approved as Read only does not follow a
+raise, and both lines say so ([mcp-consent-layout.md](mcp-consent-layout.md) D15). The note on what the audit log records is a fact about the
 feature, not about the current state, so it joins the section description: "All operations
 executed via MCP will be recorded in the audit log." The section description is the bound line
-followed by this line, and the consent page shows the same two (D10).
+followed by this line; the consent page folds them into one caption (D10).
 
 The line is broader than what the database stores. Per
 [audit-what-produces-a-row.md](audit-what-produces-a-row.md), a row is written for a call to an
@@ -481,23 +482,27 @@ exist on the page: "approve access in the browser" in the Connect a client descr
 was useful: "Add Bytebase to your AI client and start asking. On first connection you sign in and
 approve access in the browser."
 
-**D10 — The consent page uses the same rows in the same two groups, and bounds them once.** The
-card's label above the mode chip is "Workspace policy", as on the Disabled and unreadable consent
-cards, since the chip shows the workspace's policy as it is now. Under the chip, "This session may" lists the served rows with ✓ and "This session may not" the rest,
-ending with the row no mode serves, exactly as the settings page groups them (D14). Then the bound
-line and the audit line, the same two sentences the settings section description is built from.
+**D10 — The consent page uses the same rows in the same two groups, and bounds them once.** Since 2026-12-20 the page leads with a permission choice and a summary by category, and these two groups sit in its folded full list; its bound and audit lines are one caption. [mcp-consent-layout.md](mcp-consent-layout.md) (D12) decides that page, and the permission choice replaces the mode chip on the Read-only and Read-write
+cards; what follows still holds for the list it folds, whose rows follow the chosen permission. The
+Disabled and unreadable consent cards keep the label "Workspace policy", since they show the
+workspace's policy as it is now. "This session may" lists the served rows with ✓ and "This session may not" the rest,
+ending with the row no mode serves, exactly as the settings page groups them (D14). Then the one
+caption of the layout doc's D12.
 Read-write keeps its caution, with one clause added (Peter Zhu, 2026-11-24): "An AI session with
 write access makes real changes. In clients that can't ask for confirmation, write queries run
-without asking. Approve only on a machine you control." Its mode chip carries the same icon as the settings page's. One
+without asking. Approve only on a machine you control." One
 wording table serves both surfaces. The headings name the session rather than the policy, because
 the person approving is deciding about their own session; there is no docs link, so the approval
-screen stays one decision.
+screen stays one decision. Where each part sits and what stays on screen is
+[mcp-consent-layout.md](mcp-consent-layout.md)'s: it pins the bound and audit lines and the caution
+with the buttons.
 
 Neither surface carries a detail line per row, so the whole list is bounded once, on the line that
 limits it by the reader's own permissions: "Every MCP session is limited by the connected user's
 Bytebase permissions." It states the bound and stops, in both modes. A first version gave each mode
 its own bound and named a consequence for Read-only; the consent page and the settings page were
-unified on one line in [#21517](https://github.com/bytebase/bytebase/pull/21517), and every
+unified on one line in [#21517](https://github.com/bytebase/bytebase/pull/21517) (since 2026-12-20
+the consent page states it in its own caption, [mcp-consent-layout.md](mcp-consent-layout.md) D12), and every
 consequence clause written for Read-write had been false once (see the complement and method axes
 in The rows). The ✓ marks read as what the policy admits rather than what will succeed. The bound
 line carries a neutral glyph and no "Allowed" mark, so it is not counted as a further grant.
@@ -677,7 +682,7 @@ which repeats what the tier tags already say.
 | Edit · Read-only or Read-write picked | Icon cards with the pick selected; the pick's "Best for" line; the disclosure for the pick, collapsed by default, rendering the post-save view, expanded as the two groups (D14) and the docs link; separator; footer sentence (naming the change when dirty), Cancel, Save (enabled only when dirty). |
 | Edit · Disabled picked | Icon cards with Disabled selected; its "Best for" line; the static soft-error line in the disclosure slot (D7); separator; footer sentence (naming the change when dirty), Cancel, Save. |
 | Edit · nothing picked | Only reachable from an unreadable or unserved ceiling: icon cards with no selection; "Pick a mode to save this policy." in the disclosure slot; Cancel, Save disabled. |
-| Consent page | The mode chip; "This session may" with the served rows; "This session may not" with the rest, ending with the row no mode serves; the bound and audit lines; the caution under Read-write (D10). |
+| Consent page | The permission choice and a summary by category; the full list folded, holding "This session may" with the served rows and "This session may not" with the rest, ending with the row no mode serves; one bound and audit caption and, under Read and write, the caution, pinned above the buttons ([mcp-consent-layout.md](mcp-consent-layout.md) D12). |
 
 ## Copy
 
@@ -689,7 +694,7 @@ under
 
 - Section description: the bound line and the audit line, "Every MCP session is limited by the
   connected user's Bytebase permissions. All operations executed via MCP will be recorded in the
-  audit log." The consent page shows the same two sentences (D10). What the audit line claims
+  audit log." The consent page folds them into one caption (D10). What the audit line claims
   beyond what is stored, and why it was chosen anyway, is in D4.
 - Disclosure line, collapsed. Both modes start with the same read half, the read rows' nouns:
   "Read schemas, data, plans, rollouts, issues, access grants, projects, instances, databases,
@@ -749,10 +754,12 @@ under
   than the feature, and MCP does reach the admin data source. It names Admin mode now.
 - Tier badges: "read", "write".
 - Footer, clean: "Applies to every running session's next request." Dirty: "{from} → {to} applies
-  to every running session's next request."
+  to every running session's next request." Both, and the saved notification, also say a connection
+  approved as Read only stays Read only after a raise (D4).
 - Connect a client: the sentence in D9.
-- Consent: group headings "This session may", "This session may not"; row titles; the bound and
-  audit lines of the section description; the Read-write caution with its added clause (D10).
+- Consent: group headings "This session may", "This session may not"; row titles; the caption
+  "Limited by your own Bytebase permissions. Recorded in the audit log."; the Read-write caution with
+  its added clause (D10; [mcp-consent-layout.md](mcp-consent-layout.md) D12).
 
 ## Implementation
 

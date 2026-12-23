@@ -13,7 +13,6 @@ import (
 	pganalysis "github.com/bytebase/omni/pg/analysis"
 	"github.com/pkg/errors"
 
-	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/query"
@@ -22,7 +21,7 @@ import (
 )
 
 // refuseStatementOutsideMCPProjects holds a Query or Export statement from an
-// MCP session to the projects the workspace allows (R5). The interceptor has
+// MCP session to the projects it may reach (R5). The interceptor has
 // already held the request database to them; this checks every other database
 // the statement's analysis places it in. Where the analysis cannot place a
 // statement, the statement is refused on an instance that holds a database of
@@ -60,8 +59,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		}
 		if !limit.allows(database.ProjectID) {
 			return permissionDeniedError(ctx, errors.Errorf(
-				"This statement reads a database in a project this workspace keeps out of MCP. A workspace admin chooses the projects MCP may reach under %s",
-				auth.MCPCeilingLocation))
+				"This statement reads a database in a project %s. %s", limit.cause.KeptOut(), limit.cause.WayOut()))
 		}
 		return nil
 	}
@@ -103,8 +101,8 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			for table := range tables {
 				if table.Instance != "" || table.Server != "" {
 					return permissionDeniedError(ctx, errors.Errorf(
-						"This statement reads through a database link or linked server, which reaches another server, and this workspace limits MCP to selected projects. A workspace admin chooses the projects MCP may reach under %s",
-						auth.MCPCeilingLocation))
+						"This statement reads through a database link or linked server, which reaches another server, and %s. %s",
+						limit.cause.Limits(), limit.cause.WayOutOfAnyLimit()))
 				}
 				if objectUnplaceable(engine, table) {
 					unplaced = true
@@ -154,8 +152,8 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			}
 		}
 		return permissionDeniedError(ctx, errors.Errorf(
-			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project this workspace keeps out of MCP. Read a table with a plain SELECT, or use get_schema to read a schema.%s A workspace admin chooses the projects MCP may reach under %s",
-			newTable, auth.MCPCeilingLocation))
+			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project %s. Read a table with a plain SELECT, or use get_schema to read a schema.%s %s",
+			limit.cause.KeptOut(), newTable, limit.cause.WayOut()))
 	}
 	return nil
 }

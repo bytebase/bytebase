@@ -338,13 +338,16 @@ func TestRefreshTokenLoggingSuccessAndFailures(t *testing.T) {
 		require.Equal(t, f.workspaceID, rejected[0]["workspace"])
 		require.Equal(t, f.user.Email, rejected[0]["principal"])
 
-		// 4. scope_mismatch
+		// 4. scope_mismatch: only a narrower scope is refused.
 		logs.reset()
+		rawScopeMismatch := "bb_refresh_scope_mismatch_token_cccccccc"
+		secrets = append(secrets, rawScopeMismatch)
+		f.seedRefreshToken(t, rawScopeMismatch, f.clientID, f.workspaceID, testResource, "mcp:read-write", time.Now().Add(time.Hour))
 		status, body = f.postForm("/api/oauth2/token", url.Values{
 			"grant_type":    {"refresh_token"},
 			"client_id":     {f.clientID},
-			"refresh_token": {rawResMismatch},
-			"scope":         {"mcp:read-write"},
+			"refresh_token": {rawScopeMismatch},
+			"scope":         {"mcp:read-only"},
 		}, testUA)
 		require.Equal(t, http.StatusBadRequest, status, string(body))
 		rejected = findLogByMsg(logs.entries(t), "OAuth2 token request rejected")

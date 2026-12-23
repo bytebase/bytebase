@@ -230,6 +230,14 @@ export declare type SearchProjectsRequest = Message<"bytebase.v1.SearchProjectsR
    * @generated from field: string order_by = 5;
    */
   orderBy: string;
+
+  /**
+   * Return only projects the workspace allows MCP to reach. The MCP mode does
+   * not change the result.
+   *
+   * @generated from field: bool mcp_only = 6;
+   */
+  mcpOnly: boolean;
 };
 
 /**

@@ -37,14 +37,14 @@ func (in *mcpProjectLimitInterceptor) checkChangeTargets(ctx context.Context, li
 		}
 		if projectID, groupID, err := common.GetProjectIDDatabaseGroupID(target); err == nil {
 			if !limit.allows(projectID) {
-				return mcpProjectLimitRefusal(procedure)
+				return limit.refusal(procedure)
 			}
 			databases, err := in.databaseGroupDatabases(ctx, limit.workspace, projectID, groupID)
 			if err != nil {
 				return err
 			}
 			if databases == nil {
-				return mcpProjectLimitRefusal(procedure)
+				return limit.refusal(procedure)
 			}
 			for _, database := range databases {
 				instances = append(instances, database.InstanceID)
@@ -60,7 +60,7 @@ func (in *mcpProjectLimitInterceptor) checkChangeTargets(ctx context.Context, li
 			continue
 		}
 		// The handler refuses a target it cannot parse; this never lets one by.
-		return mcpProjectLimitRefusal(procedure)
+		return limit.refusal(procedure)
 	}
 	return in.refuseSharedInstances(ctx, limit, procedure, instances)
 }
@@ -73,7 +73,7 @@ func (in *mcpProjectLimitInterceptor) refuseSharedInstances(ctx context.Context,
 		return connect.NewError(connect.CodeInternal, err)
 	}
 	if len(shared) > 0 {
-		return mcpProjectLimitRefusalBecause(procedure, "it acts on an instance that also holds databases of a project this workspace keeps out of MCP")
+		return limit.refusalBecause(procedure, "it acts on an instance that also holds databases of a project", limit.cause.WayOut())
 	}
 	return nil
 }

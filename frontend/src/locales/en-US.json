@@ -901,7 +901,6 @@
     "delete-resource": "Delete {{type}}",
     "delete-resource-description": "Once you delete \"{{name}}\", there is no going back. Please be certain.",
     "deleted": "Deleted",
-    "deny": "Deny",
     "description": "Description",
     "deselect-all": "Deselect all",
     "detail": "Detail",
@@ -2920,13 +2919,15 @@
   },
   "oauth2": {
     "consent": {
+      "account-label": "Signed in as",
       "allow-access": "Allow access",
-      "description": "{{clientName}} is requesting access to your account",
       "error-client-not-found": "Client not found",
       "error-load-failed": "Failed to load client information",
       "error-missing-params": "Missing required OAuth2 parameters",
       "error-switch-failed": "Failed to switch workspace",
       "mcp": {
+        "access-label": "Access requested",
+        "caption": "Limited by your own Bytebase permissions. Recorded in the audit log.",
         "disabled": {
           "ask-admin": "Think this should be on? Ask a workspace admin about the MCP access policy.",
           "description": "A workspace admin has turned off MCP access for {{workspace}}. Nothing was connected.",
@@ -2938,7 +2939,33 @@
           "policy-label": "Workspace policy",
           "title": "MCP access is turned off"
         },
-        "policy-label": "Workspace policy",
+        "full-list": "Full list",
+        "full-list-all": "All {{total}} capabilities",
+        "full-list-some": "{{count}} of {{total}} capabilities",
+        "permission": {
+          "label": "Permission",
+          "read-only": {
+            "description": "Reads what this workspace allows.",
+            "title": "Read only"
+          },
+          "read-write": {
+            "description": "Also makes the changes this workspace allows.",
+            "title": "Read and write"
+          }
+        },
+        "projects": {
+          "all": "All available",
+          "none-picked": "Pick at least one",
+          "switch": "All available projects",
+          "switch-off": "Only the projects you pick. Workspace settings are not limited.",
+          "switch-on": "Includes projects you can access later."
+        },
+        "summary": {
+          "changes": "Changes and approvals",
+          "databases": "Database access",
+          "title": "What this allows",
+          "workspace": "Workspace administration"
+        },
         "title": "This session may",
         "title-refused": "This session may not",
         "undisclosed": {
@@ -2958,10 +2985,11 @@
             "title": "The MCP policy could not be checked"
           }
         },
+        "unverified": "Bytebase can't confirm this request comes from {{clientName}}. If you didn't start it, select Cancel.",
         "write-caution": "An AI session with write access makes real changes. In clients that can't ask for confirmation, write queries run without asking. Approve only on a machine you control."
       },
-      "title": "Authorization Request",
-      "workspace-label": "Granting access to workspace"
+      "title": "Connect {{clientName}} to Bytebase",
+      "workspace-label": "Workspace"
     }
   },
   "plan": {
@@ -4371,9 +4399,13 @@
           "allow-all-off": "Only the projects below. New projects stay out until you add them.",
           "allow-all-on": "Includes projects created later.",
           "archived": "Archived",
+          "clear-search": "Clear search",
           "default-description": "Databases not assigned to a project, including newly discovered ones.",
           "description": "Which projects AI tools can reach.",
           "empty": "Add at least one project to save. To block every project, choose Disabled.",
+          "limit": "You can pick up to {{max}} projects.",
+          "load-failed": "The projects could not be loaded.",
+          "none-available": "No projects are available to you.",
           "none-left": "AI tools can reach no project, because every project on the list was deleted.",
           "remove": "Remove {{project}}",
           "remove-column": "Remove",
@@ -4390,9 +4422,9 @@
           "title": "The access policy could not be read"
         },
         "save": "Save policy",
-        "saved": "Policy saved. {{mode}} applies to every session's next request.",
-        "tightening": "Applies to every running session's next request.",
-        "tightening-change": "{{from}} → {{to}} applies to every running session's next request.",
+        "saved": "Policy saved. {{mode}} applies to every session's next request. Raising the policy never widens a connection approved as Read only.",
+        "tightening": "Applies to every running session's next request. Raising the policy never widens a connection approved as Read only.",
+        "tightening-change": "{{from}} → {{to}} applies to every running session's next request. Raising the policy never widens a connection approved as Read only.",
         "title": "Access policy",
         "unreadable": {
           "description": "This workspace stores a capability value this build does not understand. Every MCP connection is being refused. Pick a mode and save to set it right.",

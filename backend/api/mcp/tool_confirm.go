@@ -135,9 +135,10 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
 	}
 	settings, readErr := s.store.GetMCPSettings(ctx, workspace)
-	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
+	delegated, _ := getDelegatedIdentity(ctx)
+	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
 	if refusal == nil {
-		return s.checkWriteProjects(ctx, w, workspace, settings, unasked)
+		return s.checkWriteProjects(ctx, w, workspace, settings, delegated.Projects, unasked)
 	}
 	if readErr != nil {
 		slog.Warn("failed to read the MCP capability ceiling before asking the user to confirm",
@@ -151,8 +152,8 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
 }
 
-func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, unasked unaskedWrite) error {
-	err := s.checkProjectLimit(ctx, workspace, settings, w.confirmedProcedure(), w.confirmedRequest())
+func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, grantProjects []string, unasked unaskedWrite) error {
+	err := s.checkProjectLimit(ctx, workspace, settings, grantProjects, w.confirmedProcedure(), w.confirmedRequest())
 	if err == nil {
 		return nil
 	}
