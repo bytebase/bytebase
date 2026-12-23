@@ -219,6 +219,20 @@ describe("useTaskRunLogData caching", () => {
     second.unmount();
   });
 
+  test("keeps the purged mark across a cached remount", async () => {
+    const name = `${TASK_NAME}/taskRuns/purged`;
+    mocks.getTaskRunLog.mockResolvedValue({ entries: [], commandsPurged: true });
+    const first = renderHook(name, TaskRun_Status.DONE);
+    expect(first.result().commandsPurged).toBe(false);
+    await first.flush();
+    expect(first.result().commandsPurged).toBe(true);
+    first.unmount();
+
+    const second = renderHook(name, TaskRun_Status.DONE);
+    expect(second.result().commandsPurged).toBe(true);
+    second.unmount();
+  });
+
   test("still revalidates a cached log for a running task", async () => {
     mocks.rolloutsByName = { [ROLLOUT_NAME]: makeRolloutWithTask() };
     mocks.getSheetByName.mockReturnValue(makeSheet("select 1", 8));

@@ -1151,6 +1151,10 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.PasswordRestriction != nil && payload.PasswordRestriction.MinLength < 8 {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid password minimum length: must be at least 8"))
 			}
+		case "value.workspace_profile.task_run_log_retention_days":
+			if payload.TaskRunLogRetentionDays < 0 {
+				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run log retention days cannot be negative"))
+			}
 		default:
 			// Unknown paths are rejected by the merge pass.
 		}
@@ -1231,6 +1235,8 @@ func mergeWorkspaceProfilePaths(request *connect.Request[v1pb.UpdateSettingReque
 				return err
 			}
 			oldSetting.SqlEditorCustomTheme = payload.SqlEditorCustomTheme
+		case "value.workspace_profile.task_run_log_retention_days":
+			oldSetting.TaskRunLogRetentionDays = payload.TaskRunLogRetentionDays
 		default:
 			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %v", path))
 		}

@@ -193,7 +193,8 @@ func (exec *DatabaseMigrateExecutor) executeOptions(ctx context.Context, databas
 	return db.ExecuteOptions{
 		MaximumRetries: int(project.Setting.GetExecutionRetryPolicy().GetMaximumRetries()),
 		CreateTaskRunLog: func(t time.Time, e *storepb.TaskRunLog) error {
-			return exec.store.CreateTaskRunLog(ctx, database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
+			// A server shutdown cancels ctx, but what already ran must still be logged.
+			return exec.store.CreateTaskRunLog(context.WithoutCancel(ctx), database.ProjectID, taskRunUID, t.UTC(), exec.profile.ReplicaID, e)
 		},
 	}
 }
