@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { Button, type ButtonProps, buttonVariants } from "./button";
 
 const alertVariants = cva(
-  "relative flex w-full items-start gap-x-3 rounded-xs border px-4 py-3 text-sm leading-5 text-main shadow-xs",
+  "relative flex w-full items-start gap-x-3 rounded-sm border px-4 py-3 text-sm leading-5 text-main",
   {
     variants: {
       variant: {

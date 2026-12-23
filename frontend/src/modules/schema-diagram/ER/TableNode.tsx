@@ -68,7 +68,7 @@ export function TableNode({ schema, table }: TableNodeProps) {
   return (
     <div
       className={cn(
-        "absolute overflow-hidden rounded-sm shadow-lg border-b border-control-border bg-background w-[16rem] divide-y divide-control-border z-10 transition-opacity",
+        "absolute overflow-hidden rounded-sm border border-control-border bg-background w-[16rem] divide-y divide-control-border z-10 transition-opacity",
         tableClasses
       )}
       data-bb-node-type="table"

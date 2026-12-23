@@ -59,7 +59,7 @@ export function RouteErrorPage({
           <summary className="cursor-pointer select-none">
             {t("error-page.error-details")}
           </summary>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-sm border border-control-border bg-control-bg p-3 text-xs">
+          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-sm border border-control-border bg-control-bg p-3 text-compact">
             {stack ?? message}
           </pre>
         </details>

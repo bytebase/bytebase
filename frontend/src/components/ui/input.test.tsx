@@ -22,7 +22,7 @@ describe("Input", () => {
     container.remove();
   });
 
-  test("keeps keyboard focus separate from the invalid border", () => {
+  test("exposes invalid state to the shared field focus style", () => {
     act(() => {
       root.render(<Input aria-invalid="true" />);
     });
@@ -30,8 +30,9 @@ describe("Input", () => {
     const input = container.querySelector("input");
     expect(input).not.toBeNull();
     expect(input?.className).toContain("aria-invalid:border-error");
-    expect(input?.className).toContain("aria-invalid:focus:border-error");
-    expect(input).toHaveClass("border-control-outline", "focus:ring-2", "focus:ring-accent", "focus:ring-offset-1");
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    expect(input?.classList.contains("field-focus")).toBe(true);
+    expect(input).toHaveClass("border-control-outline");
     expect(input).not.toHaveClass("read-only:focus:ring-0");
   });
 });

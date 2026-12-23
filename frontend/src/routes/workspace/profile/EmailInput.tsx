@@ -128,7 +128,7 @@ export function EmailInput({
             aria-invalid={hasEmailError || undefined}
             className="rounded-r-none"
           />
-          <span className="flex items-center px-2 h-9 border-y border-control-border bg-control-bg text-sm text-control-light">
+          <span className="flex items-center px-2 h-8 border-y border-control-border bg-control-bg text-compact text-control-light">
             @
           </span>
           <Select value={selectedDomain} onValueChange={handleDomainChange}>

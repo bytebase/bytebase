@@ -67,20 +67,21 @@ The product spacing vocabulary is 4, 6, 8, 12, 16, 24, and 32px.
 
 | Relationship | Gap |
 | --- | ---: |
-| Icon and adjacent label | 4-6px, according to control size |
-| Sibling controls and buttons | 8px |
+| Icon and adjacent label | 6-8px, according to control size |
+| Sibling controls and buttons, including wrapped rows | 8px |
 | Field title and its direct description | 0px |
 | Section title and its direct description | 8px |
 | Form label/title and its control | 6px |
 | Controls within one field | 8px |
 | Related content within a section | 16px |
-| Fields in a form group | 24px |
+| Form groups, sections, and fields in a standard group | 24px |
 | Major page regions | 24-32px |
 
 - MUST use `gap-*`, `gap-x-*`, or `gap-y-*` for sibling spacing.
 - MUST NOT use `space-x-*` or `space-y-*`.
 - MUST NOT introduce arbitrary gap values such as `gap-[10px]`.
-- Page layouts use a 16px content rhythm. Use the padding variants provided by
+- Page layouts use a 16px content rhythm and 24px horizontal padding at
+  desktop widths (1024px and up), 16px below. Use the variants provided by
   `WorkspacePageLayout` and `ProjectPageLayout` rather than adding competing
   outer wrappers.
 
@@ -100,13 +101,21 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
 | --- | ---: | ---: | --- | ---: | ---: |
 | `xs` | 24px | 6px | 12/16px | 14px | 6px |
 | `sm` | 28px | 8px | 12/16px | 16px | 6px |
-| `md` | 36px | 12px | 14/20px | 16px | 8px |
+| `md` | 32px | 12px | 13/20px | 16px | 6px |
 | `lg` | 40px | 16px | 14/20px | 20px | 8px |
 
 - Agent owners select the labeled or icon-only variant documented in
   [Agent Controls](#agent-controls). Consumers MUST NOT resize those icons
   independently to imitate another button group.
-- `md` is the default for ordinary forms and commands.
+- `md` is the default for ordinary forms and commands. The Button `default`
+  alias MUST match it. Fixed heights include borders. Icon-only buttons are
+  square with no inline padding. Multi-selects and wrapping actions grow from
+  the corresponding minimum. Multiline fields use 4/6/6/8px block padding
+  for `xs`/`sm`/`md`/`lg` respectively.
+- Match joined control heights and round only the outside corners. Keep one
+  divider between controls and leave keyboard focus visible.
+- Wrap ordinary action groups rather than shrinking controls. Preserve 44px
+  touch targets and keep the compact Agent composer actions on one row.
 - `sm` is for dense toolbars, table controls, and repeated row actions.
 - `xs` is for exceptional compact surfaces, not a way to fit too many actions.
 - `lg` is for prominent actions or spacious onboarding flows, not ordinary
@@ -125,13 +134,14 @@ fallbacks for unsupported scripts and offline font failures. Use
 | --- | --- | --- |
 | Caption, hint, error, secondary row text | 12/16px | Regular |
 | Badge, group label, table header | 12/16px | Medium |
+| Medium control text (including default buttons, `text-compact`) | 13/20px | Regular or medium |
+| Code blocks, SQL and query values outside Monaco (`text-compact`) | 13/20px | Regular mono |
 | Body, description, field value, breadcrumb, inactive navigation | 14/20px | Regular |
-| Label, row title, button, current navigation item | 14/20px | Medium |
+| Label, row title, large button, current navigation item | 14/20px | Medium |
 | Page name in the top bar | 14/20px | Semibold |
 | Compact section, field, empty state, issue in a list | 16/24px | Semibold, medium for issues in lists |
 | Dialog, sheet, panel or group above 16px subheadings | 18/28px | Semibold |
 | Page or resource title, page-level form section, key metric | 24/32px | Semibold |
-| Code, SQL, query values | 14/20px | Regular mono |
 | Monaco, including diff and placeholder | 14/24px | Regular mono |
 
 - MUST use the role that matches the information hierarchy.
@@ -143,7 +153,7 @@ fallbacks for unsupported scripts and offline font failures. Use
   Shared overlay titles, group labels and results use the `typography`
   recipes in `styles.stylex.ts`. Markdown retains heading levels, bold (700)
   and italic emphasis; inline code must not enlarge the line box.
-- Use `text-xs`, `text-sm`, `text-base`, `text-lg`, and `text-2xl` with
+- Use `text-xs`, `text-compact`, `text-sm`, `text-base`, `text-lg`, and `text-2xl` with
   their default line heights. Use `font-medium` for 500 and `font-semibold`
   for 600. Keep the same role when switching a title into edit mode.
 - Compact controls retain their shared size variant. Touch input text may
@@ -174,6 +184,13 @@ Use semantic utilities backed by CSS custom properties:
 
 - Use `solid` for a primary action and the quieter `selected` tint to
   indicate an active mode. A default `ghost` button is neutral.
+- Disabled buttons retain their resting colors on hover and press, including
+  when disabled with `aria-disabled`. Reserve space for the longer translated
+  label when an action switches to a pending state.
+- SQL Editor placeholders and secondary text must reach 4.5:1 on plain,
+  tinted and selected surfaces. Adjust rendered colors, not stored themes.
+- Mark SQL result selection independently of keyboard focus. Pair the tint
+  with a visible row or column edge, or an inset ring for a single cell.
 - Use `text-accent` for links. It resolves to a higher-contrast foreground
   than the selection fill on the default theme. Use `hover:text-main` for a
   color change; `hover:text-accent-hover` can match the resting color.
@@ -191,14 +208,15 @@ Use semantic utilities backed by CSS custom properties:
 
 ### Borders, Corners, Focus, And Layers
 
-- Use `rounded-xs` for compact controls and textual labels, including status
-  badges, tags, and selected tokens. Use `rounded-sm` for ordinary framed
-  surfaces, and `rounded-full` only for circular controls, avatars, and
-  lifecycle status stamps that must remain distinct from adjacent actions.
-  A comment card, and a group frame that holds comment cards, use
-  `rounded-lg`, so the card reads as laid on the statement rather than as a
-  panel of it. The scanner allows `rounded-lg` only in the files that draw
-  them; every other surface keeps the scale.
+- Use `rounded-xs` (4px) for controls, checkboxes, badges, tags, selected
+  tokens, menu items and tooltips, including Agent. Use `rounded-sm` (6px)
+  for panels, framed tables, popovers and menus. Reserve `rounded-lg` (8px)
+  for dialogs, comment cards and their group frames. Use `rounded-full`
+  only for circular controls, avatars and lifecycle status stamps.
+- Only menus, popovers and dialogs cast shadows. Use borders to separate
+  adjacent panels and sheets. Preserve focus and selection rings.
+- Bound menus to the available viewport and scroll long lists. Compact and
+  regular items have 32px and 36px minimum heights respectively.
 - Use `border-control-outline` when the boundary identifies a field, checkbox
   or radio. Essential boundaries and focus indicators need at least 3:1
   contrast on their surrounding surfaces. Keep keyboard focus visible on
@@ -210,6 +228,15 @@ Use semantic utilities backed by CSS custom properties:
   `border-block-border`.
 - Interactive elements MUST have a visible keyboard focus state. Prefer the
   focus behavior owned by the shared primitive.
+- Use `field-focus` for input-like controls and picker triggers. Strengthen
+  the 1px `control-outline` border on hover. Focus uses the theme's
+  `indicator` for the border and a 2px halo at 15% opacity. Keyboard navigation
+  adds a separate 1px outline with a 2px offset. Invalid fields use the
+  error color instead.
+- For composite inputs, apply `field-group` to the visible frame. Show one
+  indicator when editing, not a second ring inside it. Give embedded actions
+  their own keyboard indicator. Don't apply the field recipe to action
+  buttons, checkboxes, radio buttons, or selection highlights.
 - Use the `overlay`, `agent`, and `critical` semantic layer families described
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
@@ -246,7 +273,7 @@ or icon size at the caller.
 
 The owning surface selects density; the presence of a Copy label does not.
 For example, Data Explorer keeps a regular `md` Copy split command beside its
-36px search field, while the SQL result view uses a compact `sm` action group.
+32px search field, while the SQL result view uses a compact `sm` action group.
 Measure the entire group, including borders and wrappers, against neighboring
 controls. Its local bordered view selector has a 28px outer minimum while
 retaining compact segment content; this is not a global segmented-control size
@@ -259,13 +286,13 @@ contract. Keep square tool dimensions stable when their emphasis changes.
 | --- | --- |
 | Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
 | Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
-| Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
-| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 36px height, 12px padding, 14/20px text, a 16px icon, and an 8px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
+| Form field suffix | Icon-only `md`: 32px square with a 16px icon when paired with a 32px field. Read-only content does not justify a smaller Copy target. |
+| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 32px height, 12px padding, 13/20px text, a 16px icon, and a 6px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
 | Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The Copy/caret split retains primary `solid` emphasis, with a subtle contrasting divider; Cancel remains neutral `secondary`. Both commands and the keyboard hint MUST share the 24px height. Keep 16px menu icons; standalone Copy all follows its owning toolbar's density instead. |
 | Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
-| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
-| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 36px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
-| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 14/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
+| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than applying the ordinary field suffix size to its inner controls. |
+| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 32px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
+| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 13/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
 | Diagram image capture | Keep the canvas-owned toolbar contract. Image capture/download is not an ordinary text-copy utility; do not replace its role or geometry with the text-copy default. |
 
 - Icon-only Copy commands MUST have a localized, contextual accessible name
@@ -705,7 +732,8 @@ The required structure is:
 </SheetContent>
 ```
 
-- `SheetHeader` and `SheetFooter` remain visible. Only `SheetBody` scrolls.
+- Cap sheet widths at the viewport. `SheetHeader` and `SheetFooter` remain
+  visible. Only `SheetBody` scrolls.
 - Header, body, and footer use 24px horizontal padding and 16px vertical
   padding. Footer buttons use an 8px gap.
 - Every sheet has an accessible `SheetTitle`. Use a visually hidden title only
@@ -802,6 +830,7 @@ needs a new reusable size.
   authorization check. Do not stack another confirmation over an existing
   workflow that already reviews and acknowledges the same action.
 - Dialog content has 24px padding by default. Do not add an inner padding shell.
+  Leave 16px viewport gutters, allow vertical scrolling and wrap footer actions.
 - The primary action is last in reading order. A destructive action uses the
   destructive variant and names the operation precisely.
 - Dialog and alert-dialog content MUST have an accessible title and a concise
@@ -946,6 +975,9 @@ A resource table is composed in this order:
   usefulness.
 - Use horizontal scrolling for genuinely tabular comparisons; do not turn an
   operational data table into unrelated cards solely for mobile.
+- Keep horizontal scrolling local to the table and row actions reachable in
+  every view. Center loading and empty states in the visible scroll area, not
+  across offscreen columns.
 - Sticky headers and columns MAY be used when they materially improve long or
   wide comparisons. Their layers remain local to the table and below semantic
   overlays.

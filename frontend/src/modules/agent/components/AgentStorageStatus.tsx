@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { agentControlIconSize } from "@/components/ui/styles.stylex";
+import { agentDecisionClassName } from "./AgentActionGroup";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
@@ -151,7 +152,7 @@ export function AgentStorageStatus({
             <Button
               appearance="outline"
               size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              className={agentDecisionClassName}
               disabled={pending}
               onClick={() => setConfirmationOpen(false)}
             >
@@ -160,7 +161,7 @@ export function AgentStorageStatus({
             <Button
               variant="destructive"
               size="md"
-              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              className={agentDecisionClassName}
               disabled={disabled || pending || !onFreeSpaceAndRetry}
               aria-busy={pending}
               onClick={() => void freeSpaceAndRetry()}

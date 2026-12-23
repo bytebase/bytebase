@@ -168,13 +168,16 @@ describe("ProjectSidebar", () => {
 
       expect(item, label).toBeTruthy();
       for (const className of [
+        "min-h-9",
+        "h-auto",
+        "gap-2",
         "text-main",
         "text-sm",
         "leading-5",
         item?.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal",
         "hover:bg-link-hover",
       ]) {
-        expect(item?.classList.contains(className), label).toBe(true);
+        expect(item?.classList.contains(className), `${label}: ${className}`).toBe(true);
       }
       for (const className of ["outline-item", "text-control", "text-inherit"]) {
         expect(item?.classList.contains(className), label).toBe(false);

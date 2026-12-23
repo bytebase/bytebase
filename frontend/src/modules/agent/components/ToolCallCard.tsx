@@ -419,7 +419,7 @@ export function ToolCallCard({
                 : t("agent.tool-ask-user-input")}
           </div>
           <div className="text-control-light">{t("agent.tool-prompt")}</div>
-          <pre className="whitespace-pre-wrap break-all text-control">
+          <pre className="text-compact whitespace-pre-wrap break-all text-control">
             {askPrompt}
           </pre>
           {askDefaultValue && (
@@ -427,7 +427,7 @@ export function ToolCallCard({
               <div className="text-control-light">
                 {t("agent.tool-default-value")}
               </div>
-              <pre className="whitespace-pre-wrap break-all text-control">
+              <pre className="text-compact whitespace-pre-wrap break-all text-control">
                 {askDefaultValue}
               </pre>
             </>
@@ -460,7 +460,7 @@ export function ToolCallCard({
           {askResponse && (
             <>
               <div className="text-control-light">{t("agent.tool-answer")}</div>
-              <pre className="whitespace-pre-wrap break-all text-control">
+              <pre className="text-compact whitespace-pre-wrap break-all text-control">
                 {askResponse.answer}
               </pre>
               {askResponse.kind === "choose" && (
@@ -468,7 +468,7 @@ export function ToolCallCard({
                   <div className="text-control-light">
                     {t("agent.tool-value")}
                   </div>
-                  <pre className="whitespace-pre-wrap break-all text-control">
+                  <pre className="text-compact whitespace-pre-wrap break-all text-control">
                     {askResponse.value}
                   </pre>
                 </>
@@ -483,7 +483,7 @@ export function ToolCallCard({
       return (
         <>
           <div className="text-control-light">{t("agent.result")}</div>
-          <pre className="whitespace-pre-wrap break-all text-control">
+          <pre className="text-compact whitespace-pre-wrap break-all text-control">
             {doneText}
           </pre>
         </>
@@ -493,7 +493,7 @@ export function ToolCallCard({
     return (
       <>
         <div className="text-control-light">{t("agent.args")}</div>
-        <pre className="whitespace-pre-wrap break-all text-control">
+        <pre className="text-compact whitespace-pre-wrap break-all text-control">
           {formatJson(toolCall.arguments)}
         </pre>
         {resultText && (
@@ -507,7 +507,7 @@ export function ToolCallCard({
                     : t("agent.query-result.preview-partial")}
                 </div>
               )}
-            <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap break-all text-control">
+            <pre className="text-compact max-h-32 overflow-y-auto whitespace-pre-wrap break-all text-control">
               {formatJson(resultText)}
             </pre>
           </>

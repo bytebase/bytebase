@@ -445,7 +445,7 @@ function MemberTable({
   };
 
   return (
-    <div className="border rounded-sm overflow-hidden">
+    <div className="border rounded-sm overflow-x-auto">
       <Table>
         <TableHeader>
           <TableRow className="bg-control-bg">
@@ -756,7 +756,7 @@ function MemberTableByRole({
   };
 
   return (
-    <div className="border rounded-sm overflow-hidden">
+    <div className="border rounded-sm overflow-x-auto">
       <Table>
         <TableBody striped={false}>
           {roleToBindings.map(({ role, members }) => {
@@ -968,7 +968,7 @@ function ExpirationChip({
       size="xs"
       type="button"
       className={cn(
-        "px-2.5 py-1 text-xs rounded-sm border",
+        "px-2.5 py-1 text-xs rounded-xs border",
         selected ? "border-accent" : "bg-background border-control-border"
       )}
       onClick={onClick}
@@ -1936,7 +1936,7 @@ function EditMemberRoleDrawer({
                             <span className="text-sm text-control-light">
                               {t("cel.condition.self")}
                             </span>
-                            <pre className="whitespace-pre-wrap break-all text-sm">
+                            <pre className="whitespace-pre-wrap break-all text-compact">
                               {binding.condition?.expression}
                             </pre>
                           </div>
@@ -2411,10 +2411,10 @@ export function MembersPage({ projectId }: { projectId?: string }) {
           value={memberSearchText}
           onChange={(e) => setMemberSearchText(e.target.value)}
         />
-        <div className="flex items-center gap-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PermissionGuard {...setIamPolicyPermissionGuard}>
             {({ disabled }) => (
-              <div className="flex items-center gap-x-2">
+              <span className="flex flex-wrap items-center gap-2">
                 {memberViewTab === "MEMBERS" && (
                   <MemberActionConfirmation
                     title={t("settings.members.revoke-selected-title", {
@@ -2457,7 +2457,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                   <Plus />
                   {t("settings.members.grant-access")}
                 </Button>
-              </div>
+              </span>
             )}
           </PermissionGuard>
           {requestRoleButtonState.visible &&

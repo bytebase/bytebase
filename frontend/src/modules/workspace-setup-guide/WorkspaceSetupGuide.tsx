@@ -226,7 +226,7 @@ export function WorkspaceSetupGuide() {
     <>
       <div
         data-testid="workspace-setup-guide"
-        className="flex w-full shrink-0 items-center gap-x-2 border-t border-block-border bg-background px-4 py-3 shadow-[0_-2px_10px_rgba(0,0,0,0.04)] 2xl:gap-x-4 2xl:px-5 2xl:py-4"
+        className="flex w-full shrink-0 items-center gap-x-2 border-t border-block-border bg-background px-4 py-3 2xl:gap-x-4 2xl:px-5 2xl:py-4"
       >
         <div className="flex min-w-0 flex-1 items-center gap-x-2 overflow-hidden 2xl:gap-x-4">
           <div className="flex shrink-0 items-center gap-x-1">
@@ -268,7 +268,7 @@ export function WorkspaceSetupGuide() {
                     type="button"
                     appearance="secondary"
                     tabIndex={-1}
-                    className="inline-flex h-auto items-center justify-start gap-x-1 rounded-sm px-2.5 py-1.5 text-sm font-medium whitespace-nowrap 2xl:gap-x-2 2xl:px-3 2xl:py-2"
+                    className="inline-flex h-auto items-center justify-start gap-x-1 rounded-xs px-2.5 py-1.5 text-sm font-medium whitespace-nowrap 2xl:gap-x-2 2xl:px-3 2xl:py-2"
                   >
                     {step.done ? (
                       <CheckCircle className="size-4 2xl:size-5" />
@@ -315,7 +315,7 @@ export function WorkspaceSetupGuide() {
                         type="button"
                         appearance="secondary"
                         data-testid="compact-active-step"
-                        className="inline-flex h-auto w-full min-w-0 items-center justify-start gap-x-1 rounded-sm bg-accent/10 px-2.5 py-1.5 text-sm font-medium text-accent 2xl:gap-x-2 2xl:px-3 2xl:py-2"
+                        className="inline-flex h-auto w-full min-w-0 items-center justify-start gap-x-1 rounded-xs bg-accent/10 px-2.5 py-1.5 text-sm font-medium text-accent 2xl:gap-x-2 2xl:px-3 2xl:py-2"
                         disabled={compactStep.blocked}
                         onClick={() => onSelectStep(compactStep)}
                       >
@@ -400,7 +400,7 @@ export function WorkspaceSetupGuide() {
                           appearance="secondary"
                           data-testid={`setup-step-${step.definition.id}`}
                           className={cn(
-                            "inline-flex h-auto items-center justify-start gap-x-1 rounded-sm px-2.5 py-1.5 text-sm font-medium whitespace-nowrap 2xl:gap-x-2 2xl:px-3 2xl:py-2",
+                            "inline-flex h-auto items-center justify-start gap-x-1 rounded-xs px-2.5 py-1.5 text-sm font-medium whitespace-nowrap 2xl:gap-x-2 2xl:px-3 2xl:py-2",
                             highlighted
                               ? "bg-accent/10 text-accent"
                               : step.done
@@ -448,7 +448,7 @@ export function WorkspaceSetupGuide() {
                   query={primaryAction.query}
                   openInNewTab
                   size="sm"
-                  className="2xl:h-9 2xl:gap-1.5 2xl:px-3"
+                  className="2xl:h-8 2xl:gap-1.5 2xl:px-3"
                   label={t("workspace-setup-guide.actions.query")}
                 />
               </span>
@@ -459,10 +459,10 @@ export function WorkspaceSetupGuide() {
             aria-label={t("workspace-setup-guide.dismiss")}
             appearance="secondary"
             size="sm"
-            className="text-control-light hover:text-control 2xl:h-9"
+            className="text-control-light hover:text-control w-7 shrink-0 px-0 2xl:size-8"
             onClick={handleDismiss}
           >
-            <X className="size-4 2xl:size-5" />
+            <X className="size-4" />
           </Button>
         </div>
       </div>

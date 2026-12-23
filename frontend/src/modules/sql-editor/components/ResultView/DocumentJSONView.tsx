@@ -283,7 +283,7 @@ export function DocumentJSONView({
                 }
                 size="xs"
                 appearance="outline"
-                className="bg-background shadow-sm"
+                className="bg-background"
                 aria-label={t("common.copy-document")}
                 onClick={() =>
                   void handleCopyDocument(copyAction.documentIndex)

@@ -49,7 +49,7 @@ export function VersionMenuItem({ onCloseMenu }: { onCloseMenu: () => void }) {
 
         {!serverInfo?.saas ? (
           <>
-            <div className="flex w-full items-center justify-between gap-x-2 rounded-sm px-0 py-1 text-left text-sm text-control">
+            <div className="flex w-full items-center justify-between gap-x-2 rounded-xs px-0 py-1 text-left text-sm text-control">
               <span className="flex items-center gap-x-2">
                 {formattedVersion}
               </span>

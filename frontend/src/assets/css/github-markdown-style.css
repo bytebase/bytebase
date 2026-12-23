@@ -841,8 +841,8 @@
 .markdown-body pre {
   padding: 16px;
   overflow: auto;
-  font-size: var(--text-sm);
-  line-height: var(--text-sm--line-height);
+  font-size: var(--text-compact);
+  line-height: var(--text-compact--line-height);
   background-color: #f6f8fa;
   border-radius: var(--radius-sm);
 }

@@ -150,7 +150,7 @@ export function InfoPanelContent({ engine, section }: InfoPanelContentProps) {
       {snippet.codeBlock && (
         <div className="flex flex-col gap-y-1">
           <div className="flex flex-row items-start gap-x-2">
-            <pre className="flex-1 min-w-0 w-full px-3 py-2 border border-control-border bg-control-bg whitespace-pre-line rounded-xs overflow-x-auto text-xs">
+            <pre className="flex-1 min-w-0 w-full px-3 py-2 border border-control-border bg-control-bg whitespace-pre-line rounded-xs overflow-x-auto text-compact">
               <code>{snippet.codeBlock.code}</code>
             </pre>
             <CopyButton

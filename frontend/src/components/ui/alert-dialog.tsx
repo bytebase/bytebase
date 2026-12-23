@@ -48,9 +48,9 @@ function AlertDialogContent({
         ref={ref}
         className={cn(
           `fixed left-1/2 top-1/2 ${LAYER_SURFACE_CLASS} -translate-x-1/2 -translate-y-1/2`,
-          "w-full max-w-md",
+          "w-[calc(100vw-2rem)] max-w-md",
           "max-h-[calc(100dvh-2rem)] overflow-y-auto",
-          "rounded-sm bg-background p-6 shadow-lg",
+          "rounded-lg bg-background p-6 shadow-lg",
           className
         )}
         {...props}
@@ -92,7 +92,7 @@ function AlertDialogDescription({
 function AlertDialogFooter({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
-      className={cn("mt-4 flex justify-end gap-x-2", className)}
+      className={cn("mt-4 flex flex-wrap justify-end gap-2", className)}
       {...props}
     />
   );

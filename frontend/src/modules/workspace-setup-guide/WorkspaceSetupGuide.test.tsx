@@ -551,8 +551,8 @@ describe("WorkspaceSetupGuide", () => {
       "sm"
     );
     const action = screen.getByTestId("active-action");
-    expect(action).toHaveClass("2xl:h-9", "2xl:px-3");
-    expect(action).not.toHaveClass("2xl:text-sm");
+    expect(action).toHaveClass("2xl:h-8", "2xl:px-3");
+    expect(action).not.toHaveClass("2xl:text-sm", "2xl:text-compact");
 
     const viewport = screen.getByTestId("guide-step-viewport");
     const measurement = screen.getByTestId("guide-step-measurement");

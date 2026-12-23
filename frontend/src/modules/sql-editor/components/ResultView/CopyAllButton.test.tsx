@@ -65,7 +65,7 @@ describe("CopyAllButton", () => {
     const formatButton = screen.getByRole("button", {
       name: "common.copy-format",
     });
-    expect(formatButton).toHaveClass("h-7", "w-6", "px-0");
+    expect(formatButton).toHaveClass("h-7", "w-7", "px-0");
     expect(formatButton.querySelector("svg")).toHaveAttribute("width", "14");
     fireEvent.click(button);
     await waitFor(() => {
@@ -78,12 +78,12 @@ describe("CopyAllButton", () => {
   test("uses the complete regular density when the toolbar selects md", () => {
     renderCopy(Engine.POSTGRES, false, "md");
     const button = screen.getByRole("button", { name: "common.copy-all" });
-    expect(button).toHaveClass("h-9", "px-3", "text-sm", "leading-5", "gap-2");
+    expect(button).toHaveClass("h-8", "px-3", "text-compact", "leading-5", "gap-1.5");
     expect(button.querySelector("svg")).toHaveAttribute("width", "16");
     const formatButton = screen.getByRole("button", {
       name: "common.copy-format",
     });
-    expect(formatButton).toHaveClass("h-9", "w-8", "px-0");
+    expect(formatButton).toHaveClass("h-8", "w-8", "px-0");
     expect(formatButton.querySelector("svg")).toHaveAttribute("width", "16");
   });
 

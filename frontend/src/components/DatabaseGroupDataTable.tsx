@@ -207,7 +207,7 @@ export function DatabaseGroupDataTable({
                             size="xs"
                             className={cn(
                               "flex items-center justify-end opacity-60",
-                              "hover:opacity-100 hover:bg-background hover:shadow-xs rounded-sm"
+                              "hover:opacity-100 hover:bg-background rounded-xs"
                             )}
                             onClick={(e) => handleExternalLink(e, group)}
                             aria-label={t("common.view-details")}
