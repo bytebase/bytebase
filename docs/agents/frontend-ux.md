@@ -565,16 +565,7 @@ behavior:
   whether the surrounding form saves it immediately or later. Its label names
   the enabled behavior or state, such as "Use SSH tunnel", "Production
   environment", or "Sync all databases". The off state MUST have a clear,
-  meaningful result.
-- Put a switch's label before the switch, because text after a switch reads as
-  its current state. The label stays the same in both states, and no "On" or
-  "Off" text accompanies the switch. When the result of a state is not obvious,
-  say it in a line below the label; that line MAY change with the state.
-  Reference: [NN/g toggle-switch guidelines](https://www.nngroup.com/articles/toggle-switch-guidelines/),
-  which warn that a lone state word can be mistaken for the label.
-- The switch directly follows its label; do not align it to the far end of the
-  row. In a `FormField`, the field title is the label and the switch is the
-  field's control; do not repeat the label beside it.
+  meaningful result. See [Switch Patterns](#switch-patterns) for placement.
 - Use `Checkbox` for selection or acknowledgement: selecting one or more
   items, including an optional item in a submission, accepting terms, or
   confirming a destructive action. A grouped set of independent requirements,
@@ -595,6 +586,29 @@ behavior:
   unnecessary.
 - Do not use `SegmentedControl` for ordinary form values. Reserve it for
   compact view or mode controls outside forms.
+
+### Switch Patterns
+
+- **Control pattern (default):** For a standalone setting in a form, dialog,
+  sheet, or toolbar, put the switch first, 8px before its label. Align any
+  description under the label. In a dense horizontal form with a separate
+  label column, keep the switch at the start of the control column and do
+  not repeat the field title.
+- **Layout pattern (settings list):** For a list of independent settings,
+  place each title and description together at the start of the row. Align
+  switches in one trailing column, with at least 16px between text and
+  control. The list owns the 16px vertical padding per side and the 1px
+  `block-border` divider between rows. Do not position each switch immediately
+  after a variable-length title.
+- Keep the pattern at all widths. When the switch and label share a row,
+  align the switch with the first line of the label. Let text wrap without
+  shrinking the switch or reducing thumb travel.
+- Use one visible label as the accessible name. For a separate title, use
+  `aria-labelledby`; associate help text with `aria-describedby`. Keep the
+  label stable in both states. Do not add "On" or "Off" beside the switch.
+  If the outcome needs explanation, the description MAY change with the state.
+
+See the [control and layout mockup](../design/product-ui-redesign.md#switch-patterns).
 
 ### Dense Horizontal Forms
 
