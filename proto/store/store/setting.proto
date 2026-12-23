@@ -181,8 +181,8 @@ message WorkspaceProfileSetting {
   string directory_sync_token_hash = 27;
 
   // The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
-  // TRANSACTION_CONTROL entries in the logs of DONE task runs. 0 keeps them
-  // forever.
+  // TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task
+  // runs. 0 keeps them forever.
   int32 task_run_log_retention_days = 28;
 }
 

@@ -4211,7 +4211,7 @@
         "task-run-log": {
           "keep-forever": "Keep forever",
           "retention": "Statement retention",
-          "retention-description": "Executed statements in the logs of successful task runs are permanently deleted after this period, including in existing logs. The rest of each log, and the logs of failed and canceled task runs, are kept.",
+          "retention-description": "Executed statements in the logs of finished task runs, including failed and canceled ones, are permanently deleted after this period. This also applies to existing logs. Each run's status, error message and other log entries are kept.",
           "self": "Task run log"
         },
         "title": "Workspace title",

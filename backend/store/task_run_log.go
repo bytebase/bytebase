@@ -14,9 +14,15 @@ import (
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
-// commandLogPurgeBatchSize is how many task runs one transaction cleans. It is
-// small because each can have millions of entries.
-const commandLogPurgeBatchSize = 20
+const (
+	// commandLogPurgeListSize is how many expired task runs one scan of task_run
+	// lists. Finding them for each batch instead would read the ones already
+	// marked every time.
+	commandLogPurgeListSize = 10000
+	// commandLogPurgeBatchSize is how many task runs one transaction cleans. It is
+	// small because each can have millions of entries.
+	commandLogPurgeBatchSize = 20
+)
 
 type TaskRunLog struct {
 	T       time.Time
@@ -113,53 +119,102 @@ func (s *Store) ListTaskRunLogs(ctx context.Context, projectID string, taskRunUI
 }
 
 // PurgeExpiredCommandLogs permanently deletes the statement and transaction
-// entries in the logs of some DONE task runs that are older than their
+// entries in the logs of some finished task runs that are older than their
 // workspace's log retention period, and marks those task runs. It returns how
 // many it marked, which is 0 once none are left. Concurrent calls skip each
 // other's task runs.
 func (s *Store) PurgeExpiredCommandLogs(ctx context.Context) (int64, error) {
 	// The age is compared as an interval, because subtracting a very long period
 	// from now() is out of range and would fail the query for every workspace.
-	// updated_at stays, because the API returns it as the task run's update time.
-	q := qb.Q().Space(`
-		WITH expired AS (
-			SELECT task_run.project, task_run.id
-			FROM task_run
-			JOIN project ON project.resource_id = task_run.project
-			JOIN setting ON setting.workspace = project.workspace AND setting.name = ?
-			WHERE task_run.status = ?
-				AND task_run.payload->'commandLogPurged' IS NULL
-				AND (setting.value->>'taskRunLogRetentionDays')::INTEGER > 0
-				AND now() - task_run.updated_at > make_interval(days => (setting.value->>'taskRunLogRetentionDays')::INTEGER)
-			LIMIT ?
-			FOR UPDATE OF task_run SKIP LOCKED
-		), deleted AS (
-			DELETE FROM task_run_log USING expired
-			WHERE task_run_log.project = expired.project
-				AND task_run_log.task_run_id = expired.id
-				AND task_run_log.payload->>'type' IN (?, ?, ?)
-			RETURNING task_run_log.project, task_run_log.task_run_id
-		), purged AS (
-			SELECT DISTINCT project, task_run_id FROM deleted
-		)
-		UPDATE task_run
-		SET payload = task_run.payload || jsonb_build_object('commandLogPurged', EXISTS (
-			SELECT 1 FROM purged WHERE purged.project = task_run.project AND purged.task_run_id = task_run.id
-		))
-		FROM expired
-		WHERE task_run.project = expired.project AND task_run.id = expired.id
-	`, storepb.SettingName_WORKSPACE_PROFILE.String(), storepb.TaskRun_DONE.String(), commandLogPurgeBatchSize,
-		storepb.TaskRunLog_COMMAND_EXECUTE.String(), storepb.TaskRunLog_COMMAND_RESPONSE.String(),
-		// Without the statements, BEGIN and COMMIT would read as an empty transaction.
-		storepb.TaskRunLog_TRANSACTION_CONTROL.String())
+	expired := qb.Q().Space(`
+		SELECT task_run.project, task_run.id
+		FROM task_run
+		JOIN project ON project.resource_id = task_run.project
+		JOIN setting ON setting.workspace = project.workspace AND setting.name = ?
+		WHERE task_run.status IN (?, ?, ?)
+			AND task_run.payload->'commandLogPurged' IS NULL
+			AND (setting.value->>'taskRunLogRetentionDays')::INTEGER > 0
+			AND now() - task_run.updated_at > make_interval(days => (setting.value->>'taskRunLogRetentionDays')::INTEGER)
+	`, storepb.SettingName_WORKSPACE_PROFILE.String(),
+		storepb.TaskRun_DONE.String(), storepb.TaskRun_FAILED.String(), storepb.TaskRun_CANCELED.String())
 
+	projectIDs, taskRunUIDs, err := s.listTaskRunKeys(ctx, qb.Q().Space("? LIMIT ?", expired, commandLogPurgeListSize))
+	if err != nil {
+		return 0, errors.Wrapf(err, "failed to list expired task run logs")
+	}
+	var total int64
+	for start := 0; start < len(taskRunUIDs); start += commandLogPurgeBatchSize {
+		end := min(start+commandLogPurgeBatchSize, len(taskRunUIDs))
+		// The conditions are checked again, because the setting can change and another
+		// replica can clean the same task runs in the meantime. updated_at stays,
+		// because the API returns it as the task run's update time.
+		q := qb.Q().Space(`
+			WITH expired AS (
+				?
+				AND (task_run.project, task_run.id) IN (SELECT * FROM unnest(?::TEXT[], ?::BIGINT[]))
+				FOR UPDATE OF task_run SKIP LOCKED
+			), deleted AS (
+				DELETE FROM task_run_log USING expired
+				WHERE task_run_log.project = expired.project
+					AND task_run_log.task_run_id = expired.id
+					AND task_run_log.payload->>'type' IN (?, ?, ?)
+				RETURNING task_run_log.project, task_run_log.task_run_id
+			), purged AS (
+				SELECT DISTINCT project, task_run_id FROM deleted
+			)
+			UPDATE task_run
+			SET payload = task_run.payload || jsonb_build_object('commandLogPurged', EXISTS (
+				SELECT 1 FROM purged WHERE purged.project = task_run.project AND purged.task_run_id = task_run.id
+			))
+			FROM expired
+			WHERE task_run.project = expired.project AND task_run.id = expired.id
+		`, expired, projectIDs[start:end], taskRunUIDs[start:end],
+			storepb.TaskRunLog_COMMAND_EXECUTE.String(), storepb.TaskRunLog_COMMAND_RESPONSE.String(),
+			// Without the statements, BEGIN and COMMIT would read as an empty transaction.
+			storepb.TaskRunLog_TRANSACTION_CONTROL.String())
+
+		query, args, err := q.ToSQL()
+		if err != nil {
+			return total, errors.Wrapf(err, "failed to build sql")
+		}
+		result, err := s.GetDB().ExecContext(ctx, query, args...)
+		if err != nil {
+			return total, errors.Wrapf(err, "failed to purge task run logs")
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return total, errors.Wrapf(err, "failed to count purged task run logs")
+		}
+		total += count
+	}
+	return total, nil
+}
+
+// listTaskRunKeys returns the project and ID of each task run q selects.
+func (s *Store) listTaskRunKeys(ctx context.Context, q *qb.Query) ([]string, []int64, error) {
 	query, args, err := q.ToSQL()
 	if err != nil {
-		return 0, errors.Wrapf(err, "failed to build sql")
+		return nil, nil, errors.Wrapf(err, "failed to build sql")
 	}
-	result, err := s.GetDB().ExecContext(ctx, query, args...)
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
 	if err != nil {
-		return 0, errors.Wrapf(err, "failed to purge task run logs")
+		return nil, nil, errors.Wrapf(err, "failed to query")
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+
+	var projectIDs []string
+	var taskRunUIDs []int64
+	for rows.Next() {
+		var projectID string
+		var taskRunUID int64
+		if err := rows.Scan(&projectID, &taskRunUID); err != nil {
+			return nil, nil, errors.Wrapf(err, "failed to scan")
+		}
+		projectIDs = append(projectIDs, projectID)
+		taskRunUIDs = append(taskRunUIDs, taskRunUID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, errors.Wrapf(err, "failed to query")
+	}
+	return projectIDs, taskRunUIDs, nil
 }

@@ -4211,7 +4211,7 @@
         "task-run-log": {
           "keep-forever": "Conservar para siempre",
           "retention": "Retención de sentencias",
-          "retention-description": "Las sentencias ejecutadas en los registros de las ejecuciones de tareas correctas se eliminan de forma permanente tras este período, también en los registros existentes. Se conservan el resto de cada registro y los registros de las ejecuciones fallidas y canceladas.",
+          "retention-description": "Las sentencias ejecutadas en los registros de las ejecuciones de tareas finalizadas, incluidas las fallidas y canceladas, se eliminan de forma permanente tras este período. Esto también se aplica a los registros existentes. Se conservan el estado, el mensaje de error y las demás entradas del registro de cada ejecución.",
           "self": "Registro de ejecución de tareas"
         },
         "title": "Nombre del espacio de trabajo",

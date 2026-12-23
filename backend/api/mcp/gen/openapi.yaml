@@ -27190,7 +27190,7 @@ components:
           format: int32
           description: |-
             The number of days to keep the executed statements in the logs of
-             successful task runs. Older ones are deleted permanently, including those
+             finished task runs. Older ones are deleted permanently, including those
              logged before this was set. 0 keeps them forever.
       title: WorkspaceProfileSetting
       additionalProperties: false

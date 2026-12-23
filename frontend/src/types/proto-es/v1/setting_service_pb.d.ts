@@ -755,7 +755,7 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
 
   /**
    * The number of days to keep the executed statements in the logs of
-   * successful task runs. Older ones are deleted permanently, including those
+   * finished task runs. Older ones are deleted permanently, including those
    * logged before this was set. 0 keeps them forever.
    *
    * @generated from field: int32 task_run_log_retention_days = 28;

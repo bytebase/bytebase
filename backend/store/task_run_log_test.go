@@ -111,14 +111,44 @@ func TestPurgeExpiredCommandLogs(t *testing.T) {
 		require.Zero(t, f.purge(t))
 	})
 
-	t.Run("keeps the logs of runs that are not done", func(t *testing.T) {
+	t.Run("cleans the logs of failed and canceled runs", func(t *testing.T) {
 		t.Parallel()
 		f := newTaskRunLogFixture(t)
-		for _, status := range []string{"FAILED", "CANCELED", "RUNNING"} {
+		f.exec(t, "UPDATE task_run SET status = CASE project WHEN 'a' THEN 'FAILED' ELSE 'CANCELED' END")
+
+		require.Equal(t, int64(2), f.purge(t))
+		for _, project := range []string{"a", "b"} {
+			require.Equal(t, kept, f.logTypes(t, project))
+			require.True(t, f.taskRun(t, project).PayloadProto.GetCommandLogPurged())
+		}
+	})
+
+	t.Run("keeps the logs of runs that have not finished", func(t *testing.T) {
+		t.Parallel()
+		f := newTaskRunLogFixture(t)
+		for _, status := range []string{"PENDING", "AVAILABLE", "RUNNING"} {
 			f.exec(t, "UPDATE task_run SET status = '"+status+"'")
 			require.Zero(t, f.purge(t), status)
 		}
 		require.Equal(t, all, f.logTypes(t, "a"))
+	})
+
+	t.Run("cleans more runs than one batch holds", func(t *testing.T) {
+		t.Parallel()
+		f := newTaskRunLogFixture(t)
+		f.exec(t, `
+			INSERT INTO task_run (id, project, task_id, attempt, status, updated_at)
+				SELECT id, 'a', 101, id, 'DONE', now() - INTERVAL '60 days' FROM generate_series(201, 245) id
+		`)
+		f.exec(t, `
+			INSERT INTO task_run_log (project, task_run_id, payload)
+				SELECT 'a', id, '{"type": "COMMAND_EXECUTE"}' FROM generate_series(201, 245) id
+		`)
+
+		require.Equal(t, int64(47), f.purge(t))
+		var left int
+		require.NoError(t, f.db.QueryRowContext(f.ctx, "SELECT COUNT(*) FROM task_run_log WHERE project = 'a' AND task_run_id > 200").Scan(&left))
+		require.Zero(t, left)
 	})
 
 	t.Run("the longest period is not an error", func(t *testing.T) {

@@ -8,7 +8,7 @@ log.
 
 **Fast statements are logged in groups, so the log grows with run time instead of statement count.
 Logs are still kept forever by default. A workspace can set a retention period, after which the
-statement and transaction entries of successful runs are deleted. The log stays in PostgreSQL.**
+statement and transaction entries of finished runs are deleted. The log stays in PostgreSQL.**
 
 ## Problem
 
@@ -177,18 +177,19 @@ into groups, and a hung statement takes longer to appear.
 
 ### What is deleted
 
-Nothing, until a workspace sets a retention period. After that, once a `DONE` run is older than the
-period, its `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and `TRANSACTION_CONTROL` rows are deleted. Without
-the statements, a `BEGIN` followed by a `COMMIT` would look like an empty transaction.
+Nothing, until a workspace sets a retention period. After that, once a `DONE`, `FAILED` or `CANCELED`
+run is older than the period, its `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and `TRANSACTION_CONTROL`
+rows are deleted. Without the statements, a `BEGIN` followed by a `COMMIT` would look like an empty
+transaction.
 
 | Kept | Why |
 |---|---|
 | Backup, sync, retry, release file, diff and gh-ost entries | Few per run, and rollback and the changelog page need them |
-| Every entry of `FAILED` and `CANCELED` runs | They show which statement stopped the run |
-| The sheet, task run and changelog | They record what ran, when and with what result |
+| The sheet, task run and changelog | They record what ran, when and with what result. The task run holds a failed run's error message |
 
 The period applies to existing logs too, so setting it also clears large logs written before Part 1.
-Large logs of failed runs stay.
+Failed runs are included, because a migration that keeps failing would otherwise add to the table
+forever.
 
 ### Setting
 
@@ -207,26 +208,32 @@ deletion is permanent and also applies to existing logs.
 ### Deletion
 
 `DataCleaner` gets one more hourly cleanup. The hourly cleanups move to their own goroutine, so that a
-long one does not hold up stale run detection. The new one repeats a single SQL statement until it
-finds nothing:
+long one does not hold up stale run detection. The new one repeats these steps until it finds
+nothing:
 
-1. Pick up to 20 `DONE` task runs that are older than their workspace's period, by `updated_at`, and
-   have no `commandLogPurged` mark. Lock them with `FOR UPDATE SKIP LOCKED`.
-2. Delete their `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and `TRANSACTION_CONTROL` rows.
-3. Set `commandLogPurged` in each run's `payload`: true when rows were deleted, false when there were
+1. List up to 10,000 `DONE`, `FAILED` or `CANCELED` task runs that are older than their workspace's
+   period, by `updated_at`, and have no `commandLogPurged` mark.
+2. Take 20 of them at a time, check those conditions again, and lock them with
+   `FOR UPDATE SKIP LOCKED`.
+3. Delete their `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and `TRANSACTION_CONTROL` rows.
+4. Set `commandLogPurged` in each run's `payload`: true when rows were deleted, false when there were
    none, as for a gh-ost run.
 
-**One statement is one transaction**, so a run's rows and its mark always change together. An
+**Steps 2 to 4 are one SQL statement**, so a run's rows and its mark always change together. An
 interrupted cleanup loses at most the current 20 runs and starts them again later.
 
 **Several replicas** can clean at the same time, because each skips the runs another has locked.
 
-**Every repetition reads the setting again**, so extending the period or choosing to keep logs
+**Every batch reads the setting again**, so extending the period or choosing to keep logs
 forever stops a cleanup in progress.
 
 **Why 20 runs.** One run can have millions of rows, so a larger number could hold a transaction open
-for minutes. In a test, one run of 2 million rows took 6 to 8 s, and
-100,000 small runs took about a minute.
+for minutes. In a test, one run of 2 million rows took 3 to 8 s.
+
+**Why list first.** No index finds the expired runs, so looking for them reads all of `task_run`.
+Doing that for every 20 runs made each batch slower than the one before. With the list, a first
+cleanup of a million small runs took 69 s at a steady rate, and an hourly one with nothing to do
+0.25 s.
 
 Setting the mark must not change `updated_at`, which the API returns as the run's update time. No
 schema migration is needed, because the mark is a new field in `TaskRunPayload`.
@@ -237,7 +244,7 @@ back runs `VACUUM FULL task_run_log` in a maintenance window, because it locks t
 ### Reading a cleaned log
 
 `TaskRunLog` in the v1 API gets an output-only `commands_purged` field, set from
-`commandLogPurged`. Without it, an old successful run would look as if it ran nothing.
+`commandLogPurged`. Without it, an old run would look as if it ran nothing.
 
 - **Log viewer:** shows an alert above the remaining entries, if any: "This log has expired", and that
   the executed statements were permanently deleted. It appears wherever a task run's log does.
@@ -290,7 +297,8 @@ timeout retry and a multi-file release.
 
 **Cleanup**, in `backend/store`:
 
-- Only statement and transaction rows of old `DONE` runs are deleted. `updated_at` does not change.
+- Only statement and transaction rows of old finished runs are deleted. `updated_at` does not change.
+- More runs than one batch holds are all cleaned.
 - A run that another cleanup has locked is skipped, and cleaned later.
 - A run without such rows is marked, but not as purged.
 - Two projects with the same task run ID: cleaning one leaves the other unchanged.
@@ -304,11 +312,6 @@ cleaned.
 **`bytebase-action`**, in `action/result` and `action/command`: a cleaned run is reported by status
 only, not as unchanged or as having run no commands. Counts and positions include every statement of
 a group.
-
-## Open question
-
-Should the retention period cover failed and canceled runs too? Not proposed: they are the runs
-people go back to, and Part 1 keeps new ones small.
 
 ## Main files
 
