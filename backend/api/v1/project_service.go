@@ -34,7 +34,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
 	webhookplugin "github.com/bytebase/bytebase/backend/plugin/webhook"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
 // ProjectService implements the project service.
@@ -145,33 +144,32 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 	}), nil
 }
 
-// mcpProjectsOnly narrows filterQ to the projects the workspace allows MCP to
-// reach. Under a list, it also leaves out the ones the user cannot get, so that
-// the page token does not tell them a project they cannot see is on it.
-func (s *ProjectService) mcpProjectsOnly(ctx context.Context, user *store.UserMessage, filterQ *qb.Query) (*qb.Query, error) {
+// mcpProjects returns the projects the workspace limits MCP to, and whether it
+// does. It leaves out the ones the user cannot get, so that the page token does
+// not tell them a project they cannot see is on the list.
+func (s *ProjectService) mcpProjects(ctx context.Context, user *store.UserMessage) ([]string, bool, error) {
 	settings, err := s.store.GetMCPSettings(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to read the MCP setting"))
+		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to read the MCP setting"))
+	}
+	if store.MCPMode(settings) == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
+		return nil, true, nil
 	}
 	projects, limited := store.MCPAllowedProjects(settings)
 	if !limited {
-		return filterQ, nil
+		return nil, false, nil
 	}
 	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), projects)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
+		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
 	}
-	visible := []string{}
+	var visible []string
 	for _, project := range projects {
 		if granted[project] {
 			visible = append(visible, project)
 		}
 	}
-	q := qb.Q().Space("project.resource_id = ANY(?)", visible)
-	if filterQ != nil {
-		q.And("?", filterQ)
-	}
-	return q, nil
+	return visible, true, nil
 }
 
 // SearchProjects searches all projects on which the user has bb.projects.get permission.
@@ -201,12 +199,18 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	find.FilterQ = filterQ
 	if req.Msg.McpOnly {
-		if filterQ, err = s.mcpProjectsOnly(ctx, user, filterQ); err != nil {
+		projects, limited, err := s.mcpProjects(ctx, user)
+		if err != nil {
 			return nil, err
 		}
+		// The store takes no IDs as every project.
+		if limited && len(projects) == 0 {
+			return connect.NewResponse(&v1pb.SearchProjectsResponse{}), nil
+		}
+		find.ResourceIDs = projects
 	}
-	find.FilterQ = filterQ
 
 	orderByKeys, err := store.GetProjectOrders(req.Msg.OrderBy)
 	if err != nil {

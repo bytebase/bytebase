@@ -99,8 +99,8 @@ type OAuth2RefreshTokenConfig struct {
 	// consent time against the configured external URL. Empty for clients that
 	// omit the resource parameter.
 	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
-	// The single mode consented to, normalized from the client's requested scope
-	// set to its maximum. Empty means no scope was requested.
+	// The mode the person approved, which MCP calls are held to beside the
+	// workspace's. Empty means none was recorded: the grant follows the workspace.
 	Scope string `protobuf:"bytes,2,opt,name=scope,proto3" json:"scope,omitempty"`
 	// Present when the grant is held to some projects.
 	ProjectLimit  *OAuth2ProjectLimit `protobuf:"bytes,3,opt,name=project_limit,json=projectLimit,proto3" json:"project_limit,omitempty"`
@@ -225,8 +225,8 @@ type OAuth2AuthorizationCodeConfig struct {
 	// consent time against the configured external URL. Empty for clients that
 	// omit the resource parameter.
 	Resource string `protobuf:"bytes,4,opt,name=resource,proto3" json:"resource,omitempty"`
-	// The single mode consented to, normalized from the client's requested scope
-	// set to its maximum. Empty means no scope was requested.
+	// The mode the person approved, which MCP calls are held to beside the
+	// workspace's. Empty means none was recorded: the grant follows the workspace.
 	Scope string `protobuf:"bytes,5,opt,name=scope,proto3" json:"scope,omitempty"`
 	// Present when the grant is held to some projects.
 	ProjectLimit  *OAuth2ProjectLimit `protobuf:"bytes,6,opt,name=project_limit,json=projectLimit,proto3" json:"project_limit,omitempty"`

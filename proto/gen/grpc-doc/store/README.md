@@ -2374,7 +2374,7 @@ result with no thread state never does.
 | code_challenge | [string](#string) |  |  |
 | code_challenge_method | [string](#string) |  |  |
 | resource | [string](#string) |  | The canonical resource URI (RFC 8707) this grant is bound to, validated at consent time against the configured external URL. Empty for clients that omit the resource parameter. |
-| scope | [string](#string) |  | The single mode consented to, normalized from the client&#39;s requested scope set to its maximum. Empty means no scope was requested. |
+| scope | [string](#string) |  | The mode the person approved, which MCP calls are held to beside the workspace&#39;s. Empty means none was recorded: the grant follows the workspace. |
 | project_limit | [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit) |  | Present when the grant is held to some projects. |
 
 
@@ -2431,7 +2431,7 @@ grant can gain fields without a schema migration.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | resource | [string](#string) |  | The canonical resource URI (RFC 8707) this grant is bound to, validated at consent time against the configured external URL. Empty for clients that omit the resource parameter. |
-| scope | [string](#string) |  | The single mode consented to, normalized from the client&#39;s requested scope set to its maximum. Empty means no scope was requested. |
+| scope | [string](#string) |  | The mode the person approved, which MCP calls are held to beside the workspace&#39;s. Empty means none was recorded: the grant follows the workspace. |
 | project_limit | [OAuth2ProjectLimit](#bytebase-store-OAuth2ProjectLimit) |  | Present when the grant is held to some projects. |
 
 

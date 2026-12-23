@@ -837,6 +837,11 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	require.Equal(t, []string{"projects/project-b"}, mcpOnly("admin@example.com", `name.contains("project b") || resource_id.contains("project-d")`), "the filter narrows, whatever it holds")
 	saveMCP()
 	require.Empty(t, mcpOnly("admin@example.com", ""), "a list left empty is no project, never all")
+	_, err = stores.SaveMCPSetting(ctx, "default", nil, func(*storepb.MCPSetting, bool, map[string]bool) (*storepb.MCPSetting, error) {
+		return &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE, ProjectLimit: &storepb.MCPSetting_ProjectLimit{}}, nil
+	})
+	require.NoError(t, err)
+	require.Empty(t, mcpOnly("admin@example.com", ""), "a setting this build does not serve allows no project")
 
 	// BatchGetProjects authorizes each name with CheckPermission; search must return the same projects.
 	for _, email := range []string{"admin@example.com", "dev@example.com", "member@example.com", "nobody@example.com"} {
