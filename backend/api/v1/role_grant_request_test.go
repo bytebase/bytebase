@@ -196,6 +196,7 @@ func TestStoredRoleGrantRequestEnd(t *testing.T) {
 		condition string
 		duration  time.Duration
 		want      string
+		granted   string
 	}{
 		{name: "no end", duration: 3 * day, want: endsAt(3 * day)},
 		{name: "no end on a scoped request", condition: scope, duration: 3 * day, want: "(" + scope + "\n) && " + endsAt(3*day)},
@@ -205,7 +206,7 @@ func TestStoredRoleGrantRequestEnd(t *testing.T) {
 		{name: "no duration", condition: scope, want: scope},
 		{name: "a negative duration", duration: -day, want: endsAt(-day)},
 		{name: "canceled", status: storepb.Issue_CANCELED, duration: 3 * day, want: endsAt(3 * day)},
-		{name: "completed", status: storepb.Issue_DONE, condition: scope, duration: 3 * day, want: scope},
+		{name: "completed", status: storepb.Issue_DONE, condition: scope, duration: 3 * day, want: scope, granted: "(" + scope + "\n) && " + endsAt(3*day)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -239,10 +240,12 @@ func TestStoredRoleGrantRequestEnd(t *testing.T) {
 				return issue.Msg.GetRoleGrant().GetCondition()
 			}
 			require.Equal(t, tc.want, shown().GetExpression())
-			if status != storepb.Issue_OPEN {
-				return
-			}
 
+			// A request can be closed before it is approved, and still approved.
+			wantGranted := tc.granted
+			if wantGranted == "" {
+				wantGranted = tc.want
+			}
 			issue, err := stores.GetIssue(ctx, &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{"project-a"}, UID: &created.UID})
 			require.NoError(t, err)
 			_, err = completeAccessRequestIssue(ctx, stores, "creator@example.com", issue)
@@ -255,8 +258,8 @@ func TestStoredRoleGrantRequestEnd(t *testing.T) {
 					granted = append(granted, binding.GetCondition().GetExpression())
 				}
 			}
-			require.Equal(t, []string{tc.want}, granted)
-			require.Equal(t, tc.want, shown().GetExpression())
+			require.Equal(t, []string{wantGranted}, granted)
+			require.Equal(t, wantGranted, shown().GetExpression())
 			require.Equal(t, "the reason", shown().GetDescription())
 		})
 	}

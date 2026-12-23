@@ -31,12 +31,17 @@ func (s *IssueService) convertToIssues(issues []*store.IssueMessage) ([]*v1pb.Is
 func (*IssueService) convertToIssue(issue *store.IssueMessage) (*v1pb.Issue, error) {
 	issuePayload := issue.Payload
 
-	roleGrant, err := roleGrantWithEnd(issue)
-	if err != nil {
-		// One unreadable condition must not fail a whole list. Approving the
-		// request fails instead.
-		slog.Warn("failed to limit role grant", slog.String("issue", common.FormatIssue(issue.ProjectID, issue.UID)), log.BBError(err))
-		roleGrant = issuePayload.RoleGrant
+	roleGrant := issuePayload.RoleGrant
+	// A completed request shows its stored condition, which is what it granted.
+	if issue.Status != storepb.Issue_DONE {
+		limited, err := roleGrantWithEnd(issue)
+		if err != nil {
+			// One unreadable condition must not fail a whole list. Approving the
+			// request fails instead.
+			slog.Warn("failed to limit role grant", slog.String("issue", common.FormatIssue(issue.ProjectID, issue.UID)), log.BBError(err))
+		} else {
+			roleGrant = limited
+		}
 	}
 
 	issueV1 := &v1pb.Issue{

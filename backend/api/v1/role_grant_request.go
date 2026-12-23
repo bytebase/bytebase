@@ -55,11 +55,10 @@ func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now 
 
 // roleGrantWithEnd returns the issue's role grant with the end its duration
 // sets, counted from when it was filed. A request filed before the server
-// limited conditions is stored without that end. A completed request is
-// returned as stored, because that is what it granted.
+// limited conditions is stored without that end.
 func roleGrantWithEnd(issue *store.IssueMessage) (*storepb.RoleGrant, error) {
 	roleGrant := issue.Payload.GetRoleGrant()
-	if roleGrant.GetExpiration() == nil || issue.Status == storepb.Issue_DONE {
+	if roleGrant.GetExpiration() == nil {
 		return roleGrant, nil
 	}
 	condition, err := limitConditionEnd(roleGrant.Condition, issue.CreatedAt.Add(roleGrant.Expiration.AsDuration()))
