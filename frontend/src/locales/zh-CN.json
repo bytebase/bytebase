@@ -5492,6 +5492,7 @@
       "dumping": "导出中...",
       "hide-full-statement": "隐藏完整语句",
       "show-full-statement": "显示完整语句",
+      "statement-cut": "仅显示开头部分。点击复制可获取完整 SQL。",
       "syncing": "同步中..."
     },
     "log-type": {

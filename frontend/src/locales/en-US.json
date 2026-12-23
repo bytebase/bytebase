@@ -5492,6 +5492,7 @@
       "dumping": "Dumping...",
       "hide-full-statement": "Hide full statement",
       "show-full-statement": "Show full statement",
+      "statement-cut": "Only the beginning is shown. Copy to get the full SQL.",
       "syncing": "Syncing..."
     },
     "log-type": {

@@ -124,14 +124,18 @@ const baseItem = (key: string): DisplayItem => ({
   detailClass: "text-control",
 });
 
+const reader = (statement: string) => (limit?: number) =>
+  statement.slice(0, limit);
+
 const ran = (
   key: string,
   statement: string,
   extra: Partial<DisplayItem> = {}
 ): DisplayItem => ({
   ...baseItem(key),
-  statement,
+  statement: reader(statement),
   detail: statement.trim().replace(/\s+/g, " "),
+  isStatementShortened: /\s{2,}|\n/.test(statement.trim()),
   ...extra,
 });
 
@@ -145,7 +149,7 @@ const failed = (
   levelIndicator: "✗",
   levelClass: "text-error",
   detailClass: "text-error",
-  statement,
+  statement: statement === undefined ? undefined : reader(statement),
   error,
   detail: error,
   ...extra,
@@ -524,18 +528,13 @@ describe("SectionContent foldability", () => {
 });
 
 describe("SectionContent copy", () => {
-  test("copy takes the verbatim statement, never the line", async () => {
+  test("only an opened row offers copy, and it takes the verbatim statement", async () => {
     const statement = `\n${MULTI_LINE}\n`;
-    const view = mount({ items: [ran("a", statement)] });
+    const view = mount({ items: [ran("a", statement), ran("b", "SELECT 1;")] });
     const row = () => view.within(view.rowOf("CREATE TABLE"));
 
-    expect(row().copy()).toHaveLength(1);
-    await act(async () => {
-      row().copy()[0]?.click();
-    });
-    expect(mocks.writeTextToClipboard).toHaveBeenLastCalledWith(statement);
+    expect(view.rows().flatMap((each) => view.within(each).copy())).toEqual([]);
 
-    // Unfolded, the cluster's button gives way to the block's.
     click(row().fold());
     expect(row().copy()).toHaveLength(1);
     expect(row().payload("block")?.contains(row().copy()[0] ?? null)).toBe(true);
@@ -543,21 +542,62 @@ describe("SectionContent copy", () => {
       row().copy()[0]?.click();
     });
     expect(mocks.writeTextToClipboard).toHaveBeenLastCalledWith(statement);
-    expect(mocks.writeTextToClipboard).toHaveBeenCalledTimes(2);
+    // Copying does not close the row.
+    expect(row().payload("block")).not.toBeNull();
 
     view.unmount();
   });
 
-  test("a statement that fits its line still offers copy", async () => {
-    const view = mount({ items: [ran("a", "SELECT 1;")] });
-    const row = view.within(view.rowOf("SELECT 1;"));
+  test("a very long statement is drawn in part and copied whole", async () => {
+    const line = "INSERT INTO demo_item VALUES (1);\n";
+    const statement = line.repeat(10_000);
+    const view = mount({ items: [ran("a", statement), ran("b", MULTI_LINE)] });
+    const row = (index: number) => view.within(view.rows()[index]);
+    const cut = (index: number) =>
+      view.rows()[index].querySelector("[data-log-cut]");
 
-    expect(row.fold()).toBeNull();
-    expect(row.copy()).toHaveLength(1);
+    click(row(0).fold());
+    click(row(1).fold());
+    const text = row(0).payload("block")?.textContent ?? "";
+    expect(text.length).toBeGreaterThan(99_000);
+    expect(text.length).toBeLessThan(100_100);
+    // Whole lines, then the notice.
+    expect(text.replace(cut(0)?.textContent ?? "", "").endsWith("(1);")).toBe(
+      true
+    );
+    expect(cut(0)?.textContent).toBe("task-run.log-detail.statement-cut");
+    expect(cut(1)).toBeNull();
+
     await act(async () => {
-      row.copy()[0]?.click();
+      row(0).copy()[0]?.click();
     });
-    expect(mocks.writeTextToClipboard).toHaveBeenLastCalledWith("SELECT 1;");
+    expect(mocks.writeTextToClipboard).toHaveBeenLastCalledWith(statement);
+
+    view.unmount();
+  });
+
+  test("one very long line is cut within the line", () => {
+    const statement = `INSERT INTO t VALUES\n${"(1), ".repeat(100_000)}(1);`;
+    const view = mount({ items: [ran("a", statement)] });
+
+    click(view.within(view.rows()[0]).fold());
+    expect(
+      view.within(view.rows()[0]).payload("block")?.textContent?.length
+    ).toBeGreaterThan(99_000);
+
+    view.unmount();
+  });
+
+  test("a closed row does not read its statement", () => {
+    const read = vi.fn(reader(MULTI_LINE));
+    const view = mount({
+      items: [{ ...ran("a", MULTI_LINE), statement: read }],
+    });
+    expect(read).not.toHaveBeenCalled();
+
+    click(view.within(view.rows()[0]).fold());
+    expect(read).toHaveBeenCalled();
+    expect(read.mock.calls.every(([limit]) => limit !== undefined)).toBe(true);
 
     view.unmount();
   });
@@ -688,12 +728,12 @@ describe("SectionContent row clicks", () => {
 
     expect(line?.getAttribute("role")).toBeNull();
     expect(line?.getAttribute("tabindex")).toBeNull();
-    // Assistive technology reaches the row through its two buttons alone.
+    // Assistive technology reaches the row through its button alone.
     expect(
       Array.from(row.querySelectorAll("[role], [tabindex], button")).map(
         (element) => element.getAttribute("aria-label")
       )
-    ).toEqual([SHOW, "common.copy-sql"]);
+    ).toEqual([SHOW]);
 
     view.unmount();
   });
@@ -738,18 +778,6 @@ describe("SectionContent row clicks", () => {
 
     expect(row().payload("block")).toBeNull();
     expect(row().fold()).toBeNull();
-
-    view.unmount();
-  });
-
-  test("copying does not toggle the row", async () => {
-    const view = mount({ items: [ran("a", MULTI_LINE)] });
-    const row = () => view.within(view.rowOf("CREATE TABLE"));
-
-    await act(async () => {
-      row().copy()[0]?.click();
-    });
-    expect(row().payload("block")).toBeNull();
 
     view.unmount();
   });

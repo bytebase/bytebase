@@ -171,10 +171,11 @@ into groups, and a hung statement takes longer to appear.
 - A server crash loses the statements held back, so about 10 s of log. In auto-commit mode those
   statements are already committed, so someone resuming the script by hand must check the database
   for where it stopped, not only the log.
-- The log viewer shows a group as one row that starts with its number of statements, such as "800
-  statements". `bytebase-action` counts the statements in a group, so its counts and positions stay
-  those of the script. It lists the commands that hold the first 100 statements of each file, which
-  can be a single group.
+- The log viewer shows a group as one row with its number of statements and the first line of SQL.
+  Opening the row draws at most the first 100,000 characters, because a group can hold megabytes.
+  Copy takes all of it. `bytebase-action` counts the statements in a group, so its counts and
+  positions stay those of the script. It lists the commands that hold the first 100 statements of
+  each file, which can be a single group.
 
 ## Part 2: Optional retention
 

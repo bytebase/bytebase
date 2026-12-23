@@ -17,6 +17,7 @@ import type {
   DisplayItem,
   EntryGroup,
   LogRow,
+  ReadStatement,
   ReleaseFileEntriesGroup,
   ReleaseFileGroup,
   ReleaseSpine,
@@ -389,12 +390,15 @@ const getEntryTimeRange = (
   }
 };
 
-const extractStatementFromRange = (
+// UTF-8 takes at most this many bytes per UTF-16 code unit.
+const MAX_BYTES_PER_CHAR = 3;
+
+const readStatementFromRange = (
   range: { start: number; end: number },
   sheet: Sheet | undefined,
   sheetsMap: Map<string, Sheet> | undefined,
   fileVersion?: string
-): string | undefined => {
+): ReadStatement | undefined => {
   let content = sheet?.content;
   if (fileVersion && sheetsMap) {
     const releaseFileSheet = sheetsMap.get(fileVersion);
@@ -406,20 +410,45 @@ const extractStatementFromRange = (
   // A range reaching past the content means the sheet came back partial.
   // subarray would clamp silently and pass a cut statement off as whole.
   if (range.end > content.byteLength) return undefined;
-  const subarray = content.subarray(range.start, range.end);
-  return new TextDecoder().decode(subarray);
+  const bytes = content.subarray(range.start, range.end);
+  return (limit = Number.POSITIVE_INFINITY) => {
+    const end = Math.min(bytes.byteLength, limit * MAX_BYTES_PER_CHAR);
+    // Streaming leaves out a character the cut would split.
+    return new TextDecoder()
+      .decode(bytes.subarray(0, end), { stream: end < bytes.byteLength })
+      .slice(0, limit);
+  };
 };
 
 interface EntryDetail {
   detail: string;
-  statement?: string;
+  statement?: ReadStatement;
+  isStatementShortened?: boolean;
   error?: string;
 }
 
-// The one-line form of a statement. Clamping to the row's width is CSS's job:
-// only the row knows how much fits.
-const collapseStatement = (statement: string): string =>
-  statement.trim().replace(/\s+/g, " ");
+// More than the widest row fits. Clamping to the row's width is CSS's job.
+const PREVIEW_LENGTH = 500;
+
+// The one-line form of a statement, or of the first line of several, and
+// whether it leaves anything out. Undefined for a blank statement.
+const previewStatement = (
+  statement: ReadStatement,
+  isGroup: boolean
+): Pick<EntryDetail, "detail" | "isStatementShortened"> | undefined => {
+  let start = statement(PREVIEW_LENGTH + 1);
+  if (!start.trim()) start = statement();
+  const trimmed = start.trim();
+  if (!trimmed) return undefined;
+  const isCut = start.length > PREVIEW_LENGTH;
+  if (isGroup || isCut) {
+    const text = isGroup ? trimmed.split("\n", 1)[0] : trimmed;
+    const line = text.slice(0, PREVIEW_LENGTH).replace(/\s+/g, " ").trimEnd();
+    return { detail: `${line} …`, isStatementShortened: true };
+  }
+  const detail = trimmed.replace(/\s+/g, " ");
+  return { detail, isStatementShortened: detail !== trimmed };
+};
 
 const getCommandExecuteDetail = (
   entry: TaskRunLogEntry,
@@ -430,19 +459,16 @@ const getCommandExecuteDetail = (
   const command = entry.commandExecute;
   if (!command) return { detail: "" };
 
-  const recovered =
-    command.statement ||
-    (command.range
-      ? extractStatementFromRange(command.range, sheet, sheetsMap, fileVersion)
-      : undefined);
-  const statement = recovered?.trim() ? recovered : undefined;
   const error = command.response?.error || undefined;
-
-  return {
-    detail: error ?? (statement ? collapseStatement(statement) : "-"),
-    statement,
-    error,
-  };
+  const recorded = command.statement;
+  const statement = recorded
+    ? (limit?: number) => recorded.slice(0, limit)
+    : command.range &&
+      readStatementFromRange(command.range, sheet, sheetsMap, fileVersion);
+  const preview =
+    statement && previewStatement(statement, command.groupedStatements > 1);
+  if (!preview) return { detail: error ?? "-", error };
+  return { ...preview, detail: error ?? preview.detail, statement, error };
 };
 
 const getTransactionControlDetail = (

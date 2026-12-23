@@ -7,6 +7,11 @@ import type {
 
 export type SectionStatus = "success" | "error" | "running" | "pending";
 
+// Returns the first `limit` characters, or everything without a limit. A
+// statement can be the whole of a 100 MB sheet, so it is read only when needed
+// and only as far as needed.
+export type ReadStatement = (limit?: number) => string;
+
 export interface DisplayItem {
   // The entry's identity, not its position: it must not change when a second
   // replica appears or a retry marker regroups the sections, because the
@@ -20,12 +25,14 @@ export interface DisplayItem {
   levelIndicator: string;
   levelClass: string;
   // The one line the row shows: the error when the command failed, otherwise
-  // the statement collapsed to a single line.
+  // the start of the statement on a single line.
   detail: string;
   detailClass: string;
-  // The statement this row ran, verbatim. Absent when it could not be
+  // Reads the statement this row ran, verbatim. Absent when it could not be
   // recovered, and on entries that carry status words rather than a payload.
-  statement?: string;
+  statement?: ReadStatement;
+  // `detail` leaves out some of the statement: its formatting or its end.
+  isStatementShortened?: boolean;
   // The error the command returned, verbatim.
   error?: string;
   // The failure that explains the outcome of its execution context: the view

@@ -5492,6 +5492,7 @@
       "dumping": "đang xuất...",
       "hide-full-statement": "Ẩn toàn bộ câu lệnh",
       "show-full-statement": "Hiển thị toàn bộ câu lệnh",
+      "statement-cut": "Chỉ hiển thị phần đầu. Hãy sao chép để lấy toàn bộ SQL.",
       "syncing": "đang đồng bộ hóa..."
     },
     "log-type": {

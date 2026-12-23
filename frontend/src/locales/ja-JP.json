@@ -5492,6 +5492,7 @@
       "dumping": "ダンピング...",
       "hide-full-statement": "ステートメント全体を非表示",
       "show-full-statement": "ステートメント全体を表示",
+      "statement-cut": "先頭部分のみ表示しています。コピーすると SQL 全体を取得できます。",
       "syncing": "同期中..."
     },
     "log-type": {

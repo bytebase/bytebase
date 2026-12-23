@@ -5492,6 +5492,7 @@
       "dumping": "dumping...",
       "hide-full-statement": "Ocultar la declaración completa",
       "show-full-statement": "Mostrar la declaración completa",
+      "statement-cut": "Solo se muestra el principio. Copia para obtener el SQL completo.",
       "syncing": "sincronizando..."
     },
     "log-type": {

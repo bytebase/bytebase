@@ -788,17 +788,62 @@ describe("command row payloads", () => {
     expect(item?.detail).toBe(
       "CREATE TABLE public.loan_application ( id bigint PRIMARY KEY, application_no text NOT NULL );"
     );
-    expect(item?.statement).toBe(formatted);
+    expect(item?.statement?.()).toBe(formatted);
     expect(item?.error).toBeUndefined();
   });
 
-  test("a statement past 80 characters is not cut", () => {
-    const long = `SELECT ${"column_name, ".repeat(20)}1;`;
-    const item = buildSections([command(1, { statement: long, error: "" })])[0]
+  test("the line keeps more than a wide row fits, and no more", () => {
+    const [fits, tooLong] = [20, 200].map((columns) => {
+      const statement = `SELECT ${"column_name, ".repeat(columns)}1;`;
+      const item = buildSections([command(1, { statement, error: "" })])[0]
+        ?.items[0];
+      return { statement, item };
+    });
+
+    expect(fits.item?.detail).toBe(fits.statement);
+    expect(fits.item?.isStatementShortened).toBe(false);
+
+    expect(tooLong.item?.detail.length).toBeLessThan(510);
+    expect(tooLong.item?.detail.endsWith(" …")).toBe(true);
+    expect(tooLong.item?.isStatementShortened).toBe(true);
+    expect(tooLong.item?.statement?.()).toBe(tooLong.statement);
+  });
+
+  test("the line of several statements is the first line of SQL", () => {
+    const content = "\nINSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);\n";
+    const entry = command(1, {
+      range: { start: 0, end: content.length },
+      error: "",
+    });
+    if (entry.commandExecute) entry.commandExecute.groupedStatements = 2;
+    const item = buildSections([entry], { sheet: sheetOf(content) })[0]
       ?.items[0];
 
-    expect(long.length).toBeGreaterThan(80);
-    expect(item?.detail).toBe(long);
+    expect(item?.detail).toBe("INSERT INTO t VALUES (1); …");
+    expect(item?.isStatementShortened).toBe(true);
+    expect(item?.statement?.()).toBe(content);
+  });
+
+  test("a limited read never splits a character", () => {
+    const content = "你好🙂".repeat(1000);
+    const bytes = new TextEncoder().encode(content);
+    const item = buildSections(
+      [command(1, { range: { start: 0, end: bytes.length }, error: "" })],
+      { sheet: sheetOf(content) }
+    )[0]?.items[0];
+
+    for (const limit of [1, 2, 6, 7]) {
+      expect(item?.statement?.(limit)).toBe(content.slice(0, limit));
+    }
+    expect(item?.statement?.()).toBe(content);
+  });
+
+  test("blank lines before a statement do not hide it", () => {
+    const item = buildSections([
+      command(1, { statement: `${"\n".repeat(2000)}SELECT 1;`, error: "" }),
+    ])[0]?.items[0];
+
+    expect(item?.detail).toContain("SELECT 1;");
   });
 
   test("a failed command keeps the error as its line and still carries the statement", () => {
@@ -808,7 +853,7 @@ describe("command row payloads", () => {
 
     expect(item?.detail).toBe("ERROR: relation exists");
     expect(item?.error).toBe("ERROR: relation exists");
-    expect(item?.statement).toBe(formatted);
+    expect(item?.statement?.()).toBe(formatted);
   });
 
   test("a failed command recovers its statement from the sheet range", () => {
@@ -824,7 +869,7 @@ describe("command row payloads", () => {
     )[0]?.items[0];
 
     expect(item?.detail).toBe("ERROR: column exists");
-    expect(item?.statement).toBe("\nALTER TABLE t\n  ADD COLUMN c int;");
+    expect(item?.statement?.()).toBe("\nALTER TABLE t\n  ADD COLUMN c int;");
   });
 
   test("an entry with no statement yields a dash and no payload", () => {
