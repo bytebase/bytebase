@@ -69,9 +69,8 @@ func (in *InternalMCPAuthInterceptor) Intercept(next connect.ServerFunc) connect
 
 // authenticateDelegated verifies the delegated credential a request carries and
 // builds the AuthContext for its procedure. The credential's grant state
-// travels verbatim into the AuthContext — this is the contract P1b's
-// enforcement keys on (see common.DelegatedGrant for the empty-state
-// semantics). Grant state only: the principal is re-resolved by the caller on
+// travels verbatim into the AuthContext — the MCP gate narrows the workspace's
+// mode to it (see common.DelegatedGrant for the empty-state semantics). Grant state only: the principal is re-resolved by the caller on
 // every request, and RBAC downstream.
 func authenticateDelegated(header *connect.Header, procedure, secret string) (*DelegatedMCPCredential, *common.AuthContext, error) {
 	tokenStr, err := GetTokenFromHeaders(header)
@@ -89,6 +88,7 @@ func authenticateDelegated(header *connect.Header, procedure, secret string) (*D
 	authContext.DelegatedGrant = &common.DelegatedGrant{
 		Scope:         cred.Scope,
 		Resource:      cred.Resource,
+		Projects:      cred.Projects,
 		ClientID:      cred.ClientID,
 		CorrelationID: cred.CorrelationID,
 	}

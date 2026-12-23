@@ -144,6 +144,34 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *v1pb.ListProject
 	}, nil
 }
 
+// mcpProjects returns the projects the workspace limits MCP to, and whether it
+// does. It leaves out the ones the user cannot get, so that the page token does
+// not tell them a project they cannot see is on the list.
+func (s *ProjectService) mcpProjects(ctx context.Context, user *store.UserMessage) ([]string, bool, error) {
+	settings, err := s.store.GetMCPSettings(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, false, connect.Errorf(connect.CodeInternal, "failed to read the MCP setting: %v", err).WithCause(err)
+	}
+	if store.MCPMode(settings) == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
+		return nil, true, nil
+	}
+	projects, limited := store.MCPAllowedProjects(settings)
+	if !limited {
+		return nil, false, nil
+	}
+	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), projects)
+	if err != nil {
+		return nil, false, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
+	}
+	var visible []string
+	for _, project := range projects {
+		if granted[project] {
+			visible = append(visible, project)
+		}
+	}
+	return visible, true, nil
+}
+
 // SearchProjects searches all projects on which the user has bb.projects.get permission.
 func (s *ProjectService) SearchProjects(ctx context.Context, req *v1pb.SearchProjectsRequest) (*v1pb.SearchProjectsResponse, error) {
 	user, ok := GetUserFromContext(ctx)
@@ -172,6 +200,17 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *v1pb.SearchPro
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.FilterQ = filterQ
+	if req.McpOnly {
+		projects, limited, err := s.mcpProjects(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		// The store takes no IDs as every project.
+		if limited && len(projects) == 0 {
+			return &v1pb.SearchProjectsResponse{}, nil
+		}
+		find.ResourceIDs = projects
+	}
 
 	orderByKeys, err := store.GetProjectOrders(req.OrderBy)
 	if err != nil {

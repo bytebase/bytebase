@@ -93,8 +93,9 @@ type serverStore interface {
 }
 
 // ProjectLimitCheck refuses, with PermissionDenied, a request to procedure that
-// reaches past the projects settings allow MCP.
-type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error
+// reaches past the projects settings allow MCP, or past grantProjects when it is
+// not nil.
+type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, grantProjects []string, procedure string, request proto.Message) error
 
 // NewServer creates a new MCP server. internalAPI is the internal API handler
 // chain tool calls dispatch to in memory; it is never bound to a listener.
@@ -172,7 +173,7 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
 		// Until then the handlers alone check the license.
 		checkFeature: func(context.Context, string, v1pb.PlanFeature) error { return nil },
-		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, string, proto.Message) error {
+		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, []string, string, proto.Message) error {
 			return nil
 		},
 		timeouts: timeouts,
@@ -525,7 +526,7 @@ func requiresUserInteraction() mcp.Meta {
 // to the model's prompt for the whole session (MCP InitializeResult
 // instructions). One server serves every workspace, and an admin can change a
 // workspace's MCP access policy at any time, so they name no workspace and
-// assume no mode.
+// assume no mode, neither the workspace's nor the connection's.
 const serverInstructions = `Bytebase governs access to databases and changes to them. Every call is also limited by the workspace's MCP access policy.
 
 Choose the tool by task:
@@ -535,7 +536,7 @@ Choose the tool by task:
 - Change a database: propose_database_change, the easiest way into the governed workflow. It creates the plan and the issue and runs the plan checks; approval and rollout follow the project's policy. ` + singleDatabaseLimit + `
 - Anything else: a tool whose description covers the task; failing that, search_api to find the operation and its request schema, then call_api.
 
-When the workspace's MCP access policy is Read-write, query_database can also run DML and DDL, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
+When the MCP access policy and this connection both allow writes, query_database can also run DML and DDL, as far as the engine and the account's permissions allow; call_api refuses them. They take effect at once, without an issue or approval. Use propose_database_change for any change that should be reviewed, or when a write fails on a read-only data source.
 
 When Bytebase refuses a call, the error states the reason and may name a next step, such as a tool to use.`
 
@@ -623,8 +624,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		// bearer stops at this boundary: internal API requests mint their own
 		// credential from this identity and never see the bearer. Grant state is
 		// copied verbatim from the inbound token — empty for legacy sessions
-		// (common.DelegatedGrant documents the empty-state semantics; P1b
-		// resolves them). Identity only, no roles: downstream authorization
+		// (common.DelegatedGrant documents the empty-state semantics). Identity only, no roles: downstream authorization
 		// re-resolves live exactly as for a public request.
 		//
 		// Built before the ceiling is read so a refused request carries the same
@@ -636,6 +636,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			CorrelationID: uuid.NewString(),
 			Scope:         grantScope(claims),
 			Resource:      grantResource(claims, aud),
+			Projects:      auth.GrantProjectsFromClaims(claims),
 		}
 
 		// Enforce the workspace MCP capability ceiling before dispatching to any
@@ -767,8 +768,8 @@ func (s *Server) expectedMCPAudience(ctx context.Context, workspaceID string) (s
 
 // sessionFingerprint is the identity a /mcp session is pinned to for its whole
 // life. Two bearers may drive the same session only if they agree on every
-// field: principal, workspace, OAuth client, and the grant's stored resource
-// and scope.
+// field: principal, workspace, OAuth client, and the grant's stored resource,
+// scope and projects.
 //
 // Substituting any of them is a different session: another user's token would
 // otherwise execute as the session's principal, a token for another workspace
@@ -779,13 +780,18 @@ func (s *Server) expectedMCPAudience(ctx context.Context, workspaceID string) (s
 // The separator cannot appear in any component, so distinct identities cannot
 // collide by concatenation.
 func sessionFingerprint(identity auth.DelegatedMCPCredential) string {
-	return strings.Join([]string{
+	parts := []string{
 		identity.Principal,
 		identity.WorkspaceID,
 		identity.ClientID,
 		identity.Resource,
 		identity.Scope,
-	}, "\x00")
+	}
+	if identity.Projects != nil {
+		parts = append(parts, "projects")
+		parts = append(parts, identity.Projects...)
+	}
+	return strings.Join(parts, "\x00")
 }
 
 // liveRequestMetadata overlays the current request's caller IP and bearer onto

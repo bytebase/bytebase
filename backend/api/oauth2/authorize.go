@@ -158,12 +158,14 @@ func (s *Service) handleAuthorizePost(c *echo.Context) error {
 		return oauth2ErrorRedirect(c, redirectURI, state, "server_error", "failed to generate code")
 	}
 
+	storedResource, projectLimit := params.stored()
 	codeConfig := &storepb.OAuth2AuthorizationCodeConfig{
 		RedirectUri:         redirectURI,
 		CodeChallenge:       codeChallenge,
 		CodeChallengeMethod: codeChallengeMethod,
-		Resource:            params.resource,
+		Resource:            storedResource,
 		Scope:               params.scope,
+		ProjectLimit:        projectLimit,
 	}
 	if _, err := s.store.CreateOAuth2AuthorizationCode(ctx, &store.OAuth2AuthorizationCodeMessage{
 		Code:      code,

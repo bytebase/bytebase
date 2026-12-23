@@ -20,9 +20,21 @@ message OAuth2RefreshTokenConfig {
   // consent time against the configured external URL. Empty for clients that
   // omit the resource parameter.
   string resource = 1;
-  // The single mode consented to, normalized from the client's requested scope
-  // set to its maximum. Empty means no scope was requested.
+  // The mode the person approved, which MCP calls are held to beside the
+  // workspace's. Empty means none was recorded: the grant follows the workspace.
   string scope = 2;
+  // Present when the grant is held to some projects.
+  OAuth2ProjectLimit project_limit = 3;
+}
+
+// OAuth2ProjectLimit holds a grant to the projects picked at consent. The
+// grant's resource moves in here and the config's own is left empty: a release
+// that does not know this message refuses a grant with no resource, where it
+// would otherwise drop the projects and issue an unlimited one.
+message OAuth2ProjectLimit {
+  string resource = 1;
+  // Project resource IDs. None reaches no project, never all of them.
+  repeated string projects = 2;
 }
 
 message OAuth2AuthorizationCodeConfig {
@@ -33,7 +45,9 @@ message OAuth2AuthorizationCodeConfig {
   // consent time against the configured external URL. Empty for clients that
   // omit the resource parameter.
   string resource = 4;
-  // The single mode consented to, normalized from the client's requested scope
-  // set to its maximum. Empty means no scope was requested.
+  // The mode the person approved, which MCP calls are held to beside the
+  // workspace's. Empty means none was recorded: the grant follows the workspace.
   string scope = 5;
+  // Present when the grant is held to some projects.
+  OAuth2ProjectLimit project_limit = 6;
 }

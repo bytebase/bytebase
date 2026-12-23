@@ -56,7 +56,7 @@ func TestMCPAuthMiddlewareMintsDelegatedCredential(t *testing.T) {
 	s, err := newServerWithStore(newTestServerStore(), profile, secret, nil)
 	require.NoError(t, err)
 
-	inbound, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", secret, time.Hour)
+	inbound, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", nil, secret, time.Hour)
 	require.NoError(t, err)
 
 	credential, status := runAuthMiddleware(t, s, inbound)
@@ -214,7 +214,7 @@ func TestInternalRequestCarriesCallerIP(t *testing.T) {
 			s, err := newServerWithStore(newTestServerStore(), profile, secret, stub)
 			require.NoError(t, err)
 
-			inbound, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", secret, time.Hour)
+			inbound, err := auth.GenerateOAuth2AccessToken("test@example.com", "client-A", "ws-test", "https://bb.example.com/mcp", "mcp:read-only", nil, secret, time.Hour)
 			require.NoError(t, err)
 
 			e := echo.New()

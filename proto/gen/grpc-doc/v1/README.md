@@ -11583,6 +11583,7 @@ For example: name == &#34;project name&#34; name.contains(&#34;project name&#34;
 
 When paginating, all other parameters provided to `SearchProjects` must match the call that provided the page token. |
 | order_by | [string](#string) |  | The order by of projects. Support title. The default sorting order is ascending. For example: - order_by = &#34;title&#34; - order_by = &#34;title desc&#34; - order_by = &#34;title asc&#34; |
+| mcp_only | [bool](#bool) |  | Return only projects the workspace allows MCP to reach. The MCP mode does not change the result. |
 
 
 

@@ -901,7 +901,6 @@
     "delete-resource": "Xóa {{type}}",
     "delete-resource-description": "Sau khi bạn xóa \"{{name}}\", sẽ không thể hoàn tác. Vui lòng chắc chắn.",
     "deleted": "Đã xóa",
-    "deny": "Từ chối",
     "description": "Mô tả",
     "deselect-all": "Bỏ chọn tất cả",
     "detail": "Chi tiết",
@@ -2920,13 +2919,15 @@
   },
   "oauth2": {
     "consent": {
+      "account-label": "Đã đăng nhập với",
       "allow-access": "Cho phép truy cập",
-      "description": "{{clientName}} đang yêu cầu truy cập vào tài khoản của bạn",
       "error-client-not-found": "Không tìm thấy client",
       "error-load-failed": "Tải thông tin client thất bại",
       "error-missing-params": "Thiếu các tham số OAuth2 bắt buộc",
       "error-switch-failed": "Chuyển workspace thất bại",
       "mcp": {
+        "access-label": "Quyền truy cập được yêu cầu",
+        "caption": "Bị giới hạn bởi quyền Bytebase của chính bạn. Được ghi lại trong nhật ký kiểm toán.",
         "disabled": {
           "ask-admin": "Bạn nghĩ nên bật? Hãy hỏi quản trị viên không gian làm việc về chính sách truy cập MCP.",
           "description": "Quản trị viên không gian làm việc đã tắt truy cập MCP cho {{workspace}}. Không có gì được kết nối.",
@@ -2938,7 +2939,33 @@
           "policy-label": "Chính sách không gian làm việc",
           "title": "Truy cập MCP đang tắt"
         },
-        "policy-label": "Chính sách không gian làm việc",
+        "full-list": "Danh sách đầy đủ",
+        "full-list-all": "Tất cả {{total}} khả năng",
+        "full-list-some": "{{count}} trên {{total}} khả năng",
+        "permission": {
+          "label": "Quyền",
+          "read-only": {
+            "description": "Đọc những gì workspace này cho phép.",
+            "title": "Chỉ đọc"
+          },
+          "read-write": {
+            "description": "Đồng thời thực hiện các thay đổi mà workspace này cho phép.",
+            "title": "Đọc và ghi"
+          }
+        },
+        "projects": {
+          "all": "Tất cả dự án khả dụng",
+          "none-picked": "Chọn ít nhất một dự án",
+          "switch": "Tất cả dự án khả dụng",
+          "switch-off": "Chỉ các dự án bạn chọn. Cài đặt không gian làm việc không bị giới hạn.",
+          "switch-on": "Bao gồm cả các dự án bạn có thể truy cập sau này."
+        },
+        "summary": {
+          "changes": "Thay đổi và phê duyệt",
+          "databases": "Truy cập cơ sở dữ liệu",
+          "title": "Những gì được phép",
+          "workspace": "Quản trị workspace"
+        },
         "title": "Phiên này có thể",
         "title-refused": "Phiên này không thể",
         "undisclosed": {
@@ -2958,10 +2985,11 @@
             "title": "Không kiểm tra được chính sách MCP"
           }
         },
+        "unverified": "Bytebase không thể xác nhận yêu cầu này đến từ {{clientName}}. Nếu bạn không khởi tạo nó, hãy chọn Hủy.",
         "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
       },
-      "title": "Yêu cầu ủy quyền",
-      "workspace-label": "Cấp quyền truy cập vào workspace"
+      "title": "Kết nối {{clientName}} với Bytebase",
+      "workspace-label": "Workspace"
     }
   },
   "plan": {
@@ -4371,9 +4399,13 @@
           "allow-all-off": "Chỉ các dự án bên dưới. Dự án mới bị loại trừ cho đến khi bạn thêm vào.",
           "allow-all-on": "Bao gồm cả các dự án được tạo sau này.",
           "archived": "Đã lưu trữ",
+          "clear-search": "Xóa tìm kiếm",
           "default-description": "Các cơ sở dữ liệu chưa được gán cho dự án nào, kể cả cơ sở dữ liệu mới phát hiện.",
           "description": "Những dự án mà công cụ AI có thể truy cập.",
           "empty": "Thêm ít nhất một dự án để lưu. Để chặn mọi dự án, hãy chọn Tắt.",
+          "limit": "Bạn có thể chọn tối đa {{max}} dự án.",
+          "load-failed": "Không tải được danh sách dự án.",
+          "none-available": "Bạn không có dự án nào khả dụng.",
           "none-left": "Công cụ AI không thể truy cập dự án nào, vì mọi dự án trong danh sách đã bị xóa.",
           "remove": "Xóa {{project}}",
           "remove-column": "Xóa",
@@ -4390,9 +4422,9 @@
           "title": "Không đọc được chính sách truy cập"
         },
         "save": "Lưu chính sách",
-        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên.",
-        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy.",
-        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy.",
+        "saved": "Đã lưu chính sách. {{mode}} áp dụng cho yêu cầu kế tiếp của mọi phiên. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
+        "tightening": "Áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
+        "tightening-change": "{{from}} → {{to}} áp dụng cho yêu cầu tiếp theo của mọi phiên đang chạy. Nâng chính sách không bao giờ mở rộng một kết nối được chấp thuận ở chế độ Chỉ đọc.",
         "title": "Chính sách truy cập",
         "unreadable": {
           "description": "Không gian làm việc này lưu một giá trị năng lực mà bản dựng hiện tại không hiểu. Mọi kết nối MCP đều bị từ chối. Hãy chọn một chế độ và lưu để sửa lại.",

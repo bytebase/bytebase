@@ -48,7 +48,42 @@ func TestInternalMCPCredentialEmptyGrantState(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got.Scope)
 	require.Empty(t, got.Resource)
+	require.Nil(t, got.Projects)
 	require.Equal(t, "demo@example.com", got.Principal)
+}
+
+// TestGrantProjectsSurviveTheTokens keeps "no list" and "a list that reaches
+// nothing" apart through both tokens, since the first is every project.
+func TestGrantProjectsSurviveTheTokens(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		projects []string
+	}{
+		{name: "every project"},
+		{name: "some", projects: []string{"a", "b"}},
+		{name: "none", projects: []string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			access, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "", tt.projects, testSecret, time.Hour)
+			require.NoError(t, err)
+			claims := jwt.MapClaims{}
+			_, err = jwt.ParseWithClaims(access, claims, func(_ *jwt.Token) (any, error) { return []byte(testSecret), nil })
+			require.NoError(t, err)
+			require.Equal(t, tt.projects, GrantProjectsFromClaims(claims))
+
+			cred := testDelegatedCredential()
+			cred.Projects = tt.projects
+			internal, err := GenerateInternalMCPToken(cred, testSecret)
+			require.NoError(t, err)
+			got, err := VerifyInternalMCPToken(internal, testSecret)
+			require.NoError(t, err)
+			require.Equal(t, tt.projects, got.Projects)
+		})
+	}
+
+	require.Equal(t, []string{}, GrantProjectsFromClaims(jwt.MapClaims{GrantProjectsClaim: "a"}),
+		"a claim this build cannot read reaches no project")
+	require.Equal(t, []string{}, GrantProjectsFromClaims(jwt.MapClaims{GrantProjectsClaim: []any{"a", 1}}))
 }
 
 // TestInternalMCPCredentialWireShape pins what separates the internal
@@ -118,7 +153,7 @@ func TestVerifyInternalMCPTokenRejectsPublicTokens(t *testing.T) {
 	_, err = VerifyInternalMCPToken(webToken, testSecret)
 	require.Error(t, err, "web session token must be refused on the internal transport")
 
-	mcpToken, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", testSecret, time.Hour)
+	mcpToken, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", nil, testSecret, time.Hour)
 	require.NoError(t, err)
 	_, err = VerifyInternalMCPToken(mcpToken, testSecret)
 	require.Error(t, err, "external MCP OAuth2 token must be refused on the internal transport")
@@ -139,7 +174,7 @@ func TestVerifyInternalMCPTokenRejectsPublicTokens(t *testing.T) {
 // credential without a store lookup. Empty scope (legacy grants) omits the
 // claim.
 func TestOAuth2AccessTokenCarriesScope(t *testing.T) {
-	tokenStr, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", testSecret, time.Hour)
+	tokenStr, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", nil, testSecret, time.Hour)
 	require.NoError(t, err)
 
 	claims := jwt.MapClaims{}
@@ -149,7 +184,7 @@ func TestOAuth2AccessTokenCarriesScope(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "mcp:read-only", claims["scope"])
 
-	emptyScope, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "", testSecret, time.Hour)
+	emptyScope, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "", nil, testSecret, time.Hour)
 	require.NoError(t, err)
 	claims = jwt.MapClaims{}
 	_, err = jwt.ParseWithClaims(emptyScope, claims, func(_ *jwt.Token) (any, error) {

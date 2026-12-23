@@ -40,7 +40,11 @@ func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 		return false, connect.NewError(connect.CodeInternal,
 			"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed")
 	}
-	return store.MCPMode(settings) == storepb.MCPSetting_READ_ONLY, nil
+	return mcpCeilingIsReadOnly(settings) || mcpGrantIsReadOnly(ctx), nil
+}
+
+func mcpCeilingIsReadOnly(settings *storepb.MCPSetting) bool {
+	return store.MCPMode(settings) == storepb.MCPSetting_READ_ONLY
 }
 
 // refuseNonReadOnlyStatement refuses a request nonReadReason does not show to be
@@ -49,10 +53,10 @@ func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 // carry the read-only ceiling.
 func refuseNonReadOnlyStatement(ctx context.Context, engine storepb.Engine, statement string) error {
 	if !parser.HasQueryValidator(engine) {
-		return refuseClampedStatement(fmt.Sprintf("Bytebase has no read-only classifier for %v, so no statement on this engine can be shown to be a read", engine))
+		return refuseClampedStatement(ctx, fmt.Sprintf("Bytebase has no read-only classifier for %v, so no statement on this engine can be shown to be a read", engine))
 	}
 	if reason := nonReadReason(ctx, engine, statement); reason != "" {
-		return refuseClampedStatement(reason)
+		return refuseClampedStatement(ctx, reason)
 	}
 	return nil
 }
@@ -127,8 +131,15 @@ func describeClampUnit(index, total int) string {
 }
 
 // refuseClampedStatement wraps a reason in the denial the gate set the shape
-// for: what refused, why, and the two ways out.
-func refuseClampedStatement(reason string) error {
+// for: what refused, why, and the two ways out. It names the connection's Read
+// only grant only when the workspace itself would have allowed the write.
+func refuseClampedStatement(ctx context.Context, reason string) error {
+	settings, _ := mcpSettingsFromContext(ctx)
+	if mcpGrantIsReadOnly(ctx) && !mcpCeilingIsReadOnly(settings) {
+		return connect.Errorf(connect.CodePermissionDenied,
+			"this MCP connection was approved as Read only, so it may only run statements Bytebase can show are reads: %s. "+
+				"%s, or run this statement signed in to the Bytebase console instead", reason, auth.MCPGrantReadOnlyWayOut)
+	}
 	return connect.Errorf(connect.CodePermissionDenied,
 		"this workspace's MCP capability ceiling is READ_ONLY, so an MCP session may only run statements Bytebase can show are reads: %s. "+
 			"Ask a workspace admin to raise the MCP ceiling under %s, "+

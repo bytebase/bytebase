@@ -811,6 +811,38 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 		require.Equal(t, tc.want, search(tc.email, tc.filter), "%s %s", tc.email, tc.filter)
 	}
 
+	mcpOnly := func(email, filter string) []string {
+		var searched []string
+		found, err := service.SearchProjects(callerContext(email), &v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true})
+		require.NoError(t, err)
+		for _, project := range found.Projects {
+			searched = append(searched, project.Name)
+		}
+		return searched
+	}
+	require.Equal(t, []string{"projects/project-all-users", "projects/project-b", "projects/project-d"}, mcpOnly("dev@example.com", ""), "with no list, every active project the caller can open")
+	saveMCP := func(projects ...string) {
+		_, err := stores.SaveMCPSetting(ctx, "default", nil, func(*storepb.MCPSetting, bool, map[string]bool) (*storepb.MCPSetting, error) {
+			return store.NewMCPSetting(storepb.MCPSetting_READ_ONLY, projects, true), nil
+		})
+		require.NoError(t, err)
+	}
+	saveMCP("project-a", "project-b", "project-foreign")
+	require.Equal(t, []string{"projects/project-a", "projects/project-b"}, mcpOnly("admin@example.com", ""))
+	require.Equal(t, []string{"projects/project-b"}, mcpOnly("dev@example.com", ""), "an allowed project the caller cannot open is not named")
+	firstPage, err := service.SearchProjects(callerContext("dev@example.com"), &v1pb.SearchProjectsRequest{PageSize: 1, McpOnly: true})
+	require.NoError(t, err)
+	require.Len(t, firstPage.Projects, 1, "the hidden project-a takes no place on the page")
+	require.Empty(t, firstPage.NextPageToken, "the page token does not hint at the hidden project-a")
+	require.Equal(t, []string{"projects/project-b"}, mcpOnly("admin@example.com", `name.contains("project b") || resource_id.contains("project-d")`), "the filter narrows, whatever it holds")
+	saveMCP()
+	require.Empty(t, mcpOnly("admin@example.com", ""), "a list left empty is no project, never all")
+	_, err = stores.SaveMCPSetting(ctx, "default", nil, func(*storepb.MCPSetting, bool, map[string]bool) (*storepb.MCPSetting, error) {
+		return &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE, ProjectLimit: &storepb.MCPSetting_ProjectLimit{}}, nil
+	})
+	require.NoError(t, err)
+	require.Empty(t, mcpOnly("admin@example.com", ""), "a setting this build does not serve allows no project")
+
 	// BatchGetProjects authorizes each name with CheckPermission; search must return the same projects.
 	for _, email := range []string{"admin@example.com", "dev@example.com", "member@example.com", "nobody@example.com"} {
 		var want []string

@@ -27,7 +27,9 @@ interface Props {
   readonly allowedHeading?: string;
   readonly refusedHeading: string;
   /** The level that nests the group headings under the caller's own. */
-  readonly headingLevel: 2 | 4;
+  readonly headingLevel: 2 | 3 | 4;
+  /** Tighter rows, for a page that has to fit a phone. */
+  readonly compact?: boolean;
 }
 
 /**
@@ -39,23 +41,28 @@ export function MCPCapabilityList({
   allowedHeading,
   refusedHeading,
   headingLevel,
+  compact = false,
 }: Props) {
-  const Heading = headingLevel === 2 ? "h2" : "h4";
+  const Heading = (["h2", "h3", "h4"] as const)[headingLevel - 2];
   const allowed = MCP_CAPABILITY_ROWS.filter((row) => isRowServed(mode, row));
   const refused = MCP_CAPABILITY_ROWS.filter((row) => !isRowServed(mode, row));
+  const rowsClass = cn(
+    "flex flex-col gap-y-2",
+    compact && "-mx-1 gap-y-0 sm:gap-y-1"
+  );
   return (
     <div className="flex flex-col gap-y-3">
       {allowedHeading && (
         <Heading className={GROUP_HEADING_CLASS}>{allowedHeading}</Heading>
       )}
-      <ul role="list" className="flex flex-col gap-y-2">
+      <ul role="list" className={rowsClass}>
         {allowed.map((row) => (
           <CapabilityRow key={row.id} row={row} served />
         ))}
       </ul>
       <Separator />
       <Heading className={GROUP_HEADING_CLASS}>{refusedHeading}</Heading>
-      <ul role="list" className="flex flex-col gap-y-2">
+      <ul role="list" className={rowsClass}>
         {refused.map((row) => (
           <CapabilityRow key={row.id} row={row} served={false} />
         ))}
@@ -78,16 +85,22 @@ function CapabilityRow({
   return (
     <li className="flex items-start gap-x-2 px-1 py-1">
       <Mark served={served} />
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className={cn("text-sm", served ? "text-main" : "text-control")}>
-          {t(mcpRowKey(row))}
-        </span>
+      <span
+        className={cn("min-w-0 text-sm", served ? "text-main" : "text-control")}
+      >
+        {t(mcpRowKey(row))}
         {served && (
-          <Badge variant={TIER_VARIANT[row.tier]} className="px-2 py-0 text-xs">
-            {t(mcpTierKey(row.tier))}
-          </Badge>
+          <>
+            {" "}
+            <Badge
+              variant={TIER_VARIANT[row.tier]}
+              className="px-2 py-0 text-xs"
+            >
+              {t(mcpTierKey(row.tier))}
+            </Badge>
+          </>
         )}
-      </div>
+      </span>
     </li>
   );
 }

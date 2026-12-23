@@ -901,7 +901,6 @@
     "delete-resource": "Eliminar {{type}}",
     "delete-resource-description": "Una vez que elimine \"{{name}}\", no habrá vuelta atrás. Por favor, esté seguro.",
     "deleted": "Eliminado",
-    "deny": "Denegar",
     "description": "Descripción",
     "deselect-all": "Deseleccionar todo",
     "detail": "Detalle",
@@ -2920,13 +2919,15 @@
   },
   "oauth2": {
     "consent": {
+      "account-label": "Sesión iniciada como",
       "allow-access": "Permitir acceso",
-      "description": "{{clientName}} está solicitando acceso a tu cuenta",
       "error-client-not-found": "Cliente no encontrado",
       "error-load-failed": "Error al cargar la información del cliente",
       "error-missing-params": "Faltan parámetros obligatorios de OAuth2",
       "error-switch-failed": "Error al cambiar de workspace",
       "mcp": {
+        "access-label": "Acceso solicitado",
+        "caption": "Limitado por tus propios permisos de Bytebase. Se registra en el registro de auditoría.",
         "disabled": {
           "ask-admin": "¿Cree que debería estar activado? Pregunte a un administrador del espacio de trabajo por la política de acceso MCP.",
           "description": "Un administrador del espacio de trabajo ha desactivado el acceso MCP para {{workspace}}. No se conectó nada.",
@@ -2938,7 +2939,33 @@
           "policy-label": "Política del espacio de trabajo",
           "title": "El acceso MCP está desactivado"
         },
-        "policy-label": "Política del espacio de trabajo",
+        "full-list": "Lista completa",
+        "full-list-all": "Las {{total}} capacidades",
+        "full-list-some": "{{count}} de {{total}} capacidades",
+        "permission": {
+          "label": "Permiso",
+          "read-only": {
+            "description": "Lee lo que este workspace permite.",
+            "title": "Solo lectura"
+          },
+          "read-write": {
+            "description": "También hace los cambios que este workspace permite.",
+            "title": "Lectura y escritura"
+          }
+        },
+        "projects": {
+          "all": "Todos los disponibles",
+          "none-picked": "Elige al menos uno",
+          "switch": "Todos los proyectos disponibles",
+          "switch-off": "Solo los proyectos que elijas. La configuración del espacio de trabajo no se limita.",
+          "switch-on": "Incluye los proyectos a los que puedas acceder más adelante."
+        },
+        "summary": {
+          "changes": "Cambios y aprobaciones",
+          "databases": "Acceso a bases de datos",
+          "title": "Qué permite",
+          "workspace": "Administración del workspace"
+        },
         "title": "Esta sesión puede",
         "title-refused": "Esta sesión no puede",
         "undisclosed": {
@@ -2958,10 +2985,11 @@
             "title": "No se pudo comprobar la política MCP"
           }
         },
+        "unverified": "Bytebase no puede confirmar que esta solicitud provenga de {{clientName}}. Si no la iniciaste, selecciona Cancelar.",
         "write-caution": "Una sesión de IA con acceso de escritura hace cambios reales. En los clientes que no pueden pedir confirmación, las consultas de escritura se ejecutan sin preguntar. Apruébela solo en una máquina que usted controle."
       },
-      "title": "Solicitud de autorización",
-      "workspace-label": "Concediendo acceso al workspace"
+      "title": "Conectar {{clientName}} a Bytebase",
+      "workspace-label": "Workspace"
     }
   },
   "plan": {
@@ -4371,9 +4399,13 @@
           "allow-all-off": "Solo los proyectos de abajo. Los proyectos nuevos quedan fuera hasta que los añadas.",
           "allow-all-on": "Incluye los proyectos creados más adelante.",
           "archived": "Archivado",
+          "clear-search": "Borrar búsqueda",
           "default-description": "Bases de datos no asignadas a ningún proyecto, incluidas las recién descubiertas.",
           "description": "Los proyectos a los que pueden acceder las herramientas de IA.",
           "empty": "Añade al menos un proyecto para guardar. Para bloquear todos los proyectos, elige Desactivado.",
+          "limit": "Puedes elegir hasta {{max}} proyectos.",
+          "load-failed": "No se pudieron cargar los proyectos.",
+          "none-available": "No tienes ningún proyecto disponible.",
           "none-left": "Las herramientas de IA no pueden acceder a ningún proyecto, porque se eliminaron todos los proyectos de la lista.",
           "remove": "Quitar {{project}}",
           "remove-column": "Quitar",
@@ -4390,9 +4422,9 @@
           "title": "No se pudo leer la política de acceso"
         },
         "save": "Guardar política",
-        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión.",
-        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso.",
-        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso.",
+        "saved": "Política guardada. {{mode}} se aplica a la siguiente solicitud de cada sesión. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
+        "tightening": "Se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
+        "tightening-change": "{{from}} → {{to}} se aplica a la siguiente solicitud de cada sesión en curso. Subir la política nunca amplía una conexión aprobada como Solo lectura.",
         "title": "Política de acceso",
         "unreadable": {
           "description": "Este espacio de trabajo almacena un valor de capacidad que esta versión no entiende. Se rechaza toda conexión MCP. Elija un modo y guarde para corregirlo.",

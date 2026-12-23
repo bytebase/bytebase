@@ -94,6 +94,13 @@ func actuatorMCPSetting(ctx context.Context, reader mcpSettingsReader, workspace
 	// Every signed-in member reads actuator info; the list names projects
 	// they may not see.
 	setting.AllowedProjects = nil
+	// An AI tool reads its own mode here, so a Read only connection is told so.
+	if setting.GetCapability() == v1pb.MCPSetting_READ_WRITE && mcpGrantIsReadOnly(ctx) {
+		setting.Capability = v1pb.MCPSetting_READ_ONLY
+	}
+	if mcpGrantProjects(ctx) != nil {
+		setting.ProjectScope = v1pb.MCPSetting_SELECTED_PROJECTS
+	}
 	return setting
 }
 

@@ -388,6 +388,8 @@ export type IamSlice = {
 
 export interface ProjectFilter {
   query?: string;
+  /** Only the projects with these resource names. */
+  names?: readonly string[];
   excludeDefault?: boolean;
   state?: State;
   // label should be "{label key}:{label value}" format
@@ -420,6 +422,8 @@ export type ProjectSlice = {
     filter?: ProjectFilter;
     orderBy?: string;
     cache?: boolean;
+    // Only projects the workspace allows MCP to reach and the user can open.
+    mcpOnly?: boolean;
   }) => Promise<{ projects: Project[]; nextPageToken?: string }>;
   createProject: (
     title: string,

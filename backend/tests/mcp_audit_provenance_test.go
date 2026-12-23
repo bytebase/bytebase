@@ -169,7 +169,7 @@ func TestMCPAuditProvenance(t *testing.T) {
 	permitted := permittedRows[0]
 	a.Nil(permitted.Status, "the permitted call's row keeps its success status")
 	a.NotNil(permitted.McpDelegation, "the permitted row must be marked MCP-originated")
-	a.Equal("mcp:read-only", permitted.McpDelegation.Scope, "the grant scope must be recorded verbatim")
+	a.Equal("mcp:read-write", permitted.McpDelegation.Scope, "the grant scope must be recorded verbatim")
 	a.Equal(ctl.rootURL+"/mcp", permitted.McpDelegation.Resource, "the grant resource must be recorded verbatim")
 	a.Equal(clientID, permitted.McpDelegation.ClientId)
 	a.NotEmpty(permitted.McpDelegation.CorrelationId)
@@ -180,7 +180,7 @@ func TestMCPAuditProvenance(t *testing.T) {
 	a.Equal(v1pb.AuditLog_WARNING.String(), denied["severity"])
 	a.InDelta(float64(connect.CodePermissionDenied), denied["status_code"], 0)
 	a.Equal(true, denied["mcp"])
-	a.Equal("mcp:read-only", denied["mcp_scope"])
+	a.Equal("mcp:read-write", denied["mcp_scope"])
 	a.Equal(ctl.rootURL+"/mcp", denied["mcp_resource"])
 	a.Equal(clientID, denied["mcp_client_id"])
 	a.Equal(permitted.McpDelegation.CorrelationId, denied["mcp_correlation_id"],

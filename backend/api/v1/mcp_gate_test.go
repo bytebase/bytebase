@@ -22,6 +22,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 // mcpClassification is one v1 RPC's MCP annotations, as the compiled
@@ -1192,12 +1193,17 @@ func TestMCPClassificationInventory(t *testing.T) {
 // backend/tests, now that a READ_ONLY ceiling admits a connection.
 type mcpGateStore struct {
 	ceiling storepb.MCPSetting_Capability
+	// setting is the whole stored setting, for a test that needs more than a ceiling.
+	setting *storepb.MCPSetting
 	err     error
 }
 
 func (s mcpGateStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	if s.err != nil {
 		return nil, s.err
+	}
+	if s.setting != nil {
+		return s.setting, nil
 	}
 	return &storepb.MCPSetting{Capability: s.ceiling}, nil
 }
@@ -1338,6 +1344,70 @@ func TestMCPGateUnderAReadOnlyCeiling(t *testing.T) {
 		require.Contains(t, got.err.Error(), "READ_ONLY", "the denial must name the ceiling in force")
 		require.Contains(t, got.err.Error(), "raise the MCP ceiling under "+auth.MCPCeilingLocation, "the denial must name the way out")
 		require.True(t, got.auditMarked)
+	})
+}
+
+// TestMCPGateUnderAReadOnlyGrant holds a connection approved as Read only to
+// reads in a Read-write workspace, and leaves the workspace's setting as stored
+// for every later reader, since it can carry limits the grant knows nothing of.
+func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
+	grantContext := func(class v1pb.MCPMethodClass, scope string) *common.AuthContext {
+		return &common.AuthContext{MCPMethodClass: class, DelegatedGrant: &common.DelegatedGrant{Scope: scope}}
+	}
+
+	t.Run("a READ method is served, with the workspace's setting stamped unchanged", func(t *testing.T) {
+		stored := &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}
+		got := invokeMCPGate(t, mcpGateStore{ceiling: stored.Capability}, grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
+			v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
+		require.NoError(t, got.err)
+		require.True(t, got.dispatched)
+		settings, ok := mcpSettingsFromContext(got.dispatchedCtx)
+		require.True(t, ok)
+		require.True(t, proto.Equal(stored, settings), "the grant must not rewrite the workspace's setting: %v", settings)
+	})
+
+	t.Run("a WRITE method is refused, naming the connection and not the admin", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadOnly),
+			v1connect.SheetServiceCreateSheetProcedure, &v1pb.CreateSheetRequest{})
+		require.Error(t, got.err)
+		require.False(t, got.dispatched)
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.Contains(t, got.err.Error(), "approved as Read only")
+		require.Contains(t, got.err.Error(), auth.MCPGrantReadOnlyWayOut)
+		require.NotContains(t, got.err.Error(), "raise the MCP ceiling")
+		require.True(t, got.auditMarked)
+	})
+
+	t.Run("under a project limit, both limits hold", func(t *testing.T) {
+		stored := store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true)
+		write := invokeMCPGate(t, mcpGateStore{setting: stored}, grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadOnly),
+			v1connect.SheetServiceCreateSheetProcedure, &v1pb.CreateSheetRequest{})
+		require.False(t, write.dispatched)
+		require.ErrorContains(t, write.err, "approved as Read only")
+
+		read := invokeMCPGate(t, mcpGateStore{setting: stored}, grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
+			v1connect.SQLServiceQueryProcedure, &v1pb.QueryRequest{})
+		require.NoError(t, read.err)
+		clamped, err := mcpReadOnlyClampApplies(read.dispatchedCtx)
+		require.NoError(t, err)
+		require.True(t, clamped)
+		settings, ok := mcpSettingsFromContext(read.dispatchedCtx)
+		require.True(t, ok)
+		projects, limited := store.MCPAllowedProjects(settings)
+		require.True(t, limited)
+		require.Equal(t, []string{"allowed"}, projects)
+
+		told := actuatorMCPSetting(read.dispatchedCtx, nil, "ws-test")
+		require.Equal(t, v1pb.MCPSetting_READ_ONLY, told.GetCapability())
+		require.Equal(t, v1pb.MCPSetting_SELECTED_PROJECTS, told.GetProjectScope())
+		require.Empty(t, told.GetAllowedProjects())
+	})
+
+	t.Run("a Read and write grant is served a WRITE method", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadWrite),
+			v1connect.SheetServiceCreateSheetProcedure, &v1pb.CreateSheetRequest{})
+		require.NoError(t, got.err)
+		require.True(t, got.dispatched)
 	})
 }
 
@@ -1933,6 +2003,9 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 	},
 	v1connect.SavedQueryServiceUpdateSavedQueryStarProcedure: {
 		[]string{"starred"}, "recorded: a star flag",
+	},
+	v1connect.ProjectServiceSearchProjectsProcedure: {
+		[]string{"mcp_only"}, "recorded: a listing flag",
 	},
 	v1connect.SubscriptionServiceVerifyCheckoutSessionProcedure: {
 		[]string{"session_id"},

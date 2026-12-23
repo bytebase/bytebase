@@ -34,6 +34,24 @@ func withMCPSettings(ctx context.Context, settings *storepb.MCPSetting) context.
 	return context.WithValue(ctx, mcpSettingsContextKey{}, settings)
 }
 
+// mcpGrantIsReadOnly reports whether this request came over an MCP connection
+// approved as Read only. The stamped setting is the workspace's alone, so a
+// reader that needs the effective mode applies both.
+func mcpGrantIsReadOnly(ctx context.Context) bool {
+	authCtx, ok := common.GetAuthContextFromContext(ctx)
+	return ok && authCtx.DelegatedGrant != nil && auth.MCPGrantIsReadOnly(authCtx.DelegatedGrant.Scope)
+}
+
+// mcpGrantProjects returns the projects this request's MCP connection was
+// approved for, or nil for one that follows the workspace.
+func mcpGrantProjects(ctx context.Context) []string {
+	authCtx, ok := common.GetAuthContextFromContext(ctx)
+	if !ok || authCtx.DelegatedGrant == nil {
+		return nil
+	}
+	return authCtx.DelegatedGrant.Projects
+}
+
 func mcpSettingsFromContext(ctx context.Context) (*storepb.MCPSetting, bool) {
 	settings, ok := ctx.Value(mcpSettingsContextKey{}).(*storepb.MCPSetting)
 	return settings, ok && settings != nil
@@ -159,7 +177,11 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, procedure stri
 			"%s carries no MCP classification, so no MCP session may call it", procedure)
 	}
 
-	settings, policyDenial, err := in.refuseByCeiling(ctx, procedure, authCtx.MCPMethodClass)
+	grantScope := ""
+	if authCtx.DelegatedGrant != nil {
+		grantScope = authCtx.DelegatedGrant.Scope
+	}
+	settings, policyDenial, err := in.refuseByCeiling(ctx, procedure, grantScope, authCtx.MCPMethodClass)
 	if err != nil {
 		return ctx, policyDenial, err
 	}
@@ -169,9 +191,9 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, procedure stri
 }
 
 // refuseByCeiling holds the method's class against the workspace's live
-// ceiling, and returns the settings it resolved so the request can be held
-// against the same read further in.
-func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, procedure string, class v1pb.MCPMethodClass) (*storepb.MCPSetting, bool, error) {
+// ceiling and the grant's mode, and returns the workspace's settings it
+// resolved so the request can be held against the same read further in.
+func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, procedure, grantScope string, class v1pb.MCPMethodClass) (*storepb.MCPSetting, bool, error) {
 	// The internal auth interceptor puts the delegated credential's workspace
 	// on every request it admits, so an empty one means the chain was
 	// reordered — a bug in this process, not an outage, and not a verdict
@@ -190,7 +212,7 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 	// admin has to rewrite it — so it is a policy refusal and a marked one.
 	// A read that failed is an outage: retryable, and not a verdict about the
 	// caller.
-	refusal := auth.RefuseMCPMethodByCeiling(settings, err, procedure, class)
+	refusal := auth.RefuseMCPMethodByCeiling(settings, err, grantScope, procedure, class)
 	if refusal == nil {
 		return settings, false, nil
 	}

@@ -7,6 +7,8 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
+	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -27,6 +29,7 @@ func (r mcpSettingRead) GetMCPSettings(context.Context, string) (*storepb.MCPSet
 // already made for this request wins over a second read.
 func TestActuatorMCPSetting(t *testing.T) {
 	ctx := context.Background()
+	readOnlyGrant := contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Scope: auth.MCPScopeReadOnly}})
 	for _, tc := range []struct {
 		name string
 		read mcpSettingRead
@@ -56,6 +59,18 @@ func TestActuatorMCPSetting(t *testing.T) {
 			read: mcpSettingRead{setting: &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED}},
 			ctx:  withMCPSettings(ctx, &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY}),
 			want: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_READ_ONLY},
+		},
+		{
+			name: "a Read only connection is told it may only read",
+			ctx: withMCPSettings(readOnlyGrant,
+				&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}),
+			want: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_READ_ONLY},
+		},
+		{
+			name: "a Read only connection does not hide that MCP is disabled",
+			ctx: withMCPSettings(readOnlyGrant,
+				&storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED}),
+			want: &v1pb.MCPSetting{Capability: v1pb.MCPSetting_DISABLED},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
