@@ -47,39 +47,22 @@ func NewACLInterceptor(store *store.Store, secret string, iamManager *iam.Manage
 // as it is received, so a handler never sees one the caller may not send.
 func (in *ACLInterceptor) Intercept(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-		return next(ctx, spec, &aclServerStream{
-			ServerStream: stream,
-			interceptor:  in,
-			fullMethod:   spec.Procedure,
-			ctx:          ctx,
-		})
+		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(msg any) error {
+			if err := in.doACLCheck(ctx, msg, spec.Procedure); err != nil {
+				// Keyed on the code because inside doACLCheck only a permission
+				// verdict answers PermissionDenied.
+				if connect.CodeOf(err) == connect.CodePermissionDenied {
+					common.SetPermissionDenied(ctx)
+				}
+				return err
+			}
+			// ACL is the last interceptor on both chains, so admission here is the
+			// call reaching its handler. It is set here, not in doACLCheck, because
+			// the skipped-authentication return admits too.
+			setHandlerReached(ctx)
+			return nil
+		}})
 	}
-}
-
-type aclServerStream struct {
-	connect.ServerStream
-	interceptor *ACLInterceptor
-	fullMethod  string
-	ctx         context.Context
-}
-
-func (s *aclServerStream) Receive(msg any) error {
-	if err := s.ServerStream.Receive(msg); err != nil {
-		return err
-	}
-	if err := s.interceptor.doACLCheck(s.ctx, msg, s.fullMethod); err != nil {
-		// Keyed on the code because inside doACLCheck only a permission
-		// verdict answers PermissionDenied.
-		if connect.CodeOf(err) == connect.CodePermissionDenied {
-			common.SetPermissionDenied(s.ctx)
-		}
-		return err
-	}
-	// ACL is the last interceptor on both chains, so admission here is the
-	// call reaching its handler. It is set here, not in doACLCheck, because
-	// the skipped-authentication return admits too.
-	setHandlerReached(s.ctx)
-	return nil
 }
 
 // hasAllowMissingEnabled checks if the request has allow_missing field set to true.

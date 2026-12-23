@@ -131,13 +131,11 @@ func (in *APIAuthInterceptor) Intercept(next connect.ServerFunc) connect.ServerF
 		if claims.ExpiresAt != nil {
 			tokenExpiry = claims.ExpiresAt.Time
 		}
-		return next(ctx, spec, &authServerStream{
-			ServerStream: stream,
-			tokenExpiry:  tokenExpiry,
-			checkUser: func() error {
+		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(any) error {
+			return checkStreamAccess(tokenExpiry, func() error {
 				return in.CheckUser(ctx, claims.Subject, claims.WorkspaceID)
-			},
-		})
+			})
+		}})
 	}
 }
 
@@ -151,24 +149,14 @@ func requestHeader(ctx context.Context) *connect.Header {
 	return info.RequestHeader()
 }
 
-// authServerStream wraps a stream to check the token expiry and
-// the user on every received message.
-type authServerStream struct {
-	connect.ServerStream
-	tokenExpiry time.Time
-	checkUser   func() error
-}
-
-func (c *authServerStream) Receive(msg any) error {
-	if err := c.ServerStream.Receive(msg); err != nil {
-		return err
-	}
-	// Receive can wait for hours, so only a check made after it returns covers
-	// the message.
-	if !c.tokenExpiry.IsZero() && time.Now().After(c.tokenExpiry) {
+// checkStreamAccess checks the token expiry and the user for one received
+// message. Receive can wait for hours, so only a check made after it returns
+// covers the message.
+func checkStreamAccess(tokenExpiry time.Time, checkUser func() error) error {
+	if !tokenExpiry.IsZero() && time.Now().After(tokenExpiry) {
 		return connect.NewError(connect.CodeUnauthenticated, "access token expired, please retry")
 	}
-	if err := c.checkUser(); err != nil {
+	if err := checkUser(); err != nil {
 		return connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 	}
 	return nil

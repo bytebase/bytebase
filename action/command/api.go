@@ -3,7 +3,6 @@ package command
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -77,7 +76,7 @@ type client struct {
 	// Client options
 	options clientOptions
 
-	auth *unifiedInterceptor
+	auth *authenticator
 }
 
 // credential is the one sign-in method the client uses.
@@ -129,6 +128,11 @@ func newClient(url string, cred credential, opts clientOptions) (*client, error)
 		httpClient.Transport = newCustomHeaderTransport(httpClient.Transport, opts.customHeaders)
 	}
 
+	// Lift Connect's 4 MiB limit on a response message, which a rollout or a
+	// release can exceed.
+	connectClient := connect.NewClient(connecthttp.NewTransport(httpClient, url, connecthttp.WithReadMaxBytes(0)))
+	authClient := v1connect.NewAuthServiceClient(connectClient)
+
 	var tokenRefresher func(ctx context.Context) (string, error)
 	var who string
 	switch {
@@ -139,17 +143,15 @@ func newClient(url string, cred credential, opts clientOptions) (*client, error)
 		}
 		who = "with the access token"
 	case cred.workloadIdentity != "":
-		tokenRefresher = getWorkloadIdentityRefresher(httpClient, cred.workloadIdentity, cred.idToken, url)
+		tokenRefresher = getWorkloadIdentityRefresher(authClient, cred.workloadIdentity, cred.idToken)
 		who = "as " + cred.workloadIdentity
 	default:
-		tokenRefresher = getTokenRefresher(httpClient, cred.serviceAccount, cred.serviceAccountSecret, url)
+		tokenRefresher = getTokenRefresher(authClient, cred.serviceAccount, cred.serviceAccountSecret)
 		who = "as " + cred.serviceAccount
 	}
 
-	// Create unified interceptor.
-	unifiedInt := newUnifiedInterceptor(opts.retryConfig, tokenRefresher)
-	unifiedInt.who = who
-	connectClient := connect.NewClient(newTransport(httpClient, url), unifiedInt.Intercept)
+	authenticator := newAuthenticator(opts.retryConfig, tokenRefresher)
+	authenticator.who = who
 
 	return &client{
 		httpClient:           httpClient,
@@ -157,19 +159,13 @@ func newClient(url string, cred credential, opts clientOptions) (*client, error)
 		serviceAccount:       cred.serviceAccount,
 		serviceAccountSecret: cred.serviceAccountSecret,
 		options:              opts,
-		auth:                 unifiedInt,
+		auth:                 authenticator,
 		releaseClient:        v1connect.NewReleaseServiceClient(connectClient),
 		planClient:           v1connect.NewPlanServiceClient(connectClient),
 		rolloutClient:        v1connect.NewRolloutServiceClient(connectClient),
 		sheetClient:          v1connect.NewSheetServiceClient(connectClient),
 		actuatorClient:       v1connect.NewActuatorServiceClient(connectClient),
 	}, nil
-}
-
-// newTransport lifts Connect's 4 MiB limit on a response message, which a
-// rollout or a release can exceed.
-func newTransport(httpClient connecthttp.HTTPClient, url string) connect.Transport {
-	return connecthttp.NewTransport(httpClient, url, connecthttp.WithReadMaxBytes(0))
 }
 
 type customHeaderTransport struct {
@@ -203,9 +199,7 @@ func (t *customHeaderTransport) CloseIdleConnections() {
 	}
 }
 
-func getTokenRefresher(httpClient connecthttp.HTTPClient, email, password, url string) func(ctx context.Context) (string, error) {
-	// Create a separate auth client without interceptors to avoid circular dependencies
-	authClient := v1connect.NewAuthServiceClient(connect.NewClient(newTransport(httpClient, url)))
+func getTokenRefresher(authClient v1connect.AuthServiceClient, email, password string) func(ctx context.Context) (string, error) {
 	return func(ctx context.Context) (string, error) {
 		req := &v1pb.LoginRequest{
 			Email:    email,
@@ -221,8 +215,7 @@ func getTokenRefresher(httpClient connecthttp.HTTPClient, email, password, url s
 	}
 }
 
-func getWorkloadIdentityRefresher(httpClient connecthttp.HTTPClient, email string, idToken idTokenSource, url string) func(ctx context.Context) (string, error) {
-	authClient := v1connect.NewAuthServiceClient(connect.NewClient(newTransport(httpClient, url)))
+func getWorkloadIdentityRefresher(authClient v1connect.AuthServiceClient, email string, idToken idTokenSource) func(ctx context.Context) (string, error) {
 	return func(ctx context.Context) (string, error) {
 		token, err := idToken(ctx)
 		if err != nil {
@@ -254,7 +247,7 @@ func (c *client) signIn(ctx context.Context) error {
 }
 
 func (c *client) checkRelease(ctx context.Context, r *v1pb.CheckReleaseRequest) (*v1pb.CheckReleaseResponse, error) {
-	resp, err := c.releaseClient.CheckRelease(ctx, r)
+	resp, err := call(ctx, c, c.releaseClient.CheckRelease, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to check release")
 	}
@@ -268,7 +261,7 @@ func (c *client) createRelease(ctx context.Context, project string, r *v1pb.Rele
 		ReleaseIdTemplate: releaseIDTemplate,
 		ReleaseIdTimezone: releaseIDTimezone,
 	}
-	resp, err := c.releaseClient.CreateRelease(ctx, req)
+	resp, err := call(ctx, c, c.releaseClient.CreateRelease, req)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create release")
 	}
@@ -276,7 +269,7 @@ func (c *client) createRelease(ctx context.Context, project string, r *v1pb.Rele
 }
 
 func (c *client) getRelease(ctx context.Context, releaseName string) (*v1pb.Release, error) {
-	resp, err := c.releaseClient.GetRelease(ctx, &v1pb.GetReleaseRequest{
+	resp, err := call(ctx, c, c.releaseClient.GetRelease, &v1pb.GetReleaseRequest{
 		Name: releaseName,
 	})
 	if err != nil {
@@ -287,7 +280,7 @@ func (c *client) getRelease(ctx context.Context, releaseName string) (*v1pb.Rele
 
 // getSheetContent reads a sheet's whole content.
 func (c *client) getSheetContent(ctx context.Context, sheetName string) ([]byte, error) {
-	resp, err := c.sheetClient.GetSheet(ctx, &v1pb.GetSheetRequest{
+	resp, err := call(ctx, c, c.sheetClient.GetSheet, &v1pb.GetSheetRequest{
 		Name: sheetName,
 		Raw:  true,
 	})
@@ -298,10 +291,9 @@ func (c *client) getSheetContent(ctx context.Context, sheetName string) ([]byte,
 }
 
 func (c *client) getPlan(ctx context.Context, planName string) (*v1pb.Plan, error) {
-	resp, err := c.planClient.GetPlan(ctx,
-		&v1pb.GetPlanRequest{
-			Name: planName,
-		})
+	resp, err := call(ctx, c, c.planClient.GetPlan, &v1pb.GetPlanRequest{
+		Name: planName,
+	})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get plan")
 	}
@@ -313,7 +305,7 @@ func (c *client) createPlan(ctx context.Context, project string, r *v1pb.Plan) (
 		Parent: project,
 		Plan:   r,
 	}
-	resp, err := c.planClient.CreatePlan(ctx, req)
+	resp, err := call(ctx, c, c.planClient.CreatePlan, req)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create plan")
 	}
@@ -321,10 +313,9 @@ func (c *client) createPlan(ctx context.Context, project string, r *v1pb.Plan) (
 }
 
 func (c *client) getRollout(ctx context.Context, rolloutName string) (*v1pb.Rollout, error) {
-	resp, err := c.rolloutClient.GetRollout(ctx,
-		&v1pb.GetRolloutRequest{
-			Name: rolloutName,
-		})
+	resp, err := call(ctx, c, c.rolloutClient.GetRollout, &v1pb.GetRolloutRequest{
+		Name: rolloutName,
+	})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get rollout")
 	}
@@ -332,7 +323,7 @@ func (c *client) getRollout(ctx context.Context, rolloutName string) (*v1pb.Roll
 }
 
 func (c *client) createRollout(ctx context.Context, r *v1pb.CreateRolloutRequest) (*v1pb.Rollout, error) {
-	resp, err := c.rolloutClient.CreateRollout(ctx, r)
+	resp, err := call(ctx, c, c.rolloutClient.CreateRollout, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create rollout")
 	}
@@ -340,7 +331,7 @@ func (c *client) createRollout(ctx context.Context, r *v1pb.CreateRolloutRequest
 }
 
 func (c *client) batchRunTasks(ctx context.Context, r *v1pb.BatchRunTasksRequest) (*v1pb.BatchRunTasksResponse, error) {
-	resp, err := c.rolloutClient.BatchRunTasks(ctx, r)
+	resp, err := call(ctx, c, c.rolloutClient.BatchRunTasks, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to batch run tasks")
 	}
@@ -348,7 +339,7 @@ func (c *client) batchRunTasks(ctx context.Context, r *v1pb.BatchRunTasksRequest
 }
 
 func (c *client) listTaskRuns(ctx context.Context, r *v1pb.ListTaskRunsRequest) (*v1pb.ListTaskRunsResponse, error) {
-	resp, err := c.rolloutClient.ListTaskRuns(ctx, r)
+	resp, err := call(ctx, c, c.rolloutClient.ListTaskRuns, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to list task runs")
 	}
@@ -383,7 +374,7 @@ func (c *client) listTaskRunsUnder(ctx context.Context, parent string) ([]*v1pb.
 }
 
 func (c *client) getTaskRunLog(ctx context.Context, taskRunName string) (*v1pb.TaskRunLog, error) {
-	resp, err := c.rolloutClient.GetTaskRunLog(ctx, &v1pb.GetTaskRunLogRequest{
+	resp, err := call(ctx, c, c.rolloutClient.GetTaskRunLog, &v1pb.GetTaskRunLogRequest{
 		Parent: taskRunName,
 	})
 	if err != nil {
@@ -393,7 +384,7 @@ func (c *client) getTaskRunLog(ctx context.Context, taskRunName string) (*v1pb.T
 }
 
 func (c *client) batchCancelTaskRuns(ctx context.Context, r *v1pb.BatchCancelTaskRunsRequest) (*v1pb.BatchCancelTaskRunsResponse, error) {
-	resp, err := c.rolloutClient.BatchCancelTaskRuns(ctx, r)
+	resp, err := call(ctx, c, c.rolloutClient.BatchCancelTaskRuns, r)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to batch cancel task runs")
 	}
@@ -401,8 +392,7 @@ func (c *client) batchCancelTaskRuns(ctx context.Context, r *v1pb.BatchCancelTas
 }
 
 func (c *client) getActuatorInfo(ctx context.Context) (*v1pb.ActuatorInfo, error) {
-	resp, err := c.actuatorClient.GetActuatorInfo(ctx,
-		&v1pb.GetActuatorInfoRequest{})
+	resp, err := call(ctx, c, c.actuatorClient.GetActuatorInfo, &v1pb.GetActuatorInfoRequest{})
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get actuator info")
 	}
@@ -456,8 +446,8 @@ func (tm *tokenManager) getToken() string {
 	return tm.token
 }
 
-// unifiedInterceptor combines authentication and retry logic
-type unifiedInterceptor struct {
+// authenticator holds the token that requests carry and how to retry them.
+type authenticator struct {
 	tokenMgr        *tokenManager
 	maxAttempts     int
 	initialInterval time.Duration
@@ -468,69 +458,39 @@ type unifiedInterceptor struct {
 	who string
 }
 
-func newUnifiedInterceptor(config *retryConfig, tokenRefresher func(ctx context.Context) (string, error)) *unifiedInterceptor {
-	ui := &unifiedInterceptor{
+func newAuthenticator(config *retryConfig, tokenRefresher func(ctx context.Context) (string, error)) *authenticator {
+	a := &authenticator{
 		tokenMgr:       newTokenManager(),
 		tokenRefresher: tokenRefresher,
 	}
 
 	if config != nil && config.maxAttempts > 1 {
-		ui.maxAttempts = config.maxAttempts
-		ui.initialInterval = config.initialInterval
-		ui.maxInterval = config.maxInterval
+		a.maxAttempts = config.maxAttempts
+		a.initialInterval = config.initialInterval
+		a.maxInterval = config.maxInterval
 	} else {
 		// Default retry config for auth errors
-		ui.maxAttempts = 2
-		ui.initialInterval = 1 * time.Second
-		ui.maxInterval = 1 * time.Second
+		a.maxAttempts = 2
+		a.initialInterval = 1 * time.Second
+		a.maxInterval = 1 * time.Second
 	}
 
-	return ui
+	return a
 }
 
-// Intercept is the [connect.ClientInterceptor] that authenticates and retries
-// unary calls. The client calls no streaming method.
-func (ui *unifiedInterceptor) Intercept(next connect.ClientFunc) connect.ClientFunc {
-	return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
-		if spec.StreamType != connect.StreamTypeUnary {
-			return nil, connect.Errorf(connect.CodeUnimplemented, "%s streams, which this client does not support", spec.Procedure)
-		}
-		return &retryStream{ui: ui, ctx: ctx, spec: spec, next: next}, nil
-	}
-}
-
-// retryStream holds a unary call's request until the caller reads the response,
-// so that each attempt can send it on a stream of its own.
-type retryStream struct {
-	ui      *unifiedInterceptor
-	ctx     context.Context
-	spec    connect.Spec
-	next    connect.ClientFunc
-	request any
-}
-
-func (*retryStream) SendHeaders() error { return nil }
-
-func (s *retryStream) Send(msg any) error {
-	s.request = msg
-	return nil
-}
-
-func (*retryStream) CloseSend() error { return nil }
-
-func (*retryStream) Close() error { return nil }
-
-func (s *retryStream) Receive(msg any) error {
-	ui, ctx := s.ui, s.ctx
+// call makes one API request with the current token, retrying transient errors
+// and signing in again once when the server rejects the token.
+func call[Req, Resp any](ctx context.Context, c *client, method func(context.Context, *Req) (*Resp, error), request *Req) (*Resp, error) {
+	a := c.auth
 	var lastErr error
-	interval := ui.initialInterval
+	interval := a.initialInterval
 	reauthenticated := false
 
-	for attempt := 0; attempt < ui.maxAttempts; attempt++ {
+	for attempt := 0; attempt < a.maxAttempts; attempt++ {
 		if attempt > 0 {
 			// Check if context is cancelled before retrying
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return nil, ctx.Err()
 			}
 
 			// Wait before retry
@@ -538,20 +498,24 @@ func (s *retryStream) Receive(msg any) error {
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return ctx.Err()
+				return nil, ctx.Err()
 			case <-timer.C:
 			}
 
 			// Exponential backoff
 			interval *= 2
-			if interval > ui.maxInterval {
-				interval = ui.maxInterval
+			if interval > a.maxInterval {
+				interval = a.maxInterval
 			}
 		}
 
-		err := s.attempt(msg)
+		callCtx, info := connect.NewClientContext(ctx)
+		if token := a.tokenMgr.getToken(); token != "" {
+			info.RequestHeader().Set("Authorization", fmt.Sprintf("Bearer %s", token))
+		}
+		resp, err := method(callCtx, request)
 		if err == nil {
-			return nil
+			return resp, nil
 		}
 
 		lastErr = err
@@ -560,14 +524,14 @@ func (s *retryStream) Receive(msg any) error {
 		// Handle authentication errors. A token the server rejects right after
 		// a refresh will keep being rejected, such as a static access token, so
 		// refresh at most once per request.
-		if code == connect.CodeUnauthenticated && ui.tokenRefresher != nil {
+		if code == connect.CodeUnauthenticated && a.tokenRefresher != nil {
 			if reauthenticated {
-				return &SignInError{who: ui.who, err: err}
+				return nil, &SignInError{who: a.who, err: err}
 			}
 			reauthenticated = true
-			refreshErr := ui.reauthenticateOnce(ctx)
+			refreshErr := a.reauthenticateOnce(ctx)
 			if refreshErr != nil {
-				return &SignInError{who: ui.who, err: refreshErr}
+				return nil, &SignInError{who: a.who, err: refreshErr}
 			}
 			// Don't count auth retry against attempt limit
 			attempt--
@@ -576,56 +540,30 @@ func (s *retryStream) Receive(msg any) error {
 
 		// Check if error is retryable
 		if !isRetryableError(err) {
-			return err
+			return nil, err
 		}
 	}
 
-	return lastErr
+	return nil, lastErr
 }
 
-// attempt makes the call once with the current token.
-func (s *retryStream) attempt(response any) (err error) {
-	token := s.ui.tokenMgr.getToken()
-	if info, ok := connect.CallInfoForClientContext(s.ctx); ok && token != "" {
-		info.RequestHeader().Set("Authorization", fmt.Sprintf("Bearer %s", token))
-	}
-	stream, err := s.next(s.ctx, s.spec)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := stream.Close(); err == nil {
-			err = closeErr
-		}
-	}()
-	// Send reports io.EOF when the server already ended the call, and Receive
-	// then returns the server's error.
-	if err := stream.Send(s.request); err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	if err := stream.CloseSend(); err != nil {
-		return err
-	}
-	return stream.Receive(response)
-}
-
-func (ui *unifiedInterceptor) reauthenticateOnce(ctx context.Context) error {
+func (a *authenticator) reauthenticateOnce(ctx context.Context) error {
 	// Use singleflight to ensure only one refresh happens at a time
 	// Multiple concurrent requests will wait for the same refresh operation
-	_, err, _ := ui.refreshGroup.Do("refresh", func() (any, error) {
-		return nil, ui.doReauthenticate(ctx)
+	_, err, _ := a.refreshGroup.Do("refresh", func() (any, error) {
+		return nil, a.doReauthenticate(ctx)
 	})
 	return err
 }
 
-func (ui *unifiedInterceptor) doReauthenticate(ctx context.Context) error {
-	if ui.tokenRefresher == nil {
+func (a *authenticator) doReauthenticate(ctx context.Context) error {
+	if a.tokenRefresher == nil {
 		return errors.New("no token refresher available")
 	}
 
 	// Retry token refresh with exponential backoff for transient errors
 	var lastErr error
-	interval := ui.initialInterval
+	interval := a.initialInterval
 	maxAttempts := 3 // Fixed retry attempts for auth refresh
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
@@ -646,15 +584,15 @@ func (ui *unifiedInterceptor) doReauthenticate(ctx context.Context) error {
 
 			// Exponential backoff
 			interval *= 2
-			if interval > ui.maxInterval {
-				interval = ui.maxInterval
+			if interval > a.maxInterval {
+				interval = a.maxInterval
 			}
 		}
 
-		token, err := ui.tokenRefresher(ctx)
+		token, err := a.tokenRefresher(ctx)
 		if err == nil {
 			// Update the token manager with the new token
-			ui.tokenMgr.setToken(token)
+			a.tokenMgr.setToken(token)
 			return nil
 		}
 

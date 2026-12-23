@@ -117,27 +117,14 @@ func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect
 			}
 			return err
 		}
-		return next(ctx, spec, &mcpGateServerStream{ServerStream: stream, ctx: ctx, procedure: spec.Procedure})
+		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(msg any) error {
+			if err := refuseByRequestShape(ctx, spec.Procedure, msg); err != nil {
+				common.SetPermissionDenied(ctx)
+				return err
+			}
+			return nil
+		}})
 	}
-}
-
-// mcpGateServerStream holds the received request against the request-shape half
-// of the gate's rule.
-type mcpGateServerStream struct {
-	connect.ServerStream
-	ctx       context.Context
-	procedure string
-}
-
-func (s *mcpGateServerStream) Receive(msg any) error {
-	if err := s.ServerStream.Receive(msg); err != nil {
-		return err
-	}
-	if err := refuseByRequestShape(s.ctx, s.procedure, msg); err != nil {
-		common.SetPermissionDenied(s.ctx)
-		return err
-	}
-	return nil
 }
 
 // refuse returns the error the gate refuses this method with, or nil to go on to

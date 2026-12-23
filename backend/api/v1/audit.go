@@ -61,99 +61,69 @@ func NewAuditInterceptor(store *store.Store, secret string, profile *config.Prof
 // them for each request and response pair.
 func (in *AuditInterceptor) Intercept(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-		if spec.StreamType != connect.StreamTypeUnary {
-			if !needAudit(ctx) {
-				return next(ctx, spec, stream)
-			}
-			return next(ctx, spec, &auditMessageStream{
-				ServerStream: stream,
-				interceptor:  in,
-				ctx:          ctx,
-				method:       spec.Procedure,
-			})
+		if spec.StreamType == connect.StreamTypeUnary {
+			return in.auditUnary(ctx, spec, stream, next)
 		}
-
-		call := &auditUnaryStream{ServerStream: stream, interceptor: in, spec: spec, startTime: time.Now()}
-		ctx = withSetServiceData(ctx, func(a *anypb.Any) { call.serviceData = a })
-		// Allow handlers to announce the workspace a request should be audited
-		// against. Needed for allow_without_credential methods (Login/Signup/
-		// ExchangeToken) where the workspace is resolved inside the handler.
-		ctx = withSetAuditWorkspaceID(ctx, func(workspaceID string) { call.handlerAuditWorkspaceID = workspaceID })
-		ctx = common.WithSetPermissionDenied(ctx, func() { call.permissionDenied = true })
-		ctx = withSetHandlerReached(ctx, func() { call.handlerReached = true })
-		call.ctx = ctx
-
-		err := next(ctx, spec, call)
-		if !call.recorded {
-			call.record(nil, err)
+		if !needAudit(ctx) {
+			return next(ctx, spec, stream)
 		}
-		return err
+		return in.auditStream(ctx, spec, stream, next)
 	}
 }
 
-// auditUnaryStream collects what one unary call leaves for its audit rows.
-type auditUnaryStream struct {
-	connect.ServerStream
-	interceptor *AuditInterceptor
-	ctx         context.Context
-	spec        connect.Spec
+func (in *AuditInterceptor) auditUnary(ctx context.Context, spec connect.Spec, stream connect.ServerStream, next connect.ServerFunc) error {
+	entry := &auditEntry{method: spec.Procedure}
+	startTime := time.Now()
+	var handlerReached, recorded bool
+	ctx = withSetServiceData(ctx, func(a *anypb.Any) { entry.serviceData = a })
+	// Allow handlers to announce the workspace a request should be audited
+	// against. Needed for allow_without_credential methods (Login/Signup/
+	// ExchangeToken) where the workspace is resolved inside the handler.
+	ctx = withSetAuditWorkspaceID(ctx, func(workspaceID string) { entry.handlerAuditWorkspaceID = workspaceID })
+	ctx = common.WithSetPermissionDenied(ctx, func() { entry.permissionDenied = true })
+	ctx = withSetHandlerReached(ctx, func() { handlerReached = true })
 
-	request                          any
-	startTime                        time.Time
-	serviceData                      *anypb.Any
-	handlerAuditWorkspaceID          string
-	permissionDenied, handlerReached bool
-	recorded                         bool
-}
+	record := func(resp any, rerr error) {
+		recorded = true
+		entry.latency = time.Since(startTime)
+		entry.store = handlerReached && needAudit(ctx)
+		streamed := (entry.store || entry.permissionDenied) && in.profile.RuntimeEnableAuditLogStdout.Load()
+		if !entry.store && !streamed {
+			return
+		}
+		if entry.request == nil {
+			entry.request = receiveUnread(spec, stream)
+		}
+		entry.response, entry.rerr = resp, rerr
+		if err := in.createAuditLog(ctx, entry); err != nil {
+			slog.Warn("audit interceptor: failed to create audit log", log.BBError(err), slog.String("method", spec.Procedure))
+		}
+	}
 
-func (s *auditUnaryStream) Receive(msg any) error {
-	if err := s.ServerStream.Receive(msg); err != nil {
-		return err
+	err := next(ctx, spec, &common.HookedStream{
+		ServerStream: stream,
+		OnReceive: func(msg any) error {
+			entry.request, startTime = msg, time.Now()
+			return nil
+		},
+		// The rows are written before the response is delivered, so a client that
+		// sees a response can rely on its rows being stored.
+		OnSend: func(resp any) error {
+			record(resp, nil)
+			return nil
+		},
+	})
+	if !recorded {
+		record(nil, err)
 	}
-	s.request = msg
-	s.startTime = time.Now()
-	return nil
-}
-
-// Send writes the rows before it delivers the response, so a client that sees a
-// response can rely on its rows being stored.
-func (s *auditUnaryStream) Send(resp any) error {
-	s.record(resp, nil)
-	return s.ServerStream.Send(resp)
-}
-
-func (s *auditUnaryStream) record(resp any, rerr error) {
-	s.recorded = true
-	latency := time.Since(s.startTime)
-	stored := s.handlerReached && needAudit(s.ctx)
-	streamed := (stored || s.permissionDenied) && s.interceptor.profile.RuntimeEnableAuditLogStdout.Load()
-	if !stored && !streamed {
-		return
-	}
-	if s.request == nil {
-		s.request = s.receiveUnread()
-	}
-	entry := &auditEntry{
-		request:                 s.request,
-		response:                resp,
-		method:                  s.spec.Procedure,
-		serviceData:             s.serviceData,
-		handlerAuditWorkspaceID: s.handlerAuditWorkspaceID,
-		rerr:                    rerr,
-		latency:                 latency,
-		permissionDenied:        s.permissionDenied,
-		store:                   stored,
-	}
-	if err := s.interceptor.createAuditLog(s.ctx, entry); err != nil {
-		slog.Warn("audit interceptor: failed to create audit log", log.BBError(err), slog.String("method", s.spec.Procedure))
-	}
+	return err
 }
 
 // receiveUnread reads the request of a call that was refused before anything
 // read it, as the MCP ceiling refuses a method. It returns nil for a request
 // that cannot be decoded.
-func (s *auditUnaryStream) receiveUnread() any {
-	method, ok := s.spec.Schema.(protoreflect.MethodDescriptor)
+func receiveUnread(spec connect.Spec, stream connect.ServerStream) any {
+	method, ok := spec.Schema.(protoreflect.MethodDescriptor)
 	if !ok {
 		return nil
 	}
@@ -162,48 +132,36 @@ func (s *auditUnaryStream) receiveUnread() any {
 		return nil
 	}
 	request := messageType.New().Interface()
-	if err := s.ServerStream.Receive(request); err != nil {
+	if err := stream.Receive(request); err != nil {
 		return nil
 	}
 	return request
 }
 
-type auditMessageStream struct {
-	connect.ServerStream
-	interceptor *AuditInterceptor
-	ctx         context.Context
-	method      string
-	curRequest  any
-	startTime   time.Time
-}
-
-func (s *auditMessageStream) Receive(msg any) error {
-	if err := s.ServerStream.Receive(msg); err != nil {
-		return err
-	}
-	// Store current request for audit log and start time
-	s.curRequest = msg
-	s.startTime = time.Now()
-	return nil
-}
-
-func (s *auditMessageStream) Send(resp any) error {
-	// Create the audit log for each message pair before delivering the
-	// response, so a client that observes a successful response can rely on
-	// the audit entry already being durably persisted.
-	if s.curRequest != nil {
-		entry := &auditEntry{
-			request:  s.curRequest,
-			response: resp,
-			method:   s.method,
-			latency:  time.Since(s.startTime),
-			store:    true,
-		}
-		if auditErr := s.interceptor.createAuditLog(s.ctx, entry); auditErr != nil {
-			return auditErr
-		}
-	}
-	return s.ServerStream.Send(resp)
+func (in *AuditInterceptor) auditStream(ctx context.Context, spec connect.Spec, stream connect.ServerStream, next connect.ServerFunc) error {
+	var request any
+	var startTime time.Time
+	return next(ctx, spec, &common.HookedStream{
+		ServerStream: stream,
+		OnReceive: func(msg any) error {
+			request, startTime = msg, time.Now()
+			return nil
+		},
+		// As for a unary call, the rows are written before the response is
+		// delivered. Here a failure to write them ends the stream.
+		OnSend: func(resp any) error {
+			if request == nil {
+				return nil
+			}
+			return in.createAuditLog(ctx, &auditEntry{
+				request:  request,
+				response: resp,
+				method:   spec.Procedure,
+				latency:  time.Since(startTime),
+				store:    true,
+			})
+		},
+	})
 }
 
 // auditEntry bundles the per-request data needed to write an audit log.

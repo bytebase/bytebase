@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -112,11 +113,10 @@ func TestLongLivedAccessToken(t *testing.T) {
 func TestStreamReceiveChecks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		conn := &fakeServerStream{receive: func() error { return nil }}
-		stream := &authServerStream{
-			ServerStream: conn,
-			tokenExpiry:  time.Now().Add(time.Hour),
-			checkUser:    func() error { return nil },
-		}
+		tokenExpiry := time.Now().Add(time.Hour)
+		stream := &common.HookedStream{ServerStream: conn, OnReceive: func(any) error {
+			return checkStreamAccess(tokenExpiry, func() error { return nil })
+		}}
 		require.NoError(t, stream.Receive(nil))
 
 		// The token expires while Receive waits.

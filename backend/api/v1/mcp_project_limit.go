@@ -218,57 +218,36 @@ func (in *mcpProjectLimitInterceptor) intercept(next connect.ServerFunc) connect
 		if limit == nil {
 			return next(ctx, spec, stream)
 		}
-		return next(ctx, spec, &mcpProjectLimitServerStream{
+		var entry mcpProjectLimitEntry
+		var request any
+		return next(ctx, spec, &common.HookedStream{
 			ServerStream: stream,
-			interceptor:  in,
-			ctx:          ctx,
-			procedure:    spec.Procedure,
-			limit:        limit,
+			OnReceive: func(msg any) error {
+				var err error
+				entry, err = in.check(ctx, limit, spec.Procedure, msg)
+				if connect.CodeOf(err) == connect.CodePermissionDenied {
+					common.SetPermissionDenied(ctx)
+				}
+				request = msg
+				return err
+			},
+			OnSend: func(resp any) error {
+				if entry.filter == nil {
+					return nil
+				}
+				hidden := entry.filter(resp, limit.allows)
+				if info, ok := connect.CallInfoForServerContext(ctx); ok {
+					for _, name := range hidden {
+						info.ResponseHeader().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
+					}
+					if note := entry.listNote(request); note != "" {
+						info.ResponseHeader().Set(auth.MCPProjectLimitNoteHeader, note)
+					}
+				}
+				return nil
+			},
 		})
 	}
-}
-
-// mcpProjectLimitServerStream checks the request as it is received and filters
-// the response as it is sent.
-type mcpProjectLimitServerStream struct {
-	connect.ServerStream
-	interceptor *mcpProjectLimitInterceptor
-	ctx         context.Context
-	procedure   string
-	limit       *mcpProjectLimit
-
-	entry   mcpProjectLimitEntry
-	request any
-}
-
-func (s *mcpProjectLimitServerStream) Receive(msg any) error {
-	if err := s.ServerStream.Receive(msg); err != nil {
-		return err
-	}
-	entry, err := s.interceptor.check(s.ctx, s.limit, s.procedure, msg)
-	if err != nil {
-		if connect.CodeOf(err) == connect.CodePermissionDenied {
-			common.SetPermissionDenied(s.ctx)
-		}
-		return err
-	}
-	s.entry, s.request = entry, msg
-	return nil
-}
-
-func (s *mcpProjectLimitServerStream) Send(resp any) error {
-	if s.entry.filter != nil {
-		hidden := s.entry.filter(resp, s.limit.allows)
-		if info, ok := connect.CallInfoForServerContext(s.ctx); ok {
-			for _, name := range hidden {
-				info.ResponseHeader().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
-			}
-			if note := s.entry.listNote(s.request); note != "" {
-				info.ResponseHeader().Set(auth.MCPProjectLimitNoteHeader, note)
-			}
-		}
-	}
-	return s.ServerStream.Send(resp)
 }
 
 // mcpProjectLimit is the set of projects a request may reach.
