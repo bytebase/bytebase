@@ -337,6 +337,34 @@ with the matching exception in `check-ui-guideline.mjs`.
 
 ## 6. Shared components (D)
 
+### Button and IconButton
+
+**Choose emphasis by what the action does.** In Edit Labels, the plus adds a label to the
+draft. Update saves the draft. Use an outlined [IconButton](../../frontend/src/components/ui/icon-button.tsx)
+beside the fields and a solid [Button](../../frontend/src/components/ui/button.tsx) for Update.
+The plus matches the fields' height without competing with Update. Keep Cancel quiet.
+
+While saving, show progress in the space reserved for Update. Keep the footer in place and
+prevent a second submission. On failure, keep the draft and make it possible to try again.
+
+![Edit Labels: a square Add label action beside the fields and an Update button that keeps its width while saving](product-ui-redesign/button-actions.webp)
+
+**Choose the label by what people can recognize.** In a repeated row, an arrow can mean
+move up or down. Name the target too, for example "Move step 2 up". Keep visible verbs for
+commands such as Run and Copy all. A play icon and a row limit alone don't name the action.
+
+**A split button has two targets.** Run executes the query; its arrow opens query settings.
+If the query cannot run but settings are still available, disable only Run. Copy all and its
+format menu use the same layout with quieter emphasis. Keep the command and arrow together
+when the toolbar wraps.
+
+![Approval step actions with equal square targets and SQL Editor split buttons for Run, query settings and Copy all](product-ui-redesign/button-tools.webp)
+
+See the [button guidelines](../agents/frontend-ux.md#buttons-and-icon-buttons) for appearance,
+accessible names, focus and pending states.
+
+### Component reference
+
 ![Components](product-ui-redesign/components.webp)
 
 | Component | Change |
