@@ -5651,8 +5651,8 @@
   },
   "workload-identity": {
     "account": {
-      "description-project": "Các job đăng nhập sẽ hoạt động dưới tài khoản này trong dự án {{project}}.",
-      "description-workspace": "Các job đăng nhập sẽ hoạt động dưới tài khoản này trong không gian làm việc này.",
+      "description-project": "Khối lượng công việc của bạn đăng nhập vào Bytebase bằng tài khoản này. Các vai trò của tài khoản quyết định khối lượng công việc có thể làm gì trong dự án {{project}}.",
+      "description-workspace": "Khối lượng công việc của bạn đăng nhập vào Bytebase bằng tài khoản này. Các vai trò của tài khoản quyết định khối lượng công việc có thể làm gì trong không gian làm việc này.",
       "display-name": "Tên hiển thị",
       "display-name-hint": "Hiển thị trong danh sách thành viên. Để trống sẽ dùng tên email.",
       "email-hint": "Workflow của bạn đăng nhập bằng email này. Không thể thay đổi sau.",
@@ -5661,7 +5661,7 @@
       "email-used": "Đã được một danh tính khối lượng công việc khác sử dụng.",
       "no-permission-project": "Bạn không thể cấp vai trò trong dự án này. Danh tính được tạo không có vai trò và không làm được gì cho đến khi chủ dự án cấp vai trò.",
       "no-permission-workspace": "Bạn không thể cấp vai trò trong không gian làm việc này. Danh tính được tạo không có vai trò và không làm được gì cho đến khi quản trị viên không gian làm việc cấp vai trò.",
-      "question": "Nó là ai trong Bytebase?",
+      "question": "Tài khoản Bytebase cho khối lượng công việc",
       "role-hint-project": "Những gì tài khoản có thể làm trong dự án này. GitOps Service Agent là vai trò mà các workflow GitOps cần.",
       "role-hint-workspace": "Những gì tài khoản có thể làm trong mọi dự án của không gian làm việc này.",
       "role-required": "Chọn một vai trò."

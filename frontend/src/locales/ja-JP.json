@@ -5651,8 +5651,8 @@
   },
   "workload-identity": {
     "account": {
-      "description-project": "サインインしたジョブは、プロジェクト {{project}} でこのアカウントとして動作します。",
-      "description-workspace": "サインインしたジョブは、このワークスペースでこのアカウントとして動作します。",
+      "description-project": "ワークロードはこのアカウントでBytebaseにサインインします。このアカウントのロールによって、プロジェクト {{project}} でワークロードが実行できる操作が決まります。",
+      "description-workspace": "ワークロードはこのアカウントでBytebaseにサインインします。このアカウントのロールによって、ワークスペースでワークロードが実行できる操作が決まります。",
       "display-name": "表示名",
       "display-name-hint": "メンバー一覧に表示されます。空欄の場合はメールアドレスの名前を使用します。",
       "email-hint": "ワークフローはこのメールアドレスでサインインします。後から変更できません。",
@@ -5661,7 +5661,7 @@
       "email-used": "別のワークロード ID で使用されています。",
       "no-permission-project": "このプロジェクトでロールを付与する権限がありません。ID はロールなしで作成され、プロジェクトオーナーがロールを付与するまで何もできません。",
       "no-permission-workspace": "このワークスペースでロールを付与する権限がありません。ID はロールなしで作成され、ワークスペース管理者がロールを付与するまで何もできません。",
-      "question": "Bytebase ではどのアカウントになりますか？",
+      "question": "ワークロード用のBytebaseアカウント",
       "role-hint-project": "このアカウントがこのプロジェクトでできること。GitOps Service Agent は GitOps ワークフローに必要なロールです。",
       "role-hint-workspace": "このアカウントがこのワークスペースのすべてのプロジェクトでできること。",
       "role-required": "ロールを選択してください。"
