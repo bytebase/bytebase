@@ -424,6 +424,8 @@ centered, so a height that changes in one frame moves the whole card in that fra
 - **A shorter page keeps its scroll offset** until the move uses it up, so the switch stays under the
   finger too.
 - Nothing moves on load, on a window resize, or for a person who asked their system for less motion.
+  Only the window tells a resize: a scrollbar that comes or goes with a click also changes the width, and
+  the click still moves.
 - A second click during a move starts from where the move is.
 - The choice itself is never delayed: what the form posts and whether Allow access works change at once.
 - **A new section moves the same way without code of its own.** A row that folds is an `MCPConsentFold`.

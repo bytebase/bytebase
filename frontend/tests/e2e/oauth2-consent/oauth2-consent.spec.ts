@@ -1060,6 +1060,63 @@ test.describe("OAuth2 consent, motion", () => {
     }
   }
 
+  test("D22: a scrollbar that comes or goes does not cut a move short", async ({
+    playwright,
+  }) => {
+    // As with a mouse: scrollbars that take their width from the content.
+    const browser = await playwright.chromium.launch({
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+      args: ["--disable-features=OverlayScrollbar"],
+    });
+    try {
+      for (const resized of [false, true]) {
+        const page = await browser.newPage();
+        await answerWithProjects(page);
+        const names = Promise.withResolvers<void>();
+        await page.route(/ProjectService\/SearchProjects/, async (route) => {
+          await names.promise;
+          await route.fallback();
+        });
+        await page.exposeFunction("sendNames", () => names.resolve());
+        await openConsent(page, {
+          width: 1280,
+          height: 1149,
+          reducedMotion: "no-preference",
+        });
+        if (resized) await page.setViewportSize({ width: 1200, height: 1149 });
+
+        const width = () => bodyOf(page).evaluate((el) => el.clientWidth);
+        const projects = projectsToggle(page, enUS);
+        const wide = await width();
+        await framesOf(page, projects, projects);
+        expect(await width()).toBe(wide);
+        const heading = cardOf(page).getByRole("heading", { level: 1 });
+        await heading.evaluate((el) =>
+          el.addEventListener("click", () =>
+            (window as unknown as { sendNames: () => void }).sendNames()
+          )
+        );
+
+        const come = await framesOf(page, heading, projects);
+        expect.soft(await width()).toBeLessThan(wide);
+        const go = await framesOf(
+          page,
+          cardOf(page).getByRole("switch"),
+          projects
+        );
+        expect.soft(await width()).toBe(wide);
+        for (const [name, move] of Object.entries({ come, go })) {
+          const seen = `${name}, resized ${resized}: ${JSON.stringify(move)}`;
+          expect.soft(move.change, seen).toBeGreaterThan(100);
+          expect.soft(move.pace, seen).toBeLessThan(0.022);
+        }
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
   test("I6: Tab right after a fold closes goes to the next row", async ({
     page,
   }) => {

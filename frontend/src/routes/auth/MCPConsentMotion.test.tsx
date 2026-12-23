@@ -156,9 +156,12 @@ describe("MCPConsentPanel", () => {
 
   test("moves when its content changes, but not when the window rewraps it", async () => {
     await show(true);
-    await resizeTo({ height: 200, width: 200 });
+    Object.assign(size, { height: 200, width: 200 });
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    await resizeTo({});
     expect(moves).toEqual([]);
-    await resizeTo({ height: 220 });
+    // Narrower by a scrollbar that came with the content.
+    await resizeTo({ height: 220, width: 185 });
     expect(moves).toEqual([["200px", "220px"]]);
   });
 

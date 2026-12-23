@@ -107,31 +107,28 @@ export function MCPConsentPanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const moveRef = useRef<Animation>(undefined);
-  // The height and width it has, or is moving to.
-  const lastRef = useRef<{ height: number; width?: number }>(undefined);
+  // The height it has, or is moving to.
+  const lastRef = useRef<number>(undefined);
 
-  const update = () => {
+  const update = (windowResized = false) => {
     const panel = panelRef.current;
     const content = contentRef.current;
     const last = lastRef.current;
     if (!panel || !content) {
-      lastRef.current = { height: 0 };
+      lastRef.current = 0;
       return;
     }
     const height = open ? content.offsetHeight : 0;
-    const width = open ? content.offsetWidth : undefined;
-    lastRef.current = { height, width };
-    if (!last || last.height === height) return;
+    lastRef.current = height;
+    if (last === undefined || last === height) return;
 
-    const rewrapped =
-      last.width !== undefined && width !== undefined && last.width !== width;
     // A panel inside that moves is followed, or this one would trail behind it.
     const follows = content
       .getAnimations?.({ subtree: true })
       .some(({ id, playState }) => id === MOVE_ID && playState === "running");
     // Zero where the person asked for less motion.
     const moves = Number.parseFloat(getComputedStyle(panel).transitionDuration);
-    if (rewrapped || follows || !moves) {
+    if (windowResized || follows || !moves) {
       moveRef.current?.cancel();
       return;
     }
@@ -140,10 +137,7 @@ export function MCPConsentPanel({
         window.innerHeight,
         edgeRef?.current?.getBoundingClientRect().top ?? Infinity
       );
-    moveWithOthers(
-      { panel, height, edge, moveRef, closing: !open },
-      last.height
-    );
+    moveWithOthers({ panel, height, edge, moveRef, closing: !open }, last);
   };
   const updateRef = useRef(update);
 
@@ -152,6 +146,13 @@ export function MCPConsentPanel({
     updateRef.current = update;
     update();
   });
+
+  // Not told by a change of width: a scrollbar that comes or goes makes one too.
+  useLayoutEffect(() => {
+    const onResize = () => updateRef.current(true);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   // What changes without a render of this panel, such as names that arrive.
   useLayoutEffect(() => {
