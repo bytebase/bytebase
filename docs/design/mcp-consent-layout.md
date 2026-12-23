@@ -111,7 +111,9 @@ shows the same name under the same bound. The workspace title and the account st
 and truncate, in the switcher too.
 
 **D5 · One column at every width, at two densities.** Below 640px the rows are tight and the header's
-label and value stack. From 640px they sit side by side and the buttons are at the right.
+label and value stack. From 640px they sit side by side and the buttons are at the right. Text is the same
+size at both: the title is 18px, the size of a panel title above 16px headings, and the labels are
+14px. A page title's 24px leaves the body under the 6rem of D1 at 375 x 667 in Spanish.
 
 **D6 · The logo yields first.** It sits in the header. Below 640px wide it is hidden in windows under
 44rem high.

@@ -72,7 +72,7 @@ export function MCPConsentCard({
           <div className="flex flex-col gap-1 sm:flex-row-reverse sm:items-start sm:justify-between sm:gap-4">
             <BytebaseLogo className="h-5 snug-phone:hidden sm:h-7" />
             <div className="flex min-w-0 flex-col gap-1">
-              <h1 className="text-xl font-semibold text-main">{title}</h1>
+              <h1 className="text-lg font-semibold text-main">{title}</h1>
               {description && (
                 <p className="text-control text-pretty">{description}</p>
               )}
@@ -236,7 +236,7 @@ export const MCP_CONSENT_FACT_CLASS = "sm:gap-6";
 export const MCP_CONSENT_FACT_COLUMN_CLASS = "sm:w-58 sm:shrink-0";
 const FACT_CLASS = MCP_CONSENT_FACT_CLASS;
 const FACT_LABEL_CLASS = cn(
-  "text-control-light sm:text-sm",
+  "text-sm text-control-light",
   MCP_CONSENT_FACT_COLUMN_CLASS
 );
 
@@ -260,7 +260,7 @@ export function MCPConsentFact({
         {icon}
       </span>
       <div className="min-w-0 flex-1 sm:contents">
-        <p className={cn("text-xs", FACT_LABEL_CLASS)}>{label}</p>
+        <p className={FACT_LABEL_CLASS}>{label}</p>
         <div className="min-w-0 sm:flex-1">{children}</div>
       </div>
     </div>
@@ -319,7 +319,7 @@ export function MCPConsentMode({
     <div
       className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", FACT_CLASS)}
     >
-      <p className={cn("text-sm", FACT_LABEL_CLASS)}>{label}</p>
+      <p className={FACT_LABEL_CLASS}>{label}</p>
       <div className="flex">
         <MCPModeBadge mode={mode} />
       </div>
