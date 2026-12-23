@@ -386,6 +386,35 @@ Keep the same order on narrow screens. Check that a wrapped title keeps its swit
 with the first line. See the [switch guidelines](../agents/frontend-ux.md#switch-patterns)
 for spacing and accessible labels.
 
+### Input and Textarea
+
+Use [Input](../../frontend/src/components/ui/input.tsx) for one line and
+[Textarea](../../frontend/src/components/ui/textarea.tsx) when line breaks matter.
+Keep the existing field shape, type and focus treatment. The same state should mean the
+same thing across both controls.
+
+**Can I edit this value?** An editable field uses the form surface. A read-only value
+has a subtle fill but keeps its full text contrast. People can still focus it and copy
+the value. Dim the control only when it is disabled. Explain why an unavailable field
+cannot be used if the surrounding form doesn't make that clear.
+
+![Role title and description in editable, read-only and disabled states](product-ui-redesign/field-states.webp)
+
+**What should I enter?** Keep the label visible while typing. In the role editor, put
+the error under the missing title, not on the description or in a toast. Keep the draft
+description and its character count visible. A description starts with room for a
+paragraph and can be resized vertically.
+
+**How much space do I need?** A reason for requesting access often fits in two lines.
+Start there and grow as the text wraps, up to six lines. A longer reason then scrolls
+inside the field. Keep the prompt above the answer so it doesn't disappear on the
+first keystroke.
+
+![Role title validation and description limit beside a short access reason that grows as more text is entered](product-ui-redesign/field-usage.webp)
+
+See the [field guidelines](../agents/frontend-ux.md#input-and-textarea) for label and
+error associations, character limits and multiline sizing.
+
 ## 7. Left sidebar and top bar (E)
 
 Today a bar across the whole page holds the logo, the workspace and project switchers, and five
