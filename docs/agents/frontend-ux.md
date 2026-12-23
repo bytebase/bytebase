@@ -541,10 +541,18 @@ Forms MUST use the shared form primitives when they support the required
 behavior:
 
 ```tsx
-<FormSection title={...}>
+<FormSection title={sectionTitle}>
   <FormFieldGroup>
-    <FormField title={...} description={...}>
-      <Input ... />
+    <FormField
+      title={<label htmlFor={nameId}>{nameLabel}</label>}
+      description={<span id={hintId}>{nameHint}</span>}
+    >
+      <Input
+        id={nameId}
+        aria-invalid={!!nameError}
+        aria-describedby={nameError ? `${hintId} ${errorId}` : hintId}
+      />
+      {nameError && <FormError id={errorId}>{nameError}</FormError>}
     </FormField>
   </FormFieldGroup>
 </FormSection>
@@ -636,6 +644,49 @@ behavior:
   If the outcome needs explanation, the description MAY change with the state.
 
 See the [control and layout mockup](../design/product-ui-redesign.md#switch-patterns).
+
+### Input And Textarea
+
+Use [`Input`](../../frontend/src/components/ui/input.tsx) for a single line
+and [`Textarea`](../../frontend/src/components/ui/textarea.tsx) for multiline
+text. Follow [Shared Form Anatomy](#shared-form-anatomy) for layout.
+
+- **Label:** Use a visible `FormLabel` or a label in `FormField title` with
+  `htmlFor` matching the control's unique `id`. A plain title is not a label.
+  If the title names a group, name each control separately. Use
+  `aria-labelledby` to reference existing visible text when a native label
+  isn't possible. Mark required editable fields visibly and with `required`.
+  Omit the marker for read-only and disabled values. Use placeholders for
+  examples, never for the only label or instruction.
+- **Help and errors:** Keep essential hints below the label. Show a blocking
+  error in `FormError` below the affected control, explain how to correct it,
+  and set `aria-invalid`. Reference the hint and any current error with
+  `aria-describedby`. Remove stale references when an error clears. Preserve
+  the draft and let messages wrap without clipping the focus indicator.
+- **Limits:** When a limit affects what people write, show the current count
+  and limit below the field, aligned to the end. Count in the same units as
+  validation. Keep the limit accessible without announcing every keystroke.
+  Let the count move below a long error rather than squeezing the message.
+- **State:** Use `readOnly` for values people can inspect and copy. Use
+  `control-bg` with full-contrast text and retain keyboard focus and selection.
+  Reserve `disabled` and the shared muted treatment for unavailable controls.
+  Keep any explanation outside the disabled control.
+
+Choose the initial height by the writing task. `size` controls typography
+and padding; it does not determine how many lines fit.
+
+| Multiline use | Initial rows | Behavior |
+| --- | ---: | --- |
+| Short reason or note | 2–3 | Grow with wrapped or pasted text up to 6 rows, then scroll vertically. Shrink back to the initial rows as text is removed. |
+| Description or comment | 4–5 | Allow vertical resizing. Keep long content scrollable. |
+| Plain SQL or configuration | 8 or more | Use monospace and vertical resizing. Use the dedicated editor when editing tools are needed. |
+
+The shared control owns these measurements. Do not override its minimum
+height per page or disable resizing without another way to reach the full
+text. Recalculate growth when the available width changes. Keep specialized
+editors and the [Agent composer](#compact-composer) on their own sizing rules.
+
+See the [field mockups](../design/product-ui-redesign.md#input-and-textarea).
 
 ### Dense Horizontal Forms
 
