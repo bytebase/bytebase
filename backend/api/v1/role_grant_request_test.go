@@ -2,6 +2,7 @@ package v1
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +40,6 @@ func endsIn(d time.Duration) string {
 	return fmt.Sprintf(`request.time < timestamp("%s")`, time.Now().Add(d).UTC().Format(time.RFC3339))
 }
 
-// TestRoleGrantRequestEnd pins when the access of a filed role request ends.
 func TestRoleGrantRequestEnd(t *testing.T) {
 	t.Parallel()
 	ctx := issueServiceTestContext()
@@ -69,6 +69,8 @@ func TestRoleGrantRequestEnd(t *testing.T) {
 		{name: "the duration is earlier than the condition's end", condition: endsIn(30 * day), duration: durationpb.New(day), end: day},
 		{name: "the condition's end is earlier than the duration", condition: endsIn(12 * time.Hour), duration: durationpb.New(day), end: 12 * time.Hour, unchanged: true},
 		{name: "the console sends both", condition: endsIn(day) + " && " + scope, duration: durationpb.New(day - time.Second), end: day, unchanged: true},
+		{name: "both, over 100,000 characters", condition: endsIn(day) + ` && resource.database in ["` + strings.Repeat(`instances/prod/databases/a", "`, 4000) + `"]`, duration: durationpb.New(day), end: day, unchanged: true},
+		{name: "a condition that ends in a comment", condition: scope + " // scoped", duration: durationpb.New(day), end: day},
 		{name: "only an end", condition: endsIn(30 * day), end: 30 * day, unchanged: true},
 		{name: "zero duration", duration: durationpb.New(0), wantErr: "must be positive"},
 		{name: "negative duration", duration: durationpb.New(-day), wantErr: "must be positive"},
@@ -76,6 +78,7 @@ func TestRoleGrantRequestEnd(t *testing.T) {
 
 		{name: "maximum: a duration within it", duration: durationpb.New(day), maximum: 7 * day, end: day},
 		{name: "maximum: a duration within it, a later end", condition: endsIn(30 * day), duration: durationpb.New(day), maximum: 7 * day, end: day},
+		{name: "maximum: a duration equal to it, an end just past both", condition: endsIn(7*day + 30*time.Second), duration: durationpb.New(7 * day), maximum: 7 * day, end: 7 * day},
 		{name: "maximum: a duration over it", duration: durationpb.New(30 * day), maximum: 7 * day, wantErr: "maximum role expiration"},
 		{name: "maximum: no duration and no end", maximum: 7 * day, wantErr: "maximum role expiration"},
 		{name: "maximum: project owner is exempt", role: owner, maximum: 7 * day, end: never, unchanged: true},
@@ -123,7 +126,6 @@ func TestRoleGrantRequestEnd(t *testing.T) {
 	}
 }
 
-// TestRoleGrantRequestNeedsProjectSwitch covers both methods that file an issue.
 func TestRoleGrantRequestNeedsProjectSwitch(t *testing.T) {
 	t.Parallel()
 	ctx := issueServiceTestContext()
@@ -136,6 +138,7 @@ func TestRoleGrantRequestNeedsProjectSwitch(t *testing.T) {
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	require.ErrorContains(t, err, "Allow request role")
 
+	// UpdateIssue files the issue it does not find.
 	request.Issue.Name = "projects/project-a/issues/999"
 	_, err = service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
 		Issue:        request.Issue,
@@ -147,4 +150,13 @@ func TestRoleGrantRequestNeedsProjectSwitch(t *testing.T) {
 	issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}})
 	require.NoError(t, err)
 	require.Empty(t, issues)
+}
+
+func TestRoleGrantRequestInDefaultProject(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, refuseRoleGrantWithoutProjectSwitch(&store.ProjectMessage{
+		Workspace:  "default",
+		ResourceID: common.DefaultProjectID("default"),
+		Setting:    &storepb.Project{},
+	}))
 }

@@ -793,6 +793,7 @@ func TestBindingsGainingMembersAreValidated(t *testing.T) {
 		{"gains a member past the maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com", "user:bob@example.com", "user:carol@example.com"}, Condition: thirtyDays}, "failed to validate expiration"},
 		{"swaps a member at the same count", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com", "user:carol@example.com"}, Condition: thirtyDays}, "failed to validate expiration"},
 		{"gains a member with no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:erin@example.com", "user:frank@example.com"}, Condition: &expr.Expr{}}, "requires a condition that ends the access"},
+		{"a project owner needs no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: common.FormatRole(store.ProjectOwnerRole), Members: []string{"user:frank@example.com"}, Condition: &expr.Expr{}}, ""},
 		{"keeps allUsers where it is not allowed", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{"user:alice@example.com", common.AllUsers}, Condition: &expr.Expr{}}, ""},
 		{"loses a member beside allUsers", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{common.AllUsers}, Condition: &expr.Expr{}}, ""},
 		{"gains a member beside allUsers", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{"user:alice@example.com", common.AllUsers, "user:bob@example.com"}, Condition: &expr.Expr{}}, ""},

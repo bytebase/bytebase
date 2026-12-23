@@ -449,7 +449,9 @@ func TestMigration3_27_2_RoleRequestEnd(t *testing.T) {
 			('a', 3, '{"roleGrant":{"expiration":"86400s","condition":{"title":"kept","expression":""}}}'),
 			('a', 4, '{"roleGrant":{"expiration":"86400s","condition":{"expression":"request.time < timestamp(\"2027-01-01T00:00:00Z\")"}}}'),
 			('a', 5, '{"roleGrant":{"role":"roles/projectViewer"}}'),
-			('a', 6, '{"roleGrant":{"expiration":"315576000000s"}}');
+			('a', 6, '{"roleGrant":{"expiration":"315576000000s"}}'),
+			('a', 7, '{"roleGrant":{"expiration":"-315576000000s"}}'),
+			('a', 8, '{"roleGrant":{"expiration":"86400s","condition":{"expression":"resource.database == \"x\" // scoped"}}}');
 		INSERT INTO issue (project, id, status, type, payload) VALUES
 			('b', 1, 'DONE', 'ROLE_GRANT', '{"roleGrant":{"expiration":"86400s"}}'),
 			('b', 2, 'CANCELED', 'ROLE_GRANT', '{"roleGrant":{"expiration":"86400s"}}'),
@@ -468,13 +470,16 @@ func TestMigration3_27_2_RoleRequestEnd(t *testing.T) {
 		payload string
 	}{
 		{"a", 1, `{"roleGrant":{"role":"roles/projectViewer","expiration":"86400s","condition":{"expression":"request.time < timestamp(\"2026-12-02T10:00:00Z\")"}}}`},
-		{"a", 2, `{"roleGrant":{"expiration":"3600.500s","condition":{"title":"kept","expression":"(resource.database == \"x\" || resource.database == \"y\") && request.time < timestamp(\"2026-12-01T11:00:00Z\")"}}}`},
+		{"a", 2, `{"roleGrant":{"expiration":"3600.500s","condition":{"title":"kept","expression":"(resource.database == \"x\" || resource.database == \"y\"\n) && request.time < timestamp(\"2026-12-01T11:00:00Z\")"}}}`},
 		{"a", 3, `{"roleGrant":{"expiration":"86400s","condition":{"title":"kept","expression":"request.time < timestamp(\"2026-12-02T10:00:00Z\")"}}}`},
 		{"a", 4, `{"roleGrant":{"expiration":"86400s","condition":{"expression":"request.time < timestamp(\"2027-01-01T00:00:00Z\")"}}}`},
 		{"a", 5, `{"roleGrant":{"role":"roles/projectViewer"}}`},
 		{"a", 6, `{"roleGrant":{"expiration":"315576000000s","condition":{"expression":"request.time < timestamp(\"9999-12-31T00:00:00Z\")"}}}`},
+		{"a", 7, `{"roleGrant":{"expiration":"-315576000000s","condition":{"expression":"request.time < timestamp(\"2026-12-01T10:00:00Z\")"}}}`},
+		{"a", 8, `{"roleGrant":{"expiration":"86400s","condition":{"expression":"(resource.database == \"x\" // scoped\n) && request.time < timestamp(\"2026-12-02T10:00:00Z\")"}}}`},
 		{"b", 1, `{"roleGrant":{"expiration":"86400s"}}`},
-		{"b", 2, `{"roleGrant":{"expiration":"86400s"}}`},
+		// A canceled request can be reopened.
+		{"b", 2, `{"roleGrant":{"expiration":"86400s","condition":{"expression":"request.time < timestamp(\"2026-12-02T10:00:00Z\")"}}}`},
 		{"b", 3, `{}`},
 	} {
 		var payload string

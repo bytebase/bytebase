@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/google/cel-go/cel"
 	celast "github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/operators"
 	"github.com/google/cel-go/common/overloads"
@@ -22,12 +21,14 @@ import (
 // duration next to it chooses the approvers, so a request is filed with a
 // condition that ends no later than its duration.
 
-// roleGrantEndTolerance is how much later than the duration a condition may
-// end. A client that sends both computes them before the request reaches us.
-const roleGrantEndTolerance = time.Minute
+// roleGrantEndTolerance absorbs the fraction of a second lost by a client that
+// sends an end in milliseconds and the duration in whole seconds.
+const roleGrantEndTolerance = time.Second
 
+// The default project's settings cannot be changed, so its switch says nothing
+// about what a project owner wants.
 func refuseRoleGrantWithoutProjectSwitch(project *store.ProjectMessage) error {
-	if project.Setting.GetAllowRequestRole() {
+	if project.Setting.GetAllowRequestRole() || common.IsDefaultProject(project.Workspace, project.ResourceID) {
 		return nil
 	}
 	return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(
@@ -35,8 +36,7 @@ func refuseRoleGrantWithoutProjectSwitch(project *store.ProjectMessage) error {
 }
 
 // endConditionAfter returns the condition, limited to end at now plus the
-// duration unless it already ends by then. The condition must have compiled on
-// its own, or text such as `a) || (b` could escape the parentheses added here.
+// duration unless it already ends by then.
 func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now time.Time) (*expr.Expr, error) {
 	if duration == nil {
 		return condition, nil
@@ -51,6 +51,8 @@ func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now 
 	limit := now.Add(duration.AsDuration())
 	expression := condition.GetExpression()
 	if expression != "" {
+		// Parsing the expression on its own also refuses text such as
+		// `a) || (b`, which would escape the parentheses added below.
 		end, ok, err := conditionEnd(expression)
 		if err != nil {
 			return nil, err
@@ -66,9 +68,9 @@ func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now 
 	}
 	limited.Expression = fmt.Sprintf(`%s < timestamp("%s")`, common.CELAttributeRequestTime, limit.UTC().Format(time.RFC3339))
 	if expression != "" {
-		limited.Expression = fmt.Sprintf("(%s) && %s", expression, limited.Expression)
+		// The newline ends a trailing comment.
+		limited.Expression = fmt.Sprintf("(%s\n) && %s", expression, limited.Expression)
 	}
-	// A trailing comment in the condition would hide the limit.
 	if _, err := common.ValidateProjectMemberCELExpr(limited); err != nil {
 		return nil, errors.Wrap(err, "failed to add the expiration to the role grant condition")
 	}
@@ -78,7 +80,7 @@ func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now 
 // conditionEnd returns a time after which the condition is never true. It
 // reports false when it cannot find one, which callers must treat as no end.
 func conditionEnd(expression string) (time.Time, bool, error) {
-	env, err := cel.NewEnv()
+	env, err := common.IAMConditionCELEnv()
 	if err != nil {
 		return time.Time{}, false, errors.Wrap(err, "failed to create cel environment")
 	}
