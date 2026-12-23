@@ -116,7 +116,8 @@ describe("MCPConsentPanel", () => {
       } as DOMRect;
     });
     Object.assign(proto, {
-      getAnimations: () => inside,
+      getAnimations: () =>
+        inside.map((move) => ({ finished: new Promise(() => {}), ...move })),
       animate: (
         { height }: { height: string[] },
         { duration }: { duration: number }
@@ -129,6 +130,8 @@ describe("MCPConsentPanel", () => {
   });
 
   afterEach(() => {
+    // The Collapsible uses the fakes on later frames for as long as it is there.
+    act(() => root.unmount());
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     Reflect.deleteProperty(HTMLElement.prototype, "getAnimations");
