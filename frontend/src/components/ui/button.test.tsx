@@ -2,6 +2,23 @@ import { describe, expect, test } from "vitest";
 import { buttonVariants } from "./button";
 
 describe("buttonVariants", () => {
+  test.each([
+    ["default", "ghost", "bg-transparent"],
+    ["default", "secondary", "bg-transparent"],
+    ["default", "outline", "bg-transparent"],
+    ["default", "soft", "bg-control-bg"],
+    ["default", "soft-accent", "bg-accent/10"],
+    ["default", "selected", "bg-selected"],
+    ["destructive", "solid", "bg-error"],
+    ["destructive", "outline", "bg-transparent"],
+    ["destructive", "ghost", "bg-transparent"],
+    ["destructive", "soft", "bg-error/10"],
+  ] as const)("locks the %s %s resting fill while disabled", (variant, appearance, fill) => {
+    const classes = buttonVariants({ variant, appearance }).split(" ");
+    expect(classes).toContain(`disabled:${fill}`);
+    expect(classes).toContain(`aria-disabled:${fill}`);
+  });
+
   test("uses a persistent accent tint for soft accent buttons", () => {
     const classes = buttonVariants({ appearance: "soft-accent" }).split(" ");
 
@@ -65,7 +82,7 @@ describe("buttonVariants", () => {
       expect.arrayContaining([
         "bg-selected",
         "text-selected-text",
-        "enabled:hover:bg-selected-hover",
+        "hover:bg-selected-hover",
         "inset-ring-selected-text",
       ])
     );
@@ -99,6 +116,8 @@ describe("buttonVariants", () => {
         "text-error-text",
         "hover:bg-error-hover",
         "hover:text-error-hover-text",
+        "disabled:text-error-text",
+        "aria-disabled:text-error-text",
       ])
     );
     expect(outline).toEqual(
@@ -106,6 +125,8 @@ describe("buttonVariants", () => {
         "text-error",
         "hover:bg-error",
         "hover:text-error-text",
+        "disabled:text-error",
+        "aria-disabled:text-error",
       ])
     );
   });

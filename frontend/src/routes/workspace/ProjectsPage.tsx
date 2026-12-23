@@ -771,7 +771,7 @@ export function ProjectsPage() {
         </PermissionGuard>
       </WorkspacePageToolbar>
 
-      <WorkspacePageContent className="overflow-x-auto border rounded-sm">
+      <WorkspacePageContent className="@container overflow-x-auto border rounded-sm">
         <ProjectTable
           className="min-w-[700px]"
           projectList={projects}

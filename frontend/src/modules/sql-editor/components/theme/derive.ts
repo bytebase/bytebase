@@ -25,8 +25,8 @@ export function themeToCssVars(
   for (const token of SQL_EDITOR_THEME_TOKENS) {
     vars[token] = hexToRgbString(tokens[token]);
   }
-  // Compute action colors per scope without adding required tokens to saved themes.
-  Object.assign(vars, actionColors(tokens));
+  // Adjust contrast per scope without changing the saved theme.
+  Object.assign(vars, surfaceColors(tokens));
   vars["--color-accent-text"] = onFill(
     tokens["--color-accent"],
     tokens["--color-accent-text"]
@@ -122,7 +122,7 @@ const mix = (a: RGB3, b: RGB3, t: number): RGB3 =>
 const luminance = ([r, g, b]: RGB3): number =>
   (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
-function actionColors(tokens: SQLEditorTheme["tokens"]) {
+function surfaceColors(tokens: SQLEditorTheme["tokens"]) {
   // Nested light scopes must reset the parent theme, even for a copied preset.
   const defaultLight = SQL_EDITOR_THEME_TOKENS.every(
     (key) => tokens[key] === light.tokens[key]
@@ -157,6 +157,12 @@ function actionColors(tokens: SQLEditorTheme["tokens"]) {
   );
   const accents = [tokens["--color-accent"], tokens["--color-accent-hover"]];
   return {
+    "--color-control-light": hexToRgbString(
+      contrastShade([tokens["--color-control-light"]], surfaces)
+    ),
+    "--color-control-placeholder": hexToRgbString(
+      contrastShade([tokens["--color-control-placeholder"]], surfaces)
+    ),
     "--color-control-outline": hexToRgbString(outline),
     "--color-indicator": hexToRgbString(indicator),
     "--color-indicator-text": onFill(indicator, tokens["--color-accent-text"]),

@@ -5,6 +5,8 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const mediumButton = "h-8 px-3 text-compact leading-5 gap-1.5";
+const disabledTransparent =
+  "disabled:bg-transparent aria-disabled:bg-transparent";
 
 const buttonStyles = cva(
   "inline-flex items-center justify-center rounded-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
@@ -22,7 +24,7 @@ const buttonStyles = cva(
         outline: "border border-control-border bg-transparent",
         secondary: "",
         ghost: "bg-transparent",
-        link: "underline-offset-4 hover:underline",
+        link: "underline-offset-4 hover:underline disabled:no-underline aria-disabled:no-underline",
       },
       size: {
         default: mediumButton,
@@ -48,28 +50,26 @@ const buttonStyles = cva(
         variant: "default",
         appearance: "selected",
         className:
-          "bg-selected text-selected-text inset-ring inset-ring-selected-text enabled:hover:bg-selected-hover",
+          "bg-selected text-selected-text inset-ring inset-ring-selected-text hover:bg-selected-hover disabled:bg-selected aria-disabled:bg-selected",
       },
       {
         variant: "default",
         appearance: "soft",
-        className:
+        className: [
           "bg-control-bg text-control hover:bg-control-bg-hover hover:text-control-hover",
+          "disabled:bg-control-bg disabled:text-control aria-disabled:bg-control-bg aria-disabled:text-control",
+        ],
       },
       {
         variant: "default",
         appearance: "soft-accent",
-        className: "bg-accent/10 text-accent hover:bg-accent/15",
+        className:
+          "bg-accent/10 text-accent hover:bg-accent/15 disabled:bg-accent/10 aria-disabled:bg-accent/10",
       },
       {
         variant: "default",
-        appearance: "outline",
-        className: "text-control hover:bg-control-bg",
-      },
-      {
-        variant: "default",
-        appearance: ["secondary", "ghost"],
-        className: "text-control hover:bg-control-bg",
+        appearance: ["outline", "secondary", "ghost"],
+        className: ["text-control hover:bg-control-bg", disabledTransparent],
       },
       {
         variant: "default",
@@ -79,29 +79,30 @@ const buttonStyles = cva(
       {
         variant: "destructive",
         appearance: ["solid", "selected"],
-        className:
+        className: [
           "bg-error text-error-text hover:bg-error-hover hover:text-error-hover-text",
+          "disabled:bg-error disabled:text-error-text aria-disabled:bg-error aria-disabled:text-error-text",
+        ],
       },
       {
         variant: "destructive",
         appearance: ["soft", "soft-accent"],
-        className: "bg-error/10 text-error hover:bg-error/15",
+        className:
+          "bg-error/10 text-error hover:bg-error/15 disabled:bg-error/10 aria-disabled:bg-error/10",
       },
       {
         variant: "destructive",
         appearance: "outline",
-        className:
+        className: [
           "border-error text-error hover:bg-error hover:text-error-text",
+          disabledTransparent,
+          "disabled:text-error aria-disabled:text-error",
+        ],
       },
       {
         variant: "destructive",
-        appearance: "secondary",
-        className: "text-error hover:bg-error/10",
-      },
-      {
-        variant: "destructive",
-        appearance: "ghost",
-        className: "text-error hover:bg-error/10",
+        appearance: ["secondary", "ghost"],
+        className: ["text-error hover:bg-error/10", disabledTransparent],
       },
       {
         variant: "destructive",

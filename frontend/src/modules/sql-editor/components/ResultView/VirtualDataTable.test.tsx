@@ -106,6 +106,36 @@ function DetailProbe() {
 }
 
 describe("VirtualDataTable row detail action", () => {
+  test("marks a copied row independently of keyboard focus and single-cell selection", () => {
+    const { container } = render(
+      <SQLResultViewProvider engine={Engine.POSTGRES} rows={rows} columns={columns}>
+        <VirtualDataTable
+          rows={rows}
+          columns={columns}
+          activeRowIndex={-1}
+          database={database}
+          search={{ query: "", scopes: [] }}
+          onToggleSort={() => undefined}
+        />
+      </SQLResultViewProvider>
+    );
+    const row = container.querySelector('[data-row-index="0"]')!;
+    const toggle = screen.getByRole("button", { name: "Select row 1" });
+    const index = row.querySelector('[data-col-index="0"]');
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(row).toHaveAttribute("aria-selected", "true");
+    expect(index).toHaveClass("inset-shadow-selected-text");
+    expect(screen.getByText("one").closest(".bg-selected")).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(index).not.toHaveClass("inset-shadow-selected-text");
+    fireEvent.click(screen.getByText("one"));
+    expect(row).toHaveAttribute("aria-selected", "false");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("one").closest(".inset-ring-selected-text")).not.toBeNull();
+  });
+
   test("keeps the copy context menu available on the shared result grid", async () => {
     const { container } = render(
       <SQLResultViewProvider

@@ -184,6 +184,13 @@ Use semantic utilities backed by CSS custom properties:
 
 - Use `solid` for a primary action and the quieter `selected` tint to
   indicate an active mode. A default `ghost` button is neutral.
+- Disabled buttons retain their resting colors on hover and press, including
+  when disabled with `aria-disabled`. Reserve space for the longer translated
+  label when an action switches to a pending state.
+- SQL Editor placeholders and secondary text must reach 4.5:1 on plain,
+  tinted and selected surfaces. Adjust rendered colors, not stored themes.
+- Mark SQL result selection independently of keyboard focus. Pair the tint
+  with a visible row or column edge, or an inset ring for a single cell.
 - Use `text-accent` for links. It resolves to a higher-contrast foreground
   than the selection fill on the default theme. Use `hover:text-main` for a
   color change; `hover:text-accent-hover` can match the resting color.
@@ -954,6 +961,9 @@ A resource table is composed in this order:
   usefulness.
 - Use horizontal scrolling for genuinely tabular comparisons; do not turn an
   operational data table into unrelated cards solely for mobile.
+- Keep horizontal scrolling local to the table and row actions reachable in
+  every view. Center loading and empty states in the visible scroll area, not
+  across offscreen columns.
 - Sticky headers and columns MAY be used when they materially improve long or
   wide comparisons. Their layers remain local to the table and below semantic
   overlays.

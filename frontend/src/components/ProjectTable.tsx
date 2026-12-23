@@ -12,6 +12,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableEmptyView,
   TableHead,
   TableHeader,
   TableRow,
@@ -231,27 +232,21 @@ export function ProjectTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {loading && projectList.length === 0 ? (
-          <TableRow>
-            <TableCell
-              colSpan={totalColumns}
-              className="px-4 py-8 text-center text-control-placeholder"
-            >
-              <div className="flex items-center justify-center gap-x-2">
+        {projectList.length === 0 ? (
+          <TableEmptyView
+            colSpan={totalColumns}
+            className="px-0 py-8"
+            contentClassName="sticky left-0 min-h-0 max-w-[100cqi] gap-2 px-4"
+          >
+            {loading ? (
+              <>
                 <div className="animate-spin size-4 border-2 border-accent border-t-transparent rounded-full" />
                 {t("common.loading")}
-              </div>
-            </TableCell>
-          </TableRow>
-        ) : projectList.length === 0 ? (
-          <TableRow>
-            <TableCell
-              colSpan={totalColumns}
-              className="px-4 py-8 text-center text-control-placeholder"
-            >
-              {emptyContent ?? t("common.no-data")}
-            </TableCell>
-          </TableRow>
+              </>
+            ) : (
+              (emptyContent ?? t("common.no-data"))
+            )}
+          </TableEmptyView>
         ) : (
           projectList.map((project) => (
             <ProjectRowView

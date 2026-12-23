@@ -117,6 +117,8 @@ export const VirtualDataTable = forwardRef<
     selectionState.columns.length === 0 && selectionState.rows.length > 0;
   const hasColumnSelect =
     selectionState.columns.length > 0 && selectionState.rows.length === 0;
+  const isRowSelected = (rowIndex: number) =>
+    hasRowSelect && selectionState.rows.includes(rowIndex);
 
   const handleSelectRow = (event: React.MouseEvent, index: number) => {
     event.stopPropagation();
@@ -193,9 +195,10 @@ export const VirtualDataTable = forwardRef<
         headerClassName={(columnIndex) =>
           cn(
             selectionEnabled && "cursor-pointer hover:bg-control-bg-hover",
-            selectionState.rows.length === 0 &&
+            selectionEnabled &&
+              hasColumnSelect &&
               selectionState.columns.includes(columnIndex) &&
-              "bg-accent/10!"
+              "bg-selected hover:bg-selected-hover inset-shadow-[0_-3px_0] inset-shadow-selected-text"
           )
         }
         onHeaderClick={selectionEnabled ? handleSelectColumn : undefined}
@@ -248,13 +251,11 @@ export const VirtualDataTable = forwardRef<
             </>
           );
         }}
+        isRowSelected={selectionEnabled ? isRowSelected : undefined}
         rowIndexClassName={(rowIndex) =>
-          cn(
-            activeClassName(rowIndex, true),
-            selectionState.columns.length === 0 &&
-              selectionState.rows.includes(rowIndex) &&
-              "bg-accent/20!"
-          )
+          selectionEnabled && isRowSelected(rowIndex)
+            ? "bg-selected! inset-shadow-[3px_0_0] inset-shadow-selected-text"
+            : activeClassName(rowIndex, true)
         }
         renderRowIndex={(rowIndex) => (
           <>
@@ -293,12 +294,13 @@ export const VirtualDataTable = forwardRef<
                 size="xs"
                 type="button"
                 aria-label={`Select row ${rowIndex + 1}`}
+                aria-pressed={isRowSelected(rowIndex)}
                 onClick={(event) => handleSelectRow(event, rowIndex)}
                 className={cn(
-                  "absolute inset-y-0 left-0 w-3 cursor-pointer bg-accent/5 hover:bg-accent/10",
-                  selectionState.columns.length === 0 &&
-                    selectionState.rows.includes(rowIndex) &&
-                    "bg-accent/20!"
+                  "absolute inset-y-0 left-0 w-3 cursor-pointer",
+                  isRowSelected(rowIndex)
+                    ? "bg-transparent hover:bg-transparent"
+                    : "bg-accent/5 hover:bg-accent/10"
                 )}
               />
             )}
