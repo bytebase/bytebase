@@ -1,10 +1,13 @@
 package v1
 
 import (
+	"log/slog"
+
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -28,7 +31,13 @@ func (s *IssueService) convertToIssues(issues []*store.IssueMessage) ([]*v1pb.Is
 func (*IssueService) convertToIssue(issue *store.IssueMessage) (*v1pb.Issue, error) {
 	issuePayload := issue.Payload
 
-	convertedRoleGrant := convertToRoleGrant(issuePayload.RoleGrant)
+	roleGrant, err := roleGrantWithEnd(issue)
+	if err != nil {
+		// One unreadable condition must not fail a whole list. Approving the
+		// request fails instead.
+		slog.Warn("failed to limit role grant", slog.String("issue", common.FormatIssue(issue.ProjectID, issue.UID)), log.BBError(err))
+		roleGrant = issuePayload.RoleGrant
+	}
 
 	issueV1 := &v1pb.Issue{
 		Name:        common.FormatIssue(issue.ProjectID, issue.UID),
@@ -39,7 +48,7 @@ func (*IssueService) convertToIssue(issue *store.IssueMessage) (*v1pb.Issue, err
 		Creator:     common.FormatUserEmail(issue.CreatorEmail),
 		CreateTime:  timestamppb.New(issue.CreatedAt),
 		UpdateTime:  timestamppb.New(issue.UpdatedAt),
-		RoleGrant:   convertedRoleGrant,
+		RoleGrant:   convertToRoleGrant(roleGrant),
 		Labels:      issuePayload.Labels,
 		Draft:       issuePayload.GetDraft(),
 	}

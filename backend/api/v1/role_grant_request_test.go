@@ -176,3 +176,88 @@ func TestRoleGrantRequestInDefaultProject(t *testing.T) {
 		Setting:    &storepb.Project{},
 	}))
 }
+
+// Requests filed before the server limited their conditions can still be
+// waiting for approval.
+func TestStoredRoleGrantRequestEnd(t *testing.T) {
+	t.Parallel()
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	service := newIssueServiceForTest(t, stores)
+	filed := time.Now().Add(-2 * day).UTC().Truncate(time.Second)
+	endsAt := func(d time.Duration) string {
+		return fmt.Sprintf(`request.time < timestamp("%s")`, filed.Add(d).Format(time.RFC3339))
+	}
+	const scope = `resource.database == "instances/prod/databases/a"`
+
+	for i, tc := range []struct {
+		name      string
+		status    storepb.Issue_Status
+		condition string
+		duration  time.Duration
+		want      string
+	}{
+		{name: "no end", duration: 3 * day, want: endsAt(3 * day)},
+		{name: "no end on a scoped request", condition: scope, duration: 3 * day, want: "(" + scope + "\n) && " + endsAt(3*day)},
+		{name: "an end after the duration", condition: endsAt(900 * day), duration: 3 * day, want: "(" + endsAt(900*day) + "\n) && " + endsAt(3*day)},
+		{name: "an end that limits nothing", condition: endsAt(day) + " || true", duration: 3 * day, want: "(" + endsAt(day) + " || true\n) && " + endsAt(3*day)},
+		{name: "an end within the duration", condition: endsAt(day), duration: 3 * day, want: endsAt(day)},
+		{name: "no duration", condition: scope, want: scope},
+		{name: "a negative duration", duration: -day, want: endsAt(-day)},
+		{name: "canceled", status: storepb.Issue_CANCELED, duration: 3 * day, want: endsAt(3 * day)},
+		{name: "completed", status: storepb.Issue_DONE, condition: scope, duration: 3 * day, want: scope},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			role := fmt.Sprintf("roles/custom%d", i)
+			status := tc.status
+			if status == storepb.Issue_ISSUE_STATUS_UNSPECIFIED {
+				status = storepb.Issue_OPEN
+			}
+			roleGrant := &storepb.RoleGrant{
+				Role:      role,
+				User:      common.FormatUserEmail("creator@example.com"),
+				Condition: &expr.Expr{Description: "the reason", Expression: tc.condition},
+			}
+			if tc.duration != 0 {
+				roleGrant.Expiration = durationpb.New(tc.duration)
+			}
+			created, err := stores.CreateIssue(ctx, &store.IssueMessage{
+				ProjectID:    "project-a",
+				CreatorEmail: "creator@example.com",
+				Title:        tc.name,
+				Type:         storepb.Issue_ROLE_GRANT,
+				Payload:      &storepb.Issue{RoleGrant: roleGrant},
+			})
+			require.NoError(t, err)
+			_, err = stores.GetDB().ExecContext(ctx, "UPDATE issue SET created_at = $1, status = $2 WHERE project = 'project-a' AND id = $3", filed, status.String(), created.UID)
+			require.NoError(t, err)
+
+			shown := func() *expr.Expr {
+				issue, err := service.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: common.FormatIssue("project-a", created.UID)}))
+				require.NoError(t, err)
+				return issue.Msg.GetRoleGrant().GetCondition()
+			}
+			require.Equal(t, tc.want, shown().GetExpression())
+			if status != storepb.Issue_OPEN {
+				return
+			}
+
+			issue, err := stores.GetIssue(ctx, &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{"project-a"}, UID: &created.UID})
+			require.NoError(t, err)
+			_, err = completeAccessRequestIssue(ctx, stores, "creator@example.com", issue)
+			require.NoError(t, err)
+			policy, err := stores.GetProjectIamPolicy(ctx, "default", "project-a")
+			require.NoError(t, err)
+			var granted []string
+			for _, binding := range policy.Policy.GetBindings() {
+				if binding.Role == role {
+					granted = append(granted, binding.GetCondition().GetExpression())
+				}
+			}
+			require.Equal(t, []string{tc.want}, granted)
+			require.Equal(t, tc.want, shown().GetExpression())
+			require.Equal(t, "the reason", shown().GetDescription())
+		})
+	}
+}

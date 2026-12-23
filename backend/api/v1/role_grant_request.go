@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -36,8 +37,8 @@ func refuseRoleGrantWithoutProjectSwitch(project *store.ProjectMessage) error {
 		`role requests are off for project %q; a project owner can turn on "Allow request role" in the project settings`, project.ResourceID))
 }
 
-// endConditionAfter returns the condition, limited to end at now plus the
-// duration unless it already ends by then.
+// endConditionAfter returns the condition of a request filed now, limited to
+// end by the duration.
 func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now time.Time) (*expr.Expr, error) {
 	if duration == nil {
 		return condition, nil
@@ -49,7 +50,30 @@ func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now 
 		return nil, errors.New("role grant expiration must be positive")
 	}
 
-	limit := now.Add(duration.AsDuration())
+	return limitConditionEnd(condition, now.Add(duration.AsDuration()))
+}
+
+// roleGrantWithEnd returns the issue's role grant with the end its duration
+// sets, counted from when it was filed. A request filed before the server
+// limited conditions is stored without that end. A completed request is
+// returned as stored, because that is what it granted.
+func roleGrantWithEnd(issue *store.IssueMessage) (*storepb.RoleGrant, error) {
+	roleGrant := issue.Payload.GetRoleGrant()
+	if roleGrant.GetExpiration() == nil || issue.Status == storepb.Issue_DONE {
+		return roleGrant, nil
+	}
+	condition, err := limitConditionEnd(roleGrant.Condition, issue.CreatedAt.Add(roleGrant.Expiration.AsDuration()))
+	if err != nil {
+		return nil, err
+	}
+	limited := proto.CloneOf(roleGrant)
+	limited.Condition = condition
+	return limited, nil
+}
+
+// limitConditionEnd returns the condition, limited to end at the given time
+// unless it already ends by then.
+func limitConditionEnd(condition *expr.Expr, limit time.Time) (*expr.Expr, error) {
 	expression := condition.GetExpression()
 	if expression != "" {
 		// Parsing the expression on its own also refuses text such as
