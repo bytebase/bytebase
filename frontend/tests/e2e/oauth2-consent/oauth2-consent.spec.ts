@@ -872,10 +872,17 @@ const animationsOf = (page: Page) =>
 
 // D22: the painted frames of a click's move, until nothing on the card has
 // moved for a while. `size` is the visible part of the fold, or the footer.
-async function framesOf(page: Page, target: Locator, fold?: Locator) {
+// Goes on until `pending`, if given, is gone.
+async function framesOf(
+  page: Page,
+  target: Locator,
+  fold?: Locator,
+  pending?: Locator
+) {
   const toggle = await fold?.elementHandle();
+  const awaited = await pending?.elementHandle();
   const frames = await target.evaluate(
-    (el, toggle) =>
+    (el, { toggle, awaited }) =>
       new Promise<Frame[]>((resolve, reject) => {
         const card = document.querySelector('[data-testid="oauth2-consent-card"]')!;
         const body = document.querySelector('[data-testid="oauth2-consent-body"]')!;
@@ -936,7 +943,7 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
             setTimeout(() => {
               read();
               const now = performance.now();
-              if (now - changedAt > 200) resolve(frames);
+              if (now - changedAt > 200 && !awaited?.isConnected) resolve(frames);
               else if (now - start > 3000) reject(new Error("still moving after 3s"));
               else sample();
             })
@@ -946,7 +953,7 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
         (el as HTMLElement).click();
         sample();
       }),
-    toggle
+    { toggle, awaited }
   );
   const moveOf = (of: (frame: Frame) => number) => {
     const [from, to] = [of(frames[0]), of(frames.at(-1)!)];
@@ -1239,7 +1246,7 @@ test.describe("OAuth2 consent, motion", () => {
         el.addEventListener("click", () => (button as HTMLElement).click()),
       button
     );
-    const move = await framesOf(page, words, projects);
+    const move = await framesOf(page, words, projects, more);
     const seen = JSON.stringify(move);
     await expect(cardOf(page).getByText("Example project 52")).toBeVisible();
     await expect(more).toBeHidden();
