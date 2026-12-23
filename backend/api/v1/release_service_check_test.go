@@ -246,7 +246,13 @@ func TestCheckReleaseWithoutDriver(t *testing.T) {
 		}))
 		require.NoError(t, err, engine)
 		require.Len(t, resp.Msg.Results, 1, engine)
-		require.Len(t, resp.Msg.Results[0].Advices, want, engine)
+		failures := 0
+		for _, advice := range resp.Msg.Results[0].Advices {
+			if advice.Status != v1pb.Advice_SUCCESS {
+				failures++
+			}
+		}
+		require.Equal(t, want, failures, engine)
 	}
 }
 
@@ -322,4 +328,76 @@ func TestReleaseSDLDropAdvices(t *testing.T) {
 		require.NotEmpty(t, syntaxAdvices[1])
 		require.Empty(t, releaseSDLDropAdvices(storepb.Engine_POSTGRES, "", syntaxAdvices, meta, ""))
 	})
+}
+
+func TestCheckReleaseResultFacts(t *testing.T) {
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	metaDB, stores, _ := testcontainer.NewMetadataDB(t)
+	pgContainer := testcontainer.SharedPgContainer(t)
+	dbName, _ := testcontainer.NewPgDatabase(t)
+	_, err := metaDB.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A');`)
+	require.NoError(t, err)
+	dbFactory := dbfactory.New(stores, newEnterpriseLicenseService(ctx, t, stores))
+	service := NewReleaseService(stores, dbFactory)
+
+	check := func(instanceID string, engine storepb.Engine, statement string) *v1pb.CheckReleaseResponse_CheckResult {
+		_, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+			ResourceID: instanceID,
+			Workspace:  "default",
+			Metadata: &storepb.Instance{
+				Engine:     engine,
+				Activation: true,
+				DataSources: []*storepb.DataSource{{
+					Id:       "admin",
+					Type:     storepb.DataSourceType_ADMIN,
+					Host:     pgContainer.GetHost(),
+					Port:     pgContainer.GetPort(),
+					Username: "postgres",
+					Password: "root-password",
+				}},
+			},
+		})
+		require.NoError(t, err)
+		_, err = stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+			InstanceID:   instanceID,
+			DatabaseName: dbName,
+			ProjectID:    "project-a",
+			Metadata:     &storepb.DatabaseMetadata{},
+		})
+		require.NoError(t, err)
+		_, err = stores.UpsertDBSchema(ctx, instanceID, dbName, &metadatapb.DatabaseSchemaMetadata{
+			Name:    dbName,
+			Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}},
+		}, nil, time.Now())
+		require.NoError(t, err)
+		resp, err := service.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			Parent:  common.FormatProject("project-a"),
+			Targets: []string{common.FormatDatabase(instanceID, dbName)},
+			Release: &v1pb.Release{
+				Type:  v1pb.Release_VERSIONED,
+				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte(statement)}},
+			},
+		}))
+		require.NoError(t, err)
+		require.Len(t, resp.Msg.Results, 1)
+		return resp.Msg.Results[0]
+	}
+
+	reviewed := check("reviewed", storepb.Engine_POSTGRES, "CREATE TABLE t (id integer);")
+	require.Empty(t, reviewed.Advices)
+
+	// CockroachDB has no rule-based reviewer: its one advice says so, at a
+	// level the action's pull request output skips.
+	notReviewed := check("not-reviewed", storepb.Engine_COCKROACHDB, "CREATE TABLE t (id integer);")
+	require.Len(t, notReviewed.Advices, 1)
+	require.Equal(t, v1pb.Advice_SUCCESS, notReviewed.Advices[0].Status)
+	require.Equal(t, int32(code.Unsupported), notReviewed.Advices[0].Code)
+
+	syntaxError := check("syntax-error", storepb.Engine_POSTGRES, "CREATE TABL t (id integer);")
+	require.NotEmpty(t, syntaxError.Advices)
+	for _, advice := range syntaxError.Advices {
+		require.NotEqual(t, int32(code.Unsupported), advice.Code)
+	}
 }

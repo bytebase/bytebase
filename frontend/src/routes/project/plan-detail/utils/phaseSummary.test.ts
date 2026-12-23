@@ -29,7 +29,9 @@ const templates: Record<string, string> = {
   "plan.summary.n-databases": "{{n}} databases",
   "plan.summary.n-of-m-approved": "{{n}} of {{m}} approved",
   "plan.summary.n-of-m-tasks": "{{n}}/{{m}} tasks",
-  "plan.summary.n-passed": "{{n}} passed",
+  "plan.summary.checks-couldnt-run": "Checks couldn't run",
+  "plan.summary.sql-review-unavailable": "SQL review isn't available",
+  "plan.automated-review.no-findings": "No findings",
   "plan.summary.n-unresolved-threads": "{{count}} unresolved threads",
   "plan.summary.approved-by": "Approved by {{names}}",
   "plan.summary.no-approval-required": "No approval required",
@@ -54,8 +56,8 @@ describe("plan detail phase summaries", () => {
   test("summarizes changes with targets and check counts", () => {
     const plan = {
       planCheckRunStatusCount: {
+        DONE: 1,
         ERROR: 1,
-        FAILED: 1,
         SUCCESS: 2,
         WARNING: 1,
       },
@@ -83,7 +85,7 @@ describe("plan detail phase summaries", () => {
     } as unknown as Plan;
 
     expect(buildChangesSummary(plan, t)).toBe(
-      "2 changes · 2 databases and 1 database groups · 2 passed, 1 P0, 1 P1"
+      "2 changes · 2 databases and 1 database groups · 1 P0, 1 P1"
     );
   });
 
@@ -440,12 +442,53 @@ describe("SQL Review V2 summaries", () => {
 
   test("leaves the checks out of the Changes summary on request", () => {
     const plan = {
-      planCheckRunStatusCount: { SUCCESS: 2 },
+      planCheckRunStatusCount: { DONE: 1, SUCCESS: 2 },
       specs: [],
     } as unknown as Plan;
-    expect(buildChangesSummary(plan, t)).toContain("2 passed");
+    expect(buildChangesSummary(plan, t)).toContain("No findings");
     expect(
       buildChangesSummary(plan, t, { includeChecks: false })
-    ).not.toContain("passed");
+    ).not.toContain("No findings");
+  });
+
+  test.each([
+    ["no checks", {}, "0 changes"],
+    ["running checks", { RUNNING: 1 }, "0 changes"],
+    ["queued checks", { AVAILABLE: 1 }, "0 changes"],
+    ["clean checks", { DONE: 1, SUCCESS: 3 }, "0 changes · No findings"],
+    ["stopped checks", { FAILED: 1 }, "0 changes · Checks couldn't run"],
+    [
+      "a P1 and passes",
+      { DONE: 1, SUCCESS: 3, WARNING: 1 },
+      "0 changes · 1 P1",
+    ],
+  ])(
+    "reads %s as the Checks row does, never as passes",
+    (_, statusCount, expected) => {
+      const plan = {
+        planCheckRunStatusCount: statusCount,
+        specs: [],
+      } as unknown as Plan;
+      expect(buildChangesSummary(plan, t)).toBe(expected);
+    }
+  );
+
+  test("reads the run's display summary when it is loaded", () => {
+    const plan = {
+      planCheckRunStatusCount: { DONE: 1, SUCCESS: 1 },
+      specs: [],
+    } as unknown as Plan;
+    expect(
+      buildChangesSummary(plan, t, {
+        checks: {
+          state: "done",
+          p0: 0,
+          p1: 0,
+          findings: [],
+          clean: [],
+          notReviewed: ["instances/ch/databases/events"],
+        },
+      })
+    ).toBe("0 changes · SQL review isn't available");
   });
 });
