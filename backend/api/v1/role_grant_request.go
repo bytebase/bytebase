@@ -1,0 +1,150 @@
+package v1
+
+import (
+	"fmt"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/google/cel-go/cel"
+	celast "github.com/google/cel-go/common/ast"
+	"github.com/google/cel-go/common/operators"
+	"github.com/google/cel-go/common/overloads"
+	"github.com/pkg/errors"
+	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/store"
+)
+
+// The condition of a role grant is the only thing that ends its access. The
+// duration next to it chooses the approvers, so a request is filed with a
+// condition that ends no later than its duration.
+
+// roleGrantEndTolerance is how much later than the duration a condition may
+// end. A client that sends both computes them before the request reaches us.
+const roleGrantEndTolerance = time.Minute
+
+func refuseRoleGrantWithoutProjectSwitch(project *store.ProjectMessage) error {
+	if project.Setting.GetAllowRequestRole() {
+		return nil
+	}
+	return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(
+		`role requests are off for project %q; a project owner can turn on "Allow request role" in the project settings`, project.ResourceID))
+}
+
+// endConditionAfter returns the condition, limited to end at now plus the
+// duration unless it already ends by then. The condition must have compiled on
+// its own, or text such as `a) || (b` could escape the parentheses added here.
+func endConditionAfter(condition *expr.Expr, duration *durationpb.Duration, now time.Time) (*expr.Expr, error) {
+	if duration == nil {
+		return condition, nil
+	}
+	if err := duration.CheckValid(); err != nil {
+		return nil, errors.Wrap(err, "invalid role grant expiration")
+	}
+	if duration.AsDuration() <= 0 {
+		return nil, errors.New("role grant expiration must be positive")
+	}
+
+	limit := now.Add(duration.AsDuration())
+	expression := condition.GetExpression()
+	if expression != "" {
+		end, ok, err := conditionEnd(expression)
+		if err != nil {
+			return nil, err
+		}
+		if ok && !end.After(limit.Add(roleGrantEndTolerance)) {
+			return condition, nil
+		}
+	}
+
+	limited := &expr.Expr{}
+	if condition != nil {
+		limited = proto.CloneOf(condition)
+	}
+	limited.Expression = fmt.Sprintf(`%s < timestamp("%s")`, common.CELAttributeRequestTime, limit.UTC().Format(time.RFC3339))
+	if expression != "" {
+		limited.Expression = fmt.Sprintf("(%s) && %s", expression, limited.Expression)
+	}
+	// A trailing comment in the condition would hide the limit.
+	if _, err := common.ValidateProjectMemberCELExpr(limited); err != nil {
+		return nil, errors.Wrap(err, "failed to add the expiration to the role grant condition")
+	}
+	return limited, nil
+}
+
+// conditionEnd returns a time after which the condition is never true. It
+// reports false when it cannot find one, which callers must treat as no end.
+func conditionEnd(expression string) (time.Time, bool, error) {
+	env, err := cel.NewEnv()
+	if err != nil {
+		return time.Time{}, false, errors.Wrap(err, "failed to create cel environment")
+	}
+	ast, iss := env.Parse(expression)
+	if iss.Err() != nil {
+		return time.Time{}, false, errors.Wrap(iss.Err(), "failed to parse expression")
+	}
+	end, ok := exprEnd(ast.NativeRep().Expr())
+	return end, ok, nil
+}
+
+func exprEnd(e celast.Expr) (time.Time, bool) {
+	if e.Kind() != celast.CallKind {
+		return time.Time{}, false
+	}
+	args := e.AsCall().Args()
+	switch e.AsCall().FunctionName() {
+	case operators.LogicalAnd:
+		var earliest time.Time
+		found := false
+		for _, arg := range args {
+			if end, ok := exprEnd(arg); ok && (!found || end.Before(earliest)) {
+				earliest, found = end, true
+			}
+		}
+		return earliest, found
+	case operators.LogicalOr:
+		var latest time.Time
+		for _, arg := range args {
+			end, ok := exprEnd(arg)
+			if !ok {
+				return time.Time{}, false
+			}
+			if end.After(latest) {
+				latest = end
+			}
+		}
+		return latest, true
+	case operators.Less, operators.LessEquals:
+		return upperBound(args[0], args[1])
+	case operators.Greater, operators.GreaterEquals:
+		return upperBound(args[1], args[0])
+	default:
+		return time.Time{}, false
+	}
+}
+
+// upperBound reads request.time on the lower side and timestamp("...") on the
+// upper side of a comparison.
+func upperBound(lower, upper celast.Expr) (time.Time, bool) {
+	if lower.Kind() != celast.SelectKind || lower.AsSelect().Operand().Kind() != celast.IdentKind ||
+		lower.AsSelect().Operand().AsIdent()+"."+lower.AsSelect().FieldName() != common.CELAttributeRequestTime {
+		return time.Time{}, false
+	}
+	if upper.Kind() != celast.CallKind || upper.AsCall().IsMemberFunction() ||
+		upper.AsCall().FunctionName() != overloads.TypeConvertTimestamp || len(upper.AsCall().Args()) != 1 {
+		return time.Time{}, false
+	}
+	literal := upper.AsCall().Args()[0]
+	if literal.Kind() != celast.LiteralKind {
+		return time.Time{}, false
+	}
+	value, ok := literal.AsLiteral().Value().(string)
+	if !ok {
+		return time.Time{}, false
+	}
+	end, err := time.Parse(time.RFC3339, value)
+	return end, err == nil
+}

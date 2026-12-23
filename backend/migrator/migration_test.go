@@ -429,3 +429,56 @@ func runMigration3_25_0SQL(ctx context.Context, db *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+func TestMigration3_27_2_RoleRequestEnd(t *testing.T) {
+	ctx := context.Background()
+	_, db := testcontainer.NewPgDatabase(t)
+	_, err := db.ExecContext(ctx, `
+		CREATE TABLE issue (
+			id BIGINT NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT '2026-12-01 10:00:00+00',
+			project TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'OPEN',
+			type TEXT NOT NULL DEFAULT 'ROLE_GRANT',
+			payload JSONB NOT NULL DEFAULT '{}',
+			PRIMARY KEY (project, id)
+		);
+		INSERT INTO issue (project, id, payload) VALUES
+			('a', 1, '{"roleGrant":{"role":"roles/projectViewer","expiration":"86400s"}}'),
+			('a', 2, '{"roleGrant":{"expiration":"3600.500s","condition":{"title":"kept","expression":"resource.database == \"x\" || resource.database == \"y\""}}}'),
+			('a', 3, '{"roleGrant":{"expiration":"86400s","condition":{"title":"kept","expression":""}}}'),
+			('a', 4, '{"roleGrant":{"expiration":"86400s","condition":{"expression":"request.time < timestamp(\"2027-01-01T00:00:00Z\")"}}}'),
+			('a', 5, '{"roleGrant":{"role":"roles/projectViewer"}}'),
+			('a', 6, '{"roleGrant":{"expiration":"315576000000s"}}');
+		INSERT INTO issue (project, id, status, type, payload) VALUES
+			('b', 1, 'DONE', 'ROLE_GRANT', '{"roleGrant":{"expiration":"86400s"}}'),
+			('b', 2, 'CANCELED', 'ROLE_GRANT', '{"roleGrant":{"expiration":"86400s"}}'),
+			('b', 3, 'OPEN', 'DATABASE_CHANGE', '{}');
+	`)
+	require.NoError(t, err)
+
+	statement, err := migrator.MigrationFS.ReadFile("migration/3.27/0002##role_request_end.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, "SET TIME ZONE 'Asia/Tokyo';"+string(statement))
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		project string
+		id      int
+		payload string
+	}{
+		{"a", 1, `{"roleGrant":{"role":"roles/projectViewer","expiration":"86400s","condition":{"expression":"request.time < timestamp(\"2026-12-02T10:00:00Z\")"}}}`},
+		{"a", 2, `{"roleGrant":{"expiration":"3600.500s","condition":{"title":"kept","expression":"(resource.database == \"x\" || resource.database == \"y\") && request.time < timestamp(\"2026-12-01T11:00:00Z\")"}}}`},
+		{"a", 3, `{"roleGrant":{"expiration":"86400s","condition":{"title":"kept","expression":"request.time < timestamp(\"2026-12-02T10:00:00Z\")"}}}`},
+		{"a", 4, `{"roleGrant":{"expiration":"86400s","condition":{"expression":"request.time < timestamp(\"2027-01-01T00:00:00Z\")"}}}`},
+		{"a", 5, `{"roleGrant":{"role":"roles/projectViewer"}}`},
+		{"a", 6, `{"roleGrant":{"expiration":"315576000000s","condition":{"expression":"request.time < timestamp(\"9999-12-31T00:00:00Z\")"}}}`},
+		{"b", 1, `{"roleGrant":{"expiration":"86400s"}}`},
+		{"b", 2, `{"roleGrant":{"expiration":"86400s"}}`},
+		{"b", 3, `{}`},
+	} {
+		var payload string
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT payload FROM issue WHERE project = $1 AND id = $2`, tc.project, tc.id).Scan(&payload))
+		require.JSONEq(t, tc.payload, payload, "%s/%d", tc.project, tc.id)
+	}
+}

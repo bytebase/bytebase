@@ -51,7 +51,7 @@ for (const width of [320, 390, 1440]) {
       throw new Error("The licensed E2E server must have its owned approval fixture.");
     }
     const projectId = `agent-impact-${width}-${Date.now()}`;
-    const project = await env.api.createProject(projectId, "Agent permission preview fixture");
+    const project = await env.api.createProject(projectId, "Agent permission preview fixture", { allowRequestRole: true });
     let configured = false;
     try {
       await env.api.upsertSetting("WORKSPACE_APPROVAL", {

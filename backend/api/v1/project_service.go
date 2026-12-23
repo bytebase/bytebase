@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/google/cel-go/cel"
-	celast "github.com/google/cel-go/common/ast"
 	"github.com/gosimple/slug"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -1401,102 +1399,27 @@ func validateBindings(
 	return nil
 }
 
-// validateExpirationInExpression validates the IAM policy expression.
-// Currently only validate the following expression:
-// * request.time < timestamp("2021-01-01T00:00:00Z")
-//
-// Other expressions will be ignored.
+// validateExpirationInExpression requires the condition to end within the
+// maximum. An end written in a form conditionEnd cannot read is refused.
 func validateExpirationInExpression(expr string, maximumExpiration *durationpb.Duration) error {
 	if maximumExpiration == nil {
 		return nil
 	}
-	if !strings.Contains(expr, "request.time") {
-		return errors.Errorf("request.time is required")
-	}
-	e, err := cel.NewEnv()
-	if err != nil {
-		return errors.Wrap(err, "failed to create cel environment")
-	}
-	ast, iss := e.Parse(expr)
-	if iss != nil {
-		return errors.Wrap(iss.Err(), "failed to parse expression")
-	}
-
-	var validator func(expr celast.Expr) error
-
-	validator = func(expr celast.Expr) error {
-		switch expr.Kind() {
-		case celast.CallKind:
-			functionName := expr.AsCall().FunctionName()
-			switch functionName {
-			case "_||_":
-				for _, arg := range expr.AsCall().Args() {
-					err := validator(arg)
-					if err != nil {
-						return err
-					}
-				}
-				return nil
-			case "_&&_":
-				for _, arg := range expr.AsCall().Args() {
-					err := validator(arg)
-					if err != nil {
-						return err
-					}
-				}
-				return nil
-			// Only handle "request.time < timestamp("2021-01-01T00:00:00Z").
-			case "_<_":
-				var value string
-				for _, arg := range expr.AsCall().Args() {
-					switch arg.Kind() {
-					case celast.SelectKind:
-						variable := fmt.Sprintf("%s.%s", arg.AsSelect().Operand().AsIdent(), arg.AsSelect().FieldName())
-						if variable != "request.time" {
-							return errors.Errorf("unexpected variable %v", variable)
-						}
-					case celast.CallKind:
-						functionName := arg.AsCall().FunctionName()
-						if functionName != "timestamp" {
-							return errors.Errorf("unexpected function %v", functionName)
-						}
-						if len(arg.AsCall().Args()) != 1 {
-							return errors.Errorf("unexpected number of arguments %d", len(arg.AsCall().Args()))
-						}
-						valueArg := arg.AsCall().Args()[0]
-						if valueArg.Kind() != celast.LiteralKind {
-							return errors.Errorf("unexpected argument kind %v", valueArg.Kind())
-						}
-						lit, ok := valueArg.AsLiteral().Value().(string)
-						if !ok {
-							return errors.Errorf("expect string, got %T, hint: filter literals should be string", arg.AsLiteral().Value())
-						}
-						value = lit
-					default:
-						// Other arg kinds
-					}
-				}
-
-				t, err := time.Parse(time.RFC3339, value)
-				if err != nil {
-					return errors.Errorf("failed to parse time %v, error: %v", value, err)
-				}
-				maxExpirationTime := time.Now().Add(maximumExpiration.AsDuration())
-				if t.After(maxExpirationTime) {
-					return errors.Errorf("time %s exceeds maximum role expiration %s", t.Format(time.DateTime), maxExpirationTime.Format(time.DateTime))
-				}
-				return nil
-			default:
-				// Ignore other functions.
-				return nil
-			}
-		default:
-			// Ignore other kinds.
-			return nil
+	end, ok := time.Time{}, false
+	if expr != "" {
+		var err error
+		if end, ok, err = conditionEnd(expr); err != nil {
+			return err
 		}
 	}
-
-	return validator(ast.NativeRep().Expr())
+	if !ok {
+		return errors.New(`the maximum role expiration requires a condition that ends the access, such as request.time < timestamp("2030-01-01T00:00:00Z")`)
+	}
+	maxExpirationTime := time.Now().Add(maximumExpiration.AsDuration())
+	if end.After(maxExpirationTime) {
+		return errors.Errorf("time %s exceeds maximum role expiration %s", end.Format(time.DateTime), maxExpirationTime.Format(time.DateTime))
+	}
+	return nil
 }
 
 func validateMember(member string) error {

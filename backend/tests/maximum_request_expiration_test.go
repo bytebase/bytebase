@@ -67,6 +67,7 @@ func TestRoleGrantMaximumExpiration(t *testing.T) {
 	a := require.New(t)
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
+	a.NoError(ctl.allowRequestRole(ctx, ctl.project.Name))
 
 	// Cap request expiration to 7 days.
 	a.NoError(ctl.setMaximumRequestExpiration(ctx, durationpb.New(7*24*time.Hour)))

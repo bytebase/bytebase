@@ -648,6 +648,9 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_REQUEST_ROLE_WORKFLOW); err != nil {
 			return nil, featureAccessError(err)
 		}
+		if err := refuseRoleGrantWithoutProjectSwitch(project); err != nil {
+			return nil, err
+		}
 
 		// Validate role grant fields.
 		if request.Issue.RoleGrant.GetRole() == "" {
@@ -671,17 +674,20 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 			}
 		}
 
+		condition, err := endConditionAfter(request.Issue.RoleGrant.GetCondition(), request.Issue.RoleGrant.GetExpiration(), time.Now())
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+
 		// Enforce the workspace maximum role expiration cap (project owner is
-		// exempt). The role grant's condition carries the
-		// `request.time < timestamp(...)` clause that becomes the IAM binding, so
-		// validating it here also rejects a missing expiration when a cap is set.
+		// exempt) on the condition that becomes the IAM binding.
 		if request.Issue.RoleGrant.GetRole() != fmt.Sprintf("roles/%s", store.ProjectOwnerRole) {
 			workspaceProfileSetting, err := s.store.GetWorkspaceProfileSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get workspace profile setting"))
 			}
 			if maximumRoleExpiration := workspaceProfileSetting.GetMaximumRoleExpiration(); maximumRoleExpiration != nil {
-				if err := validateExpirationInExpression(request.Issue.RoleGrant.GetCondition().GetExpression(), maximumRoleExpiration); err != nil {
+				if err := validateExpirationInExpression(condition.GetExpression(), maximumRoleExpiration); err != nil {
 					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to validate role expiration"))
 				}
 			}
@@ -701,7 +707,7 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 		roleGrant = &storepb.RoleGrant{
 			Role:       request.Issue.RoleGrant.Role,
 			User:       common.FormatUserEmail(roleGrantUser.Email),
-			Condition:  request.Issue.RoleGrant.Condition,
+			Condition:  condition,
 			Expiration: request.Issue.RoleGrant.Expiration,
 		}
 

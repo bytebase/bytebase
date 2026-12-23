@@ -175,7 +175,7 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		call := record()
 		m.grants = append(m.grants, call)
 		if m.grantRefusal != 0 {
-			refuse(m.grantRefusal, "invalid_argument", "failed to validate expiration for binding roles/gitopsServiceAgent: request.time is required")
+			refuse(m.grantRefusal, "invalid_argument", "failed to validate expiration for binding roles/gitopsServiceAgent: the maximum role expiration requires a condition that ends the access")
 			return
 		}
 		store := func() { m.policy = sentPolicy(call) }
@@ -793,7 +793,7 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 		reason string
 		grants int
 	}{
-		"the grant is refused": {func(m *identityMock) { m.grantRefusal = http.StatusBadRequest }, "request.time is required", 1},
+		"the grant is refused": {func(m *identityMock) { m.grantRefusal = http.StatusBadRequest }, "the maximum role expiration requires a condition that ends the access", 1},
 		"the policy cannot be read": {func(m *identityMock) { m.policyReadStatus = http.StatusForbidden },
 			"the project's IAM policy could not be read: HTTP 403: permission denied", 0},
 	} {

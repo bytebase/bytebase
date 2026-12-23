@@ -1,0 +1,150 @@
+package v1
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
+)
+
+const day = 24 * time.Hour
+
+func roleGrantRequest(role, condition string, duration *durationpb.Duration) *v1pb.CreateIssueRequest {
+	return &v1pb.CreateIssueRequest{
+		Parent: "projects/project-a",
+		Issue: &v1pb.Issue{
+			Title: "role request",
+			Type:  v1pb.Issue_ROLE_GRANT,
+			RoleGrant: &v1pb.RoleGrant{
+				Role:       role,
+				User:       "users/creator@example.com",
+				Condition:  &expr.Expr{Title: "kept title", Expression: condition},
+				Expiration: duration,
+			},
+		},
+	}
+}
+
+func endsIn(d time.Duration) string {
+	return fmt.Sprintf(`request.time < timestamp("%s")`, time.Now().Add(d).UTC().Format(time.RFC3339))
+}
+
+// TestRoleGrantRequestEnd pins when the access of a filed role request ends.
+func TestRoleGrantRequestEnd(t *testing.T) {
+	t.Parallel()
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	service := newIssueServiceForTest(t, stores)
+	service.licenseService = newEnterpriseLicenseService(ctx, t, stores)
+	project := &store.ProjectMessage{ResourceID: "project-a", Setting: &storepb.Project{AllowRequestRole: true}}
+
+	const developer, owner = "roles/projectDeveloper", "roles/projectOwner"
+	const scope = `resource.database == "instances/prod/databases/a"`
+	const never = time.Duration(0)
+	for _, tc := range []struct {
+		name      string
+		role      string
+		condition string
+		duration  *durationpb.Duration
+		maximum   time.Duration
+		end       time.Duration
+		unchanged bool
+		wantErr   string
+	}{
+		{name: "no duration and no end", end: never, unchanged: true},
+		{name: "only a duration", duration: durationpb.New(day), end: day},
+		{name: "a duration on a scoped request", condition: scope, duration: durationpb.New(day), end: day},
+		{name: "a duration binds every alternative", condition: scope + ` || resource.environment_id == "prod"`, duration: durationpb.New(day), end: day},
+		{name: "a duration on only one timed alternative", condition: endsIn(12*time.Hour) + " || " + scope, duration: durationpb.New(day), end: day},
+		{name: "the duration is earlier than the condition's end", condition: endsIn(30 * day), duration: durationpb.New(day), end: day},
+		{name: "the condition's end is earlier than the duration", condition: endsIn(12 * time.Hour), duration: durationpb.New(day), end: 12 * time.Hour, unchanged: true},
+		{name: "the console sends both", condition: endsIn(day) + " && " + scope, duration: durationpb.New(day - time.Second), end: day, unchanged: true},
+		{name: "only an end", condition: endsIn(30 * day), end: 30 * day, unchanged: true},
+		{name: "zero duration", duration: durationpb.New(0), wantErr: "must be positive"},
+		{name: "negative duration", duration: durationpb.New(-day), wantErr: "must be positive"},
+		{name: "a condition that is valid only once wrapped", condition: scope + `) || (` + scope, duration: durationpb.New(day), wantErr: "found issues"},
+
+		{name: "maximum: a duration within it", duration: durationpb.New(day), maximum: 7 * day, end: day},
+		{name: "maximum: a duration within it, a later end", condition: endsIn(30 * day), duration: durationpb.New(day), maximum: 7 * day, end: day},
+		{name: "maximum: a duration over it", duration: durationpb.New(30 * day), maximum: 7 * day, wantErr: "maximum role expiration"},
+		{name: "maximum: no duration and no end", maximum: 7 * day, wantErr: "maximum role expiration"},
+		{name: "maximum: project owner is exempt", role: owner, maximum: 7 * day, end: never, unchanged: true},
+		{name: "maximum: project owner keeps the duration", role: owner, duration: durationpb.New(30 * day), maximum: 7 * day, end: 30 * day},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := &storepb.WorkspaceProfileSetting{}
+			if tc.maximum != 0 {
+				profile.MaximumRoleExpiration = durationpb.New(tc.maximum)
+			}
+			_, err := stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: profile})
+			require.NoError(t, err)
+			role := tc.role
+			if role == "" {
+				role = developer
+			}
+
+			issue, err := service.buildIssueMessage(ctx, project, "creator@example.com", roleGrantRequest(role, tc.condition, tc.duration), nil)
+			if tc.wantErr != "" {
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			condition := issue.Payload.GetRoleGrant().GetCondition()
+			require.Equal(t, "kept title", condition.GetTitle())
+			if tc.unchanged {
+				require.Equal(t, tc.condition, condition.GetExpression())
+			}
+
+			// The scope clauses stay unknown to the evaluation, so it answers
+			// whether the grant can still apply at that time.
+			appliesIn := func(d time.Duration) bool {
+				applies, err := common.EvalBindingCondition(condition.GetExpression(), time.Now().Add(d))
+				require.NoError(t, err)
+				return applies
+			}
+			if tc.end == never {
+				require.True(t, appliesIn(50*365*day))
+				return
+			}
+			require.True(t, appliesIn(tc.end-2*time.Minute))
+			require.False(t, appliesIn(tc.end+2*time.Minute))
+		})
+	}
+}
+
+// TestRoleGrantRequestNeedsProjectSwitch covers both methods that file an issue.
+func TestRoleGrantRequestNeedsProjectSwitch(t *testing.T) {
+	t.Parallel()
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	service := newIssueServiceForTest(t, stores)
+	service.licenseService = newEnterpriseLicenseService(ctx, t, stores)
+	request := roleGrantRequest("roles/projectDeveloper", "", nil)
+
+	_, err := service.CreateIssue(ctx, connect.NewRequest(request))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	require.ErrorContains(t, err, "Allow request role")
+
+	request.Issue.Name = "projects/project-a/issues/999"
+	_, err = service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+		Issue:        request.Issue,
+		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+		AllowMissing: true,
+	}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+
+	issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}})
+	require.NoError(t, err)
+	require.Empty(t, issues)
+}

@@ -231,7 +231,8 @@ test("an Issue comment handoff opens an unsent draft on the exact Issue", async 
   const projectId = `agent-handoff-${Date.now()}`;
   const project = await env.api.createProject(
     projectId,
-    "Agent Handoff Test Project"
+    "Agent Handoff Test Project",
+    { allowRequestRole: true }
   );
   try {
     const issue = await env.api.createRoleGrantIssue(

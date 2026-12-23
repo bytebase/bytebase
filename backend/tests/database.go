@@ -154,6 +154,15 @@ func (ctl *controller) allowJustInTimeAccess(ctx context.Context, project *v1pb.
 	return err
 }
 
+// allowRequestRole lets members file role requests in the project.
+func (ctl *controller) allowRequestRole(ctx context.Context, projectName string) error {
+	_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+		Project:    &v1pb.Project{Name: projectName, AllowRequestRole: true},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_request_role"}},
+	}))
+	return err
+}
+
 // instanceSyncLists holds, per instance, the sync list registerDatabase has
 // written and the lock that serializes those writes. A write that leaves out
 // another subtest's database makes the next sync mark it deleted under the test

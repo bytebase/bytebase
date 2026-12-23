@@ -592,6 +592,7 @@ func TestWebhookIntegration(t *testing.T) {
 		require.Contains(t, payload.Markdown.Text, "@13800000002")
 
 		dingtalkCollector.reset()
+		require.NoError(t, ctl.allowRequestRole(ctx, project.Name))
 		_, err = ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
 			Parent: project.Name,
 			Issue: &v1pb.Issue{
