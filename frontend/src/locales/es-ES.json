@@ -5333,6 +5333,7 @@
         "renewal-pending": "La renovación está pendiente. Podrás modificar las plazas cuando se confirme el pago.",
         "retry-reduction": "Hay {{seats}} plazas en uso. Los miembros actuales conservarán el acceso cuando se reduzca el límite al renovar.",
         "scheduled": "Tu límite cambiará a {{seats}} plazas el {{date}}.",
+        "sign-in": "Inicio de sesión con Google y GitHub",
         "title": "Cloud",
         "total-seats": "Plazas totales",
         "unavailable": "No se pueden comprar plazas adicionales en este momento.",

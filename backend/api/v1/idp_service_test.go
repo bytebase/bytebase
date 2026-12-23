@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -45,10 +47,12 @@ func TestCloudIdentityProviders(t *testing.T) {
 		resp, err := service.ListIdentityProviders(ctx, list)
 		require.NoError(t, err)
 		require.Empty(t, resp.Msg.IdentityProviders)
-		login, err := auth.listLoginIdentityProviders(ctx, "cloud")
-		require.NoError(t, err)
-		require.Len(t, login, 1)
-		require.Equal(t, global.IdpName, login[0].Name)
+		for _, workspace := range []string{"", "cloud"} {
+			login, err := auth.listLoginIdentityProviders(ctx, workspace)
+			require.NoError(t, err)
+			require.Len(t, login, 1)
+			require.Equal(t, global.IdpName, login[0].Name)
+		}
 		_, err = service.GetIdentityProvider(ctx, connect.NewRequest(&v1pb.GetIdentityProviderRequest{Name: "idps/cloud-custom"}))
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		_, err = auth.getOrCreateUserWithIDP(t.Context(), &v1pb.LoginRequest{IdpName: "idps/cloud-custom"})
@@ -108,6 +112,12 @@ func TestCloudIdentityProviders(t *testing.T) {
 	})
 
 	t.Run("workspace providers are disabled even for Google and GitHub", func(t *testing.T) {
+		_, err := service.UpdateIdentityProvider(ctx, connect.NewRequest(&v1pb.UpdateIdentityProviderRequest{
+			IdentityProvider: &v1pb.IdentityProvider{Name: "idps/missing", Title: "Sign in"},
+			UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+			AllowMissing:     true,
+		}))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		for _, idp := range []*v1pb.IdentityProvider{
 			{Type: v1pb.IdentityProviderType_OIDC},
 			{Type: v1pb.IdentityProviderType_LDAP},
@@ -163,4 +173,67 @@ func TestCloudIdentityProviders(t *testing.T) {
 		require.NotContains(t, used, v1pb.PlanFeature_FEATURE_GOOGLE_AND_GITHUB_SSO)
 		require.NotContains(t, used, v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO)
 	})
+}
+
+func TestSelfHostedSSOPlanChanges(t *testing.T) {
+	const workspace = "local"
+	sub, createWorkspace := newTestSubscriptionService(t, false)
+	ctx := createWorkspace(t, workspace)
+	profile := &config.Profile{ExternalURL: "https://example.com"}
+	service := NewIdentityProviderService(sub.store, sub.licenseService, profile)
+	create := connect.NewRequest(&v1pb.CreateIdentityProviderRequest{
+		IdentityProviderId: "google",
+		IdentityProvider: &v1pb.IdentityProvider{
+			Type: v1pb.IdentityProviderType_OAUTH2, Domain: "google.com",
+			Config: &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_Oauth2Config{
+				Oauth2Config: &v1pb.OAuth2IdentityProviderConfig{FieldMapping: &v1pb.FieldMapping{}},
+			}},
+		},
+	})
+	_, err := service.CreateIdentityProvider(ctx, create)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	installTestLicense(ctx, t, sub.licenseService, workspace, v1pb.PlanType_TEAM)
+	created, err := service.CreateIdentityProvider(ctx, create)
+	require.NoError(t, err)
+	update := connect.NewRequest(&v1pb.UpdateIdentityProviderRequest{
+		IdentityProvider: &v1pb.IdentityProvider{Name: created.Msg.Name, Title: "Google", Domain: "example.com"},
+		UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	})
+	renamed, err := service.UpdateIdentityProvider(ctx, update)
+	require.NoError(t, err)
+	require.Equal(t, "google.com", renamed.Msg.Domain)
+	update.Msg.UpdateMask.Paths = []string{"domain"}
+	_, err = service.UpdateIdentityProvider(ctx, update)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	installTestLicense(ctx, t, sub.licenseService, workspace, v1pb.PlanType_ENTERPRISE)
+	changed, err := service.UpdateIdentityProvider(ctx, update)
+	require.NoError(t, err)
+	require.Equal(t, "example.com", changed.Msg.Domain)
+}
+
+func TestSelfHostedSSOAfterLicenseExpiry(t *testing.T) {
+	const workspace = "local"
+	sub, _ := newTestSubscriptionService(t, false)
+	ctx := t.Context()
+	_, err := sub.store.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
+	require.NoError(t, err)
+	auth := NewAuthService(sub.store, "test-secret", sub.licenseService, &config.Profile{ExternalURL: "https://example.com"})
+	req := ssoLoginRequest(t, sub.store, workspace, "member@example.com")
+	expired, err := sub.licenseService.CreateLicense(&enterprise.LicenseParams{
+		WorkspaceID: workspace, Plan: v1pb.PlanType_ENTERPRISE.String(), ExpiresAt: time.Now().Add(-time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, sub.store.UpdateLicense(ctx, workspace, expired))
+	_, err = auth.getOrCreateUserWithIDP(ctx, req)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	installTestLicense(ctx, t, sub.licenseService, workspace, v1pb.PlanType_ENTERPRISE)
+	first, err := auth.getOrCreateUserWithIDP(ctx, req)
+	require.NoError(t, err)
+	require.NoError(t, sub.store.UpdateLicense(ctx, workspace, expired))
+	returning, err := auth.getOrCreateUserWithIDP(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, first.Email, returning.Email)
 }

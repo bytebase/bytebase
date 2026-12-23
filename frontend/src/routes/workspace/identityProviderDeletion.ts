@@ -2,11 +2,9 @@ import type { AuthenticationInfo } from "@/types/proto-es/v1/auth_service_pb";
 
 export function wouldRemoveLastSignInPath(
   info: AuthenticationInfo,
-  providerName: string,
-  isSaaSMode: boolean
+  providerName: string
 ) {
   if (
-    isSaaSMode ||
     !info.restriction?.disallowPasswordSignin ||
     info.restriction.allowEmailCodeSignin
   ) {

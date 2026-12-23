@@ -779,7 +779,11 @@ function CloudPlanCard({
             <h3 className="sr-only">{t("subscription.plan.cloud.features")}</h3>
             <Highlights
               items={included.map((feature) =>
-                t(`dynamic.subscription.features.${PlanFeature[feature]}.title`)
+                feature === PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO
+                  ? t("subscription.plan.cloud.sign-in")
+                  : t(
+                      `dynamic.subscription.features.${PlanFeature[feature]}.title`
+                    )
               )}
             />
           </>

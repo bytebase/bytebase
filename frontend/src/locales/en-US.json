@@ -5333,6 +5333,7 @@
         "renewal-pending": "Renewal is pending. You can change seats once payment is confirmed.",
         "retry-reduction": "Seats in use: {{seats}}. Existing members keep access when the lower limit takes effect at renewal.",
         "scheduled": "Your limit will change to {{seats}} seats on {{date}}.",
+        "sign-in": "Google and GitHub sign-in",
         "title": "Cloud",
         "total-seats": "Total seats",
         "unavailable": "Additional seats are unavailable for purchase.",
