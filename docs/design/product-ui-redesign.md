@@ -347,7 +347,7 @@ with the matching exception in `check-ui-guideline.mjs`.
 | [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with the 2px accent line it has now. |
 | [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |
 | `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
-| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | The off track is `control-light`, so it can be seen. |
+| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Use `control-light` for the off track and `indicator` for the on track. See [Switch patterns](#switch-patterns) for placement. |
 | [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Borderless, with a bot icon and the word "Agent". With a border it looked like one more step above Deploy. |
 | [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own icon wherever one instance or database is named. Keep the line icon for the category, such as the Databases menu item. |
 
@@ -361,11 +361,30 @@ map to API filters. Put it in `src/components/`.
 
 **Leftovers.** The `.btn-*` classes in `tailwind.css` have no users in `src`. Confirm and delete them.
 
-**Contract:** "Agent Controls" (the dashboard header entry is no longer outlined) and "Table
-Measurements" (header fill, no stripes).
+**Contract:** "Agent Controls" (the dashboard header entry is no longer outlined), "Table
+Measurements" (header fill, no stripes) and "Switch Patterns" (forms and settings lists).
 
 **Done when:** every component matches the picture in its default, hover, focus, disabled and error
 states, and the SQL Editor's dark themes still read well.
+
+### Switch patterns
+
+Use the same switch in both patterns. Choose the layout by what surrounds the setting, not by
+screen width.
+
+- **Control pattern (default).** In a form, put the switch immediately before its label. The
+  switch stays close to its label even in a wide form, and labels of different lengths do not
+  move the switches.
+- **Layout pattern (settings list).** For a list of independent preferences, put the title and
+  description at the start of each row and align the switches in one column at the end.
+  Dividers between rows help the eye follow a short title to its switch across a wide list.
+  The list owns the columns and dividers, not the switch.
+
+![Mockup: the same SQL Editor settings with switches before their labels and at the end of divided rows](product-ui-redesign/switch-patterns.webp)
+
+Keep the same order on narrow screens. Check that a wrapped title keeps its switch aligned
+with the first line. See the [switch guidelines](../agents/frontend-ux.md#switch-patterns)
+for spacing and accessible labels.
 
 ## 7. Left sidebar and top bar (E)
 
