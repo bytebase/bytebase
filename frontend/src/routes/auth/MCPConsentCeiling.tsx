@@ -18,6 +18,7 @@ import {
   MCP_CONSENT_FOOTER_LINE_CLASS,
   MCPConsentFold,
 } from "./MCPConsentCard";
+import { MCPConsentWords } from "./MCPConsentMotion";
 
 /** The scope the consent form posts, one per mode a person can pick. */
 export type MCPConsentPermissionScope = "mcp:read-only" | "mcp:read-write";
@@ -142,12 +143,14 @@ export function MCPConsentSummary({ mode }: { readonly mode: MCPServingMode }) {
               {group.label}
             </dt>
             <dd className="text-control">
-              {permissionTitle(
-                t,
-                servesWritesIn(mode, group.categories)
-                  ? MCPSetting_Capability.READ_WRITE
-                  : MCPSetting_Capability.READ_ONLY
-              )}
+              <MCPConsentWords>
+                {permissionTitle(
+                  t,
+                  servesWritesIn(mode, group.categories)
+                    ? MCPSetting_Capability.READ_WRITE
+                    : MCPSetting_Capability.READ_ONLY
+                )}
+              </MCPConsentWords>
             </dd>
           </div>
         ))}
@@ -169,9 +172,11 @@ export function MCPConsentFullList({
     <MCPConsentFold
       label={t("oauth2.consent.mcp.full-list")}
       value={
-        count === total
-          ? t("oauth2.consent.mcp.full-list-all", { total })
-          : t("oauth2.consent.mcp.full-list-some", { count, total })
+        <MCPConsentWords>
+          {count === total
+            ? t("oauth2.consent.mcp.full-list-all", { total })
+            : t("oauth2.consent.mcp.full-list-some", { count, total })}
+        </MCPConsentWords>
       }
     >
       <MCPCapabilityList

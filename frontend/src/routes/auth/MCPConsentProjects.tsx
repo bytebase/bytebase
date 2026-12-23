@@ -14,6 +14,7 @@ import { useAppStore } from "@/stores/app";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectResourceName } from "@/utils";
 import { MCPConsentFold } from "./MCPConsentCard";
+import { MCP_CONSENT_FADE_IN_CLASS, MCPConsentWords } from "./MCPConsentMotion";
 
 /** The projects a connection is held to: every available one, or the picks. */
 export interface ConsentProjects {
@@ -58,7 +59,7 @@ export function MCPConsentProjects({ value, onChange }: Props) {
           id={MCP_CONSENT_PROJECTS_VALUE_ID}
           className={cn(pickedNoProject(value) && "text-error")}
         >
-          {shown}
+          <MCPConsentWords>{shown}</MCPConsentWords>
         </span>
       }
     >
@@ -91,22 +92,26 @@ function ProjectChoice({ value, onChange }: Props) {
             />
           </label>
           <span id={helpId} className="text-xs text-control-light">
-            {all
-              ? t("oauth2.consent.mcp.projects.switch-on")
-              : t("oauth2.consent.mcp.projects.switch-off")}
+            <MCPConsentWords>
+              {all
+                ? t("oauth2.consent.mcp.projects.switch-on")
+                : t("oauth2.consent.mcp.projects.switch-off")}
+            </MCPConsentWords>
           </span>
         </div>
         {!all && (
-          <MCPProjectPicker
-            available
-            max={MAX_PICKED}
-            selected={names}
-            onToggle={(project) =>
-              names.includes(project.name)
-                ? remove(project.name)
-                : onChange({ all, picked: [...picked, project] })
-            }
-          />
+          <div className={MCP_CONSENT_FADE_IN_CLASS}>
+            <MCPProjectPicker
+              available
+              max={MAX_PICKED}
+              selected={names}
+              onToggle={(project) =>
+                names.includes(project.name)
+                  ? remove(project.name)
+                  : onChange({ all, picked: [...picked, project] })
+              }
+            />
+          </div>
         )}
       </div>
       {all && <AvailableProjects />}
@@ -148,7 +153,10 @@ function PickedProjects({
         return (
           <li
             key={name}
-            className="flex max-w-full items-center rounded-xs bg-control-bg pl-2 text-sm text-main"
+            className={cn(
+              "flex max-w-full items-center rounded-xs bg-control-bg pl-2 text-sm text-main",
+              MCP_CONSENT_FADE_IN_CLASS
+            )}
           >
             <span className="min-w-0 py-1 wrap-anywhere">{text}</span>
             <IconButton
@@ -182,7 +190,10 @@ function AvailableProjects() {
         <ul
           role="list"
           aria-label={t("common.projects")}
-          className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-main"
+          className={cn(
+            "flex flex-wrap gap-x-4 gap-y-1 text-sm text-main",
+            MCP_CONSENT_FADE_IN_CLASS
+          )}
         >
           {projects.map((project) => (
             <li key={project.name} className="min-w-0 wrap-anywhere">

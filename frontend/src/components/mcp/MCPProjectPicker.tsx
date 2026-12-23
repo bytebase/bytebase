@@ -181,7 +181,12 @@ export function MCPProjectPicker({
         // from its button.
         positionMethod="fixed"
         aria-label={t("settings.mcp.policy.projects.add")}
-        className="flex max-h-(--available-height) w-80 max-w-(--available-width) flex-col gap-y-2 overflow-y-auto p-2"
+        className={cn(
+          "flex max-h-(--available-height) w-80 max-w-(--available-width) flex-col gap-y-2 overflow-y-auto p-2",
+          "origin-(--transform-origin) transition-[scale,opacity] duration-150 ease-out motion-reduce:transition-none",
+          "data-[starting-style]:scale-95 data-[starting-style]:opacity-0",
+          "data-[ending-style]:opacity-0 data-[ending-style]:duration-100"
+        )}
       >
         <PickerPanel
           selected={selected}

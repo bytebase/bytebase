@@ -38,6 +38,7 @@ import {
   MCPConsentSummary,
 } from "./MCPConsentCeiling";
 import { MCPConsentDisabled } from "./MCPConsentDisabled";
+import { MCPConsentReveal } from "./MCPConsentMotion";
 import {
   ALL_CONSENT_PROJECTS,
   type ConsentProjects,
@@ -426,14 +427,14 @@ export function OAuth2ConsentPage() {
               <Input key={name} type="hidden" name="project" value={name} />
             ))}
           <MCPConsentCaption />
-          {writes && (
+          <MCPConsentReveal shown={writes}>
             <Alert
               id={CAUTION_ID}
               variant="warning"
               className="rounded-none border-x-0 border-b-0 py-2 shadow-none sm:px-6 sm:py-3"
               description={t("oauth2.consent.mcp.write-caution")}
             />
-          )}
+          </MCPConsentReveal>
           {!confirmedName && (
             <p
               data-testid="oauth2-consent-name-line"

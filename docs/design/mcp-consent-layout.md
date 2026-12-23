@@ -297,10 +297,10 @@ decide by.
   off and needs the panel to remove one. A long name wraps, picks that share a title also show their ID,
   and a project with a blank title is named by its ID everywhere on the page.
 - **The default project comes last,** as on the admin page (Peter Zhu, 2026-12-22): in the panel, below a
-  line, in view while the list above it scrolls, and before every page is loaded; among the names under the switch; and among the picks. It holds
-  what nobody assigned, so it is rarely the one to pick. The admin page always offers it. Here it may not
-  be available, so the page asks for it apart from the paged list, by the same rules (D19), and shows it
-  only if it comes back.
+  line, in view while the list above it scrolls, and before every page is loaded; among the names under
+  the switch; and among the picks. It holds what nobody assigned, so it is rarely the one to pick. The
+  admin page always offers it. Here it may not be available, so the page asks for it apart from the paged
+  list, by the same rules (D19), and shows it only if it comes back.
 - **Every project the form posts is on the page,** whatever the search holds and however many pages are
   loaded: the list of picks comes from the picks, never from the search.
 - **The names under the switch are never a search's result,** since only the panel searches.
@@ -388,6 +388,42 @@ list goes through the limit of [mcp-allowed-projects.md](mcp-allowed-projects.md
 - **Server info tells an MCP caller `SELECTED_PROJECTS`** when either limits it, and still no list.
 - **The list is part of the session's identity** (`sessionFingerprint`), so a grant approved anew with
   other projects cannot continue a session opened under the old one.
+
+### Motion
+
+**D22 · What a click adds or removes grows or shrinks into place** (Peter Zhu, 2026-12-22). The card is
+centered, so a height that changes in one frame moves the whole card in that frame.
+
+| What changes | How it moves |
+|---|---|
+| A fold opens or closes; the caution strip, or a row that follows the permission, comes or goes | Its height eases |
+| The content of an open fold changes: the switch, a pick, the names arriving | Its height eases |
+| The words that follow a choice: the summary, a fold's value, the line under the switch | The new words fade in, 150ms |
+| The "Add projects" panel | It fades and grows from its button, 150ms |
+
+- **A height eases over the part a person can see.** The full list is longer than the window, and the
+  card stops growing at the window's height. Eased over its whole length, the list would spend most of
+  the move below the fold and the card would jump. So a move ends, or starts, at the footer's edge.
+- **A longer move takes longer:** from about 160ms for a line to at most 300ms, and a quarter less on the
+  way out.
+- **A fold that opens or closes is always full:** it shows its content cut at its edge, never an empty
+  band.
+- **One move at a time.** What holds a fold follows the fold's move, and does not start one of its own.
+- **What scrolls can change with the choice** (D1), as the caution strip comes or goes on a small phone.
+  The new scroller takes over the old one's offset, so the option a person picked stays where it was,
+  or just below the header where that would cover it.
+- **The row a person clicked stays put** while what it opened grows below it, however late the names
+  arrive.
+- **A shorter page keeps its scroll offset** until the move uses it up, so the switch stays under the
+  finger too.
+- Nothing moves on load, on a window resize, or for a person who asked their system for less motion.
+- A second click during a move starts from where the move is.
+- The choice itself is never delayed: what the form posts and whether Allow access works change at once.
+- **A new section moves the same way without code of its own.** A row that folds is an `MCPConsentFold`.
+  Anything that comes and goes sits in an `MCPConsentReveal`, with its rule and spacing inside, so that
+  nothing is left when it is gone. "Skip confirmations"
+  ([#22496](https://github.com/bytebase/bytebase/pull/22496)) is both. The motion test opens and closes
+  every fold it finds, so it covers a new row without a change.
 
 ## States
 

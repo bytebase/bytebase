@@ -14,7 +14,7 @@ import {
   toBinary,
   toJsonString,
 } from "@bufbuild/protobuf";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import enUS from "../../../src/locales/en-US.json";
 import esES from "../../../src/locales/es-ES.json";
 import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_service_pb";
@@ -94,8 +94,17 @@ async function openConsent(
     height,
     locale = "en-US",
     url = consentURL,
-  }: { width: number; height: number; locale?: string; url?: string }
+    // Layout is read at rest; the motion tests ask for motion.
+    reducedMotion = "reduce",
+  }: {
+    width: number;
+    height: number;
+    locale?: string;
+    url?: string;
+    reducedMotion?: "reduce" | "no-preference";
+  }
 ) {
+  await page.emulateMedia({ reducedMotion });
   await page.setViewportSize({ width, height });
   await page.addInitScript(
     (value) => localStorage.setItem("bb.language", JSON.stringify(value)),
@@ -420,6 +429,7 @@ for (const state of STATES) {
             }
             await expect(nameLine).toBeInViewport({ ratio: 1 });
             await page.evaluate(() => scrollTo(0, 0));
+            await bodyOf(page).evaluate((body) => body.scrollTo(0, 0));
             await expect(title).toBeInViewport({ ratio: 1 });
             expect(await sidewaysScroll(page)).toBe(0);
             if (window.height >= 640) {
@@ -848,4 +858,168 @@ test.describe("OAuth2 consent with nothing to grant", () => {
       });
     }
   }
+});
+
+// D22: what each painted frame of a click's move shows, in the fold or the footer.
+async function framesOf(page: Page, target: Locator, fold?: Locator) {
+  const toggle = await fold?.elementHandle();
+  await target.evaluate((el, toggle) => {
+    const card = document.querySelector('[data-testid="oauth2-consent-card"]')!;
+    const body = document.querySelector('[data-testid="oauth2-consent-body"]')!;
+    const footer = card.querySelector("form")!;
+    const frames: Frame[] = [];
+    Object.assign(globalThis, { frames });
+    const read = () => {
+      const panel = toggle && toggle.nextElementSibling;
+      const box = panel ? panel.getBoundingClientRect() : undefined;
+      const bottom = Math.min(footer.getBoundingClientRect().top, innerHeight);
+      const moving = card
+        .getAnimations({ subtree: true })
+        .map((move) => (move.effect as KeyframeEffect).target as HTMLElement)
+        .filter((moved) => moved.firstElementChild?.tagName === "DIV");
+      frames.push({
+        at: performance.now(),
+        size: !toggle
+          ? footer.getBoundingClientRect().height
+          : box
+            ? Math.max(0, Math.min(box.bottom, bottom) - Math.max(box.top, body.getBoundingClientRect().top))
+            : 0,
+        // How much of a moving box its content leaves empty.
+        empty: Math.max(
+          0,
+          ...moving.map(
+            (moved) =>
+              moved.offsetHeight -
+              (moved.firstElementChild as HTMLElement).offsetHeight
+          )
+        ),
+      });
+    };
+    const start = performance.now();
+    // Read in a task after the frame, so each is one that was painted.
+    const sample = () =>
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          read();
+          if (performance.now() - start < 800) sample();
+        })
+      );
+    read();
+    (el as HTMLElement).focus({ preventScroll: true });
+    (el as HTMLElement).click();
+    sample();
+  }, toggle);
+  await page.waitForTimeout(900);
+  const frames = await page.evaluate(
+    () => (globalThis as unknown as { frames: Frame[] }).frames
+  );
+  const [from, to] = [frames[0].size, frames.at(-1)!.size];
+  const change = Math.abs(to - from);
+  const steps = frames.slice(1).map(({ at, size }, i) => ({
+    ms: Math.max(at - frames[i].at, 16),
+    share: ((size - frames[i].size) * Math.sign(to - from)) / change,
+  }));
+  const moved = frames.filter(
+    ({ size }, i) => i > 0 && Math.abs(size - frames[i - 1].size) > 0.5
+  );
+  return {
+    change,
+    empty: Math.max(...frames.map(({ empty }) => empty)),
+    // The largest share of the move done per millisecond.
+    pace: Math.max(...steps.map(({ ms, share }) => share / ms)),
+    back: Math.min(...steps.map(({ share }) => share * change)),
+    ms: moved.length ? moved.at(-1)!.at - frames[0].at : 0,
+    sizes: moved.map(({ at, size }) => [at - frames[0].at, size].map(Math.round)),
+  };
+}
+interface Frame {
+  at: number;
+  size: number;
+  empty: number;
+}
+
+test.describe("OAuth2 consent, motion", () => {
+  test.beforeAll(() => setMode("READ_WRITE"));
+
+  for (const window of [
+    { width: 1280, height: 2400 },
+    { width: 922, height: 1149 },
+    { width: 1280, height: 800 },
+    { width: 375, height: 667 },
+    { width: 320, height: 600 },
+  ]) {
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      test(`D22: what each click changes at ${window.width}x${window.height}, motion ${reducedMotion}`, async ({
+        page,
+      }) => {
+        await answerWithProjects(page);
+        await openConsent(page, { ...window, reducedMotion });
+        const card = cardOf(page);
+        const folds = card.locator("button[aria-expanded]:not([aria-haspopup])");
+        const targets: [string, Locator, Locator?][] = [
+          ["Read only", card.getByRole("radio", { name: /^Read only/ })],
+          ["Read and write", card.getByRole("radio", { name: /^Read and write/ })],
+        ];
+        // Every fold on the page, so a new row is covered as it is added.
+        for (let i = 0; i < (await folds.count()); i++) {
+          const name = await folds.nth(i).innerText();
+          targets.push([`${name}, once`, folds.nth(i), folds.nth(i)]);
+          targets.push([`${name}, again`, folds.nth(i), folds.nth(i)]);
+        }
+        const projects = projectsToggle(page, enUS);
+        targets.push(
+          ["Projects, open", projects, projects],
+          ["Projects, switch off", card.getByRole("switch"), projects]
+        );
+        expect(targets.length).toBeGreaterThanOrEqual(8);
+        for (const [name, target, fold] of targets) {
+          // At the top of what scrolls, so that a short window has room for it.
+          await target.evaluate((el) => {
+            scrollTo(0, 0);
+            el.scrollIntoView({ block: "start" });
+          });
+          const { change, empty, pace, back, ms, sizes } = await framesOf(page, target, fold);
+          expect.soft(change, name).toBeGreaterThan(8);
+          const seen = `${name}: ${JSON.stringify({ change, empty, pace, back, ms, sizes })}`;
+          // What a pick or the switch removes is gone before its space closes.
+          if (fold !== undefined && fold === target) {
+            expect.soft(empty, seen).toBeLessThanOrEqual(1);
+          }
+          await expect.soft(target, seen).toBeInViewport({ ratio: 0.9 });
+          expect.soft(back, seen).toBeGreaterThanOrEqual(-1);
+          if (reducedMotion === "reduce") {
+            // The names of the projects arrive after their row has opened.
+            if (!name.startsWith("Projects")) {
+              expect.soft(pace, seen).toBeGreaterThan(0.05);
+            }
+          } else {
+            expect.soft(pace, seen).toBeLessThan(0.022);
+            expect.soft(ms, seen).toBeGreaterThan(80);
+            expect.soft(ms, seen).toBeLessThan(500);
+          }
+        }
+      });
+    }
+  }
+
+  test("D22: a choice stays under the finger where it changes what scrolls (D1)", async ({
+    page,
+  }) => {
+    await openConsent(page, {
+      width: 320,
+      height: 640,
+      url: await registerConsent("W".repeat(60)),
+    });
+    const scrolls = () =>
+      bodyOf(page).evaluate((el) => getComputedStyle(el).overflowY);
+    expect(await scrolls()).toBe("visible");
+    const readOnly = cardOf(page).getByRole("radio", { name: /^Read only/ });
+    // Between the header and the footer, or the click scrolls the page itself.
+    await page.evaluate(() => scrollTo(0, 52));
+    const top = async () => (await readOnly.boundingBox())!.y;
+    const before = await top();
+    await readOnly.click();
+    await expect.poll(scrolls).toBe("auto");
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+  });
 });

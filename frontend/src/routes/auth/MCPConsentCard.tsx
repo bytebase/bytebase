@@ -4,13 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
 import type { MCPMode } from "@/components/mcp/mcpPolicy";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { MCPConsentEdgeContext, MCPConsentPanel } from "./MCPConsentMotion";
 
 interface CardProps {
   readonly title: ReactNode;
@@ -45,8 +42,9 @@ export function MCPConsentCard({
 }: CardProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
-  const fits = useBodyFits(framed, pageRef, headerRef, footerRef);
+  const fits = useBodyFits(framed, pageRef, headerRef, bodyRef, footerRef);
   const frame = framed && fits;
 
   return (
@@ -54,6 +52,9 @@ export function MCPConsentCard({
       ref={pageRef}
       className={cn(
         "flex min-h-dvh flex-col items-center justify-center-safe px-4 py-4 roomy:py-8",
+        // Anchoring would hold the row below an opening fold, and push the row
+        // that was clicked out of the window.
+        "[overflow-anchor:none]",
         frame && "tall:h-dvh"
       )}
     >
@@ -80,8 +81,10 @@ export function MCPConsentCard({
           <Separator />
           <div className="flex flex-col gap-2">{facts}</div>
         </div>
-        <CardBody label={label} framed={frame}>
-          {children}
+        <CardBody ref={bodyRef} label={label} framed={frame}>
+          <MCPConsentEdgeContext.Provider value={footerRef}>
+            {children}
+          </MCPConsentEdgeContext.Provider>
         </CardBody>
         <div
           ref={footerRef}
@@ -98,15 +101,18 @@ const MIN_BODY_REM = 6;
 
 /**
  * Whether the window leaves the body of a framed card at least 6rem between the
- * header and footer; where it does not, the page scrolls instead (D1).
+ * header and footer; where it does not, the page scrolls instead (D1). What
+ * scrolls takes over the other's offset, so that nothing on screen jumps (D22).
  */
 function useBodyFits(
   framed: boolean,
   pageRef: RefObject<HTMLDivElement | null>,
   headerRef: RefObject<HTMLDivElement | null>,
+  bodyRef: RefObject<HTMLDivElement | null>,
   footerRef: RefObject<HTMLDivElement | null>
 ) {
   const [fits, setFits] = useState(true);
+  const offsetRef = useRef(0);
 
   useLayoutEffect(() => {
     const page = pageRef.current;
@@ -114,6 +120,7 @@ function useBodyFits(
     const footer = footerRef.current;
     if (!framed || !page || !header || !footer) return;
     const check = () => {
+      offsetRef.current = window.scrollY + (bodyRef.current?.scrollTop ?? 0);
       const style = getComputedStyle(page);
       const rem = Number.parseFloat(
         getComputedStyle(document.documentElement).fontSize
@@ -141,17 +148,35 @@ function useBodyFits(
       observer.disconnect();
       window.removeEventListener("resize", check);
     };
-  }, [framed, pageRef, headerRef, footerRef]);
+  }, [framed, pageRef, headerRef, bodyRef, footerRef]);
+
+  const fitted = useRef(fits);
+  useLayoutEffect(() => {
+    if (fitted.current === fits) return;
+    fitted.current = fits;
+    if (fits) {
+      bodyRef.current?.scrollTo(0, offsetRef.current);
+    } else {
+      window.scrollTo(0, offsetRef.current);
+    }
+    // The header covers more once it stays on screen.
+    const picked = document.activeElement;
+    if (picked && bodyRef.current?.contains(picked)) {
+      picked.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [fits, bodyRef]);
 
   return fits;
 }
 
 function CardBody({
+  ref,
   label,
   framed,
   children,
-}: Required<Pick<CardProps, "label" | "framed" | "children">>) {
-  const ref = useRef<HTMLDivElement>(null);
+}: Required<Pick<CardProps, "label" | "framed" | "children">> & {
+  readonly ref: RefObject<HTMLDivElement | null>;
+}) {
   const [scrolls, setScrolls] = useState(false);
 
   useEffect(() => {
@@ -166,7 +191,7 @@ function CardBody({
     observer.observe(el);
     for (const child of el.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [framed]);
+  }, [ref, framed]);
 
   return (
     <div
@@ -176,7 +201,8 @@ function CardBody({
         "flex flex-col gap-4 px-4 py-3 sm:px-6 sm:py-4",
         // Relative, so absolutely placed text such as sr-only labels scrolls
         // inside the body rather than lengthening the page.
-        framed && "tall:scroll-shade tall:relative tall:overflow-y-auto"
+        framed &&
+          "tall:scroll-shade tall:relative tall:overflow-y-auto tall:[overflow-anchor:none]"
       )}
       // Not every browser makes a scroller reachable by keyboard by itself.
       // Read with framed: picking a permission can unframe the card after
@@ -247,11 +273,7 @@ export function MCPConsentFolds({
 }: {
   readonly children: ReactNode;
 }) {
-  return (
-    <div className="divide-y divide-block-border border-y border-block-border">
-      {children}
-    </div>
-  );
+  return <div className="border-b border-block-border">{children}</div>;
 }
 
 /** A row that says what it holds while closed, and opens to all of it. */
@@ -264,17 +286,24 @@ export function MCPConsentFold({
   readonly value: ReactNode;
   readonly children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Collapsible>
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="border-t border-block-border"
+    >
       <CollapsibleTrigger className="group min-h-11 gap-x-3 text-sm">
         <span className="shrink-0 font-medium text-main">{label}</span>
         <span className="ml-auto min-w-0 truncate text-control">{value}</span>
         <ChevronDown
-          className="size-4 shrink-0 text-control-light transition-transform group-data-[panel-open]:rotate-180"
+          className="size-4 shrink-0 text-control-light transition-transform duration-200 group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
           aria-hidden="true"
         />
       </CollapsibleTrigger>
-      <CollapsiblePanel className="pb-3">{children}</CollapsiblePanel>
+      <MCPConsentPanel open={open}>
+        <div className="pb-3">{children}</div>
+      </MCPConsentPanel>
     </Collapsible>
   );
 }
