@@ -324,7 +324,7 @@ function TornSeparator({
       >
         {t("plan.review.activity.n-hidden-events", { count })}
         <span className="mx-1 text-control-placeholder">·</span>
-        <span className="text-accent group-hover:text-accent-hover">
+        <span className="text-accent group-hover:text-main">
           {t("plan.review.activity.show-all")}
         </span>
       </Button>

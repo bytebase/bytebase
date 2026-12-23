@@ -7,12 +7,12 @@ import { type ControlSize, controlSizeStyle } from "./styles.stylex";
 
 const inputVariants = cva(
   cn(
-    "flex w-full rounded-xs border border-control-border bg-transparent text-main transition-colors",
+    "flex w-full rounded-xs border border-control-outline bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
-    "aria-invalid:border-error aria-invalid:focus:border-error aria-invalid:focus:ring-1 aria-invalid:focus:ring-error/30 aria-invalid:focus:ring-inset",
-    "focus:outline-hidden",
+    "aria-invalid:border-error aria-invalid:focus:border-error",
+    "focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-1",
     "disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50",
-    "read-only:cursor-default read-only:bg-control-bg read-only:focus:ring-0 read-only:focus:border-control-border"
+    "read-only:cursor-default read-only:bg-control-bg"
   )
 );
 

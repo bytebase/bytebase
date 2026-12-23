@@ -108,11 +108,8 @@ func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace s
 		return false, err
 	}
 	defer tx.Rollback()
-	if err := lockSeatQuota(ctx, tx, workspace); err != nil {
-		return false, err
-	}
 	terms, err := s.lockBillingWorkspace(ctx, tx, workspace)
-	if err != nil || terms == nil || !terms.Cloud {
+	if err != nil || terms == nil || !terms.Cloud || terms.Manual {
 		return false, err
 	}
 	var result sql.Result
@@ -132,8 +129,38 @@ func (s *Store) CompareAndSwapCloudSubscription(ctx context.Context, workspace s
 	if err != nil || n != 1 {
 		return false, err
 	}
+	if err := s.syncCloudLicense(ctx, tx, workspace, terms, next); err != nil {
+		return false, err
+	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func (s *Store) syncCloudLicense(ctx context.Context, tx *sql.Tx, workspace string, terms *CapacityTerms, p *storepb.SubscriptionPayload) error {
+	if terms.License == "" && p.Status != storepb.SubscriptionPayload_ACTIVE {
+		return nil
+	}
+	if s.cloudLicenses == nil {
+		return errors.New("Cloud license provider not configured")
+	}
+	license, err := s.cloudLicenses.SignCloudSubscription(workspace, p, terms)
+	if err != nil || license == terms.License {
+		return err
+	}
+	// Older replicas only recognize the CLOUD workspace marker, not the
+	// signed CLOUD plan. Pin Stripe workspaces before publishing their grant.
+	if license != "" && terms.Stripe == nil {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE workspace SET payload = jsonb_set(payload, '{pricingVersion}', '"CLOUD"')
+			WHERE resource_id = $1 AND payload->>'pricingVersion' IS DISTINCT FROM 'CLOUD'`, workspace); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO setting (workspace, name, value) VALUES ($1, $2, jsonb_build_object('license', $3::text))
+		ON CONFLICT (workspace, name) DO UPDATE
+		SET value = jsonb_set(setting.value, '{license}', to_jsonb($3::text))`, workspace, storepb.SettingName_SYSTEM.String(), license)
+	return err
 }

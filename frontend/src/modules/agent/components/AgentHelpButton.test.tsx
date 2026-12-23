@@ -64,11 +64,11 @@ describe("AgentHelpButton", () => {
     }
   );
 
-  test("matches ordinary page commands with primary ghost styling", () => {
+  test("matches ordinary page commands with neutral ghost styling", () => {
     const click = vi.fn();
     render(<><AgentHelpButton onClick={click}>Ask Agent</AgentHelpButton><Button>Create rule</Button></>);
     const help = screen.getByRole("button", { name: "Ask Agent" });
-    expect(help).toHaveClass("h-9", "px-3", "text-sm", "gap-2", "text-accent", "bg-transparent");
+    expect(help).toHaveClass("h-9", "px-3", "text-sm", "gap-2", "text-control", "bg-transparent");
     expect(screen.getByRole("button", { name: "Create rule" })).toHaveClass("h-9", "px-3", "text-sm", "gap-2");
     expect(help).not.toHaveClass("border", "h-auto");
     expect(help.querySelector("svg")).toHaveAttribute("width", "16");
@@ -100,7 +100,7 @@ describe("AgentHelpButton", () => {
   ] as const)("keeps %s icon-only help square and labeled", (size, height, width, icon) => {
     render(<AgentHelpButton size={size} iconOnly>Help with expression</AgentHelpButton>);
     const help = screen.getByRole("button", { name: "Help with expression" });
-    expect(help).toHaveClass(height, width, "px-0", "text-accent");
+    expect(help).toHaveClass(height, width, "px-0", "text-control");
     expect(help).toHaveTextContent("");
     expect(help).toHaveAttribute("title", "Help with expression");
     expect(help.querySelector("svg")).toHaveAttribute("width", icon);

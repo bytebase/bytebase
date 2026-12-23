@@ -824,7 +824,7 @@ export function RolesPage() {
             <FeatureBadge
               feature={PlanFeature.FEATURE_CUSTOM_ROLES}
               clickable={false}
-              className="mr-1 inline-flex text-accent-text"
+              className="mr-1 inline-flex text-inherit"
               fallback={<Plus className="h-4 w-4 mr-1" />}
             />
             {t("common.create")}

@@ -4194,13 +4194,13 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "Acento",
-            "accent-tip": "Botones, pestañas activas, enlaces y selecciones.",
+            "accent-tip": "Pestañas activas, enlaces, selecciones y anillos de enfoque.",
             "background": "Fondo",
             "background-tip": "El fondo principal del lienzo del editor.",
             "border": "Borde",
             "border-tip": "Divisores y bordes de campos, tablas y paneles.",
             "text": "Texto",
-            "text-tip": "Color principal del texto y los controles."
+            "text-tip": "Texto principal, controles y fondo de los botones principales."
           },
           "custom": "Personalizado",
           "description": "Elija un tema integrado o defina uno personalizado para el Editor SQL del espacio de trabajo.",

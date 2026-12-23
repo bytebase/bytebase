@@ -30,15 +30,40 @@ module.exports = {
         "3xl": "1920px",
         "4xl": "2160px",
       },
+      ringColor: {
+        accent: "rgb(var(--color-indicator) / <alpha-value>)",
+      },
+      textColor: {
+        accent: "rgb(var(--color-link) / <alpha-value>)",
+        "accent-hover-text": "rgb(var(--color-accent-hover-text) / <alpha-value>)",
+        "error-text": "rgb(var(--color-error-text) / <alpha-value>)",
+        "error-hover-text": "rgb(var(--color-error-hover-text) / <alpha-value>)",
+      },
       colors: {
         accent: "rgb(var(--color-accent) / <alpha-value>)",
         "accent-disabled": "rgb(var(--color-accent-disabled) / <alpha-value>)",
         "accent-hover": "rgb(var(--color-accent-hover) / <alpha-value>)",
         "accent-text": "rgb(var(--color-accent-text) / <alpha-value>)",
+        indicator: "rgb(var(--color-indicator) / <alpha-value>)",
+        "indicator-text": "rgb(var(--color-indicator-text) / <alpha-value>)",
+        "control-outline": "rgb(var(--color-control-outline) / <alpha-value>)",
 
         main: "rgb(var(--color-main) / <alpha-value>)",
         "main-hover": "rgb(var(--color-main-hover) / <alpha-value>)",
         "main-text": "rgb(var(--color-main-text) / <alpha-value>)",
+
+        primary: "rgb(var(--color-primary) / <alpha-value>)",
+        "primary-text": "rgb(var(--color-primary-text) / <alpha-value>)",
+        "primary-hover": "rgb(var(--color-primary-hover) / <alpha-value>)",
+        "primary-hover-text": "rgb(var(--color-primary-hover-text) / <alpha-value>)",
+        "primary-pressed": "rgb(var(--color-primary-pressed) / <alpha-value>)",
+        "primary-pressed-text": "rgb(var(--color-primary-pressed-text) / <alpha-value>)",
+        "primary-disabled": "rgb(var(--color-primary-disabled) / <alpha-value>)",
+        "primary-disabled-text": "rgb(var(--color-primary-disabled-text) / <alpha-value>)",
+
+        selected: "rgb(var(--color-selected) / <alpha-value>)",
+        "selected-hover": "rgb(var(--color-selected-hover) / <alpha-value>)",
+        "selected-text": "rgb(var(--color-selected-text) / <alpha-value>)",
 
         control: "rgb(var(--color-control) / <alpha-value>)",
         "control-hover": "rgb(var(--color-control-hover) / <alpha-value>)",
@@ -83,6 +108,7 @@ module.exports = {
         "control-border": "rgb(var(--color-control-border) / <alpha-value>)",
 
         background: "rgb(var(--color-background) / <alpha-value>)",
+        sidebar: "rgb(var(--color-sidebar) / <alpha-value>)",
         overlay: "rgb(var(--color-overlay) / <alpha-value>)",
 
         "dark-bg": "rgb(var(--color-dark-bg) / <alpha-value>)",

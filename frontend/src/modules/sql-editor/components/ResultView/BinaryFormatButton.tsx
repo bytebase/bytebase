@@ -40,7 +40,7 @@ export function BinaryFormatButton({
           context === "toolbar" ? (
             <IconButton
               icon={CodeIcon}
-              appearance={hasOverride ? "solid" : "outline"}
+              appearance={hasOverride ? "selected" : "outline"}
               size="sm"
               aria-label={t("sql-editor.column-display-format")}
               title={t("sql-editor.column-display-format")}
@@ -48,7 +48,7 @@ export function BinaryFormatButton({
             />
           ) : (
             <Button
-              appearance={hasOverride ? "solid" : "outline"}
+              appearance={hasOverride ? "selected" : "outline"}
               size="xs"
               className="ml-1 w-6 rounded-full p-0"
               onClick={(e) => e.stopPropagation()}

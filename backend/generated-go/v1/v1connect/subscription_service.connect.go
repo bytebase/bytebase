@@ -64,9 +64,8 @@ const (
 
 // SubscriptionServiceClient is a client for the bytebase.v1.SubscriptionService service.
 type SubscriptionServiceClient interface {
-	// Returns the workspace policy. License-based workspaces fall back to FREE
-	// for missing or expired licenses and retain the original expiration time.
-	// CLOUD does not require a license or a billing record.
+	// Returns the workspace policy. Without an active license, self-hosted
+	// workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
 	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(context.Context, *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error)
@@ -216,9 +215,8 @@ func (c *subscriptionServiceClient) ListPurchasePlans(ctx context.Context, req *
 
 // SubscriptionServiceHandler is an implementation of the bytebase.v1.SubscriptionService service.
 type SubscriptionServiceHandler interface {
-	// Returns the workspace policy. License-based workspaces fall back to FREE
-	// for missing or expired licenses and retain the original expiration time.
-	// CLOUD does not require a license or a billing record.
+	// Returns the workspace policy. Without an active license, self-hosted
+	// workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
 	GetSubscription(context.Context, *connect.Request[v1.GetSubscriptionRequest]) (*connect.Response[v1.Subscription], error)
 	// Exports active VCS users as CSV.
 	ExportVCSProviderUsers(context.Context, *connect.Request[v1.ExportVCSProviderUsersRequest]) (*connect.Response[v1.ExportVCSProviderUsersResponse], error)

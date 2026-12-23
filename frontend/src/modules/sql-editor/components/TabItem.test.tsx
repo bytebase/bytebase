@@ -138,9 +138,8 @@ describe("TabItem", () => {
     );
     render();
     const button = container.querySelector("button");
-    // Active = solid accent fill + on-accent text.
-    expect(button?.className).toContain("bg-accent");
-    expect(button?.className).toContain("text-accent-text");
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(button).toHaveClass("bg-selected", "text-selected-text");
     unmount();
   });
 
@@ -151,8 +150,9 @@ describe("TabItem", () => {
     );
     render();
     const button = container.querySelector("button");
-    // Inactive has no on-accent text (only a faint hover tint).
-    expect(button?.className).not.toContain("text-accent-text");
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(button).toHaveClass("text-control", "hover:bg-control-bg");
+    expect(button).not.toHaveClass("bg-selected");
     unmount();
   });
 

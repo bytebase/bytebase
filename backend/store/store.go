@@ -24,7 +24,7 @@ type Store struct {
 
 	capacityResolver CapacityResolver
 	capacitySaaS     bool
-	isFreeLicense    func(workspace, license string) bool
+	cloudLicenses    CloudLicenseProvider
 
 	authSecret atomic.Pointer[string]
 

@@ -970,7 +970,7 @@ describe("LandingPage", () => {
     expect(notice.querySelector(":scope > svg")).toHaveClass("size-5", "lucide-info");
     expect(notice.querySelector('[data-slot="alert-footer"]')).toContainElement(configure);
     expect(configure).toHaveClass("border-control-border", "bg-background", "min-h-7", "whitespace-normal");
-    expect(configure).not.toHaveClass("bg-accent");
+    expect(configure).not.toHaveClass("bg-primary");
     expect(JSON.parse(configure.getAttribute("data-route")!)).toEqual({
       name: SETTING_ROUTE_WORKSPACE_GENERAL,
       hash: "#ai-assistant",

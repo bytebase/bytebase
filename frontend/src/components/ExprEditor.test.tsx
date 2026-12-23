@@ -257,8 +257,7 @@ describe("ExprEditor", () => {
     expect(askAgent?.textContent).toBe("");
     expect(askAgent?.querySelector(".lucide-bot")).toBeTruthy();
     expect(askAgent?.className).toContain("h-7");
-    expect(askAgent).toHaveClass("bg-transparent");
-    expect(askAgent).not.toHaveClass("hover:bg-control-bg");
+    expect(askAgent).toHaveClass("bg-transparent", "text-control", "hover:bg-control-bg");
     await act(async () => {
       fireEvent.click(askAgent!);
     });

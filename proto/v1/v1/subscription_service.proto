@@ -12,9 +12,8 @@ option go_package = "github.com/bytebase/bytebase/backend/generated-go/v1";
 
 // SubscriptionService manages enterprise subscriptions and licensing.
 service SubscriptionService {
-  // Returns the workspace policy. License-based workspaces fall back to FREE
-  // for missing or expired licenses and retain the original expiration time.
-  // CLOUD does not require a license or a billing record.
+  // Returns the workspace policy. Without an active license, self-hosted
+  // workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
   rpc GetSubscription(GetSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {get: "/v1/subscription"};
     option (google.api.method_signature) = "";
@@ -290,7 +289,7 @@ message Subscription {
   reserved 9;
   reserved "etag";
 
-  // Effective plan after license validation. An expired license resolves to FREE.
+  // Effective plan after license validation and deployment-specific fallback.
   PlanType plan = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Effective total seats on CLOUD, otherwise the licensed seat limit.
@@ -305,7 +304,8 @@ message Subscription {
   // Zero means no activation slots; a negative value means unlimited.
   int32 active_instances = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // License expiration, retained even when the workspace falls back to FREE.
+  // License expiration, retained on fallback to FREE. For Stripe-managed
+  // subscriptions, use GetPaymentInfo for the billing period instead.
   google.protobuf.Timestamp expires_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   bool trialing = 6 [(google.api.field_behavior) = OUTPUT_ONLY];

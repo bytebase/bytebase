@@ -111,8 +111,8 @@ function SelectionCheckbox({ selected }: { selected: boolean }) {
       className={cn(
         "size-4 rounded-xs border flex items-center justify-center shrink-0",
         selected
-          ? "bg-accent border-accent text-accent-text"
-          : "border-control-border"
+          ? "bg-indicator border-indicator text-indicator-text"
+          : "border-control-outline"
       )}
     >
       {selected && <Check className="h-3 w-3" />}
@@ -544,9 +544,9 @@ export function AccountMultiSelect({
           render={
             <div
               className={cn(
-                "flex flex-wrap items-center gap-1 min-h-[2.25rem] w-full rounded-xs border border-control-border bg-transparent px-2 py-1 text-sm cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+                "flex flex-wrap items-center gap-1 min-h-[2.25rem] w-full rounded-xs border border-control-outline bg-transparent px-2 py-1 text-sm cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
                 disabled && "opacity-50 cursor-not-allowed",
-                open && "border-accent"
+                open && "border-indicator"
               )}
             />
           }

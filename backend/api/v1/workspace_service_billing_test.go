@@ -19,7 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/enterprise"
+	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -28,8 +28,7 @@ import (
 func TestDeleteCloudWorkspaceBilling(t *testing.T) {
 	stores := newAuthTestStore(t)
 	profile := &config.Profile{SaaS: true}
-	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
-	require.NoError(t, err)
+	licenses := licensetest.NewCloudService(t, stores)
 	authService := NewAuthService(stores, "test-secret", licenses, profile)
 	manager := iam.NewManager(stores, true)
 	s := NewWorkspaceService(stores, manager, profile, licenses, authService)

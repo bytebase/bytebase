@@ -161,14 +161,25 @@ Use semantic utilities backed by CSS custom properties:
 
 | Meaning | Examples |
 | --- | --- |
-| Primary action and selected state | `accent`, `accent-hover`, `accent-text` |
 | Primary text | `main`, `main-hover`, `main-text` |
+| Primary action | `primary`, `primary-hover`, `primary-pressed`, `primary-disabled` and corresponding text tokens |
+| Selected controls | `selected`, `selected-hover`, `selected-text` |
+| Focus and checks | `ring-accent`, `indicator`, `indicator-text` |
+| Links | `text-accent`, `hover:text-main` |
 | Controls and secondary text | `control`, `control-light`, `control-placeholder` |
 | Surfaces | `background`, `control-bg`, `control-bg-hover` |
-| Borders | `block-border`, `control-border` |
+| Borders | `block-border`, `control-border`, `control-outline` |
 | Status | `info`, `warning`, `error`, `success` and their hover tokens |
 | Scrims | `overlay` with an opacity modifier |
 
+- Use `solid` for a primary action and the quieter `selected` tint to
+  indicate an active mode. A default `ghost` button is neutral.
+- Use `text-accent` for links. It resolves to a higher-contrast foreground
+  than the selection fill on the default theme. Use `hover:text-main` for a
+  color change; `hover:text-accent-hover` can match the resting color.
+- Pair filled controls with their own foreground, including icons and split
+  dividers. In SQL Editor, the primary, selected and destructive fills can
+  require different foregrounds.
 - MUST NOT use raw palette utilities such as `text-gray-600`, `bg-blue-50`, or
   `text-white` in new or modified product UI.
 - MUST NOT use literal hex, RGB, or HSL values for product UI when a semantic
@@ -188,7 +199,11 @@ Use semantic utilities backed by CSS custom properties:
   `rounded-lg`, so the card reads as laid on the statement rather than as a
   panel of it. The scanner allows `rounded-lg` only in the files that draw
   them; every other surface keeps the scale.
-- Use `border-control-border` for controls and `border-block-border` for region
+- Use `border-control-outline` when the boundary identifies a field, checkbox
+  or radio. Essential boundaries and focus indicators need at least 3:1
+  contrast on their surrounding surfaces. Keep keyboard focus visible on
+  invalid and selected controls without hiding the error or selection.
+- Use `border-control-border` for decorative control edges and `border-block-border` for region
   boundaries. The frame of a comment card is the one region boundary that
   takes `border-control-border`, in the Changes section and in Activity, so
   its edge shows on the gray statement without a shadow. A group frame keeps

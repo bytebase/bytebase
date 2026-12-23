@@ -39857,7 +39857,7 @@ effective capacity and GetPaymentInfo for any pending change. </p></td>
                   <td>plan</td>
                   <td><a href="#bytebase.v1.PlanType">PlanType</a></td>
                   <td></td>
-                  <td><p>Effective plan after license validation. An expired license resolves to FREE. </p></td>
+                  <td><p>Effective plan after license validation and deployment-specific fallback. </p></td>
                 </tr>
               
                 <tr>
@@ -39888,7 +39888,8 @@ Zero means no activation slots; a negative value means unlimited. </p></td>
                   <td>expires_time</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
-                  <td><p>License expiration, retained even when the workspace falls back to FREE. </p></td>
+                  <td><p>License expiration, retained on fallback to FREE. For Stripe-managed
+subscriptions, use GetPaymentInfo for the billing period instead. </p></td>
                 </tr>
               
                 <tr>
@@ -40768,9 +40769,8 @@ upgrades and is not a valid self-hosted license.</p></td>
                 <td>GetSubscription</td>
                 <td><a href="#bytebase.v1.GetSubscriptionRequest">GetSubscriptionRequest</a></td>
                 <td><a href="#bytebase.v1.Subscription">Subscription</a></td>
-                <td><p>Returns the workspace policy. License-based workspaces fall back to FREE
-for missing or expired licenses and retain the original expiration time.
-CLOUD does not require a license or a billing record.</p></td>
+                <td><p>Returns the workspace policy. Without an active license, self-hosted
+workspaces use FREE and Cloud workspaces use the included CLOUD allowance.</p></td>
               </tr>
             
               <tr>
