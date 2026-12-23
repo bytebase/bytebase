@@ -52,7 +52,7 @@ export function SchemaNameDialog({
       });
       database.schemas.push(newSchema);
       editStatus.markEditStatus(db, { schema: newSchema }, "created");
-      rebuildTree(false);
+      rebuildTree();
     }
 
     onClose();

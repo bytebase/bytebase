@@ -62,6 +62,12 @@ func TestMCPAuthMiddleware(t *testing.T) {
 			expectedBody:   "expired",
 		},
 		{
+			name:           "long-lived web session token issued over an hour ago returns 401",
+			authHeader:     "Bearer " + generateOldUserAudienceToken(t, secret),
+			expectedStatus: http.StatusUnauthorized,
+			expectedBody:   "expired",
+		},
+		{
 			name:           "wrong audience returns 401",
 			authHeader:     "Bearer " + generateTokenWithWrongAudience(t, secret),
 			expectedStatus: http.StatusUnauthorized,
@@ -132,7 +138,7 @@ func TestMCPAuthMiddleware(t *testing.T) {
 // failure would surface as a nil-receiver panic on the first ceiling read
 // inside authMiddleware.
 func TestNewServerRequiresStore(t *testing.T) {
-	_, err := NewServer(nil, &config.Profile{}, "test-secret", nil)
+	_, err := NewServer(nil, &config.Profile{}, "test-secret", nil, nil, nil)
 	require.Error(t, err)
 }
 
@@ -492,13 +498,23 @@ func TestDecideAudience(t *testing.T) {
 
 func generateUserAudienceToken(t *testing.T, secret string) string {
 	t.Helper()
+	return signUserAudienceToken(t, secret, time.Now(), time.Now().Add(time.Hour))
+}
+
+func generateOldUserAudienceToken(t *testing.T, secret string) string {
+	t.Helper()
+	return signUserAudienceToken(t, secret, time.Now().Add(-2*time.Hour), time.Now().Add(7*24*time.Hour))
+}
+
+func signUserAudienceToken(t *testing.T, secret string, issuedAt, expiresAt time.Time) string {
+	t.Helper()
 	claims := jwt.MapClaims{
 		"iss":          "bytebase",
 		"sub":          "test@example.com",
 		"aud":          auth.AccessTokenAudience,
 		"workspace_id": "ws-test",
-		"exp":          time.Now().Add(time.Hour).Unix(),
-		"iat":          time.Now().Unix(),
+		"exp":          expiresAt.Unix(),
+		"iat":          issuedAt.Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token.Header["kid"] = "v1"
@@ -713,7 +729,7 @@ func TestToolGuidanceNamesOnlyServedToolsAndOperations(t *testing.T) {
 		for _, match := range operationID.FindAllStringSubmatch(text, -1) {
 			endpoint, ok := idx.GetEndpoint(match[1])
 			require.True(t, ok, "%s names operation %q, which call_api cannot resolve", source, match[1])
-			class, err := auth.MCPMethodClassOfProcedure(endpoint.Path)
+			class, _, err := auth.MCPAnnotationsOfProcedure(endpoint.Path)
 			require.NoError(t, err)
 			require.False(t, auth.MCPClassIsRefused(class), "%s names operation %q, which is %v: no MCP session can call it", source, match[1], class)
 		}

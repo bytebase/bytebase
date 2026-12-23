@@ -122,7 +122,7 @@ func captureMigration3_21_1HighWater(ctx context.Context, conn *sql.Conn, projec
 			FROM project
 			WHERE resource_id = ANY($1)
 			ORDER BY resource_id
-			FOR UPDATE`, pq.Array(projectIDs))
+			FOR NO KEY UPDATE`, pq.Array(projectIDs))
 		if err != nil {
 			return errors.Wrap(err, "failed to lock projects for UI Plan high-water capture")
 		}
@@ -208,12 +208,15 @@ func migrate3_21_1Batch(ctx context.Context, conn *sql.Conn, migrationTime time.
 		return nil
 	}
 
+	// NO KEY UPDATE still excludes ID allocators but not a writer's foreign-key
+	// check, which can hold the project's key lock while it waits on a Plan
+	// locked above. Older replicas serve during an HA rolling upgrade.
 	var lockedProjectID string
 	if err := tx.QueryRowContext(ctx, `
 		SELECT resource_id
 		FROM project
 		WHERE resource_id = $1
-		FOR UPDATE`, projectID).Scan(&lockedProjectID); err != nil {
+		FOR NO KEY UPDATE`, projectID).Scan(&lockedProjectID); err != nil {
 		return errors.Wrapf(err, "failed to lock project %s", projectID)
 	}
 

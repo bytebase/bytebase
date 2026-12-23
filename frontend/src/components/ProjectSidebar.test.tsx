@@ -58,6 +58,7 @@ const t = vi.hoisted(
       "settings.members.workload-identities": "Workload Identities",
       "settings.sidebar.audit-log": "Audit Logs",
       "settings.sidebar.data-access": "Data Access",
+      "sql-review.title": "SQL Review",
       "sql-editor.access-grants": "Access Grants",
     })[key] ?? key
 );
@@ -146,6 +147,84 @@ beforeEach(async () => {
 });
 
 describe("ProjectSidebar", () => {
+  test("uses the same typography and color for top-level routes and groups", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <ProjectSidebar />
+    );
+    render();
+
+    for (const label of [
+      "Home",
+      "Issues",
+      "CI/CD",
+      "Database",
+      "Data Access",
+      "Manage",
+      "Settings",
+    ]) {
+      const item = Array.from(container.querySelectorAll("a, button")).find(
+        (element) => element.textContent?.trim() === label
+      );
+
+      expect(item, label).toBeTruthy();
+      for (const className of [
+        "text-main",
+        "text-sm",
+        "leading-5",
+        "font-medium",
+        "hover:bg-link-hover",
+      ]) {
+        expect(item?.classList.contains(className), label).toBe(true);
+      }
+      for (const className of ["outline-item", "text-control", "text-inherit"]) {
+        expect(item?.classList.contains(className), label).toBe(false);
+      }
+    }
+
+    unmount();
+  });
+
+  test("keeps child navigation labels regular and secondary", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <ProjectSidebar />
+    );
+    render();
+
+    const childLinks = Array.from(container.querySelectorAll("a")).filter(
+      (link) => !["Home", "Issues", "Settings"].includes(link.textContent!.trim())
+    );
+    expect(childLinks.length).toBeGreaterThan(0);
+    for (const link of childLinks) {
+      for (const className of ["text-control", "font-normal"]) {
+        expect(link.classList.contains(className), link.textContent).toBe(true);
+      }
+      expect(link.classList.contains("text-inherit")).toBe(false);
+      expect(link.classList.contains("font-medium")).toBe(false);
+    }
+
+    unmount();
+  });
+
+  test("uses focusable buttons with expanded state for project navigation groups", () => {
+    const view = renderIntoContainer(<ProjectSidebar />);
+    view.render();
+    const group = Array.from(view.container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Data Access"
+    );
+    expect(group).toBeInstanceOf(HTMLButtonElement);
+    expect(group?.getAttribute("aria-expanded")).toBe("true");
+    act(() => {
+      group?.focus();
+      group?.click();
+    });
+    expect(document.activeElement).toBe(group);
+    expect(group?.getAttribute("aria-expanded")).toBe("false");
+    expect(view.container.textContent).not.toContain("Masking Exemptions");
+    act(() => group?.click());
+    expect(group?.getAttribute("aria-expanded")).toBe("true");
+    view.unmount();
+  });
+
   test("shows Home as the active root route, including for the default project", () => {
     mocks.defaultProject = "projects/sample";
     mocks.currentRoute.name = "workspace.project.detail";
@@ -158,6 +237,7 @@ describe("ProjectSidebar", () => {
       (link) => link.textContent?.trim() === "Home"
     );
     expect(home?.className).toContain("router-link-active");
+    expect(home?.getAttribute("aria-current")).toBe("page");
     expect(home?.getAttribute("href")).toContain("workspace.project.detail");
 
     unmount();
@@ -321,6 +401,17 @@ describe("ProjectSidebar", () => {
       });
 
       expect(activeLabels(container)).toEqual(["Plans"]);
+
+      unmount();
+    });
+
+    test("lists SQL Review, whichever SQL review the workspace runs", () => {
+      const { container, unmount } = renderAt("workspace.project.detail");
+
+      const labels = Array.from(container.querySelectorAll("a")).map((link) =>
+        link.textContent?.trim()
+      );
+      expect(labels).toContain("SQL Review");
 
       unmount();
     });

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -104,19 +103,10 @@ func setupMCPClampFixture(ctx context.Context, t *testing.T, ctl *controller) *m
 	a.NoError(err)
 
 	databaseName := generateRandomString("clampdb")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, databaseName, ""))
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName),
-	}))
-	a.NoError(err)
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instanceResp.Msg, databaseName)
 
-	setup, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{Content: []byte(
-			`CREATE TABLE employee(id INT PRIMARY KEY, name TEXT); INSERT INTO employee VALUES (1, 'Bytebase'); CREATE SEQUENCE employee_seq;`)},
-	}))
-	a.NoError(err)
-	a.NoError(ctl.changeDatabase(ctx, ctl.project, databaseResp.Msg, setup.Msg, false))
+	ctl.changeDatabase(ctx, t, ctl.project, database,
+		`CREATE TABLE employee(id INT PRIMARY KEY, name TEXT); INSERT INTO employee VALUES (1, 'Bytebase'); CREATE SEQUENCE employee_seq;`)
 
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_ONLY))
 	token, _ := mintMCPOAuthToken(t, ctl, ctl.authInterceptor.token)
@@ -126,7 +116,7 @@ func setupMCPClampFixture(ctx context.Context, t *testing.T, ctl *controller) *m
 	return &mcpClampFixture{
 		ctl:      ctl,
 		ctx:      ctx,
-		database: databaseResp.Msg.Name,
+		database: database.Name,
 		name:     databaseName,
 		session:  session,
 		token:    token,

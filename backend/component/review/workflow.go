@@ -43,6 +43,9 @@ const (
 	// ReasonChangedSinceConfirmed is an ErrorConflict for an action confirmed
 	// against an earlier version of the issue.
 	ReasonChangedSinceConfirmed
+	// ReasonIssueRequired refuses a rollout for a Plan with no linked issue in
+	// a project that requires issue approval.
+	ReasonIssueRequired
 )
 
 // Error is a typed review transition error.

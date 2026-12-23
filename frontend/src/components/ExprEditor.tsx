@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { Bot, HelpCircle, Plus, Trash2, X } from "lucide-react";
+import { HelpCircle, Plus, Trash2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   createContext,
@@ -29,6 +29,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
+import { DraftHandoffBlockedError } from "@/modules/agent/logic/draftHandoffError";
 import {
   type AgentExpressionDraftMode,
   registerAgentExpressionTarget,
@@ -52,6 +54,7 @@ import {
   isConditionExpr,
   isConditionGroupExpr,
   isNumberFactor,
+  isPresenceOperator,
   isRawStringExpr,
   isStringFactor,
   isStringOperator,
@@ -61,6 +64,8 @@ import {
   resolveCELExpr,
   wrapAsGroup,
 } from "@/modules/cel";
+import { buildSelectorCapabilities } from "@/modules/cel/logic/agentPrompt";
+import { canRenderAsSelector } from "@/modules/cel/logic/selector";
 import { environmentNamePrefix } from "@/stores/modules/v1/common";
 import { getDefaultPagination } from "@/utils";
 import { CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID } from "@/utils/cel-attributes";
@@ -75,12 +80,6 @@ export type { OptionConfig } from "@/utils/expr";
 // ============================================================
 // Helpers
 // ============================================================
-
-function factorText(factor: Factor, t: TFunction): string {
-  const key = `cel.factor.${factor.replace(/\./g, "_")}`;
-  const translated = t(key);
-  return translated === key ? factor : translated;
-}
 
 function getOperatorListByFactor(
   factor: Factor,
@@ -106,6 +105,13 @@ const VALUE_MULTI_FIELD_CLASS =
 const VALUE_TAG_CLASS =
   "inline-flex min-w-0 max-w-full items-center gap-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs";
 
+function buildConditionArgs(
+  factor: Factor,
+  operator: ConditionOperator
+): unknown[] {
+  if (isPresenceOperator(operator)) return [factor];
+  return [factor, getDefaultValue(factor, operator)];
+}
 // Clone root, apply a mutation to the clone, return the clone.
 function updateExpr(
   root: ConditionGroupExpr,
@@ -871,7 +877,6 @@ function FactorSelect({
   groupPath: Path;
   operandIndex: number;
 }) {
-  const { t } = useTranslation();
   const {
     readonly,
     factorList,
@@ -891,7 +896,10 @@ function FactorSelect({
         if (operators.length > 0 && !operators.includes(cond.operator)) {
           cond.operator = operators[0] as ConditionOperator;
         }
-        (cond.args as unknown[])[1] = getDefaultValue(newFactor, cond.operator);
+        cond.args = buildConditionArgs(
+          newFactor,
+          cond.operator
+        ) as ConditionExpr["args"];
       });
     }
   }, [factor, factorList]);
@@ -903,31 +911,28 @@ function FactorSelect({
       onValueChange={(val) => {
         doUpdate((group) => {
           const cond = group.args[operandIndex] as ConditionExpr;
-          (cond.args as unknown[])[0] = val as Factor;
           // Reset operator when factor changes
           const newFactor = val as Factor;
           const operators = getOperatorListByFactor(newFactor, overrideMap);
           if (operators.length > 0 && !operators.includes(cond.operator)) {
             cond.operator = operators[0] as ConditionOperator;
           }
-          (cond.args as unknown[])[1] = getDefaultValue(
+          cond.args = buildConditionArgs(
             newFactor,
             cond.operator
-          );
+          ) as ConditionExpr["args"];
         });
       }}
     >
-      <SelectTrigger className="shrink-0">
-        <SelectValue>
-          {(value: string | null) =>
-            value ? factorText(value as Factor, t) : null
-          }
+      <SelectTrigger className="min-w-0 max-w-xs flex-1 basis-32">
+        <SelectValue className="truncate">
+          {(value: string | null) => value}
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
         {factorList.map((f) => (
           <SelectItem key={f} value={f}>
-            {factorText(f, t)}
+            {f}
           </SelectItem>
         ))}
       </SelectContent>
@@ -964,10 +969,10 @@ function OperatorSelect({
       doUpdate((group) => {
         const cond = group.args[operandIndex] as ConditionExpr;
         cond.operator = operators[0] as ConditionOperator;
-        (cond.args as unknown[])[1] = getDefaultValue(
+        cond.args = buildConditionArgs(
           cond.args[0] as Factor,
           cond.operator
-        );
+        ) as ConditionExpr["args"];
       });
     }
   }, [operators, expr.operator]);
@@ -977,13 +982,14 @@ function OperatorSelect({
       value={expr.operator}
       disabled={readonly}
       onValueChange={(val) => {
+        if (val === expr.operator) return;
         doUpdate((group) => {
           const cond = group.args[operandIndex] as ConditionExpr;
           cond.operator = val as ConditionOperator;
-          (cond.args as unknown[])[1] = getDefaultValue(
+          cond.args = buildConditionArgs(
             cond.args[0] as Factor,
             cond.operator
-          );
+          ) as ConditionExpr["args"];
         });
       }}
     >
@@ -1256,11 +1262,32 @@ function ConditionRow({
   groupPath: Path;
   operandIndex: number;
 }) {
+  const { t } = useTranslation();
   const { readonly } = useExprEditorCtx();
   const doUpdate = useImmutableUpdate(groupPath);
+  const deleteButton = !readonly && (
+    <Button
+      type="button"
+      appearance="secondary"
+      size="sm"
+      aria-label={t("common.delete")}
+      className="shrink-0 text-control-placeholder hover:text-control hover:bg-control-bg"
+      onClick={() =>
+        doUpdate((group) => {
+          group.args.splice(operandIndex, 1);
+        })
+      }
+    >
+      <Trash2 className="size-4" />
+    </Button>
+  );
+  const isValueless = isPresenceOperator(expr.operator);
+  const valueInput = isValueless ? null : (
+    <ValueInput expr={expr} groupPath={groupPath} operandIndex={operandIndex} />
+  );
 
   return (
-    <div className="w-full flex items-center gap-x-1">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
       <FactorSelect
         expr={expr}
         groupPath={groupPath}
@@ -1271,27 +1298,13 @@ function ConditionRow({
         groupPath={groupPath}
         operandIndex={operandIndex}
       />
-      <div className="w-56 shrink-0">
-        <ValueInput
-          expr={expr}
-          groupPath={groupPath}
-          operandIndex={operandIndex}
-        />
-      </div>
-      {!readonly && (
-        <Button
-          type="button"
-          appearance="secondary"
-          size="sm"
-          className="shrink-0 text-control-placeholder hover:text-control hover:bg-control-bg"
-          onClick={() =>
-            doUpdate((group) => {
-              group.args.splice(operandIndex, 1);
-            })
-          }
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
+      {isValueless ? (
+        deleteButton
+      ) : (
+        <div className="flex min-w-0 max-w-sm flex-1 basis-48 items-center gap-2">
+          <div className="min-w-0 flex-1">{valueInput}</div>
+          {deleteButton}
+        </div>
       )}
     </div>
   );
@@ -1314,10 +1327,10 @@ function RawStringEditor({
   const doUpdate = useImmutableUpdate(groupPath);
 
   return (
-    <div className="w-full flex items-start gap-x-1">
+    <div className="flex w-full min-w-0 items-start gap-x-1">
       <Textarea
         size="xs"
-        className="flex-1 min-h-16 max-h-24 px-2 py-1 text-sm rounded-xs border border-control-border bg-background resize-y disabled:opacity-50"
+        className="min-w-0 flex-1 min-h-16 max-h-24 px-2 py-1 text-sm rounded-xs border border-control-border bg-background resize-y disabled:opacity-50"
         placeholder="Enter raw CEL expression"
         value={expr.content}
         disabled={readonly}
@@ -1397,7 +1410,7 @@ function ConditionGroup({
       group.args.push({
         type: ExprType.Condition,
         operator: op,
-        args: [factor, getDefaultValue(factor, op)],
+        args: buildConditionArgs(factor, op),
       } as ConditionExpr);
     });
   };
@@ -1423,13 +1436,14 @@ function ConditionGroup({
 
   return (
     <div
-      className={`w-full flex flex-col gap-y-2 py-0.5 ${
-        root ? "" : "border rounded-xs bg-control-bg"
-      }`}
+      className={cn(
+        "flex w-full min-w-0 flex-col gap-y-2 py-0.5",
+        !root && "border rounded-xs bg-control-bg"
+      )}
     >
       {!root && (
         <div className="pl-2.5 pr-1 text-control-light flex items-center">
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             {args.length > 0 ? (
               <>
                 {operator === "_||_" && (
@@ -1467,13 +1481,6 @@ function ConditionGroup({
         </div>
       )}
 
-      {root && (
-        <div className="pl-1.5 flex h-7 items-center gap-x-1.5 text-control text-sm font-medium">
-          <span>Where</span>
-          {!readonly && <AgentExpressionHelpButton onClick={askAgent} />}
-        </div>
-      )}
-
       {root && args.length === 0 && (
         <div className="text-control-light text-sm">
           {t("cel.condition.add-root-condition-placeholder")}
@@ -1483,7 +1490,10 @@ function ConditionGroup({
       {args.map((operand, i) => (
         <div
           key={i}
-          className={`flex items-start gap-x-1 w-full ${root ? "pl-1.5" : "px-1"}`}
+          className={cn(
+            "flex w-full min-w-0 flex-col items-start gap-2",
+            !root && "px-1"
+          )}
         >
           {(!root || i > 0) && (
             <div className="w-14 shrink-0">
@@ -1520,7 +1530,7 @@ function ConditionGroup({
               )}
             </div>
           )}
-          <div className="flex-1 flex flex-col gap-y-1 min-w-0">
+          <div className="flex w-full min-w-0 flex-1 flex-col gap-y-1">
             {isConditionGroupExpr(operand) && (
               <ConditionGroup
                 key={i}
@@ -1548,7 +1558,7 @@ function ConditionGroup({
       ))}
 
       {!root && !readonly && (
-        <div className="pl-1.5 pb-1 flex gap-x-1">
+        <div className="flex flex-wrap gap-2 pl-1.5 pb-1">
           <Button
             type="button"
             appearance="secondary"
@@ -1575,7 +1585,7 @@ function ConditionGroup({
       )}
 
       {root && !readonly && (
-        <div className="flex gap-x-1">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             appearance="secondary"
@@ -1614,6 +1624,7 @@ function ConditionGroup({
               {t("cel.condition.add-raw-expression")}
             </Button>
           )}
+          <AgentExpressionHelpButton onClick={askAgent} />
         </div>
       )}
     </div>
@@ -1627,7 +1638,9 @@ function ConditionGroup({
 export interface ExprEditorProps {
   expr: ConditionGroupExpr;
   readonly?: boolean;
+  bordered?: boolean;
   enableRawExpression?: boolean;
+  guardClassificationUpperBound?: boolean;
   factorList: Factor[];
   optionConfigMap?: Map<Factor, OptionConfig>;
   factorOperatorOverrideMap?: Map<Factor, Operator[]>;
@@ -1637,7 +1650,9 @@ export interface ExprEditorProps {
 function buildAgentExpressionPrompt(
   factorList: Factor[],
   rawMode: boolean,
-  t: TFunction
+  t: TFunction,
+  overrideMap: Map<Factor, Operator[]> | undefined,
+  allowRaw: boolean
 ) {
   const availableFactors =
     factorList.length > 0
@@ -1646,10 +1661,13 @@ function buildAgentExpressionPrompt(
   const mode = rawMode
     ? t("cel.agent-help.mode-raw")
     : t("cel.agent-help.mode-selector");
-  return t("cel.agent-help.starter", {
-    mode,
-    attributes: availableFactors,
-  });
+  return [
+    t("cel.agent-help.starter", { mode, attributes: availableFactors }),
+    t("cel.agent-help.selector-instructions", {
+      capabilities: buildSelectorCapabilities(factorList, overrideMap),
+      allowRaw,
+    }),
+  ].join("\n\n");
 }
 
 function AgentExpressionHelpButton({ onClick }: { onClick: () => void }) {
@@ -1660,16 +1678,9 @@ function AgentExpressionHelpButton({ onClick }: { onClick: () => void }) {
 
   return (
     <Tooltip content={label}>
-      <Button
-        type="button"
-        appearance="secondary"
-        size="sm"
-        className="px-1.5 text-accent hover:bg-accent/10"
-        aria-label={label}
-        onClick={onClick}
-      >
-        <Bot className="size-4" aria-hidden="true" />
-      </Button>
+      <AgentHelpButton iconOnly size="sm" onClick={onClick}>
+        {label}
+      </AgentHelpButton>
     </Tooltip>
   );
 }
@@ -1677,7 +1688,9 @@ function AgentExpressionHelpButton({ onClick }: { onClick: () => void }) {
 export function ExprEditor({
   expr,
   readonly = false,
+  bordered = true,
   enableRawExpression = true,
+  guardClassificationUpperBound = false,
   factorList,
   optionConfigMap = new Map(),
   factorOperatorOverrideMap: overrideMap,
@@ -1686,6 +1699,16 @@ export function ExprEditor({
   const { t } = useTranslation();
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
+  const selectorConfigRef = useRef({
+    factorList,
+    overrideMap,
+    guardClassificationUpperBound,
+  });
+  selectorConfigRef.current = {
+    factorList,
+    overrideMap,
+    guardClassificationUpperBound,
+  };
   const unregisterExpressionTargetsRef = useRef(new Map<string, () => void>());
   const editSessionRef = useRef({ readonly });
 
@@ -1706,6 +1729,14 @@ export function ExprEditor({
       const editSession = editSessionRef.current;
       const isEditable = () =>
         !editSession.readonly && editSessionRef.current === editSession;
+      const isSupportedSelector = (selector: ConditionGroupExpr) => {
+        const config = selectorConfigRef.current;
+        return canRenderAsSelector(
+          selector,
+          config.factorList,
+          config.overrideMap
+        );
+      };
       if (!isEditable()) return false;
       try {
         const [parsed] = await batchConvertCELStringToParsedExpr([expression]);
@@ -1717,18 +1748,37 @@ export function ExprEditor({
             args: [{ type: ExprType.RawString, content: expression }],
           });
         } else {
-          const selector = wrapAsGroup(resolveCELExpr(parsed));
-          const rebuilt = await buildCELExpr(selector);
+          const guardUpperBound =
+            selectorConfigRef.current.guardClassificationUpperBound;
+          const selector = wrapAsGroup(
+            resolveCELExpr(parsed, {
+              collapseClassificationUpperBoundGuard: guardUpperBound,
+            })
+          );
+          if (!isSupportedSelector(selector)) {
+            throw new DraftHandoffBlockedError(
+              "The expression cannot be represented safely by this selector."
+            );
+          }
+          const rebuilt = await buildCELExpr(selector, {
+            guardClassificationUpperBound: guardUpperBound,
+          });
           if (!rebuilt?.exprKind?.case || !isEditable()) return false;
           const [originalCEL, rebuiltCEL] =
             await batchConvertParsedExprToCELString([parsed, rebuilt]);
-          if (!originalCEL || originalCEL !== rebuiltCEL || !isEditable()) {
+          if (!originalCEL || !rebuiltCEL || !isEditable()) {
             return false;
+          }
+          if (originalCEL !== rebuiltCEL || !isSupportedSelector(selector)) {
+            throw new DraftHandoffBlockedError(
+              "The expression cannot be represented safely by this selector."
+            );
           }
           onUpdateRef.current(selector);
         }
         return true;
-      } catch {
+      } catch (error) {
+        if (error instanceof DraftHandoffBlockedError) throw error;
         return false;
       }
     },
@@ -1740,7 +1790,13 @@ export function ExprEditor({
     if (editSession.readonly) return;
     const rawMode = expr.args.length === 1 && isRawStringExpr(expr.args[0]);
     openAgentWithPrompt(
-      buildAgentExpressionPrompt(factorList, rawMode, t),
+      buildAgentExpressionPrompt(
+        factorList,
+        rawMode,
+        t,
+        overrideMap,
+        enableRawExpression
+      ),
       undefined,
       (chatId) => {
         if (editSessionRef.current !== editSession) return;
@@ -1753,7 +1809,14 @@ export function ExprEditor({
         );
       }
     );
-  }, [applyAgentExpression, enableRawExpression, expr, factorList, t]);
+  }, [
+    applyAgentExpression,
+    enableRawExpression,
+    expr,
+    factorList,
+    overrideMap,
+    t,
+  ]);
 
   const ctxValue: ExprEditorContextValue = useMemo(
     () => ({
@@ -1780,7 +1843,12 @@ export function ExprEditor({
 
   return (
     <ExprEditorContext.Provider value={ctxValue}>
-      <div className="bb-risk-expr-editor text-sm w-full">
+      <div
+        className={cn(
+          "bb-risk-expr-editor w-full min-w-0 text-sm",
+          bordered && "rounded-sm border border-control-border p-3"
+        )}
+      >
         <ConditionGroup expr={expr} root groupPath={[]} />
       </div>
     </ExprEditorContext.Provider>

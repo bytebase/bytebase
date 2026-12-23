@@ -3,6 +3,7 @@ import { debounce, orderBy } from "lodash-es";
 import { Loader2 } from "lucide-react";
 import {
   type ReactNode,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -46,10 +47,10 @@ import {
   restoreViewState,
   storeViewState,
 } from "./text-model";
+import { MonacoThemeContext } from "./theme";
 import type {
   AdviceOption,
   AutoCompleteContext,
-  FormatContentOptions,
   IStandaloneCodeEditor,
   IStandaloneEditorConstructionOptions,
   ITextModel,
@@ -101,7 +102,6 @@ export interface MonacoEditorProps {
   className?: string;
   content: string;
   cornerPrefix?: ReactNode;
-  cornerSuffix?: ReactNode;
   dialect?: SQLDialect;
   enableDecorations?: boolean;
   filename?: string;
@@ -114,10 +114,8 @@ export interface MonacoEditorProps {
   onSelectContent?: (content: string) => void;
   onSelectionChange?: (selection: Selection | null) => void;
   options?: IStandaloneEditorConstructionOptions;
-  placeholder?: string;
   readOnly?: boolean;
   lineHighlights?: LineHighlightOption[];
-  formatContentOptions?: FormatContentOptions;
 }
 
 // Marker class for the active-statement highlight. Used both to render the
@@ -136,7 +134,6 @@ export function MonacoEditor({
   className = "",
   content,
   cornerPrefix,
-  cornerSuffix,
   dialect,
   enableDecorations = false,
   filename,
@@ -150,11 +147,14 @@ export function MonacoEditor({
   onSelectContent,
   onSelectionChange,
   options,
-  placeholder,
   readOnly = false,
-  formatContentOptions,
 }: MonacoEditorProps) {
   const { t } = useTranslation();
+  const inheritedTheme = useContext(MonacoThemeContext);
+  const resolvedOptions = useMemo(
+    () => ({ ...options, theme: options?.theme ?? inheritedTheme }),
+    [inheritedTheme, options]
+  );
   const safeContent = normalizeContent(content);
   const safeLanguage = normalizeLanguage(language);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -175,7 +175,7 @@ export function MonacoEditor({
   const contentRef = useRef(safeContent);
   const languageRef = useRef(safeLanguage);
   const readOnlyRef = useRef(readOnly);
-  const optionsRef = useRef(options);
+  const optionsRef = useRef(resolvedOptions);
   const onChangeRef = useRef(onChange);
   const onSelectContentRef = useRef(onSelectContent);
   const onSelectionChangeRef = useRef(onSelectionChange);
@@ -205,7 +205,7 @@ export function MonacoEditor({
   contentRef.current = safeContent;
   languageRef.current = safeLanguage;
   readOnlyRef.current = readOnly;
-  optionsRef.current = options;
+  optionsRef.current = resolvedOptions;
   onChangeRef.current = onChange;
   onSelectContentRef.current = onSelectContent;
   onSelectionChangeRef.current = onSelectionChange;
@@ -311,7 +311,6 @@ export function MonacoEditor({
     let modelSubscription: { dispose(): void } | null = null;
     let cursorSubscription: { dispose(): void } | null = null;
     let formatAction: { dispose(): void } | null = null;
-    let suggestStyle: HTMLStyleElement | null = null;
     const host = document.createElement("div");
     host.className = "h-full w-full";
     containerRef.current?.replaceChildren(host);
@@ -342,19 +341,9 @@ export function MonacoEditor({
 
         editorRef.current = editor;
         const monaco = await loadMonacoEditor();
-        // Re-apply the editor's intended theme after construction.
-        // Monaco's theme is global — when a previous editor was
-        // constructed with a different theme (e.g. CompactSQLEditor's
-        // `vs-dark` for admin mode), that theme persists across editor
-        // disposal. If the new editor's requested theme isn't
-        // registered (the custom `bb` theme is silently swallowed by
-        // the vscode-api theme service override in some runtime modes
-        // — see `initializeTheme` in core.ts), `setTheme` becomes a
-        // no-op and the dark theme stays stuck.
-        // `getResolvedTheme` returns the requested theme if it's known
-        // to be registered, otherwise falls back to the always-available
-        // built-in `vs`.
-        monaco.editor.setTheme(getResolvedTheme(optionsRef.current?.theme));
+        // Monaco themes are global. Reapply the host's resolved theme so a
+        // previously disposed editor cannot leave a stale theme behind.
+        monaco.editor.setTheme(getResolvedTheme(optionsRef.current.theme));
         const model = await getOrCreateTextModel(
           generatedFilename,
           contentRef.current,
@@ -404,15 +393,14 @@ export function MonacoEditor({
         onReadyRef.current?.(monaco, editor);
         emitSelectionSideEffects();
 
+        ensureSuggestOverrideStyle();
         if (!readOnlyRef.current) {
           formatAction = attachFormatAction(
             monaco,
             editor,
             () => dialect,
-            () => formatContentOptions ?? { disabled: false },
             t("sql-editor.format-sql")
           );
-          suggestStyle = ensureSuggestOverrideStyle();
         }
 
         if (autoFocus) {
@@ -436,7 +424,6 @@ export function MonacoEditor({
       modelSubscription?.dispose();
       cursorSubscription?.dispose();
       formatAction?.dispose();
-      suggestStyle?.remove();
       // Clear ALL active-statement decorations on the (shared, persistent)
       // model, not just this instance's tracked id, so teardown can't leave
       // an orphan highlight behind for the next editor lifecycle.
@@ -476,7 +463,6 @@ export function MonacoEditor({
     autoFocus,
     dialect,
     enableDecorations,
-    formatContentOptions,
     generatedFilename,
     shouldEnableLSP,
     t,
@@ -552,9 +538,9 @@ export function MonacoEditor({
 
   useEffect(() => {
     const editor = editorRef.current;
-    if (!editor || !options) return;
-    editor.updateOptions(options);
-  }, [options]);
+    if (!editor) return;
+    editor.updateOptions(resolvedOptions);
+  }, [resolvedOptions]);
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -745,17 +731,6 @@ export function MonacoEditor({
             <Loader2 className="h-5 w-5 animate-spin text-control-light" />
           </div>
         ))}
-      {ready && !content && placeholder && (
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-0",
-            MONACO_TEXT_OVERLAY_CLASS,
-            "text-control-placeholder"
-          )}
-        >
-          {placeholder}
-        </div>
-      )}
       <div className="absolute right-[18px] top-[3px] z-30 flex items-center justify-end gap-1">
         {cornerPrefix}
         {ready && !readOnly && shouldEnableLSP && (
@@ -775,7 +750,6 @@ export function MonacoEditor({
             </div>
           </Tooltip>
         )}
-        {cornerSuffix}
       </div>
     </div>
   );
@@ -801,16 +775,16 @@ const resolveActiveRangeByCursor = (
     | undefined
 ) => {
   if (!position) return undefined;
+  // A range ends right after its statement's last character, so a cursor
+  // there, as one is just after typing `SELECT 1;`, is in the statement. Where
+  // the next statement starts at that same place (`SELECT 1;SELECT 2;`), the
+  // later match wins and the cursor is in the statement it starts.
+  let active: MonacoTypeRange | undefined;
   for (const range of ranges) {
     if (range.endLineNumber < position.lineNumber) continue;
     if (range.startLineNumber > position.lineNumber) break;
     // Cursor line is inside [startLine, endLine]. Apply column gates only
-    // at the boundary lines. LSP ranges (and the Monaco conversion used
-    // here) are END-EXCLUSIVE, so `position.column >= range.endColumn` on
-    // the end line means the cursor sits past the last covered position
-    // and is NOT inside the range — e.g. cursor at the start of the
-    // blank line that follows `SELECT 1;\n` was incorrectly matching the
-    // statement range that ends at that exact position.
+    // at the boundary lines.
     if (
       range.startLineNumber === position.lineNumber &&
       position.column < range.startColumn
@@ -819,13 +793,13 @@ const resolveActiveRangeByCursor = (
     }
     if (
       range.endLineNumber === position.lineNumber &&
-      position.column >= range.endColumn
+      position.column > range.endColumn
     ) {
       continue;
     }
-    return range;
+    active = range;
   }
-  return undefined;
+  return active;
 };
 
 const buildAdviceDecorations = (advices: AdviceOption[], content: string) => {
@@ -866,17 +840,9 @@ const attachFormatAction = (
   monaco: MonacoModule,
   editor: IStandaloneCodeEditor,
   getDialect: () => SQLDialect | undefined,
-  getOptions: () => FormatContentOptions | undefined,
   label: string
 ) => {
   if (editor.getModel()?.getLanguageId() !== "sql") {
-    return null;
-  }
-  const opts = {
-    disabled: false,
-    ...getOptions(),
-  };
-  if (opts.disabled) {
     return null;
   }
   return editor.addAction({
@@ -888,10 +854,6 @@ const attachFormatAction = (
     contextMenuGroupId: "operation",
     contextMenuOrder: 1,
     run: async () => {
-      if (opts.callback) {
-        opts.callback(monaco, editor);
-        return;
-      }
       const readonly = editor.getOption(monaco.editor.EditorOption.readOnly);
       if (readonly) return;
       await formatEditorContent(editor, getDialect());

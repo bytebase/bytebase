@@ -1,18 +1,20 @@
 import { create } from "@bufbuild/protobuf";
-import { useState } from "react";
+import { ArrowLeftRight } from "lucide-react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { STANDARD_RULE_TYPES } from "@/components/sql-review/standardRules";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormSection } from "@/components/ui/form";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useWorkspaceResourceName } from "@/hooks/useAppState";
+import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import {
   PolicyResourceType,
@@ -20,16 +22,35 @@ import {
   ReviewRulePolicySchema,
 } from "@/types/proto-es/v1/org_policy_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { getErrorDetail } from "@/utils/connect";
 import {
   devSqlReviewVersion,
   type SqlReviewVersion,
   setDevSqlReviewVersion,
 } from "@/utils/featureGates";
 
-const VERSION_OPTIONS = [
-  { value: "v1" as const, label: "V1" },
-  { value: "v2" as const, label: "V2" },
-];
+export function SQLReviewVersionBadge() {
+  const { t } = useTranslation();
+  const current = devSqlReviewVersion();
+
+  return (
+    <Tooltip
+      content={t("sql-review.version-switch.description")}
+      render={
+        <span
+          tabIndex={0}
+          className="inline-flex shrink-0 rounded-xs focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+        />
+      }
+    >
+      <Badge className="whitespace-nowrap">
+        {current === "v1"
+          ? t("sql-review.version-switch.v1")
+          : t("sql-review.version-switch.v2")}
+      </Badge>
+    </Tooltip>
+  );
+}
 
 // Dev builds only. The server runs V1's SQL review for a project whose
 // standard rules are all off, so switching writes the workspace standard rules
@@ -39,11 +60,17 @@ export function SQLReviewVersionSwitch() {
   const { t } = useTranslation();
   const workspace = useWorkspaceResourceName();
   const current = devSqlReviewVersion();
+  const next: SqlReviewVersion = current === "v1" ? "v2" : "v1";
   const [target, setTarget] = useState<SqlReviewVersion>();
   const [switching, setSwitching] = useState(false);
+  const switchingRef = useRef(false);
+  const [saveError, setSaveError] = useState("");
 
   const switchVersion = async (version: SqlReviewVersion) => {
+    if (switchingRef.current) return;
+    switchingRef.current = true;
     setSwitching(true);
+    setSaveError("");
     try {
       await useAppStore.getState().upsertPolicy({
         parentPath: workspace,
@@ -59,9 +86,10 @@ export function SQLReviewVersionSwitch() {
           },
         },
       });
-    } catch {
-      // The response middleware reports the failure.
+    } catch (error) {
+      switchingRef.current = false;
       setSwitching(false);
+      setSaveError(getErrorDetail(error) || t("common.failed"));
       return;
     }
     setDevSqlReviewVersion(version);
@@ -69,39 +97,49 @@ export function SQLReviewVersionSwitch() {
   };
 
   return (
-    <FormSection
-      layout="single-column"
-      padding="none"
-      title={t("sql-review.version-switch.self")}
-      description={t("sql-review.version-switch.description")}
-    >
-      <SegmentedControl
-        value={current}
-        options={VERSION_OPTIONS}
-        onValueChange={(version) => {
-          if (version !== current) setTarget(version);
+    <>
+      <Button
+        appearance="outline"
+        className="h-auto whitespace-normal py-2 sm:ml-auto"
+        onClick={() => {
+          setSaveError("");
+          setTarget(next);
         }}
-        ariaLabel={t("sql-review.version-switch.self")}
         disabled={!hasWorkspacePermissionV2("bb.policies.update") || switching}
-      />
-      <AlertDialog
+      >
+        <ArrowLeftRight size={16} className="shrink-0" aria-hidden="true" />
+        {next === "v1"
+          ? t("sql-review.version-switch.to-v1.confirm")
+          : t("sql-review.version-switch.to-v2.confirm")}
+      </Button>
+      <Dialog
         open={target !== undefined}
         onOpenChange={(open) => {
-          if (!open && !switching) setTarget(undefined);
+          if (!open && !switchingRef.current) setTarget(undefined);
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogTitle>
+        <DialogContent>
+          <DialogTitle>
             {target === "v1"
               ? t("sql-review.version-switch.to-v1.title")
               : t("sql-review.version-switch.to-v2.title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
+          </DialogTitle>
+          <DialogDescription>
             {target === "v1"
               ? t("sql-review.version-switch.to-v1.description")
               : t("sql-review.version-switch.to-v2.description")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
+          </DialogDescription>
+          {saveError && (
+            <Alert variant="error" className="mt-4">
+              {saveError}
+            </Alert>
+          )}
+          <div
+            className={cn(
+              "flex justify-end gap-x-2",
+              saveError ? "mt-4" : "mt-6"
+            )}
+          >
             <Button
               appearance="outline"
               disabled={switching}
@@ -119,9 +157,9 @@ export function SQLReviewVersionSwitch() {
                 ? t("sql-review.version-switch.to-v1.confirm")
                 : t("sql-review.version-switch.to-v2.confirm")}
             </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </FormSection>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

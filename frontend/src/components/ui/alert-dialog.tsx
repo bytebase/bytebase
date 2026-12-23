@@ -32,19 +32,23 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   children,
+  layer = "overlay",
   ref,
   ...props
-}: ComponentProps<typeof BaseAlertDialog.Popup>) {
-  usePreserveHigherLayerAccess("overlay");
+}: ComponentProps<typeof BaseAlertDialog.Popup> & {
+  layer?: "overlay" | "agent";
+}) {
+  usePreserveHigherLayerAccess(layer);
 
   return (
-    <BaseAlertDialog.Portal container={getLayerRoot("overlay")}>
+    <BaseAlertDialog.Portal container={getLayerRoot(layer)}>
       <AlertDialogOverlay />
       <BaseAlertDialog.Popup
         ref={ref}
         className={cn(
           `fixed left-1/2 top-1/2 ${LAYER_SURFACE_CLASS} -translate-x-1/2 -translate-y-1/2`,
           "w-full max-w-md",
+          "max-h-[calc(100dvh-2rem)] overflow-y-auto",
           "rounded-sm bg-background p-6 shadow-lg",
           className
         )}

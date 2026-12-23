@@ -10,7 +10,11 @@ import {
   useReviewAIPolicyDraft,
 } from "@/components/sql-review/ReviewAIPolicyField";
 import { SwitchRow } from "@/components/sql-review/SwitchRow";
-import { Alert } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { FormFieldGroup, FormSection } from "@/components/ui/form";
 import { useServerState, useWorkspaceResourceName } from "@/hooks/useAppState";
 import {
@@ -29,7 +33,7 @@ import { hasWorkspacePermissionV2 } from "@/utils";
 export interface WorkspaceAIReview {
   // Whether the review is switched on, or the unsaved choice.
   enabled: boolean;
-  // Whether AI is on for the workspace. While it is off no review runs,
+  // Whether AI is on for the workspace. While it is off no AI review runs,
   // whatever the switch says.
   aiEnabled: boolean;
   // The switch is a field of the AI setting.
@@ -98,27 +102,31 @@ export function useWorkspaceAIReview(): WorkspaceAIReview {
 
 // The workspace policy reaches the review of every project, together with the
 // project's own.
-export function useWorkspaceReviewAIPolicy(
-  enabled: boolean
-): ReviewAIPolicyDraft {
+export function useWorkspaceReviewAIPolicy(): ReviewAIPolicyDraft {
   const workspace = useWorkspaceResourceName();
   return useReviewAIPolicyDraft({
     parentPath: workspace,
     resourceType: PolicyResourceType.WORKSPACE,
     can: hasWorkspacePermissionV2,
-    enabled,
+    enabled: true,
   });
 }
 
+// `standardRules` says whether the standard rules review beside the AI. Beside
+// V1's review policies they do not, the AI review's findings are comments, and
+// its policy is named apart from the SQL review policies.
 export function SQLReviewAIReviewSection({
   aiReview,
   policy,
+  standardRules = true,
 }: {
   aiReview: WorkspaceAIReview;
   policy: ReviewAIPolicyDraft;
+  standardRules?: boolean;
 }) {
   const { t } = useTranslation();
   const { isSaaSMode } = useServerState();
+  const reviewOn = aiReview.aiEnabled && aiReview.enabled;
   // AI is turned on in the general settings, whose AI section shows its
   // controls only to a user who can open that page and read the AI setting.
   const canTurnOnAI =
@@ -132,32 +140,33 @@ export function SQLReviewAIReviewSection({
       layout="single-column"
       padding="none"
       title={t("sql-review.ai-review.self")}
-      description={t("sql-review.ai-review.description")}
+      description={
+        standardRules
+          ? t("sql-review.ai-review.description")
+          : t("sql-review.ai-review.comments-description")
+      }
     >
       {!aiReview.aiEnabled && (
         <Alert
           variant="warning"
-          description={
-            <>
-              {t("sql-review.ai-review.ai-off")}
-              {canTurnOnAI && (
-                <>
-                  {" "}
-                  <RouterLink
-                    to={{
-                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                      hash: "#ai-assistant",
-                      query: {
-                        [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
-                      },
-                    }}
-                    className="text-accent hover:underline"
-                  >
-                    {t("sql-review.ai-review.turn-on-ai")}
-                  </RouterLink>
-                </>
-              )}
-            </>
+          description={t("sql-review.ai-review.ai-off")}
+          actions={
+            canTurnOnAI ? (
+              <AlertActions>
+                <RouterLink
+                  to={{
+                    name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                    hash: "#ai-assistant",
+                    query: {
+                      [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
+                    },
+                  }}
+                  className={alertActionLinkClassName()}
+                >
+                  {t("sql-review.ai-review.turn-on-ai")}
+                </RouterLink>
+              </AlertActions>
+            ) : undefined
           }
         />
       )}
@@ -166,15 +175,21 @@ export function SQLReviewAIReviewSection({
           className="rounded-sm border border-block-border px-4 py-3"
           title={t("sql-review.ai-review.enable.self")}
           description={t("sql-review.ai-review.enable.description")}
-          checked={aiReview.aiEnabled && aiReview.enabled}
+          checked={reviewOn}
           onCheckedChange={aiReview.setEnabled}
           disabled={aiReview.saving}
           readOnly={!aiReview.canEdit}
         />
-        {aiReview.aiEnabled && aiReview.enabled && (
+        {reviewOn && (
           <ReviewAIPolicyField
             policy={policy}
             placeholder={t("sql-review.ai-review.policy.placeholder")}
+            standardRules={standardRules}
+            title={
+              standardRules
+                ? undefined
+                : t("sql-review.ai-review.policy.ai-review-policy")
+            }
           />
         )}
       </FormFieldGroup>

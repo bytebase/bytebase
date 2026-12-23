@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
+import { createContextValues } from "@connectrpc/connect";
 import {
-  Bot,
+  ArrowDown,
+  ArrowUp,
   CircleDot,
   Database,
   GalleryHorizontalEnd,
@@ -28,6 +30,7 @@ import {
   instanceServiceClientConnect,
   projectServiceClientConnect,
 } from "@/api";
+import { silentContextKey } from "@/api/context-key";
 import { router } from "@/app/router";
 import {
   DATABASE_ROUTE_DASHBOARD,
@@ -55,8 +58,12 @@ import {
   WORKSPACE_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
 import { RouterLink } from "@/components/RouterLink";
-import { Alert } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { QuickLinkButton, QuickLinkLink } from "@/components/ui/quick-link";
 import {
@@ -66,6 +73,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Tooltip } from "@/components/ui/tooltip";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import {
   useOptionalCurrentUser,
@@ -389,14 +397,19 @@ function ConfigSheet({
     dragOver.current = index;
   };
 
-  const handleDragEnd = () => {
-    if (dragItem.current === null || dragOver.current === null) return;
+  const reorder = (from: number, to: number) => {
+    if (to < 0 || to >= selected.length || from === to) return;
     // Reorder using the filtered selected IDs, not raw config indices,
     // so stale/hidden IDs in config don't cause index mismatches.
     const selectedIds = selected.map((s) => s.id);
-    const [removed] = selectedIds.splice(dragItem.current, 1);
-    selectedIds.splice(dragOver.current, 0, removed);
+    const [removed] = selectedIds.splice(from, 1);
+    selectedIds.splice(to, 0, removed);
     setConfig(selectedIds);
+  };
+
+  const handleDragEnd = () => {
+    if (dragItem.current === null || dragOver.current === null) return;
+    reorder(dragItem.current, dragOver.current);
     dragItem.current = null;
     dragOver.current = null;
   };
@@ -424,18 +437,55 @@ function ConfigSheet({
               onDragEnter={() => handleDragEnter(i)}
               onDragEnd={handleDragEnd}
               onDragOver={(e: DragEvent) => e.preventDefault()}
-              className="flex items-center justify-between rounded-sm p-2 hover:bg-control-bg cursor-grab"
+              className="flex min-w-0 items-center justify-between gap-2 rounded-sm p-2 hover:bg-control-bg cursor-grab"
             >
-              <div className="flex items-center gap-x-2">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm">
                 <Checkbox
                   checked={true}
+                  aria-label={item.title ?? item.id}
                   disabled={selected.length <= 1}
-                  onCheckedChange={() => uncheck(item.id)}
+                  onCheckedChange={(checked) => !checked && uncheck(item.id)}
                 />
-                <item.icon className="w-5 h-5 text-control-light" />
-                {item.title}
+                <item.icon className="size-5 shrink-0 text-control-light" />
+                <span className="min-w-0 break-words">{item.title}</span>
+              </label>
+              <div className="flex shrink-0 items-center gap-2">
+                <Tooltip
+                  content={t("landing.quick-link.move-up", {
+                    name: item.title ?? item.id,
+                  })}
+                >
+                  <Button
+                    type="button"
+                    appearance="secondary"
+                    aria-label={t("landing.quick-link.move-up", {
+                      name: item.title ?? item.id,
+                    })}
+                    disabled={i === 0}
+                    onClick={() => reorder(i, i - 1)}
+                  >
+                    <ArrowUp />
+                  </Button>
+                </Tooltip>
+                <Tooltip
+                  content={t("landing.quick-link.move-down", {
+                    name: item.title ?? item.id,
+                  })}
+                >
+                  <Button
+                    type="button"
+                    appearance="secondary"
+                    aria-label={t("landing.quick-link.move-down", {
+                      name: item.title ?? item.id,
+                    })}
+                    disabled={i === selected.length - 1}
+                    onClick={() => reorder(i, i + 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                </Tooltip>
+                <GripVertical className="size-5 shrink-0 text-control-light" />
               </div>
-              <GripVertical className="w-5 h-5 text-control-light" />
             </div>
           ))}
 
@@ -444,15 +494,18 @@ function ConfigSheet({
           )}
 
           {unselected.map((item) => (
-            <div
+            <label
               key={item.id}
-              className="flex items-center gap-x-2 rounded-sm p-2 hover:bg-control-bg cursor-pointer"
-              onClick={() => check(item.id)}
+              className="flex min-w-0 cursor-pointer items-center gap-2 rounded-sm p-2 text-sm hover:bg-control-bg"
             >
-              <Checkbox checked={false} />
-              <item.icon className="w-5 h-5 text-control-light" />
-              {item.title}
-            </div>
+              <Checkbox
+                checked={false}
+                aria-label={item.title ?? item.id}
+                onCheckedChange={(checked) => checked && check(item.id)}
+              />
+              <item.icon className="size-5 shrink-0 text-control-light" />
+              <span className="min-w-0 break-words">{item.title}</span>
+            </label>
           ))}
         </SheetBody>
       </SheetContent>
@@ -477,6 +530,8 @@ export function LandingPage(_: Record<string, never> = {}) {
   const { isSaaSMode, version, changelogURL } = useServerState();
   const landingAgentEnabled = isSaaSOrDev(isSaaSMode);
   const canSearchAuditLogs = useWorkspacePermission("bb.auditLogs.search");
+  const canListWorkspaceInstances = useWorkspacePermission("bb.instances.list");
+  const canListWorkspaceDatabases = useWorkspacePermission("bb.databases.list");
   const [setupResources, setSetupResources] = useState<
     "loading" | "present" | "empty" | "unknown"
   >("loading");
@@ -518,26 +573,33 @@ export function LandingPage(_: Record<string, never> = {}) {
           pageSize: 1,
           orderBy: "title",
           showDeleted: false,
-        })
+        }),
+        { contextValues: createContextValues().set(silentContextKey, true) }
       )
       .then(({ projects }) => projects.length > 0);
-    const hasInstance = instanceServiceClientConnect
-      .listInstances(
-        create(ListInstancesRequestSchema, {
-          pageSize: 1,
-          showDeleted: false,
-        })
-      )
-      .then(({ instances }) => instances.length > 0);
-    const hasDatabase = databaseServiceClientConnect
-      .listDatabases(
-        create(ListDatabasesRequestSchema, {
-          parent: workspace.name,
-          pageSize: 1,
-          showDeleted: false,
-        })
-      )
-      .then(({ databases }) => databases.length > 0);
+    const hasInstance = canListWorkspaceInstances
+      ? instanceServiceClientConnect
+          .listInstances(
+            create(ListInstancesRequestSchema, {
+              pageSize: 1,
+              showDeleted: false,
+            }),
+            { contextValues: createContextValues().set(silentContextKey, true) }
+          )
+          .then(({ instances }) => instances.length > 0)
+      : undefined;
+    const hasDatabase = canListWorkspaceDatabases
+      ? databaseServiceClientConnect
+          .listDatabases(
+            create(ListDatabasesRequestSchema, {
+              parent: workspace.name,
+              pageSize: 1,
+              showDeleted: false,
+            }),
+            { contextValues: createContextValues().set(silentContextKey, true) }
+          )
+          .then(({ databases }) => databases.length > 0)
+      : undefined;
     void Promise.allSettled([hasProject, hasInstance, hasDatabase]).then(
       (results) => {
         if (!active) return;
@@ -547,7 +609,11 @@ export function LandingPage(_: Record<string, never> = {}) {
           )
         ) {
           setSetupResources("present");
-        } else if (results.every((result) => result.status === "fulfilled")) {
+        } else if (
+          results.every(
+            (result) => result.status === "fulfilled" && result.value === false
+          )
+        ) {
           setSetupResources("empty");
         } else {
           setSetupResources("unknown");
@@ -557,7 +623,13 @@ export function LandingPage(_: Record<string, never> = {}) {
     return () => {
       active = false;
     };
-  }, [aiEnabled, landingAgentEnabled, workspace?.name]);
+  }, [
+    aiEnabled,
+    canListWorkspaceDatabases,
+    canListWorkspaceInstances,
+    landingAgentEnabled,
+    workspace?.name,
+  ]);
 
   const landingStarterIds = getLandingStarterIds({
     scope: "workspace",
@@ -569,12 +641,6 @@ export function LandingPage(_: Record<string, never> = {}) {
     <>
       <WorkspacePageLayout>
         <div className="flex min-w-0 flex-col gap-y-8">
-          <header className="min-w-0">
-            <h1 className="min-w-0 break-words text-2xl font-bold text-main">
-              {workspace?.title ?? t("landing.workspace")}
-            </h1>
-          </header>
-
           {landingAgentEnabled && aiEnabled && workspace?.name && (
             <LandingAgentComposer
               key={workspace.name}
@@ -590,34 +656,26 @@ export function LandingPage(_: Record<string, never> = {}) {
             <Alert
               role="region"
               aria-label={t("landing.ai-setup.title")}
-              showIcon={false}
-              className="border-block-border bg-background text-main shadow-none"
+              variant="info"
+              actions={
+                <AlertActions>
+                  <RouterLink
+                    to={{
+                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                      hash: "#ai-assistant",
+                      query: {
+                        [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
+                      },
+                    }}
+                    className={alertActionLinkClassName()}
+                  >
+                    {t("landing.ai-setup.action")}
+                  </RouterLink>
+                </AlertActions>
+              }
             >
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-xs bg-accent/10 text-accent">
-                  <Bot className="size-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm font-semibold">
-                    {t("landing.ai-setup.title")}
-                  </h2>
-                  <p className="text-sm text-control-light">
-                    {t("landing.ai-setup.description")}
-                  </p>
-                </div>
-                <RouterLink
-                  to={{
-                    name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                    hash: "#ai-assistant",
-                    query: {
-                      [PRODUCT_INTRO_QUERY_KEY]: AI_ASSISTANT_PRODUCT_INTRO,
-                    },
-                  }}
-                  className={buttonVariants({ size: "sm" })}
-                >
-                  {t("landing.ai-setup.action")}
-                </RouterLink>
-              </div>
+              <h2 className="font-semibold">{t("landing.ai-setup.title")}</h2>
+              <p className="mt-1">{t("landing.ai-setup.description")}</p>
             </Alert>
           )}
 

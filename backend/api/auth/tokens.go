@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/pkg/errors"
+
+	"github.com/bytebase/bytebase/backend/common"
 )
 
 // GenerateOpaqueToken creates a cryptographically random opaque token.
@@ -35,6 +38,17 @@ type claimsMessage struct {
 	// session tokens. Declared here rather than on oauth2ClaimsMessage because
 	// this is the type every verifier parses into.
 	TokenUse string `json:"token_use,omitempty"`
+	// Actor is set on a workload identity token: the external workload acting
+	// as the identity. It is recorded on audit rows and never read for
+	// authorization.
+	Actor *actorClaim `json:"act,omitempty"`
+}
+
+// actorClaim is the RFC 8693 "act" claim, identifying the acting party by the
+// issuer and subject of the OIDC token it presented.
+type actorClaim struct {
+	Issuer  string `json:"iss"`
+	Subject string `json:"sub"`
 }
 
 // oauth2ClaimsMessage extends claimsMessage with OAuth2-specific fields.
@@ -47,10 +61,39 @@ type oauth2ClaimsMessage struct {
 	Scope string `json:"scope,omitempty"`
 }
 
+func (c *claimsMessage) federatedIdentity() *common.FederatedIdentity {
+	if c.Actor == nil {
+		return nil
+	}
+	return &common.FederatedIdentity{Issuer: c.Actor.Issuer, Subject: c.Actor.Subject}
+}
+
 // GenerateAPIToken generates an API token.
 func GenerateAPIToken(userEmail string, workspaceID, secret string) (string, error) {
 	expirationTime := time.Now().Add(apiTokenDuration)
 	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
+}
+
+// GenerateWorkloadIdentityToken generates an API token for a workload identity
+// that carries the external identity it was exchanged for.
+func GenerateWorkloadIdentityToken(email, workspaceID string, federated common.FederatedIdentity, secret string) (string, error) {
+	now := time.Now()
+	claims := &claimsMessage{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Audience:  jwt.ClaimStrings{AccessTokenAudience},
+			ExpiresAt: jwt.NewNumericDate(now.Add(apiTokenDuration)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			Issuer:    issuer,
+			Subject:   email,
+		},
+		WorkspaceID: workspaceID,
+		Actor:       &actorClaim{Issuer: federated.Issuer, Subject: federated.Subject},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	token.Header["kid"] = keyID
+
+	return token.SignedString([]byte(secret))
 }
 
 // GenerateAccessToken generates an access token for web.
@@ -59,9 +102,27 @@ func GenerateAccessToken(userEmail string, workspaceID string, secret string, to
 	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
 }
 
-// GenerateMFATempToken generates a temporary token for MFA.
-func GenerateMFATempToken(userEmail string, secret string, tokenDuration time.Duration) (string, error) {
-	return GenerateMFATempTokenWithLoginMethod(userEmail, "", secret, tokenDuration)
+// AccessTokenExpiry returns when a parsed access token stops being accepted, or an
+// error if it already has. That is never later than AccessTokenDuration after it
+// was issued: tokens issued while the lifetime was configurable can carry an
+// expiry days away.
+func AccessTokenExpiry(claims jwt.Claims) (time.Time, error) {
+	issuedAt, err := claims.GetIssuedAt()
+	if err != nil || issuedAt == nil {
+		return time.Time{}, errors.New("access token has no valid issue time")
+	}
+	expiry := issuedAt.Add(AccessTokenDuration)
+	expiresAt, err := claims.GetExpirationTime()
+	if err != nil {
+		return time.Time{}, errors.New("access token has no valid expiry")
+	}
+	if expiresAt != nil && expiresAt.Before(expiry) {
+		expiry = expiresAt.Time
+	}
+	if !time.Now().Before(expiry) {
+		return time.Time{}, errors.New("access token expired")
+	}
+	return expiry, nil
 }
 
 // GenerateMFATempTokenWithLoginMethod generates a temporary token for MFA with the original login method.

@@ -1,5 +1,5 @@
 import type { Announcement } from "@/types/proto-es/v1/setting_service_pb";
-import { colorToHex } from "@/utils";
+import { colorToHex } from "@/utils/css";
 
 export interface AnnouncementTheme {
   background: string;
@@ -17,9 +17,17 @@ export const ANNOUNCEMENT_PRESETS: Record<
   AnnouncementPresetKey,
   AnnouncementTheme
 > = {
-  info: { background: "#4f46e5", text: "#ffffff" },
-  warning: { background: "#f59e0b", text: "#ffffff" },
-  critical: { background: "#dc2626", text: "#ffffff" },
+  info: { background: "#2b66ff", text: "#ffffff" },
+  warning: { background: "#95450f", text: "#ffffff" },
+  critical: { background: "#b8261e", text: "#ffffff" },
+};
+
+// Saved announcements store colors, not preset keys. Recognize earlier presets
+// in the selector without changing their stored colors or preview.
+const LEGACY_PRESET_BACKGROUNDS: Record<AnnouncementPresetKey, string> = {
+  info: "#4f46e5",
+  warning: "#f59e0b",
+  critical: "#dc2626",
 };
 
 export const ANNOUNCEMENT_PRESET_KEYS: AnnouncementPresetKey[] = [
@@ -47,17 +55,16 @@ export function resolveAnnouncementTheme(
   return ANNOUNCEMENT_PRESETS.info;
 }
 
-/**
- * Returns the preset key whose theme exactly match the given theme, or
- * `"custom"` when no preset matches. Used by the admin UI to highlight the
- * selected option.
- */
 export function matchPresetKey(
   theme: AnnouncementTheme
 ): AnnouncementPresetKey | "custom" {
   for (const key of ANNOUNCEMENT_PRESET_KEYS) {
     const preset = ANNOUNCEMENT_PRESETS[key];
-    if (preset.background === theme.background && preset.text === theme.text) {
+    if (
+      theme.text === preset.text &&
+      (theme.background === preset.background ||
+        theme.background === LEGACY_PRESET_BACKGROUNDS[key])
+    ) {
       return key;
     }
   }

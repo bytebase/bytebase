@@ -153,8 +153,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.setIamPolicy";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Adds a webhook to a project for notifications.
@@ -286,7 +285,7 @@ message SearchProjectsRequest {
   //
   // Supported filters:
   // - name: the project name, support "==" and ".contains()" operator.
-  // - resource_id: the project id, support "==" and ".contains()" operator.
+  // - resource_id: the project id, support "==", "in [xx]" and ".contains()" operator.
   // - exclude_default: if not include the default project, should be "true" or "false", support "==" operator.
   // - state: check the State enum for the values, support "==" operator.
   // - labels.{key}: the project label, support "==" and "in" operators.
@@ -295,6 +294,7 @@ message SearchProjectsRequest {
   // name == "project name"
   // name.contains("project name")
   // resource_id == "project id"
+  // resource_id in ["project id 1", "project id 2"]
   // resource_id.contains("project id")
   // exclude_default == true
   // state == "DELETED"
@@ -467,7 +467,7 @@ message Project {
   }
 
   // The maximum number of databases to sample during CI data validation and
-  // AI review. Without specification, sampling is disabled, resulting in full
+  // SQL review. Without specification, sampling is disabled, resulting in full
   // validation.
   int32 ci_sampling_size = 16;
 

@@ -1,2 +1,13 @@
+- id: bb.email
+- id: bb.phone
+- id: bb.person_name
+- id: bb.address
+- id: bb.birth_date
+- id: bb.national_id
+- id: bb.credit_card
+- id: bb.bank_account
+- id: bb.ip_address
+- id: bb.secret
+- id: bb.sensitive
 - id: bb.default
 - id: bb.default-partial

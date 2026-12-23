@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { ProjectLabel } from "@/components/ProjectLabel";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
 import {
@@ -74,6 +75,8 @@ export interface ProjectTableProps {
    * `ctrl`/`meta` modifiers for "open in new tab".
    */
   readonly onRowClick?: (project: Project, event: ProjectRowClickEvent) => void;
+  /** Stacks the ID below the title on narrow picker surfaces. */
+  readonly pickerLayout?: boolean;
   readonly className?: string;
 }
 
@@ -105,6 +108,7 @@ export function ProjectTable({
   sortOrder,
   onSortChange,
   onRowClick,
+  pickerLayout = false,
   className,
 }: ProjectTableProps) {
   const { t } = useTranslation();
@@ -199,9 +203,15 @@ export function ProjectTable({
           ) : showLeadingCheck ? (
             <TableHead className="w-8 px-2" />
           ) : null}
-          <TableHead className="min-w-[128px]">{t("common.id")}</TableHead>
           <TableHead
-            className="min-w-[200px]"
+            className={cn(
+              pickerLayout ? "hidden w-2/5 sm:table-cell" : "min-w-[128px]"
+            )}
+          >
+            {t("common.id")}
+          </TableHead>
+          <TableHead
+            className={cn(!pickerLayout && "min-w-[200px]")}
             sortable={!!onSortChange}
             sortActive={sortKey === "title"}
             sortDir={sortOrder}
@@ -254,6 +264,7 @@ export function ProjectTable({
               showLabels={showLabels}
               showState={showState}
               showActions={showActions}
+              pickerLayout={pickerLayout}
               keyword={keyword}
               onToggleRow={handleToggleRow}
               onRowClick={onRowClick ? handleRowClick : undefined}
@@ -275,6 +286,7 @@ interface ProjectRowViewProps {
   showLabels: boolean;
   showState: boolean;
   showActions: boolean;
+  pickerLayout: boolean;
   keyword: string;
   onToggleRow: (name: string) => void;
   onRowClick?: (project: Project, event: ProjectRowClickEvent) => void;
@@ -290,6 +302,7 @@ const ProjectRowView = memo(function ProjectRowView({
   showLabels,
   showState,
   showActions,
+  pickerLayout,
   keyword,
   onToggleRow,
   onRowClick,
@@ -311,6 +324,7 @@ const ProjectRowView = memo(function ProjectRowView({
   );
   return (
     <TableRow
+      aria-current={isCurrent ? "true" : undefined}
       className={cn(onRowClick && "cursor-pointer")}
       onClick={onRowClick ? (event) => onRowClick?.(project, event) : undefined}
     >
@@ -337,22 +351,43 @@ const ProjectRowView = memo(function ProjectRowView({
           {isCurrent ? <Check className="size-4 text-accent" /> : null}
         </TableCell>
       ) : null}
-      <TableCell>{resourceIdContent}</TableCell>
-      <TableCell>
+      <TableCell className={cn(pickerLayout && "hidden sm:table-cell")}>
+        {resourceIdContent}
+      </TableCell>
+      <TableCell className={cn(pickerLayout && "min-w-0")}>
         <div className="flex items-center gap-x-2 min-w-0">
-          <ProjectLabel
-            projectName={project.name}
-            link={!onRowClick}
-            className="min-w-0 block hover:underline"
-          >
-            {titleContent}
-          </ProjectLabel>
+          {onRowClick ? (
+            <Button
+              type="button"
+              appearance="secondary"
+              className="h-auto min-w-0 max-w-full justify-start p-0 text-left font-normal hover:underline"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRowClick(project, event);
+              }}
+            >
+              {titleContent}
+            </Button>
+          ) : (
+            <ProjectLabel
+              projectName={project.name}
+              link
+              className="min-w-0 block hover:underline"
+            >
+              {titleContent}
+            </ProjectLabel>
+          )}
           {!showState && project.state === State.DELETED ? (
             <Badge variant="warning" className="text-xs shrink-0">
               {t("common.archived")}
             </Badge>
           ) : null}
         </div>
+        {pickerLayout ? (
+          <div className="min-w-0 text-xs text-control-light sm:hidden">
+            {resourceIdContent}
+          </div>
+        ) : null}
       </TableCell>
       {showLabels ? (
         <TableCell className="hidden md:table-cell">

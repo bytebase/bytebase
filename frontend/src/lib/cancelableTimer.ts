@@ -4,7 +4,6 @@
 export type CancelableTimer = {
   start: () => void;
   stop: () => void;
-  elapsedMS: () => number;
   expired: () => boolean;
 };
 
@@ -19,7 +18,6 @@ export const createCancelableTimer = (timeoutMS: number): CancelableTimer => {
     stop: () => {
       running = false;
     },
-    elapsedMS: () => (running ? Date.now() - startTS : 0),
     expired: () => running && Date.now() - startTS > timeoutMS,
   };
 };

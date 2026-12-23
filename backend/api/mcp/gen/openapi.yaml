@@ -1034,7 +1034,7 @@ paths:
         - bytebase.v1.DatabaseCatalogService
       summary: UpdateDatabaseCatalog
       description: |-
-        Updates catalog metadata such as classifications and labels.
+        Updates catalog metadata such as classifications and semantic types.
          Permissions required: bb.databaseCatalogs.update
       operationId: bytebase.v1.DatabaseCatalogService.UpdateDatabaseCatalog
       parameters:
@@ -2061,6 +2061,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.ListGroupsResponse'
+  /bytebase.v1.GroupService/SearchGroups:
+    post:
+      tags:
+        - bytebase.v1.GroupService
+      summary: SearchGroups
+      description: |-
+        Searches the groups the caller can read: every group with the bb.groups.get
+         permission, otherwise the groups the caller is a member of. A group the
+         caller cannot read is left out, as if it did not exist.
+         Permissions required: bb.groups.get OR caller is the group member
+      operationId: bytebase.v1.GroupService.SearchGroups
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.SearchGroupsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bytebase.v1.SearchGroupsResponse'
   /bytebase.v1.GroupService/UpdateGroup:
     post:
       tags:
@@ -2604,6 +2647,47 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/google.protobuf.Empty'
+  /bytebase.v1.InstanceService/DiscoverNeonBranches:
+    post:
+      tags:
+        - bytebase.v1.InstanceService
+      summary: DiscoverNeonBranches
+      description: |-
+        Discovers each Neon project's default branch without persisting the management API key.
+         Permissions required: bb.instances.create
+      operationId: bytebase.v1.InstanceService.DiscoverNeonBranches
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.DiscoverNeonBranchesRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bytebase.v1.DiscoverNeonBranchesResponse'
   /bytebase.v1.InstanceService/GetInstance:
     post:
       tags:
@@ -2645,6 +2729,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.Instance'
+  /bytebase.v1.InstanceService/ImportInstances:
+    post:
+      tags:
+        - bytebase.v1.InstanceService
+      summary: ImportInstances
+      description: |-
+        Registers instances resolved from a vendor's control plane. Synchronous;
+         entries succeed or fail independently and successes are not rolled back.
+         Registration does not wait for instance synchronization.
+         Permissions required: bb.instances.create
+      operationId: bytebase.v1.InstanceService.ImportInstances
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.ImportInstancesRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bytebase.v1.ImportInstancesResponse'
   /bytebase.v1.InstanceService/ListInstanceDatabase:
     post:
       tags:
@@ -3180,15 +3307,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.Issue'
+  /bytebase.v1.IssueService/GetIssueComment:
+    post:
+      tags:
+        - bytebase.v1.IssueService
+      summary: GetIssueComment
+      description: |-
+        Gets a comment on an issue: an event, a root comment or a reply.
+         The web address of a comment is its plan's page followed by
+         #issueComments/{issueComment}; the plan's issue field and that fragment,
+         joined by a slash, are the comment's name.
+         Permissions required: bb.issueComments.list
+      operationId: bytebase.v1.IssueService.GetIssueComment
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.GetIssueCommentRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/bytebase.v1.IssueComment'
   /bytebase.v1.IssueService/GetReviewRun:
     post:
       tags:
         - bytebase.v1.IssueService
       summary: GetReviewRun
       description: |-
-        Gets the current run of one reviewer on an issue. The run carries
-         execution status only; review results are issue comments. A reviewer
-         that has never run on the issue is NOT_FOUND.
+        Gets the review run of an issue. The run carries the execution state
+         only; review results are issue comments. An issue the review has never
+         run on is NOT_FOUND.
          Permissions required: bb.reviewRuns.get
       operationId: bytebase.v1.IssueService.GetReviewRun
       parameters:
@@ -3441,11 +3612,11 @@ paths:
         - bytebase.v1.IssueService
       summary: RunReview
       description: |-
-        Triggers a review run. The slot is reset unconditionally: a RUNNING
-         execution is superseded (its completion is fenced off), the attempt
-         number is bumped, and the returned run is AVAILABLE.
+        Starts the review of an issue. It replaces the current run
+         unconditionally: an execution in flight is superseded (its completion is
+         fenced off), and the returned run is RUNNING.
          Review results are not returned by this RPC: they are posted as issue
-         comments. The returned run carries execution status only, and
+         comments. The returned run carries the execution state only, and
          GetReviewRun reads it back.
          The audit log is the only record of who triggered a run.
          Permissions required: bb.reviewRuns.run
@@ -7587,9 +7758,8 @@ paths:
         - bytebase.v1.SubscriptionService
       summary: GetSubscription
       description: |-
-        GetSubscription returns the current subscription.
-         If there is no license, we will return a free plan subscription without expiration time.
-         If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+        Returns the workspace policy. Without an active license, self-hosted
+         workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
       operationId: bytebase.v1.SubscriptionService.GetSubscription
       parameters:
         - name: Connect-Protocol-Version
@@ -7662,45 +7832,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.ListPurchasePlansResponse'
-  /bytebase.v1.SubscriptionService/StartTrial:
-    post:
-      tags:
-        - bytebase.v1.SubscriptionService
-      summary: StartTrial
-      description: StartTrial starts a free trial for an eligible SaaS workspace.
-      operationId: bytebase.v1.SubscriptionService.StartTrial
-      parameters:
-        - name: Connect-Protocol-Version
-          in: header
-          description: Define the version of the Connect protocol
-          schema:
-            $ref: '#/components/schemas/connect-protocol-version'
-          example: 1
-        - name: Connect-Timeout-Ms
-          in: header
-          description: Define the timeout, in ms
-          schema:
-            $ref: '#/components/schemas/connect-timeout-header'
-          example: 1000
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/bytebase.v1.StartTrialRequest'
-        required: true
-      responses:
-        default:
-          description: Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/connect.error'
-        "200":
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/bytebase.v1.Subscription'
   /bytebase.v1.SubscriptionService/UpdatePurchase:
     post:
       tags:
@@ -9750,6 +9881,13 @@ components:
                 - $ref: '#/components/schemas/bytebase.v1.Algorithm.RangeMask'
               title: range_mask
           title: range_mask
+        - type: object
+          properties:
+            sha256Mask:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.Algorithm.SHA256Mask'
+              title: sha256_mask
+          title: sha256_mask
       unevaluatedProperties: false
       not:
         allOf:
@@ -9762,6 +9900,8 @@ components:
                   - md5Mask
               - required:
                   - rangeMask
+              - required:
+                  - sha256Mask
           - not:
               oneOf:
                 - required:
@@ -9772,6 +9912,8 @@ components:
                     - md5Mask
                 - required:
                     - rangeMask
+                - required:
+                    - sha256Mask
       title: Algorithm
     bytebase.v1.Algorithm.FullMask:
       type: object
@@ -9802,6 +9944,9 @@ components:
         substitution:
           type: string
           title: substitution
+          description: |-
+            substitution is the string used to replace the masked portion, the
+             max length of the string is 16 bytes.
       title: InnerOuterMask
       additionalProperties: false
     bytebase.v1.Algorithm.InnerOuterMask.MaskType:
@@ -9820,6 +9965,7 @@ components:
           description: salt is the salt value to generate a different hash that with the word alone.
       title: MD5Mask
       additionalProperties: false
+      description: Deprecated for new rules; retained for backward compatibility.
     bytebase.v1.Algorithm.RangeMask:
       type: object
       properties:
@@ -9857,6 +10003,13 @@ components:
           description: substitution is the string used to replace the OriginalValue[start:end).
       title: Slice
       additionalProperties: false
+    bytebase.v1.Algorithm.SHA256Mask:
+      type: object
+      title: SHA256Mask
+      additionalProperties: false
+      description: |-
+        Replaces values with their lowercase hex-encoded SHA-256 digest using a
+         cryptographically random salt generated once per query execution.
     bytebase.v1.Announcement:
       type: object
       properties:
@@ -10228,6 +10381,14 @@ components:
             MCP delegation provenance. Present exactly when the audited call arrived
              through the MCP server's delegated credential; never set for public API
              calls. Presence of this message is the MCP-origin marker.
+          readOnly: true
+        federatedIdentity:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.FederatedIdentity'
+          title: federated_identity
+          description: |-
+            The external workload behind a workload identity. Set on a successful
+             token exchange and on every call made with the token it issued.
           readOnly: true
       title: AuditLog
       additionalProperties: false
@@ -10959,6 +11120,10 @@ components:
           type: string
           title: comment
           description: Optional free-form comment. Max 500 chars (Stripe limit).
+        etag:
+          type: string
+          title: etag
+          description: Required for CLOUD. Cancel only the subscription the caller reviewed.
       title: CancelPurchaseRequest
       additionalProperties: false
     bytebase.v1.ChangePasswordRequest:
@@ -11045,6 +11210,34 @@ components:
           type: string
           title: expression
           description: The expression is the expression of a check constraint.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a check constraint.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: |-
+            Whether the check constraint is NOT ENFORCED, or disabled by SQL Server's
+             NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the check constraint is enforced but the rows that existed when it
+             was added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: |-
+            Whether the check constraint is NOT FOR REPLICATION. SQL Server specific
+             field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table holds the check constraint only because a table it
+             inherits from does. PostgreSQL specific field.
       title: CheckConstraintMetadata
       additionalProperties: false
       description: CheckConstraintMetadata is the metadata for check constraints.
@@ -11146,6 +11339,55 @@ components:
       title: CheckResult
       additionalProperties: false
       description: Check result for a single release file on a target database.
+    bytebase.v1.CollationMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a collation.
+        provider:
+          type: string
+          title: provider
+          description: |-
+            The provider is the locale provider of a collation as PostgreSQL's
+             collprovider states it: "c" libc, "i" ICU, "b" builtin, or "d" the
+             database default.
+        locale:
+          type: string
+          title: locale
+          description: The locale is the locale an ICU or builtin provider resolves.
+        lcCollate:
+          type: string
+          title: lc_collate
+          description: The lc_collate is the LC_COLLATE a libc provider sorts with.
+        lcCtype:
+          type: string
+          title: lc_ctype
+          description: The lc_ctype is the LC_CTYPE a libc provider classifies with.
+        deterministic:
+          type:
+            - boolean
+            - "null"
+          title: deterministic
+          description: |-
+            Whether the collation tells two different strings apart. Unset when the
+             engine does not state it.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a collation.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this collation during schema dump operations.
+        rules:
+          type: string
+          title: rules
+          description: The rules is the ICU rules a collation tailors its locale with.
+      title: CollationMetadata
+      additionalProperties: false
+      description: CollationMetadata is the metadata for a PostgreSQL collation.
     bytebase.v1.ColumnCatalog:
       type: object
       properties:
@@ -11157,13 +11399,6 @@ components:
           type: string
           title: semantic_type
           description: The semantic type describing the data purpose.
-        labels:
-          type: object
-          title: labels
-          additionalProperties:
-            type: string
-            title: value
-          description: User-defined labels for this column.
         classification:
           type: string
           title: classification
@@ -11177,6 +11412,24 @@ components:
       title: ColumnCatalog
       additionalProperties: false
       description: Column metadata within a table.
+    bytebase.v1.ColumnFamilyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the column family.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns are the columns of the column family.
+      title: ColumnFamilyMetadata
+      additionalProperties: false
+      description: |-
+        ColumnFamilyMetadata is a CockroachDB column family: the columns stored
+         together in one key-value pair.
     bytebase.v1.ColumnMetadata:
       type: object
       properties:
@@ -11192,6 +11445,8 @@ components:
         hasDefault:
           type: boolean
           title: has_default
+          description: Whether default is non-empty. Ignored on input, where default alone decides.
+          readOnly: true
         default:
           type: string
           title: default
@@ -11290,6 +11545,102 @@ components:
           type: boolean
           title: is_invisible
           description: Whether the column is invisible (hidden from SELECT *), MySQL 8.0.23+ only.
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of a foreign table column's options, each
+             "key=value" with the value unquoted. PostgreSQL specific field.
+        collationSchema:
+          type: string
+          title: collation_schema
+          description: |-
+            The collation_schema is the schema of the user-defined collation a column
+             names, empty for a collation in pg_catalog. PostgreSQL specific field.
+        defaultDropped:
+          type: boolean
+          title: default_dropped
+          description: |-
+            Whether an explicit ALTER COLUMN DROP DEFAULT removed the default on a
+             nullable column. MySQL, OceanBase and TiDB specific field.
+        generatedInvisiblePrimaryKey:
+          type: boolean
+          title: generated_invisible_primary_key
+          description: |-
+            Whether the column is a generated invisible primary key (my_row_id).
+             MySQL specific field.
+        notSecondary:
+          type: boolean
+          title: not_secondary
+          description: Whether the column is NOT SECONDARY. MySQL specific field.
+        isRowguidcol:
+          type: boolean
+          title: is_rowguidcol
+          description: Whether the column is its table's ROWGUIDCOL. SQL Server specific field.
+        characterSetInherited:
+          type:
+            - boolean
+            - "null"
+          title: character_set_inherited
+          description: |-
+            Whether the column's character set is inherited from its table rather
+             than declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+        collationInherited:
+          type:
+            - boolean
+            - "null"
+          title: collation_inherited
+          description: |-
+            Whether the column's collation is inherited from its table rather than
+             declared. Unset when the sync did not record it. MySQL and OceanBase
+             specific field.
+        withoutSystemVersioning:
+          type: boolean
+          title: without_system_versioning
+          description: |-
+            Whether the column of a system-versioned table is declared WITHOUT SYSTEM
+             VERSIONING. MariaDB specific field.
+        sparse:
+          type: boolean
+          title: sparse
+          description: Whether the column is SPARSE. SQL Server specific field.
+        inherited:
+          type: boolean
+          title: inherited
+          description: |-
+            Whether the table has the column only because a table it inherits from
+             does. PostgreSQL specific field.
+        notNullConstraintName:
+          type: string
+          title: not_null_constraint_name
+          description: |-
+            The name of the column's NOT NULL constraint. Empty when the column is
+             nullable or the server catalogs no such constraint. PostgreSQL 18 and later.
+        notNullNoInherit:
+          type: boolean
+          title: not_null_no_inherit
+          description: |-
+            Whether the column's NOT NULL constraint is NO INHERIT. PostgreSQL 18 and
+             later.
+        notNullNotValidated:
+          type: boolean
+          title: not_null_not_validated
+          description: |-
+            Whether the column's NOT NULL constraint is NOT VALID. PostgreSQL 18 and
+             later.
+        notNullInherited:
+          type: boolean
+          title: not_null_inherited
+          description: |-
+            Whether the table has the column's NOT NULL constraint only because a
+             table it inherits from does. PostgreSQL 18 and later.
+        notNullConstraintComment:
+          type: string
+          title: not_null_constraint_comment
+          description: The comment on the column's NOT NULL constraint. PostgreSQL 18 and later.
       title: ColumnMetadata
       additionalProperties: false
       description: ColumnMetadata is the metadata for columns.
@@ -11341,6 +11692,10 @@ components:
           type: string
           title: comment
           description: The comment describing the composite type.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this composite type during schema dump operations.
       title: CompositeTypeMetadata
       additionalProperties: false
     bytebase.v1.ConfirmRecoveryCodesRequest:
@@ -11623,6 +11978,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: Total seats, including the plan's free allowance. CLOUD bills only the excess.
       title: CreatePurchaseRequest
       additionalProperties: false
     bytebase.v1.CreateReleaseRequest:
@@ -12712,6 +13068,73 @@ components:
           type: string
           title: search_path
           description: The search_path is the search path of a PostgreSQL database.
+        eventTriggers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.EventTriggerMetadata'
+          title: event_triggers
+          description: |-
+            The event_triggers is the list of event triggers in a database.
+             PostgreSQL specific field.
+        datashare:
+          type: boolean
+          title: datashare
+          description: Whether the database belongs to a datashare. Redshift specific field.
+        serviceName:
+          type: string
+          title: service_name
+          description: The service_name is the service name of a database. Oracle specific field.
+        linkedDatabases:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.LinkedDatabaseMetadata'
+          title: linked_databases
+          description: The linked_databases is the list of database links of a database.
+        defaultSchema:
+          type: string
+          title: default_schema
+          description: |-
+            The default_schema is the default schema of the user that syncs the
+             database, where an unqualified name is created and looked up first. SQL
+             Server specific field.
+        foreignServers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ForeignServerMetadata'
+          title: foreign_servers
+          description: |-
+            The foreign_servers is the list of foreign servers of a database.
+             PostgreSQL specific field.
+        foreignDataWrappers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ForeignDataWrapperMetadata'
+          title: foreign_data_wrappers
+          description: |-
+            The foreign_data_wrappers is the list of foreign data wrappers a database
+             declares itself, excluding those an extension provides. PostgreSQL
+             specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the database's PLACEMENT POLICY. TiDB
+             specific field.
+        tiflashReplicaCount:
+          type: integer
+          title: tiflash_replica_count
+          format: int32
+          description: |-
+            The tiflash_replica_count is the database's TIFLASH REPLICA count. TiDB
+             specific field.
+        tiflashLocationLabels:
+          type: array
+          items:
+            type: string
+          title: tiflash_location_labels
+          description: |-
+            The tiflash_location_labels is the LOCATION LABELS of the database's
+             TiFlash replicas. TiDB specific field.
       title: DatabaseMetadata
       additionalProperties: false
       description: DatabaseMetadata is the metadata for databases.
@@ -13050,11 +13473,13 @@ components:
           title: changelog
         - type: object
           properties:
-            schema:
+            database:
               type: string
-              title: schema
-              description: The target schema.
-          title: schema
+              title: database
+              description: |-
+                The database whose latest synced schema is the target.
+                 Format: instances/{instance}/databases/{database} or projects/{project}/instances/{instance}/databases/{database}
+          title: database
       unevaluatedProperties: false
       not:
         allOf:
@@ -13062,13 +13487,13 @@ components:
               - required:
                   - changelog
               - required:
-                  - schema
+                  - database
           - not:
               oneOf:
                 - required:
                     - changelog
                 - required:
-                    - schema
+                    - database
       properties:
         name:
           type: string
@@ -13130,13 +13555,31 @@ components:
           type: integer
           title: srid
           format: int32
-          description: Spatial reference system identifier (SRID)
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input. A column's SRID is ColumnMetadata.srid.
+          deprecated: true
         constraints:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.DimensionConstraint'
           title: constraints
-          description: Coordinate system constraints
+          description: |-
+            Not stored: no engine's sync reports it and no DDL uses it, so it is never
+             returned and is ignored on input.
+          deprecated: true
+        operatorClass:
+          type: string
+          title: operator_class
+          description: PostgreSQL operator class, e.g. gist_geometry_ops_nd.
+        layerGtype:
+          type: string
+          title: layer_gtype
+          description: Oracle geometry type constraint, e.g. POINT or POLYGON.
+        parallelBuild:
+          type: boolean
+          title: parallel_build
+          description: Whether the index is built in parallel.
       title: DimensionalConfig
       additionalProperties: false
       description: DimensionalConfig defines dimensional and constraint parameters for spatial indexes.
@@ -13161,6 +13604,108 @@ components:
       required:
         - name
       additionalProperties: false
+    bytebase.v1.DiscoverNeonBranchesRequest:
+      type: object
+      properties:
+        parent:
+          type:
+            - string
+            - "null"
+          title: parent
+          description: |-
+            The parent, which owns this collection of instances.
+             Format: projects/{project}. If omitted, branches are discovered for the
+             workspace collection.
+        apiKey:
+          type: string
+          title: api_key
+          description: Used only during this request and never persisted.
+        projectId:
+          type: string
+          title: project_id
+          description: (OPTIONAL) Neon project filter. Required for project-scoped Neon keys.
+        pageSize:
+          type: integer
+          title: page_size
+          format: int32
+          description: (OPTIONAL) Defaults to 50. Values above 100 are capped; negative values are invalid.
+        pageToken:
+          type: string
+          title: page_token
+          description: |-
+            (OPTIONAL) Opaque continuation token containing no credentials. The destination and
+             project filter must match the original request; page size may change.
+      title: DiscoverNeonBranchesRequest
+      required:
+        - apiKey
+      additionalProperties: false
+    bytebase.v1.DiscoverNeonBranchesResponse:
+      type: object
+      properties:
+        branches:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.NeonBranch'
+          title: branches
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: Only an empty token indicates completion; a page may contain zero branches.
+        failures:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.NeonProjectDiscoveryFailure'
+          title: failures
+          description: Projects that could not be enumerated must not be interpreted as empty.
+      title: DiscoverNeonBranchesResponse
+      additionalProperties: false
+    bytebase.v1.DomainMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a domain.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the type the domain is over, with its modifiers,
+             schema-qualified when it is not a pg_catalog type.
+        collation:
+          type: string
+          title: collation
+          description: |-
+            The collation is the collation the domain declares, when it is not its
+             base type's.
+        default:
+          type: string
+          title: default
+          description: The default is the default expression of a domain.
+        notNull:
+          type: boolean
+          title: not_null
+          description: Whether the domain is NOT NULL.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of check constraints of a domain. An
+             expression ends with NOT VALID for a constraint that has not validated
+             existing values.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a domain.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this domain during schema dump operations.
+      title: DomainMetadata
+      additionalProperties: false
+      description: DomainMetadata is the metadata for a PostgreSQL domain.
     bytebase.v1.EmailSetting:
       type: object
       anyOf:
@@ -13395,6 +13940,52 @@ components:
           description: The comment is the comment of an event.
       title: EventMetadata
       additionalProperties: false
+    bytebase.v1.EventTriggerMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of an event trigger.
+        event:
+          type: string
+          title: event
+          description: The event is the event an event trigger fires on, e.g. "ddl_command_end".
+        tags:
+          type: array
+          items:
+            type: string
+          title: tags
+          description: |-
+            The tags is the list of command tags an event trigger filters on, e.g.
+             "CREATE TABLE".
+        functionSchema:
+          type: string
+          title: function_schema
+          description: The function_schema is the schema of the function an event trigger runs.
+        functionName:
+          type: string
+          title: function_name
+          description: The function_name is the name of the function an event trigger runs.
+        enabled:
+          type: boolean
+          title: enabled
+          description: Whether the event trigger is enabled.
+        definition:
+          type: string
+          title: definition
+          description: The definition is the full CREATE EVENT TRIGGER statement.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of an event trigger.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this event trigger during schema dump operations.
+      title: EventTriggerMetadata
+      additionalProperties: false
+      description: EventTriggerMetadata is the metadata for a PostgreSQL event trigger.
     bytebase.v1.ExchangeTokenRequest:
       type: object
       properties:
@@ -13421,6 +14012,28 @@ components:
           description: Bytebase access token.
       title: ExchangeTokenResponse
       additionalProperties: false
+    bytebase.v1.ExcludeConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of an EXCLUDE constraint.
+        expression:
+          type: string
+          title: expression
+          description: |-
+            The expression is the full constraint definition including the EXCLUDE
+             keyword, e.g. "EXCLUDE USING gist (room_id WITH =, during WITH &&)".
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of an EXCLUDE constraint.
+      title: ExcludeConstraintMetadata
+      additionalProperties: false
+      description: |-
+        ExcludeConstraintMetadata is the metadata for a PostgreSQL EXCLUDE
+         constraint.
     bytebase.v1.ExportAuditLogsRequest:
       type: object
       properties:
@@ -13666,8 +14279,103 @@ components:
             $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
           title: columns
           description: The columns is the ordered list of columns in a foreign table.
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of foreign table options, each "key=value" with
+             the value unquoted. PostgreSQL specific field.
+        location:
+          type: string
+          title: location
+          description: |-
+            The location is the LOCATION of an external table. OceanBase specific
+             field.
+        format:
+          type: string
+          title: format
+          description: |-
+            The format is the FORMAT clause of an external table without the FORMAT
+             keyword and its parentheses, e.g. "TYPE = 'CSV'". OceanBase specific
+             field.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this external table during schema dump operations.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of check constraints on a foreign
+             table.
+        pattern:
+          type: string
+          title: pattern
+          description: |-
+            The pattern is the PATTERN file filter of an external table. OceanBase
+             specific field.
+        triggers:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TriggerMetadata'
+          title: triggers
+          description: The triggers is the list of triggers on a foreign table.
+        autoRefresh:
+          type: string
+          title: auto_refresh
+          description: |-
+            The auto_refresh is the AUTO_REFRESH policy of an external table, e.g.
+             "IMMEDIATE". OceanBase specific field.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a foreign table.
       title: ExternalTableMetadata
       additionalProperties: false
+    bytebase.v1.FeatureGroup:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+      title: FeatureGroup
+      additionalProperties: false
+      description: A set of features that a plan can include by name.
+    bytebase.v1.FeatureRequirement:
+      type: object
+      properties:
+        feature:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: feature
+        minimumPlan:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: minimum_plan
+          description: First eligible upgrade target that includes this feature.
+      title: FeatureRequirement
+      additionalProperties: false
+      description: A display hint, not an access check. Plans need not inherit each other's features.
+    bytebase.v1.FederatedIdentity:
+      type: object
+      properties:
+        issuer:
+          type: string
+          title: issuer
+          description: The token's "iss" claim, e.g. "https://token.actions.githubusercontent.com".
+        subject:
+          type: string
+          title: subject
+          description: The token's "sub" claim, e.g. "repo:my-org/app:ref:refs/heads/main".
+      title: FederatedIdentity
+      additionalProperties: false
+      description: The verified OIDC identity a workload identity token was exchanged for.
     bytebase.v1.FieldMapping:
       type: object
       properties:
@@ -13695,6 +14403,38 @@ components:
         FieldMapping saves the field names from user info API of identity provider.
          As we save all raw json string of user info response data into `principal.idp_user_info`,
          we can extract the relevant data based with `FieldMapping`.
+    bytebase.v1.ForeignDataWrapperMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a foreign data wrapper.
+        handler:
+          type: string
+          title: handler
+          description: |-
+            The handler is the handler function of a foreign data wrapper, empty when
+             it declares none.
+        validator:
+          type: string
+          title: validator
+          description: |-
+            The validator is the validator function of a foreign data wrapper, empty
+             when it declares none.
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of wrapper options, each "key=value" with the
+             value unquoted.
+      title: ForeignDataWrapperMetadata
+      additionalProperties: false
+      description: |-
+        ForeignDataWrapperMetadata is the metadata for a PostgreSQL foreign data
+         wrapper.
     bytebase.v1.ForeignKeyMetadata:
       type: object
       properties:
@@ -13739,9 +14479,77 @@ components:
             The match_type is the match type of a foreign key.
              The match_type is the PostgreSQL specific field.
              It's empty string for other databases.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a foreign key.
+        notEnforced:
+          type: boolean
+          title: not_enforced
+          description: Whether the foreign key is disabled by SQL Server's NOCHECK CONSTRAINT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: |-
+            Whether the foreign key is enforced but the rows that existed when it was
+             added or enabled were not validated (SQL Server's WITH NOCHECK).
+        notForReplication:
+          type: boolean
+          title: not_for_replication
+          description: Whether the foreign key is NOT FOR REPLICATION. SQL Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: Whether the foreign key is DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: Whether the foreign key is INITIALLY DEFERRED. PostgreSQL specific field.
+        period:
+          type: boolean
+          title: period
+          description: |-
+            Whether the foreign key is temporal, declared with PERIOD. PostgreSQL 18
+             and later.
       title: ForeignKeyMetadata
       additionalProperties: false
       description: ForeignKeyMetadata is the metadata for foreign keys.
+    bytebase.v1.ForeignServerMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a foreign server.
+        fdw:
+          type: string
+          title: fdw
+          description: The fdw is the foreign data wrapper a server uses, e.g. "postgres_fdw".
+        options:
+          type: array
+          items:
+            type: string
+          title: options
+          description: |-
+            The options is the list of server options, each "key=value" with the value
+             unquoted.
+        type:
+          type:
+            - string
+            - "null"
+          title: type
+          description: The type is the server's TYPE clause. Unset when the server declares none.
+        version:
+          type:
+            - string
+            - "null"
+          title: version
+          description: |-
+            The version is the server's VERSION clause. Unset when the server declares
+             none.
+      title: ForeignServerMetadata
+      additionalProperties: false
+      description: ForeignServerMetadata is the metadata for a PostgreSQL foreign server.
     bytebase.v1.FunctionMetadata:
       type: object
       properties:
@@ -14036,6 +14844,17 @@ components:
       required:
         - name
       additionalProperties: false
+    bytebase.v1.GetIssueCommentRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: 'Format: projects/{project}/issues/{issue}/issueComments/{issueComment}'
+      title: GetIssueCommentRequest
+      required:
+        - name
+      additionalProperties: false
     bytebase.v1.GetIssueRequest:
       type: object
       properties:
@@ -14154,7 +14973,7 @@ components:
           title: name
           description: |-
             The name of the review run to retrieve.
-             Format: projects/{project}/issues/{issue}/reviewRuns/{reviewRun}
+             Format: projects/{project}/issues/{issue}/reviewRun
       title: GetReviewRunRequest
       required:
         - name
@@ -14621,6 +15440,71 @@ components:
         - OAUTH2
         - OIDC
         - LDAP
+    bytebase.v1.ImportInstancesRequest:
+      type: object
+      anyOf:
+        - type: object
+          properties:
+            neonCredential:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.NeonCredential'
+              title: neon_credential
+          title: neon_credential
+      unevaluatedProperties: false
+      properties:
+        parent:
+          type:
+            - string
+            - "null"
+          title: parent
+          description: |-
+            The parent, which owns this collection of instances.
+             Format: projects/{project}. If omitted, every entry is created in the
+             workspace collection; otherwise, every entry is created in this project
+             collection.
+        imports:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.InstanceImport'
+          title: imports
+          description: |-
+            Between 1 and 20 entries. Every entry's source must belong to the
+             credential. Duplicate target IDs or sources are rejected before any
+             creation. Successful entries are not rolled back.
+      title: ImportInstancesRequest
+      required:
+        - imports
+    bytebase.v1.ImportInstancesResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.InstanceImportResult'
+          title: results
+          description: Exactly one result per entry, in request order.
+      title: ImportInstancesResponse
+      additionalProperties: false
+    bytebase.v1.IndexConstraintMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a constraint.
+        columns:
+          type: array
+          items:
+            type: string
+          title: columns
+          description: The columns is the ordered key columns or expressions of a constraint.
+        primary:
+          type: boolean
+          title: primary
+          description: Whether the constraint is the primary key.
+      title: IndexConstraintMetadata
+      additionalProperties: false
+      description: IndexConstraintMetadata is the metadata for a constraint an index enforces.
     bytebase.v1.IndexMetadata:
       type: object
       properties:
@@ -14713,6 +15597,93 @@ components:
             type: boolean
           title: opclass_defaults
           description: True if the operator class is the default. (PostgreSQL specific).
+        constraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexConstraintMetadata'
+          title: constraints
+          description: |-
+            The constraints is the list of constraints an index enforces. PostgreSQL
+             and Oracle keep a constraint and its index as differently named objects,
+             and Oracle may share one index between several constraints.
+        vector:
+          type: boolean
+          title: vector
+          description: Whether the index is a VECTOR INDEX. TiDB specific field.
+        global:
+          type: boolean
+          title: global
+          description: |-
+            Whether the index is a GLOBAL index of a partitioned table. TiDB specific
+             field.
+        scope:
+          type: string
+          title: scope
+          description: |-
+            The scope is the index scope: GLOBAL, LOCAL, or empty. OceanBase specific
+             field.
+        storingColumns:
+          type: array
+          items:
+            type: string
+          title: storing_columns
+          description: |-
+            The storing_columns is the list of STORING columns an index carries.
+             OceanBase specific field.
+        vectorParams:
+          type: array
+          items:
+            type: string
+          title: vector_params
+          description: |-
+            The vector_params is the list of VECTOR INDEX WITH (...) parameters, each
+             "KEY=VALUE". OceanBase specific field.
+        parser:
+          type: string
+          title: parser
+          description: |-
+            The parser is the WITH PARSER name of a full-text index. OceanBase
+             specific field.
+        parserProperties:
+          type: object
+          title: parser_properties
+          additionalProperties:
+            type: string
+            title: value
+          description: |-
+            The parser_properties is the PARSER_PROPERTIES of a full-text index.
+             OceanBase specific field.
+        keyBlockSize:
+          type: string
+          title: key_block_size
+          format: int64
+          description: The key_block_size is the index's KEY_BLOCK_SIZE, 0 when unset.
+        withoutOverlaps:
+          type: boolean
+          title: without_overlaps
+          description: |-
+            Whether the key ends in the table's application-time period, declared
+             WITHOUT OVERLAPS; the last two expressions are then the period's end and
+             start columns. MariaDB specific field.
+        dataCompression:
+          type: string
+          title: data_compression
+          description: |-
+            The DATA_COMPRESSION of the index: ROW or PAGE for a rowstore index,
+             COLUMNSTORE_ARCHIVE for a columnstore one. Empty for the default. SQL
+             Server specific field.
+        deferrable:
+          type: boolean
+          title: deferrable
+          description: |-
+            Whether the primary key or unique constraint the index backs is
+             DEFERRABLE. PostgreSQL specific field.
+        initiallyDeferred:
+          type: boolean
+          title: initially_deferred
+          description: |-
+            Whether the primary key or unique constraint the index backs is INITIALLY
+             DEFERRED. PostgreSQL specific field.
       title: IndexMetadata
       additionalProperties: false
       description: IndexMetadata is the metadata for indexes.
@@ -14801,8 +15772,114 @@ components:
           description: |-
             Labels are key-value pairs that can be attached to the instance.
              For example, { "org_group": "infrastructure", "environment": "production" }
+        vendor:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.Vendor'
+          title: vendor
+          description: (OPTIONAL) Database service variant. Unspecified retains generic connection behavior.
       title: Instance
       additionalProperties: false
+    bytebase.v1.InstanceImport:
+      type: object
+      anyOf:
+        - type: object
+          properties:
+            neonBranch:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.NeonBranchSource'
+              title: neon_branch
+          title: neon_branch
+      unevaluatedProperties: false
+      properties:
+        instanceId:
+          type: string
+          title: instance_id
+          description: Bytebase instance resource ID. Uniqueness does not provide idempotency.
+        instance:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.Instance'
+          title: instance
+          description: |-
+            The instance to register, with the same meaning as in CreateInstance.
+             The source determines engine, vendor, and data_sources, which must be
+             unset. The workspace license determines activation, so a supplied value
+             is ignored.
+        username:
+          type: string
+          title: username
+          description: |-
+            Existing database user for the instance's ADMIN data source. The server
+             derives the host and port from the source.
+        connectionDatabase:
+          type: string
+          title: connection_database
+          description: Initial connection target, independent of instance.sync_databases.
+        password:
+          type:
+            - string
+            - "null"
+          title: password
+          description: (OPTIONAL) Omit to let the vendor supply the password. A supplied empty value is invalid.
+      title: InstanceImport
+      required:
+        - instanceId
+        - instance
+        - username
+        - connectionDatabase
+    bytebase.v1.InstanceImportFailure:
+      type: object
+      properties:
+        status:
+          allOf:
+            - $ref: '#/components/schemas/google.rpc.Status'
+          title: status
+        creationOutcome:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.InstanceImportFailure.CreationOutcome'
+          title: creation_outcome
+          description: Always populated. Unknown outcomes must be reconciled before retrying.
+      title: InstanceImportFailure
+      additionalProperties: false
+    bytebase.v1.InstanceImportFailure.CreationOutcome:
+      type: string
+      title: CreationOutcome
+      enum:
+        - CREATION_OUTCOME_UNSPECIFIED
+        - NOT_CREATED
+        - UNKNOWN
+    bytebase.v1.InstanceImportResult:
+      type: object
+      anyOf:
+        - type: object
+          properties:
+            failure:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.InstanceImportFailure'
+              title: failure
+          title: failure
+        - type: object
+          properties:
+            imported:
+              allOf:
+                - $ref: '#/components/schemas/bytebase.v1.Instance'
+              title: imported
+              description: Confirms registration, not synchronization.
+          title: imported
+      unevaluatedProperties: false
+      not:
+        allOf:
+          - anyOf:
+              - required:
+                  - failure
+              - required:
+                  - imported
+          - not:
+              oneOf:
+                - required:
+                    - failure
+                - required:
+                    - imported
+      title: InstanceImportResult
     bytebase.v1.InstanceResource:
       type: object
       properties:
@@ -15245,16 +16322,13 @@ components:
     bytebase.v1.IssueComment.ReviewMetadata:
       type: object
       properties:
-        runType:
-          allOf:
-            - $ref: '#/components/schemas/bytebase.v1.ReviewRun.Type'
-          title: run_type
-          description: The reviewer that posted the result.
         ruleType:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.ReviewRuleType'
           title: rule_type
-          description: The rule judged against. Set if and only if run_type is RULE.
+          description: |-
+            The standard rule judged against. Set on the result of a standard rule,
+             and on no other result.
         priority:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.IssueComment.ReviewMetadata.Priority'
@@ -15271,8 +16345,8 @@ components:
           type: boolean
           title: superseded
           description: |-
-            A later run of the same reviewer has completed without reporting the
-             result again, whatever its thread state.
+            A later run has completed without reporting the result again, whatever
+             its thread state.
         attempt:
           type: string
           title: attempt
@@ -15286,9 +16360,16 @@ components:
             type: string
           title: codes
           description: |-
-            The conditions a RULE result reports, as finding codes such as
-             "WT101", one per reason. A code names the same condition on every
-             engine. Empty for other reviewers.
+            The conditions the result of a standard rule reports, as finding codes
+             such as "WT101", one per reason. A code names the same condition on
+             every engine. Empty on any other result.
+        title:
+          type: string
+          title: title
+          description: |-
+            The name of the problem, on one line, for a result that no standard
+             rule names; the comment holds the rest. Empty on the result of a
+             standard rule, which rule_type names.
       title: ReviewMetadata
       additionalProperties: false
       description: What a review result carries beyond its text.
@@ -15306,18 +16387,13 @@ components:
     bytebase.v1.IssueComment.ReviewRunCompletion:
       type: object
       properties:
-        runType:
-          allOf:
-            - $ref: '#/components/schemas/bytebase.v1.ReviewRun.Type'
-          title: run_type
-          description: The reviewer that ran.
         attempt:
           type: string
           title: attempt
           format: int64
           description: |-
-            Identifies the run among its reviewer's runs on the issue. The results
-             it posted carry the same ReviewMetadata.attempt.
+            Identifies the run among the runs on the issue. The results it posted
+             carry the same ReviewMetadata.attempt.
         postedCount:
           type: integer
           title: posted_count
@@ -15336,8 +16412,8 @@ components:
       title: ReviewRunCompletion
       additionalProperties: false
       description: |-
-        A review run completed, and what it did to the results of its reviewer.
-         Posted by the reviewer, with no creator.
+        A review run completed, and what it did to the earlier results. Posted
+         by the review, with no creator.
     bytebase.v1.IssueComment.ReviewSubmission:
       type: object
       title: ReviewSubmission
@@ -15503,6 +16579,24 @@ components:
       required:
         - name
       additionalProperties: false
+    bytebase.v1.LinkedDatabaseMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a database link.
+        username:
+          type: string
+          title: username
+          description: The username is the user a database link connects as.
+        host:
+          type: string
+          title: host
+          description: The host is the host a database link connects to.
+      title: LinkedDatabaseMetadata
+      additionalProperties: false
+      description: LinkedDatabaseMetadata is the metadata for a database link.
     bytebase.v1.ListAccessGrantsRequest:
       type: object
       properties:
@@ -15721,7 +16815,7 @@ components:
 
              Supported filter:
              - environment: the environment full name in "environments/{id}" format, support "==" operator.
-             - name: the database name, support ".contains()" operator.
+             - name: the database name, support ".contains()" operator; or the full name in "instances/{id}/databases/{name}" or "projects/{project}/instances/{id}/databases/{name}" format, support "in [xx]" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
              - instance: the instance full name in "instances/{id}" or "projects/{project}/instances/{id}" format, support "==" operator.
              - engine: the database engine, check Engine enum for values. Support "==", "in [xx]", "!(in [xx])" operator.
@@ -15736,6 +16830,7 @@ components:
              instance == "instances/{instance resource id}"
              instance == "projects/{project resource id}/instances/{instance resource id}"
              name.contains("database name")
+             name in ["instances/{instance resource id}/databases/{database name}"]
              engine == "MYSQL"
              engine in ["MYSQL", "POSTGRES"]
              !(engine in ["MYSQL", "POSTGRES"])
@@ -15812,11 +16907,13 @@ components:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 
              Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
              - title: the group title, support "==" and ".contains()" operator.
              - email: the group email, support "==" and ".contains()" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
              For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
              title == "dba"
              email == "dba@bytebase.com"
              title.contains("dba")
@@ -16777,7 +17874,7 @@ components:
 
              Supported filter:
              - name: the service account name, support "==" and ".contains()" operator.
-             - email: the service account email, support "==" and ".contains()" operator.
+             - email: the service account email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -16785,6 +17882,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@service.bytebase.com"
+             email in ["ed@service.bytebase.com"]
              email.contains("ed")
       title: ListServiceAccountsRequest
       additionalProperties: false
@@ -16905,7 +18003,7 @@ components:
 
              Supported filter:
              - name: the user name, support "==" and ".contains()" operator.
-             - email: the user email, support "==" and ".contains()" operator.
+             - email: the user email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
              - project: the project full name in "projects/{id}" format, support "==" operator.
 
@@ -16913,6 +18011,7 @@ components:
              name == "ed"
              name.contains("ed")
              email == "ed@bytebase.com"
+             email in ["ed@bytebase.com"]
              email.contains("ed")
              state == "DELETED"
              project == "projects/sample-project"
@@ -16978,7 +18077,7 @@ components:
 
              Supported filter:
              - name: the workload identity name, support "==" and ".contains()" operator.
-             - email: the workload identity email, support "==" and ".contains()" operator.
+             - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
              - state: check State enum for values, support "==" operator.
 
              For example:
@@ -16986,6 +18085,7 @@ components:
              name.contains("ed")
              state == "DELETED"
              email == "ed@workload.bytebase.com"
+             email in ["ed@workload.bytebase.com"]
              email.contains("ed")
       title: ListWorkloadIdentitiesRequest
       additionalProperties: false
@@ -17275,6 +18375,23 @@ components:
              on the internal MCP chain decides, per request, which method classes are
              served, and under READ_ONLY the SQL clamp decides, per statement, whether
              it only reads.
+        projectScope:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.MCPSetting.ProjectScope'
+          title: project_scope
+          description: |-
+            Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+             Writing PROJECT_SCOPE_UNSPECIFIED is rejected.
+        allowedProjects:
+          type: array
+          items:
+            type: string
+          title: allowed_projects
+          description: |-
+            The projects MCP may reach under SELECTED_PROJECTS.
+             Format: projects/{project}
+             Saving SELECTED_PROJECTS needs at least one, and every project added must
+             be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
       title: MCPSetting
       additionalProperties: false
       description: |-
@@ -17292,6 +18409,14 @@ components:
         Capability is the ceiling: a session runs at this level or lower.
          Writing CAPABILITY_UNSPECIFIED, explicitly or by leaving
          value.mcp.capability out of the update mask, is rejected.
+    bytebase.v1.MCPSetting.ProjectScope:
+      type: string
+      title: ProjectScope
+      enum:
+        - PROJECT_SCOPE_UNSPECIFIED
+        - ALL_PROJECTS
+        - SELECTED_PROJECTS
+      description: Which projects MCP may reach.
     bytebase.v1.MaskingExemptionPolicy:
       type: object
       properties:
@@ -17326,18 +18451,29 @@ components:
              The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
              If the condition is empty, means the user can access all databases without expiration.
 
+             The condition must evaluate to a bool.
+
              Support variables:
-             resource.instance_id: the instance resource id. Only support "==" operation.
-             resource.database_name: the database name. Only support "==" operation.
-             resource.schema_name: the schema name. Only support "==" operation.
-             resource.table_name: the table name. Only support "==" operation.
-             resource.column_name: the column name. Only support "==" operation.
-             request.time: the expiration. Only support "<" operation in `request.time < timestamp("{ISO datetime string format}")`
-             All variables should join with "&&" condition.
+             resource.instance_id: the instance resource id.
+             resource.database_name: the database name.
+             resource.schema_name: the schema name.
+             resource.table_name: the table name.
+             resource.column_name: the column name.
+             resource.semantic_type: the column semantic type id.
+             resource.classification_level: the classification level (integer).
+             request.time: the request time, compared against a timestamp to set an expiration.
+
+             Supported operations:
+             ==, !=: the value equals or not equals the target.
+             in: the value matches one of the targets.
+             <, <=, >, >=: numeric or timestamp comparison (classification_level and request.time).
+             &&, ||, !: combine conditions.
+             String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
 
              For example:
              resource.instance_id == "local" && resource.database_name == "employee" && request.time < timestamp("2025-04-30T11:10:39.000Z")
-             resource.instance_id == "local" && resource.database_name == "employee"
+             resource.semantic_type in ["bb.email", "bb.phone"] && resource.classification_level >= 3
+             resource.instance_id == "local" && resource.table_name.startsWith("user_")
       title: Exemption
       additionalProperties: false
     bytebase.v1.MaskingReason:
@@ -17346,7 +18482,7 @@ components:
         semanticTypeId:
           type: string
           title: semantic_type_id
-          description: The semantic type that triggered masking (e.g., "SSN", "email", "phone").
+          description: The semantic type that triggered masking (e.g., "bb.national_id", "bb.email", "bb.phone").
         semanticTypeTitle:
           type: string
           title: semantic_type_title
@@ -17406,8 +18542,10 @@ components:
              resource.project_id: the project resource id.
              resource.instance_id: the instance resource id.
              resource.database_name: the database name.
+             resource.schema_name: the schema name.
              resource.table_name: the table name.
              resource.column_name: the column name.
+             resource.semantic_type: the column semantic type id.
              resource.classification_level: the classification level (integer).
 
              Each variable support following operations:
@@ -17425,7 +18563,13 @@ components:
         semanticType:
           type: string
           title: semantic_type
-          description: The semantic type of data to mask (e.g., "SSN", "EMAIL").
+          description: 'Deprecated: use algorithm instead. Retained for backward compatibility.'
+          deprecated: true
+        algorithm:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.Algorithm'
+          title: algorithm
+          description: The algorithm applied when condition matches.
       title: MaskingRule
       additionalProperties: false
       description: A rule that defines when and how to mask data.
@@ -17467,6 +18611,34 @@ components:
         skipDump:
           type: boolean
           title: skip_dump
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
+          title: columns
+          description: The columns is the ordered list of columns in a materialized view.
+        tablespace:
+          type: string
+          title: tablespace
+          description: |-
+            The tablespace is the tablespace of a materialized view's container.
+             Oracle specific field.
+        partitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: partitions
+          description: |-
+            The partitions is the list of partitions of a materialized view's
+             container. Oracle specific field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the materialized view's storage parameters,
+             as TableMetadata states a table's. PostgreSQL specific field.
       title: MaterializedViewMetadata
       additionalProperties: false
       description: MaterializedViewMetadata is the metadata for materialized views.
@@ -17505,6 +18677,115 @@ components:
           description: How many moved.
       title: MoveMySavedQueriesResponse
       additionalProperties: false
+    bytebase.v1.NeonBranch:
+      type: object
+      properties:
+        projectId:
+          type: string
+          title: project_id
+        projectTitle:
+          type: string
+          title: project_title
+        branchId:
+          type: string
+          title: branch_id
+        branchTitle:
+          type: string
+          title: branch_title
+        databases:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.NeonDatabase'
+          title: databases
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+        discoveryError:
+          allOf:
+            - $ref: '#/components/schemas/google.rpc.Status'
+          title: discovery_error
+          description: |-
+            Absent when inspection succeeded and a direct read-write endpoint exists.
+             Successful discovery does not establish database access or privileges.
+      title: NeonBranch
+      additionalProperties: false
+    bytebase.v1.NeonBranchSource:
+      type: object
+      properties:
+        projectId:
+          type: string
+          title: project_id
+        branchId:
+          type: string
+          title: branch_id
+      title: NeonBranchSource
+      required:
+        - projectId
+        - branchId
+      additionalProperties: false
+    bytebase.v1.NeonCredential:
+      type: object
+      properties:
+        apiKey:
+          type: string
+          title: api_key
+      title: NeonCredential
+      required:
+        - apiKey
+      additionalProperties: false
+    bytebase.v1.NeonDatabase:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+        owner:
+          type: string
+          title: owner
+      title: NeonDatabase
+      additionalProperties: false
+    bytebase.v1.NeonProjectDiscoveryFailure:
+      type: object
+      properties:
+        projectId:
+          type: string
+          title: project_id
+        status:
+          allOf:
+            - $ref: '#/components/schemas/google.rpc.Status'
+          title: status
+      title: NeonProjectDiscoveryFailure
+      additionalProperties: false
+    bytebase.v1.NotNullConstraintMetadata:
+      type: object
+      properties:
+        column:
+          type: string
+          title: column
+          description: The column the constraint holds.
+        name:
+          type: string
+          title: name
+          description: The name of the constraint.
+        noInherit:
+          type: boolean
+          title: no_inherit
+          description: Whether the constraint is NO INHERIT.
+        notValidated:
+          type: boolean
+          title: not_validated
+          description: Whether the constraint is NOT VALID.
+        comment:
+          type: string
+          title: comment
+          description: The comment on the constraint.
+      title: NotNullConstraintMetadata
+      additionalProperties: false
+      description: |-
+        NotNullConstraintMetadata is a NOT NULL constraint of a PostgreSQL 18 and
+         later partition.
     bytebase.v1.OAuth2AuthStyle:
       type: string
       title: OAuth2AuthStyle
@@ -17726,6 +19007,27 @@ components:
         - OBJECT
         - ARRAY
       description: Object schema data types.
+    bytebase.v1.PackageBodyMetadata:
+      type: object
+      properties:
+        definition:
+          type: string
+          title: definition
+          description: The CREATE PACKAGE BODY statement.
+        characterSetClient:
+          type: string
+          title: character_set_client
+        collationConnection:
+          type: string
+          title: collation_connection
+        sqlMode:
+          type: string
+          title: sql_mode
+      title: PackageBodyMetadata
+      additionalProperties: false
+      description: |-
+        PackageBodyMetadata is a MariaDB package's CREATE PACKAGE BODY, with the
+         session it was created under, which may differ from the specification's.
     bytebase.v1.PackageMetadata:
       type: object
       properties:
@@ -17737,6 +19039,26 @@ components:
           type: string
           title: definition
           description: The definition is the definition of a package.
+        body:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PackageBodyMetadata'
+          title: body
+          description: |-
+            The body of a MariaDB package, unset when it has none. MariaDB's
+             definition is the specification alone.
+        characterSetClient:
+          type: string
+          title: character_set_client
+          description: MySQL specific metadata, of the specification.
+        collationConnection:
+          type: string
+          title: collation_connection
+        databaseCollation:
+          type: string
+          title: database_collation
+        sqlMode:
+          type: string
+          title: sql_mode
       title: PackageMetadata
       additionalProperties: false
       description: PackageMetadata is the metadata for packages.
@@ -17770,8 +19092,67 @@ components:
           description: |-
             Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents).
              Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
+        status:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PaymentInfo.Status'
+          title: status
+        seats:
+          type: integer
+          title: seats
+          format: int32
+          description: |-
+            Effective and requested total seats, including the free allowance.
+             Zero pending seats means there is no outstanding change.
+        pendingSeats:
+          type: integer
+          title: pending_seats
+          format: int32
+        etag:
+          type: string
+          title: etag
+          description: Pass this revision to UpdatePurchase or CancelPurchase.
+        effectiveTime:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: effective_time
+          description: When a scheduled reduction or cancellation will take effect.
+        renewalPending:
+          type: boolean
+          title: renewal_pending
+          description: |-
+            The last confirmed Cloud term ended and renewal is not yet confirmed.
+             Seats can remain active during grace, but the term no longer accepts edits.
+          readOnly: true
       title: PaymentInfo
       additionalProperties: false
+    bytebase.v1.PaymentInfo.Status:
+      type: string
+      title: Status
+      enum:
+        - STATUS_UNSPECIFIED
+        - CHECKOUT_PENDING
+        - ACTIVE
+        - PAUSED
+        - CANCELED
+      description: Cloud billing details are available to subscription managers only.
+    bytebase.v1.PeriodMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name of the period.
+        startColumn:
+          type: string
+          title: start_column
+          description: The column holding the period's start.
+        endColumn:
+          type: string
+          title: end_column
+          description: The column holding the period's end.
+      title: PeriodMetadata
+      additionalProperties: false
+      description: PeriodMetadata is a period a table declares over two of its columns.
     bytebase.v1.PermissionDeniedDetail:
       type: object
       properties:
@@ -18133,6 +19514,13 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanCheckRun.Result.Type'
           title: type
+        sheetSha256:
+          type: string
+          title: sheet_sha256
+          description: |-
+            The content hash of the SQL sheet the result checked, which tells apart
+             the plan's changes that target the same database. Empty for a result
+             stored before it was recorded.
       title: Result
     bytebase.v1.PlanCheckRun.Result.SqlReviewReport:
       type: object
@@ -18188,14 +19576,26 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanLimitConfig'
           title: plans
+          description: Declaration order controls the order of purchase offers only.
         instanceFeatures:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: instance_features
+          description: Features that can require activation of the target instance.
+        featureGroups:
+          type: object
+          title: feature_groups
+          additionalProperties:
+            allOf:
+              - $ref: '#/components/schemas/bytebase.v1.FeatureGroup'
+            title: value
+          description: Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
       title: PlanConfig
       additionalProperties: false
-      description: PlanConfig represents the configuration for all plans loaded from plan.yaml
+      description: |-
+        Shared catalog loaded from plan.yaml. These are configuration inputs, not
+         the resolved entitlements returned for an individual workspace.
     bytebase.v1.PlanFeature:
       type: string
       title: PlanFeature
@@ -18273,6 +19673,7 @@ components:
         - FEATURE_EMAIL_SUPPORT
         - FEATURE_DEDICATED_SUPPORT_WITH_SLA
         - FEATURE_SHAREPOINT_EXPORT
+        - FEATURE_AI_SQL_REVIEW
       description: PlanFeature represents the available features in Bytebase
     bytebase.v1.PlanLimitConfig:
       type: object
@@ -18285,18 +19686,87 @@ components:
           type: integer
           title: maximum_instance_count
           format: int32
+          description: 'Default registration limit: a positive instance count or -1 for unlimited.'
         maximumSeatCount:
           type: integer
           title: maximum_seat_count
           format: int32
+          description: |-
+            Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+             caps the purchasable total; the base allowance is offer.free_seat_count.
         features:
           type: array
           items:
             $ref: '#/components/schemas/bytebase.v1.PlanFeature'
           title: features
+          description: Additional grants specific to this plan, such as a support entitlement.
+        groups:
+          type: array
+          items:
+            type: string
+          title: groups
+          description: |-
+            Named groups to include. Each feature must occur only once across all
+             referenced groups and the plan-specific features.
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+          description: Audit log visibility in days. Zero means no access, -1 means unlimited.
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+          description: |-
+            Whether instance features require assignment when activation capacity
+             is lower than registration capacity.
+        offer:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PlanOffer'
+          title: offer
+          description: |-
+            Omit to exclude the plan from the purchase catalog. An empty offer lists
+             the plan without enabling self-service purchase.
+        upgradeTargets:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanType'
+          title: upgrade_targets
+          description: Eligible feature upgrades in preference order, independent of checkout.
+        activateAllInstances:
+          type: boolean
+          title: activate_all_instances
+          description: Every registration is active, regardless of the stored activation bit.
       title: PlanLimitConfig
       additionalProperties: false
-      description: PlanLimitConfig represents a single plan's configuration
+      description: Defaults for one plan before license overrides.
+    bytebase.v1.PlanOffer:
+      type: object
+      properties:
+        selfServicePurchase:
+          type: boolean
+          title: self_service_purchase
+          description: Whether the plan can be purchased directly through checkout.
+        freeSeatCount:
+          type: integer
+          title: free_seat_count
+          format: int32
+          description: |-
+            Seats deducted from the purchased quantity when calculating the price.
+             This does not increase the workspace's seat limit.
+        pricePerSeatPerMonth:
+          type: integer
+          title: price_per_seat_per_month
+          format: int32
+          description: Monthly price per billable seat in USD cents, even for annual billing.
+        intervals:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.BillingInterval'
+          title: intervals
+          description: Billing intervals offered at checkout. Self-service plans require at least one.
+      title: PlanOffer
+      additionalProperties: false
+      description: Purchase terms, independent of the features and limits a workspace receives.
     bytebase.v1.PlanType:
       type: string
       title: PlanType
@@ -18305,6 +19775,8 @@ components:
         - FREE
         - TEAM
         - ENTERPRISE
+        - CLOUD
+      description: Identifies a subscription plan. Enum values do not define a feature hierarchy.
     bytebase.v1.Policy:
       type: object
       anyOf:
@@ -18432,6 +19904,42 @@ components:
       title: PolicyDelta
       additionalProperties: false
       description: Describes changes between two IAM policies.
+    bytebase.v1.PolicyMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of the policy.
+        restrictive:
+          type: boolean
+          title: restrictive
+          description: Whether the policy is AS RESTRICTIVE rather than PERMISSIVE.
+        command:
+          type: string
+          title: command
+          description: 'The command the policy applies to: ALL, SELECT, INSERT, UPDATE or DELETE.'
+        roles:
+          type: array
+          items:
+            type: string
+          title: roles
+          description: The roles the policy applies to; "public" is PUBLIC.
+        usingExpression:
+          type: string
+          title: using_expression
+          description: The USING expression, or empty.
+        checkExpression:
+          type: string
+          title: check_expression
+          description: The WITH CHECK expression, or empty.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of the policy.
+      title: PolicyMetadata
+      additionalProperties: false
+      description: PolicyMetadata is the metadata for a PostgreSQL row-level security policy.
     bytebase.v1.PolicyResourceType:
       type: string
       title: PolicyResourceType
@@ -18623,7 +20131,7 @@ components:
           format: int32
           description: |-
             The maximum number of databases to sample during CI data validation and
-             AI review. Without specification, sampling is disabled, resulting in full
+             SQL review. Without specification, sampling is disabled, resulting in full
              validation.
         parallelTasksPerRollout:
           type: integer
@@ -18790,7 +20298,8 @@ components:
           title: payment_url
           description: |-
             If set, redirect to this Stripe Checkout URL.
-             If empty, the update was applied directly using the existing payment method.
+             An empty URL does not confirm payment. Refresh the subscription to see
+             effective capacity and GetPaymentInfo for any pending change.
         sessionId:
           type: string
           title: session_id
@@ -19289,6 +20798,56 @@ components:
         Range represents a span within a text or sequence.
          Whether the indices are byte offsets or character indices depends on the context.
          Check the documentation of the field using Range for specific semantics.
+    bytebase.v1.RangeTypeMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a range type.
+        subtype:
+          type: string
+          title: subtype
+          description: |-
+            The subtype is the type a range covers, schema-qualified when it is not a
+             pg_catalog type.
+        subtypeOpclass:
+          type: string
+          title: subtype_opclass
+          description: |-
+            The subtype_opclass is the operator class of the subtype, when it is not
+             the subtype's default.
+        collation:
+          type: string
+          title: collation
+          description: |-
+            The collation is the collation the subtype is compared with, when it is
+             not the subtype's own.
+        canonical:
+          type: string
+          title: canonical
+          description: The canonical is the function that turns a range into its canonical form.
+        subtypeDiff:
+          type: string
+          title: subtype_diff
+          description: The subtype_diff is the function that subtracts two subtype values.
+        multirangeName:
+          type: string
+          title: multirange_name
+          description: |-
+            The multirange_name is the name of the multirange type the server made
+             beside the range type.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a range type.
+        skipDump:
+          type: boolean
+          title: skip_dump
+          description: Whether to skip this range type during schema dump operations.
+      title: RangeTypeMetadata
+      additionalProperties: false
+      description: RangeTypeMetadata is the metadata for a PostgreSQL range type.
     bytebase.v1.RefreshRequest:
       type: object
       title: RefreshRequest
@@ -19446,9 +21005,56 @@ components:
           type: string
           title: url
           description: The url link to the e.g., GitHub commit or pull request.
+        commitSha:
+          type: string
+          title: commit_sha
+          description: The commit the release's files were read from.
+        branch:
+          type: string
+          title: branch
+          description: |-
+            The source branch. In a pull request build, the pull request's source
+             branch rather than the platform's synthetic merge ref. Empty for a run
+             on a tag or a merge queue's temporary branch.
+        commitTitle:
+          type: string
+          title: commit_title
+          description: The first line of the commit message.
+        authorName:
+          type: string
+          title: author_name
+          description: |-
+            The author's display name: the commit's author where the CI platform
+             exposes it, else the person who started the build.
+        authorLogin:
+          type: string
+          title: author_login
+          description: |-
+            The author's login on the VCS platform: the commit's author, or the pull
+             request's author in a pull request build.
+        pullRequest:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.Release.VCSSource.PullRequest'
+          title: pull_request
+          description: The pull request the commit belongs to, when the build knows it.
       title: VCSSource
       additionalProperties: false
       description: Version control system source information.
+    bytebase.v1.Release.VCSSource.PullRequest:
+      type: object
+      properties:
+        url:
+          type: string
+          title: url
+        number:
+          type: string
+          title: number
+          format: int64
+        title:
+          type: string
+          title: title
+      title: PullRequest
+      additionalProperties: false
     bytebase.v1.RemoveDataSourceRequest:
       type: object
       properties:
@@ -19725,19 +21331,13 @@ components:
           type: string
           title: name
           description: |-
-            Format: projects/{project}/issues/{issue}/reviewRuns/{reviewRun}
-             The {reviewRun} id is the reviewer: "rule" or "ai". The name
-             addresses a slot, not an execution.
-        type:
+            Format: projects/{project}/issues/{issue}/reviewRun
+             An issue has one review run. The name addresses the current run, which
+             a re-run replaces.
+        state:
           allOf:
-            - $ref: '#/components/schemas/bytebase.v1.ReviewRun.Type'
-          title: type
-          description: Derived from the name.
-          readOnly: true
-        status:
-          allOf:
-            - $ref: '#/components/schemas/bytebase.v1.ReviewRun.Status'
-          title: status
+            - $ref: '#/components/schemas/bytebase.v1.ReviewRun.State'
+          title: state
           readOnly: true
         createTime:
           allOf:
@@ -19749,17 +21349,16 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: end_time
-          description: |-
-            When the run reached a terminal status. Unset while AVAILABLE or
-             RUNNING.
+          description: When the run reached a terminal state. Unset while RUNNING.
           readOnly: true
         error:
-          type: string
+          allOf:
+            - $ref: '#/components/schemas/google.rpc.Status'
           title: error
           description: |-
-            Fatal execution error, set if and only if status is FAILED: the review
+            Fatal execution error, set if and only if state is FAILED: the review
              failed to execute (a platform problem, never the SQL — SQL problems are
-             review results on a DONE run).
+             review results on a SUCCEEDED run).
           readOnly: true
         outdated:
           type: boolean
@@ -19771,26 +21370,17 @@ components:
           readOnly: true
       title: ReviewRun
       additionalProperties: false
-    bytebase.v1.ReviewRun.Status:
+    bytebase.v1.ReviewRun.State:
       type: string
-      title: Status
+      title: State
       enum:
-        - STATUS_UNSPECIFIED
-        - AVAILABLE
+        - STATE_UNSPECIFIED
         - RUNNING
-        - DONE
+        - SUCCEEDED
         - FAILED
       description: |-
-        States follow task_run, minus PENDING (review needs no admission
-         control) and minus CANCELED (runs are side-effect-free until the fenced
-         completion transaction, so re-running supersedes instead of canceling).
-    bytebase.v1.ReviewRun.Type:
-      type: string
-      title: Type
-      enum:
-        - TYPE_UNSPECIFIED
-        - RULE
-        - AI
+        There is no canceled state: a run has no effect until its fenced
+         completion transaction, so a re-run supersedes it instead.
     bytebase.v1.Revision:
       type: object
       properties:
@@ -20230,6 +21820,40 @@ components:
           format: int32
       title: TimestampTZ
       additionalProperties: false
+    bytebase.v1.RuleMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a rule.
+        event:
+          type: string
+          title: event
+          description: 'The event is the event of a rule: SELECT, INSERT, UPDATE, or DELETE.'
+        condition:
+          type: string
+          title: condition
+          description: The condition is the WHERE condition of a rule, empty when it has none.
+        action:
+          type: string
+          title: action
+          description: The action is the command or commands a rule runs.
+        instead:
+          type: boolean
+          title: instead
+          description: Whether the rule is a DO INSTEAD rule.
+        enabled:
+          type: boolean
+          title: enabled
+          description: Whether the rule is enabled.
+        definition:
+          type: string
+          title: definition
+          description: The definition is the full CREATE RULE statement.
+      title: RuleMetadata
+      additionalProperties: false
+      description: RuleMetadata is the metadata for a PostgreSQL rule.
     bytebase.v1.RunPlanChecksRequest:
       type: object
       properties:
@@ -20262,7 +21886,7 @@ components:
         name:
           type: string
           title: name
-          description: 'Format: projects/{project}/issues/{issue}/reviewRuns/{reviewRun}'
+          description: 'Format: projects/{project}/issues/{issue}/reviewRun'
       title: RunReviewRequest
       required:
         - name
@@ -20758,6 +22382,27 @@ components:
       title: SchemaCatalog
       additionalProperties: false
       description: Schema metadata within a database.
+    bytebase.v1.SchemaIndexMetadata:
+      type: object
+      properties:
+        schema:
+          type: string
+          title: schema
+          description: The schema is the schema of the table or cluster the index is on.
+        table:
+          type: string
+          title: table
+          description: The table is the table or cluster the index is on.
+        index:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: index
+          description: The index is the index itself.
+      title: SchemaIndexMetadata
+      additionalProperties: false
+      description: |-
+        SchemaIndexMetadata is the metadata for an index a schema owns on an object
+         outside its tables and materialized views.
     bytebase.v1.SchemaMetadata:
       type: object
       properties:
@@ -20864,6 +22509,56 @@ components:
             The composite_types is the list of user-defined composite types in a
              schema (PostgreSQL family, CREATE TYPE ... AS). Excludes table/view row
              types and derived types.
+        synonyms:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.SynonymMetadata'
+          title: synonyms
+          description: |-
+            The synonyms is the list of synonyms in a schema: Oracle's private
+             synonyms and SQL Server's synonyms.
+        collations:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CollationMetadata'
+          title: collations
+          description: |-
+            The collations is the list of user-defined collations in a schema.
+             PostgreSQL specific field.
+        rangeTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RangeTypeMetadata'
+          title: range_types
+          description: |-
+            The range_types is the list of user-defined range types in a schema.
+             PostgreSQL specific field.
+        otherIndexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.SchemaIndexMetadata'
+          title: other_indexes
+          description: |-
+            The other_indexes is the list of indexes the schema owns that are on none
+             of its tables or materialized views, such as an index on another schema's
+             table or a cluster index. Oracle specific field.
+        domains:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DomainMetadata'
+          title: domains
+          description: |-
+            The domains is the list of domains in a schema. A column typed by a
+             domain names the domain. PostgreSQL specific field.
+        userDefinedTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.UserDefinedTypeMetadata'
+          title: user_defined_types
+          description: |-
+            The user_defined_types is the list of user-defined types in a schema:
+             alias types and table types. A column or parameter of one names the type.
+             SQL Server specific field.
       title: SchemaMetadata
       additionalProperties: false
       description: |-
@@ -20891,6 +22586,7 @@ components:
              - create_time: support ">=" and "<=" operator.
              - mcp: true selects the entries MCP produced, false the rest. A boolean, not a string. Support "==" operator.
              - mcp_correlation_id: the MCP session an entry belongs to, taken from an entry's mcp_delegation.correlation_id. Support "==" operator. Entries MCP produced outside a session — a refused connection or consent — carry none and match no value here.
+             - federated_subject: the external subject behind a workload identity, taken from an entry's federated_identity.subject. Support "==" operator.
 
              For example:
               - filter = "method == '/bytebase.v1.SQLService/Query'"
@@ -20899,6 +22595,7 @@ components:
               - filter = "method == '/bytebase.v1.SQLService/Query' && severity == 'ERROR' && create_time <= '2021-01-01T00:00:00Z' && create_time >= '2020-01-01T00:00:00Z'"
               - filter = "mcp == true"
               - filter = "mcp_correlation_id == '0b7f1a3c-1d2e-4f56-8a90-1b2c3d4e5f60'"
+              - filter = "federated_subject == 'repo:my-org/app:ref:refs/heads/main'"
         orderBy:
           type: string
           title: order_by
@@ -20996,6 +22693,70 @@ components:
              If this field is omitted, there are no subsequent pages.
       title: SearchDatabasesResponse
       additionalProperties: false
+    bytebase.v1.SearchGroupsRequest:
+      type: object
+      properties:
+        pageSize:
+          type: integer
+          title: page_size
+          format: int32
+          description: |-
+            The maximum number of groups to return. The service may return fewer than
+             this value.
+             If unspecified, at most 10 groups will be returned.
+             The maximum value is 1000; values above 1000 will be coerced to 1000.
+        pageToken:
+          type: string
+          title: page_token
+          description: |-
+            A page token, received from a previous `SearchGroups` call.
+             Provide this to retrieve the subsequent page.
+
+             When paginating, all other parameters provided to `SearchGroups` must match
+             the call that provided the page token.
+        filter:
+          type: string
+          title: filter
+          description: |-
+            Filter is used to filter groups returned in the search.
+             The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+
+             Supported filter:
+             - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
+             - title: the group title, support "==" and ".contains()" operator.
+             - email: the group email, support "==" and ".contains()" operator.
+             - project: the project full name in "projects/{id}" format, support "==" operator.
+
+             For example:
+             name in ["groups/dba@bytebase.com", "groups/{id}"]
+             title == "dba"
+             email == "dba@bytebase.com"
+             title.contains("dba")
+             email.contains("dba")
+             project == "projects/sample-project"
+             You can combine filter conditions like:
+             title.contains("dba") || email.contains("dba")
+      title: SearchGroupsRequest
+      additionalProperties: false
+      description: Request message for searching groups.
+    bytebase.v1.SearchGroupsResponse:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.Group'
+          title: groups
+          description: The groups from the specified request.
+        nextPageToken:
+          type: string
+          title: next_page_token
+          description: |-
+            A token, which can be sent as `page_token` to retrieve the next page.
+             If this field is omitted, there are no subsequent pages.
+      title: SearchGroupsResponse
+      additionalProperties: false
+      description: Response message for searching groups.
     bytebase.v1.SearchIssuesRequest:
       type: object
       properties:
@@ -21133,7 +22894,7 @@ components:
 
              Supported filters:
              - name: the project name, support "==" and ".contains()" operator.
-             - resource_id: the project id, support "==" and ".contains()" operator.
+             - resource_id: the project id, support "==", "in [xx]" and ".contains()" operator.
              - exclude_default: if not include the default project, should be "true" or "false", support "==" operator.
              - state: check the State enum for the values, support "==" operator.
              - labels.{key}: the project label, support "==" and "in" operators.
@@ -21142,6 +22903,7 @@ components:
              name == "project name"
              name.contains("project name")
              resource_id == "project id"
+             resource_id in ["project id 1", "project id 2"]
              resource_id.contains("project id")
              exclude_default == true
              state == "DELETED"
@@ -21398,6 +23160,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.Algorithm'
           title: algorithm
+          description: |-
+            Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+             Retained as an optional fallback for backward compatibility.
         icon:
           type: string
           title: icon
@@ -21483,6 +23248,42 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this sequence during schema dump operations.
+        order:
+          type: boolean
+          title: order
+          description: Whether the sequence orders its values (ORDER). Oracle specific field.
+        keep:
+          type: boolean
+          title: keep
+          description: |-
+            Whether the sequence keeps its values across a restart (KEEP). Oracle
+             specific field.
+        scale:
+          type: boolean
+          title: scale
+          description: |-
+            Whether the sequence scales its values by session and shard (SCALE).
+             Oracle specific field.
+        extend:
+          type: boolean
+          title: extend
+          description: |-
+            Whether a scaled sequence extends its values past MAXVALUE (SCALE EXTEND).
+             Oracle specific field.
+        session:
+          type: boolean
+          title: session
+          description: |-
+            Whether the sequence belongs to a session rather than to the schema
+             (SESSION). Oracle specific field.
+        sharded:
+          type: boolean
+          title: sharded
+          description: Whether the sequence is sharded (SHARD). Oracle specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the sequence is UNLOGGED. PostgreSQL specific field.
       title: SequenceMetadata
       additionalProperties: false
     bytebase.v1.ServiceAccount:
@@ -21842,6 +23643,13 @@ components:
             - $ref: '#/components/schemas/bytebase.v1.DimensionalConfig'
           title: dimensional
           description: Dimensional configuration
+        engineSpecific:
+          type: object
+          title: engine_specific
+          additionalProperties:
+            type: string
+            title: value
+          description: Database-specific parameters as key-value pairs.
       title: SpatialIndexConfig
       additionalProperties: false
       description: SpatialIndexConfig defines the spatial index configuration for spatial databases.
@@ -21918,10 +23726,6 @@ components:
              pending state, and those methods refuse a version that is no longer the
              pending one rather than promoting something this caller never saw.
       title: StartMFAEnrollmentResponse
-      additionalProperties: false
-    bytebase.v1.StartTrialRequest:
-      type: object
-      title: StartTrialRequest
       additionalProperties: false
     bytebase.v1.State:
       type: string
@@ -22006,6 +23810,7 @@ components:
         - UPDATE
         - DELETE
         - MERGE
+        - EXECUTE
       description: StatementType represents the type of SQL statement.
     bytebase.v1.StorageConfig:
       type: object
@@ -22125,26 +23930,39 @@ components:
           allOf:
             - $ref: '#/components/schemas/bytebase.v1.PlanType'
           title: plan
+          description: Effective plan after license validation and deployment-specific fallback.
           readOnly: true
         seats:
           type: integer
           title: seats
           format: int32
+          description: |-
+            Effective total seats on CLOUD, otherwise the licensed seat limit.
+             Zero or negative values use the plan default.
           readOnly: true
         instances:
           type: integer
           title: instances
           format: int32
+          description: |-
+            Instance registration limit from the license. Only positive values override
+             the plan default.
           readOnly: true
         activeInstances:
           type: integer
           title: active_instances
           format: int32
+          description: |-
+            Licensed activation limit, not the number of instances currently activated.
+             Zero means no activation slots; a negative value means unlimited.
           readOnly: true
         expiresTime:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Timestamp'
           title: expires_time
+          description: |-
+            License expiration, retained on fallback to FREE. For Stripe-managed
+             subscriptions, use GetPaymentInfo for the billing period instead.
           readOnly: true
         trialing:
           type: boolean
@@ -22159,13 +23977,77 @@ components:
           title: ha
           description: Whether high availability (multiple replicas) is enabled.
           readOnly: true
-        etag:
-          type: string
-          title: etag
-          description: Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
+        entitlements:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.SubscriptionEntitlements'
+          title: entitlements
+          description: |-
+            Plan defaults with license overrides applied. Older servers may omit this
+             field. A present but empty policy grants no features.
           readOnly: true
       title: Subscription
       additionalProperties: false
+      description: |-
+        A workspace's subscription. Use entitlements for feature checks and limits
+         rather than inferring them from the plan or the license claims below.
+    bytebase.v1.SubscriptionEntitlements:
+      type: object
+      properties:
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: features
+          description: Features included in the subscription, before any per-instance checks.
+        instanceFeatures:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PlanFeature'
+          title: instance_features
+          description: |-
+            Catalog-wide list of features subject to instance activation. Membership
+             here does not grant access: the feature must also appear in features.
+        maximumSeatCount:
+          type: integer
+          title: maximum_seat_count
+          format: int32
+          description: Maximum number of seat-occupying users in the workspace.
+        maximumInstanceCount:
+          type: integer
+          title: maximum_instance_count
+          format: int32
+          description: Maximum number of instances the workspace can register.
+        maximumActiveInstanceCount:
+          type: integer
+          title: maximum_active_instance_count
+          format: int32
+          description: |-
+            Maximum number of activated instances. This can be lower than the
+             registration limit when licenses are assigned to individual instances.
+        auditLogRetentionDays:
+          type: integer
+          title: audit_log_retention_days
+          format: int32
+          description: 'How far back audit logs are visible: 0 for no access, -1 for all history.'
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.FeatureRequirement'
+          title: requirements
+          description: |-
+            Suggested upgrades for features missing from this workspace. A missing
+             entry means there is no upgrade to suggest, not that access was granted.
+        requiresInstanceActivation:
+          type: boolean
+          title: requires_instance_activation
+          description: |-
+            When true, an included instance feature also requires an activated target.
+             False means the plan skips this check or every registrable instance is covered.
+      title: SubscriptionEntitlements
+      additionalProperties: false
+      description: |-
+        Product access for this workspace. It does not grant the caller IAM permissions.
+         Each maximum is a capacity, not current usage; -1 means unlimited.
     bytebase.v1.SwitchWorkspaceRequest:
       type: object
       properties:
@@ -22268,6 +24150,78 @@ components:
         - OK
         - FAILED
       description: SyncStatus is the status of the database sync operation.
+    bytebase.v1.SynonymMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a synonym.
+        targetSchema:
+          type: string
+          title: target_schema
+          description: The target_schema is the schema of the object a synonym stands for.
+        targetName:
+          type: string
+          title: target_name
+          description: The target_name is the name of the object a synonym stands for.
+        targetDbLink:
+          type: string
+          title: target_db_link
+          description: |-
+            The target_db_link is the database link through which the object is
+             reached. Oracle specific field.
+        targetDatabase:
+          type: string
+          title: target_database
+          description: |-
+            The target_database is the database the object is in. SQL Server specific
+             field.
+        targetServer:
+          type: string
+          title: target_server
+          description: |-
+            The target_server is the linked server the object is on. SQL Server
+             specific field.
+      title: SynonymMetadata
+      additionalProperties: false
+      description: SynonymMetadata is the metadata for a synonym.
+    bytebase.v1.SystemTimeMetadata:
+      type: object
+      properties:
+        startColumn:
+          type: string
+          title: start_column
+          description: The period's start column, which the server generates AS ROW START.
+        endColumn:
+          type: string
+          title: end_column
+          description: The period's end column, which the server generates AS ROW END.
+        systemVersioning:
+          type: boolean
+          title: system_versioning
+          description: |-
+            Whether SYSTEM_VERSIONING is ON. The history fields are empty when it is
+             OFF.
+        historySchema:
+          type: string
+          title: history_schema
+          description: The schema of the history table.
+        historyTable:
+          type: string
+          title: history_table
+          description: The name of the history table.
+        historyRetentionPeriod:
+          type: string
+          title: history_retention_period
+          description: |-
+            The HISTORY_RETENTION_PERIOD as "<number> <unit>" with the unit DAY, WEEK,
+             MONTH or YEAR. Empty for INFINITE.
+      title: SystemTimeMetadata
+      additionalProperties: false
+      description: |-
+        SystemTimeMetadata is a SQL Server table's PERIOD FOR SYSTEM_TIME and its
+         SYSTEM_VERSIONING. The history table is a table of its own.
     bytebase.v1.TableCatalog:
       type: object
       anyOf:
@@ -22306,10 +24260,6 @@ components:
           type: string
           title: name
           description: The table name.
-        classification:
-          type: string
-          title: classification
-          description: The data classification level for this table.
       title: TableCatalog
       description: Table metadata within a schema.
     bytebase.v1.TableCatalog.Columns:
@@ -22433,6 +24383,162 @@ components:
           description: |-
             https://docs.pingcap.com/tidb/stable/clustered-indexes/#clustered-indexes
              CLUSTERED or NONCLUSTERED.
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RuleMetadata'
+          title: rules
+          description: The rules is the list of rules on a table. PostgreSQL specific field.
+        excludeConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ExcludeConstraintMetadata'
+          title: exclude_constraints
+          description: |-
+            The exclude_constraints is the list of EXCLUDE constraints in a table.
+             PostgreSQL specific field.
+        columnGroups:
+          type: string
+          title: column_groups
+          description: |-
+            The column_groups is the WITH COLUMN GROUP (...) specification, e.g.
+             "all columns, each column". OceanBase specific field.
+        globalTemporary:
+          type: boolean
+          title: global_temporary
+          description: Whether the table is a GLOBAL TEMPORARY table. TiDB specific field.
+        onCommit:
+          type: string
+          title: on_commit
+          description: |-
+            The on_commit is the ON COMMIT clause of a global temporary table, e.g.
+             "DELETE ROWS". TiDB specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the table's PLACEMENT POLICY. TiDB
+             specific field.
+        ttlColumn:
+          type: string
+          title: ttl_column
+          description: The ttl_column is the column of the table's TTL clause. TiDB specific field.
+        ttlInterval:
+          type: string
+          title: ttl_interval
+          description: |-
+            The ttl_interval is the interval of the table's TTL clause. TiDB specific
+             field.
+        ttlEnabled:
+          type: boolean
+          title: ttl_enabled
+          description: Whether TTL jobs run on the table (TTL_ENABLE). TiDB specific field.
+        ttlJobInterval:
+          type: string
+          title: ttl_job_interval
+          description: The ttl_job_interval is the table's TTL_JOB_INTERVAL. TiDB specific field.
+        autoIdCache:
+          type: string
+          title: auto_id_cache
+          format: int64
+          description: The auto_id_cache is the table's AUTO_ID_CACHE. TiDB specific field.
+        preSplitRegions:
+          type: integer
+          title: pre_split_regions
+          format: int32
+          description: The pre_split_regions is the table's PRE_SPLIT_REGIONS. TiDB specific field.
+        tiflashReplicaCount:
+          type: integer
+          title: tiflash_replica_count
+          format: int32
+          description: |-
+            The tiflash_replica_count is the number of TiFlash replicas of the table.
+             TiDB specific field.
+        tiflashLocationLabels:
+          type: array
+          items:
+            type: string
+          title: tiflash_location_labels
+          description: |-
+            The tiflash_location_labels is the LOCATION LABELS of the table's TiFlash
+             replicas. TiDB specific field.
+        tablespace:
+          type: string
+          title: tablespace
+          description: The tablespace is the tablespace of a table.
+        hasMaterializedViewLog:
+          type:
+            - boolean
+            - "null"
+          title: has_materialized_view_log
+          description: |-
+            Whether the table has a materialized view log. Unset when the engine does
+             not report it. OceanBase specific field.
+        unlogged:
+          type: boolean
+          title: unlogged
+          description: Whether the table is UNLOGGED. PostgreSQL specific field.
+        rowLevelSecurity:
+          type: boolean
+          title: row_level_security
+          description: Whether the table has ENABLE ROW LEVEL SECURITY. PostgreSQL specific field.
+        forceRowLevelSecurity:
+          type: boolean
+          title: force_row_level_security
+          description: Whether the table has FORCE ROW LEVEL SECURITY. PostgreSQL specific field.
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.PolicyMetadata'
+          title: policies
+          description: The row-level security policies on the table. PostgreSQL specific field.
+        applicationPeriod:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.PeriodMetadata'
+          title: application_period
+          description: |-
+            The application-time period of the table, PERIOD FOR name (start, end).
+             MariaDB specific field.
+        systemTime:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.SystemTimeMetadata'
+          title: system_time
+          description: |-
+            The table's PERIOD FOR SYSTEM_TIME and system versioning. Unset for a
+             table without the period. SQL Server specific field.
+        dataCompression:
+          type: string
+          title: data_compression
+          description: |-
+            The DATA_COMPRESSION of a heap (ROW or PAGE). Empty for NONE and for a
+             table with a clustered index, which states its own. SQL Server specific
+             field.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the table's storage parameters, each
+             "name=value", followed by its TOAST table's named "toast.name".
+             PostgreSQL specific field.
+        columnFamilies:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnFamilyMetadata'
+          title: column_families
+          description: |-
+            The column_families are the table's column families, in the order the
+             table states them. Empty for a table with one family named primary.
+             CockroachDB specific field.
+        inherits:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.DependencyTable'
+          title: inherits
+          description: |-
+            The inherits is the list of tables a table inherits from with INHERITS,
+             in the order the table names them. PostgreSQL specific field.
       title: TableMetadata
       additionalProperties: false
       description: TableMetadata is the metadata for tables.
@@ -22498,6 +24604,83 @@ components:
           items:
             $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
           title: check_constraints
+        excludeConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ExcludeConstraintMetadata'
+          title: exclude_constraints
+        schema:
+          type: string
+          title: schema
+          description: |-
+            The schema is the schema a partition lives in, empty when the engine keeps
+             every partition in its table's schema.
+        comment:
+          type: string
+          title: comment
+          description: The comment is the comment of a partition.
+        splitSize:
+          type: string
+          title: split_size
+          description: |-
+            The split_size is the SIZE ('...') of an OceanBase RANGE partition, e.g.
+             "2048MB".
+        autoSize:
+          type: string
+          title: auto_size
+          description: |-
+            The auto_size is the size of OceanBase PARTITION SIZE <size> PARTITIONS
+             AUTO.
+        algorithm:
+          type: integer
+          title: algorithm
+          format: int32
+          description: |-
+            The algorithm is the KEY or LINEAR KEY partitioning algorithm, 1 or 2; 0
+             when unspecified.
+        intervalClause:
+          type: string
+          title: interval_clause
+          description: |-
+            The interval_clause is the unexpanded TiDB RANGE INTERVAL (...) FIRST ...
+             LAST ... clause.
+        templateSubpartitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.TablePartitionMetadata'
+          title: template_subpartitions
+          description: |-
+            The template_subpartitions is the OceanBase SUBPARTITION TEMPLATE. It is
+             set on the first partition of a table that keeps an explicit template.
+        tablespace:
+          type:
+            - string
+            - "null"
+          title: tablespace
+          description: The tablespace is the tablespace a partition is explicitly assigned to.
+        storageParameters:
+          type: array
+          items:
+            type: string
+          title: storage_parameters
+          description: |-
+            The storage_parameters are the partition's storage parameters, as a
+             table's. PostgreSQL specific field.
+        placementPolicy:
+          type: string
+          title: placement_policy
+          description: |-
+            The placement_policy is the name of the partition's PLACEMENT POLICY,
+             empty when the partition follows its table's. TiDB specific field.
+        notNullConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.NotNullConstraintMetadata'
+          title: not_null_constraints
+          description: |-
+            The NOT NULL constraints of a partition. On a column the list leaves out,
+             the partition holds its parent's NOT NULL constraint, if any, under the
+             parent's name. PostgreSQL 18 and later.
       title: TablePartitionMetadata
       additionalProperties: false
       description: TablePartitionMetadata is the metadata for table partitions.
@@ -22514,6 +24697,7 @@ components:
         - LINEAR_HASH
         - KEY
         - LINEAR_KEY
+        - SYSTEM_TIME
       description: |-
         Type is the type of a table partition, some database engines may not
          support all types. Only avilable for the following database engines now:
@@ -22614,6 +24798,19 @@ components:
             The run_time is the scheduled run time of latest task run.
              If there are no task runs or the task run is not scheduled, it will be empty.
           readOnly: true
+        skipper:
+          type: string
+          title: skipper
+          description: |-
+            The user who skipped the task.
+             Format: users/hello@world.com
+          readOnly: true
+        skipTime:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: skip_time
+          description: When the task was skipped.
+          readOnly: true
       title: Task
     bytebase.v1.Task.DatabaseCreate:
       type: object
@@ -22656,8 +24853,85 @@ components:
                     - release
                 - required:
                     - sheet
+      properties:
+        releaseState:
+          allOf:
+            - $ref: '#/components/schemas/bytebase.v1.Task.ReleaseState'
+          title: release_state
+          description: |-
+            The release's file state on the target database when the rollout was
+             created. Set only for a versioned release. The run reads the database's
+             revisions again when it starts.
+          readOnly: true
       title: DatabaseUpdate
       description: Payload for updating a database schema.
+    bytebase.v1.Task.ReleaseState:
+      type: object
+      properties:
+        pendingRanges:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.Task.ReleaseState.Range'
+          title: pending_ranges
+          description: |-
+            The release's files the task will apply, as half-open ranges of
+             positions in the release's `files`, ascending. Every other file's
+             version had a live revision on the database.
+        pendingCount:
+          type: integer
+          title: pending_count
+          format: int32
+          description: 'The number of files the task will apply: the ranges'' total length.'
+        appliedCount:
+          type: integer
+          title: applied_count
+          format: int32
+          description: The number of the release's versions already applied.
+        computeTime:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: compute_time
+          description: When the state was computed.
+        deletedRevisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.Task.ReleaseState.DeletedRevision'
+          title: deleted_revisions
+          description: The versions to apply that had a deleted revision, in release order.
+      title: ReleaseState
+      additionalProperties: false
+    bytebase.v1.Task.ReleaseState.DeletedRevision:
+      type: object
+      properties:
+        version:
+          type: string
+          title: version
+        deleteTime:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Timestamp'
+          title: delete_time
+          description: When the newest revision of this version was deleted.
+        deleter:
+          type: string
+          title: deleter
+          description: |-
+            The user who deleted it.
+             Format: users/hello@world.com
+      title: DeletedRevision
+      additionalProperties: false
+    bytebase.v1.Task.ReleaseState.Range:
+      type: object
+      properties:
+        start:
+          type: integer
+          title: start
+          format: int32
+        end:
+          type: integer
+          title: end
+          format: int32
+      title: Range
+      additionalProperties: false
     bytebase.v1.Task.Status:
       type: string
       title: Status
@@ -23533,6 +25807,10 @@ components:
           type: boolean
           title: skip_dump
           description: Whether to skip this trigger during schema dump operations.
+        disabled:
+          type: boolean
+          title: disabled
+          description: Whether the trigger is disabled and does not fire.
       title: TriggerMetadata
       additionalProperties: false
     bytebase.v1.UndeleteInstanceRequest:
@@ -23978,6 +26256,7 @@ components:
           type: integer
           title: seats
           format: int32
+          description: New total seat count, not a delta. Cancel to return to the included allowance.
         etag:
           type: string
           title: etag
@@ -24321,6 +26600,54 @@ components:
           description: source means where the user comes from. For now we support Entra ID SCIM sync, so the source could be Entra ID.
       title: Profile
       additionalProperties: false
+    bytebase.v1.UserDefinedTypeMetadata:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: The name is the name of a type.
+        baseType:
+          type: string
+          title: base_type
+          description: |-
+            The base_type is the system type an alias type is over, with its length,
+             precision or scale, such as "varchar(20)".
+        nullable:
+          type: boolean
+          title: nullable
+          description: |-
+            Whether an alias type allows NULL. A column of the type that states
+             neither NULL nor NOT NULL takes it.
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.ColumnMetadata'
+          title: columns
+          description: |-
+            The columns is the ordered list of a table type's columns. Their
+             defaults have no names.
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: indexes
+          description: |-
+            The indexes is the list of a table type's indexes, its primary key and
+             unique constraints among them, which have no names.
+        checkConstraints:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.CheckConstraintMetadata'
+          title: check_constraints
+          description: |-
+            The check_constraints is the list of a table type's check constraints,
+             which have no names.
+      title: UserDefinedTypeMetadata
+      additionalProperties: false
+      description: |-
+        UserDefinedTypeMetadata is the metadata for a SQL Server user-defined type:
+         an alias type over a system type, or a table type, which has columns.
     bytebase.v1.VCSType:
       type: string
       title: VCSType
@@ -24349,6 +26676,13 @@ components:
           title: display_name
       title: VCSUser
       additionalProperties: false
+    bytebase.v1.Vendor:
+      type: string
+      title: Vendor
+      enum:
+        - VENDOR_UNSPECIFIED
+        - NEON
+      description: Database service variant, independent of engine and registration method.
     bytebase.v1.VerifyCheckoutSessionRequest:
       type: object
       properties:
@@ -24408,6 +26742,32 @@ components:
         skipDump:
           type: boolean
           title: skip_dump
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.RuleMetadata'
+          title: rules
+          description: The rules is the list of rules on a view. PostgreSQL specific field.
+        algorithm:
+          type: string
+          title: algorithm
+          description: 'The algorithm is the view''s ALGORITHM: UNDEFINED, MERGE, or TEMPTABLE.'
+        sqlSecurity:
+          type: string
+          title: sql_security
+          description: 'The sql_security is the view''s SQL SECURITY: DEFINER or INVOKER.'
+        checkOption:
+          type: string
+          title: check_option
+          description: |-
+            The check_option is the view's WITH CHECK OPTION: LOCAL, CASCADED, or
+             empty.
+        indexes:
+          type: array
+          items:
+            $ref: '#/components/schemas/bytebase.v1.IndexMetadata'
+          title: indexes
+          description: The indexes is the list of indexes on a view. SQL Server specific field.
       title: ViewMetadata
       additionalProperties: false
       description: ViewMetadata is the metadata for views.
@@ -24756,7 +27116,8 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: access_token_duration
-          description: The duration for access token. Default is 1 hour.
+          description: 'Deprecated: access tokens always last 1 hour, and the server ignores this field.'
+          deprecated: true
         enableDebug:
           type: boolean
           title: enable_debug
@@ -24945,7 +27306,7 @@ components:
               description: |-
                 protobuf.Duration value.
 
-                 Deprecated: duration is no longer considered a builtin cel type.
+                 Deprecated: duration is no longer considered a builtin CEL type.
               deprecated: true
           title: duration_value
         - type: object
@@ -24980,7 +27341,7 @@ components:
               description: |-
                 protobuf.Timestamp value.
 
-                 Deprecated: timestamp is no longer considered a builtin cel type.
+                 Deprecated: timestamp is no longer considered a builtin CEL type.
               deprecated: true
           title: timestamp_value
         - type: object
@@ -25039,7 +27400,7 @@ components:
 
          Named 'Constant' here for backwards compatibility.
 
-         This is similar as the primitives supported in the well-known type
+         This is similar to the primitives supported in the well-known type
          `google.protobuf.Value`, but richer so it can represent CEL's full range of
          primitives.
 
@@ -25150,7 +27511,7 @@ components:
           description: |-
             Required. An id assigned to this node by the parser which is unique in a
              given expression tree. This is used to associate type information and other
-             attributes to a node in the parse tree.
+             attributes with a node in the parse tree.
       title: Expr
       description: |-
         An abstract representation of a common expression.
@@ -25158,12 +27519,12 @@ components:
          Expressions are abstractly represented as a collection of identifiers,
          select statements, function calls, literals, and comprehensions. All
          operators with the exception of the '.' operator are modelled as function
-         calls. This makes it easy to represent new operators into the existing AST.
+         calls. This makes it easy to represent new operators in the existing AST.
 
          All references within expressions must resolve to a
          [Decl][google.api.expr.v1alpha1.Decl] provided at type-check for an
          expression to be valid. A reference may either be a bare identifier `name` or
-         a qualified identifier `google.api.name`. References may either refer to a
+         a qualified identifier `google.api.name`. References may refer to either a
          value or a function declaration.
 
          For example, the expression `google.api.name.startsWith('expr')` references
@@ -25178,7 +27539,7 @@ components:
             - $ref: '#/components/schemas/google.api.expr.v1alpha1.Expr'
           title: target
           description: |-
-            The target of an method call-style expression. For example, `x` in
+            The target of a method call-style expression. For example, `x` in
              `x.f()`.
         function:
           type: string
@@ -25204,15 +27565,14 @@ components:
           title: iter_var
           description: |-
             The name of the first iteration variable.
-             When the iter_range is a list, this variable is the list element.
-             When the iter_range is a map, this variable is the map entry key.
+             For the single iteration variable macros, when iter_range is a list, this
+             variable is the list element and when the iter_range is a map, this
+             variable is the map key.
         iterVar2:
           type: string
           title: iter_var2
           description: |-
-            The name of the second iteration variable, empty if not set.
-             When the iter_range is a list, this variable is the integer index.
-             When the iter_range is a map, this variable is the map entry value.
+            The name of the second iteration variable; empty if not set.
              This field is only set for comprehension v2 macros.
         iterRange:
           allOf:
@@ -25279,7 +27639,7 @@ components:
 
          The `has(m.x)` macro tests whether the property `x` is present in struct
          `m`. The semantics of this macro depend on the type of `m`. For proto2
-         messages `has(m.x)` is defined as 'defined, but not set`. For proto3, the
+         messages `has(m.x)` is defined as 'defined, but not set'. For proto3, the
          macro tests whether the property is set to its default. For map and struct
          types, the macro tests whether the property `x` is defined on `m`.
 
@@ -25299,7 +27659,7 @@ components:
 
          Comprehensions for the optional V2 macros which support map-to-map
          translation differ slightly from the standard environment macros in that
-         they expose both the key or index in addition to the value for each list
+         they expose the key or index in addition to the value for each list
          or map entry:
 
          ```
@@ -25339,7 +27699,7 @@ components:
       description: |-
         A list creation expression.
 
-         Lists may either be homogenous, e.g. `[1, 2, 3]`, or heterogeneous, e.g.
+         Lists may either be homogeneous, e.g. `[1, 2, 3]`, or heterogeneous, e.g.
          `dyn([1, 'hello', 2.0])`
     google.api.expr.v1alpha1.Expr.CreateStruct:
       type: object
@@ -25348,7 +27708,7 @@ components:
           type: string
           title: message_name
           description: |-
-            The type name of the message to be created, empty when creating map
+            The type name of the message to be created; empty when creating map
              literals.
         entries:
           type: array
@@ -25404,7 +27764,7 @@ components:
           description: |-
             Required. An id assigned to this node by the parser which is unique
              in a given expression tree. This is used to associate type
-             information and other attributes to the node.
+             information and other attributes with the node.
         value:
           allOf:
             - $ref: '#/components/schemas/google.api.expr.v1alpha1.Expr'
@@ -25607,22 +27967,22 @@ components:
       additionalProperties: false
       description: |-
         Represents a color in the RGBA color space. This representation is designed
-         for simplicity of conversion to/from color representations in various
+         for simplicity of conversion to and from color representations in various
          languages over compactness. For example, the fields of this representation
          can be trivially provided to the constructor of `java.awt.Color` in Java; it
          can also be trivially provided to UIColor's `+colorWithRed:green:blue:alpha`
          method in iOS; and, with just a little work, it can be easily formatted into
          a CSS `rgba()` string in JavaScript.
 
-         This reference page doesn't carry information about the absolute color
-         space
-         that should be used to interpret the RGB value (e.g. sRGB, Adobe RGB,
-         DCI-P3, BT.2020, etc.). By default, applications should assume the sRGB color
+         This reference page doesn't have information about the absolute color
+         space that should be used to interpret the RGB value—for example, sRGB,
+         Adobe RGB,
+         DCI-P3, and BT.2020. By default, applications should assume the sRGB color
          space.
 
-         When color equality needs to be decided, implementations, unless
-         documented otherwise, treat two colors as equal if all their red,
-         green, blue, and alpha values each differ by at most 1e-5.
+         When color equality needs to be decided, implementations, unless documented
+         otherwise, treat two colors as equal if all their red, green, blue, and alpha
+         values each differ by at most `1e-5`.
 
          Example (Java):
 

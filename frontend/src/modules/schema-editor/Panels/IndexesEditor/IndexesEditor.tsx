@@ -27,7 +27,6 @@ interface Props {
   database: DatabaseMetadata;
   schema: SchemaMetadata;
   table: TableMetadata;
-  readonly: boolean;
 }
 
 export function IndexesEditor({
@@ -35,7 +34,6 @@ export function IndexesEditor({
   database: _database,
   schema,
   table,
-  readonly: isReadonly,
 }: Props) {
   const { t } = useTranslation();
   const { editStatus } = useSchemaEditorContext();
@@ -78,11 +76,9 @@ export function IndexesEditor({
             <TableHead className="w-16 text-center">
               {t("schema-editor.index.primary")}
             </TableHead>
-            {!isReadonly && (
-              <TableHead className="w-16 text-right">
-                {t("schema-editor.column.operations")}
-              </TableHead>
-            )}
+            <TableHead className="w-16 text-right">
+              {t("schema-editor.column.operations")}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -92,7 +88,7 @@ export function IndexesEditor({
                 <Input
                   value={index.name}
                   autoComplete="off"
-                  disabled={isReadonly || index.primary}
+                  disabled={index.primary}
                   size="sm"
                   className="border-none bg-transparent shadow-none focus-visible:ring-1"
                   onChange={(e) => {
@@ -110,7 +106,6 @@ export function IndexesEditor({
                     handleIndexChange();
                   }}
                   options={columnOptions}
-                  disabled={isReadonly}
                   className="h-7"
                 />
               </TableCell>
@@ -118,7 +113,6 @@ export function IndexesEditor({
                 <Input
                   value={index.comment}
                   autoComplete="off"
-                  disabled={isReadonly}
                   size="sm"
                   className="border-none bg-transparent shadow-none focus-visible:ring-1"
                   onChange={(e) => {
@@ -130,7 +124,7 @@ export function IndexesEditor({
               <TableCell className="text-center">
                 <Checkbox
                   checked={index.unique}
-                  disabled={isReadonly || index.primary}
+                  disabled={index.primary}
                   onCheckedChange={(checked) => {
                     index.unique = checked;
                     handleIndexChange();
@@ -140,20 +134,18 @@ export function IndexesEditor({
               <TableCell className="text-center">
                 <Checkbox checked={index.primary} disabled />
               </TableCell>
-              {!isReadonly && (
-                <TableCell className="text-right">
-                  {!index.primary && (
-                    <Button
-                      appearance="secondary"
-                      size="sm"
-                      className="w-7 p-0 text-error hover:text-error"
-                      onClick={() => handleDropIndex(index)}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  )}
-                </TableCell>
-              )}
+              <TableCell className="text-right">
+                {!index.primary && (
+                  <Button
+                    appearance="secondary"
+                    size="sm"
+                    className="w-7 p-0 text-error hover:text-error"
+                    onClick={() => handleDropIndex(index)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                )}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

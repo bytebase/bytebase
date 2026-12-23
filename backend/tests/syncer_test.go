@@ -39,6 +39,7 @@ func TestSyncerForPostgreSQL(t *testing.T) {
 		Owner:        "bytebase",
 		CharacterSet: "UTF8",
 		Collation:    "en_US.UTF-8",
+		SearchPath:   `"$user", public`,
 		Schemas: []*v1pb.SchemaMetadata{
 			{
 				Name:    "public",
@@ -218,18 +219,8 @@ func TestSyncerForPostgreSQL(t *testing.T) {
 	a.NoError(err)
 	database := databaseResp.Msg
 
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(createSchema),
-		},
-	}))
-	a.NoError(err)
-	sheet := sheetResp.Msg
-
 	// Create an issue that updates database schema.
-	err = ctl.changeDatabase(ctx, ctl.project, database, sheet, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, createSchema)
 
 	latestSchemaMetadataResp, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
 		Name: fmt.Sprintf("%s/metadata", database.Name),

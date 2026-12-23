@@ -9,6 +9,7 @@ package v1
 import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
+	status "google.golang.org/genproto/googleapis/rpc/status"
 	expr "google.golang.org/genproto/googleapis/type/expr"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -187,7 +188,7 @@ func (x IssueComment_ThreadState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IssueComment_ThreadState.Descriptor instead.
 func (IssueComment_ThreadState) EnumDescriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 0}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 0}
 }
 
 // Priority says what resolving the thread means. It has no bearing on
@@ -244,7 +245,7 @@ func (x IssueComment_ReviewMetadata_Priority) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IssueComment_ReviewMetadata_Priority.Descriptor instead.
 func (IssueComment_ReviewMetadata_Priority) EnumDescriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 0, 0}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 0, 0}
 }
 
 // Approval status values.
@@ -301,124 +302,66 @@ func (x IssueComment_Approval_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IssueComment_Approval_Status.Descriptor instead.
 func (IssueComment_Approval_Status) EnumDescriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 1, 0}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 1, 0}
 }
 
-type ReviewRun_Type int32
+// There is no canceled state: a run has no effect until its fenced
+// completion transaction, so a re-run supersedes it instead.
+type ReviewRun_State int32
 
 const (
-	ReviewRun_TYPE_UNSPECIFIED ReviewRun_Type = 0
-	// Review against the standard rules.
-	ReviewRun_RULE ReviewRun_Type = 1
-	// Review against the natural-language AI review policy, performed by a
-	// model.
-	ReviewRun_AI ReviewRun_Type = 2
+	ReviewRun_STATE_UNSPECIFIED ReviewRun_State = 0
+	// Queued or running.
+	ReviewRun_RUNNING ReviewRun_State = 1
+	// Every (spec, target) unit in scope was evaluated. SUCCEEDED does not
+	// mean the review passed: whether problems remain is judged from open
+	// comments.
+	ReviewRun_SUCCEEDED ReviewRun_State = 2
+	// At least one unit was not evaluated; the cause is in `error`.
+	ReviewRun_FAILED ReviewRun_State = 3
 )
 
-// Enum value maps for ReviewRun_Type.
+// Enum value maps for ReviewRun_State.
 var (
-	ReviewRun_Type_name = map[int32]string{
-		0: "TYPE_UNSPECIFIED",
-		1: "RULE",
-		2: "AI",
+	ReviewRun_State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "RUNNING",
+		2: "SUCCEEDED",
+		3: "FAILED",
 	}
-	ReviewRun_Type_value = map[string]int32{
-		"TYPE_UNSPECIFIED": 0,
-		"RULE":             1,
-		"AI":               2,
+	ReviewRun_State_value = map[string]int32{
+		"STATE_UNSPECIFIED": 0,
+		"RUNNING":           1,
+		"SUCCEEDED":         2,
+		"FAILED":            3,
 	}
 )
 
-func (x ReviewRun_Type) Enum() *ReviewRun_Type {
-	p := new(ReviewRun_Type)
+func (x ReviewRun_State) Enum() *ReviewRun_State {
+	p := new(ReviewRun_State)
 	*p = x
 	return p
 }
 
-func (x ReviewRun_Type) String() string {
+func (x ReviewRun_State) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (ReviewRun_Type) Descriptor() protoreflect.EnumDescriptor {
+func (ReviewRun_State) Descriptor() protoreflect.EnumDescriptor {
 	return file_v1_issue_service_proto_enumTypes[5].Descriptor()
 }
 
-func (ReviewRun_Type) Type() protoreflect.EnumType {
+func (ReviewRun_State) Type() protoreflect.EnumType {
 	return &file_v1_issue_service_proto_enumTypes[5]
 }
 
-func (x ReviewRun_Type) Number() protoreflect.EnumNumber {
+func (x ReviewRun_State) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use ReviewRun_Type.Descriptor instead.
-func (ReviewRun_Type) EnumDescriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{23, 0}
-}
-
-// States follow task_run, minus PENDING (review needs no admission
-// control) and minus CANCELED (runs are side-effect-free until the fenced
-// completion transaction, so re-running supersedes instead of canceling).
-type ReviewRun_Status int32
-
-const (
-	ReviewRun_STATUS_UNSPECIFIED ReviewRun_Status = 0
-	// Created and claimable by any replica.
-	ReviewRun_AVAILABLE ReviewRun_Status = 1
-	ReviewRun_RUNNING   ReviewRun_Status = 2
-	// Every (spec, target) unit in the reviewer's scope was evaluated. RULE's
-	// scope is every target. AI's scope is the project's CI sample, the first
-	// ci_sampling_size targets of each spec, or every target when
-	// ci_sampling_size is 0. DONE does not mean the review passed: whether
-	// problems remain is judged from open comments.
-	ReviewRun_DONE ReviewRun_Status = 3
-	// At least one unit was not evaluated; the cause is in `error`.
-	ReviewRun_FAILED ReviewRun_Status = 4
-)
-
-// Enum value maps for ReviewRun_Status.
-var (
-	ReviewRun_Status_name = map[int32]string{
-		0: "STATUS_UNSPECIFIED",
-		1: "AVAILABLE",
-		2: "RUNNING",
-		3: "DONE",
-		4: "FAILED",
-	}
-	ReviewRun_Status_value = map[string]int32{
-		"STATUS_UNSPECIFIED": 0,
-		"AVAILABLE":          1,
-		"RUNNING":            2,
-		"DONE":               3,
-		"FAILED":             4,
-	}
-)
-
-func (x ReviewRun_Status) Enum() *ReviewRun_Status {
-	p := new(ReviewRun_Status)
-	*p = x
-	return p
-}
-
-func (x ReviewRun_Status) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (ReviewRun_Status) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_issue_service_proto_enumTypes[6].Descriptor()
-}
-
-func (ReviewRun_Status) Type() protoreflect.EnumType {
-	return &file_v1_issue_service_proto_enumTypes[6]
-}
-
-func (x ReviewRun_Status) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use ReviewRun_Status.Descriptor instead.
-func (ReviewRun_Status) EnumDescriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{23, 1}
+// Deprecated: Use ReviewRun_State.Descriptor instead.
+func (ReviewRun_State) EnumDescriptor() ([]byte, []int) {
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{24, 0}
 }
 
 type GetIssueRequest struct {
@@ -1772,6 +1715,51 @@ func (x *ListIssueCommentsResponse) GetNextPageToken() string {
 	return ""
 }
 
+type GetIssueCommentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: projects/{project}/issues/{issue}/issueComments/{issueComment}
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetIssueCommentRequest) Reset() {
+	*x = GetIssueCommentRequest{}
+	mi := &file_v1_issue_service_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetIssueCommentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetIssueCommentRequest) ProtoMessage() {}
+
+func (x *GetIssueCommentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_issue_service_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetIssueCommentRequest.ProtoReflect.Descriptor instead.
+func (*GetIssueCommentRequest) Descriptor() ([]byte, []int) {
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *GetIssueCommentRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type CreateIssueCommentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The issue name
@@ -1785,7 +1773,7 @@ type CreateIssueCommentRequest struct {
 
 func (x *CreateIssueCommentRequest) Reset() {
 	*x = CreateIssueCommentRequest{}
-	mi := &file_v1_issue_service_proto_msgTypes[19]
+	mi := &file_v1_issue_service_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1797,7 +1785,7 @@ func (x *CreateIssueCommentRequest) String() string {
 func (*CreateIssueCommentRequest) ProtoMessage() {}
 
 func (x *CreateIssueCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[19]
+	mi := &file_v1_issue_service_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1810,7 +1798,7 @@ func (x *CreateIssueCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIssueCommentRequest.ProtoReflect.Descriptor instead.
 func (*CreateIssueCommentRequest) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{19}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CreateIssueCommentRequest) GetParent() string {
@@ -1845,7 +1833,7 @@ type UpdateIssueCommentRequest struct {
 
 func (x *UpdateIssueCommentRequest) Reset() {
 	*x = UpdateIssueCommentRequest{}
-	mi := &file_v1_issue_service_proto_msgTypes[20]
+	mi := &file_v1_issue_service_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1857,7 +1845,7 @@ func (x *UpdateIssueCommentRequest) String() string {
 func (*UpdateIssueCommentRequest) ProtoMessage() {}
 
 func (x *UpdateIssueCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[20]
+	mi := &file_v1_issue_service_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1870,7 +1858,7 @@ func (x *UpdateIssueCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIssueCommentRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIssueCommentRequest) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{20}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UpdateIssueCommentRequest) GetParent() string {
@@ -1949,7 +1937,7 @@ type IssueComment struct {
 
 func (x *IssueComment) Reset() {
 	*x = IssueComment{}
-	mi := &file_v1_issue_service_proto_msgTypes[21]
+	mi := &file_v1_issue_service_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1961,7 +1949,7 @@ func (x *IssueComment) String() string {
 func (*IssueComment) ProtoMessage() {}
 
 func (x *IssueComment) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[21]
+	mi := &file_v1_issue_service_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1974,7 +1962,7 @@ func (x *IssueComment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueComment.ProtoReflect.Descriptor instead.
 func (*IssueComment) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *IssueComment) GetName() string {
@@ -2158,7 +2146,7 @@ type StatementAnchor struct {
 
 func (x *StatementAnchor) Reset() {
 	*x = StatementAnchor{}
-	mi := &file_v1_issue_service_proto_msgTypes[22]
+	mi := &file_v1_issue_service_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2170,7 +2158,7 @@ func (x *StatementAnchor) String() string {
 func (*StatementAnchor) ProtoMessage() {}
 
 func (x *StatementAnchor) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[22]
+	mi := &file_v1_issue_service_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2183,7 +2171,7 @@ func (x *StatementAnchor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatementAnchor.ProtoReflect.Descriptor instead.
 func (*StatementAnchor) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{22}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *StatementAnchor) GetSpec() string {
@@ -2216,33 +2204,30 @@ func (x *StatementAnchor) GetEndPosition() *Position {
 
 type ReviewRun struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Format: projects/{project}/issues/{issue}/reviewRuns/{reviewRun}
-	// The {reviewRun} id is the reviewer: "rule" or "ai". The name
-	// addresses a slot, not an execution.
-	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Derived from the name.
-	Type   ReviewRun_Type   `protobuf:"varint,2,opt,name=type,proto3,enum=bytebase.v1.ReviewRun_Type" json:"type,omitempty"`
-	Status ReviewRun_Status `protobuf:"varint,3,opt,name=status,proto3,enum=bytebase.v1.ReviewRun_Status" json:"status,omitempty"`
+	// Format: projects/{project}/issues/{issue}/reviewRun
+	// An issue has one review run. The name addresses the current run, which
+	// a re-run replaces.
+	Name  string          `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	State ReviewRun_State `protobuf:"varint,2,opt,name=state,proto3,enum=bytebase.v1.ReviewRun_State" json:"state,omitempty"`
 	// When the current run was triggered. Reset on every re-run.
-	CreateTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	// When the run reached a terminal status. Unset while AVAILABLE or
-	// RUNNING.
-	EndTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
-	// Fatal execution error, set if and only if status is FAILED: the review
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// When the run reached a terminal state. Unset while RUNNING.
+	EndTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	// Fatal execution error, set if and only if state is FAILED: the review
 	// failed to execute (a platform problem, never the SQL — SQL problems are
-	// review results on a DONE run).
-	Error string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	// review results on a SUCCEEDED run).
+	Error *status.Status `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
 	// Whether the plan's SQL changed after this run started, so the run
 	// reviews an earlier version of it. The server starts a new run before it
 	// creates the rollout automatically.
-	Outdated      bool `protobuf:"varint,7,opt,name=outdated,proto3" json:"outdated,omitempty"`
+	Outdated      bool `protobuf:"varint,6,opt,name=outdated,proto3" json:"outdated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReviewRun) Reset() {
 	*x = ReviewRun{}
-	mi := &file_v1_issue_service_proto_msgTypes[23]
+	mi := &file_v1_issue_service_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2254,7 +2239,7 @@ func (x *ReviewRun) String() string {
 func (*ReviewRun) ProtoMessage() {}
 
 func (x *ReviewRun) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[23]
+	mi := &file_v1_issue_service_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2267,7 +2252,7 @@ func (x *ReviewRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewRun.ProtoReflect.Descriptor instead.
 func (*ReviewRun) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{23}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ReviewRun) GetName() string {
@@ -2277,18 +2262,11 @@ func (x *ReviewRun) GetName() string {
 	return ""
 }
 
-func (x *ReviewRun) GetType() ReviewRun_Type {
+func (x *ReviewRun) GetState() ReviewRun_State {
 	if x != nil {
-		return x.Type
+		return x.State
 	}
-	return ReviewRun_TYPE_UNSPECIFIED
-}
-
-func (x *ReviewRun) GetStatus() ReviewRun_Status {
-	if x != nil {
-		return x.Status
-	}
-	return ReviewRun_STATUS_UNSPECIFIED
+	return ReviewRun_STATE_UNSPECIFIED
 }
 
 func (x *ReviewRun) GetCreateTime() *timestamppb.Timestamp {
@@ -2305,11 +2283,11 @@ func (x *ReviewRun) GetEndTime() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *ReviewRun) GetError() string {
+func (x *ReviewRun) GetError() *status.Status {
 	if x != nil {
 		return x.Error
 	}
-	return ""
+	return nil
 }
 
 func (x *ReviewRun) GetOutdated() bool {
@@ -2322,7 +2300,7 @@ func (x *ReviewRun) GetOutdated() bool {
 type GetReviewRunRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name of the review run to retrieve.
-	// Format: projects/{project}/issues/{issue}/reviewRuns/{reviewRun}
+	// Format: projects/{project}/issues/{issue}/reviewRun
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2330,7 +2308,7 @@ type GetReviewRunRequest struct {
 
 func (x *GetReviewRunRequest) Reset() {
 	*x = GetReviewRunRequest{}
-	mi := &file_v1_issue_service_proto_msgTypes[24]
+	mi := &file_v1_issue_service_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2342,7 +2320,7 @@ func (x *GetReviewRunRequest) String() string {
 func (*GetReviewRunRequest) ProtoMessage() {}
 
 func (x *GetReviewRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[24]
+	mi := &file_v1_issue_service_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2355,7 +2333,7 @@ func (x *GetReviewRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReviewRunRequest.ProtoReflect.Descriptor instead.
 func (*GetReviewRunRequest) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{24}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GetReviewRunRequest) GetName() string {
@@ -2367,7 +2345,7 @@ func (x *GetReviewRunRequest) GetName() string {
 
 type RunReviewRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Format: projects/{project}/issues/{issue}/reviewRuns/{reviewRun}
+	// Format: projects/{project}/issues/{issue}/reviewRun
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2375,7 +2353,7 @@ type RunReviewRequest struct {
 
 func (x *RunReviewRequest) Reset() {
 	*x = RunReviewRequest{}
-	mi := &file_v1_issue_service_proto_msgTypes[25]
+	mi := &file_v1_issue_service_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2387,7 +2365,7 @@ func (x *RunReviewRequest) String() string {
 func (*RunReviewRequest) ProtoMessage() {}
 
 func (x *RunReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[25]
+	mi := &file_v1_issue_service_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2400,7 +2378,7 @@ func (x *RunReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunReviewRequest.ProtoReflect.Descriptor instead.
 func (*RunReviewRequest) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{25}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RunReviewRequest) GetName() string {
@@ -2423,7 +2401,7 @@ type Issue_Approver struct {
 
 func (x *Issue_Approver) Reset() {
 	*x = Issue_Approver{}
-	mi := &file_v1_issue_service_proto_msgTypes[26]
+	mi := &file_v1_issue_service_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2435,7 +2413,7 @@ func (x *Issue_Approver) String() string {
 func (*Issue_Approver) ProtoMessage() {}
 
 func (x *Issue_Approver) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[26]
+	mi := &file_v1_issue_service_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2468,31 +2446,34 @@ func (x *Issue_Approver) GetPrincipal() string {
 // What a review result carries beyond its text.
 type IssueComment_ReviewMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The reviewer that posted the result.
-	RunType ReviewRun_Type `protobuf:"varint,1,opt,name=run_type,json=runType,proto3,enum=bytebase.v1.ReviewRun_Type" json:"run_type,omitempty"`
-	// The rule judged against. Set if and only if run_type is RULE.
-	RuleType ReviewRuleType                       `protobuf:"varint,2,opt,name=rule_type,json=ruleType,proto3,enum=bytebase.v1.ReviewRuleType" json:"rule_type,omitempty"`
-	Priority IssueComment_ReviewMetadata_Priority `protobuf:"varint,3,opt,name=priority,proto3,enum=bytebase.v1.IssueComment_ReviewMetadata_Priority" json:"priority,omitempty"`
+	// The standard rule judged against. Set on the result of a standard rule,
+	// and on no other result.
+	RuleType ReviewRuleType                       `protobuf:"varint,1,opt,name=rule_type,json=ruleType,proto3,enum=bytebase.v1.ReviewRuleType" json:"rule_type,omitempty"`
+	Priority IssueComment_ReviewMetadata_Priority `protobuf:"varint,2,opt,name=priority,proto3,enum=bytebase.v1.IssueComment_ReviewMetadata_Priority" json:"priority,omitempty"`
 	// Every database the result applies to, sorted.
 	// Format: instances/{instance}/databases/{database}
-	Targets []string `protobuf:"bytes,4,rep,name=targets,proto3" json:"targets,omitempty"`
-	// A later run of the same reviewer has completed without reporting the
-	// result again, whatever its thread state.
-	Superseded bool `protobuf:"varint,5,opt,name=superseded,proto3" json:"superseded,omitempty"`
+	Targets []string `protobuf:"bytes,3,rep,name=targets,proto3" json:"targets,omitempty"`
+	// A later run has completed without reporting the result again, whatever
+	// its thread state.
+	Superseded bool `protobuf:"varint,4,opt,name=superseded,proto3" json:"superseded,omitempty"`
 	// The ReviewRunCompletion.attempt of the run that posted the result. A
 	// result a later run reports again keeps its thread and its attempt.
-	Attempt int64 `protobuf:"varint,6,opt,name=attempt,proto3" json:"attempt,omitempty"`
-	// The conditions a RULE result reports, as finding codes such as
-	// "WT101", one per reason. A code names the same condition on every
-	// engine. Empty for other reviewers.
-	Codes         []string `protobuf:"bytes,7,rep,name=codes,proto3" json:"codes,omitempty"`
+	Attempt int64 `protobuf:"varint,5,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// The conditions the result of a standard rule reports, as finding codes
+	// such as "WT101", one per reason. A code names the same condition on
+	// every engine. Empty on any other result.
+	Codes []string `protobuf:"bytes,6,rep,name=codes,proto3" json:"codes,omitempty"`
+	// The name of the problem, on one line, for a result that no standard
+	// rule names; the comment holds the rest. Empty on the result of a
+	// standard rule, which rule_type names.
+	Title         string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IssueComment_ReviewMetadata) Reset() {
 	*x = IssueComment_ReviewMetadata{}
-	mi := &file_v1_issue_service_proto_msgTypes[27]
+	mi := &file_v1_issue_service_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2504,7 +2485,7 @@ func (x *IssueComment_ReviewMetadata) String() string {
 func (*IssueComment_ReviewMetadata) ProtoMessage() {}
 
 func (x *IssueComment_ReviewMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[27]
+	mi := &file_v1_issue_service_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2517,14 +2498,7 @@ func (x *IssueComment_ReviewMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueComment_ReviewMetadata.ProtoReflect.Descriptor instead.
 func (*IssueComment_ReviewMetadata) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 0}
-}
-
-func (x *IssueComment_ReviewMetadata) GetRunType() ReviewRun_Type {
-	if x != nil {
-		return x.RunType
-	}
-	return ReviewRun_TYPE_UNSPECIFIED
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 0}
 }
 
 func (x *IssueComment_ReviewMetadata) GetRuleType() ReviewRuleType {
@@ -2569,6 +2543,13 @@ func (x *IssueComment_ReviewMetadata) GetCodes() []string {
 	return nil
 }
 
+func (x *IssueComment_ReviewMetadata) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
 // Approval event information.
 type IssueComment_Approval struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2580,7 +2561,7 @@ type IssueComment_Approval struct {
 
 func (x *IssueComment_Approval) Reset() {
 	*x = IssueComment_Approval{}
-	mi := &file_v1_issue_service_proto_msgTypes[28]
+	mi := &file_v1_issue_service_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2592,7 +2573,7 @@ func (x *IssueComment_Approval) String() string {
 func (*IssueComment_Approval) ProtoMessage() {}
 
 func (x *IssueComment_Approval) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[28]
+	mi := &file_v1_issue_service_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2605,7 +2586,7 @@ func (x *IssueComment_Approval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueComment_Approval.ProtoReflect.Descriptor instead.
 func (*IssueComment_Approval) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 1}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 1}
 }
 
 func (x *IssueComment_Approval) GetStatus() IssueComment_Approval_Status {
@@ -2632,7 +2613,7 @@ type IssueComment_IssueUpdate struct {
 
 func (x *IssueComment_IssueUpdate) Reset() {
 	*x = IssueComment_IssueUpdate{}
-	mi := &file_v1_issue_service_proto_msgTypes[29]
+	mi := &file_v1_issue_service_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2644,7 +2625,7 @@ func (x *IssueComment_IssueUpdate) String() string {
 func (*IssueComment_IssueUpdate) ProtoMessage() {}
 
 func (x *IssueComment_IssueUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[29]
+	mi := &file_v1_issue_service_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2657,7 +2638,7 @@ func (x *IssueComment_IssueUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueComment_IssueUpdate.ProtoReflect.Descriptor instead.
 func (*IssueComment_IssueUpdate) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 2}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 2}
 }
 
 func (x *IssueComment_IssueUpdate) GetFromTitle() string {
@@ -2725,7 +2706,7 @@ type IssueComment_ReviewSubmission struct {
 
 func (x *IssueComment_ReviewSubmission) Reset() {
 	*x = IssueComment_ReviewSubmission{}
-	mi := &file_v1_issue_service_proto_msgTypes[30]
+	mi := &file_v1_issue_service_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2737,7 +2718,7 @@ func (x *IssueComment_ReviewSubmission) String() string {
 func (*IssueComment_ReviewSubmission) ProtoMessage() {}
 
 func (x *IssueComment_ReviewSubmission) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[30]
+	mi := &file_v1_issue_service_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2750,31 +2731,29 @@ func (x *IssueComment_ReviewSubmission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueComment_ReviewSubmission.ProtoReflect.Descriptor instead.
 func (*IssueComment_ReviewSubmission) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 3}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 3}
 }
 
-// A review run completed, and what it did to the results of its reviewer.
-// Posted by the reviewer, with no creator.
+// A review run completed, and what it did to the earlier results. Posted
+// by the review, with no creator.
 type IssueComment_ReviewRunCompletion struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The reviewer that ran.
-	RunType ReviewRun_Type `protobuf:"varint,1,opt,name=run_type,json=runType,proto3,enum=bytebase.v1.ReviewRun_Type" json:"run_type,omitempty"`
-	// Identifies the run among its reviewer's runs on the issue. The results
-	// it posted carry the same ReviewMetadata.attempt.
-	Attempt int64 `protobuf:"varint,2,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	// Identifies the run among the runs on the issue. The results it posted
+	// carry the same ReviewMetadata.attempt.
+	Attempt int64 `protobuf:"varint,1,opt,name=attempt,proto3" json:"attempt,omitempty"`
 	// Results the run posted as new threads.
-	PostedCount int32 `protobuf:"varint,3,opt,name=posted_count,json=postedCount,proto3" json:"posted_count,omitempty"`
+	PostedCount int32 `protobuf:"varint,2,opt,name=posted_count,json=postedCount,proto3" json:"posted_count,omitempty"`
 	// Earlier results the run reported again, which kept their threads.
-	KeptCount int32 `protobuf:"varint,4,opt,name=kept_count,json=keptCount,proto3" json:"kept_count,omitempty"`
+	KeptCount int32 `protobuf:"varint,3,opt,name=kept_count,json=keptCount,proto3" json:"kept_count,omitempty"`
 	// Earlier results the run no longer reports, now superseded.
-	SupersededCount int32 `protobuf:"varint,5,opt,name=superseded_count,json=supersededCount,proto3" json:"superseded_count,omitempty"`
+	SupersededCount int32 `protobuf:"varint,4,opt,name=superseded_count,json=supersededCount,proto3" json:"superseded_count,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
 
 func (x *IssueComment_ReviewRunCompletion) Reset() {
 	*x = IssueComment_ReviewRunCompletion{}
-	mi := &file_v1_issue_service_proto_msgTypes[31]
+	mi := &file_v1_issue_service_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2786,7 +2765,7 @@ func (x *IssueComment_ReviewRunCompletion) String() string {
 func (*IssueComment_ReviewRunCompletion) ProtoMessage() {}
 
 func (x *IssueComment_ReviewRunCompletion) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[31]
+	mi := &file_v1_issue_service_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2799,14 +2778,7 @@ func (x *IssueComment_ReviewRunCompletion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueComment_ReviewRunCompletion.ProtoReflect.Descriptor instead.
 func (*IssueComment_ReviewRunCompletion) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 4}
-}
-
-func (x *IssueComment_ReviewRunCompletion) GetRunType() ReviewRun_Type {
-	if x != nil {
-		return x.RunType
-	}
-	return ReviewRun_TYPE_UNSPECIFIED
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 4}
 }
 
 func (x *IssueComment_ReviewRunCompletion) GetAttempt() int64 {
@@ -2849,7 +2821,7 @@ type IssueComment_PlanUpdate struct {
 
 func (x *IssueComment_PlanUpdate) Reset() {
 	*x = IssueComment_PlanUpdate{}
-	mi := &file_v1_issue_service_proto_msgTypes[32]
+	mi := &file_v1_issue_service_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2861,7 +2833,7 @@ func (x *IssueComment_PlanUpdate) String() string {
 func (*IssueComment_PlanUpdate) ProtoMessage() {}
 
 func (x *IssueComment_PlanUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_issue_service_proto_msgTypes[32]
+	mi := &file_v1_issue_service_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2874,7 +2846,7 @@ func (x *IssueComment_PlanUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueComment_PlanUpdate.ProtoReflect.Descriptor instead.
 func (*IssueComment_PlanUpdate) Descriptor() ([]byte, []int) {
-	return file_v1_issue_service_proto_rawDescGZIP(), []int{21, 5}
+	return file_v1_issue_service_proto_rawDescGZIP(), []int{22, 5}
 }
 
 func (x *IssueComment_PlanUpdate) GetFromSpecs() []*Plan_Spec {
@@ -2895,17 +2867,17 @@ var File_v1_issue_service_proto protoreflect.FileDescriptor
 
 const file_v1_issue_service_proto_rawDesc = "" +
 	"\n" +
-	"\x16v1/issue_service.proto\x12\vbytebase.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16google/type/expr.proto\x1a\x13v1/annotation.proto\x1a\x0fv1/common.proto\x1a\x15v1/plan_service.proto\x1a\x14v1/review_rule.proto\"W\n" +
-	"\x0fGetIssueRequest\x12.\n" +
-	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\x16v1/issue_service.proto\x12\vbytebase.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17google/rpc/status.proto\x1a\x16google/type/expr.proto\x1a\x13v1/annotation.proto\x1a\x0fv1/common.proto\x1a\x15v1/plan_service.proto\x1a\x14v1/review_rule.proto\"X\n" +
+	"\x0fGetIssueRequest\x12/\n" +
+	"\x04name\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/IssueR\x04name\x12\x14\n" +
-	"\x05force\x18\x02 \x01(\bR\x05force\"y\n" +
-	"\x12CreateIssueRequest\x124\n" +
-	"\x06parent\x18\x01 \x01(\tB\x1c\xe0A\x02\xfaA\x16\n" +
-	"\x14bytebase.com/ProjectR\x06parent\x12-\n" +
-	"\x05issue\x18\x02 \x01(\v2\x12.bytebase.v1.IssueB\x03\xe0A\x02R\x05issue\"\xce\x01\n" +
-	"\x11ListIssuesRequest\x124\n" +
-	"\x06parent\x18\x01 \x01(\tB\x1c\xe0A\x02\xfaA\x16\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"{\n" +
+	"\x12CreateIssueRequest\x125\n" +
+	"\x06parent\x18\x01 \x01(\tB\x1d\xe2A\x01\x02\xfaA\x16\n" +
+	"\x14bytebase.com/ProjectR\x06parent\x12.\n" +
+	"\x05issue\x18\x02 \x01(\v2\x12.bytebase.v1.IssueB\x04\xe2A\x01\x02R\x05issue\"\xcf\x01\n" +
+	"\x11ListIssuesRequest\x125\n" +
+	"\x06parent\x18\x01 \x01(\tB\x1d\xe2A\x01\x02\xfaA\x16\n" +
 	"\x14bytebase.com/ProjectR\x06parent\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
@@ -2915,9 +2887,9 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"\border_by\x18\x06 \x01(\tR\aorderBy\"h\n" +
 	"\x12ListIssuesResponse\x12*\n" +
 	"\x06issues\x18\x01 \x03(\v2\x12.bytebase.v1.IssueR\x06issues\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xb7\x01\n" +
-	"\x13SearchIssuesRequest\x12\x1b\n" +
-	"\x06parent\x18\x01 \x01(\tB\x03\xe0A\x02R\x06parent\x12\x1b\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xb8\x01\n" +
+	"\x13SearchIssuesRequest\x12\x1c\n" +
+	"\x06parent\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06parent\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\x12\x16\n" +
@@ -2926,35 +2898,35 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"\border_by\x18\x06 \x01(\tR\aorderBy\"j\n" +
 	"\x14SearchIssuesResponse\x12*\n" +
 	"\x06issues\x18\x01 \x03(\v2\x12.bytebase.v1.IssueR\x06issues\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xc1\x01\n" +
-	"\x12UpdateIssueRequest\x12D\n" +
-	"\x05issue\x18\x01 \x01(\v2\x12.bytebase.v1.IssueB\x1a\xe0A\x02\xfaA\x14\n" +
-	"\x12bytebase.com/IssueR\x05issue\x12@\n" +
-	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskB\x03\xe0A\x02R\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xc3\x01\n" +
+	"\x12UpdateIssueRequest\x12E\n" +
+	"\x05issue\x18\x01 \x01(\v2\x12.bytebase.v1.IssueB\x1b\xe2A\x01\x02\xfaA\x14\n" +
+	"\x12bytebase.com/IssueR\x05issue\x12A\n" +
+	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskB\x04\xe2A\x01\x02R\n" +
 	"updateMask\x12#\n" +
-	"\rallow_missing\x18\x03 \x01(\bR\fallowMissing\"\xb8\x01\n" +
-	"\x1eBatchUpdateIssuesStatusRequest\x124\n" +
-	"\x06parent\x18\x01 \x01(\tB\x1c\xe0A\x02\xfaA\x16\n" +
+	"\rallow_missing\x18\x03 \x01(\bR\fallowMissing\"\xb9\x01\n" +
+	"\x1eBatchUpdateIssuesStatusRequest\x125\n" +
+	"\x06parent\x18\x01 \x01(\tB\x1d\xe2A\x01\x02\xfaA\x16\n" +
 	"\x14bytebase.com/ProjectR\x06parent\x12\x16\n" +
 	"\x06issues\x18\x02 \x03(\tR\x06issues\x120\n" +
 	"\x06status\x18\x03 \x01(\x0e2\x18.bytebase.v1.IssueStatusR\x06status\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\"!\n" +
-	"\x1fBatchUpdateIssuesStatusResponse\"_\n" +
-	"\x13ApproveIssueRequest\x12.\n" +
-	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
-	"\x12bytebase.com/IssueR\x04name\x12\x18\n" +
-	"\acomment\x18\x02 \x01(\tR\acomment\"^\n" +
-	"\x12RejectIssueRequest\x12.\n" +
-	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\x1fBatchUpdateIssuesStatusResponse\"`\n" +
+	"\x13ApproveIssueRequest\x12/\n" +
+	"\x04name\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/IssueR\x04name\x12\x18\n" +
 	"\acomment\x18\x02 \x01(\tR\acomment\"_\n" +
-	"\x13RequestIssueRequest\x12.\n" +
-	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\x12RejectIssueRequest\x12/\n" +
+	"\x04name\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/IssueR\x04name\x12\x18\n" +
-	"\acomment\x18\x02 \x01(\tR\acomment\"K\n" +
-	"\x19RetryIssueApprovalRequest\x12.\n" +
-	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
-	"\x12bytebase.com/IssueR\x04name\"\x90\t\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\"`\n" +
+	"\x13RequestIssueRequest\x12/\n" +
+	"\x04name\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
+	"\x12bytebase.com/IssueR\x04name\x12\x18\n" +
+	"\acomment\x18\x02 \x01(\tR\acomment\"L\n" +
+	"\x19RetryIssueApprovalRequest\x12/\n" +
+	"\x04name\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
+	"\x12bytebase.com/IssueR\x04name\"\x96\t\n" +
 	"\x05Issue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\x05title\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xc8\x01R\x05title\x12*\n" +
@@ -2962,23 +2934,23 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"\x04type\x18\x04 \x01(\x0e2\x17.bytebase.v1.Issue.TypeR\x04type\x120\n" +
 	"\x06status\x18\x05 \x01(\x0e2\x18.bytebase.v1.IssueStatusR\x06status\x129\n" +
 	"\tapprovers\x18\x06 \x03(\v2\x1b.bytebase.v1.Issue.ApproverR\tapprovers\x12J\n" +
-	"\x11approval_template\x18\a \x01(\v2\x1d.bytebase.v1.ApprovalTemplateR\x10approvalTemplate\x12\x1d\n" +
-	"\acreator\x18\b \x01(\tB\x03\xe0A\x03R\acreator\x12@\n" +
-	"\vcreate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\n" +
-	"createTime\x12@\n" +
+	"\x11approval_template\x18\a \x01(\v2\x1d.bytebase.v1.ApprovalTemplateR\x10approvalTemplate\x12\x1e\n" +
+	"\acreator\x18\b \x01(\tB\x04\xe2A\x01\x03R\acreator\x12A\n" +
+	"\vcreate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"createTime\x12A\n" +
 	"\vupdate_time\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"updateTime\x12\x12\n" +
 	"\x04plan\x18\v \x01(\tR\x04plan\x125\n" +
 	"\n" +
 	"role_grant\x18\r \x01(\v2\x16.bytebase.v1.RoleGrantR\troleGrant\x125\n" +
 	"\n" +
 	"risk_level\x18\x0f \x01(\x0e2\x16.bytebase.v1.RiskLevelR\triskLevel\x12\x16\n" +
-	"\x06labels\x18\x11 \x03(\tR\x06labels\x12I\n" +
-	"\x0fapproval_status\x18\x12 \x01(\x0e2\x1b.bytebase.v1.ApprovalStatusB\x03\xe0A\x03R\x0eapprovalStatus\x12C\n" +
-	"\faccess_grant\x18\x13 \x01(\tB \xe0A\x03\xfaA\x1a\n" +
-	"\x18bytebase.com/AccessGrantR\vaccessGrant\x12\x19\n" +
-	"\x05draft\x18\x14 \x01(\bB\x03\xe0A\x01R\x05draft\x1a\xaf\x01\n" +
+	"\x06labels\x18\x11 \x03(\tR\x06labels\x12J\n" +
+	"\x0fapproval_status\x18\x12 \x01(\x0e2\x1b.bytebase.v1.ApprovalStatusB\x04\xe2A\x01\x03R\x0eapprovalStatus\x12D\n" +
+	"\faccess_grant\x18\x13 \x01(\tB!\xe2A\x01\x03\xfaA\x1a\n" +
+	"\x18bytebase.com/AccessGrantR\vaccessGrant\x12\x1a\n" +
+	"\x05draft\x18\x14 \x01(\bB\x04\xe2A\x01\x01R\x05draft\x1a\xaf\x01\n" +
 	"\bApprover\x12:\n" +
 	"\x06status\x18\x01 \x01(\x0e2\".bytebase.v1.Issue.Approver.StatusR\x06status\x12\x1c\n" +
 	"\tprincipal\x18\x02 \x01(\tR\tprincipal\"I\n" +
@@ -3006,9 +2978,9 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\"$\n" +
 	"\fApprovalFlow\x12\x14\n" +
-	"\x05roles\x18\x01 \x03(\tR\x05roles\"\xa2\x01\n" +
-	"\x18ListIssueCommentsRequest\x122\n" +
-	"\x06parent\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\x05roles\x18\x01 \x03(\tR\x05roles\"\xa3\x01\n" +
+	"\x18ListIssueCommentsRequest\x123\n" +
+	"\x06parent\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/IssueR\x06parent\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
@@ -3016,47 +2988,50 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"\x06filter\x18\x04 \x01(\tR\x06filter\"\x85\x01\n" +
 	"\x19ListIssueCommentsResponse\x12@\n" +
 	"\x0eissue_comments\x18\x01 \x03(\v2\x19.bytebase.v1.IssueCommentR\rissueComments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x8f\x01\n" +
-	"\x19CreateIssueCommentRequest\x122\n" +
-	"\x06parent\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"P\n" +
+	"\x16GetIssueCommentRequest\x126\n" +
+	"\x04name\x18\x01 \x01(\tB\"\xe2A\x01\x02\xfaA\x1b\n" +
+	"\x19bytebase.com/IssueCommentR\x04name\"\x90\x01\n" +
+	"\x19CreateIssueCommentRequest\x123\n" +
+	"\x06parent\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/IssueR\x06parent\x12>\n" +
-	"\rissue_comment\x18\x02 \x01(\v2\x19.bytebase.v1.IssueCommentR\fissueComment\"\xf6\x01\n" +
-	"\x19UpdateIssueCommentRequest\x122\n" +
-	"\x06parent\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\rissue_comment\x18\x02 \x01(\v2\x19.bytebase.v1.IssueCommentR\fissueComment\"\xf8\x01\n" +
+	"\x19UpdateIssueCommentRequest\x123\n" +
+	"\x06parent\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/IssueR\x06parent\x12>\n" +
-	"\rissue_comment\x18\x02 \x01(\v2\x19.bytebase.v1.IssueCommentR\fissueComment\x12@\n" +
-	"\vupdate_mask\x18\x03 \x01(\v2\x1a.google.protobuf.FieldMaskB\x03\xe0A\x02R\n" +
+	"\rissue_comment\x18\x02 \x01(\v2\x19.bytebase.v1.IssueCommentR\fissueComment\x12A\n" +
+	"\vupdate_mask\x18\x03 \x01(\v2\x1a.google.protobuf.FieldMaskB\x04\xe2A\x01\x02R\n" +
 	"updateMask\x12#\n" +
-	"\rallow_missing\x18\x04 \x01(\bR\fallowMissing\"\xe2\x12\n" +
+	"\rallow_missing\x18\x04 \x01(\bR\fallowMissing\"\x8e\x12\n" +
 	"\fIssueComment\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\acomment\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x18\x80\x80\x04R\acomment\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\tR\apayload\x12@\n" +
-	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\n" +
-	"createTime\x12@\n" +
-	"\vupdate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\n" +
-	"updateTime\x12\x1d\n" +
-	"\acreator\x18\x06 \x01(\tB\x03\xe0A\x03R\acreator\x12\x1c\n" +
-	"\x04root\x18\x0e \x01(\tB\x03\xe0A\x05H\x01R\x04root\x88\x01\x01\x12M\n" +
-	"\fthread_state\x18\x0f \x01(\x0e2%.bytebase.v1.IssueComment.ThreadStateH\x02R\vthreadState\x88\x01\x01\x12L\n" +
-	"\x10statement_anchor\x18\x10 \x01(\v2\x1c.bytebase.v1.StatementAnchorB\x03\xe0A\x05R\x0fstatementAnchor\x12V\n" +
-	"\x0freview_metadata\x18\x11 \x01(\v2(.bytebase.v1.IssueComment.ReviewMetadataB\x03\xe0A\x03R\x0ereviewMetadata\x12@\n" +
+	"\apayload\x18\x03 \x01(\tR\apayload\x12A\n" +
+	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"createTime\x12A\n" +
+	"\vupdate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"updateTime\x12\x1e\n" +
+	"\acreator\x18\x06 \x01(\tB\x04\xe2A\x01\x03R\acreator\x12\x1d\n" +
+	"\x04root\x18\x0e \x01(\tB\x04\xe2A\x01\x05H\x01R\x04root\x88\x01\x01\x12M\n" +
+	"\fthread_state\x18\x0f \x01(\x0e2%.bytebase.v1.IssueComment.ThreadStateH\x02R\vthreadState\x88\x01\x01\x12M\n" +
+	"\x10statement_anchor\x18\x10 \x01(\v2\x1c.bytebase.v1.StatementAnchorB\x04\xe2A\x01\x05R\x0fstatementAnchor\x12W\n" +
+	"\x0freview_metadata\x18\x11 \x01(\v2(.bytebase.v1.IssueComment.ReviewMetadataB\x04\xe2A\x01\x03R\x0ereviewMetadata\x12@\n" +
 	"\bapproval\x18\a \x01(\v2\".bytebase.v1.IssueComment.ApprovalH\x00R\bapproval\x12J\n" +
 	"\fissue_update\x18\b \x01(\v2%.bytebase.v1.IssueComment.IssueUpdateH\x00R\vissueUpdate\x12G\n" +
 	"\vplan_update\x18\f \x01(\v2$.bytebase.v1.IssueComment.PlanUpdateH\x00R\n" +
 	"planUpdate\x12Y\n" +
 	"\x11review_submission\x18\r \x01(\v2*.bytebase.v1.IssueComment.ReviewSubmissionH\x00R\x10reviewSubmission\x12c\n" +
-	"\x15review_run_completion\x18\x12 \x01(\v2-.bytebase.v1.IssueComment.ReviewRunCompletionH\x00R\x13reviewRunCompletion\x1a\xf9\x02\n" +
-	"\x0eReviewMetadata\x126\n" +
-	"\brun_type\x18\x01 \x01(\x0e2\x1b.bytebase.v1.ReviewRun.TypeR\arunType\x128\n" +
-	"\trule_type\x18\x02 \x01(\x0e2\x1b.bytebase.v1.ReviewRuleTypeR\bruleType\x12M\n" +
-	"\bpriority\x18\x03 \x01(\x0e21.bytebase.v1.IssueComment.ReviewMetadata.PriorityR\bpriority\x12\x18\n" +
-	"\atargets\x18\x04 \x03(\tR\atargets\x12\x1e\n" +
+	"\x15review_run_completion\x18\x12 \x01(\v2-.bytebase.v1.IssueComment.ReviewRunCompletionH\x00R\x13reviewRunCompletion\x1a\xd7\x02\n" +
+	"\x0eReviewMetadata\x128\n" +
+	"\trule_type\x18\x01 \x01(\x0e2\x1b.bytebase.v1.ReviewRuleTypeR\bruleType\x12M\n" +
+	"\bpriority\x18\x02 \x01(\x0e21.bytebase.v1.IssueComment.ReviewMetadata.PriorityR\bpriority\x12\x18\n" +
+	"\atargets\x18\x03 \x03(\tR\atargets\x12\x1e\n" +
 	"\n" +
-	"superseded\x18\x05 \x01(\bR\n" +
+	"superseded\x18\x04 \x01(\bR\n" +
 	"superseded\x12\x18\n" +
-	"\aattempt\x18\x06 \x01(\x03R\aattempt\x12\x14\n" +
-	"\x05codes\x18\a \x03(\tR\x05codes\"<\n" +
+	"\aattempt\x18\x05 \x01(\x03R\aattempt\x12\x14\n" +
+	"\x05codes\x18\x06 \x03(\tR\x05codes\x12\x14\n" +
+	"\x05title\x18\a \x01(\tR\x05title\"<\n" +
 	"\bPriority\x12\x18\n" +
 	"\x14PRIORITY_UNSPECIFIED\x10\x00\x12\x06\n" +
 	"\x02P0\x10\x01\x12\x06\n" +
@@ -3088,14 +3063,13 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"\f_from_statusB\f\n" +
 	"\n" +
 	"_to_status\x1a\x12\n" +
-	"\x10ReviewSubmission\x1a\xd4\x01\n" +
-	"\x13ReviewRunCompletion\x126\n" +
-	"\brun_type\x18\x01 \x01(\x0e2\x1b.bytebase.v1.ReviewRun.TypeR\arunType\x12\x18\n" +
-	"\aattempt\x18\x02 \x01(\x03R\aattempt\x12!\n" +
-	"\fposted_count\x18\x03 \x01(\x05R\vpostedCount\x12\x1d\n" +
+	"\x10ReviewSubmission\x1a\x9c\x01\n" +
+	"\x13ReviewRunCompletion\x12\x18\n" +
+	"\aattempt\x18\x01 \x01(\x03R\aattempt\x12!\n" +
+	"\fposted_count\x18\x02 \x01(\x05R\vpostedCount\x12\x1d\n" +
 	"\n" +
-	"kept_count\x18\x04 \x01(\x05R\tkeptCount\x12)\n" +
-	"\x10superseded_count\x18\x05 \x01(\x05R\x0fsupersededCount\x1av\n" +
+	"kept_count\x18\x03 \x01(\x05R\tkeptCount\x12)\n" +
+	"\x10superseded_count\x18\x04 \x01(\x05R\x0fsupersededCount\x1av\n" +
 	"\n" +
 	"PlanUpdate\x125\n" +
 	"\n" +
@@ -3112,34 +3086,28 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"\x04spec\x18\x01 \x01(\tR\x04spec\x12!\n" +
 	"\fsheet_sha256\x18\x02 \x01(\tR\vsheetSha256\x12<\n" +
 	"\x0estart_position\x18\x03 \x01(\v2\x15.bytebase.v1.PositionR\rstartPosition\x128\n" +
-	"\fend_position\x18\x04 \x01(\v2\x15.bytebase.v1.PositionR\vendPosition\"\xa6\x04\n" +
+	"\fend_position\x18\x04 \x01(\v2\x15.bytebase.v1.PositionR\vendPosition\"\xbd\x03\n" +
 	"\tReviewRun\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
-	"\x04type\x18\x02 \x01(\x0e2\x1b.bytebase.v1.ReviewRun.TypeB\x03\xe0A\x03R\x04type\x12:\n" +
-	"\x06status\x18\x03 \x01(\x0e2\x1d.bytebase.v1.ReviewRun.StatusB\x03\xe0A\x03R\x06status\x12@\n" +
-	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\n" +
-	"createTime\x12:\n" +
-	"\bend_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\aendTime\x12\x19\n" +
-	"\x05error\x18\x06 \x01(\tB\x03\xe0A\x03R\x05error\x12\x1f\n" +
-	"\boutdated\x18\a \x01(\bB\x03\xe0A\x03R\boutdated\".\n" +
-	"\x04Type\x12\x14\n" +
-	"\x10TYPE_UNSPECIFIED\x10\x00\x12\b\n" +
-	"\x04RULE\x10\x01\x12\x06\n" +
-	"\x02AI\x10\x02\"R\n" +
-	"\x06Status\x12\x16\n" +
-	"\x12STATUS_UNSPECIFIED\x10\x00\x12\r\n" +
-	"\tAVAILABLE\x10\x01\x12\v\n" +
-	"\aRUNNING\x10\x02\x12\b\n" +
-	"\x04DONE\x10\x03\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x128\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x1c.bytebase.v1.ReviewRun.StateB\x04\xe2A\x01\x03R\x05state\x12A\n" +
+	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"createTime\x12;\n" +
+	"\bend_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\aendTime\x12.\n" +
+	"\x05error\x18\x05 \x01(\v2\x12.google.rpc.StatusB\x04\xe2A\x01\x03R\x05error\x12 \n" +
+	"\boutdated\x18\x06 \x01(\bB\x04\xe2A\x01\x03R\boutdated\"F\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\v\n" +
+	"\aRUNNING\x10\x01\x12\r\n" +
+	"\tSUCCEEDED\x10\x02\x12\n" +
 	"\n" +
-	"\x06FAILED\x10\x04:U\xeaAR\n" +
-	"\x16bytebase.com/ReviewRun\x128projects/{project}/issues/{issue}/reviewRuns/{reviewRun}\"I\n" +
-	"\x13GetReviewRunRequest\x122\n" +
-	"\x04name\x18\x01 \x01(\tB\x1e\xe0A\x02\xfaA\x18\n" +
-	"\x16bytebase.com/ReviewRunR\x04name\"F\n" +
-	"\x10RunReviewRequest\x122\n" +
-	"\x04name\x18\x01 \x01(\tB\x1e\xe0A\x02\xfaA\x18\n" +
-	"\x16bytebase.com/ReviewRunR\x04name2\xf4\x13\n" +
+	"\x06FAILED\x10\x03:H\xeaAE\n" +
+	"\x16bytebase.com/ReviewRun\x12+projects/{project}/issues/{issue}/reviewRun\"J\n" +
+	"\x13GetReviewRunRequest\x123\n" +
+	"\x04name\x18\x01 \x01(\tB\x1f\xe2A\x01\x02\xfaA\x18\n" +
+	"\x16bytebase.com/ReviewRunR\x04name\"G\n" +
+	"\x10RunReviewRequest\x123\n" +
+	"\x04name\x18\x01 \x01(\tB\x1f\xe2A\x01\x02\xfaA\x18\n" +
+	"\x16bytebase.com/ReviewRunR\x04name2\xa2\x15\n" +
 	"\fIssueService\x12\x84\x01\n" +
 	"\bGetIssue\x12\x1c.bytebase.v1.GetIssueRequest\x1a\x12.bytebase.v1.Issue\"F\xdaA\x04name\x8a\xea0\rbb.issues.get\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x02 \x12\x1e/v1/{name=projects/*/issues/*}\x12\xa0\x01\n" +
 	"\vCreateIssue\x12\x1f.bytebase.v1.CreateIssueRequest\x1a\x12.bytebase.v1.Issue\"\\\xdaA\fparent,issue\x8a\xea0\x10bb.issues.create\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x02':\x05issue\"\x1e/v1/{parent=projects/*}/issues\x12\x98\x01\n" +
@@ -3147,16 +3115,17 @@ const file_v1_issue_service_proto_rawDesc = "" +
 	"ListIssues\x12\x1e.bytebase.v1.ListIssuesRequest\x1a\x1f.bytebase.v1.ListIssuesResponse\"I\xdaA\x06parent\x8a\xea0\x0ebb.issues.list\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x02 \x12\x1e/v1/{parent=projects/*}/issues\x12\x9e\x01\n" +
 	"\fSearchIssues\x12 .bytebase.v1.SearchIssuesRequest\x1a!.bytebase.v1.SearchIssuesResponse\"I\x8a\xea0\rbb.issues.get\x90\xea0\x02\xa0\xea0\x01\x82\xd3\xe4\x93\x02*:\x01*\"%/v1/{parent=projects/*}/issues:search\x12\xab\x01\n" +
 	"\vUpdateIssue\x12\x1f.bytebase.v1.UpdateIssueRequest\x1a\x12.bytebase.v1.Issue\"g\xdaA\x11issue,update_mask\x8a\xea0\x10bb.issues.update\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x02-:\x05issue2$/v1/{issue.name=projects/*/issues/*}\x12\xc4\x01\n" +
-	"\x11ListIssueComments\x12%.bytebase.v1.ListIssueCommentsRequest\x1a&.bytebase.v1.ListIssueCommentsResponse\"`\xdaA\x06parent\x8a\xea0\x15bb.issueComments.list\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x020\x12./v1/{parent=projects/*/issues/*}/issueComments\x12\xd6\x01\n" +
+	"\x11ListIssueComments\x12%.bytebase.v1.ListIssueCommentsRequest\x1a&.bytebase.v1.ListIssueCommentsResponse\"`\xdaA\x06parent\x8a\xea0\x15bb.issueComments.list\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x020\x12./v1/{parent=projects/*/issues/*}/issueComments\x12\xb1\x01\n" +
+	"\x0fGetIssueComment\x12#.bytebase.v1.GetIssueCommentRequest\x1a\x19.bytebase.v1.IssueComment\"^\xdaA\x04name\x8a\xea0\x15bb.issueComments.list\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x020\x12./v1/{name=projects/*/issues/*/issueComments/*}\x12\xd6\x01\n" +
 	"\x12CreateIssueComment\x12&.bytebase.v1.CreateIssueCommentRequest\x1a\x19.bytebase.v1.IssueComment\"}\xdaA\x14parent,issue_comment\x8a\xea0\x17bb.issueComments.create\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x029:\rissue_comment\"(/v1/{parent=projects/*/issues/*}:comment\x12\xe3\x01\n" +
 	"\x12UpdateIssueComment\x12&.bytebase.v1.UpdateIssueCommentRequest\x1a\x19.bytebase.v1.IssueComment\"\x89\x01\xdaA parent,issue_comment,update_mask\x8a\xea0\x17bb.issueComments.update\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x029:\rissue_comment2(/v1/{parent=projects/*/issues/*}:comment\x12\xd1\x01\n" +
 	"\x17BatchUpdateIssuesStatus\x12+.bytebase.v1.BatchUpdateIssuesStatusRequest\x1a,.bytebase.v1.BatchUpdateIssuesStatusResponse\"[\x8a\xea0\x10bb.issues.update\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x025:\x01*\"0/v1/{parent=projects/*}/issues:batchUpdateStatus\x12\x83\x01\n" +
 	"\fApproveIssue\x12 .bytebase.v1.ApproveIssueRequest\x1a\x12.bytebase.v1.Issue\"=\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x02+:\x01*\"&/v1/{name=projects/*/issues/*}:approve\x12\x80\x01\n" +
 	"\vRejectIssue\x12\x1f.bytebase.v1.RejectIssueRequest\x1a\x12.bytebase.v1.Issue\"<\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x02*:\x01*\"%/v1/{name=projects/*/issues/*}:reject\x12\x83\x01\n" +
 	"\fRequestIssue\x12 .bytebase.v1.RequestIssueRequest\x1a\x12.bytebase.v1.Issue\"=\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x02+:\x01*\"&/v1/{name=projects/*/issues/*}:request\x12\x99\x01\n" +
-	"\x12RetryIssueApproval\x12&.bytebase.v1.RetryIssueApprovalRequest\x1a\x12.bytebase.v1.Issue\"G\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\b\x82\xd3\xe4\x93\x021:\x01*\",/v1/{name=projects/*/issues/*}:retryApproval\x12\xa1\x01\n" +
-	"\fGetReviewRun\x12 .bytebase.v1.GetReviewRunRequest\x1a\x16.bytebase.v1.ReviewRun\"W\xdaA\x04name\x8a\xea0\x11bb.reviewRuns.get\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x02-\x12+/v1/{name=projects/*/issues/*/reviewRuns/*}\x12\xa6\x01\n" +
-	"\tRunReview\x12\x1d.bytebase.v1.RunReviewRequest\x1a\x16.bytebase.v1.ReviewRun\"b\xdaA\x04name\x8a\xea0\x11bb.reviewRuns.run\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x024:\x01*\"//v1/{name=projects/*/issues/*/reviewRuns/*}:runB\xa7\x01\n" +
+	"\x12RetryIssueApproval\x12&.bytebase.v1.RetryIssueApprovalRequest\x1a\x12.bytebase.v1.Issue\"G\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\b\x82\xd3\xe4\x93\x021:\x01*\",/v1/{name=projects/*/issues/*}:retryApproval\x12\x9e\x01\n" +
+	"\fGetReviewRun\x12 .bytebase.v1.GetReviewRunRequest\x1a\x16.bytebase.v1.ReviewRun\"T\xdaA\x04name\x8a\xea0\x11bb.reviewRuns.get\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x02*\x12(/v1/{name=projects/*/issues/*/reviewRun}\x12\xa3\x01\n" +
+	"\tRunReview\x12\x1d.bytebase.v1.RunReviewRequest\x1a\x16.bytebase.v1.ReviewRun\"_\xdaA\x04name\x8a\xea0\x11bb.reviewRuns.run\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x02\x82\xd3\xe4\x93\x021:\x01*\",/v1/{name=projects/*/issues/*/reviewRun}:runB\xa7\x01\n" +
 	"\x0fcom.bytebase.v1B\x11IssueServiceProtoP\x01Z4github.com/bytebase/bytebase/backend/generated-go/v1\xa2\x02\x03BXX\xaa\x02\vBytebase.V1\xca\x02\vBytebase\\V1\xe2\x02\x17Bytebase\\V1\\GPBMetadata\xea\x02\fBytebase::V1b\x06proto3"
 
 var (
@@ -3171,35 +3140,35 @@ func file_v1_issue_service_proto_rawDescGZIP() []byte {
 	return file_v1_issue_service_proto_rawDescData
 }
 
-var file_v1_issue_service_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_v1_issue_service_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_v1_issue_service_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_v1_issue_service_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_v1_issue_service_proto_goTypes = []any{
 	(Issue_Type)(0),                           // 0: bytebase.v1.Issue.Type
 	(Issue_Approver_Status)(0),                // 1: bytebase.v1.Issue.Approver.Status
 	(IssueComment_ThreadState)(0),             // 2: bytebase.v1.IssueComment.ThreadState
 	(IssueComment_ReviewMetadata_Priority)(0), // 3: bytebase.v1.IssueComment.ReviewMetadata.Priority
 	(IssueComment_Approval_Status)(0),         // 4: bytebase.v1.IssueComment.Approval.Status
-	(ReviewRun_Type)(0),                       // 5: bytebase.v1.ReviewRun.Type
-	(ReviewRun_Status)(0),                     // 6: bytebase.v1.ReviewRun.Status
-	(*GetIssueRequest)(nil),                   // 7: bytebase.v1.GetIssueRequest
-	(*CreateIssueRequest)(nil),                // 8: bytebase.v1.CreateIssueRequest
-	(*ListIssuesRequest)(nil),                 // 9: bytebase.v1.ListIssuesRequest
-	(*ListIssuesResponse)(nil),                // 10: bytebase.v1.ListIssuesResponse
-	(*SearchIssuesRequest)(nil),               // 11: bytebase.v1.SearchIssuesRequest
-	(*SearchIssuesResponse)(nil),              // 12: bytebase.v1.SearchIssuesResponse
-	(*UpdateIssueRequest)(nil),                // 13: bytebase.v1.UpdateIssueRequest
-	(*BatchUpdateIssuesStatusRequest)(nil),    // 14: bytebase.v1.BatchUpdateIssuesStatusRequest
-	(*BatchUpdateIssuesStatusResponse)(nil),   // 15: bytebase.v1.BatchUpdateIssuesStatusResponse
-	(*ApproveIssueRequest)(nil),               // 16: bytebase.v1.ApproveIssueRequest
-	(*RejectIssueRequest)(nil),                // 17: bytebase.v1.RejectIssueRequest
-	(*RequestIssueRequest)(nil),               // 18: bytebase.v1.RequestIssueRequest
-	(*RetryIssueApprovalRequest)(nil),         // 19: bytebase.v1.RetryIssueApprovalRequest
-	(*Issue)(nil),                             // 20: bytebase.v1.Issue
-	(*RoleGrant)(nil),                         // 21: bytebase.v1.RoleGrant
-	(*ApprovalTemplate)(nil),                  // 22: bytebase.v1.ApprovalTemplate
-	(*ApprovalFlow)(nil),                      // 23: bytebase.v1.ApprovalFlow
-	(*ListIssueCommentsRequest)(nil),          // 24: bytebase.v1.ListIssueCommentsRequest
-	(*ListIssueCommentsResponse)(nil),         // 25: bytebase.v1.ListIssueCommentsResponse
+	(ReviewRun_State)(0),                      // 5: bytebase.v1.ReviewRun.State
+	(*GetIssueRequest)(nil),                   // 6: bytebase.v1.GetIssueRequest
+	(*CreateIssueRequest)(nil),                // 7: bytebase.v1.CreateIssueRequest
+	(*ListIssuesRequest)(nil),                 // 8: bytebase.v1.ListIssuesRequest
+	(*ListIssuesResponse)(nil),                // 9: bytebase.v1.ListIssuesResponse
+	(*SearchIssuesRequest)(nil),               // 10: bytebase.v1.SearchIssuesRequest
+	(*SearchIssuesResponse)(nil),              // 11: bytebase.v1.SearchIssuesResponse
+	(*UpdateIssueRequest)(nil),                // 12: bytebase.v1.UpdateIssueRequest
+	(*BatchUpdateIssuesStatusRequest)(nil),    // 13: bytebase.v1.BatchUpdateIssuesStatusRequest
+	(*BatchUpdateIssuesStatusResponse)(nil),   // 14: bytebase.v1.BatchUpdateIssuesStatusResponse
+	(*ApproveIssueRequest)(nil),               // 15: bytebase.v1.ApproveIssueRequest
+	(*RejectIssueRequest)(nil),                // 16: bytebase.v1.RejectIssueRequest
+	(*RequestIssueRequest)(nil),               // 17: bytebase.v1.RequestIssueRequest
+	(*RetryIssueApprovalRequest)(nil),         // 18: bytebase.v1.RetryIssueApprovalRequest
+	(*Issue)(nil),                             // 19: bytebase.v1.Issue
+	(*RoleGrant)(nil),                         // 20: bytebase.v1.RoleGrant
+	(*ApprovalTemplate)(nil),                  // 21: bytebase.v1.ApprovalTemplate
+	(*ApprovalFlow)(nil),                      // 22: bytebase.v1.ApprovalFlow
+	(*ListIssueCommentsRequest)(nil),          // 23: bytebase.v1.ListIssueCommentsRequest
+	(*ListIssueCommentsResponse)(nil),         // 24: bytebase.v1.ListIssueCommentsResponse
+	(*GetIssueCommentRequest)(nil),            // 25: bytebase.v1.GetIssueCommentRequest
 	(*CreateIssueCommentRequest)(nil),         // 26: bytebase.v1.CreateIssueCommentRequest
 	(*UpdateIssueCommentRequest)(nil),         // 27: bytebase.v1.UpdateIssueCommentRequest
 	(*IssueComment)(nil),                      // 28: bytebase.v1.IssueComment
@@ -3222,28 +3191,29 @@ var file_v1_issue_service_proto_goTypes = []any{
 	(*expr.Expr)(nil),                         // 45: google.type.Expr
 	(*durationpb.Duration)(nil),               // 46: google.protobuf.Duration
 	(*Position)(nil),                          // 47: bytebase.v1.Position
-	(ReviewRuleType)(0),                       // 48: bytebase.v1.ReviewRuleType
-	(*Plan_Spec)(nil),                         // 49: bytebase.v1.Plan.Spec
+	(*status.Status)(nil),                     // 48: google.rpc.Status
+	(ReviewRuleType)(0),                       // 49: bytebase.v1.ReviewRuleType
+	(*Plan_Spec)(nil),                         // 50: bytebase.v1.Plan.Spec
 }
 var file_v1_issue_service_proto_depIdxs = []int32{
-	20, // 0: bytebase.v1.CreateIssueRequest.issue:type_name -> bytebase.v1.Issue
-	20, // 1: bytebase.v1.ListIssuesResponse.issues:type_name -> bytebase.v1.Issue
-	20, // 2: bytebase.v1.SearchIssuesResponse.issues:type_name -> bytebase.v1.Issue
-	20, // 3: bytebase.v1.UpdateIssueRequest.issue:type_name -> bytebase.v1.Issue
+	19, // 0: bytebase.v1.CreateIssueRequest.issue:type_name -> bytebase.v1.Issue
+	19, // 1: bytebase.v1.ListIssuesResponse.issues:type_name -> bytebase.v1.Issue
+	19, // 2: bytebase.v1.SearchIssuesResponse.issues:type_name -> bytebase.v1.Issue
+	19, // 3: bytebase.v1.UpdateIssueRequest.issue:type_name -> bytebase.v1.Issue
 	40, // 4: bytebase.v1.UpdateIssueRequest.update_mask:type_name -> google.protobuf.FieldMask
 	41, // 5: bytebase.v1.BatchUpdateIssuesStatusRequest.status:type_name -> bytebase.v1.IssueStatus
 	0,  // 6: bytebase.v1.Issue.type:type_name -> bytebase.v1.Issue.Type
 	41, // 7: bytebase.v1.Issue.status:type_name -> bytebase.v1.IssueStatus
 	33, // 8: bytebase.v1.Issue.approvers:type_name -> bytebase.v1.Issue.Approver
-	22, // 9: bytebase.v1.Issue.approval_template:type_name -> bytebase.v1.ApprovalTemplate
+	21, // 9: bytebase.v1.Issue.approval_template:type_name -> bytebase.v1.ApprovalTemplate
 	42, // 10: bytebase.v1.Issue.create_time:type_name -> google.protobuf.Timestamp
 	42, // 11: bytebase.v1.Issue.update_time:type_name -> google.protobuf.Timestamp
-	21, // 12: bytebase.v1.Issue.role_grant:type_name -> bytebase.v1.RoleGrant
+	20, // 12: bytebase.v1.Issue.role_grant:type_name -> bytebase.v1.RoleGrant
 	43, // 13: bytebase.v1.Issue.risk_level:type_name -> bytebase.v1.RiskLevel
 	44, // 14: bytebase.v1.Issue.approval_status:type_name -> bytebase.v1.ApprovalStatus
 	45, // 15: bytebase.v1.RoleGrant.condition:type_name -> google.type.Expr
 	46, // 16: bytebase.v1.RoleGrant.expiration:type_name -> google.protobuf.Duration
-	23, // 17: bytebase.v1.ApprovalTemplate.flow:type_name -> bytebase.v1.ApprovalFlow
+	22, // 17: bytebase.v1.ApprovalTemplate.flow:type_name -> bytebase.v1.ApprovalFlow
 	28, // 18: bytebase.v1.ListIssueCommentsResponse.issue_comments:type_name -> bytebase.v1.IssueComment
 	28, // 19: bytebase.v1.CreateIssueCommentRequest.issue_comment:type_name -> bytebase.v1.IssueComment
 	28, // 20: bytebase.v1.UpdateIssueCommentRequest.issue_comment:type_name -> bytebase.v1.IssueComment
@@ -3260,55 +3230,55 @@ var file_v1_issue_service_proto_depIdxs = []int32{
 	38, // 31: bytebase.v1.IssueComment.review_run_completion:type_name -> bytebase.v1.IssueComment.ReviewRunCompletion
 	47, // 32: bytebase.v1.StatementAnchor.start_position:type_name -> bytebase.v1.Position
 	47, // 33: bytebase.v1.StatementAnchor.end_position:type_name -> bytebase.v1.Position
-	5,  // 34: bytebase.v1.ReviewRun.type:type_name -> bytebase.v1.ReviewRun.Type
-	6,  // 35: bytebase.v1.ReviewRun.status:type_name -> bytebase.v1.ReviewRun.Status
-	42, // 36: bytebase.v1.ReviewRun.create_time:type_name -> google.protobuf.Timestamp
-	42, // 37: bytebase.v1.ReviewRun.end_time:type_name -> google.protobuf.Timestamp
+	5,  // 34: bytebase.v1.ReviewRun.state:type_name -> bytebase.v1.ReviewRun.State
+	42, // 35: bytebase.v1.ReviewRun.create_time:type_name -> google.protobuf.Timestamp
+	42, // 36: bytebase.v1.ReviewRun.end_time:type_name -> google.protobuf.Timestamp
+	48, // 37: bytebase.v1.ReviewRun.error:type_name -> google.rpc.Status
 	1,  // 38: bytebase.v1.Issue.Approver.status:type_name -> bytebase.v1.Issue.Approver.Status
-	5,  // 39: bytebase.v1.IssueComment.ReviewMetadata.run_type:type_name -> bytebase.v1.ReviewRun.Type
-	48, // 40: bytebase.v1.IssueComment.ReviewMetadata.rule_type:type_name -> bytebase.v1.ReviewRuleType
-	3,  // 41: bytebase.v1.IssueComment.ReviewMetadata.priority:type_name -> bytebase.v1.IssueComment.ReviewMetadata.Priority
-	4,  // 42: bytebase.v1.IssueComment.Approval.status:type_name -> bytebase.v1.IssueComment.Approval.Status
-	41, // 43: bytebase.v1.IssueComment.IssueUpdate.from_status:type_name -> bytebase.v1.IssueStatus
-	41, // 44: bytebase.v1.IssueComment.IssueUpdate.to_status:type_name -> bytebase.v1.IssueStatus
-	5,  // 45: bytebase.v1.IssueComment.ReviewRunCompletion.run_type:type_name -> bytebase.v1.ReviewRun.Type
-	49, // 46: bytebase.v1.IssueComment.PlanUpdate.from_specs:type_name -> bytebase.v1.Plan.Spec
-	49, // 47: bytebase.v1.IssueComment.PlanUpdate.to_specs:type_name -> bytebase.v1.Plan.Spec
-	7,  // 48: bytebase.v1.IssueService.GetIssue:input_type -> bytebase.v1.GetIssueRequest
-	8,  // 49: bytebase.v1.IssueService.CreateIssue:input_type -> bytebase.v1.CreateIssueRequest
-	9,  // 50: bytebase.v1.IssueService.ListIssues:input_type -> bytebase.v1.ListIssuesRequest
-	11, // 51: bytebase.v1.IssueService.SearchIssues:input_type -> bytebase.v1.SearchIssuesRequest
-	13, // 52: bytebase.v1.IssueService.UpdateIssue:input_type -> bytebase.v1.UpdateIssueRequest
-	24, // 53: bytebase.v1.IssueService.ListIssueComments:input_type -> bytebase.v1.ListIssueCommentsRequest
-	26, // 54: bytebase.v1.IssueService.CreateIssueComment:input_type -> bytebase.v1.CreateIssueCommentRequest
-	27, // 55: bytebase.v1.IssueService.UpdateIssueComment:input_type -> bytebase.v1.UpdateIssueCommentRequest
-	14, // 56: bytebase.v1.IssueService.BatchUpdateIssuesStatus:input_type -> bytebase.v1.BatchUpdateIssuesStatusRequest
-	16, // 57: bytebase.v1.IssueService.ApproveIssue:input_type -> bytebase.v1.ApproveIssueRequest
-	17, // 58: bytebase.v1.IssueService.RejectIssue:input_type -> bytebase.v1.RejectIssueRequest
-	18, // 59: bytebase.v1.IssueService.RequestIssue:input_type -> bytebase.v1.RequestIssueRequest
-	19, // 60: bytebase.v1.IssueService.RetryIssueApproval:input_type -> bytebase.v1.RetryIssueApprovalRequest
-	31, // 61: bytebase.v1.IssueService.GetReviewRun:input_type -> bytebase.v1.GetReviewRunRequest
-	32, // 62: bytebase.v1.IssueService.RunReview:input_type -> bytebase.v1.RunReviewRequest
-	20, // 63: bytebase.v1.IssueService.GetIssue:output_type -> bytebase.v1.Issue
-	20, // 64: bytebase.v1.IssueService.CreateIssue:output_type -> bytebase.v1.Issue
-	10, // 65: bytebase.v1.IssueService.ListIssues:output_type -> bytebase.v1.ListIssuesResponse
-	12, // 66: bytebase.v1.IssueService.SearchIssues:output_type -> bytebase.v1.SearchIssuesResponse
-	20, // 67: bytebase.v1.IssueService.UpdateIssue:output_type -> bytebase.v1.Issue
-	25, // 68: bytebase.v1.IssueService.ListIssueComments:output_type -> bytebase.v1.ListIssueCommentsResponse
+	49, // 39: bytebase.v1.IssueComment.ReviewMetadata.rule_type:type_name -> bytebase.v1.ReviewRuleType
+	3,  // 40: bytebase.v1.IssueComment.ReviewMetadata.priority:type_name -> bytebase.v1.IssueComment.ReviewMetadata.Priority
+	4,  // 41: bytebase.v1.IssueComment.Approval.status:type_name -> bytebase.v1.IssueComment.Approval.Status
+	41, // 42: bytebase.v1.IssueComment.IssueUpdate.from_status:type_name -> bytebase.v1.IssueStatus
+	41, // 43: bytebase.v1.IssueComment.IssueUpdate.to_status:type_name -> bytebase.v1.IssueStatus
+	50, // 44: bytebase.v1.IssueComment.PlanUpdate.from_specs:type_name -> bytebase.v1.Plan.Spec
+	50, // 45: bytebase.v1.IssueComment.PlanUpdate.to_specs:type_name -> bytebase.v1.Plan.Spec
+	6,  // 46: bytebase.v1.IssueService.GetIssue:input_type -> bytebase.v1.GetIssueRequest
+	7,  // 47: bytebase.v1.IssueService.CreateIssue:input_type -> bytebase.v1.CreateIssueRequest
+	8,  // 48: bytebase.v1.IssueService.ListIssues:input_type -> bytebase.v1.ListIssuesRequest
+	10, // 49: bytebase.v1.IssueService.SearchIssues:input_type -> bytebase.v1.SearchIssuesRequest
+	12, // 50: bytebase.v1.IssueService.UpdateIssue:input_type -> bytebase.v1.UpdateIssueRequest
+	23, // 51: bytebase.v1.IssueService.ListIssueComments:input_type -> bytebase.v1.ListIssueCommentsRequest
+	25, // 52: bytebase.v1.IssueService.GetIssueComment:input_type -> bytebase.v1.GetIssueCommentRequest
+	26, // 53: bytebase.v1.IssueService.CreateIssueComment:input_type -> bytebase.v1.CreateIssueCommentRequest
+	27, // 54: bytebase.v1.IssueService.UpdateIssueComment:input_type -> bytebase.v1.UpdateIssueCommentRequest
+	13, // 55: bytebase.v1.IssueService.BatchUpdateIssuesStatus:input_type -> bytebase.v1.BatchUpdateIssuesStatusRequest
+	15, // 56: bytebase.v1.IssueService.ApproveIssue:input_type -> bytebase.v1.ApproveIssueRequest
+	16, // 57: bytebase.v1.IssueService.RejectIssue:input_type -> bytebase.v1.RejectIssueRequest
+	17, // 58: bytebase.v1.IssueService.RequestIssue:input_type -> bytebase.v1.RequestIssueRequest
+	18, // 59: bytebase.v1.IssueService.RetryIssueApproval:input_type -> bytebase.v1.RetryIssueApprovalRequest
+	31, // 60: bytebase.v1.IssueService.GetReviewRun:input_type -> bytebase.v1.GetReviewRunRequest
+	32, // 61: bytebase.v1.IssueService.RunReview:input_type -> bytebase.v1.RunReviewRequest
+	19, // 62: bytebase.v1.IssueService.GetIssue:output_type -> bytebase.v1.Issue
+	19, // 63: bytebase.v1.IssueService.CreateIssue:output_type -> bytebase.v1.Issue
+	9,  // 64: bytebase.v1.IssueService.ListIssues:output_type -> bytebase.v1.ListIssuesResponse
+	11, // 65: bytebase.v1.IssueService.SearchIssues:output_type -> bytebase.v1.SearchIssuesResponse
+	19, // 66: bytebase.v1.IssueService.UpdateIssue:output_type -> bytebase.v1.Issue
+	24, // 67: bytebase.v1.IssueService.ListIssueComments:output_type -> bytebase.v1.ListIssueCommentsResponse
+	28, // 68: bytebase.v1.IssueService.GetIssueComment:output_type -> bytebase.v1.IssueComment
 	28, // 69: bytebase.v1.IssueService.CreateIssueComment:output_type -> bytebase.v1.IssueComment
 	28, // 70: bytebase.v1.IssueService.UpdateIssueComment:output_type -> bytebase.v1.IssueComment
-	15, // 71: bytebase.v1.IssueService.BatchUpdateIssuesStatus:output_type -> bytebase.v1.BatchUpdateIssuesStatusResponse
-	20, // 72: bytebase.v1.IssueService.ApproveIssue:output_type -> bytebase.v1.Issue
-	20, // 73: bytebase.v1.IssueService.RejectIssue:output_type -> bytebase.v1.Issue
-	20, // 74: bytebase.v1.IssueService.RequestIssue:output_type -> bytebase.v1.Issue
-	20, // 75: bytebase.v1.IssueService.RetryIssueApproval:output_type -> bytebase.v1.Issue
+	14, // 71: bytebase.v1.IssueService.BatchUpdateIssuesStatus:output_type -> bytebase.v1.BatchUpdateIssuesStatusResponse
+	19, // 72: bytebase.v1.IssueService.ApproveIssue:output_type -> bytebase.v1.Issue
+	19, // 73: bytebase.v1.IssueService.RejectIssue:output_type -> bytebase.v1.Issue
+	19, // 74: bytebase.v1.IssueService.RequestIssue:output_type -> bytebase.v1.Issue
+	19, // 75: bytebase.v1.IssueService.RetryIssueApproval:output_type -> bytebase.v1.Issue
 	30, // 76: bytebase.v1.IssueService.GetReviewRun:output_type -> bytebase.v1.ReviewRun
 	30, // 77: bytebase.v1.IssueService.RunReview:output_type -> bytebase.v1.ReviewRun
-	63, // [63:78] is the sub-list for method output_type
-	48, // [48:63] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	62, // [62:78] is the sub-list for method output_type
+	46, // [46:62] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_v1_issue_service_proto_init() }
@@ -3320,21 +3290,21 @@ func file_v1_issue_service_proto_init() {
 	file_v1_common_proto_init()
 	file_v1_plan_service_proto_init()
 	file_v1_review_rule_proto_init()
-	file_v1_issue_service_proto_msgTypes[21].OneofWrappers = []any{
+	file_v1_issue_service_proto_msgTypes[22].OneofWrappers = []any{
 		(*IssueComment_Approval_)(nil),
 		(*IssueComment_IssueUpdate_)(nil),
 		(*IssueComment_PlanUpdate_)(nil),
 		(*IssueComment_ReviewSubmission_)(nil),
 		(*IssueComment_ReviewRunCompletion_)(nil),
 	}
-	file_v1_issue_service_proto_msgTypes[29].OneofWrappers = []any{}
+	file_v1_issue_service_proto_msgTypes[30].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_issue_service_proto_rawDesc), len(file_v1_issue_service_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   33,
+			NumEnums:      6,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

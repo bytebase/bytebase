@@ -65,17 +65,7 @@ describe("ReadonlyMonaco", () => {
         ],
         className: "editor-shell",
         content: "select 1",
-        filename: "test.sql",
         language: "json",
-        lineHighlights: [
-          {
-            startLineNumber: 1,
-            endLineNumber: 1,
-            options: {
-              isWholeLine: true,
-            },
-          },
-        ],
         max: 480,
         min: 180,
         options: { wordWrap: "off" },
@@ -88,7 +78,6 @@ describe("ReadonlyMonaco", () => {
     expect(props).toMatchObject({
       className: "editor-shell",
       content: "select 1",
-      filename: "test.sql",
       language: "json",
       max: 480,
       min: 180,
@@ -102,13 +91,6 @@ describe("ReadonlyMonaco", () => {
         startColumn: 1,
         endLineNumber: 1,
         endColumn: 8,
-      },
-    ]);
-    expect(props.lineHighlights).toEqual([
-      {
-        startLineNumber: 1,
-        endLineNumber: 1,
-        options: { isWholeLine: true },
       },
     ]);
     expect(props.options).toEqual({ wordWrap: "off" });

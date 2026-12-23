@@ -54,30 +54,20 @@ func getSettingMessage(name storepb.SettingName) (proto.Message, error) {
 	}
 }
 
-// GetSQLResultSize gets the valid data_export_result_size from the workspace profile setting.
-func (s *Store) GetSQLResultSize(ctx context.Context, workspaceID string) (int64, error) {
-	workspaceProfile, err := s.GetWorkspaceProfileSetting(ctx, workspaceID)
-	if err != nil {
-		return 0, err
+// getSQLResultSize gets the valid data_export_result_size from the workspace profile setting.
+func getSQLResultSize(workspaceProfile *storepb.WorkspaceProfileSetting) int64 {
+	if size := workspaceProfile.GetSqlResultSize(); size > 0 {
+		return size
 	}
-	maximumResultSize := workspaceProfile.GetSqlResultSize()
-	if maximumResultSize <= 0 {
-		maximumResultSize = common.DefaultMaximumSQLResultSize
-	}
-	return maximumResultSize, nil
+	return common.DefaultMaximumSQLResultSize
 }
 
-// GetQueryTimeoutInSeconds gets the valid query_timeout from the workspace profile setting.
-func (s *Store) GetQueryTimeoutInSeconds(ctx context.Context, workspaceID string) (int64, error) {
-	workspaceProfile, err := s.GetWorkspaceProfileSetting(ctx, workspaceID)
-	if err != nil {
-		return 0, err
+// getQueryTimeoutInSeconds gets the valid query_timeout from the workspace profile setting.
+func getQueryTimeoutInSeconds(workspaceProfile *storepb.WorkspaceProfileSetting) int64 {
+	if seconds := workspaceProfile.GetQueryTimeout().GetSeconds(); seconds > 0 {
+		return seconds
 	}
-	timeout := workspaceProfile.GetQueryTimeout()
-	if timeout.GetSeconds() <= 0 {
-		return math.MaxInt64, nil
-	}
-	return timeout.GetSeconds(), nil
+	return math.MaxInt64
 }
 
 // GetWorkspaceProfileSetting gets the workspace profile setting payload.
@@ -122,23 +112,6 @@ func (s *Store) GetSystemSetting(ctx context.Context, workspaceID string) (*stor
 		return nil, errors.Errorf("cannot find setting %v", storepb.SettingName_SYSTEM)
 	}
 
-	val, ok := setting.Value.(*storepb.SystemSetting)
-	if !ok {
-		return nil, errors.Errorf("invalid setting value type for %s", storepb.SettingName_SYSTEM)
-	}
-	return val, nil
-}
-
-// GetSystemSettingUncached gets the SYSTEM setting directly from the database,
-// bypassing the setting cache. Returns (nil, nil) if no SYSTEM setting exists.
-func (s *Store) GetSystemSettingUncached(ctx context.Context, workspaceID string) (*storepb.SystemSetting, error) {
-	setting, err := s.GetSettingUncached(ctx, workspaceID, storepb.SettingName_SYSTEM)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get setting %v", storepb.SettingName_SYSTEM)
-	}
-	if setting == nil {
-		return nil, nil
-	}
 	val, ok := setting.Value.(*storepb.SystemSetting)
 	if !ok {
 		return nil, errors.Errorf("invalid setting value type for %s", storepb.SettingName_SYSTEM)
@@ -227,20 +200,6 @@ func (s *Store) GetAISetting(ctx context.Context, workspaceID string) (*storepb.
 	if err != nil {
 		return nil, err
 	}
-	return aiSettingValue(setting)
-}
-
-// GetAISettingUncached is GetAISetting past the setting cache, for a gate that
-// must see a write from outside this process.
-func (s *Store) GetAISettingUncached(ctx context.Context, workspaceID string) (*storepb.AISetting, error) {
-	setting, err := s.GetSettingUncached(ctx, workspaceID, storepb.SettingName_AI)
-	if err != nil {
-		return nil, err
-	}
-	return aiSettingValue(setting)
-}
-
-func aiSettingValue(setting *SettingMessage) (*storepb.AISetting, error) {
 	if setting == nil {
 		return &storepb.AISetting{}, nil
 	}
@@ -292,48 +251,8 @@ type FindSettingMessage struct {
 	Name      *storepb.SettingName
 }
 
-// GetSetting returns the setting by name.
+// GetSetting returns the setting by name, or nil if it has no row.
 func (s *Store) GetSetting(ctx context.Context, workspace string, name storepb.SettingName) (*SettingMessage, error) {
-	// With caching disabled (HA), every read goes straight to the database:
-	// there is no cache to fill, and taking the publish mutex here would
-	// serialize all setting reads in the process behind a single lock.
-	if !s.enableCache {
-		return s.GetSettingUncached(ctx, workspace, name)
-	}
-	key := getSettingCacheKey(workspace, name)
-	if v, ok := s.settingCache.Get(key); ok {
-		return v, nil
-	}
-	if s.settingMissHookForTest != nil {
-		s.settingMissHookForTest()
-	}
-	// Fill the cache under the publish mutex so the fill's content is current
-	// at publish time: an unordered fill could read a pre-commit snapshot and
-	// cache it after a concurrent writer already published a newer value. No
-	// row lock is held here, so the row-lock -> publish-lock order is kept.
-	s.settingPublishMu.Lock()
-	defer s.settingPublishMu.Unlock()
-	// A fill that waited for the lock can find what the fill before it stored.
-	if v, ok := s.settingCache.Get(key); ok {
-		return v, nil
-	}
-	if s.settingFillHookForTest != nil {
-		s.settingFillHookForTest()
-	}
-	setting, err := s.GetSettingUncached(ctx, workspace, name)
-	if err != nil || setting == nil {
-		return setting, err
-	}
-	s.settingCache.Add(key, setting)
-	return setting, nil
-}
-
-// GetSettingUncached reads the setting directly from the database, bypassing
-// the setting cache. An out-of-band write reaches the cache only when the
-// entry expires (OutOfBandCacheLifetime), so callers that must observe it at
-// once (enforcement gates) or that merge-and-write the value back
-// (read-modify-write updates) use this to avoid acting on a stale cached copy.
-func (s *Store) GetSettingUncached(ctx context.Context, workspace string, name storepb.SettingName) (*SettingMessage, error) {
 	settings, err := s.ListSettings(ctx, &FindSettingMessage{Workspace: workspace, Name: &name})
 	if err != nil {
 		return nil, err
@@ -409,12 +328,6 @@ func (s *Store) ListSettings(ctx context.Context, find *FindSettingMessage) ([]*
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-
-	// Deliberately no cache publication: this path runs outside the publish
-	// mutex (GetSettingUncached callers hit it on every read), and an
-	// unordered fill could pin a pre-commit snapshot over a newer published
-	// value. Publication happens only in GetSetting's fill, UpsertSetting,
-	// and the atomic updates — all ordered by settingPublishMu.
 	return settingMessages, nil
 }
 
@@ -425,11 +338,10 @@ func (s *Store) ListSettings(ctx context.Context, find *FindSettingMessage) ([]*
 // lost-update hazard of read-then-UpsertSetting). apply receives the value
 // freshly unmarshaled from the locked row and may mutate it in place; an error
 // from apply aborts the transaction with no write and is returned unwrapped so
-// callers keep typed errors. After commit, the served state is refreshed via
-// publishSetting: the row is re-read under the publish mutex and the fresh
-// value goes to the cache and to postCommit (optional, for derived state) —
-// so publications always carry current truth regardless of the order in
-// which updaters reach the mutex. apply must stay free of database reads:
+// callers keep typed errors. After commit, postCommit (optional, for state this
+// process derives from the setting) gets the row re-read under the publish
+// mutex, so it always sees current truth regardless of the order in which
+// updaters reach the mutex. apply must stay free of database reads:
 // it runs while holding the transaction's pooled connection and the row
 // lock, and a nested read wanting a second connection is the bounded-pool
 // starvation cycle.
@@ -439,7 +351,7 @@ func (s *Store) ListSettings(ctx context.Context, find *FindSettingMessage) ([]*
 // caller that sets one field on current and returns it (RotateDirectorySyncToken)
 // would erase everything else the row held.
 func (s *Store) UpdateSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, apply func(current proto.Message) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
-	return s.writeSettingAtomic(ctx, workspace, name, false, func(current proto.Message, _ bool) (proto.Message, error) {
+	return s.writeSettingAtomic(ctx, workspace, name, false, func(_ *sql.Tx, current proto.Message, _ bool) (proto.Message, error) {
 		return apply(current)
 	}, postCommit)
 }
@@ -450,13 +362,16 @@ func (s *Store) UpdateSettingAtomic(ctx context.Context, workspace string, name 
 // false only when this call inserted the row; a caller that raced the insert
 // waits for it to commit and gets the committed row with existed true.
 func (s *Store) UpsertSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, apply func(current proto.Message, existed bool) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
-	return s.writeSettingAtomic(ctx, workspace, name, true, apply, postCommit)
+	return s.writeSettingAtomic(ctx, workspace, name, true, func(_ *sql.Tx, current proto.Message, existed bool) (proto.Message, error) {
+		return apply(current, existed)
+	}, postCommit)
 }
 
 // writeSettingAtomic locks the row, asks apply for the value to store, and
 // writes it in the same transaction. With insertMissing, a missing row is
-// inserted first.
-func (s *Store) writeSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, insertMissing bool, apply func(current proto.Message, existed bool) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
+// inserted first. apply may read through tx, which holds the row lock and the
+// pooled connection; it must not open a second connection.
+func (s *Store) writeSettingAtomic(ctx context.Context, workspace string, name storepb.SettingName, insertMissing bool, apply func(tx *sql.Tx, current proto.Message, existed bool) (proto.Message, error), postCommit func(current *SettingMessage)) (*SettingMessage, error) {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to begin transaction")
@@ -505,7 +420,7 @@ func (s *Store) writeSettingAtomic(ctx context.Context, workspace string, name s
 	if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(valueString), current); err != nil {
 		return nil, errors.Wrapf(err, "failed to unmarshal setting %s", name)
 	}
-	value, err := apply(current, existed)
+	value, err := apply(tx, current, existed)
 	if err != nil {
 		return nil, err
 	}
@@ -537,16 +452,13 @@ func (s *Store) writeSettingAtomic(ctx context.Context, workspace string, name s
 	return &SettingMessage{Name: name, Workspace: workspace, Value: value}, nil
 }
 
-// publishSetting refreshes the served state for a setting after a committed
-// write: under settingPublishMu it re-reads the row and publishes the fresh
-// value to the cache (when enabled) and to postCommit for derived state. It
-// must be called with no transaction, row lock, or pooled connection held —
-// the mutex-then-connection order here is what keeps the publish protocol
-// deadlock-free against the bounded metadata pool. If the re-read fails, the
-// cache entry is evicted rather than risk publishing stale state, and
-// postCommit is skipped (derived state converges on the next write).
+// publishSetting gives postCommit the current value of a setting after a
+// committed write: it re-reads the row under settingPublishMu. It must be called
+// with no transaction, row lock, or pooled connection held — the
+// mutex-then-connection order here is what keeps the publish protocol
+// deadlock-free against the bounded metadata pool.
 func (s *Store) publishSetting(ctx context.Context, workspace string, name storepb.SettingName, postCommit func(current *SettingMessage)) {
-	if !s.enableCache && postCommit == nil {
+	if postCommit == nil {
 		return
 	}
 	s.settingPublishMu.Lock()
@@ -557,23 +469,16 @@ func (s *Store) publishSetting(ctx context.Context, workspace string, name store
 	// The write is already committed, so publication must not depend on the
 	// caller still listening: re-read on a bounded context detached from
 	// request cancellation. If the read still fails (database unreachable),
-	// evict and skip postCommit — the cache heals on the next fill, and
-	// derived runtime state heals on the next successful publication of this
-	// setting (postCommit callbacks must therefore reconcile from the fresh
-	// value unconditionally, not only for fields their request touched).
+	// skip postCommit — derived state heals on the next successful publication
+	// of this setting (postCommit callbacks must therefore reconcile from the
+	// fresh value unconditionally, not only for fields their request touched).
 	publishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	fresh, err := s.GetSettingUncached(publishCtx, workspace, name)
+	fresh, err := s.GetSetting(publishCtx, workspace, name)
 	if err != nil || fresh == nil {
-		s.settingCache.Remove(getSettingCacheKey(workspace, name))
 		return
 	}
-	if s.enableCache {
-		s.settingCache.Add(getSettingCacheKey(workspace, name), fresh)
-	}
-	if postCommit != nil {
-		postCommit(fresh)
-	}
+	postCommit(fresh)
 }
 
 // UpsertSetting upserts the setting by name.
@@ -622,44 +527,18 @@ func (s *Store) UpsertSetting(ctx context.Context, update *SettingMessage) (*Set
 		return nil, err
 	}
 	setting.Value = msg
-
-	s.publishSetting(ctx, setting.Workspace, setting.Name, nil)
 	return &setting, nil
 }
 
-// DeleteSetting deletes a setting by the name.
-func (s *Store) DeleteSetting(ctx context.Context, workspace string, name storepb.SettingName) error {
-	q := qb.Q().Space("DELETE FROM setting WHERE name = ? AND workspace = ?", name.String(), workspace)
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return errors.Wrapf(err, "failed to build sql")
-	}
-
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
-		return err
-	}
-
-	// Invalidate under the ordering mutex: a cache-miss fill reads and
-	// publishes atomically under the same mutex, so once serialized against
-	// it, a fill can no longer resurrect the deleted row.
-	s.settingPublishMu.Lock()
-	defer s.settingPublishMu.Unlock()
-	s.settingCache.Remove(getSettingCacheKey(workspace, name))
-	return nil
-}
-
-// GetMCPSettingsUncached reads the workspace's stored MCP setting straight from
-// the database, bypassing the setting cache, so a setting flipped out of band —
-// direct SQL, another replica — bites on the next request, not when the cached
-// entry expires.
+// GetMCPSettings reads the workspace's stored MCP setting.
 //
 // Returns nil with any error; no caller may act on partially resolved settings.
 //
 // Existing workspaces without an MCP row retain the previous READ_WRITE
 // behavior. Workspace creation persists READ_ONLY for new workspaces. A present
 // row whose payload the store protocol cannot decode remains an error.
-func (s *Store) GetMCPSettingsUncached(ctx context.Context, workspace string) (*storepb.MCPSetting, error) {
-	stored, err := s.GetSettingUncached(ctx, workspace, storepb.SettingName_MCP)
+func (s *Store) GetMCPSettings(ctx context.Context, workspace string) (*storepb.MCPSetting, error) {
+	stored, err := s.GetSetting(ctx, workspace, storepb.SettingName_MCP)
 	if err != nil {
 		return nil, err
 	}

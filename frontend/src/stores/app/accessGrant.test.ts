@@ -1,10 +1,6 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import {
-  buildAccessGrantFilter,
-  isAccessGrantFilterWithinCELLimit,
-  MAX_CEL_FILTER_CODE_POINTS,
-} from "./accessGrant";
+import { buildAccessGrantFilter } from "./accessGrant";
 
 const QUOTED = 'SELECT * FROM "users"';
 const ESCAPED = 'SELECT * FROM \\"users\\"';
@@ -117,14 +113,6 @@ describe("buildAccessGrantFilter", () => {
 
   test("empty-string statementExact still emits exact predicate", () => {
     expect(buildAccessGrantFilter({ statementExact: "" })).toBe(`query == ""`);
-  });
-
-  test("does not submit a filter exceeding the CEL code point limit", () => {
-    expect(
-      isAccessGrantFilterWithinCELLimit({
-        statementExact: "x".repeat(MAX_CEL_FILTER_CODE_POINTS),
-      })
-    ).toBe(false);
   });
 });
 

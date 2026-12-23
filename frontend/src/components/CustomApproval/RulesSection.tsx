@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   closestCenter,
   DndContext,
@@ -17,21 +18,38 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   PermissionGuard,
   usePermissionCheck,
 } from "@/components/PermissionGuard";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ColumnResizeHandle } from "@/components/ui/column-resize-handle";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { useColumnWidths } from "@/hooks/useColumnWidths";
+import { createApprovalRuleActionReceipt } from "@/modules/agent/logic/actionReceipt";
+import {
+  type ApprovalRuleDraft,
+  assertApprovalRuleDraftContext,
+} from "@/modules/agent/logic/approvalRuleDraft";
+import {
+  type ApprovalRuleDraftOrigin,
+  registerApprovalRuleDraftOpener,
+} from "@/modules/agent/logic/approvalRuleDraftTarget";
+import { useAgentStore } from "@/modules/agent/store/agent";
 import { pushNotification } from "@/stores";
+import { useAppStore } from "@/stores/app";
 import { useWorkspaceApprovalSettingStore } from "@/stores/workspaceApprovalSetting";
 import type { LocalApprovalRule } from "@/types";
 import type { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
 import { WorkspaceApprovalSetting_Rule_Source as RuleSource } from "@/types/proto-es/v1/setting_service_pb";
-import { RuleEditSheet } from "./RuleEditSheet";
+import {
+  ApprovalDraftSaveError,
+  saveApprovalRuleDraft,
+} from "./approvalDraftSave";
+import { type AgentApprovalRuleSave, RuleEditSheet } from "./RuleEditSheet";
 import { approvalSourceText, formatApprovalFlow } from "./utils";
 
 interface RulesSectionProps {
@@ -42,12 +60,24 @@ interface RulesSectionProps {
   onShowFeatureModal: () => void;
 }
 
+function isWriteOutcomeUnknown(error: unknown) {
+  const code = ConnectError.from(error).code;
+  return (
+    code !== Code.PermissionDenied &&
+    code !== Code.Unauthenticated &&
+    code !== Code.InvalidArgument &&
+    code !== Code.FailedPrecondition
+  );
+}
+
 function SortableRow({
   rule,
   index,
   allowAdmin,
   hasFeature,
   gridStyle,
+  mutationsLocked,
+  deleteBlocked,
   onEdit,
   onDelete,
   onShowFeatureModal,
@@ -57,12 +87,15 @@ function SortableRow({
   allowAdmin: boolean;
   hasFeature: boolean;
   gridStyle: React.CSSProperties;
+  mutationsLocked: boolean;
+  deleteBlocked: boolean;
   onEdit: (rule: LocalApprovalRule) => void;
-  onDelete: (rule: LocalApprovalRule) => void;
+  onDelete: (rule: LocalApprovalRule) => Promise<boolean>;
   onShowFeatureModal: () => void;
 }) {
   const { t } = useTranslation();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [reloadRequired, setReloadRequired] = useState(false);
 
   const {
     attributes,
@@ -71,7 +104,7 @@ function SortableRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: rule.uid });
+  } = useSortable({ id: rule.uid, disabled: mutationsLocked });
 
   const style = {
     ...gridStyle,
@@ -86,19 +119,6 @@ function SortableRow({
       return;
     }
     onEdit(rule);
-  };
-
-  const handleDeleteClick = () => {
-    if (!hasFeature) {
-      onShowFeatureModal();
-      return;
-    }
-    setConfirmingDelete(true);
-  };
-
-  const handleConfirmDelete = () => {
-    setConfirmingDelete(false);
-    onDelete(rule);
   };
 
   return (
@@ -129,46 +149,62 @@ function SortableRow({
         {formatApprovalFlow(rule.flow)}
       </div>
       <div className="flex items-center gap-x-1 px-3 py-2">
-        {confirmingDelete ? (
-          <div className="flex items-center gap-x-1">
-            <Button
-              variant="destructive"
-              size="xs"
-              onClick={handleConfirmDelete}
-            >
-              {t("common.delete")}
-            </Button>
-            <Button
-              appearance="outline"
-              size="xs"
-              onClick={() => setConfirmingDelete(false)}
-            >
-              {t("common.cancel")}
-            </Button>
-          </div>
-        ) : (
-          <>
-            <Button
-              type="button"
-              appearance="secondary"
-              size="xs"
-              className="hover:bg-control-bg-hover"
-              onClick={handleEditClick}
-            >
-              <Pencil className="h-3 w-3" />
-            </Button>
-            {allowAdmin && (
+        <Button
+          type="button"
+          disabled={mutationsLocked}
+          appearance="secondary"
+          size="xs"
+          aria-label={t("common.edit")}
+          className="hover:bg-control-bg-hover"
+          onClick={handleEditClick}
+        >
+          <Pencil className="size-3" />
+        </Button>
+        {allowAdmin && (
+          <ConfirmationPopover
+            open={confirmingDelete}
+            onOpenChange={(open) => {
+              if (open && !hasFeature) {
+                onShowFeatureModal();
+                return;
+              }
+              setConfirmingDelete(open);
+            }}
+            title={t("custom-approval.delete-rule-title", { name: rule.title })}
+            description={
+              reloadRequired ? (
+                <Alert variant="warning">
+                  {t("common.action-outcome-unknown")}
+                </Alert>
+              ) : undefined
+            }
+            confirmLabel={t("common.delete")}
+            failureTitle={t("common.failed")}
+            disabled={deleteBlocked || reloadRequired}
+            onConfirm={async () => {
+              try {
+                return await onDelete(rule);
+              } catch (error) {
+                if (isWriteOutcomeUnknown(error)) {
+                  setReloadRequired(true);
+                  return "keep-open" as const;
+                }
+                throw error;
+              }
+            }}
+            trigger={
               <Button
                 type="button"
+                disabled={deleteBlocked || reloadRequired}
                 appearance="secondary"
                 size="xs"
+                aria-label={t("common.delete")}
                 className="hover:bg-control-bg-hover"
-                onClick={handleDeleteClick}
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="size-3" />
               </Button>
-            )}
-          </>
+            }
+          />
         )}
       </div>
     </div>
@@ -211,17 +247,81 @@ export function RulesSection({
 }: RulesSectionProps) {
   const { t } = useTranslation();
   const store = useWorkspaceApprovalSettingStore();
+  const mutationsLocked = !!store.deletingRuleUid;
   const [canEdit] = usePermissionCheck(["bb.settings.set"]);
 
   const [localRules, setLocalRules] = useState(rules);
   useEffect(() => setLocalRules(rules), [rules]);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const sourceLabelRef = useRef<HTMLDivElement>(null);
+  const deletedRuleRef = useRef<string | null>(null);
+  useEffect(() => {
+    const deletedRule = deletedRuleRef.current;
+    if (!deletedRule || localRules.some((rule) => rule.uid === deletedRule)) {
+      return;
+    }
+    deletedRuleRef.current = null;
+    const button = createButtonRef.current;
+    (button && !button.disabled ? button : sourceLabelRef.current)?.focus();
+  }, [localRules]);
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const dialogOpenRef = useRef(false);
+  const [initialAgentDraft, setInitialAgentDraft] = useState<{
+    draft: ApprovalRuleDraft;
+    origin: ApprovalRuleDraftOrigin;
+  }>();
   const [dialogMode, setDialogMode] = useState<"create" | "edit">("create");
   const [editingRule, setEditingRule] = useState<
     LocalApprovalRule | undefined
   >();
+  const userName = useAppStore((state) => state.currentUser?.name);
+  const workspaceName = useAppStore((state) => state.workspaceResourceName());
+  const current = useRef({
+    allowAdmin,
+    hasFeature,
+    canEdit,
+    source,
+    mutationsLocked,
+  });
+  current.current = {
+    allowAdmin,
+    hasFeature,
+    canEdit,
+    source,
+    mutationsLocked,
+  };
+  const handleOpenChange = (open: boolean) => {
+    dialogOpenRef.current = open;
+    setDialogOpen(open);
+    if (!open) setInitialAgentDraft(undefined);
+  };
+  useEffect(() => {
+    if (!userName || !workspaceName || !allowAdmin || !hasFeature || !canEdit)
+      return;
+    return registerApprovalRuleDraftOpener(
+      { userName, workspaceName },
+      source,
+      (draft, origin) => {
+        assertApprovalRuleDraftContext(origin);
+        const latest = current.current;
+        if (
+          dialogOpenRef.current ||
+          latest.mutationsLocked ||
+          draft.source !== latest.source ||
+          !latest.allowAdmin ||
+          !latest.hasFeature ||
+          !latest.canEdit
+        )
+          throw new Error("The approval rule editor is not available.");
+        setInitialAgentDraft({ draft, origin });
+        setDialogMode("create");
+        setEditingRule(undefined);
+        handleOpenChange(true);
+      }
+    );
+  }, [userName, workspaceName, source, allowAdmin, hasFeature, canEdit]);
 
   // Only the title and flow columns are resizable; the other three are
   // fixed (40px gripper, flexible content, 140px actions). The shared hook
@@ -235,7 +335,8 @@ export function RulesSection({
 
   const gridStyle = useMemo<React.CSSProperties>(
     () => ({
-      gridTemplateColumns: `40px ${titleWidth}px minmax(0, 1fr) ${flowWidth}px 140px`,
+      gridTemplateColumns: `40px ${titleWidth}px minmax(160px, 1fr) ${flowWidth}px 140px`,
+      minWidth: 40 + titleWidth + 160 + flowWidth + 140,
     }),
     [titleWidth, flowWidth]
   );
@@ -248,32 +349,50 @@ export function RulesSection({
   );
 
   const handleAddRule = () => {
+    if (mutationsLocked) return;
     if (!hasFeature) {
       onShowFeatureModal();
       return;
     }
+    setInitialAgentDraft(undefined);
     setDialogMode("create");
     setEditingRule(undefined);
-    setDialogOpen(true);
+    handleOpenChange(true);
   };
 
   const handleEditRule = (rule: LocalApprovalRule) => {
+    if (mutationsLocked) return;
+    setInitialAgentDraft(undefined);
     setDialogMode("edit");
     setEditingRule(rule);
-    setDialogOpen(true);
+    handleOpenChange(true);
   };
 
   const handleDeleteRule = async (rule: LocalApprovalRule) => {
+    if (
+      !current.current.allowAdmin ||
+      !current.current.hasFeature ||
+      !current.current.canEdit ||
+      rule.source !== current.current.source
+    ) {
+      throw new ConnectError(
+        "The approval rule can no longer be deleted.",
+        Code.FailedPrecondition
+      );
+    }
+    deletedRuleRef.current = rule.uid;
     try {
       await store.deleteRule(rule.uid);
-      pushNotification({
-        module: "bytebase",
-        style: "SUCCESS",
-        title: t("common.deleted"),
-      });
-    } catch {
-      // Error handled by store
+    } catch (error) {
+      deletedRuleRef.current = null;
+      throw error;
     }
+    pushNotification({
+      module: "bytebase",
+      style: "SUCCESS",
+      title: t("common.deleted"),
+    });
+    return true;
   };
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -284,7 +403,7 @@ export function RulesSection({
     const { active, over } = event;
     setActiveId(null);
 
-    if (!over || active.id === over.id) return;
+    if (mutationsLocked || !over || active.id === over.id) return;
 
     const oldIndex = localRules.findIndex((r) => r.uid === active.id);
     const newIndex = localRules.findIndex((r) => r.uid === over.id);
@@ -313,22 +432,76 @@ export function RulesSection({
   };
 
   const handleSaveRule = async (
-    ruleData: Omit<LocalApprovalRule, "uid"> & { uid?: string }
+    ruleData: Omit<LocalApprovalRule, "uid"> & { uid?: string },
+    agentSave?: AgentApprovalRuleSave
   ) => {
     try {
-      if (dialogMode === "create") {
+      if (agentSave) {
+        if (
+          (dialogMode === "edit" &&
+            (!editingRule ||
+              ruleData.uid !== editingRule.uid ||
+              agentSave.draft.ruleIndex === undefined)) ||
+          (dialogMode === "create" &&
+            agentSave.draft.ruleIndex !== undefined) ||
+          !dialogOpenRef.current ||
+          !agentSave.isCurrent()
+        )
+          throw new Error("The approval rule editor changed.");
+        const origin = { ...agentSave.origin };
+        const ruleIndex = agentSave.draft.ruleIndex;
+        const saved = await saveApprovalRuleDraft(
+          ruleData,
+          agentSave.draft,
+          origin,
+          agentSave.isCurrent,
+          agentSave.noApprovalRequired
+        );
+        try {
+          const app = useAppStore.getState();
+          const value = saved?.value?.value;
+          const savedRule =
+            value?.case === "workspaceApproval"
+              ? value.value.rules[ruleIndex ?? value.value.rules.length - 1]
+              : undefined;
+          if (
+            savedRule &&
+            app.workspaceResourceName() === origin.workspaceName &&
+            app.currentUser?.name === origin.userName &&
+            app.currentUser.email
+          ) {
+            const receipt = createApprovalRuleActionReceipt(
+              origin.workspaceName,
+              savedRule,
+              origin.draftId
+            );
+            if (receipt)
+              useAgentStore
+                .getState()
+                .recordActionReceipt(origin.chatId, origin.messageId, receipt, {
+                  workspaceName: origin.workspaceName,
+                  userEmail: app.currentUser.email,
+                });
+          }
+        } catch {
+          // Local chat persistence cannot turn a saved rule into a failed save.
+        }
+      } else if (dialogMode === "create") {
         await store.addRule(ruleData as Omit<LocalApprovalRule, "uid">);
       } else if (editingRule && ruleData.uid) {
         await store.updateRule(ruleData.uid, ruleData);
       }
-      setDialogOpen(false);
+      handleOpenChange(false);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("common.updated"),
       });
-    } catch {
-      // Error handled by store
+    } catch (error) {
+      if (!agentSave && isWriteOutcomeUnknown(error)) {
+        throw new ApprovalDraftSaveError("uncertain");
+      }
+      throw error;
     }
   };
 
@@ -339,13 +512,18 @@ export function RulesSection({
   return (
     <div className="flex flex-col gap-y-2">
       <div className="flex items-center justify-between">
-        <div className="text-base font-medium">
+        <div
+          ref={sourceLabelRef}
+          tabIndex={-1}
+          className="text-base font-medium"
+        >
           {approvalSourceText(source)}
         </div>
         <PermissionGuard permissions={["bb.settings.set"]}>
           <Button
+            ref={createButtonRef}
             appearance="outline"
-            disabled={!canEdit}
+            disabled={!canEdit || mutationsLocked}
             onClick={handleAddRule}
           >
             <Plus className="h-4 w-4" />
@@ -354,7 +532,7 @@ export function RulesSection({
         </PermissionGuard>
       </div>
 
-      <div className="rounded-sm border border-block-border text-sm">
+      <div className="overflow-x-auto rounded-sm border border-block-border text-sm">
         {/* Table Header */}
         <div
           style={gridStyle}
@@ -392,6 +570,10 @@ export function RulesSection({
                 allowAdmin={allowAdmin}
                 hasFeature={hasFeature}
                 gridStyle={gridStyle}
+                mutationsLocked={mutationsLocked}
+                deleteBlocked={
+                  mutationsLocked && store.deletingRuleUid !== rule.uid
+                }
                 onEdit={handleEditRule}
                 onDelete={handleDeleteRule}
                 onShowFeatureModal={onShowFeatureModal}
@@ -415,7 +597,7 @@ export function RulesSection({
 
       <RuleEditSheet
         open={dialogOpen}
-        onOpenChange={setDialogOpen}
+        onOpenChange={handleOpenChange}
         mode={dialogMode}
         source={source}
         rule={editingRule}
@@ -423,6 +605,7 @@ export function RulesSection({
         allowAdmin={allowAdmin}
         hasFeature={hasFeature}
         onShowFeatureModal={onShowFeatureModal}
+        initialAgentDraft={initialAgentDraft}
         onSave={handleSaveRule}
       />
     </div>

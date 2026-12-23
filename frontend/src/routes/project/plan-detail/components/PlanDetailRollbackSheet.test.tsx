@@ -30,12 +30,6 @@ vi.mock("@/components/PermissionGuard", () => ({
   usePermissionCheck: () => [true, undefined],
 }));
 
-vi.mock("@/components/ui/alert", () => ({
-  Alert: ({ description }: { description: ReactNode }) => (
-    <div role="alert">{description}</div>
-  ),
-}));
-
 vi.mock("@/components/ui/badge", () => ({
   Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
@@ -117,6 +111,16 @@ const itemsB = [{ task: task("b"), taskRun: taskRun("b") }];
 describe("PlanDetailRollbackSheet request lifecycle", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  test("frames preview failures with their evidence and the shared error icon", async () => {
+    mocks.previewTaskRunRollback.mockRejectedValueOnce(new Error("Preview failed"));
+    render(<PlanDetailRollbackSheet items={itemsA} onOpenChange={vi.fn()} open projectName="projects/p1" rolloutName="projects/p1/plans/1/rollout" />);
+    const error = await screen.findByText("Error: Preview failed");
+    const alert = error.closest('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert).toHaveClass("px-4", "py-3", "text-sm", "leading-5");
+    expect(alert?.querySelectorAll("svg")).toHaveLength(1);
   });
 
   test("ignores a preview response from a prior open entity", async () => {

@@ -1,4 +1,4 @@
-import { Pencil } from "lucide-react";
+import { Info, Pencil } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useSemanticTypes } from "@/hooks/useSemanticTypes";
 import { getMaskingType } from "@/lib/sensitive-data/components-utils";
 import { cn } from "@/lib/utils";
 import type { SemanticTypeSetting_SemanticType } from "@/types/proto-es/v1/setting_service_pb";
 import {
+  filterSelectableSemanticTypes,
   getSemanticTypeListWithBuiltins,
   isBuiltinSemanticTypeId,
+  isLegacyBuiltinSemanticTypeId,
 } from "@/types/semanticTypes";
 
 const EMPTY_SELECT_VALUE = "__EMPTY__";
@@ -30,10 +33,13 @@ function getSemanticTypeDescription(
   semanticType: SemanticTypeSetting_SemanticType,
   t: ReturnType<typeof useTranslation>["t"]
 ) {
-  if (isBuiltinSemanticTypeId(semanticType.id)) {
+  if (isLegacyBuiltinSemanticTypeId(semanticType.id)) {
     return t(
       `dynamic.settings.sensitive-data.semantic-types.template.${semanticType.id.split(".").join("-")}.algorithm.description`
     );
+  }
+  if (isBuiltinSemanticTypeId(semanticType.id)) {
+    return semanticType.description;
   }
 
   const maskingType = getMaskingType(semanticType.algorithm);
@@ -48,10 +54,12 @@ function getSemanticTypeDescription(
 
 export function SemanticTypeOption({
   className,
+  descriptionAsTooltip = false,
   semanticType,
   showId = false,
 }: {
   className?: string;
+  descriptionAsTooltip?: boolean;
   semanticType: SemanticTypeSetting_SemanticType;
   showId?: boolean;
 }) {
@@ -60,11 +68,37 @@ export function SemanticTypeOption({
 
   return (
     <div className={cn("flex min-w-0 flex-col", className)}>
-      <span className="truncate">{semanticType.title || semanticType.id}</span>
+      {descriptionAsTooltip ? (
+        <div className="flex min-w-0 items-center gap-1">
+          <span className="min-w-0 whitespace-normal wrap-anywhere">
+            {semanticType.title || semanticType.id}
+          </span>
+          {description && (
+            <Tooltip
+              content={description}
+              render={
+                <Button
+                  type="button"
+                  appearance="secondary"
+                  size="xs"
+                  className="relative shrink-0 after:absolute after:-inset-1.5 after:content-['']"
+                  aria-label={t("common.description")}
+                />
+              }
+            >
+              <Info className="size-3.5" />
+            </Tooltip>
+          )}
+        </div>
+      ) : (
+        <span className="truncate">
+          {semanticType.title || semanticType.id}
+        </span>
+      )}
       {showId && semanticType.title && (
         <span className="text-xs text-control">{semanticType.id}</span>
       )}
-      {description && (
+      {description && !descriptionAsTooltip && (
         <span className="whitespace-normal text-xs text-control-light">
           {description}
         </span>
@@ -74,6 +108,8 @@ export function SemanticTypeOption({
 }
 
 export function SemanticTypeSelect({
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
   "aria-label": ariaLabel,
   className,
   disabled = false,
@@ -81,9 +117,12 @@ export function SemanticTypeSelect({
   id,
   onValueChange,
   placeholder,
+  preserveLegacyIds,
   semanticTypeList,
   value,
 }: {
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
   "aria-label"?: string;
   className?: string;
   disabled?: boolean;
@@ -91,14 +130,28 @@ export function SemanticTypeSelect({
   id?: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
+  preserveLegacyIds?: readonly string[];
   semanticTypeList?: SemanticTypeSetting_SemanticType[];
   value: string;
 }) {
   const { t } = useTranslation();
   const { semanticTypes: workspaceSemanticTypes } = useSemanticTypes();
-  const semanticTypes = semanticTypeList
+  const allSemanticTypes = semanticTypeList
     ? getSemanticTypeListWithBuiltins(semanticTypeList, t)
     : workspaceSemanticTypes;
+  const semanticTypes = useMemo(() => {
+    const preserved = new Set<string>();
+    if (value) preserved.add(value);
+    if (preserveLegacyIds) {
+      for (const id of preserveLegacyIds) {
+        preserved.add(id);
+      }
+    }
+    return filterSelectableSemanticTypes(
+      allSemanticTypes,
+      preserved.size > 0 ? preserved : undefined
+    );
+  }, [allSemanticTypes, preserveLegacyIds, value]);
   const selectedSemanticType = semanticTypes.find(
     (semanticType) => semanticType.id === value
   );
@@ -118,7 +171,13 @@ export function SemanticTypeSelect({
         );
       }}
     >
-      <SelectTrigger id={id} aria-label={ariaLabel} className={className}>
+      <SelectTrigger
+        id={id}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-label={ariaLabel}
+        className={className}
+      >
         <SelectValue placeholder={selectPlaceholder}>
           {selectedSemanticType?.title || value || selectPlaceholder}
         </SelectValue>
@@ -142,9 +201,11 @@ export function SemanticTypeSelect({
 }
 
 export function SemanticTypePicker({
+  currentValue,
   onSelect,
   testId,
 }: {
+  currentValue?: string;
   onSelect: (semanticTypeId: string) => void;
   testId: string;
 }) {
@@ -159,25 +220,34 @@ export function SemanticTypePicker({
     }
   }, [open]);
 
+  const selectableSemanticTypes = useMemo(
+    () =>
+      filterSelectableSemanticTypes(
+        semanticTypes,
+        currentValue ? [currentValue] : undefined
+      ),
+    [semanticTypes, currentValue]
+  );
+
   const filteredSemanticTypes = useMemo(() => {
     const normalizedSearch = searchText.trim().toLowerCase();
     if (!normalizedSearch) {
-      return semanticTypes;
+      return selectableSemanticTypes;
     }
 
-    return semanticTypes.filter((semanticType) =>
+    return selectableSemanticTypes.filter((semanticType) =>
       [semanticType.id, semanticType.title, semanticType.description].some(
         (value) => value?.toLowerCase().includes(normalizedSearch)
       )
     );
-  }, [searchText, semanticTypes]);
+  }, [searchText, selectableSemanticTypes]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={t("common.edit")}
         data-testid={testId}
-        className="inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent [&_svg]:pointer-events-none"
+        className="relative inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-2 after:content-[''] [&_svg]:pointer-events-none"
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.stopPropagation();

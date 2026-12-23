@@ -1,24 +1,29 @@
 package export
 
 import (
-	"context"
+	"bytes"
+	"encoding/base64"
+	"encoding/csv"
+	"encoding/json"
+	"io"
+	"math"
 	"testing"
+	"time"
 
-	metadatapb "github.com/bytebase/omni/metadata"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/parser/base"
-	_ "github.com/bytebase/bytebase/backend/plugin/parser/tidb"
-	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestGetSQLStatementPrefix(t *testing.T) {
 	tests := []struct {
 		engine       storepb.Engine
-		resourceList []base.SchemaResource
+		resourceList []omnianalysis.ColumnResource
 		columnNames  []string
 		want         string
 	}{
@@ -30,230 +35,72 @@ func TestGetSQLStatementPrefix(t *testing.T) {
 		},
 		{
 			engine:       storepb.Engine_MYSQL,
-			resourceList: []base.SchemaResource{{Database: "db1", Schema: "", Table: "table1"}},
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1", Schema: "", Table: "table1"}},
 			columnNames:  []string{"a", "b"},
 			want:         "INSERT INTO `table1` (`a`,`b`) VALUES (",
 		},
 		{
-			engine:       storepb.Engine_TIDB,
-			resourceList: []base.SchemaResource{{Database: "db1", Schema: "", Table: "cbt_plans"}},
-			columnNames:  []string{"id", "app_code", "locale"},
-			want:         "INSERT INTO `cbt_plans` (`id`,`app_code`,`locale`) VALUES (",
-		},
-		{
 			engine:       storepb.Engine_POSTGRES,
-			resourceList: nil,
-			columnNames:  []string{"a"},
-			want:         "INSERT INTO \"<table_name>\" (\"a\") VALUES (",
-		},
-		{
-			engine:       storepb.Engine_POSTGRES,
-			resourceList: []base.SchemaResource{{Database: "db1", Schema: "", Table: "table1"}},
-			columnNames:  []string{"a"},
-			want:         "INSERT INTO \"table1\" (\"a\") VALUES (",
-		},
-		{
-			engine:       storepb.Engine_POSTGRES,
-			resourceList: []base.SchemaResource{{Database: "db1", Schema: "schema1", Table: "table1"}},
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1", Schema: "schema1", Table: "table1"}},
 			columnNames:  []string{"a"},
 			want:         "INSERT INTO \"schema1\".\"table1\" (\"a\") VALUES (",
+		},
+		{
+			engine:       storepb.Engine_POSTGRES,
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1", Schema: "s\"x", Table: "t\"y"}},
+			columnNames:  []string{"c\"z"},
+			want:         "INSERT INTO \"s\"\"x\".\"t\"\"y\" (\"c\"\"z\") VALUES (",
+		},
+		{
+			engine:       storepb.Engine_CLICKHOUSE,
+			resourceList: []omnianalysis.ColumnResource{{Database: "db1"}},
+			columnNames:  []string{"a"},
+			want:         "INSERT INTO `<table_name>` (`a`) VALUES (",
+		},
+		{
+			engine:       storepb.Engine_MYSQL,
+			resourceList: []omnianalysis.ColumnResource{{Database: "db2", Table: "t"}},
+			columnNames:  []string{"a"},
+			want:         "INSERT INTO `db2`.`t` (`a`) VALUES (",
 		},
 	}
 	a := assert.New(t)
 
 	for _, test := range tests {
-		got, err := SQLStatementPrefix(test.engine, test.resourceList, test.columnNames)
+		got, err := SQLStatementPrefix(test.engine, "db1", test.resourceList, test.columnNames)
 		a.NoError(err)
 		a.Equal(test.want, got)
 	}
 }
 
 func TestExportSQL(t *testing.T) {
-	tests := []struct {
-		engine          storepb.Engine
-		statementPrefix string
-		result          *v1pb.QueryResult
-		want            string
-	}{
-		{
-			engine:          storepb.Engine_MYSQL,
-			statementPrefix: "INSERT INTO `<table_name>` (`a`) VALUES (",
-			result: &v1pb.QueryResult{
-				Rows: []*v1pb.QueryRow{
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_BoolValue{BoolValue: true},
-							},
-							{
-								Kind: &v1pb.RowValue_StringValue{StringValue: "abc"},
-							},
-							{
-								Kind: &v1pb.RowValue_NullValue{},
-							},
-						},
-					},
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_BoolValue{BoolValue: false},
-							},
-							{
-								Kind: &v1pb.RowValue_StringValue{StringValue: "abc"},
-							},
-							{
-								Kind: &v1pb.RowValue_NullValue{},
-							},
-						},
-					},
-				},
-			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES (true,'abc',NULL);\nINSERT INTO `<table_name>` (`a`) VALUES (false,'abc',NULL);",
-		},
-		{
-			engine:          storepb.Engine_MYSQL,
-			statementPrefix: "INSERT INTO `<table_name>` (`a`) VALUES (",
-			result: &v1pb.QueryResult{
-				Rows: []*v1pb.QueryRow{
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_StringValue{StringValue: "a\nbc"},
-							},
-						},
-					},
-				},
-			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES ('a\\nbc');",
-		},
-		{
-			engine:          storepb.Engine_MYSQL,
-			statementPrefix: "INSERT INTO `<table_name>` (`a`) VALUES (",
-			result: &v1pb.QueryResult{
-				Rows: []*v1pb.QueryRow{
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_StringValue{StringValue: "a'b"},
-							},
-						},
-					},
-				},
-			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES ('a''b');",
-		},
-		{
-			engine:          storepb.Engine_MYSQL,
-			statementPrefix: "INSERT INTO `<table_name>` (`a`) VALUES (",
-			result: &v1pb.QueryResult{
-				Rows: []*v1pb.QueryRow{
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_StringValue{StringValue: "a\b"},
-							},
-						},
-					},
-				},
-			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES ('a\\b');",
-		},
-		{
-			engine:          storepb.Engine_POSTGRES,
-			statementPrefix: "INSERT INTO `<table_name>` (`a`) VALUES (",
-			result: &v1pb.QueryResult{
-				Rows: []*v1pb.QueryRow{
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_StringValue{StringValue: "a\nbc"},
-							},
-						},
-					},
-				},
-			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES ('a\nbc');",
-		},
-		{
-			engine:          storepb.Engine_POSTGRES,
-			statementPrefix: "INSERT INTO `<table_name>` (`b`) VALUES (",
-			result: &v1pb.QueryResult{
-				Rows: []*v1pb.QueryRow{
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_StringValue{StringValue: "a\\bc"},
-							},
-						},
-					},
-				},
-			},
-			want: "INSERT INTO `<table_name>` (`b`) VALUES ( E'a\\\\bc');",
-		},
-		{
-			engine:          storepb.Engine_MYSQL,
-			statementPrefix: "INSERT INTO `<table_name>` (`a`) VALUES (",
-			result: &v1pb.QueryResult{
-				Rows: []*v1pb.QueryRow{
-					{
-						Values: []*v1pb.RowValue{
-							{
-								Kind: &v1pb.RowValue_BytesValue{BytesValue: []byte{0b101}},
-							},
-						},
-					},
-				},
-			},
-			want: "INSERT INTO `<table_name>` (`a`) VALUES (0x05);",
+	result := &v1pb.QueryResult{
+		Rows: []*v1pb.QueryRow{
+			{Values: []*v1pb.RowValue{
+				{Kind: &v1pb.RowValue_BoolValue{BoolValue: true}},
+				{Kind: &v1pb.RowValue_StringValue{StringValue: "a'b\\c"}},
+				{Kind: &v1pb.RowValue_NullValue{}},
+			}},
+			{Values: []*v1pb.RowValue{
+				{Kind: &v1pb.RowValue_Int32Value{Int32Value: 1}},
+				{Kind: &v1pb.RowValue_BytesValue{BytesValue: []byte{0b101}}},
+				nil,
+			}},
 		},
 	}
-	a := assert.New(t)
-
-	for _, test := range tests {
-		got, err := SQL(test.engine, test.statementPrefix, test.result)
-		a.NoError(err)
-		a.Equal(test.want, string(got))
+	for engine, want := range map[storepb.Engine]string{
+		storepb.Engine_MYSQL:    "INSERT (true,'a''b\\\\c',NULL);\nINSERT (1,X'05',);",
+		storepb.Engine_POSTGRES: "INSERT (true,E'a''b\\\\c',NULL);\nINSERT (1,decode('05', 'hex'),);",
+	} {
+		var got bytes.Buffer
+		require.NoError(t, SQLToWriter(&got, engine, "INSERT (", result))
+		require.Equal(t, want, got.String())
 	}
 }
 
-func TestGetExcelColumnName(t *testing.T) {
-	a := assert.New(t)
-
-	tests := []struct {
-		index int
-		want  string
-	}{
-		{
-			index: 0,
-			want:  "A",
-		},
-		{
-			index: 3,
-			want:  "D",
-		},
-		{
-			index: 25,
-			want:  "Z",
-		},
-		{
-			index: 26,
-			want:  "AA",
-		},
-		{
-			index: 27,
-			want:  "AB",
-		},
-		{
-			index: ExcelMaxColumn - 1,
-			want:  "ZZZ",
-		},
-	}
-
-	for _, test := range tests {
-		got, err := ExcelColumnName(test.index)
-		a.NoError(err)
-		a.Equal(test.want, got)
-	}
+func TestExportSQLStringTheEngineCannotHold(t *testing.T) {
+	result := &v1pb.QueryResult{Rows: []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_StringValue{StringValue: "a\x00b"}}}}}}
+	assert.Error(t, SQLToWriter(io.Discard, storepb.Engine_POSTGRES, "INSERT INTO \"t\" (\"a\") VALUES (", result))
 }
 
 func TestExportJSON(t *testing.T) {
@@ -362,67 +209,298 @@ func TestExportCSV(t *testing.T) {
 	}
 }
 
-func TestGetResourcesTiDB(t *testing.T) {
-	a := assert.New(t)
-	ctx := context.Background()
-
-	instance := &store.InstanceMessage{
-		ResourceID: "test-tidb-instance",
-		Metadata: &storepb.Instance{
-			Engine: storepb.Engine_TIDB,
-		},
+func TestCSVHeaderQuoting(t *testing.T) {
+	columns := []string{"id", "CONCAT(first_name, ' ', last_name)", `say "hi"`, "a,b", "two\nlines"}
+	values := make([]*v1pb.RowValue, len(columns))
+	for i := range values {
+		values[i] = &v1pb.RowValue{Kind: &v1pb.RowValue_Int64Value{Int64Value: int64(i)}}
 	}
+	got, err := CSV(&v1pb.QueryResult{
+		ColumnNames: columns,
+		Rows:        []*v1pb.QueryRow{{Values: values}},
+	})
+	require.NoError(t, err)
+	require.Equal(t,
+		"id,\"CONCAT(first_name, ' ', last_name)\",\"say \"\"hi\"\"\",\"a,b\",\"two\nlines\"\n0,1,2,3,4",
+		string(got))
 
-	getDatabaseMetadataFunc := func(_ context.Context, _ string, _ string) (string, *model.DatabaseMetadata, error) {
-		dbMeta := model.NewDatabaseMetadata(
-			&metadatapb.DatabaseSchemaMetadata{
-				Name: "",
-				Schemas: []*metadatapb.SchemaMetadata{
+	records, err := csv.NewReader(bytes.NewReader(got)).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, records, 2)
+	require.Equal(t, columns, records[0])
+}
+
+func referenceJSONExport(t *testing.T, result *v1pb.QueryResult) string {
+	t.Helper()
+	records := make([]map[string]any, 0, len(result.Rows))
+	for _, row := range result.Rows {
+		rec := make(map[string]any, len(result.ColumnNames))
+		for i, value := range row.Values {
+			var v any
+			switch kind := value.GetKind().(type) {
+			case *v1pb.RowValue_Int32Value:
+				v = kind.Int32Value
+			case *v1pb.RowValue_Int64Value:
+				v = kind.Int64Value
+			case *v1pb.RowValue_Uint32Value:
+				v = kind.Uint32Value
+			case *v1pb.RowValue_Uint64Value:
+				v = kind.Uint64Value
+			case *v1pb.RowValue_FloatValue:
+				v = kind.FloatValue
+			case *v1pb.RowValue_DoubleValue:
+				v = kind.DoubleValue
+			case *v1pb.RowValue_BoolValue:
+				v = kind.BoolValue
+			case *v1pb.RowValue_BytesValue:
+				v = base64.StdEncoding.EncodeToString(kind.BytesValue)
+			case *v1pb.RowValue_ValueValue:
+				v = kind.ValueValue.String()
+			default:
+				if text, _, ok := scalarText(value); ok {
+					v = text
+				}
+			}
+			rec[result.ColumnNames[i]] = v
+		}
+		records = append(records, rec)
+	}
+	b, err := json.MarshalIndent(records, "", "  ")
+	require.NoError(t, err)
+	return string(b)
+}
+
+func TestCSVEncoderParity(t *testing.T) {
+	ts := time.Date(2025, 3, 14, 15, 9, 26, 500000000, time.UTC)
+	val, err := structpb.NewValue(map[string]any{
+		"b": []any{"x", 2.0, true},
+		"a": "hi",
+	})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		result *v1pb.QueryResult
+		want   string
+	}{
+		{
+			name:   "zero rows with header",
+			result: &v1pb.QueryResult{ColumnNames: []string{"a", "b"}},
+			want:   "a,b\n",
+		},
+		{
+			name:   "zero columns zero rows",
+			result: &v1pb.QueryResult{},
+			want:   "\n",
+		},
+		{
+			name: "multi-row all value kinds and quotes",
+			result: &v1pb.QueryResult{
+				ColumnNames: []string{"s", "i32", "i64", "u32", "u64", "f32", "f64", "b", "ts", "tstz", "bin", "val", "null", "nil"},
+				Rows: []*v1pb.QueryRow{
 					{
-						Name: "",
-						Tables: []*metadatapb.TableMetadata{
-							{
-								Name: "cbt_plans",
-								Columns: []*metadatapb.ColumnMetadata{
-									{Name: "id", Type: "bigint"},
-								},
-							},
+						Values: []*v1pb.RowValue{
+							{Kind: &v1pb.RowValue_StringValue{StringValue: "a\"b,c\nd"}},
+							{Kind: &v1pb.RowValue_Int32Value{Int32Value: -7}},
+							{Kind: &v1pb.RowValue_Int64Value{Int64Value: 9007199254740993}},
+							{Kind: &v1pb.RowValue_Uint32Value{Uint32Value: 7}},
+							{Kind: &v1pb.RowValue_Uint64Value{Uint64Value: math.MaxUint64}},
+							{Kind: &v1pb.RowValue_FloatValue{FloatValue: 1.25}},
+							{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: 2.5}},
+							{Kind: &v1pb.RowValue_BoolValue{BoolValue: false}},
+							{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{GoogleTimestamp: timestamppb.New(ts)}}},
+							{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
+								GoogleTimestamp: timestamppb.New(ts),
+								Zone:            "UTC-5",
+								Offset:          -5 * 3600,
+							}}},
+							{Kind: &v1pb.RowValue_BytesValue{BytesValue: []byte{0xde, 0xad, 0xbe, 0xef}}},
+							{Kind: &v1pb.RowValue_ValueValue{ValueValue: val}},
+							{Kind: &v1pb.RowValue_NullValue{}},
+							nil,
+						},
+					},
+					{
+						Values: []*v1pb.RowValue{
+							{Kind: &v1pb.RowValue_StringValue{StringValue: ""}},
+							{Kind: &v1pb.RowValue_Int32Value{Int32Value: 0}},
 						},
 					},
 				},
 			},
-			nil,
-			nil,
-			storepb.Engine_TIDB,
-			false,
+			want: "s,i32,i64,u32,u64,f32,f64,b,ts,tstz,bin,val,null,nil\n" +
+				"\"a\"\"b,c\nd\",-7,9007199254740993,7,18446744073709551615,1.25,2.5,false,\"2025-03-14 15:09:26.500000\",\"2025-03-14T10:09:26.5-05:00\",\"0xdeadbeef\",\"a:\"hi\",b:\"[\"x\",2,true]\"\",,\n" +
+				"\"\",0",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := CSV(tc.result)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
+func TestJSONEncoderParity(t *testing.T) {
+	ts := time.Date(2025, 3, 14, 15, 9, 26, 123456000, time.UTC)
+	val, err := structpb.NewValue(map[string]any{"k": "v"})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		result *v1pb.QueryResult
+	}{
+		{
+			name:   "zero rows",
+			result: &v1pb.QueryResult{ColumnNames: []string{"a", "b"}},
+		},
+		{
+			name: "zero columns with rows",
+			result: &v1pb.QueryResult{
+				Rows: []*v1pb.QueryRow{{}, {}},
+			},
+		},
+		{
+			name: "duplicate columns last wins and sorted keys",
+			result: &v1pb.QueryResult{
+				ColumnNames: []string{"z", "dup", "a", "dup"},
+				Rows: []*v1pb.QueryRow{
+					{
+						Values: []*v1pb.RowValue{
+							{Kind: &v1pb.RowValue_Int32Value{Int32Value: 1}},
+							{Kind: &v1pb.RowValue_StringValue{StringValue: "first"}},
+							{Kind: &v1pb.RowValue_BoolValue{BoolValue: true}},
+							{Kind: &v1pb.RowValue_StringValue{StringValue: "second"}},
+						},
+					},
+					{
+						// Short row drops trailing duplicate so earlier duplicate wins.
+						Values: []*v1pb.RowValue{
+							{Kind: &v1pb.RowValue_Int32Value{Int32Value: 2}},
+							{Kind: &v1pb.RowValue_StringValue{StringValue: "kept"}},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "all value kinds and special chars",
+			result: &v1pb.QueryResult{
+				ColumnNames: []string{"<key>", "str", "i32", "i64", "u32", "u64", "f32", "f64", "b", "ts", "tstz", "bin", "val", "null", "nil"},
+				Rows: []*v1pb.QueryRow{
+					{
+						Values: []*v1pb.RowValue{
+							{Kind: &v1pb.RowValue_StringValue{StringValue: "<tag>&\"quote\"\\slash\n\t\x00\u2028\u2029"}},
+							{Kind: &v1pb.RowValue_StringValue{StringValue: "plain ascii"}},
+							{Kind: &v1pb.RowValue_Int32Value{Int32Value: -42}},
+							{Kind: &v1pb.RowValue_Int64Value{Int64Value: 9007199254740993}},
+							{Kind: &v1pb.RowValue_Uint32Value{Uint32Value: 42}},
+							{Kind: &v1pb.RowValue_Uint64Value{Uint64Value: math.MaxUint64}},
+							{Kind: &v1pb.RowValue_FloatValue{FloatValue: 1.5e-7}},
+							{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: 1.2345e25}},
+							{Kind: &v1pb.RowValue_BoolValue{BoolValue: true}},
+							{Kind: &v1pb.RowValue_TimestampValue{TimestampValue: &v1pb.RowValue_Timestamp{GoogleTimestamp: timestamppb.New(ts)}}},
+							{Kind: &v1pb.RowValue_TimestampTzValue{TimestampTzValue: &v1pb.RowValue_TimestampTZ{
+								GoogleTimestamp: timestamppb.New(ts),
+								Zone:            "UTC+2",
+								Offset:          2 * 3600,
+							}}},
+							{Kind: &v1pb.RowValue_BytesValue{BytesValue: bytes.Repeat([]byte{0xab, 0xcd, 0xef, 0x01}, 200)}},
+							{Kind: &v1pb.RowValue_ValueValue{ValueValue: val}},
+							{Kind: &v1pb.RowValue_NullValue{}},
+							nil,
+						},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := JSON(tc.result)
+			require.NoError(t, err)
+			require.Equal(t, referenceJSONExport(t, tc.result), string(got))
+		})
+	}
+
+	t.Run("close without WriteHeader writes empty array", func(t *testing.T) {
+		var buf bytes.Buffer
+		enc := NewJSONEncoder(&buf)
+		require.NoError(t, enc.Close())
+		require.NoError(t, enc.Close())
+		require.Equal(t, "[]", buf.String())
+	})
+
+	t.Run("idempotent Close on 0-row and multi-row", func(t *testing.T) {
+		var zeroBuf bytes.Buffer
+		zeroEnc := NewJSONEncoder(&zeroBuf)
+		require.NoError(t, zeroEnc.WriteHeader([]string{"a"}))
+		require.NoError(t, zeroEnc.Close())
+		require.NoError(t, zeroEnc.Close())
+		require.Equal(t, "[]", zeroBuf.String())
+
+		var multiBuf bytes.Buffer
+		multiEnc := NewJSONEncoder(&multiBuf)
+		require.NoError(t, multiEnc.WriteHeader([]string{"a"}))
+		require.NoError(t, multiEnc.WriteRow([]*v1pb.RowValue{{Kind: &v1pb.RowValue_Int32Value{Int32Value: 1}}}))
+		require.NoError(t, multiEnc.WriteRow([]*v1pb.RowValue{{Kind: &v1pb.RowValue_Int32Value{Int32Value: 2}}}))
+		require.NoError(t, multiEnc.Close())
+		require.NoError(t, multiEnc.Close())
+		require.Equal(t, "[\n  {\n    \"a\": 1\n  },\n  {\n    \"a\": 2\n  }\n]", multiBuf.String())
+	})
+
+	t.Run("NaN returns error", func(t *testing.T) {
+		_, err := JSON(&v1pb.QueryResult{
+			ColumnNames: []string{"x"},
+			Rows: []*v1pb.QueryRow{
+				{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_DoubleValue{DoubleValue: math.NaN()}}}},
+			},
+		})
+		require.Error(t, err)
+	})
+}
+
+func TestSQLEncoderStreaming(t *testing.T) {
+	t.Run("zero rows produces empty output", func(t *testing.T) {
+		var buf bytes.Buffer
+		enc, err := NewSQLEncoder(&buf, storepb.Engine_POSTGRES, "db1", []omnianalysis.ColumnResource{
+			{Database: "db1", Schema: "public", Table: "users"},
+		})
+		require.NoError(t, err)
+		require.NoError(t, enc.WriteHeader([]string{"id", "name"}))
+		require.NoError(t, enc.Close())
+		require.Empty(t, buf.String())
+	})
+
+	t.Run("single and multi-row via WriteHeader", func(t *testing.T) {
+		var buf bytes.Buffer
+		enc, err := NewSQLEncoder(&buf, storepb.Engine_MYSQL, "db1", []omnianalysis.ColumnResource{
+			{Database: "db1", Table: "users"},
+		})
+		require.NoError(t, err)
+		require.NoError(t, enc.WriteHeader([]string{"id", "name"}))
+		require.NoError(t, enc.WriteRow([]*v1pb.RowValue{
+			{Kind: &v1pb.RowValue_Int64Value{Int64Value: 1}},
+			{Kind: &v1pb.RowValue_StringValue{StringValue: "Alice"}},
+		}))
+		require.NoError(t, enc.WriteRow([]*v1pb.RowValue{
+			{Kind: &v1pb.RowValue_Int64Value{Int64Value: 2}},
+			{Kind: &v1pb.RowValue_NullValue{}},
+		}))
+		require.NoError(t, enc.Close())
+		require.Equal(t,
+			"INSERT INTO `users` (`id`,`name`) VALUES (1,'Alice');\nINSERT INTO `users` (`id`,`name`) VALUES (2,NULL);",
+			buf.String(),
 		)
-		return "", dbMeta, nil
-	}
+	})
 
-	listDatabaseNamesFunc := func(_ context.Context, _ string) ([]string, error) {
-		return nil, nil
-	}
-
-	getLinkedDatabaseMetadataFunc := func(_ context.Context, _, _, _ string) (string, string, *model.DatabaseMetadata, error) {
-		return "", "", nil, nil
-	}
-
-	// With databaseName = "":
-	// - If TiDB hits default case: returns error "database must be specified"
-	// - If TiDB hits MySQL case: calls GetQuerySpan and returns resources
-	resources, err := GetResources(
-		ctx,
-		nil,
-		storepb.Engine_TIDB,
-		"",
-		"SELECT id FROM cbt_plans;",
-		instance,
-		getDatabaseMetadataFunc,
-		listDatabaseNamesFunc,
-		getLinkedDatabaseMetadataFunc,
-	)
-
-	a.NoError(err, "TiDB should not fall through to default case which returns 'database must be specified'")
-	a.Len(resources, 1)
-	a.Equal("cbt_plans", resources[0].Table)
+	t.Run("unsupported engine fails eagerly", func(t *testing.T) {
+		_, err := NewSQLEncoder(io.Discard, storepb.Engine_ENGINE_UNSPECIFIED, "db1", nil)
+		require.Error(t, err)
+		_, err = NewSQLEncoderWithPrefix(io.Discard, storepb.Engine_ENGINE_UNSPECIFIED, "INSERT (")
+		require.Error(t, err)
+	})
 }

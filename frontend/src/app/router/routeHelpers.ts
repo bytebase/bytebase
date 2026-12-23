@@ -60,25 +60,6 @@ export const buildPlanRolloutRoute = (
   params: { projectId, planId },
 });
 
-export const buildSpecDetailRouteForCurrentPage = (
-  currentRoute: {
-    params?: Record<string, string | string[] | undefined>;
-    query?: Record<string, unknown>;
-  },
-  specId: string
-): RouteTarget => ({
-  name: PROJECT_V1_ROUTE_PLAN_DETAIL_SPEC_DETAIL,
-  params: {
-    ...(Object.fromEntries(
-      Object.entries(currentRoute.params || {}).map(([k, v]) => [
-        k,
-        Array.isArray(v) ? (v[0] ?? "") : (v ?? ""),
-      ])
-    ) as Record<string, string>),
-    specId,
-  },
-});
-
 export const buildSpecDetailRouteFromPlanName = (
   planName: string,
   specId: string

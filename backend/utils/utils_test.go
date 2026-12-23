@@ -6,53 +6,98 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"google.golang.org/genproto/googleapis/type/expr"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestCheckDatabaseGroupMatch(t *testing.T) {
+func TestGetMatchedDatabasesInDatabaseGroup(t *testing.T) {
+	prod := "prod"
+	databases := []*store.DatabaseMessage{
+		{InstanceID: "i1", DatabaseName: "gcp_prod", EffectiveEnvironmentID: &prod, Metadata: &storepb.DatabaseMetadata{Labels: map[string]string{"unit": "gcp"}}},
+		{InstanceID: "i1", DatabaseName: "aws", Metadata: &storepb.DatabaseMetadata{Labels: map[string]string{"unit": "aws"}}},
+		{InstanceID: "i2", DatabaseName: "unlabeled", Metadata: &storepb.DatabaseMetadata{}},
+		{InstanceID: "i2", DatabaseName: "gcp", Metadata: &storepb.DatabaseMetadata{Labels: map[string]string{"unit": "gcp"}}},
+	}
+
 	tests := []struct {
+		name       string
 		expression string
-		database   *store.DatabaseMessage
-		match      bool
+		databases  []*store.DatabaseMessage
+		want       []string
+		wantErr    string
 	}{
 		{
+			name:       "label",
+			expression: `has(resource.database_labels.unit) && resource.database_labels.unit == "gcp"`,
+			databases:  databases,
+			want:       []string{"gcp_prod", "gcp"},
+		},
+		{
+			name:       "environment",
+			expression: `resource.environment_id == "prod"`,
+			databases:  databases,
+			want:       []string{"gcp_prod"},
+		},
+		{
+			name:       "instance and database name",
+			expression: `resource.instance_id == "i2" && resource.database_name.startsWith("g")`,
+			databases:  databases,
+			want:       []string{"gcp"},
+		},
+		{
+			name:       "no match",
+			expression: `resource.database_name == "missing"`,
+			databases:  databases,
+		},
+		{
+			name:       "evaluation error",
 			expression: `resource.database_labels.unit == "gcp"`,
-			database: &store.DatabaseMessage{
-				Metadata: &storepb.DatabaseMetadata{
-					Labels: map[string]string{
-						"unit": "gcp",
-					},
-				},
-			},
-			match: true,
+			databases:  databases,
+			wantErr:    "no such key: unit",
 		},
 		{
-			expression: `resource.database_labels.unit == "aws"`,
-			database: &store.DatabaseMessage{
-				Metadata: &storepb.DatabaseMetadata{
-					Labels: map[string]string{
-						"unit": "gcp",
-					},
-				},
-			},
-			match: false,
+			name:       "non-boolean rule",
+			expression: `resource.database_name`,
+			databases:  databases,
+			wantErr:    "expect bool result",
 		},
 		{
-			expression: `has(resource.database_labels.unit) && resource.database_labels.unit == "aws"`,
-			database: &store.DatabaseMessage{
-				Metadata: &storepb.DatabaseMetadata{},
-			},
-			match: false,
+			name:       "invalid rule",
+			expression: `resource.unknown == "x"`,
+			databases:  databases,
+			wantErr:    "undeclared reference",
+		},
+		{
+			name:      "empty rule",
+			databases: databases,
+			wantErr:   "Syntax error",
+		},
+		{
+			name:       "invalid rule without databases",
+			expression: `resource.unknown == "x"`,
+		},
+		{
+			name: "empty rule without databases",
 		},
 	}
 
-	ctx := context.Background()
-	for _, test := range tests {
-		match, err := CheckDatabaseGroupMatch(ctx, test.expression, test.database)
-		assert.NoError(t, err)
-		assert.Equal(t, test.match, match)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			group := &store.DatabaseGroupMessage{Expression: &expr.Expr{Expression: tt.expression}}
+			matches, err := GetMatchedDatabasesInDatabaseGroup(context.Background(), group, tt.databases)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+			var got []string
+			for _, database := range matches {
+				got = append(got, database.DatabaseName)
+			}
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import { FeatureAttention } from "@/components/FeatureAttention";
 import { SemanticTypePicker } from "@/components/SemanticTypeSelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
@@ -35,10 +36,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useDatabaseCatalog } from "@/hooks/useDatabaseCatalog";
 import { useSemanticTypes } from "@/hooks/useSemanticTypes";
-import {
-  updateColumnCatalog,
-  updateTableCatalog,
-} from "@/lib/column-data-table/utils";
+import { updateColumnCatalog } from "@/lib/column-data-table/utils";
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -89,7 +87,6 @@ interface TriggerDetail {
 }
 
 export interface TableDetailSheetData {
-  classification?: string;
   classificationConfig?: DataClassificationSetting_DataClassificationConfig;
   columns: TableColumnDetail[];
   collation?: string;
@@ -306,7 +303,10 @@ function MiniActionButton({
       data-testid={dataTestId}
       appearance="secondary"
       size="xs"
-      className={cn("w-6 px-0", className)}
+      className={cn(
+        "relative w-6 px-0 after:absolute after:-inset-1.5 after:content-['']",
+        className
+      )}
       disabled={disabled}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -536,7 +536,7 @@ function ClassificationPickerPopover({
       <PopoverTrigger
         aria-label={t("common.edit")}
         data-testid={testId}
-        className="inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent [&_svg]:pointer-events-none"
+        className="relative inline-flex size-5 items-center justify-center rounded-xs text-control transition-colors hover:bg-control-bg hover:text-main focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent after:absolute after:-inset-2 after:content-[''] [&_svg]:pointer-events-none"
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.stopPropagation();
@@ -617,23 +617,26 @@ function ClassificationPickerPopover({
   );
 }
 
-export function EditableClassificationCell({
+function EditableClassificationCell({
   classification,
   classificationConfig,
   onApply,
   readonly = false,
   testIdPrefix,
+  targetLabel = "",
 }: {
   classification?: string;
   classificationConfig?: DataClassificationSetting_DataClassificationConfig;
   onApply: (classificationId: string) => Promise<void> | void;
   readonly?: boolean;
   testIdPrefix: string;
+  targetLabel?: string;
 }) {
   const { t } = useTranslation();
+  const [removeAnchor, setRemoveAnchor] = useState<HTMLElement | null>(null);
 
   return (
-    <div className="flex min-w-0 items-center gap-x-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <ClassificationLevelBadge
         classification={classification}
         classificationConfig={classificationConfig}
@@ -644,7 +647,7 @@ export function EditableClassificationCell({
           dataTestId={`${testIdPrefix}-remove`}
           onClick={(event) => {
             event.stopPropagation();
-            void onApply("");
+            setRemoveAnchor(event.currentTarget);
           }}
         >
           <X className="size-3" />
@@ -659,6 +662,22 @@ export function EditableClassificationCell({
           }}
         />
       )}
+      <ConfirmationPopover
+        failureTitle={t("common.failed")}
+        open={removeAnchor !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveAnchor(null);
+        }}
+        anchor={removeAnchor}
+        title={t("settings.sensitive-data.unset-classification-title", {
+          target: targetLabel,
+        })}
+        description={t(
+          "settings.sensitive-data.unset-catalog-field-description"
+        )}
+        confirmLabel={t("common.remove")}
+        onConfirm={() => onApply("")}
+      />
     </div>
   );
 }
@@ -669,15 +688,18 @@ function EditableSemanticTypeCell({
   readonly = false,
   semanticTypeId,
   testIdPrefix,
+  targetLabel,
 }: {
   database: Database;
   onApply: (semanticTypeId: string) => Promise<void> | void;
   readonly?: boolean;
   semanticTypeId?: string;
   testIdPrefix: string;
+  targetLabel: string;
 }) {
   const { t } = useTranslation();
   const [showFeatureDialog, setShowFeatureDialog] = useState(false);
+  const [removeAnchor, setRemoveAnchor] = useState<HTMLElement | null>(null);
 
   const { semanticTypes: semanticTypeList } = useSemanticTypes();
   const hasSensitiveDataFeature = useAppStore((s) =>
@@ -715,7 +737,7 @@ function EditableSemanticTypeCell({
             dataTestId={`${testIdPrefix}-remove`}
             onClick={(event) => {
               event.stopPropagation();
-              void onApply("");
+              setRemoveAnchor(event.currentTarget);
             }}
           >
             <X className="size-3" />
@@ -735,6 +757,7 @@ function EditableSemanticTypeCell({
         )}
         {!readonly && hasSensitiveDataFeature && !instanceMissingLicense && (
           <SemanticTypePicker
+            currentValue={semanticTypeId}
             testId={`${testIdPrefix}-edit`}
             onSelect={(nextSemanticTypeId) => {
               void onApply(nextSemanticTypeId);
@@ -746,10 +769,12 @@ function EditableSemanticTypeCell({
       <Dialog open={showFeatureDialog} onOpenChange={setShowFeatureDialog}>
         <DialogContent className="p-6">
           <DialogTitle>{t("common.warning")}</DialogTitle>
-          <FeatureAttention
-            feature={PlanFeature.FEATURE_DATA_MASKING}
-            instance={getInstanceResource(database)}
-          />
+          <div className="mt-4 empty:hidden">
+            <FeatureAttention
+              feature={PlanFeature.FEATURE_DATA_MASKING}
+              instance={getInstanceResource(database)}
+            />
+          </div>
           <div className="mt-4 flex justify-end gap-x-2">
             <Button
               appearance="outline"
@@ -760,6 +785,22 @@ function EditableSemanticTypeCell({
           </div>
         </DialogContent>
       </Dialog>
+      <ConfirmationPopover
+        failureTitle={t("common.failed")}
+        open={removeAnchor !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveAnchor(null);
+        }}
+        anchor={removeAnchor}
+        title={t("settings.sensitive-data.unset-semantic-type-title", {
+          target: targetLabel,
+        })}
+        description={t(
+          "settings.sensitive-data.unset-catalog-field-description"
+        )}
+        confirmLabel={t("common.remove")}
+        onConfirm={() => onApply("")}
+      />
     </>
   );
 }
@@ -857,22 +898,6 @@ function TableDetailSheetContent({
   const readonly = !table.editable;
   const partitionRows = flattenPartitionRows(table.partitions ?? []);
 
-  const handleTableClassificationApply = async (classificationId: string) => {
-    if (!table.database || !table.tableName) {
-      return;
-    }
-
-    await updateTableCatalog({
-      database: table.database.name,
-      schema: table.schema ?? "",
-      table: table.tableName,
-      tableCatalog: {
-        classification: classificationId,
-      },
-      notification: t("common.updated"),
-    });
-  };
-
   const handleColumnClassificationApply = async (
     columnName: string,
     classificationId: string
@@ -923,20 +948,6 @@ function TableDetailSheetContent({
         </SheetHeader>
         <SheetBody>
           <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <div className="text-sm font-medium text-control-light">
-                {t("database.classification.self")}
-              </div>
-              <div className="mt-1 text-sm text-main">
-                <EditableClassificationCell
-                  classification={table.classification}
-                  classificationConfig={classificationConfig}
-                  readonly={readonly}
-                  testIdPrefix="table-classification"
-                  onApply={handleTableClassificationApply}
-                />
-              </div>
-            </div>
             {table.showEngine && (
               <div>
                 <div className="text-sm font-medium text-control-light">
@@ -1077,6 +1088,7 @@ function TableDetailSheetContent({
                                 readonly={readonly}
                                 semanticTypeId={column.semanticType}
                                 testIdPrefix={`column-semantic-type-${toTestId(column.name)}`}
+                                targetLabel={`${table.name}.${column.name}`}
                                 onApply={(semanticTypeId) =>
                                   handleColumnSemanticTypeApply(
                                     column.name,
@@ -1096,6 +1108,7 @@ function TableDetailSheetContent({
                               classificationConfig={classificationConfig}
                               readonly={readonly}
                               testIdPrefix={`column-classification-${toTestId(column.name)}`}
+                              targetLabel={`${table.name}.${column.name}`}
                               onApply={(classificationId) =>
                                 handleColumnClassificationApply(
                                   column.name,

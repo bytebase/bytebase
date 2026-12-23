@@ -75,7 +75,7 @@ func (x GroupMember_Role) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GroupMember_Role.Descriptor instead.
 func (GroupMember_Role) EnumDescriptor() ([]byte, []int) {
-	return file_v1_group_service_proto_rawDescGZIP(), []int{8, 0}
+	return file_v1_group_service_proto_rawDescGZIP(), []int{10, 0}
 }
 
 // Request message for getting a group.
@@ -236,11 +236,13 @@ type ListGroupsRequest struct {
 	// The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
 	//
 	// Supported filter:
+	// - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
 	// - title: the group title, support "==" and ".contains()" operator.
 	// - email: the group email, support "==" and ".contains()" operator.
 	// - project: the project full name in "projects/{id}" format, support "==" operator.
 	//
 	// For example:
+	// name in ["groups/dba@bytebase.com", "groups/{id}"]
 	// title == "dba"
 	// email == "dba@bytebase.com"
 	// title.contains("dba")
@@ -360,6 +362,150 @@ func (x *ListGroupsResponse) GetNextPageToken() string {
 	return ""
 }
 
+// Request message for searching groups.
+type SearchGroupsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The maximum number of groups to return. The service may return fewer than
+	// this value.
+	// If unspecified, at most 10 groups will be returned.
+	// The maximum value is 1000; values above 1000 will be coerced to 1000.
+	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// A page token, received from a previous `SearchGroups` call.
+	// Provide this to retrieve the subsequent page.
+	//
+	// When paginating, all other parameters provided to `SearchGroups` must match
+	// the call that provided the page token.
+	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Filter is used to filter groups returned in the search.
+	// The syntax and semantics of CEL are documented at https://github.com/google/cel-spec
+	//
+	// Supported filter:
+	// - name: the group full name in "groups/{email}" or "groups/{id}" format, support "in [xx]" operator.
+	// - title: the group title, support "==" and ".contains()" operator.
+	// - email: the group email, support "==" and ".contains()" operator.
+	// - project: the project full name in "projects/{id}" format, support "==" operator.
+	//
+	// For example:
+	// name in ["groups/dba@bytebase.com", "groups/{id}"]
+	// title == "dba"
+	// email == "dba@bytebase.com"
+	// title.contains("dba")
+	// email.contains("dba")
+	// project == "projects/sample-project"
+	// You can combine filter conditions like:
+	// title.contains("dba") || email.contains("dba")
+	Filter        string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchGroupsRequest) Reset() {
+	*x = SearchGroupsRequest{}
+	mi := &file_v1_group_service_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchGroupsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchGroupsRequest) ProtoMessage() {}
+
+func (x *SearchGroupsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_group_service_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchGroupsRequest.ProtoReflect.Descriptor instead.
+func (*SearchGroupsRequest) Descriptor() ([]byte, []int) {
+	return file_v1_group_service_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SearchGroupsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *SearchGroupsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+func (x *SearchGroupsRequest) GetFilter() string {
+	if x != nil {
+		return x.Filter
+	}
+	return ""
+}
+
+// Response message for searching groups.
+type SearchGroupsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The groups from the specified request.
+	Groups []*Group `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
+	// A token, which can be sent as `page_token` to retrieve the next page.
+	// If this field is omitted, there are no subsequent pages.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchGroupsResponse) Reset() {
+	*x = SearchGroupsResponse{}
+	mi := &file_v1_group_service_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchGroupsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchGroupsResponse) ProtoMessage() {}
+
+func (x *SearchGroupsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_group_service_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchGroupsResponse.ProtoReflect.Descriptor instead.
+func (*SearchGroupsResponse) Descriptor() ([]byte, []int) {
+	return file_v1_group_service_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SearchGroupsResponse) GetGroups() []*Group {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *SearchGroupsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 // Request message for creating a group.
 type CreateGroupRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -374,7 +520,7 @@ type CreateGroupRequest struct {
 
 func (x *CreateGroupRequest) Reset() {
 	*x = CreateGroupRequest{}
-	mi := &file_v1_group_service_proto_msgTypes[5]
+	mi := &file_v1_group_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -386,7 +532,7 @@ func (x *CreateGroupRequest) String() string {
 func (*CreateGroupRequest) ProtoMessage() {}
 
 func (x *CreateGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_group_service_proto_msgTypes[5]
+	mi := &file_v1_group_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -399,7 +545,7 @@ func (x *CreateGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateGroupRequest) Descriptor() ([]byte, []int) {
-	return file_v1_group_service_proto_rawDescGZIP(), []int{5}
+	return file_v1_group_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateGroupRequest) GetGroup() *Group {
@@ -435,7 +581,7 @@ type UpdateGroupRequest struct {
 
 func (x *UpdateGroupRequest) Reset() {
 	*x = UpdateGroupRequest{}
-	mi := &file_v1_group_service_proto_msgTypes[6]
+	mi := &file_v1_group_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -447,7 +593,7 @@ func (x *UpdateGroupRequest) String() string {
 func (*UpdateGroupRequest) ProtoMessage() {}
 
 func (x *UpdateGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_group_service_proto_msgTypes[6]
+	mi := &file_v1_group_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -460,7 +606,7 @@ func (x *UpdateGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateGroupRequest.ProtoReflect.Descriptor instead.
 func (*UpdateGroupRequest) Descriptor() ([]byte, []int) {
-	return file_v1_group_service_proto_rawDescGZIP(), []int{6}
+	return file_v1_group_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpdateGroupRequest) GetGroup() *Group {
@@ -496,7 +642,7 @@ type DeleteGroupRequest struct {
 
 func (x *DeleteGroupRequest) Reset() {
 	*x = DeleteGroupRequest{}
-	mi := &file_v1_group_service_proto_msgTypes[7]
+	mi := &file_v1_group_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -508,7 +654,7 @@ func (x *DeleteGroupRequest) String() string {
 func (*DeleteGroupRequest) ProtoMessage() {}
 
 func (x *DeleteGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_group_service_proto_msgTypes[7]
+	mi := &file_v1_group_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -521,7 +667,7 @@ func (x *DeleteGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteGroupRequest.ProtoReflect.Descriptor instead.
 func (*DeleteGroupRequest) Descriptor() ([]byte, []int) {
-	return file_v1_group_service_proto_rawDescGZIP(), []int{7}
+	return file_v1_group_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DeleteGroupRequest) GetName() string {
@@ -546,7 +692,7 @@ type GroupMember struct {
 
 func (x *GroupMember) Reset() {
 	*x = GroupMember{}
-	mi := &file_v1_group_service_proto_msgTypes[8]
+	mi := &file_v1_group_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -558,7 +704,7 @@ func (x *GroupMember) String() string {
 func (*GroupMember) ProtoMessage() {}
 
 func (x *GroupMember) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_group_service_proto_msgTypes[8]
+	mi := &file_v1_group_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -571,7 +717,7 @@ func (x *GroupMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupMember.ProtoReflect.Descriptor instead.
 func (*GroupMember) Descriptor() ([]byte, []int) {
-	return file_v1_group_service_proto_rawDescGZIP(), []int{8}
+	return file_v1_group_service_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GroupMember) GetMember() string {
@@ -610,7 +756,7 @@ type Group struct {
 
 func (x *Group) Reset() {
 	*x = Group{}
-	mi := &file_v1_group_service_proto_msgTypes[9]
+	mi := &file_v1_group_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -622,7 +768,7 @@ func (x *Group) String() string {
 func (*Group) ProtoMessage() {}
 
 func (x *Group) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_group_service_proto_msgTypes[9]
+	mi := &file_v1_group_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -635,7 +781,7 @@ func (x *Group) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Group.ProtoReflect.Descriptor instead.
 func (*Group) Descriptor() ([]byte, []int) {
-	return file_v1_group_service_proto_rawDescGZIP(), []int{9}
+	return file_v1_group_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Group) GetName() string {
@@ -684,12 +830,12 @@ var File_v1_group_service_proto protoreflect.FileDescriptor
 
 const file_v1_group_service_proto_rawDesc = "" +
 	"\n" +
-	"\x16v1/group_service.proto\x12\vbytebase.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x13v1/annotation.proto\"A\n" +
-	"\x0fGetGroupRequest\x12.\n" +
-	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
-	"\x12bytebase.com/GroupR\x04name\"I\n" +
-	"\x15BatchGetGroupsRequest\x120\n" +
-	"\x05names\x18\x01 \x03(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\x16v1/group_service.proto\x12\vbytebase.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x13v1/annotation.proto\"B\n" +
+	"\x0fGetGroupRequest\x12/\n" +
+	"\x04name\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
+	"\x12bytebase.com/GroupR\x04name\"J\n" +
+	"\x15BatchGetGroupsRequest\x121\n" +
+	"\x05names\x18\x01 \x03(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/GroupR\x05names\"D\n" +
 	"\x16BatchGetGroupsResponse\x12*\n" +
 	"\x06groups\x18\x01 \x03(\v2\x12.bytebase.v1.GroupR\x06groups\"g\n" +
@@ -701,17 +847,25 @@ const file_v1_group_service_proto_rawDesc = "" +
 	"\x12ListGroupsResponse\x12*\n" +
 	"\x06groups\x18\x01 \x03(\v2\x12.bytebase.v1.GroupR\x06groups\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"i\n" +
-	"\x12CreateGroupRequest\x12-\n" +
-	"\x05group\x18\x01 \x01(\v2\x12.bytebase.v1.GroupB\x03\xe0A\x02R\x05group\x12$\n" +
-	"\vgroup_email\x18\x02 \x01(\tB\x03\xe0A\x02R\n" +
-	"groupEmail\"\xa5\x01\n" +
-	"\x12UpdateGroupRequest\x12-\n" +
-	"\x05group\x18\x01 \x01(\v2\x12.bytebase.v1.GroupB\x03\xe0A\x02R\x05group\x12;\n" +
+	"\x13SearchGroupsRequest\x12\x1b\n" +
+	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\x12\x16\n" +
+	"\x06filter\x18\x03 \x01(\tR\x06filter\"j\n" +
+	"\x14SearchGroupsResponse\x12*\n" +
+	"\x06groups\x18\x01 \x03(\v2\x12.bytebase.v1.GroupR\x06groups\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"k\n" +
+	"\x12CreateGroupRequest\x12.\n" +
+	"\x05group\x18\x01 \x01(\v2\x12.bytebase.v1.GroupB\x04\xe2A\x01\x02R\x05group\x12%\n" +
+	"\vgroup_email\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\n" +
+	"groupEmail\"\xa6\x01\n" +
+	"\x12UpdateGroupRequest\x12.\n" +
+	"\x05group\x18\x01 \x01(\v2\x12.bytebase.v1.GroupB\x04\xe2A\x01\x02R\x05group\x12;\n" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
 	"updateMask\x12#\n" +
-	"\rallow_missing\x18\x03 \x01(\bR\fallowMissing\"D\n" +
-	"\x12DeleteGroupRequest\x12.\n" +
-	"\x04name\x18\x01 \x01(\tB\x1a\xe0A\x02\xfaA\x14\n" +
+	"\rallow_missing\x18\x03 \x01(\bR\fallowMissing\"E\n" +
+	"\x12DeleteGroupRequest\x12/\n" +
+	"\x04name\x18\x01 \x01(\tB\x1b\xe2A\x01\x02\xfaA\x14\n" +
 	"\x12bytebase.com/GroupR\x04name\"\x8d\x01\n" +
 	"\vGroupMember\x12\x16\n" +
 	"\x06member\x18\x01 \x01(\tR\x06member\x121\n" +
@@ -720,21 +874,22 @@ const file_v1_group_service_proto_rawDesc = "" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05OWNER\x10\x01\x12\n" +
 	"\n" +
-	"\x06MEMBER\x10\x02\"\xf7\x01\n" +
-	"\x05Group\x12\x17\n" +
-	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x03R\x04name\x12\x1e\n" +
+	"\x06MEMBER\x10\x02\"\xf8\x01\n" +
+	"\x05Group\x12\x18\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\x03R\x04name\x12\x1e\n" +
 	"\x05title\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xc8\x01R\x05title\x12*\n" +
 	"\vdescription\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xe8\aR\vdescription\x122\n" +
 	"\amembers\x18\x04 \x03(\v2\x18.bytebase.v1.GroupMemberR\amembers\x12\x16\n" +
 	"\x06source\x18\x05 \x01(\tR\x06source\x12\x14\n" +
 	"\x05email\x18\x06 \x01(\tR\x05email:'\xeaA$\n" +
-	"\x12bytebase.com/Group\x12\x0egroups/{group}2\xdf\x06\n" +
+	"\x12bytebase.com/Group\x12\x0egroups/{group}2\xef\a\n" +
 	"\fGroupService\x12y\n" +
 	"\bGetGroup\x12\x1c.bytebase.v1.GetGroupRequest\x1a\x12.bytebase.v1.Group\";\xdaA\x04name\x8a\xea0\rbb.groups.get\x90\xea0\x02\xa0\xea0\x01\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/{name=groups/*}\x12\x8f\x01\n" +
 	"\x0eBatchGetGroups\x12\".bytebase.v1.BatchGetGroupsRequest\x1a#.bytebase.v1.BatchGetGroupsResponse\"4\x8a\xea0\rbb.groups.get\x90\xea0\x02\xa0\xea0\x01\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/groups:batchGet\x12~\n" +
 	"\n" +
 	"ListGroups\x12\x1e.bytebase.v1.ListGroupsRequest\x1a\x1f.bytebase.v1.ListGroupsResponse\"/\xdaA\x00\x8a\xea0\x0ebb.groups.list\x90\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x02\f\x12\n" +
-	"/v1/groups\x12\x89\x01\n" +
+	"/v1/groups\x12\x8d\x01\n" +
+	"\fSearchGroups\x12 .bytebase.v1.SearchGroupsRequest\x1a!.bytebase.v1.SearchGroupsResponse\"8\xdaA\x00\x8a\xea0\rbb.groups.get\x90\xea0\x02\xa0\xea0\x01\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/v1/groups:search\x12\x89\x01\n" +
 	"\vCreateGroup\x12\x1f.bytebase.v1.CreateGroupRequest\x1a\x12.bytebase.v1.Group\"E\xdaA\x05group\x8a\xea0\x10bb.groups.create\x90\xea0\x01\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02\x13:\x05group\"\n" +
 	"/v1/groups\x12\xa4\x01\n" +
 	"\vUpdateGroup\x12\x1f.bytebase.v1.UpdateGroupRequest\x1a\x12.bytebase.v1.Group\"`\xdaA\x11group,update_mask\x8a\xea0\x10bb.groups.update\x90\xea0\x02\x98\xea0\x01\xa0\xea0\x04\xa8\xea0\t\x82\xd3\xe4\x93\x02\":\x05group2\x19/v1/{group.name=groups/*}\x12\x8e\x01\n" +
@@ -754,7 +909,7 @@ func file_v1_group_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_group_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_group_service_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_v1_group_service_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_v1_group_service_proto_goTypes = []any{
 	(GroupMember_Role)(0),          // 0: bytebase.v1.GroupMember.Role
 	(*GetGroupRequest)(nil),        // 1: bytebase.v1.GetGroupRequest
@@ -762,39 +917,44 @@ var file_v1_group_service_proto_goTypes = []any{
 	(*BatchGetGroupsResponse)(nil), // 3: bytebase.v1.BatchGetGroupsResponse
 	(*ListGroupsRequest)(nil),      // 4: bytebase.v1.ListGroupsRequest
 	(*ListGroupsResponse)(nil),     // 5: bytebase.v1.ListGroupsResponse
-	(*CreateGroupRequest)(nil),     // 6: bytebase.v1.CreateGroupRequest
-	(*UpdateGroupRequest)(nil),     // 7: bytebase.v1.UpdateGroupRequest
-	(*DeleteGroupRequest)(nil),     // 8: bytebase.v1.DeleteGroupRequest
-	(*GroupMember)(nil),            // 9: bytebase.v1.GroupMember
-	(*Group)(nil),                  // 10: bytebase.v1.Group
-	(*fieldmaskpb.FieldMask)(nil),  // 11: google.protobuf.FieldMask
-	(*emptypb.Empty)(nil),          // 12: google.protobuf.Empty
+	(*SearchGroupsRequest)(nil),    // 6: bytebase.v1.SearchGroupsRequest
+	(*SearchGroupsResponse)(nil),   // 7: bytebase.v1.SearchGroupsResponse
+	(*CreateGroupRequest)(nil),     // 8: bytebase.v1.CreateGroupRequest
+	(*UpdateGroupRequest)(nil),     // 9: bytebase.v1.UpdateGroupRequest
+	(*DeleteGroupRequest)(nil),     // 10: bytebase.v1.DeleteGroupRequest
+	(*GroupMember)(nil),            // 11: bytebase.v1.GroupMember
+	(*Group)(nil),                  // 12: bytebase.v1.Group
+	(*fieldmaskpb.FieldMask)(nil),  // 13: google.protobuf.FieldMask
+	(*emptypb.Empty)(nil),          // 14: google.protobuf.Empty
 }
 var file_v1_group_service_proto_depIdxs = []int32{
-	10, // 0: bytebase.v1.BatchGetGroupsResponse.groups:type_name -> bytebase.v1.Group
-	10, // 1: bytebase.v1.ListGroupsResponse.groups:type_name -> bytebase.v1.Group
-	10, // 2: bytebase.v1.CreateGroupRequest.group:type_name -> bytebase.v1.Group
-	10, // 3: bytebase.v1.UpdateGroupRequest.group:type_name -> bytebase.v1.Group
-	11, // 4: bytebase.v1.UpdateGroupRequest.update_mask:type_name -> google.protobuf.FieldMask
-	0,  // 5: bytebase.v1.GroupMember.role:type_name -> bytebase.v1.GroupMember.Role
-	9,  // 6: bytebase.v1.Group.members:type_name -> bytebase.v1.GroupMember
-	1,  // 7: bytebase.v1.GroupService.GetGroup:input_type -> bytebase.v1.GetGroupRequest
-	2,  // 8: bytebase.v1.GroupService.BatchGetGroups:input_type -> bytebase.v1.BatchGetGroupsRequest
-	4,  // 9: bytebase.v1.GroupService.ListGroups:input_type -> bytebase.v1.ListGroupsRequest
-	6,  // 10: bytebase.v1.GroupService.CreateGroup:input_type -> bytebase.v1.CreateGroupRequest
-	7,  // 11: bytebase.v1.GroupService.UpdateGroup:input_type -> bytebase.v1.UpdateGroupRequest
-	8,  // 12: bytebase.v1.GroupService.DeleteGroup:input_type -> bytebase.v1.DeleteGroupRequest
-	10, // 13: bytebase.v1.GroupService.GetGroup:output_type -> bytebase.v1.Group
-	3,  // 14: bytebase.v1.GroupService.BatchGetGroups:output_type -> bytebase.v1.BatchGetGroupsResponse
-	5,  // 15: bytebase.v1.GroupService.ListGroups:output_type -> bytebase.v1.ListGroupsResponse
-	10, // 16: bytebase.v1.GroupService.CreateGroup:output_type -> bytebase.v1.Group
-	10, // 17: bytebase.v1.GroupService.UpdateGroup:output_type -> bytebase.v1.Group
-	12, // 18: bytebase.v1.GroupService.DeleteGroup:output_type -> google.protobuf.Empty
-	13, // [13:19] is the sub-list for method output_type
-	7,  // [7:13] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	12, // 0: bytebase.v1.BatchGetGroupsResponse.groups:type_name -> bytebase.v1.Group
+	12, // 1: bytebase.v1.ListGroupsResponse.groups:type_name -> bytebase.v1.Group
+	12, // 2: bytebase.v1.SearchGroupsResponse.groups:type_name -> bytebase.v1.Group
+	12, // 3: bytebase.v1.CreateGroupRequest.group:type_name -> bytebase.v1.Group
+	12, // 4: bytebase.v1.UpdateGroupRequest.group:type_name -> bytebase.v1.Group
+	13, // 5: bytebase.v1.UpdateGroupRequest.update_mask:type_name -> google.protobuf.FieldMask
+	0,  // 6: bytebase.v1.GroupMember.role:type_name -> bytebase.v1.GroupMember.Role
+	11, // 7: bytebase.v1.Group.members:type_name -> bytebase.v1.GroupMember
+	1,  // 8: bytebase.v1.GroupService.GetGroup:input_type -> bytebase.v1.GetGroupRequest
+	2,  // 9: bytebase.v1.GroupService.BatchGetGroups:input_type -> bytebase.v1.BatchGetGroupsRequest
+	4,  // 10: bytebase.v1.GroupService.ListGroups:input_type -> bytebase.v1.ListGroupsRequest
+	6,  // 11: bytebase.v1.GroupService.SearchGroups:input_type -> bytebase.v1.SearchGroupsRequest
+	8,  // 12: bytebase.v1.GroupService.CreateGroup:input_type -> bytebase.v1.CreateGroupRequest
+	9,  // 13: bytebase.v1.GroupService.UpdateGroup:input_type -> bytebase.v1.UpdateGroupRequest
+	10, // 14: bytebase.v1.GroupService.DeleteGroup:input_type -> bytebase.v1.DeleteGroupRequest
+	12, // 15: bytebase.v1.GroupService.GetGroup:output_type -> bytebase.v1.Group
+	3,  // 16: bytebase.v1.GroupService.BatchGetGroups:output_type -> bytebase.v1.BatchGetGroupsResponse
+	5,  // 17: bytebase.v1.GroupService.ListGroups:output_type -> bytebase.v1.ListGroupsResponse
+	7,  // 18: bytebase.v1.GroupService.SearchGroups:output_type -> bytebase.v1.SearchGroupsResponse
+	12, // 19: bytebase.v1.GroupService.CreateGroup:output_type -> bytebase.v1.Group
+	12, // 20: bytebase.v1.GroupService.UpdateGroup:output_type -> bytebase.v1.Group
+	14, // 21: bytebase.v1.GroupService.DeleteGroup:output_type -> google.protobuf.Empty
+	15, // [15:22] is the sub-list for method output_type
+	8,  // [8:15] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_v1_group_service_proto_init() }
@@ -809,7 +969,7 @@ func file_v1_group_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_group_service_proto_rawDesc), len(file_v1_group_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

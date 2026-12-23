@@ -33,7 +33,6 @@ const mocks = vi.hoisted(() => ({
   updateUser: vi.fn(async (_request: unknown) => updatedCurrentUser),
   updateEmail: vi.fn(),
   routerPush: vi.fn(),
-  migrateUserStorage: vi.fn(),
   setDocumentTitle: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(() => true),
 }));
@@ -53,7 +52,6 @@ vi.mock("@/stores/app", () => {
     // The page adopts the user its mutations answer with; without this the
     // disable path throws an unhandled rejection that reads as a pass.
     setCurrentUser: mocks.setCurrentUser,
-    updateCurrentUserNameForEmailChange: () => {},
     roleList: [],
     workspacePolicy: undefined,
     getWorkspaceRolesByName: mocks.getWorkspaceRolesByName,
@@ -88,10 +86,6 @@ vi.mock("@/utils", () => ({
   hasWorkspacePermissionV2: mocks.hasWorkspacePermissionV2,
   setDocumentTitle: mocks.setDocumentTitle,
   sortRoles: (roles: string[]) => roles,
-}));
-
-vi.mock("@/utils/storage-migrate", () => ({
-  migrateUserStorage: mocks.migrateUserStorage,
 }));
 
 vi.mock("@bufbuild/protobuf", async (importOriginal) => {

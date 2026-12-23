@@ -12,11 +12,14 @@ Playwright-based end-to-end tests for Bytebase. Starts a disposable Bytebase ser
    `build-server.sh` builds a dev binary, so the dev license validates, with
    dev-only product switches set to their release values: the suite tests what
    release builds ship. Today that switch is SQL review V2, which a plain dev
-   build turns on; the suite covers SQL review V1.
+   build turns on and a release build turns on only for Bytebase Cloud
+   (`--saas`); the suite boots a self-hosted server, so it covers SQL review V1.
 
 2. **`psql` client** on PATH — required for DDL setup (the Bytebase query API is read-only; tests connect directly to the sample Postgres via Unix socket).
 
-3. **Playwright Chromium** — installed automatically. `globalSetup` runs
+3. **`unzip`** on PATH — the export specs read the downloaded archive with it.
+
+4. **Playwright Chromium** — installed automatically. `globalSetup` runs
    `playwright install chromium` before booting the server, so a fresh checkout
    or a `@playwright/test` version bump (which invalidates the cached browser)
    self-heals on the next run. Playwright browsers live in a global cache keyed
@@ -49,6 +52,7 @@ pnpm exec playwright test masking-exemption
 |----------|----------|---------|-------------|
 | `BYTEBASE_BIN` | No | `./bytebase-build/bytebase` | Path to pre-built binary |
 | `BYTEBASE_STARTUP_TIMEOUT` | No | `300000` (5 min) | Server startup timeout in ms |
+| `BYTEBASE_E2E_PID_FILE` | No | `/tmp/bytebase-e2e-pid` | Use a unique path when running concurrently with another checkout, so cleanup touches only this run's server |
 | `BYTEBASE_HEADED` | No | — | Set to `1` for headed browser |
 | `BYTEBASE_BROWSER_CHANNEL` | No | — | Drive a locally installed browser channel (e.g. `chrome`) instead of the downloaded Chromium; skips the Chromium auto-install. Useful when the download is unavailable (offline). |
 | `BYTEBASE_E2E_LICENSE` | No | dev license from `frontend/.env.dev` | Enterprise license JWT override (see below) |
@@ -96,6 +100,7 @@ frontend/tests/e2e/
 │   ├── global-teardown.ts — stops the server after all tests
 │   ├── setup-project.ts   — auth + discovery (runs as a Playwright setup project)
 │   ├── seed-test-data.ts  — workspace-level baseline seeded once per boot
+│   ├── keep-session-fresh.ts — renews the saved admin login during long runs
 │   ├── sign-in.ts         — POST-login helper that captures per-user storageState
 │   ├── psql.ts            — psql-over-Unix-socket helpers for DDL/DML setup
 │   └── bare-server.ts     — a second, first-run server for the spec that needs one

@@ -8,4 +8,12 @@ option go_package = "generated-go/store";
 message WorkspacePayload {
   string title = 1;
   string logo = 2;
+
+  // CLOUD pins the Cloud model. Without a marker, SaaS honors an existing
+  // signed paid or trial license until it expires.
+  enum PricingVersion {
+    PRICING_VERSION_UNSPECIFIED = 0;
+    CLOUD = 1;
+  }
+  PricingVersion pricing_version = 3;
 }

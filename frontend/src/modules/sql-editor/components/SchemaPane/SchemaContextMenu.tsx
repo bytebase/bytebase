@@ -1,5 +1,13 @@
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +36,9 @@ type Target = {
   node: TreeNode;
 };
 
-type Props = SchemaMenuDeps;
+type Props = SchemaMenuDeps & {
+  onOpenChange?: (open: boolean) => void;
+};
 
 /**
  * Schema tree right-click menu. Uses the same pattern as
@@ -39,12 +49,40 @@ type Props = SchemaMenuDeps;
  * `open` is controlled so `hide()` can dismiss the menu deterministically.
  */
 export const SchemaContextMenu = forwardRef<SchemaContextMenuHandle, Props>(
-  function SchemaContextMenu(deps, ref) {
+  function SchemaContextMenu({ onOpenChange, ...deps }, ref) {
     const [target, setTarget] = useState<Target | null>(null);
     const [open, setOpen] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
+    const openRef = useRef(false);
+    const onOpenChangeRef = useRef(onOpenChange);
+
+    useLayoutEffect(() => {
+      onOpenChangeRef.current = onOpenChange;
+    }, [onOpenChange]);
+
+    const handleOpenChange = useCallback((next: boolean) => {
+      setOpen(next);
+      if (!next) setTarget(null);
+      if (openRef.current === next) return;
+      openRef.current = next;
+      onOpenChangeRef.current?.(next);
+    }, []);
 
     const items = useSchemaPaneContextMenu(target?.node ?? null, deps);
+
+    useLayoutEffect(() => {
+      if (items.length === 0 && openRef.current) handleOpenChange(false);
+    }, [items.length, handleOpenChange]);
+
+    useEffect(
+      () => () => {
+        if (openRef.current) {
+          openRef.current = false;
+          onOpenChangeRef.current?.(false);
+        }
+      },
+      []
+    );
 
     useImperativeHandle(
       ref,
@@ -58,23 +96,16 @@ export const SchemaContextMenu = forwardRef<SchemaContextMenuHandle, Props>(
           triggerRef.current?.click();
         },
         hide() {
-          setOpen(false);
-          setTarget(null);
+          handleOpenChange(false);
         },
       }),
-      []
+      [handleOpenChange]
     );
 
     if (items.length === 0) return null;
 
     return (
-      <DropdownMenu
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setTarget(null);
-        }}
-      >
+      <DropdownMenu open={open} onOpenChange={handleOpenChange}>
         <BaseMenu.Trigger
           ref={triggerRef}
           aria-hidden
@@ -101,7 +132,7 @@ export const SchemaContextMenu = forwardRef<SchemaContextMenuHandle, Props>(
           sideOffset={4}
           positionMethod="fixed"
         >
-          {items.map((item) => renderItem(item, () => setOpen(false)))}
+          {items.map((item) => renderItem(item, () => handleOpenChange(false)))}
         </DropdownMenuContent>
       </DropdownMenu>
     );

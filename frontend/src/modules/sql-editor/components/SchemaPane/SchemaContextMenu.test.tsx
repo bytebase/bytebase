@@ -1,11 +1,16 @@
-import { act, createRef, type ReactElement } from "react";
-import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, createRef, useRef } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  HoverStateProvider,
+  useHoverActions,
+  useHoverState,
+} from "./hover-state";
+import {
+  SchemaContextMenu,
+  type SchemaContextMenuHandle,
+} from "./SchemaContextMenu";
 import type { TreeNode } from "./schemaTree";
-
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
   useSchemaPaneContextMenu: vi.fn(),
@@ -15,76 +20,15 @@ vi.mock("./actions", () => ({
   useSchemaPaneContextMenu: mocks.useSchemaPaneContextMenu,
 }));
 
-vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="dropdown-menu">{children}</div>
-  ),
-  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="dropdown-content">{children}</div>
-  ),
-  DropdownMenuItem: ({
-    children,
-    onClick,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-  }) => (
-    <button data-testid="dropdown-item" onClick={onClick} type="button">
-      {children}
-    </button>
-  ),
-  DropdownMenuSubmenu: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="dropdown-submenu">{children}</div>
-  ),
-  DropdownMenuSubmenuContent: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="dropdown-submenu-content">{children}</div>
-  ),
-  DropdownMenuSubmenuTrigger: ({ children }: { children: React.ReactNode }) => (
-    <button data-testid="dropdown-submenu-trigger" type="button">
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock("@base-ui/react/menu", () => ({
-  Menu: {
-    Trigger: ({
-      ref,
-      ...rest
-    }: {
-      ref?: React.Ref<HTMLButtonElement>;
-    } & React.HTMLAttributes<HTMLButtonElement>) => (
-      <button ref={ref} data-testid="menu-trigger" {...rest} />
-    ),
-  },
-}));
-
-let SchemaContextMenu: typeof import("./SchemaContextMenu").SchemaContextMenu;
-type Handle = import("./SchemaContextMenu").SchemaContextMenuHandle;
-
-const renderInto = (element: ReactElement) => {
-  const container = document.createElement("div");
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  return {
-    container,
-    render: () => act(() => root.render(element)),
-    unmount: () => {
-      act(() => root.unmount());
-      container.remove();
-    },
-  };
-};
-
-const makeNode = (): TreeNode =>
+const makeNode = (table = "users"): TreeNode =>
   ({
-    key: "table/users",
+    key: `table/${table}`,
     meta: {
       type: "table",
       target: {
         database: "instances/i/databases/db",
         schema: "",
-        table: "users",
+        table,
       },
     },
   }) as unknown as TreeNode;
@@ -94,91 +38,257 @@ const noopDeps = {
   setSchemaViewer: () => {},
 };
 
-beforeEach(async () => {
+function showMenu(
+  ref: React.RefObject<SchemaContextMenuHandle | null>,
+  node = makeNode()
+) {
+  act(() => {
+    ref.current?.show(node, {
+      preventDefault: () => {},
+      stopPropagation: () => {},
+      clientX: 10,
+      clientY: 20,
+    } as React.MouseEvent);
+  });
+}
+
+function HoverMenu() {
+  const hover = useHoverActions();
+  const { state } = useHoverState();
+  const ref = useRef<SchemaContextMenuHandle>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onMouseEnter={() =>
+          hover.update(
+            { database: "instances/i/databases/db", table: "users" },
+            "before"
+          )
+        }
+        onContextMenu={(event) => ref.current?.show(makeNode(), event)}
+      >
+        Schema row
+      </button>
+      <output data-testid="hover-state">{state?.table ?? ""}</output>
+      <SchemaContextMenu
+        ref={ref}
+        {...noopDeps}
+        onOpenChange={hover.setMenuOpen}
+      />
+    </>
+  );
+}
+
+beforeEach(() => {
   vi.clearAllMocks();
-  ({ SchemaContextMenu } = await import("./SchemaContextMenu"));
+  mocks.useSchemaPaneContextMenu.mockImplementation((node: TreeNode | null) =>
+    node ? [{ key: "copy-name", label: "Copy", icon: null }] : []
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
 });
 
 describe("SchemaContextMenu", () => {
-  test("renders nothing when the menu hook returns no items", () => {
+  test("renders nothing and reports no opening when the menu has no items", () => {
     mocks.useSchemaPaneContextMenu.mockReturnValue([]);
-    const ref = createRef<Handle>();
-    const { container, render, unmount } = renderInto(
-      <SchemaContextMenu ref={ref} {...noopDeps} />
+    const ref = createRef<SchemaContextMenuHandle>();
+    const onOpenChange = vi.fn();
+    const { container } = render(
+      <SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={onOpenChange} />
     );
-    render();
-    expect(container.textContent).toBe("");
-    unmount();
+
+    showMenu(ref);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  test("renders one item per hook result and clicking invokes onSelect", () => {
+  test("renders one item per hook result and selection invokes the action and closes", async () => {
     const select = vi.fn();
-    mocks.useSchemaPaneContextMenu.mockReturnValue([
-      { key: "copy-name", label: "Copy", icon: null, onSelect: select },
-    ]);
-    const ref = createRef<Handle>();
-    const { container, render, unmount } = renderInto(
-      <SchemaContextMenu ref={ref} {...noopDeps} />
+    mocks.useSchemaPaneContextMenu.mockImplementation((node: TreeNode | null) =>
+      node
+        ? [{ key: "copy-name", label: "Copy", icon: null, onSelect: select }]
+        : []
     );
-    render();
-    // Force a show so the hook is called with a non-null node.
-    act(() => {
-      ref.current?.show(makeNode(), {
-        preventDefault: () => {},
-        stopPropagation: () => {},
-        clientX: 10,
-        clientY: 20,
-      } as React.MouseEvent);
-    });
-    const items = container.querySelectorAll("[data-testid='dropdown-item']");
-    expect(items.length).toBe(1);
-    act(() => {
-      (items[0] as HTMLButtonElement).dispatchEvent(
-        new MouseEvent("click", { bubbles: true })
-      );
-    });
-    expect(select).toHaveBeenCalled();
-    unmount();
+    const ref = createRef<SchemaContextMenuHandle>();
+    const onOpenChange = vi.fn();
+    render(
+      <SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={onOpenChange} />
+    );
+
+    showMenu(ref);
+    const item = await screen.findByRole("menuitem", { name: "Copy" });
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+    fireEvent.click(item);
+
+    expect(select).toHaveBeenCalledExactlyOnceWith();
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 
-  test("renders nested submenu for items with children", () => {
-    mocks.useSchemaPaneContextMenu.mockReturnValue([
-      {
-        key: "generate-sql",
-        label: "Generate SQL",
-        icon: null,
-        children: [
-          {
-            key: "generate-sql--select",
-            label: "SELECT",
-            icon: null,
-            onSelect: vi.fn(),
-          },
-        ],
-      },
-    ]);
-    const ref = createRef<Handle>();
-    const { container, render, unmount } = renderInto(
-      <SchemaContextMenu ref={ref} {...noopDeps} />
+  test("renders a real nested submenu without closing the root until selection", async () => {
+    const select = vi.fn();
+    mocks.useSchemaPaneContextMenu.mockImplementation((node: TreeNode | null) =>
+      node
+        ? [
+            {
+              key: "generate-sql",
+              label: "Generate SQL",
+              icon: null,
+              children: [
+                {
+                  key: "generate-sql--select",
+                  label: "SELECT",
+                  icon: null,
+                  onSelect: select,
+                },
+              ],
+            },
+          ]
+        : []
     );
-    render();
-    act(() => {
-      ref.current?.show(makeNode(), {
-        preventDefault: () => {},
-        stopPropagation: () => {},
-        clientX: 0,
-        clientY: 0,
-      } as React.MouseEvent);
+    const ref = createRef<SchemaContextMenuHandle>();
+    const onOpenChange = vi.fn();
+    render(
+      <SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={onOpenChange} />
+    );
+
+    showMenu(ref);
+    const trigger = await screen.findByRole("menuitem", { name: "Generate SQL" });
+    fireEvent.keyDown(trigger, { key: "ArrowRight" });
+    const item = await screen.findByRole("menuitem", { name: "SELECT" });
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
+    fireEvent.click(item);
+
+    expect(select).toHaveBeenCalledExactlyOnceWith();
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  test("real menu opening cancels pending hover, suppresses updates, and requires a fresh hover after Escape", () => {
+    vi.useFakeTimers();
+    render(
+      <HoverStateProvider>
+        <HoverMenu />
+      </HoverStateProvider>
+    );
+    const row = screen.getByRole("button", { name: "Schema row" });
+    const hover = screen.getByTestId("hover-state");
+
+    fireEvent.mouseEnter(row);
+    act(() => vi.advanceTimersByTime(500));
+    fireEvent.contextMenu(row);
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(hover).toBeEmptyDOMElement();
+
+    fireEvent.mouseLeave(row);
+    fireEvent.mouseEnter(row);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(hover).toBeEmptyDOMElement();
+
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Copy" }), {
+      key: "Escape",
     });
-    expect(
-      container.querySelector("[data-testid='dropdown-submenu']")
-    ).not.toBeNull();
-    expect(
-      container.querySelector("[data-testid='dropdown-submenu-trigger']")
-    ).not.toBeNull();
-    expect(
-      container.querySelector("[data-testid='dropdown-submenu-content']")
-    ).not.toBeNull();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(hover).toBeEmptyDOMElement();
+
+    fireEvent.mouseLeave(row);
+    fireEvent.mouseEnter(row);
+    act(() => vi.advanceTimersByTime(999));
+    expect(hover).toBeEmptyDOMElement();
+    act(() => vi.advanceTimersByTime(1));
+    expect(hover).toHaveTextContent("users");
+  });
+
+  test("real menu opening clears an already visible hover", () => {
+    vi.useFakeTimers();
+    render(
+      <HoverStateProvider>
+        <HoverMenu />
+      </HoverStateProvider>
+    );
+    const row = screen.getByRole("button", { name: "Schema row" });
+    fireEvent.mouseEnter(row);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByTestId("hover-state")).toHaveTextContent("users");
+
+    fireEvent.contextMenu(row);
+
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+    expect(screen.getByTestId("hover-state")).toBeEmptyDOMElement();
+  });
+
+  test("callback changes do not report closure while open and imperative hide uses the current callback", () => {
+    const ref = createRef<SchemaContextMenuHandle>();
+    const first = vi.fn();
+    const latest = vi.fn();
+    const { rerender } = render(
+      <SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={first} />
+    );
+    showMenu(ref);
+    expect(first.mock.calls).toEqual([[true]]);
+
+    rerender(<SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={latest} />);
+    expect(first.mock.calls).toEqual([[true]]);
+    expect(latest).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+
+    act(() => ref.current?.hide());
+    expect(first.mock.calls).toEqual([[true]]);
+    expect(latest.mock.calls).toEqual([[false]]);
+  });
+
+  test("unmounting an open menu releases its current callback", () => {
+    const ref = createRef<SchemaContextMenuHandle>();
+    const onOpenChange = vi.fn();
+    const { unmount } = render(
+      <SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={onOpenChange} />
+    );
+    showMenu(ref);
+
     unmount();
+
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  test("repeated show preserves the trigger's toggle behavior", () => {
+    const ref = createRef<SchemaContextMenuHandle>();
+    const onOpenChange = vi.fn();
+    render(
+      <SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={onOpenChange} />
+    );
+    showMenu(ref);
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+
+    showMenu(ref, makeNode("events"));
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  test("retargeting to an empty menu reports closure without reopening", () => {
+    mocks.useSchemaPaneContextMenu.mockImplementation((node: TreeNode | null) =>
+      node && node.key !== "table/empty"
+        ? [{ key: "copy-name", label: "Copy", icon: null }]
+        : []
+    );
+    const ref = createRef<SchemaContextMenuHandle>();
+    const onOpenChange = vi.fn();
+    render(
+      <SchemaContextMenu ref={ref} {...noopDeps} onOpenChange={onOpenChange} />
+    );
+    showMenu(ref);
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toBeInTheDocument();
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
+
+    showMenu(ref, makeNode("empty"));
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
   });
 });

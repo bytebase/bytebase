@@ -7,19 +7,36 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pkg/errors"
+	spb "google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/bytebase/bytebase/backend/api/auth"
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/audit"
+	"github.com/bytebase/bytebase/backend/enterprise"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
 // confirmDecisionRequestID is the ID a confirmation is filed under, and
-// confirmDecisionField the form field it asks for. The client echoes both back,
-// so the two halves of one tool call must agree on them.
+// confirmChoiceField the form field it asks for, with confirmChoiceApply and
+// confirmChoiceChange its answers. The client echoes them back, so the two
+// halves of one tool call must agree on them.
 const (
 	confirmDecisionRequestID = "confirm"
-	confirmDecisionField     = "confirm"
+	confirmChoiceField       = "choice"
+	confirmChoiceApply       = "apply"
+	confirmChoiceChange      = "change"
 )
 
 // confirmationStatePurpose names this use of the server secret, so the key
@@ -40,6 +57,157 @@ type confirmableWrite interface {
 	confirmedResource() string
 }
 
+// askedWrite is a confirmableWrite checked before the user is asked.
+type askedWrite interface {
+	confirmableWrite
+	// confirmedRequest names every resource the confirmed request will, so the
+	// project limit refuses the two alike.
+	confirmedRequest() proto.Message
+}
+
+// auditedWrite is a write whose audit row names another resource than its
+// confirmation does.
+type auditedWrite interface {
+	auditedResource() string
+}
+
+// licensedWrite is a write whose handler refuses it without a plan feature.
+type licensedWrite interface {
+	requiredFeature() v1pb.PlanFeature
+}
+
+// unaskedWrite is what a tool says when it does not ask the user about its
+// write: the tool, what stays unchanged, and how to make the change in the
+// console.
+type unaskedWrite struct {
+	tool      string
+	notDone   string
+	inConsole string
+}
+
+// refuseWithoutForm returns the refusal for a client that cannot show the
+// confirmation form, or nil for one that can. While the license, the ceiling or
+// the project limit refuses the write, another client would not help, so that is
+// the answer then.
+func (s *Server) refuseWithoutForm(ctx context.Context, req *mcp.CallToolRequest, w askedWrite, unasked unaskedWrite) *mcp.CallToolResult {
+	if canShowConfirmation(req) {
+		return nil
+	}
+	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
+		return formatToolError(err)
+	}
+	return formatToolError(&toolError{
+		Code:       "CONFIRMATION_UNAVAILABLE",
+		Message:    fmt.Sprintf("this MCP client cannot show the confirmation form %s needs, so %s", unasked.tool, unasked.notDone),
+		Suggestion: unasked.inConsole,
+	})
+}
+
+// checkBeforeAsking holds w against the license, then the ceiling and the
+// project limit. It only spares the user a question, since the handler, the gate
+// and the limit's interceptor decide the write. The license goes first because
+// the console is subject to it too, so the advice of the other refusals would be
+// wrong without it.
+func (s *Server) checkBeforeAsking(ctx context.Context, w askedWrite, unasked unaskedWrite) error {
+	workspace := getWorkspaceID(ctx)
+	if workspace == "" {
+		return errors.Errorf("cannot check %s against the license and the MCP capability ceiling, so %s: no workspace on the session", w.confirmedProcedure(), unasked.notDone)
+	}
+	if licensed, ok := w.(licensedWrite); ok {
+		if err := s.checkFeature(ctx, workspace, licensed.requiredFeature()); err != nil {
+			code := "LICENSE_REQUIRED"
+			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+				code = "LICENSE_UNAVAILABLE"
+			}
+			return &toolError{Code: code, Message: fmt.Sprintf("%s: %s", unasked.notDone, err)}
+		}
+	}
+	return s.checkWriteCeiling(ctx, w, workspace, unasked)
+}
+
+// checkWriteCeiling holds w against the workspace's live ceiling and the
+// projects it allows, in the words of the gate and the limit's interceptor. No interceptor sees a call refused here, so a policy refusal is
+// streamed as the gate's is.
+func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace string, unasked unaskedWrite) error {
+	procedure := w.confirmedProcedure()
+	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
+	if err != nil {
+		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling, so %s", procedure, unasked.notDone)
+	}
+	settings, readErr := s.store.GetMCPSettings(ctx, workspace)
+	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, procedure, class)
+	if refusal == nil {
+		return s.checkWriteProjects(ctx, w, workspace, settings, unasked)
+	}
+	if readErr != nil {
+		slog.Warn("failed to read the MCP capability ceiling before asking the user to confirm",
+			slog.String("method", procedure), slog.String("workspace", workspace), log.BBError(readErr))
+	}
+	message := fmt.Sprintf("%s: %s", unasked.notDone, refusal.Reason)
+	if !refusal.IsPolicy() {
+		return &toolError{Code: "CEILING_UNAVAILABLE", Message: message}
+	}
+	s.streamRefusedWrite(ctx, w, refusal.Reason)
+	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
+}
+
+func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, unasked unaskedWrite) error {
+	err := s.checkProjectLimit(ctx, workspace, settings, w.confirmedProcedure(), w.confirmedRequest())
+	if err == nil {
+		return nil
+	}
+	var refusal *connect.Error
+	if !errors.As(err, &refusal) || refusal.Code() != connect.CodePermissionDenied {
+		return errors.Wrapf(err, "cannot check %s against the projects MCP may reach, so %s", w.confirmedProcedure(), unasked.notDone)
+	}
+	s.streamRefusedWrite(ctx, w, refusal.Message())
+	return &toolError{Code: "PERMISSION_DENIED", Message: fmt.Sprintf("%s: %s", unasked.notDone, refusal.Message()), Suggestion: unasked.inConsole}
+}
+
+// streamRefusedWrite streams what the gate would for w: one line under the
+// workspace, since the gate refuses before any resource is resolved.
+func (s *Server) streamRefusedWrite(ctx context.Context, w confirmableWrite, reason string) {
+	row := s.refusedWriteRow(ctx, w, reason)
+	row.Parent = common.FormatWorkspace(getWorkspaceID(ctx))
+	row.RequestMetadata.CallerSuppliedUserAgent = internalAPIUserAgent
+	if audited, ok := w.(auditedWrite); ok {
+		row.Resource = audited.auditedResource()
+	}
+	audit.StreamRefusal(ctx, s.profile.RuntimeEnableAuditLogStdout.Load(), row)
+}
+
+// refusedWriteRow is the audit row, without its parent, for a write a tool
+// refuses itself.
+func (*Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason string) *storepb.AuditLog {
+	delegated, _ := getDelegatedIdentity(ctx)
+	return &storepb.AuditLog{
+		Method:          w.confirmedProcedure(),
+		Resource:        w.confirmedResource(),
+		User:            principalMember(getUserEmail(ctx)),
+		Status:          &spb.Status{Code: int32(codes.PermissionDenied), Message: reason},
+		RequestMetadata: &storepb.RequestMetadata{CallerIp: getCallerIP(ctx)},
+		McpDelegation: &storepb.MCPDelegation{
+			Scope:         delegated.Scope,
+			Resource:      delegated.Resource,
+			ClientId:      delegated.ClientID,
+			CorrelationId: delegated.CorrelationID,
+		},
+	}
+}
+
+// principalMember names a caller as the audit interceptor does. The session
+// holds the caller's email alone, whose suffix tells its type.
+func principalMember(email string) string {
+	switch {
+	case common.IsServiceAccountEmail(email):
+		return common.FormatServiceAccountEmail(email)
+	case common.IsWorkloadIdentityEmail(email):
+		return common.FormatWorkloadIdentityEmail(email)
+	default:
+		return common.FormatUserEmail(email)
+	}
+}
+
 // canShowConfirmation reports whether the client declared the form a
 // confirmation needs. A tool checks it before reading any answer: a client that
 // declared no form cannot have shown one, so an answer it sends is not a
@@ -48,23 +216,51 @@ func canShowConfirmation(req *mcp.CallToolRequest) bool {
 	return req != nil && req.Session != nil && clientSupportsElicitation(req.Session)
 }
 
+// confirmChoice is a confirmation form's one field, titled "Action": the
+// action that makes the change, chosen when the form opens, and "Change it in
+// chat". The message asks the question, and Claude Code draws the title before
+// the chosen label. description holds what the message leaves out, and is sent
+// only when set.
+type confirmChoice struct {
+	action      string
+	description string
+}
+
+// confirmChoiceTitle titles the choice field of every confirmation form.
+const confirmChoiceTitle = "Action"
+
+func (c confirmChoice) schema() map[string]any {
+	field := map[string]any{
+		"type":  "string",
+		"title": confirmChoiceTitle,
+		"oneOf": []any{
+			map[string]any{"const": confirmChoiceApply, "title": c.action},
+			map[string]any{"const": confirmChoiceChange, "title": "Change it in chat"},
+		},
+		"default": confirmChoiceApply,
+	}
+	if c.description != "" {
+		field["description"] = c.description
+	}
+	return map[string]any{
+		"type":       "object",
+		"properties": map[string]any{confirmChoiceField: field},
+		"required":   []string{confirmChoiceField},
+	}
+}
+
 // askToConfirm returns the result that asks the user to confirm w. The SDK
 // elicits within this tools/call and re-invokes the handler with the answer
 // and the request state, the same multi round-trip shape as
 // elicitDatabaseChoice. A client on the 2026-07-28 protocol answers and echoes
 // the state itself.
-func (s *Server) askToConfirm(ctx context.Context, w confirmableWrite, digest []byte, message, title, description string) *mcp.CallToolResult {
-	return s.askWithForm(ctx, w, digest, message, map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			confirmDecisionField: map[string]any{
-				"type":        "boolean",
-				"title":       title,
-				"description": description,
-			},
-		},
-		"required": []string{confirmDecisionField},
-	})
+//
+// It runs checkBeforeAsking last, so a call that needs no write, or whose request is refused, keeps its own answer.
+func (s *Server) askToConfirm(ctx context.Context, w askedWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
+	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
+		return formatToolError(err)
+	}
+	return s.askWithForm(ctx, w, digest, message, choice.schema())
 }
 
 // askWithForm is askToConfirm with a form the caller builds.
@@ -135,17 +331,22 @@ func (r *confirmationReply) staleReason(mismatch string) string {
 	}
 }
 
-// confirmationOutcome reports whether the answer confirms the write, and if
-// not, why, in words the result can carry.
-func confirmationOutcome(response mcp.InputResponse) (bool, string) {
+// confirmationOutcome returns the choice the answer made, confirmChoiceApply or
+// confirmChoiceChange, or "" when it made none, and why the change is not
+// made, in words the result can carry.
+func confirmationOutcome(response mcp.InputResponse) (choice, why string) {
 	content, accepted, why := acceptedForm(response)
 	if !accepted {
-		return false, why
+		return "", why
 	}
-	if confirmed, ok := content[confirmDecisionField].(bool); ok && confirmed {
-		return true, ""
+	switch content[confirmChoiceField] {
+	case confirmChoiceApply:
+		return confirmChoiceApply, ""
+	case confirmChoiceChange:
+		return confirmChoiceChange, "the user wants to change this request"
+	default:
+		return "", "the answer chose none of the form's choices"
 	}
-	return false, "the form was submitted without the confirmation checked"
 }
 
 // acceptedForm returns what an accepted form holds, or why the answer accepts

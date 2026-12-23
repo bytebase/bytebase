@@ -3,16 +3,15 @@ package v1
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/log"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/idp/ldap"
@@ -46,6 +45,9 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	// For workspace-scoped IDPs, use the IDP's workspace.
 	// For global IDPs (SaaS), workspace is resolved after authentication from user membership.
 	workspaceID := idp.Workspace
+	if err := checkStoredSSO(ctx, s.licenseService, idp); err != nil {
+		return nil, err
+	}
 	externalURL, err := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, workspaceID)
 	if err != nil {
 		return nil, err
@@ -87,13 +89,9 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list users by email %s", email))
 	}
-	// User login through global SSO, then we should auth-resolve the workspace id.
-	if user != nil && workspaceID == "" {
-		wsID, err := s.resolveWorkspaceForLogin(ctx, user, "")
-		if err != nil {
-			slog.Warn("failed to resolve workspace", slog.String("user", user.Email), log.BBError(err))
-		}
-		workspaceID = wsID
+	// Refuse before anything below can change the user's membership or groups.
+	if user != nil && user.MemberDeleted {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user has been deactivated by administrators"))
 	}
 	// First time login through SSO
 	if user == nil {
@@ -102,17 +100,9 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 				return nil, err
 			}
 
-			// We will only block new create creation and still allow SSO login from existing users.
-			featurePlan := v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO
-			if idp.Type == storepb.IdentityProviderType_OAUTH2 && googleGitHubDomains[idp.Domain] {
-				featurePlan = v1pb.PlanFeature_FEATURE_GOOGLE_AND_GITHUB_SSO
-			}
-			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, featurePlan); err != nil {
-				return nil, connect.NewError(connect.CodePermissionDenied, err)
-			}
-
-			if err := userCountGuard(ctx, s.store, s.licenseService, workspaceID, nil, s.profile.SaaS); err != nil {
-				return nil, err
+			// Existing users retain sign-in after a license expires.
+			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, identityProviderFeature(idp.Type, idp.Domain)); err != nil {
+				return nil, featureAccessError(err)
 			}
 		}
 
@@ -126,70 +116,42 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate password hash"))
 		}
 
-		newUser, err := s.store.CreateUser(ctx, &store.UserMessage{
+		newUser, err := s.store.CreateUserWithMembership(ctx, &store.UserMessage{
 			Name:         userInfo.DisplayName,
 			Email:        email,
 			Phone:        userInfo.Phone,
 			Type:         storepb.PrincipalType_END_USER,
 			PasswordHash: string(passwordHash),
-		})
+		}, idp.Workspace)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create user"))
+			return nil, membershipWriteError(errors.Wrap(err, "failed to create user"))
 		}
 
 		user = newUser
+	} else if idp.Workspace != "" {
+		if err := s.store.EnsureWorkspaceMembership(ctx, email, idp.Workspace); err != nil {
+			return nil, membershipWriteError(errors.Wrap(err, "failed to add user to workspace"))
+		}
 	}
 
+	// An invitation can predate the principal created by a first global SSO login.
 	if workspaceID == "" {
-		// Global IDP: create a new workspace for the user (same as Signup flow).
-		wsID, err := common.RandomString(16)
+		preferredWS, _ := parseOptionalWorkspace(request.Workspace)
+		workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to generate workspace ID"))
-		}
-		ws, err := s.store.CreateWorkspace(ctx, &store.WorkspaceMessage{
-			ResourceID:         wsID,
-			Payload:            &storepb.WorkspacePayload{Title: "Default Workspace"},
-			AdditionalSettings: s.getAdditionalWorkspaceSettings(),
-		}, email)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create workspace"))
-		}
-		workspaceID = ws.ResourceID
-	} else {
-		// Workspace-scoped IDP: add user as member only if not already in the workspace.
-		ws, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
-			WorkspaceID:    &workspaceID,
-			Email:          email,
-			IncludeAllUser: !s.profile.SaaS,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check workspace membership"))
-		}
-		if ws == nil {
-			if _, err := s.store.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
-				Workspace: workspaceID,
-				Member:    common.FormatUserEmail(email),
-				Roles:     []string{common.FormatRole(store.WorkspaceMemberRole)},
-			}); err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to add user to workspace"))
-			}
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
 		}
 	}
-
-	if user.MemberDeleted {
-		if err := userCountGuard(ctx, s.store, s.licenseService, workspaceID, nil, s.profile.SaaS); err != nil {
-			return nil, err
-		}
-		// Undelete the user when login via SSO.
-		user, err = s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{Delete: &undeletePatch})
+	if workspaceID == "" {
+		workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to undelete user"))
+			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
 
 	if userInfo.HasGroups {
 		if err := s.syncUserGroups(ctx, user, workspaceID, userInfo.Groups); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync user groups"))
+			return nil, err
 		}
 	}
 	return user, nil
@@ -276,55 +238,58 @@ func (s *AuthService) ldapUserInfo(ctx context.Context, idpID string, idp *store
 	return userInfo, nil
 }
 
-// syncUserGroups syncs the user groups with the given groups.
-// The given groups are the groups that the user belongs to in the identity provider.
-// Supported groups format: ["group1", "group2", ...], ["dev@bb.com", ...]
+// syncUserGroups makes the user's group memberships follow the groups claim
+// from the identity provider. Supported claim formats: ["group1", "group2", ...], ["dev@bb.com", ...]
 func (s *AuthService) syncUserGroups(ctx context.Context, user *store.UserMessage, workspaceID string, groups []string) error {
-	bbGroups, err := s.store.ListGroups(ctx, &store.FindGroupMessage{Workspace: workspaceID})
+	patches := func(bbGroups []*store.GroupMessage) []*store.UpdateGroupMessage {
+		return groupPatchesFromClaim(user, bbGroups, groups)
+	}
+	// Unchanged claims need no write locks. Recompute changes under the seat lock.
+	current, err := s.store.ListGroups(ctx, &store.FindGroupMessage{Workspace: workspaceID})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list groups"))
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list groups"))
 	}
-
-	groupChanged := false
-	for _, bbGroup := range bbGroups {
-		var isMember bool
-		for _, group := range groups {
-			if bbGroup.Email == group || bbGroup.Title == group {
-				isMember = true
-				break
-			}
-		}
-		isBBGroupMember := getMemberInGroup(user, bbGroup) != nil
-		if isMember != isBBGroupMember {
-			if isMember {
-				// Add the user to the group.
-				bbGroup.Payload.Members = append(bbGroup.Payload.Members, &storepb.GroupMember{
-					Role:   storepb.GroupMember_MEMBER,
-					Member: common.FormatUserEmail(user.Email),
-				})
-			} else {
-				// Remove the user from the group.
-				bbGroup.Payload.Members = slices.DeleteFunc(bbGroup.Payload.Members, func(member *storepb.GroupMember) bool {
-					return member.Member == common.FormatUserEmail(user.Email)
-				})
-			}
-			if _, err := s.store.UpdateGroup(ctx, &store.UpdateGroupMessage{
-				ID:        bbGroup.ID,
-				Workspace: bbGroup.Workspace,
-				Payload:   bbGroup.Payload,
-			}); err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update group %q", bbGroup.Email))
-			}
-			groupChanged = true
-		}
+	if len(patches(current)) == 0 {
+		return nil
 	}
-
-	// Reload IAM cache if group membership changed.
-	if groupChanged {
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to reload IAM cache"))
-		}
+	if err := s.store.PatchGroupMemberships(ctx, workspaceID, patches); err != nil {
+		return membershipWriteError(errors.Wrap(err, "failed to sync user groups"))
 	}
-
 	return nil
+}
+
+// groupPatchesFromClaim returns the member updates that make the user's
+// memberships match the groups claim, which names groups by title or email.
+// Groups with a source are owned by SCIM, so the claim never changes them.
+func groupPatchesFromClaim(user *store.UserMessage, bbGroups []*store.GroupMessage, claim []string) []*store.UpdateGroupMessage {
+	userMember := common.FormatUserEmail(user.Email)
+	var patches []*store.UpdateGroupMessage
+	for _, bbGroup := range bbGroups {
+		if bbGroup.Payload.GetSource() != "" {
+			continue
+		}
+		inClaim := slices.ContainsFunc(claim, func(group string) bool {
+			return bbGroup.Email == group || bbGroup.Title == group
+		})
+		if inClaim == (getMemberInGroup(user, bbGroup) != nil) {
+			continue
+		}
+		payload := proto.CloneOf(bbGroup.Payload)
+		if inClaim {
+			payload.Members = append(payload.Members, &storepb.GroupMember{
+				Role:   storepb.GroupMember_MEMBER,
+				Member: userMember,
+			})
+		} else {
+			payload.Members = slices.DeleteFunc(payload.Members, func(member *storepb.GroupMember) bool {
+				return member.Member == userMember
+			})
+		}
+		patches = append(patches, &store.UpdateGroupMessage{
+			ID:        bbGroup.ID,
+			Workspace: bbGroup.Workspace,
+			Payload:   payload,
+		})
+	}
+	return patches
 }

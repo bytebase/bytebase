@@ -37,35 +37,6 @@ type UpdatePlanResult struct {
 	Events        []Event
 }
 
-// UpdatePlanSpecsInput is retained for callers performing a spec mutation.
-type UpdatePlanSpecsInput struct {
-	Workspace      string
-	ProjectID      string
-	PlanUID        int64
-	Title          *string
-	Description    *string
-	Deleted        *bool
-	Specs          []*storepb.PlanConfig_Spec
-	LastPlanEditor *string
-}
-
-// UpdatePlanSpecsResult is the result of a spec mutation.
-type UpdatePlanSpecsResult = UpdatePlanResult
-
-// UpdatePlanSpecs commits a Plan spec mutation through UpdatePlan.
-func (w *Workflow) UpdatePlanSpecs(ctx context.Context, input UpdatePlanSpecsInput) (*UpdatePlanSpecsResult, error) {
-	return w.UpdatePlan(ctx, UpdatePlanInput{
-		Workspace:      input.Workspace,
-		ProjectID:      input.ProjectID,
-		PlanUID:        input.PlanUID,
-		Title:          input.Title,
-		Description:    input.Description,
-		Deleted:        input.Deleted,
-		Specs:          &input.Specs,
-		LastPlanEditor: input.LastPlanEditor,
-	})
-}
-
 // UpdatePlan commits a Plan mutation and its linked review changes atomically.
 func (w *Workflow) UpdatePlan(ctx context.Context, input UpdatePlanInput) (*UpdatePlanResult, error) {
 	if w.beforePlanCommit != nil {

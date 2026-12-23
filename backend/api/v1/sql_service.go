@@ -2,41 +2,49 @@ package v1
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"log/slog"
 
 	"connectrpc.com/connect"
+	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
+	"github.com/bytebase/omni/v1review/code"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/iam"
-	"github.com/bytebase/bytebase/backend/component/parsercontext"
+	"github.com/bytebase/bytebase/backend/component/query"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/plugin/advisor/code"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/db/drivers"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 	"github.com/bytebase/bytebase/backend/utils"
 )
+
+const defaultMaxConcurrentExports = 4
 
 // SQLService is the service for SQL.
 type SQLService struct {
@@ -46,11 +54,18 @@ type SQLService struct {
 	dbFactory      *dbfactory.DBFactory
 	licenseService *enterprise.LicenseService
 	iamManager     *iam.Manager
+	profile        *config.Profile
 	// queryHistoryService backs the deprecated query history aliases until
 	// they are removed.
 	queryHistoryService *QueryHistoryService
 	// newSharePointClient defaults to sharepoint.NewClient when nil.
 	newSharePointClient func(sharepoint.Config) (sharepoint.Client, error)
+
+	exportSemOnce        sync.Once
+	exportSem            chan struct{}
+	maxConcurrentExports int
+	// exportSpoolOptions overrides default FramedSpool options in tests when non-nil.
+	exportSpoolOptions func(format v1pb.ExportFormat, tempDir string, maxLogicalBytes int64) export.SpoolOptions
 }
 
 // NewSQLService creates a SQLService.
@@ -61,6 +76,7 @@ func NewSQLService(
 	licenseService *enterprise.LicenseService,
 	iamManager *iam.Manager,
 	queryHistoryService *QueryHistoryService,
+	profile *config.Profile,
 ) *SQLService {
 	return &SQLService{
 		store:               store,
@@ -68,25 +84,50 @@ func NewSQLService(
 		dbFactory:           dbFactory,
 		licenseService:      licenseService,
 		iamManager:          iamManager,
+		profile:             profile,
 		queryHistoryService: queryHistoryService,
 	}
+}
+
+func (s *SQLService) exportTempDir() string {
+	if s.profile != nil && s.profile.DataDir != "" {
+		return filepath.Join(s.profile.DataDir, "tmp")
+	}
+	return os.TempDir()
+}
+
+func (s *SQLService) acquireExportSlot(ctx context.Context) (func(), error) {
+	s.exportSemOnce.Do(func() {
+		capacity := s.maxConcurrentExports
+		if capacity <= 0 {
+			capacity = defaultMaxConcurrentExports
+		}
+		s.exportSem = make(chan struct{}, capacity)
+	})
+	select {
+	case s.exportSem <- struct{}{}:
+		return func() { <-s.exportSem }, nil
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, connect.NewError(connect.CodeDeadlineExceeded, ctx.Err())
+		}
+		return nil, connect.NewError(connect.CodeCanceled, ctx.Err())
+	}
+}
+
+func (s *SQLService) queryEnv() query.Env {
+	return query.NewEnv(s.store, s.licenseService, s.schemaSyncer)
 }
 
 // AdminExecute executes the SQL statement.
 func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStream[v1pb.AdminExecuteRequest, v1pb.AdminExecuteResponse]) error {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_SQL_EDITOR_ADMIN_MODE); err != nil {
-		return connect.NewError(connect.CodePermissionDenied, err)
+		return featureAccessError(err)
 	}
 	var driver db.Driver
-	var conn *sql.Conn
 	var connectionName string
 
 	clean := func() {
-		if conn != nil {
-			if err := conn.Close(); err != nil {
-				slog.Warn("failed to close connection", log.BBError(err))
-			}
-		}
 		if driver != nil {
 			driver.Close(ctx)
 		}
@@ -105,6 +146,9 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 		if err != nil {
 			return err
 		}
+		if err := checkRequestSchema(instance, request.Schema); err != nil {
+			return err
+		}
 
 		// We only need to get the driver and connection once.
 		if driver == nil || connectionName != request.Name {
@@ -114,39 +158,23 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database driver: %v", err))
 			}
-			sqlDB := driver.GetDB()
-			if sqlDB != nil {
-				conn, err = sqlDB.Conn(ctx)
-				if err != nil {
-					return connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database connection: %v", err))
-				}
-			}
 		}
 
-		queryRestriction := getEffectiveQueryDataPolicy(
+		queryRestriction, err := getEffectiveQueryDataPolicy(
 			ctx,
 			s.store,
 			s.licenseService,
 			request.Limit,
 			database.ProjectID,
 		)
-		queryContext := db.QueryContext{
-			OperatorEmail:        user.Email,
-			Container:            request.GetContainer(),
-			MaximumSQLResultSize: queryRestriction.MaximumResultSize,
-			Limit:                int(queryRestriction.MaximumResultRows),
+		if err != nil {
+			return err
 		}
-		if request.Schema != nil {
-			queryContext.Schema = *request.Schema
-		}
-		if queryRestriction.MaxQueryTimeoutInSeconds > 0 {
-			queryContext.Timeout = &durationpb.Duration{Seconds: queryRestriction.MaxQueryTimeoutInSeconds}
-		}
+		queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), false)
 
-		result, duration, queryErr := executeWithTimeout(
+		result, duration, queryErr := query.ExecuteWithTimeout(
 			ctx,
 			driver,
-			conn,
 			request.Statement,
 			queryContext,
 		)
@@ -170,16 +198,18 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 	}
 }
 
-// buildExportQueryContext assembles the db.QueryContext for an export request.
-// queryRetry reads SkipMasking off the QueryContext to decide whether to mask
-// the results and check sensitive predicate columns. No driver reads the field.
-func buildExportQueryContext(restriction *store.EffectiveQueryDataPolicy, userEmail string, schema *string, container string, skipMasking bool) db.QueryContext {
+// buildQueryContext assembles the common db.QueryContext fields from the effective
+// query policy. query.Env.Run/RunStatements read SkipMasking; drivers ignore it.
+func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, engine storepb.Engine, schema *string, container string, skipMasking bool) db.QueryContext {
 	qc := db.QueryContext{
 		Limit:                int(restriction.MaximumResultRows),
-		OperatorEmail:        userEmail,
 		MaximumSQLResultSize: restriction.MaximumResultSize,
-		Container:            container,
 		SkipMasking:          skipMasking,
+	}
+	// A driver takes the container as the query's schema, which the statement's
+	// spans do not see, so only an engine whose queries name one gets it.
+	if engines.Supports(engine, engines.Containers) {
+		qc.Container = container
 	}
 	if restriction.MaxQueryTimeoutInSeconds > 0 {
 		qc.Timeout = &durationpb.Duration{Seconds: restriction.MaxQueryTimeoutInSeconds}
@@ -188,6 +218,15 @@ func buildExportQueryContext(restriction *store.EffectiveQueryDataPolicy, userEm
 		qc.Schema = *schema
 	}
 	return qc
+}
+
+// checkRequestSchema refuses a schema on an engine whose databases hold none,
+// where it would name another database than the request's.
+func checkRequestSchema(instance *store.InstanceMessage, schema *string) error {
+	if schema == nil || *schema == "" || engines.Supports(instance.Metadata.GetEngine(), engines.Schemas) {
+		return nil
+	}
+	return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%s databases have no schemas, so the request cannot set schema %q; query database %q instead", instance.Metadata.GetEngine(), *schema, *schema))
 }
 
 // preCheckAccess returns the user's most capable active access grant matching
@@ -256,42 +295,20 @@ func (s *SQLService) preCheckAccess(ctx context.Context, statement string, insta
 	return grant
 }
 
-// selectBestAccessGrant picks the highest-ranked grant by capability count
-// (Unmask + Export). A grant with both wins outright; otherwise the first
-// single-capability grant in slice order wins (ties resolve to the input
-// ordering). Nil-payload grants are skipped so callers can deref
-// `Payload.Unmask` / `Payload.Export` without an additional check.
-//
-// This auto-find ranking is inherently ambiguous when two grants tie on
-// score — for deterministic selection callers should pass an explicit
-// `access_grant` in the request (see `resolveExplicitAccessGrant`).
+// selectBestAccessGrant picks the first non-nil-payload grant that confers Unmask,
+// falling back to the first non-nil-payload grant so callers can deref Payload safely.
+// Export callers already filter by export=true in SQL, so Unmask is the only tiebreaker.
 func selectBestAccessGrant(grants []*store.AccessGrantMessage) *store.AccessGrantMessage {
 	var best *store.AccessGrantMessage
-	bestScore := -1
 	for _, grant := range grants {
 		if grant.Payload == nil {
 			continue
 		}
-		// Rank by Unmask only — Export plays no role in selection:
-		//
-		//   - Export callers pass `requireExport=true`, which adds
-		//     `export == true` to the SQL filter, so every grant in
-		//     this slice already has `Export=true` and a per-grant Export
-		//     bump would just be a uniform constant.
-		//   - Query callers don't read `Payload.Export` from the returned
-		//     grant — they only consume `Payload.Unmask` for
-		//     `SkipMasking`.
-		//
-		// So preferring Unmask=true is the only ranking signal that
-		// affects observable behavior, and matches PR #20491 bot review
-		// (#3349086819) requesting Unmask wins ties for Query.
-		score := 0
 		if grant.Payload.Unmask {
-			score++
+			return grant
 		}
-		if score > bestScore {
+		if best == nil {
 			best = grant
-			bestScore = score
 		}
 	}
 	return best
@@ -304,32 +321,29 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	if err != nil {
 		return nil, err
 	}
+	if err := checkRequestSchema(instance, request.Schema); err != nil {
+		return nil, err
+	}
 
 	accessGrant := s.preCheckAccess(ctx, request.Statement, instance, database, request.Schema, request.GetContainer(), false /* requireExport */)
 
 	statement := request.Statement
-	// In Redshift datashare, Rewrite query used for parser.
-	if database.Metadata.GetDatashare() {
-		statement = strings.ReplaceAll(statement, fmt.Sprintf("%s.", database.DatabaseName), "")
-	}
 
 	// Validate the request.
 	// Engines without the per-statement ACL rely on this read-only gate to refuse
 	// writes (they do not classify DML/DDL in the access check). New-ACL engines
 	// classify per statement instead.
-	if !request.Explain && !common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
-		if err := validateQueryRequest(instance, statement); err != nil {
+	if !request.Explain && !engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL) {
+		if err := validateQueryRequest(ctx, instance, statement); err != nil {
 			return nil, err
 		}
 	}
 	// EXPLAIN ANALYZE of a write executes it, so refuse an explain whose wrapped
 	// form is not read-only. See validateExplainStatements.
 	if request.Explain {
-		if err := validateExplainStatements(instance, statement, request.GetQueryOption().GetExplainFormat()); err != nil {
+		if err := validateExplainStatements(ctx, instance, statement, request.GetQueryOption().GetExplainFormat()); err != nil {
 			return nil, err
 		}
-	}
-	if request.Explain {
 		if err := validateExplainFormat(instance.Metadata.GetEngine(), request.GetQueryOption().GetExplainFormat()); err != nil {
 			return nil, err
 		}
@@ -344,12 +358,12 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		return nil, err
 	}
 	if clamped {
-		if err := refuseNonReadOnlyStatement(instance.Metadata.GetEngine(), statement); err != nil {
+		if err := refuseNonReadOnlyStatement(ctx, instance.Metadata.GetEngine(), statement); err != nil {
 			// The same kind of refusal the ceiling gate marks, taken at the
 			// one point that can see the request's argument. Query is audited
 			// and this runs in its handler, so the row is stored either way;
 			// the mark stamps it WARNING.
-			setPermissionDenied(ctx)
+			common.SetPermissionDenied(ctx)
 			return nil, err
 		}
 	}
@@ -360,13 +374,16 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		return nil, permissionDeniedError(ctx, errors.Errorf("an MCP session explains only statements Bytebase can show are reads. %s", mcpConsoleWayOut))
 	}
 
-	queryRestriction := getEffectiveQueryDataPolicy(
+	queryRestriction, err := getEffectiveQueryDataPolicy(
 		ctx,
 		s.store,
 		s.licenseService,
 		request.Limit,
 		database.ProjectID,
 	)
+	if err != nil {
+		return nil, err
+	}
 	var resolvedDataSourceID string
 	if mcpWrite {
 		resolvedDataSourceID, err = mcpWriteDataSourceID(instance, request.DataSourceId, queryRestriction.AllowAdminDataSource)
@@ -384,6 +401,9 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// After the data source checks, so a request they refuse is refused before
 	// the user is asked.
 	if mcpWrite && !mcpWriteConfirmed(ctx, request) {
+		if err := s.refuseScriptOutsideMCPProjects(ctx, instance, database, statement, request.GetSchema()); err != nil {
+			return nil, err
+		}
 		return nil, mcpConfirmationRequired(database, request.GetSchema())
 	}
 	driver, err := s.dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
@@ -401,33 +421,11 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	}
 	defer driver.Close(ctx)
 
-	sqlDB := driver.GetDB()
-	var conn *sql.Conn
-	if sqlDB != nil {
-		conn, err = sqlDB.Conn(ctx)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database connection: %v", err))
-		}
-		defer conn.Close()
-	}
-
 	startTime := time.Now()
-	queryContext := db.QueryContext{
-		Explain:              request.Explain,
-		DataSourceType:       dataSource.GetType(),
-		Limit:                int(queryRestriction.MaximumResultRows),
-		OperatorEmail:        user.Email,
-		Option:               request.QueryOption,
-		Container:            request.GetContainer(),
-		MaximumSQLResultSize: queryRestriction.MaximumResultSize,
-		SkipMasking:          accessGrant != nil && accessGrant.Payload.Unmask,
-	}
-	if request.Schema != nil {
-		queryContext.Schema = *request.Schema
-	}
-	if queryRestriction.MaxQueryTimeoutInSeconds > 0 {
-		queryContext.Timeout = &durationpb.Duration{Seconds: queryRestriction.MaxQueryTimeoutInSeconds}
-	}
+	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), accessGrant != nil && accessGrant.Payload.Unmask)
+	queryContext.Explain = request.Explain
+	queryContext.DataSourceType = dataSource.GetType()
+	queryContext.Option = request.QueryOption
 
 	// Span-level ACL still runs even when a JIT grant matched. The grant
 	// authorizes only its target databases — any cross-database reference
@@ -435,20 +433,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 	// to clear the regular IAM check on the foreign database. See PR
 	// #20487 review for the cross-DB exfiltration scenario this guards.
 	optionalAccessCheck := s.accessCheckWithGrant(accessGrant, false /* export */)
-	results, _, duration, queryErr := queryRetryStopOnError(
-		ctx,
-		s.store,
-		user,
-		instance,
-		database,
-		driver,
-		conn,
-		statement,
-		queryContext,
-		s.licenseService,
-		optionalAccessCheck,
-		s.schemaSyncer,
-	)
+	results, _, duration, queryErr := s.queryEnv().Run(ctx, user, instance, database, driver, statement, queryContext, optionalAccessCheck)
 	slog.Debug("query finished",
 		log.BBError(queryErr),
 		slog.Duration("duration", time.Since(startTime)),
@@ -461,24 +446,18 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 
 	if queryErr != nil {
 		if len(results) == 0 {
-			if _, ok := queryErr.(*connect.Error); ok {
-				return nil, queryErr
-			}
-			return nil, connect.NewError(connect.CodeInternal, errors.New(queryErr.Error()))
+			return nil, queryConnectError(queryErr)
 		}
 		// populate the detailed_error field of the last query result
 		var qe *queryError
-		var pe *parserbase.SyntaxError
+		var pe *omnianalysis.SyntaxError
 		if errors.As(queryErr, &qe) {
-			if len(qe.resources) > 0 {
-				results[len(results)-1].DetailedError = &v1pb.QueryResult_PermissionDenied{
-					PermissionDenied: &v1pb.PermissionDeniedDetail{
-						Resources: qe.resources,
-						RequiredPermissions: []string{
-							qe.permission,
-						},
-					},
+			if len(qe.resources) > 0 || qe.mcpRefused {
+				detail := &v1pb.PermissionDeniedDetail{Resources: qe.resources}
+				if qe.permission != "" {
+					detail.RequiredPermissions = []string{qe.permission}
 				}
+				results[len(results)-1].DetailedError = &v1pb.QueryResult_PermissionDenied{PermissionDenied: detail}
 			} else if qe.commandType != v1pb.QueryResult_CommandError_TYPE_UNSPECIFIED {
 				results[len(results)-1].DetailedError = &v1pb.QueryResult_CommandError_{
 					CommandError: &v1pb.QueryResult_CommandError{
@@ -489,7 +468,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		} else if errors.As(queryErr, &pe) {
 			results[len(results)-1].DetailedError = &v1pb.QueryResult_SyntaxError_{
 				SyntaxError: &v1pb.QueryResult_SyntaxError{
-					StartPosition: convertToPosition(pe.Position),
+					StartPosition: convertToPosition(parser.StorePosition(pe.Position)),
 				},
 			}
 		}
@@ -517,16 +496,19 @@ func getEffectiveQueryDataPolicy(
 	licenseService *enterprise.LicenseService,
 	limit int32,
 	projectID string,
-) *store.EffectiveQueryDataPolicy {
+) (*store.EffectiveQueryDataPolicy, error) {
 	value := &store.EffectiveQueryDataPolicy{
 		MaximumResultSize: common.DefaultMaximumSQLResultSize,
 		MaximumResultRows: math.MaxInt32,
 	}
-	if err := licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_QUERY_POLICY); err == nil {
+	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		policy, err := stores.GetEffectiveQueryDataPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatProject(projectID))
 		if err != nil {
-			slog.Error("failed to get the query data policy", log.BBError(err))
-			return value
+			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get the query data policy"))
 		}
 		value = policy
 	}
@@ -536,216 +518,16 @@ func getEffectiveQueryDataPolicy(
 	if value.MaximumResultRows == math.MaxInt32 {
 		value.MaximumResultRows = 0
 	}
-	return value
-}
-
-type accessCheckFunc func(context.Context, *store.InstanceMessage, *store.DatabaseMessage, *store.UserMessage, []*parserbase.QuerySpan, bool /* isExplain */, []parserbase.Statement, string /* requestSchema */, bool /* multiStatement */) error
-
-// hasMultipleStatements reports whether a batch has more than one non-empty statement.
-// Multi-statement batches can change the session's default schema mid-batch (e.g. Postgres
-// `SET search_path`), so DML/DDL in them falls back to the database-level check. SUP-222.
-func hasMultipleStatements(statements []parserbase.Statement) bool {
-	n := 0
-	for _, st := range statements {
-		if st.Empty {
-			continue
-		}
-		n++
-		if n > 1 {
-			return true
-		}
-	}
-	return false
-}
-
-func extractSourceTable(comment string) (string, string, string, error) {
-	pattern := `\((\w+),\s*(\w+)(?:,\s*(\w+))?\)`
-	re := regexp.MustCompile(pattern)
-
-	matches := re.FindStringSubmatch(comment)
-
-	if len(matches) == 3 || (len(matches) == 4 && matches[3] == "") {
-		databaseName := matches[1]
-		tableName := matches[2]
-		return databaseName, "", tableName, nil
-	} else if len(matches) == 4 {
-		databaseName := matches[1]
-		schemaName := matches[2]
-		tableName := matches[3]
-		return databaseName, schemaName, tableName, nil
-	}
-
-	return "", "", "", errors.Errorf("failed to extract source table from comment: %s", comment)
-}
-
-func getSchemaMetadata(engine storepb.Engine, dbMetadata *model.DatabaseMetadata) *model.SchemaMetadata {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return dbMetadata.GetSchemaMetadata(common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES))
-	case storepb.Engine_MSSQL:
-		return dbMetadata.GetSchemaMetadata("dbo")
-	default:
-		return dbMetadata.GetSchemaMetadata("")
-	}
-}
-
-func replaceBackupTableWithSource(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*parserbase.QuerySpan) error {
-	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_POSTGRES:
-		// Don't need to check the database name for postgres here.
-		// We backup the table to the same database with bbdataarchive schema for Postgres.
-	case storepb.Engine_ORACLE:
-		if database.DatabaseName != common.BackupDatabaseNameOfEngine(storepb.Engine_ORACLE) {
-			return nil
-		}
-	default:
-		if database.DatabaseName != common.BackupDatabaseNameOfEngine(instance.Metadata.GetEngine()) {
-			return nil
-		}
-	}
-	dbMetadata, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
-	if err != nil {
-		return err
-	}
-	schema := getSchemaMetadata(instance.Metadata.GetEngine(), dbMetadata)
-	if schema == nil {
-		return nil
-	}
-
-	for _, span := range spans {
-		remapBackupTableColumns(instance.Metadata.GetEngine(), span, schema)
-	}
-	return nil
-}
-
-// remapBackupTableColumns points the columns span reads from backup tables at
-// the source columns, whose masking policies apply to the backups too.
-func remapBackupTableColumns(engine storepb.Engine, span *parserbase.QuerySpan, schema *model.SchemaMetadata) {
-	span.SourceColumns = generateNewSourceColumnSet(engine, span.SourceColumns, schema)
-	span.PredicateColumns = generateNewSourceColumnSet(engine, span.PredicateColumns, schema)
-	for i := range span.Results {
-		span.Results[i].SourceColumns = generateNewSourceColumnSet(engine, span.Results[i].SourceColumns, schema)
-	}
-}
-
-func generateNewSourceColumnSet(engine storepb.Engine, origin parserbase.SourceColumnSet, schema *model.SchemaMetadata) parserbase.SourceColumnSet {
-	result := make(parserbase.SourceColumnSet)
-	for column := range origin {
-		if isBackupTable(engine, column) {
-			tableSchema := schema.GetTable(column.Table)
-			if tableSchema == nil {
-				result[column] = true
-				continue
-			}
-			sourceDatabase, sourceSchema, sourceTable, err := extractSourceTable(tableSchema.GetTableComment())
-			if err != nil {
-				slog.Debug("failed to extract source table", log.BBError(err))
-				result[column] = true
-				continue
-			}
-			newColumn := generateNewColumn(engine, column, sourceDatabase, sourceSchema, sourceTable)
-			result[newColumn] = true
-		} else {
-			result[column] = true
-		}
-	}
-	return result
-}
-
-func generateNewColumn(engine storepb.Engine, column parserbase.ColumnResource, database, schema, table string) parserbase.ColumnResource {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return parserbase.ColumnResource{
-			Instance: column.Instance,
-			Server:   column.Server,
-			Database: column.Database,
-			Schema:   database,
-			Table:    table,
-			Column:   column.Column,
-		}
-	default:
-		return parserbase.ColumnResource{
-			Instance: column.Instance,
-			Server:   column.Server,
-			Database: database,
-			Schema:   schema,
-			Table:    table,
-			Column:   column.Column,
-		}
-	}
-}
-
-// privateDatabaseLinkOwner is implemented by a driver whose session account can own
-// private database links (Oracle).
-type privateDatabaseLinkOwner interface {
-	OwnsPrivateDatabaseLink(ctx context.Context, conn *sql.Conn) (bool, error)
-}
-
-// refuseLinkedReadsShadowedByPrivateLinks refuses a linked read when the executing account
-// owns any private database link. Oracle resolves @name to the executing account's private
-// link before a public one, and the sync recorded the admin account's links only, so a
-// private link on another account can shadow the synced definition. No link name is
-// compared: Oracle expands a bare name with the database domain and accepts connection
-// qualifiers, and the synced list cannot settle either. The admin data source is the synced
-// account and is exempt. Runs on the executing connection right before execution, so a link
-// created by an earlier statement of the same request is seen. A failed check refuses.
-// BYT-10239 replaces this with resolution from the executing session's own links.
-func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, conn *sql.Conn, instance *store.InstanceMessage, queryContext db.QueryContext, spans []*parserbase.QuerySpan) error {
-	if instance.Metadata.GetEngine() != storepb.Engine_ORACLE || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
-		return nil
-	}
-	linked := linkedColumns(spans)
-	if len(linked) == 0 {
-		return nil
-	}
-	owner, ok := driver.(privateDatabaseLinkOwner)
-	if !ok || conn == nil {
-		return privateLinkRefusal(ctx, linked, false, errors.New("the driver exposes no session connection"))
-	}
-	owns, err := owner.OwnsPrivateDatabaseLink(ctx, conn)
-	return privateLinkRefusal(ctx, linked, owns, err)
-}
-
-// linkedColumns lists the columns reached through a resolved database link, in a stable order.
-func linkedColumns(spans []*parserbase.QuerySpan) []parserbase.ColumnResource {
-	var linked []parserbase.ColumnResource
-	for _, span := range spans {
-		if span == nil {
-			continue
-		}
-		for column := range span.SourceColumns {
-			if column.Instance != "" {
-				linked = append(linked, column)
-			}
-		}
-	}
-	slices.SortFunc(linked, func(a, b parserbase.ColumnResource) int { return strings.Compare(a.String(), b.String()) })
-	return linked
-}
-
-// privateLinkRefusal is the verdict of refuseLinkedReadsShadowedByPrivateLinks: nil only when
-// the check ran and found no private link.
-func privateLinkRefusal(ctx context.Context, linked []parserbase.ColumnResource, owns bool, err error) error {
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check the executing account's private database links; %s", linkedTableRefusal(linked[0], "is not executed")))
-	}
-	if owns {
-		return permissionDeniedError(ctx, errors.New(linkedTableRefusal(linked[0], "cannot be authorized: the executing account owns private database links, which Oracle resolves before the public links Bytebase synced. Run the query under the admin data source, or remove the private links from the account behind the read-only data source (BYT-10239)")))
-	}
-	return nil
+	return value, nil
 }
 
 // refuseLinkedTargetsOutsideProject mirrors authorizeWriteTargets: the access check
 // evaluates the session project's IAM policy only, so a target in another project is
 // refused. Runs after remoteColumnRefusal, so every linked column is on the connected
 // instance. SUP-222 / BYT-9698, BYT-10226.
-func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns parserbase.SourceColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
+func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns omnianalysis.ColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
 	targets := map[string]*store.DatabaseMessage{}
-	for _, column := range linkedColumns([]*parserbase.QuerySpan{{SourceColumns: columns}}) {
+	for _, column := range query.LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: columns}}) {
 		target, seen := targets[column.Database]
 		if !seen {
 			databaseName := column.Database
@@ -769,13 +551,13 @@ func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, colu
 
 // linkedTargetProjectRefusal decides refuseLinkedTargetsOutsideProject for one column, given
 // the database the link resolved to (nil when Bytebase does not track it).
-func linkedTargetProjectRefusal(ctx context.Context, column parserbase.ColumnResource, target *store.DatabaseMessage, requestProjectID string, perm permission.Permission) *queryError {
+func linkedTargetProjectRefusal(ctx context.Context, column omnianalysis.ColumnResource, target *store.DatabaseMessage, requestProjectID string, perm permission.Permission) *queryError {
 	var message string
 	switch {
 	case target == nil:
-		message = linkedTableRefusal(column, "is in a database Bytebase does not track on this instance")
+		message = query.LinkedTableRefusal(column, "is in a database Bytebase does not track on this instance")
 	case target.ProjectID != requestProjectID:
-		message = linkedTableRefusal(column, fmt.Sprintf("is in project %q: reading another project's database through a link is not supported in SQL Editor", target.ProjectID))
+		message = query.LinkedTableRefusal(column, fmt.Sprintf("is in project %q: reading another project's database through a link is not supported in SQL Editor", target.ProjectID))
 	default:
 		return nil
 	}
@@ -785,38 +567,28 @@ func linkedTargetProjectRefusal(ctx context.Context, column parserbase.ColumnRes
 	}
 }
 
-// linkedTableRefusal names the linked table as written (an unqualified unresolved reference
-// has no database) followed by the reason.
-func linkedTableRefusal(column parserbase.ColumnResource, reason string) string {
-	table := column.Table
-	if column.Database != "" {
-		table = column.Database + "." + table
-	}
-	return fmt.Sprintf("table %s reached through database link %q %s", table, column.Server, reason)
-}
-
 // remoteColumnRefusal refuses an Oracle database link Bytebase could not resolve or that
 // resolves to another instance. The error carries no resource: a placeholder would satisfy
 // a negated condition (table_name != "x") and request-access would offer a grant that
 // cannot help. BYT-10226.
-func remoteColumnRefusal(ctx context.Context, columns parserbase.SourceColumnSet, connectedInstanceID string, perm permission.Permission) *queryError {
-	var remote []parserbase.ColumnResource
+func remoteColumnRefusal(ctx context.Context, columns omnianalysis.ColumnSet, connectedInstanceID string, perm permission.Permission) *queryError {
+	var remote []omnianalysis.ColumnResource
 	for column := range columns {
 		if column.Server != "" {
 			remote = append(remote, column)
 		}
 	}
-	slices.SortFunc(remote, func(a, b parserbase.ColumnResource) int { return strings.Compare(a.String(), b.String()) })
+	slices.SortFunc(remote, func(a, b omnianalysis.ColumnResource) int { return strings.Compare(a.String(), b.String()) })
 	for _, column := range remote {
 		var message string
 		switch {
 		case column.Instance == "":
-			message = linkedTableRefusal(column, "cannot be authorized: Bytebase could not establish which database it reaches. A link is authorized when the connect string Bytebase synced for it names the host, port and service of a data source of exactly one instance")
+			message = query.LinkedTableRefusal(column, "cannot be authorized: Bytebase could not establish which database it reaches. A link is authorized when the connect string Bytebase synced for it names the host, port and service of a data source of exactly one instance")
 		case column.Instance != connectedInstanceID:
 			// Links to another instance are refused until the masker resolves a linked column's
 			// policy on its own instance; it lists databases by name on the connected instance
 			// (BYT-10237).
-			message = linkedTableRefusal(column, fmt.Sprintf("is on instance %q: querying another instance through a database link is not supported in SQL Editor", column.Instance))
+			message = query.LinkedTableRefusal(column, fmt.Sprintf("is on instance %q: querying another instance through a database link is not supported in SQL Editor", column.Instance))
 		default:
 			continue
 		}
@@ -828,401 +600,6 @@ func remoteColumnRefusal(ctx context.Context, columns parserbase.SourceColumnSet
 	return nil
 }
 
-func isBackupTable(engine storepb.Engine, column parserbase.ColumnResource) bool {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		return column.Schema == common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES)
-	case storepb.Engine_ORACLE:
-		return column.Database == common.BackupDatabaseNameOfEngine(storepb.Engine_ORACLE)
-	default:
-		return column.Database == common.BackupDatabaseNameOfEngine(engine)
-	}
-}
-
-func queryRetry(
-	ctx context.Context,
-	stores *store.Store,
-	user *store.UserMessage,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	driver db.Driver,
-	conn *sql.Conn,
-	statements []parserbase.Statement,
-	originalStatement string,
-	queryContext db.QueryContext,
-	licenseService *enterprise.LicenseService,
-	optionalAccessCheck accessCheckFunc,
-	schemaSyncer *schemasync.Syncer,
-	multiStatement bool,
-) ([]*v1pb.QueryResult, []*parserbase.QuerySpan, time.Duration, error) {
-	// An explain request carries the bare statements the driver will wrap, so
-	// their spans name the databases the plan describes.
-	spans, err := buildQuerySpans(ctx, stores, instance, database, statements, queryContext.Schema)
-	if err != nil {
-		return nil, nil, time.Duration(0), err
-	}
-	if optionalAccessCheck != nil {
-		// A smuggled write (EXPLAIN ANALYZE of a write) is refused earlier, in
-		// the Query handler, before it reaches execution.
-		if err := optionalAccessCheck(ctx, instance, database, user, spans, queryContext.Explain, statements, queryContext.Schema, multiStatement); err != nil {
-			return nil, nil, time.Duration(0), err
-		}
-		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-	}
-	maskingEnabled := !queryContext.Explain && !queryContext.SkipMasking &&
-		licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance) == nil
-	queryContext.MaskingEnabled = maskingEnabled
-
-	if maskingEnabled {
-		// Columns a stale snapshot lacks can hide a condition from the predicate
-		// check, so sync before execution. MaskResults refuses the result if the
-		// columns stay unresolved. Permanently empty tables re-sync on every query
-		// until BYT-10074 adds throttling.
-		if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
-			if err := syncDatabaseMetadata(ctx, stores, schemaSyncer, instance, unresolved); err != nil {
-				return nil, nil, time.Duration(0), err
-			}
-			if spans, err = buildQuerySpans(ctx, stores, instance, database, statements, queryContext.Schema); err != nil {
-				return nil, nil, time.Duration(0), err
-			}
-		}
-		refusal, err := sensitivePredicateRefusal(ctx, stores, spans, instance, user)
-		if err != nil {
-			return nil, nil, time.Duration(0), err
-		}
-		if refusal != "" {
-			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
-		}
-		if err := preExecuteMaskingCheck(ctx, stores, instance.Metadata.GetEngine(), database, spans); err != nil {
-			return nil, nil, time.Duration(0), err
-		}
-	}
-	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, conn, instance, queryContext, spans); err != nil {
-		return nil, nil, time.Duration(0), err
-	}
-
-	slog.Debug("start execute with timeout", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName), slog.String("statement", originalStatement))
-	results, duration, queryErr := executeWithTimeout(
-		ctx,
-		driver,
-		conn,
-		originalStatement,
-		queryContext,
-	)
-	if queryErr != nil {
-		return nil, nil, duration, queryErr
-	}
-	slog.Debug("execute success", slog.String("instance", instance.ResourceID), slog.String("statement", originalStatement), slog.Duration("duration", duration))
-	if queryContext.Explain {
-		if format, ok := db.ExplainResultFormat(instance.Metadata.GetEngine(), queryContext.Option.GetExplainFormat()); ok {
-			for _, result := range results {
-				// A driver that stated the plan itself keeps it, with whether it
-				// ran and anything it carried: Elasticsearch answers an explain
-				// with the profile of a search it executed.
-				if result.Error == "" && result.QueryPlan == nil {
-					result.QueryPlan = &v1pb.QueryResult_QueryPlan{Format: format}
-				}
-			}
-		}
-		return results, nil, duration, nil
-	}
-
-	syncDatabaseMap := make(map[string]bool)
-	for i, r := range results {
-		if i >= len(spans) || r.Error != "" {
-			continue
-		}
-		if spans[i].NotFoundError != nil {
-			for k := range spans[i].SourceColumns {
-				slog.Debug("database metadata need to sync", slog.String("instance", instance.ResourceID), slog.String("database", k.Database), slog.String("schema", k.Schema), slog.String("table", k.Table), slog.String("column", k.Column))
-				syncDatabaseMap[k.Database] = true
-			}
-		}
-	}
-
-	if err := syncDatabaseMetadata(ctx, stores, schemaSyncer, instance, syncDatabaseMap); err != nil {
-		return nil, nil, duration, err
-	}
-
-	// Retry getting query span.
-	if len(syncDatabaseMap) > 0 {
-		slog.Debug("retry query after sync metadata", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		spans, err = buildQuerySpans(ctx, stores, instance, database, statements, queryContext.Schema)
-		if err != nil {
-			return nil, nil, time.Duration(0), err
-		}
-		// A table the first span did not find may surface a condition the
-		// pre-execution check could not see.
-		if maskingEnabled {
-			refusal, err := sensitivePredicateRefusal(ctx, stores, spans, instance, user)
-			if err != nil {
-				return nil, nil, duration, err
-			}
-			if refusal != "" {
-				return refusedQueryResults(refusal, originalStatement), nil, duration, nil
-			}
-		}
-	}
-	// The second query span should not tolerate any error, but we should retail the original error from database if possible.
-	for i, result := range results {
-		if i < len(spans) && result.Error == "" {
-			if spans[i].FunctionNotSupportedError != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask data: %v", spans[i].FunctionNotSupportedError))
-			}
-			if spans[i].NotFoundError != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.Errorf("failed to mask data: %v", spans[i].NotFoundError))
-			}
-		}
-	}
-
-	if maskingEnabled {
-		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		if dm := getDocumentMasker(instance.Metadata.GetEngine()); dm != nil {
-			semanticTypeToMaskerMap, err := buildSemanticTypeToMaskerMap(ctx, stores)
-			if err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-			}
-			if err := dm.maskResults(ctx, stores, database, spans, results, semanticTypeToMaskerMap, queryContext); err != nil {
-				return nil, nil, duration, err
-			}
-		} else {
-			masker := NewQueryResultMasker(stores)
-			if err := masker.MaskResults(ctx, spans, results, instance, user); err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-			}
-		}
-	}
-	return results, spans, duration, nil
-}
-
-// refusedQueryResults reports a refusal as the statement's error rather than
-// the request's, so every engine shows the message without an RPC code prefix.
-func refusedQueryResults(refusal, statement string) []*v1pb.QueryResult {
-	return []*v1pb.QueryResult{{Error: refusal, Statement: statement}}
-}
-
-// buildQuerySpans analyzes statements for access checks and masking.
-func buildQuerySpans(
-	ctx context.Context,
-	stores *store.Store,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	statements []parserbase.Statement,
-	schema string,
-) ([]*parserbase.QuerySpan, error) {
-	spans, err := parserbase.GetQuerySpan(
-		ctx,
-		parserbase.GetQuerySpanContext{
-			InstanceID:                    instance.ResourceID,
-			GetDatabaseMetadataFunc:       parsercontext.BuildGetDatabaseMetadataFunc(stores),
-			ListDatabaseNamesFunc:         parsercontext.BuildListDatabaseNamesFunc(stores),
-			GetLinkedDatabaseMetadataFunc: parsercontext.BuildGetLinkedDatabaseMetadataFunc(stores, instance.Metadata.GetEngine()),
-		},
-		instance.Metadata.GetEngine(),
-		statements,
-		database.DatabaseName,
-		schema,
-		!store.IsObjectCaseSensitive(instance),
-	)
-	if err != nil {
-		return nil, err
-	}
-	// After replacing backup table with source, we can apply the original access check and mask sensitive data for backup table.
-	// If err != nil, this function will return the original spans.
-	if err := replaceBackupTableWithSource(ctx, stores, instance, database, spans); err != nil {
-		slog.Debug("failed to replace backup table with source", log.BBError(err))
-	}
-	return spans, nil
-}
-
-// unresolvedColumnDatabases returns the databases whose stale metadata keeps
-// masking from resolving a span's columns.
-func unresolvedColumnDatabases(spans []*parserbase.QuerySpan, instance *store.InstanceMessage) map[string]bool {
-	databases := make(map[string]bool)
-	for _, span := range spans {
-		if !maskingBlockedByUnresolvedColumns(span, instance) {
-			continue
-		}
-		for _, name := range span.UnresolvedColumnsError.Databases() {
-			slog.Debug("database metadata need to sync: unresolved columns",
-				slog.String("instance", instance.ResourceID),
-				slog.String("database", name),
-				slog.String("detail", span.UnresolvedColumnsError.Error()))
-			databases[name] = true
-		}
-	}
-	return databases
-}
-
-func syncDatabaseMetadata(ctx context.Context, stores *store.Store, schemaSyncer *schemasync.Syncer, instance *store.InstanceMessage, databaseNames map[string]bool) error {
-	for name := range databaseNames {
-		slog.Debug("sync database metadata", slog.String("instance", instance.ResourceID), slog.String("database", name))
-		d, err := stores.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), InstanceID: &instance.ResourceID, DatabaseName: &name})
-		if err != nil {
-			return err
-		}
-		if d == nil {
-			// Leave the span error in place so masking can reject an untracked database.
-			slog.Debug("skip metadata sync: database not tracked",
-				slog.String("instance", instance.ResourceID),
-				slog.String("database", name))
-			continue
-		}
-		if err := schemaSyncer.SyncDatabaseSchema(ctx, d); err != nil {
-			return errors.Wrapf(err, "failed to sync database schema for database %q", name)
-		}
-	}
-	return nil
-}
-
-// queryRetryStopOnError runs the query and stops on encountering errors.
-// The error is both present in the returned QueryResult and error, the caller decides what to do.
-func queryRetryStopOnError(
-	ctx context.Context,
-	stores *store.Store,
-	user *store.UserMessage,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	driver db.Driver,
-	conn *sql.Conn,
-	statement string,
-	queryContext db.QueryContext,
-	licenseService *enterprise.LicenseService,
-	optionalAccessCheck accessCheckFunc,
-	schemaSyncer *schemasync.Syncer,
-) ([]*v1pb.QueryResult, []*parserbase.QuerySpan, time.Duration, error) {
-	// MSSQL requires statements to be executed as a batch to preserve variable scope.
-	// For example, "DECLARE @meta int = 1; SELECT @meta" must be sent as one batch,
-	// otherwise the second statement will fail with "variable not defined" error.
-	// Split for span analysis, but pass original statement for batch execution.
-	if instance.Metadata.GetEngine() == storepb.Engine_MSSQL {
-		statements, err := parserbase.SplitMultiSQL(instance.Metadata.GetEngine(), statement)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, conn, statements, statement, queryContext, licenseService, optionalAccessCheck, schemaSyncer, hasMultipleStatements(statements))
-		if len(results) == 0 {
-			results = resultForTimeout(statement, err)
-		}
-		return results, spans, duration, err
-	}
-
-	// Split the statement into individual SQLs
-	statements, err := parserbase.SplitMultiSQL(instance.Metadata.GetEngine(), statement)
-	if err != nil {
-		// Engines without splitter support (e.g. Redis) and statements that fail to
-		// split (e.g. MongoDB parse errors) fall back to treating the entire
-		// statement as a single unit. Where GetQuerySpan is supported (e.g. MongoDB),
-		// it re-parses the raw text and surfaces the parse error; otherwise
-		// queryRetry returns nil spans (old behavior).
-		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, conn, []parserbase.Statement{{Text: statement}}, statement, queryContext, licenseService, optionalAccessCheck, schemaSyncer, false)
-		if len(results) == 0 {
-			results = resultForTimeout(statement, err)
-		}
-		return results, spans, duration, err
-	}
-
-	// A multi-statement batch can change the session schema mid-batch (e.g. SET search_path),
-	// which the per-statement access check below cannot track; flag it so DML/DDL falls back
-	// to the database-level check. SUP-222.
-	multiStatement := hasMultipleStatements(statements)
-
-	var allResults []*v1pb.QueryResult
-	var allSpans []*parserbase.QuerySpan
-	var totalDuration time.Duration
-
-	for _, stmt := range statements {
-		// Skip empty statements
-		if stmt.Empty {
-			continue
-		}
-
-		results, spans, duration, err := queryRetry(ctx, stores, user, instance, database, driver, conn, []parserbase.Statement{stmt}, stmt.Text, queryContext, licenseService, optionalAccessCheck, schemaSyncer, multiStatement)
-		totalDuration += duration
-
-		if err != nil {
-			allResults = append(allResults, &v1pb.QueryResult{
-				Error:     err.Error(),
-				Statement: stmt.Text,
-			})
-			allSpans = append(allSpans, nil)
-			return allResults, allSpans, totalDuration, err
-		}
-
-		allResults = append(allResults, results...)
-		allSpans = append(allSpans, spans...)
-
-		// results may have swollen error.
-		for _, result := range results {
-			if result.Error != "" {
-				return allResults, allSpans, totalDuration, nil
-			}
-		}
-	}
-
-	return allResults, allSpans, totalDuration, nil
-}
-
-// queryTimeoutError marks a run the server cut off at its deadline, apart from
-// an error the engine reported, so a caller can answer it with the statement
-// that was running.
-type queryTimeoutError struct {
-	timeout time.Duration
-}
-
-func (e *queryTimeoutError) Error() string {
-	return fmt.Sprintf("timeout reached: %v", e.timeout)
-}
-
-// interruptedQueryError reports why a run stopped when its context ended. A
-// canceled request is the caller giving up, so it is not reported as a
-// timeout; any deadline, the query policy's or the caller's, is.
-func interruptedQueryError(ctxErr error, timeout time.Duration) error {
-	if errors.Is(ctxErr, context.Canceled) {
-		return connect.NewError(connect.CodeCanceled, errors.New("the request was canceled before the query finished"))
-	}
-	return &queryTimeoutError{timeout: timeout}
-}
-
-// resultForTimeout names the statement a timed-out run was cut off in. No
-// driver returns a result for a statement it never finished, so without this
-// the editor has an error and nothing to point at.
-func resultForTimeout(statement string, err error) []*v1pb.QueryResult {
-	var timedOut *queryTimeoutError
-	if !errors.As(err, &timedOut) {
-		return nil
-	}
-	return []*v1pb.QueryResult{{Error: err.Error(), Statement: statement}}
-}
-
-func executeWithTimeout(
-	ctx context.Context,
-	driver db.Driver,
-	conn *sql.Conn,
-	statement string,
-	queryContext db.QueryContext,
-) ([]*v1pb.QueryResult, time.Duration, error) {
-	queryCtx := ctx
-	var timeout time.Duration
-	// For access control feature, we will use the timeout from request and query data policy.
-	// Otherwise, no timeout will be applied.
-	if queryContext.Timeout != nil {
-		timeout = queryContext.Timeout.AsDuration()
-		slog.Debug("create query context with timeout", slog.Duration("timeout", timeout))
-		newCtx, cancelCtx := context.WithTimeout(ctx, timeout)
-		defer cancelCtx()
-		queryCtx = newCtx
-	}
-
-	start := time.Now()
-	result, err := driver.QueryConn(queryCtx, conn, statement, queryContext)
-	if ctxErr := queryCtx.Err(); ctxErr != nil {
-		return nil, time.Since(start), interruptedQueryError(ctxErr, timeout)
-	}
-	sanitizeResults(result)
-	return result, time.Since(start), err
-}
-
 // Export exports the SQL query result.
 func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.ExportRequest]) (*connect.Response[v1pb.ExportResponse], error) {
 	request := req.Msg
@@ -1232,28 +609,27 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	if err != nil {
 		return nil, err
 	}
+	if err := checkRequestSchema(instance, request.Schema); err != nil {
+		return nil, err
+	}
 
 	statement := request.Statement
-	// In Redshift datashare, Rewrite query used for parser.
-	if database.Metadata.GetDatashare() {
-		statement = strings.ReplaceAll(statement, fmt.Sprintf("%s.", database.DatabaseName), "")
-	}
 
 	// requireExport=true narrows the CEL filter to grants with export=true,
 	// so a tied unmask-only grant can't shadow a separately-active export
 	// grant via slice order (PR #20491 bot review).
 	accessGrant := s.preCheckAccess(ctx, request.Statement, instance, database, request.Schema, request.GetContainer(), true /* requireExport */)
 
-	// The validation below admits a write on MySQL and on an engine with no
-	// validator, and the driver runs it.
+	// The validation below admits a write on an ExportUnvalidated engine, and
+	// the driver runs it.
 	if mcpSession(ctx) && !mcpStatementIsRead(ctx, instance.Metadata.GetEngine(), statement) {
 		return nil, permissionDeniedError(ctx, errors.Errorf("an MCP session exports only statements Bytebase can show are reads. %s", mcpConsoleWayOut))
 	}
 
 	// Validate the request.
 	// New query ACL experience.
-	if instance.Metadata.GetEngine() != storepb.Engine_MYSQL {
-		if err := validateQueryRequest(instance, statement); err != nil {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.ExportUnvalidated) {
+		if err := validateQueryRequest(ctx, instance, statement); err != nil {
 			return nil, exportConnectError(err)
 		}
 	}
@@ -1273,6 +649,12 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 		return nil, err
 	}
 
+	releaseSlot, err := s.acquireExportSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSlot()
+
 	// The JIT grant satisfies bb.sql.export only on its target databases, so
 	// span-level ACL still runs for every other database.
 	optionalAccessCheck := s.accessCheckWithGrant(accessGrant, true /* export */)
@@ -1280,11 +662,7 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	if accessGrant != nil {
 		skipMasking = accessGrant.Payload.Unmask
 	}
-	files, duration, exportErr := doExport(ctx, s.store, s.dbFactory, s.licenseService, request, user, instance, database, optionalAccessCheck, s.schemaSyncer, dataSource, skipMasking)
-	var exportResponse *v1pb.ExportResponse
-	if exportErr == nil {
-		exportResponse, exportErr = sendExport(ctx, sharePointTarget, user, database, files, request, exportTime)
-	}
+	exportResponse, duration, exportErr := s.doExport(ctx, request, user, instance, database, optionalAccessCheck, dataSource, skipMasking, sharePointTarget, exportTime)
 
 	s.createQueryHistory(instance, database, store.QueryHistoryTypeExport, statement, user.Email, duration, exportErr)
 
@@ -1299,42 +677,68 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 	return connect.NewResponse(exportResponse), nil
 }
 
-// exportConnectError returns the connect error Export answers with. A refusal
-// from the read-only or access check arrives as a queryError, which errors.As
-// cannot see through, so its own connect error (such as PERMISSION_DENIED) is
-// returned.
-func exportConnectError(err error) *connect.Error {
+// queryConnectError returns the connect error Query answers with when a run
+// fails with no result to carry the error. A refusal arrives as a queryError
+// and answers with its own code, so a caller can tell that nothing ran.
+func queryConnectError(err error) error {
+	if refusal := refusalConnectError(err); refusal != nil {
+		return refusal
+	}
+	if _, ok := err.(*connect.Error); ok {
+		return err
+	}
+	return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+}
+
+// refusalConnectError returns the connect error (such as PERMISSION_DENIED) of
+// a refusal by the read-only or access check, or nil for any other error. The
+// refusal arrives as a queryError, which errors.As cannot see through.
+func refusalConnectError(err error) *connect.Error {
 	var connectErr *connect.Error
 	var qe *queryError
 	if errors.As(err, &qe) && errors.As(qe.err, &connectErr) {
 		return connectErr
 	}
+	return nil
+}
+
+// exportConnectError returns the connect error Export answers with.
+func exportConnectError(err error) *connect.Error {
+	if refusal := refusalConnectError(err); refusal != nil {
+		return refusal
+	}
+	var connectErr *connect.Error
 	if errors.As(err, &connectErr) {
 		return connectErr
+	}
+	if errors.Is(err, export.ErrExportLimitExceeded) {
+		return connect.NewError(connect.CodeResourceExhausted, err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return connect.NewError(connect.CodeCanceled, err)
 	}
 	return connect.NewError(connect.CodeInternal, err)
 }
 
-// doExport runs an SQL Editor export with masking applied and returns its
-// statement and result files.
-func doExport(
+// doExport streams an SQL Editor export with masking applied directly into a
+// download zip or SharePoint spools, closing the database driver before any
+// SharePoint upload begins.
+func (s *SQLService) doExport(
 	ctx context.Context,
-	stores *store.Store,
-	dbFactory *dbfactory.DBFactory,
-	licenseService *enterprise.LicenseService,
 	request *v1pb.ExportRequest,
 	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	optionalAccessCheck accessCheckFunc,
-	schemaSyncer *schemasync.Syncer,
+	optionalAccessCheck query.AccessCheck,
 	dataSource *storepb.DataSource,
 	skipMasking bool,
-) ([]sharepoint.File, time.Duration, error) {
+	sharePointTarget *sharePointExportTarget,
+	exportTime time.Time,
+) (*v1pb.ExportResponse, time.Duration, error) {
 	if dataSource == nil {
 		return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot found valid data source"))
 	}
-	driver, err := dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
+	driver, err := s.dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
 		DatabaseName: database.DatabaseName,
 		DataShare:    database.Metadata.GetDatashare(),
 		ReadOnly:     true,
@@ -1342,115 +746,77 @@ func doExport(
 	if err != nil {
 		return nil, 0, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database driver: %v", err))
 	}
-	defer driver.Close(ctx)
-
-	sqlDB := driver.GetDB()
-	var conn *sql.Conn
-	if sqlDB != nil {
-		conn, err = sqlDB.Conn(ctx)
-		if err != nil {
-			return nil, 0, err
+	driverClosed := false
+	closeDriver := func() {
+		if !driverClosed {
+			driverClosed = true
+			_ = driver.Close(ctx)
 		}
-		defer conn.Close()
 	}
-	queryRestriction := getEffectiveQueryDataPolicy(
+	defer closeDriver()
+
+	queryRestriction, err := getEffectiveQueryDataPolicy(
 		ctx,
-		stores,
-		licenseService,
+		s.store,
+		s.licenseService,
 		request.Limit,
 		database.ProjectID,
 	)
-	queryContext := buildExportQueryContext(queryRestriction, user.Email, request.Schema, request.GetContainer(), skipMasking)
-	queryContext.DataSourceType = dataSource.GetType()
-
-	// Split the statement for span analysis
-	statements, err := parserbase.SplitMultiSQL(instance.Metadata.GetEngine(), request.Statement)
 	if err != nil {
-		// Fall back to single statement for engines without splitter support
-		statements = []parserbase.Statement{{Text: request.Statement}}
+		return nil, 0, err
+	}
+	queryContext := buildQueryContext(queryRestriction, instance.Metadata.GetEngine(), request.Schema, request.GetContainer(), skipMasking)
+	queryContext.DataSourceType = dataSource.GetType()
+	if sharePointTarget != nil {
+		queryContext.MaximumSQLResultSize = 0
 	}
 
-	// queryRetry masks the results.
-	results, _, duration, queryErr := queryRetry(
-		ctx,
-		stores,
-		user,
-		instance,
-		database,
-		driver,
-		conn,
-		statements,
-		request.Statement,
-		queryContext,
-		licenseService,
-		optionalAccessCheck,
-		schemaSyncer,
-		hasMultipleStatements(statements),
+	statements := splitStatements(instance.Metadata.GetEngine(), request.Statement)
+	encoders := &exportEncoderFactory{
+		ctx:      ctx,
+		stores:   s.store,
+		instance: instance,
+		database: database,
+		request:  request,
+	}
+
+	var (
+		sink      query.StatementSink
+		spoolSink *spoolStatementSink
+		zipSink   *zipStatementSink
 	)
+	if sharePointTarget != nil {
+		spoolSink = newSpoolStatementSink(encoders, request.Format, s.exportTempDir(), s.exportSpoolOptions)
+		defer spoolSink.closeAll()
+		sink = spoolSink
+	} else {
+		zipSink = newZipStatementSink(encoders, database, request.Format, request.GetPassword())
+		sink = zipSink
+	}
+
+	duration, queryErr := s.queryEnv().StreamExport(ctx, user, instance, database, driver, statements, request.Statement, queryContext, optionalAccessCheck, len(statements) > 1, sink)
+	// Release the database session and snapshot before uploading to SharePoint.
+	closeDriver()
 	if queryErr != nil {
 		return nil, duration, queryErr
 	}
 
-	files, err := buildExportFiles(ctx, stores, instance, database, results, request)
-	if err != nil {
-		return nil, duration, err
+	if sharePointTarget != nil {
+		if len(spoolSink.files) == 0 {
+			return nil, duration, errors.Errorf("empty export data for database %s", database.DatabaseName)
+		}
+		resp, err := sendExport(ctx, sharePointTarget, user, database, spoolSink.files, exportTime)
+		return resp, duration, err
 	}
-	return files, duration, nil
-}
 
-// formatExportResult writes a query result in the requested format.
-func formatExportResult(
-	ctx context.Context,
-	writer io.Writer,
-	stores *store.Store,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	result *v1pb.QueryResult,
-	request *v1pb.ExportRequest,
-) error {
-	switch request.Format {
-	case v1pb.ExportFormat_CSV:
-		return export.CSVToWriter(writer, result)
-	case v1pb.ExportFormat_JSON:
-		return export.JSONToWriter(writer, result)
-	case v1pb.ExportFormat_SQL:
-		return exportSQLWithContext(ctx, writer, stores, instance, database, result, request)
-	case v1pb.ExportFormat_XLSX:
-		return export.XLSXToWriter(writer, result)
-	default:
-		return errors.Errorf("unsupported export format: %s", request.Format.String())
+	if zipSink.statementCount == 0 {
+		return nil, duration, errors.Errorf("empty export data for database %s", database.DatabaseName)
 	}
-}
-
-// exportSQLWithContext exports SQL INSERT statements with proper context.
-func exportSQLWithContext(
-	ctx context.Context,
-	w io.Writer,
-	stores *store.Store,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	result *v1pb.QueryResult,
-	request *v1pb.ExportRequest,
-) error {
-	resourceList, err := export.GetResources(
-		ctx,
-		stores,
-		instance.Metadata.GetEngine(),
-		database.DatabaseName,
-		request.Statement,
-		instance,
-		parsercontext.BuildGetDatabaseMetadataFunc(stores),
-		parsercontext.BuildListDatabaseNamesFunc(stores),
-		parsercontext.BuildGetLinkedDatabaseMetadataFunc(stores, instance.Metadata.GetEngine()),
-	)
+	content, err := zipSink.finish()
 	if err != nil {
-		return errors.Wrapf(err, "failed to extract resource list")
+		return nil, duration, connect.NewError(connect.CodeInternal, err)
 	}
-	statementPrefix, err := export.SQLStatementPrefix(instance.Metadata.GetEngine(), resourceList, result.ColumnNames)
-	if err != nil {
-		return err
-	}
-	return export.SQLToWriter(w, instance.Metadata.GetEngine(), statementPrefix, result)
+	return &v1pb.ExportResponse{Content: content}, duration, nil
 }
 
 func (s *SQLService) createQueryHistory(instance *store.InstanceMessage, database *store.DatabaseMessage, queryType store.QueryHistoryType, statement string, userEmail string, duration time.Duration, queryErr error) {
@@ -1513,17 +879,17 @@ func (s *SQLService) GetQueryHistory(ctx context.Context, req *connect.Request[v
 	return s.queryHistoryService.GetQueryHistory(ctx, req)
 }
 
-// The Build*Func parser-context helpers moved to
-// `backend/component/parsercontext` so the runner layer can use them
-// without an import cycle. See parsercontext.BuildGetDatabaseMetadataFunc,
-// BuildListDatabaseNamesFunc, BuildGetLinkedDatabaseMetadataFunc.
-
 // accessCheckWithGrant returns the per-statement access check for Query, or for
 // Export when export is true. accessGrant, which may be nil, applies only to its
 // target databases; every other source database keeps its span-level IAM check,
 // which blocks cross-database exfiltration like `SELECT * FROM db_b.t` through
 // a grant on `db_a`. Cross-project resources are not supported.
-func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage, export bool) accessCheckFunc {
+//
+// The check serves one request on one database. Its first statement resolves the
+// user's bindings together with their roles' permissions, and every statement is
+// authorized against those. Reading a role or group again for a later statement
+// could combine it with a binding removed since and allow what was never granted.
+func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage, export bool) query.AccessCheck {
 	var grantedTargets map[string]struct{}
 	if accessGrant != nil && accessGrant.Payload != nil {
 		grantedTargets = make(map[string]struct{}, len(accessGrant.Payload.Targets))
@@ -1531,8 +897,100 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			grantedTargets[t] = struct{}{}
 		}
 	}
-	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*parserbase.QuerySpan, isExplain bool, statements []parserbase.Statement, requestSchema string, multiStatement bool) error {
-		return s.accessCheckWithGrantedTargets(ctx, instance, database, user, spans, isExplain, statements, grantedTargets, export, requestSchema, multiStatement)
+	var bindings []queryBinding
+	resolved := false
+	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
+		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans); err != nil {
+			if connect.CodeOf(err) == connect.CodePermissionDenied {
+				return &queryError{err: err, mcpRefused: true}
+			}
+			return err
+		}
+		if !resolved {
+			var err error
+			if bindings, err = s.getQueryBindings(ctx, user, database.ProjectID); err != nil {
+				return err
+			}
+			resolved = true
+		}
+		return s.accessCheckWithGrantedTargets(ctx, instance, database, spans, isExplain, statements, bindings, grantedTargets, export, requestSchema, multiStatement)
+	}
+}
+
+// queryBinding is an IAM binding of the user: the permissions of its role, and
+// the condition they hold under.
+type queryBinding struct {
+	permissions map[permission.Permission]bool
+	condition   string
+}
+
+// getQueryBindings returns the user's bindings in the workspace and the project.
+func (s *SQLService) getQueryBindings(ctx context.Context, user *store.UserMessage, projectID string) ([]queryBinding, error) {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &projectID})
+	if err != nil {
+		return nil, err
+	}
+	if project == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q not found", projectID))
+	}
+	workspacePolicy, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace iam policy"))
+	}
+	projectPolicy, err := s.store.GetProjectIamPolicy(ctx, workspaceID, project.ResourceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+	}
+	// Each granted role request adds a binding, so many bindings can share a role.
+	rolePermissions := map[string]map[permission.Permission]bool{}
+	var bindings []queryBinding
+	for _, binding := range utils.GetUserIAMPolicyBindings(ctx, s.store, workspaceID, user, workspacePolicy.Policy, projectPolicy.Policy) {
+		permissions, ok := rolePermissions[binding.Role]
+		if !ok {
+			permissions, err = s.iamManager.GetPermissions(ctx, workspaceID, binding.Role)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get permissions"))
+			}
+			rolePermissions[binding.Role] = permissions
+		}
+		bindings = append(bindings, queryBinding{permissions: permissions, condition: binding.Condition.GetExpression()})
+	}
+	return bindings, nil
+}
+
+var errReadOnlyStatementsOnly = errors.New("Support read-only command statements only")
+
+// queryPermission returns the permission a statement of type t needs. Without
+// the new query ACL every read needs bb.sql.select and a write is refused,
+// since the read-only gate should already have stopped it. Any other type is
+// refused.
+func queryPermission(t omnianalysis.QueryType, newACL bool) (permission.Permission, error) {
+	switch t {
+	case omnianalysis.Select:
+		return permission.SQLSelect, nil
+	case omnianalysis.SelectInfoSchema:
+		if newACL {
+			return permission.SQLInfo, nil
+		}
+		return permission.SQLSelect, nil
+	case omnianalysis.Explain:
+		if newACL {
+			return permission.SQLExplain, nil
+		}
+		return permission.SQLSelect, nil
+	case omnianalysis.DDL:
+		if !newACL {
+			return "", errReadOnlyStatementsOnly
+		}
+		return permission.SQLDdl, nil
+	case omnianalysis.DML:
+		if !newACL {
+			return "", errReadOnlyStatementsOnly
+		}
+		return permission.SQLDml, nil
+	default:
+		return "", errors.New("Bytebase cannot tell what this statement does, so it does not run it")
 	}
 }
 
@@ -1543,33 +1001,15 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	ctx context.Context,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	user *store.UserMessage,
-	spans []*parserbase.QuerySpan,
+	spans []*omnianalysis.ResolvedSpan,
 	isExplain bool,
-	statements []parserbase.Statement,
+	statements []omnianalysis.QuerySpanStatement,
+	bindings []queryBinding,
 	grantedTargets map[string]struct{},
 	export bool,
 	requestSchema string,
 	multiStatement bool,
 ) error {
-	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &database.ProjectID})
-	if err != nil {
-		return err
-	}
-	if project == nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q not found", database.ProjectID))
-	}
-
-	workspacePolicy, err := s.store.GetWorkspaceIamPolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace iam policy"))
-	}
-
-	projectPolicy, err := s.store.GetProjectIamPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), project.ResourceID)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
-	}
-
 	readPermission := func(perm permission.Permission) permission.Permission {
 		if export && (perm == permission.SQLSelect || perm == permission.SQLInfo) {
 			return permission.SQLExport
@@ -1592,7 +1032,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		return perm != permission.SQLExplain
 	}
 
-	checkDatabaseAccess := func(perm permission.Permission) error {
+	checkDatabaseAccess := func(database *store.DatabaseMessage, perm permission.Permission) error {
 		databaseFullName := formatDatabaseResourceName(instance, database)
 		if grantSatisfies(databaseFullName, perm) {
 			return nil
@@ -1607,23 +1047,12 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		}
 		attributes[common.CELAttributeResourceEnvironmentID] = env
 
-		ok, err := s.hasDatabaseAccessRights(
-			ctx,
-			user,
-			perm,
-			attributes,
-			workspacePolicy.Policy,
-			projectPolicy.Policy,
-		)
-		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check access control for database: %q, error %v", databaseFullName, err))
-		}
-		if !ok {
+		if !hasDatabaseAccessRights(bindings, perm, attributes) {
 			// queryError does not implement Unwrap, and Query reports a refusal
 			// inside its response rather than as an RPC error, so connect.CodeOf
 			// cannot see this verdict. The mark is the only way it reaches the
 			// audit interceptor.
-			setPermissionDenied(ctx)
+			common.SetPermissionDenied(ctx)
 			return &queryError{
 				err: connect.NewError(
 					connect.CodePermissionDenied,
@@ -1643,67 +1072,46 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		if isExplain {
 			perm = permission.SQLExplain
 		}
-		return checkDatabaseAccess(perm)
+		return checkDatabaseAccess(database, perm)
 	}
 
-	// Spans align with non-empty statements (GetQuerySpan skips Empty statements).
-	nonEmptyStatements := make([]parserbase.Statement, 0, len(statements))
-	for _, st := range statements {
-		if !st.Empty {
-			nonEmptyStatements = append(nonEmptyStatements, st)
-		}
-	}
-
+	newACL := engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)
 	for i, span := range spans {
-		var perm permission.Permission
-		// New query ACL experience.
-		if common.EngineSupportQueryNewACL(instance.Metadata.GetEngine()) {
-			switch span.Type {
-			case parserbase.QueryTypeUnknown:
-				return connect.NewError(connect.CodePermissionDenied, errors.New("disallowed query type"))
-			case parserbase.DDL:
-				perm = permission.SQLDdl
-			case parserbase.DML:
-				perm = permission.SQLDml
-			case parserbase.Explain:
-				perm = permission.SQLExplain
-			case parserbase.SelectInfoSchema:
-				perm = permission.SQLInfo
-			case parserbase.Select:
-				perm = permission.SQLSelect
-			default:
-			}
-		} else if span.Type == parserbase.Select {
-			perm = permission.SQLSelect
-		}
-
-		if perm == "" {
-			// always fallback to bb.sql.select
-			perm = permission.SQLSelect
+		// An explain request plans a write without running it on these engines,
+		// so it needs only bb.sql.explain, checked below.
+		perm, err := queryPermission(span.Type, newACL || isExplain)
+		if err != nil {
+			return permissionDeniedError(ctx, err)
 		}
 		perm = readPermission(perm)
+		// The statement runs in the database an earlier statement switched to.
+		target := database
+		if span.Database != "" {
+			if target, err = s.sessionDatabase(ctx, instance, database, span.Database, perm); err != nil {
+				return err
+			}
+		}
 
 		// A plan names the tables it reads, so reading one needs bb.sql.explain on
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && common.EngineSupportQueryNewACL(instance.Metadata.GetEngine())) {
-			if err := s.checkExplainAccess(ctx, user, instance, database, span, workspacePolicy.Policy, projectPolicy.Policy); err != nil {
+		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && newACL) {
+			if err := s.checkExplainAccess(ctx, instance, target, span, bindings); err != nil {
 				return err
 			}
-			// Elasticsearch states a plan only for a search it ran: an explain
-			// request there profiles the search, so it reads what the search
-			// reads and needs that permission too, as EXPLAIN ANALYZE does.
+			// An engine that plans a statement only by running it, as
+			// Elasticsearch profiles a search, reads what the statement reads,
+			// so it needs that permission too, as EXPLAIN ANALYZE does.
 			explainRuns := span.ExplainAnalyze ||
-				(isExplain && instance.Metadata.GetEngine() == storepb.Engine_ELASTICSEARCH)
+				(isExplain && parser.Execution(instance.Metadata.GetEngine()).ExplainRuns)
 			if !explainRuns {
 				continue
 			}
 		}
 
 		// DML/DDL: authorize per write-target so table/schema-scoped grants work. Resolve the
-		// write targets of the statement aligned with this span (spans skip Empty statements, so
-		// nonEmptyStatements is indexed in lockstep).
+		// write targets of the statement aligned with this span.
 		//
 		// A single statement is authorized at full per-(schema,table) precision. A multi-statement
 		// batch can rebind the session's default schema (SET search_path) or database (USE) mid-
@@ -1714,49 +1122,41 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// database must not authorize it. SUP-222 / BYT-9698.
 		if perm == permission.SQLDml || perm == permission.SQLDdl {
 			stmtText := ""
-			if i < len(nonEmptyStatements) {
-				stmtText = nonEmptyStatements[i].Text
+			if i < len(statements) {
+				stmtText = statements[i].Text
 			}
-			targets, err := s.resolveWriteTargets(ctx, instance, database, stmtText, requestSchema)
+			targets, err := s.resolveWriteTargets(ctx, instance, target, stmtText, requestSchema)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve write targets: %v", err))
 			}
 			if len(targets) == 0 {
 				// No resolvable table target (non-table DDL, unsupported engine, parse failure) →
-				// database-level check on the request database.
-				if err := checkDatabaseAccess(perm); err != nil {
+				// database-level check on the database the statement runs in.
+				if err := checkDatabaseAccess(target, perm); err != nil {
 					return err
 				}
 				continue
 			}
-			databaseLevelOnly := multiStatement || len(nonEmptyStatements) != 1
+			databaseLevelOnly := multiStatement || len(statements) != 1
 			writeGrantedTargets := grantedTargets
 			if export {
 				// An export grant satisfies only bb.sql.export; see grantSatisfies.
 				writeGrantedTargets = nil
 			}
-			deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, database, perm, targets, writeGrantedTargets, databaseLevelOnly, workspacePolicy.Policy, projectPolicy.Policy)
+			deniedResources, err := s.authorizeWriteTargets(ctx, instance, target, perm, targets, writeGrantedTargets, databaseLevelOnly, bindings)
 			if err != nil {
 				return err
 			}
 			if len(deniedResources) > 0 {
-				setPermissionDenied(ctx)
-				return &queryError{
-					err: connect.NewError(
-						connect.CodePermissionDenied,
-						errors.Errorf("permission denied to access resources: %v", deniedResources),
-					),
-					resources:  deniedResources,
-					permission: perm,
-				}
+				return deniedResourcesError(ctx, deniedResources, perm)
 			}
 			continue
 		}
 
 		// For non-SELECT queries or SELECT queries with no source columns (e.g., SELECT 1),
 		// check at database level and skip column-level checks
-		if span.Type != parserbase.Select || len(span.SourceColumns) == 0 {
-			if err := checkDatabaseAccess(perm); err != nil {
+		if span.Type != omnianalysis.Select || len(span.SourceColumns) == 0 {
+			if err := checkDatabaseAccess(target, perm); err != nil {
 				return err
 			}
 			continue
@@ -1768,11 +1168,13 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// Before the JIT-grant skip below: an unresolved link can carry a local
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
-		if instance.Metadata.GetEngine() == storepb.Engine_ORACLE {
-			if qe := remoteColumnRefusal(ctx, span.SourceColumns, instance.ResourceID, perm); qe != nil {
+		if _, ok := parser.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
+			if qe := remoteColumnRefusal(ctx, query.LinkReads(span), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
-			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, database, perm); err != nil {
+			// An authorization, so like the grant check below it reads only what the
+			// statement names.
+			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, target, perm); err != nil {
 				return err
 			} else if qe != nil {
 				return qe
@@ -1798,45 +1200,51 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 				common.CELAttributeResourceSchemaName: column.Schema,
 				common.CELAttributeResourceTableName:  column.Table,
 			}
-			ok, err := s.hasDatabaseAccessRights(
-				ctx,
-				user,
-				perm,
-				attributes,
-				workspacePolicy.Policy,
-				projectPolicy.Policy,
-			)
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check access control for database: %q, error %v", column.Database, err))
-			}
-			if !ok {
-				resource, ok := attributes[common.CELAttributeResourceDatabase].(string)
-				if !ok {
-					resource = ""
+			if !hasDatabaseAccessRights(bindings, perm, attributes) {
+				resource := columnDatabaseFullName
+				if column.Schema != "" {
+					resource = fmt.Sprintf("%s/schemas/%s", resource, column.Schema)
 				}
-				if schema, ok := attributes[common.CELAttributeResourceSchemaName]; ok && schema != "" {
-					resource = fmt.Sprintf("%s/schemas/%s", resource, schema)
-				}
-				if table, ok := attributes[common.CELAttributeResourceTableName]; ok && table != "" {
-					resource = fmt.Sprintf("%s/tables/%s", resource, table)
+				if column.Table != "" {
+					resource = fmt.Sprintf("%s/tables/%s", resource, column.Table)
 				}
 				deniedResources = append(deniedResources, resource)
 			}
 		}
 		if len(deniedResources) > 0 {
-			setPermissionDenied(ctx)
-			return &queryError{
-				err: connect.NewError(
-					connect.CodePermissionDenied,
-					errors.Errorf("permission denied to access resources: %v", deniedResources),
-				),
-				resources:  deniedResources,
-				permission: perm,
-			}
+			return deniedResourcesError(ctx, deniedResources, perm)
 		}
 	}
 
 	return nil
+}
+
+// sessionDatabase returns the database named name that an earlier statement of
+// the script switched the session to (USE). The check reads the request
+// project's policy only, so a database of another project, or one Bytebase
+// does not manage, is refused, as authorizeWriteTargets refuses such a target.
+func (s *SQLService) sessionDatabase(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, name string, perm permission.Permission) (*store.DatabaseMessage, error) {
+	switched, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
+		Workspace:    common.GetWorkspaceIDFromContext(ctx),
+		InstanceID:   &instance.ResourceID,
+		DatabaseName: &name,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database %q: %v", name, err))
+	}
+	if switched == nil || switched.ProjectID != database.ProjectID {
+		return nil, deniedResourcesError(ctx, []string{formatDatabaseResourceName(instance, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: name})}, perm)
+	}
+	return switched, nil
+}
+
+func deniedResourcesError(ctx context.Context, resources []string, perm permission.Permission) error {
+	common.SetPermissionDenied(ctx)
+	return &queryError{
+		err:        connect.NewError(connect.CodePermissionDenied, errors.Errorf("permission denied to access resources: %v", resources)),
+		resources:  resources,
+		permission: perm,
+	}
 }
 
 // checkExplainAccess requires bb.sql.explain on every database a plan of the
@@ -1848,12 +1256,10 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 // database's check.
 func (s *SQLService) checkExplainAccess(
 	ctx context.Context,
-	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	span *parserbase.QuerySpan,
-	workspacePolicy *storepb.IamPolicy,
-	projectPolicy *storepb.IamPolicy,
+	span *omnianalysis.ResolvedSpan,
+	bindings []queryBinding,
 ) error {
 	targets := []writeTargetResource{{database: database.DatabaseName}}
 	var referenced []string
@@ -1872,35 +1278,27 @@ func (s *SQLService) checkExplainAccess(
 			targets = append(targets, writeTargetResource{database: tracked.DatabaseName})
 		}
 	}
-	deniedResources, err := s.authorizeWriteTargets(ctx, user, instance, database, permission.SQLExplain, targets, nil, true, workspacePolicy, projectPolicy)
+	deniedResources, err := s.authorizeWriteTargets(ctx, instance, database, permission.SQLExplain, targets, nil, true, bindings)
 	if err != nil {
 		return err
 	}
 	if len(deniedResources) > 0 {
-		setPermissionDenied(ctx)
-		return &queryError{
-			err: connect.NewError(
-				connect.CodePermissionDenied,
-				errors.Errorf("permission denied to access resources: %v", deniedResources),
-			),
-			resources:  deniedResources,
-			permission: permission.SQLExplain,
-		}
+		return deniedResourcesError(ctx, deniedResources, permission.SQLExplain)
 	}
 	return nil
 }
 
 // findDatabaseAsTyped resolves a database name as a statement spells it. An
-// engine that folds case accepts DB_B for db_b, so there the name is matched
-// case-insensitively against the instance's databases. nil means Bytebase does
-// not track the name.
+// instance that folds database names accepts DB_B for db_b, so there the name
+// is matched case-insensitively against the instance's databases. nil means
+// Bytebase does not track the name.
 func (s *SQLService) findDatabaseAsTyped(ctx context.Context, instance *store.InstanceMessage, name string) (*store.DatabaseMessage, error) {
 	workspace := common.GetWorkspaceIDFromContext(ctx)
 	database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID, DatabaseName: &name})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve database %q: %v", name, err))
 	}
-	if database != nil || store.IsObjectCaseSensitive(instance) {
+	if database != nil || store.IsDatabaseNameCaseSensitive(instance) {
 		return database, nil
 	}
 	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID})
@@ -1944,14 +1342,13 @@ func (s *SQLService) findDatabaseAsTyped(ctx context.Context, instance *store.In
 // so omitting it would reintroduce a "no such attribute" error. SUP-222 / BYT-9698.
 func (s *SQLService) authorizeWriteTargets(
 	ctx context.Context,
-	user *store.UserMessage,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	perm permission.Permission,
 	targets []writeTargetResource,
 	grantedTargets map[string]struct{},
 	databaseLevelOnly bool,
-	iamPolicies ...*storepb.IamPolicy,
+	bindings []queryBinding,
 ) ([]string, error) {
 	// One timestamp per request so every target evaluates request.time consistently.
 	requestTime := time.Now()
@@ -2027,11 +1424,7 @@ func (s *SQLService) authorizeWriteTargets(
 		}
 
 		attributes := writeTargetAttributes(requestTime, databaseFullName, env, t, useDatabaseLevel)
-		allowed, err := s.hasDatabaseAccessRights(ctx, user, perm, attributes, iamPolicies...)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check access control for target %q: %v", deniedResource, err))
-		}
-		if !allowed {
+		if !hasDatabaseAccessRights(bindings, perm, attributes) {
 			deniedResources = append(deniedResources, deniedResource)
 		}
 	}
@@ -2098,18 +1491,16 @@ func (s *SQLService) resolveWriteTargets(
 ) ([]writeTargetResource, error) {
 	engine := instance.Metadata.GetEngine()
 
-	stmts, err := parserbase.ParseStatements(engine, statement)
+	stmts, err := parser.ParseStatements(engine, statement)
 	if err != nil {
 		//nolint:nilerr // unparseable here → fall back to database-level check (already parsed once for the span)
 		return nil, nil
 	}
-	asts := parserbase.ExtractASTs(stmts)
-	if len(asts) == 0 {
+	if len(stmts) == 0 {
 		return nil, nil
 	}
 
-	// Cache-first: GetQuerySpan already fetched and cached this database's metadata earlier in
-	// the same request, so reuse it instead of issuing a second store query on the write path.
+	// GetQuerySpan already parsed this database's metadata earlier in the same request.
 	dbMeta, err := s.store.GetDBSchemaSnapshot(ctx, common.GetWorkspaceIDFromContext(ctx), database.InstanceID, database.DatabaseName)
 	if err != nil {
 		return nil, err
@@ -2118,12 +1509,9 @@ func (s *SQLService) resolveWriteTargets(
 		return nil, nil
 	}
 
-	targetSchema := schemaForWriteTargetResolution(engine, database.DatabaseName, requestSchema)
-	if engine == storepb.Engine_POSTGRES {
-		targetSchema = postgresWriteTargetSchemaForRequest(requestSchema, dbMeta)
-	}
-	changeSummary, err := parserbase.ExtractChangedResources(
-		engine, database.DatabaseName, targetSchema, dbMeta, asts, statement,
+	targetSchema := schemaForWriteTargetResolution(engine, database.DatabaseName, requestSchema, dbMeta)
+	changeSummary, err := parser.ExtractChangedResources(
+		engine, database.DatabaseName, targetSchema, dbMeta, stmts, statement,
 	)
 	if err != nil {
 		//nolint:nilerr // unsupported engine → fall back to database-level check
@@ -2133,9 +1521,9 @@ func (s *SQLService) resolveWriteTargets(
 }
 
 // writeTargetsFromChangeSummary returns the write targets changeSummary records. It returns
-// nil when there are none, or when the extractor skipped a statement, which may write any table.
-func writeTargetsFromChangeSummary(changeSummary *parserbase.ChangeSummary) []writeTargetResource {
-	if changeSummary == nil || changeSummary.ChangedResources == nil || changeSummary.SkippedStatements > 0 {
+// nil when there are none.
+func writeTargetsFromChangeSummary(changeSummary *parser.ChangeSummary) []writeTargetResource {
+	if changeSummary == nil || changeSummary.ChangedResources == nil {
 		return nil
 	}
 
@@ -2183,67 +1571,19 @@ func writeTargetsFromChangeSummary(changeSummary *parserbase.ChangeSummary) []wr
 // is mapped to "" so the resource.schema_name attribute is omitted before the grant check.
 const unresolvedSchemaSentinel = "\x00bb_unresolved_schema\x00"
 
-// schemaForWriteTargetResolution returns the default schema to resolve UNqualified write
-// targets against, per engine — the schema the engine will actually write to, or the
-// sentinel when that can't be determined here (so the schema_name attribute is omitted and
-// schema-scoped grants fail closed). Qualified targets ignore this and keep their qualifier.
-func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string) string {
-	switch engine {
-	case storepb.Engine_POSTGRES:
-		// Execution uses QueryRequest.schema first when set; otherwise the connection
-		// user's default ($user, public) is not knowable here.
-		if requestSchema != "" {
-			return requestSchema
-		}
-		return unresolvedSchemaSentinel
-	case storepb.Engine_MSSQL:
-		// No per-request schema pin; execution uses the login's default_schema, which is not
-		// in synced metadata. Never trust a request schema for MSSQL.
-		return unresolvedSchemaSentinel
-	case storepb.Engine_ORACLE:
-		// Execution pins CURRENT_SCHEMA to the connection database (= schema) once at pool Open
-		// (oracle.go), and the SQL Editor opens a fresh pool per request, so an unqualified write
-		// resolves to databaseName — knowable and execution-accurate. (A mid-batch ALTER SESSION
-		// is covered by the multi-statement fallback.) This pin is the reason the schema is
-		// auth-grade here; if the driver ever stops pinning per-connection, switch to the sentinel.
-		return databaseName
-	case storepb.Engine_MYSQL, storepb.Engine_TIDB:
-		// No schema layer; the extractor emits an empty schema and resource.schema_name is omitted.
-		return ""
-	default:
-		// Fail closed for any other engine. An engine that reaches here without an explicit,
-		// execution-verified schema mapping must NOT have its unqualified writes resolved against
-		// a guessed default — e.g. a pg-family extractor (COCKROACHDB, REDSHIFT) would fill in the
-		// metadata search_path, a REAL schema name, which we'd then assert as resource.schema_name
-		// and over-allow a schema-scoped grant. The sentinel maps to an omitted attribute, so
-		// schema-scoped grants fail closed while table-only grants still match. SUP-222 / BYT-9698.
+// schemaForWriteTargetResolution returns the schema an UNqualified write goes to, or the
+// sentinel when the engine cannot say before execution or the request schema is not synced:
+// a guessed default, such as the synced search_path a pg-family extractor would fill in,
+// could wrongly match a schema-scoped grant. SUP-222 / BYT-9698.
+func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, requestSchema string, dbMeta *store.DatabaseMetadata) string {
+	resolver, ok := parser.Capability[omnianalysis.SessionSchemaResolver](engine)
+	if !ok || (requestSchema != "" && dbMeta.Schema(requestSchema) == nil) {
 		return unresolvedSchemaSentinel
 	}
-}
-
-func postgresWriteTargetSchemaForRequest(requestSchema string, dbMeta *model.DatabaseMetadata) string {
-	if requestSchema == "" {
-		return unresolvedSchemaSentinel
-	}
-	if dbMeta.GetSchemaMetadata(requestSchema) != nil {
-		return requestSchema
+	if schema, ok := resolver.SessionSchema(databaseName, requestSchema); ok {
+		return schema
 	}
 	return unresolvedSchemaSentinel
-}
-
-// sanitizeResults sanitizes the strings in the results by replacing all the invalid UTF-8 characters with its hexadecimal representation.
-func sanitizeResults(results []*v1pb.QueryResult) {
-	for _, result := range results {
-		for _, row := range result.GetRows() {
-			for _, value := range row.GetValues() {
-				if value != nil {
-					if value, ok := value.Kind.(*v1pb.RowValue_StringValue); ok {
-						value.StringValue = common.SanitizeUTF8String(value.StringValue)
-					}
-				}
-			}
-		}
-	}
 }
 
 func (s *SQLService) prepareRelatedMessage(ctx context.Context, requestName string) (*store.UserMessage, *store.InstanceMessage, *store.DatabaseMessage, error) {
@@ -2306,7 +1646,10 @@ func (s *SQLService) prepareRelatedMessage(ctx context.Context, requestName stri
 // map whatever reaches them onto their own syntax, so a request that slipped
 // through would silently come back in a format the caller cannot parse.
 func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_ExplainFormat) error {
-	supported := db.SupportedExplainFormats(engine)
+	var supported []omnianalysis.ExplainFormat
+	if e, ok := drivers.Capability[odriver.Engine](engine); ok {
+		supported = e.ExplainFormats()
+	}
 	// An engine with no explain at all is refused whatever the caller asked for,
 	// including nothing. Its driver would otherwise run the statement as an
 	// ordinary query — and an explain request skips the read-only validation
@@ -2318,7 +1661,7 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 	if format == v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
 		return nil
 	}
-	if slices.Contains(supported, format) {
+	if slices.Contains(supported, db.ExplainFormat(format)) {
 		return nil
 	}
 	names := make([]string, 0, len(supported))
@@ -2338,37 +1681,31 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 // An engine whose EXPLAIN is not a statement prefix (Oracle EXPLAIN PLAN, SQL
 // Server SHOWPLAN, Spanner/BigQuery plan APIs) runs its own plan API, which does
 // not execute the statement, and so has nothing registered to validate here.
-func validateExplainStatements(instance *store.InstanceMessage, statement string, format v1pb.QueryOption_ExplainFormat) error {
+func validateExplainStatements(ctx context.Context, instance *store.InstanceMessage, statement string, format v1pb.QueryOption_ExplainFormat) error {
 	engine := instance.Metadata.GetEngine()
-	if !parserbase.HasExplainStatement(engine) {
+	explainer, ok := parser.Capability[omnianalysis.Explainer](engine)
+	if !ok {
 		return nil
 	}
-	statements, err := parserbase.SplitMultiSQL(engine, statement)
-	if err != nil {
-		// No splitter for this engine: validate the whole statement planned once.
-		// Execution goes through the same splitter, so a request that fails to split
-		// here fails there too rather than executing.
-		statements = []parserbase.Statement{{Text: statement}}
-	}
-	for _, stmt := range statements {
-		if stmt.Empty {
-			continue
-		}
-		planned, err := parserbase.ExplainStatement(engine, stmt.Text, db.ExplainFormat(format))
+	// Execution goes through the same splitter, so a request that fails to split
+	// here fails there too rather than executing.
+	for _, stmt := range splitStatements(engine, statement) {
+		planned, err := explainer.Explain(stmt.Text, db.ExplainFormat(format))
 		if err != nil {
 			return connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		if err := validateQueryRequest(instance, planned); err != nil {
+		if err := validateQueryRequest(ctx, instance, planned); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateQueryRequest(instance *store.InstanceMessage, statement string) error {
-	ok, _, err := parserbase.ValidateSQLForEditor(instance.Metadata.GetEngine(), statement)
+// validateQueryRequest refuses a statement that is not shown to be a read.
+func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, statement string) error {
+	verdict, _, err := classifyRead(ctx, instance.Metadata.GetEngine(), statement)
 	if err != nil {
-		if syntaxErr, ok := err.(*parserbase.SyntaxError); ok {
+		if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
 			err := connect.NewError(connect.CodeInvalidArgument, syntaxErr)
 			if detail, detailErr := connect.NewErrorDetail(&v1pb.PlanCheckRun_Result{
 				Code:    int32(code.StatementSyntaxError),
@@ -2377,7 +1714,7 @@ func validateQueryRequest(instance *store.InstanceMessage, statement string) err
 				Status:  v1pb.Advice_ERROR,
 				Report: &v1pb.PlanCheckRun_Result_SqlReviewReport_{
 					SqlReviewReport: &v1pb.PlanCheckRun_Result_SqlReviewReport{
-						StartPosition: convertToPosition(syntaxErr.Position),
+						StartPosition: convertToPosition(parser.StorePosition(syntaxErr.Position)),
 					},
 				},
 			}); detailErr == nil {
@@ -2387,33 +1724,22 @@ func validateQueryRequest(instance *store.InstanceMessage, statement string) err
 		}
 		return err
 	}
-	if !ok {
+	if verdict != verdictRead {
 		return &queryError{
-			err:         connect.NewError(connect.CodeInvalidArgument, errors.New("Support read-only command statements only")),
+			err:         connect.NewError(connect.CodeInvalidArgument, errReadOnlyStatementsOnly),
 			commandType: v1pb.QueryResult_CommandError_NON_READ_ONLY,
 		}
 	}
 	return nil
 }
 
-func (s *SQLService) hasDatabaseAccessRights(
-	ctx context.Context,
-	user *store.UserMessage,
-	perm permission.Permission,
-	attributes map[string]any,
-	iamPolicies ...*storepb.IamPolicy,
-) (bool, error) {
-	bindings := utils.GetUserIAMPolicyBindings(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), user, iamPolicies...)
+func hasDatabaseAccessRights(bindings []queryBinding, perm permission.Permission, attributes map[string]any) bool {
 	for _, binding := range bindings {
-		permissions, err := s.iamManager.GetPermissions(ctx, common.GetWorkspaceIDFromContext(ctx), binding.Role)
-		if err != nil {
-			return false, errors.Wrapf(err, "failed to get permissions")
-		}
-		if !permissions[perm] {
+		if !binding.permissions[perm] {
 			continue
 		}
 
-		expression := binding.Condition.GetExpression()
+		expression := binding.condition
 		// resource.environment_id only applies to DDL/DML permissions.
 		// For other permissions (e.g., SELECT), strip the environment condition
 		// to prevent it from incorrectly denying access.
@@ -2421,16 +1747,16 @@ func (s *SQLService) hasDatabaseAccessRights(
 			expression = stripEnvironmentCondition(expression)
 		}
 
-		ok, err := evaluateQueryExportPolicyCondition(expression, attributes)
+		ok, err := query.EvaluateQueryExportPolicyCondition(expression, attributes)
 		if err != nil {
 			slog.Error("failed to evaluate condition", log.BBError(err), slog.String("condition", expression))
 			continue
 		}
 		if ok {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }
 
 var envConditionRe = regexp.MustCompile(`resource\.environment_id\s+in\s+\[[^\]]*\]`)
@@ -2499,31 +1825,11 @@ func routeDataSource(instance *store.InstanceMessage, allowAdminDataSource bool,
 	}
 }
 
+// requiresAdminDataSource reports whether statement is a known write. Anything
+// else, unknown included, goes to the read-only data source, which cannot write.
 func requiresAdminDataSource(ctx context.Context, engine storepb.Engine, statement string) bool {
-	readOnly, _, err := parserbase.ValidateSQLForEditor(engine, statement)
-	if err != nil {
-		return false
-	}
-	if !readOnly {
-		return true
-	}
-
-	if !shouldClassifyStatementByQuerySpan(engine) {
-		return false
-	}
-	spans, err := getQuerySpansForStatement(ctx, engine, statement)
-	if err != nil {
-		return false
-	}
-	for _, span := range spans {
-		if span == nil {
-			continue
-		}
-		if span.Type == parserbase.DDL || span.Type == parserbase.DML {
-			return true
-		}
-	}
-	return false
+	verdict, _, _ := classifyRead(ctx, engine, statement)
+	return verdict == verdictWrite
 }
 
 func checkAndGetDataSourceQueriable(
@@ -2556,16 +1862,18 @@ func checkAndGetDataSourceQueriable(
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("data source %q not found", dataSourceID))
 	}
 
-	// Always allow non-admin data source.
 	if dataSource.GetType() != storepb.DataSourceType_ADMIN {
 		if err := licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION, instance); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New(err.Error()))
+			return nil, featureAccessError(err)
 		}
 		return dataSource, nil
 	}
 
-	//nolint:nilerr
-	if err := licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_QUERY_POLICY); err != nil {
+	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
+	if !entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		return dataSource, nil
 	}
 

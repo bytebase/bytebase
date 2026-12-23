@@ -4,40 +4,25 @@ import (
 	"context"
 	"fmt"
 
-	metadatapb "github.com/bytebase/omni/metadata"
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/sheet"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/advisor"
 	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
+	"github.com/bytebase/bytebase/backend/utils"
 )
-
-// NewStatementAdviseExecutor creates a plan check statement advise executor.
-func NewStatementAdviseExecutor(
-	store *store.Store,
-	sheetManager *sheet.Manager,
-	dbFactory *dbfactory.DBFactory,
-) Executor {
-	return &StatementAdviseExecutor{
-		store:        store,
-		sheetManager: sheetManager,
-		dbFactory:    dbFactory,
-	}
-}
 
 // StatementAdviseExecutor is the plan check statement advise executor.
 type StatementAdviseExecutor struct {
-	store        *store.Store
-	sheetManager *sheet.Manager
-	dbFactory    *dbfactory.DBFactory
+	store     *store.Store
+	dbFactory *dbfactory.DBFactory
 }
 
 // RunForTarget runs the statement advise check for a single target.
@@ -52,11 +37,11 @@ func (e *StatementAdviseExecutor) RunForTarget(ctx context.Context, target *Chec
 	enablePriorBackup := target.EnablePriorBackup
 	enableGhost := target.EnableGhost
 
-	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.Target)
+	instance, database, err := ResolveDatabaseTarget(ctx, e.store, target.ProjectID, target.Target)
 	if err != nil {
 		return nil, err
 	}
-	if !common.EngineSupportStatementAdvise(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.StatementAdvise) {
 		return []*storepb.PlanCheckRunResult_Result{
 			{
 				Status:  storepb.Advice_SUCCESS,
@@ -119,15 +104,8 @@ func (e *StatementAdviseExecutor) runReview(
 		}
 	}
 
-	// Create original metadata as read-only
-	originMetadata := model.NewDatabaseMetadata(dbMetadata.GetProto(), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
-
-	// Clone metadata for final to avoid modifying the original
-	clonedMetadata, ok := proto.Clone(dbMetadata.GetProto()).(*metadatapb.DatabaseSchemaMetadata)
-	if !ok {
-		return nil, common.Wrapf(errors.New("failed to clone database schema metadata"), common.Internal, "failed to create a catalog")
-	}
-	finalMetadata := model.NewDatabaseMetadata(clonedMetadata, nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
+	// The review walks the statements through the final metadata, so it gets a copy.
+	finalMetadata := store.NewDatabaseMetadata(proto.CloneOf(dbMetadata.GetProto()), nil, nil, instance.Metadata.GetEngine(), store.IsObjectCaseSensitive(instance))
 
 	project, err := e.store.GetProject(ctx, &store.FindProjectMessage{Workspace: instance.Workspace, ResourceID: &database.ProjectID})
 	if err != nil {
@@ -138,21 +116,12 @@ func (e *StatementAdviseExecutor) runReview(
 		return nil, err
 	}
 	defer driver.Close(ctx)
-	connection := driver.GetDB()
+	prober, _ := db.As[odriver.Prober](driver)
 
-	adviceList, err := advisor.SQLReviewCheck(ctx, e.sheetManager, statement, reviewConfig.SqlReviewRules, advisor.Context{
-		DBSchema:              dbMetadata.GetProto(),
-		DBType:                instance.Metadata.GetEngine(),
-		OriginalMetadata:      originMetadata,
-		FinalMetadata:         finalMetadata,
-		Driver:                connection,
-		EnablePriorBackup:     enablePriorBackup,
-		EnableGhost:           enableGhost,
-		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
-		ListDatabaseNamesFunc: e.buildListDatabaseNamesFunc(),
-		InstanceID:            instance.ResourceID,
-		IsObjectCaseSensitive: store.IsObjectCaseSensitive(instance),
-	})
+	checkContext := ReviewContext(e.store, project, instance, database, dbMetadata, finalMetadata, prober)
+	checkContext.EnablePriorBackup = enablePriorBackup
+	checkContext.EnableGhost = enableGhost
+	adviceList, err := parser.SQLReviewCheck(ctx, statement, reviewConfig.SqlReviewRules, checkContext)
 	if err != nil {
 		return nil, err
 	}
@@ -200,18 +169,41 @@ func (e *StatementAdviseExecutor) runReview(
 	return results, nil
 }
 
-func (e *StatementAdviseExecutor) buildListDatabaseNamesFunc() parserbase.ListDatabaseNamesFunc {
-	return func(ctx context.Context, instanceID string) ([]string, error) {
-		databases, err := e.store.ListDatabases(ctx, &store.FindDatabaseMessage{
-			InstanceID: &instanceID,
-		})
-		if err != nil {
-			return nil, err
-		}
-		names := make([]string, 0, len(databases))
-		for _, database := range databases {
-			names = append(names, database.DatabaseName)
-		}
-		return names, nil
+// ReviewContext is the SQL review context of a change to database: its synced
+// schema before and after the change, and the database and user the change
+// runs as.
+func ReviewContext(
+	s *store.Store,
+	project *store.ProjectMessage,
+	instance *store.InstanceMessage,
+	database *store.DatabaseMessage,
+	original, final *store.DatabaseMetadata,
+	prober odriver.Prober,
+) parser.Context {
+	return parser.Context{
+		DBSchema:              original.GetProto(),
+		DBType:                instance.Metadata.GetEngine(),
+		OriginalMetadata:      original,
+		FinalMetadata:         final,
+		Prober:                prober,
+		CurrentDatabase:       database.DatabaseName,
+		SessionUser:           SessionUser(project, instance, original.GetProto().GetOwner()),
+		EngineVersion:         instance.Metadata.GetVersion(),
+		TenantMode:            project.Setting.GetPostgresDatabaseTenantMode(),
+		ListDatabaseNamesFunc: parser.BuildListDatabaseNamesFunc(s, instance.ResourceID),
+		IsObjectCaseSensitive: original.GetIsObjectCaseSensitive(),
 	}
+}
+
+// SessionUser is the role the change runs as: the database owner when the
+// project's PostgreSQL tenant mode switches to it, else the admin data
+// source's login user. Empty opts out of the engine's ownership checks.
+func SessionUser(project *store.ProjectMessage, instance *store.InstanceMessage, owner string) string {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.OwnershipChecks) {
+		return ""
+	}
+	if project.Setting.GetPostgresDatabaseTenantMode() {
+		return owner
+	}
+	return utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_ADMIN).GetUsername()
 }

@@ -176,7 +176,7 @@ worse than none.
 
 A query killed by the workspace timeout is the case worth having: no measured
 plan can exist, but an estimate is usually the answer to why it died. It has a
-prerequisite. Today a timeout returns no result at all — `executeWithTimeout`
+prerequisite. Today a timeout returns no result at all — `query.ExecuteWithTimeout`
 yields nil (`sql_service.go:999`), `Query` turns that into an RPC error
 (`:451-456`), and the client records an empty result set — so there is no
 executed statement to explain, and explaining the user's text instead would plan

@@ -4,6 +4,7 @@ import { getProjectHomeNextSteps } from "./projectHomeNextSteps";
 const input = {
   database: "empty" as const,
   instance: "empty" as const,
+  projectInstance: "empty" as const,
   transferableDatabase: "empty" as const,
   change: "not-started" as const,
   membership: "solo" as const,
@@ -11,8 +12,6 @@ const input = {
   canConnectInstance: true,
   canTransferDatabases: true,
   canCreateDatabase: true,
-  canCreateChange: true,
-  canQueryDatabase: true,
   canManageMembers: true,
 };
 
@@ -22,10 +21,13 @@ describe("getProjectHomeNextSteps", () => {
   });
 
   test("creates a database when a usable instance exists", () => {
-    expect(getProjectHomeNextSteps({ ...input, instance: "present" })).toEqual([
-      "createDatabase",
-      "members",
-    ]);
+    expect(
+      getProjectHomeNextSteps({
+        ...input,
+        instance: "present",
+        projectInstance: "present",
+      })
+    ).toEqual(["createDatabase", "members"]);
   });
 
   test("offers transfer first and creation second for unassigned databases", () => {
@@ -33,6 +35,7 @@ describe("getProjectHomeNextSteps", () => {
       getProjectHomeNextSteps({
         ...input,
         instance: "present",
+        projectInstance: "present",
         transferableDatabase: "present",
       })
     ).toEqual(["transferDatabases", "createDatabase", "members"]);
@@ -43,6 +46,7 @@ describe("getProjectHomeNextSteps", () => {
       getProjectHomeNextSteps({
         ...input,
         instance: "unknown",
+        projectInstance: "unknown",
         transferableDatabase: "present",
         canCreateDatabase: false,
       })
@@ -64,6 +68,7 @@ describe("getProjectHomeNextSteps", () => {
       getProjectHomeNextSteps({
         ...input,
         instance: "present",
+        projectInstance: "present",
         transferableDatabase: "present",
         canTransferDatabases: false,
       })
@@ -72,39 +77,37 @@ describe("getProjectHomeNextSteps", () => {
       getProjectHomeNextSteps({
         ...input,
         instance: "present",
+        projectInstance: "present",
         transferableDatabase: "unknown",
       })
     ).toEqual(["createDatabase", "members"]);
   });
 
   test("keeps membership setup available while resource state is uncertain", () => {
-    expect(getProjectHomeNextSteps({ ...input, instance: "unknown" })).toEqual([
-      "members",
-    ]);
+    expect(
+      getProjectHomeNextSteps({
+        ...input,
+        instance: "unknown",
+        projectInstance: "unknown",
+      })
+    ).toEqual(["members"]);
     expect(getProjectHomeNextSteps({ ...input, database: "unknown" })).toEqual([
       "members",
     ]);
   });
 
-  test("offers database change creation when plan history is unavailable", () => {
-    expect(
-      getProjectHomeNextSteps({
-        ...input,
-        database: "present",
-        change: "unknown",
-      })
-    ).toEqual(["changeDatabase", "queryDatabase", "members"]);
-  });
-
-  test("does not offer a first database change after one is proposed", () => {
-    expect(
-      getProjectHomeNextSteps({
-        ...input,
-        database: "present",
-        change: "proposed",
-      })
-    ).toEqual(["members"]);
-  });
+  test.each(["not-started", "proposed", "unknown"] as const)(
+    "keeps only optional membership setup when database work is %s",
+    (change) => {
+      expect(
+        getProjectHomeNextSteps({
+          ...input,
+          database: "present",
+          change,
+        })
+      ).toEqual(["members"]);
+    }
+  );
 
   test("waits for initial discovery before showing membership setup", () => {
     expect(getProjectHomeNextSteps({ ...input, database: "loading" })).toEqual(
@@ -119,58 +122,18 @@ describe("getProjectHomeNextSteps", () => {
     ).toEqual([]);
   });
 
-  test("offers a first database change and optional membership setup", () => {
-    expect(getProjectHomeNextSteps({ ...input, database: "present" })).toEqual([
-      "changeDatabase",
-      "queryDatabase",
-      "members",
-    ]);
-    expect(
-      getProjectHomeNextSteps({
-        ...input,
-        database: "present",
-        membership: "has-collaborators",
-      })
-    ).toEqual(["changeDatabase", "queryDatabase"]);
-  });
-
-  test.each([
-    ["query-data", ["queryDatabase", "changeDatabase", "members"]],
-    ["just-exploring", ["queryDatabase", "changeDatabase", "members"]],
-    ["create-database-change", ["changeDatabase", "queryDatabase", "members"]],
-  ] as const)("orders the next steps for the goal %s", (goal, steps) => {
-    expect(
-      getProjectHomeNextSteps({ ...input, database: "present", goal })
-    ).toEqual(steps);
-  });
-
-  test("does not lead with a query the member cannot run, whatever their goal", () => {
-    expect(
-      getProjectHomeNextSteps({
-        ...input,
-        database: "present",
-        goal: "query-data",
-        canQueryDatabase: false,
-      })
-    ).toEqual(["changeDatabase", "members"]);
-  });
-
-  test("only offers querying alongside a database change when SQL Editor is available", () => {
-    expect(
-      getProjectHomeNextSteps({
-        ...input,
-        database: "present",
-        canQueryDatabase: false,
-      })
-    ).toEqual(["changeDatabase", "members"]);
-    expect(
-      getProjectHomeNextSteps({
-        ...input,
-        database: "present",
-        canCreateChange: false,
-      })
-    ).toEqual(["members"]);
-  });
+  test.each(["has-collaborators", "unknown"] as const)(
+    "does not duplicate Query or Database Change commands when membership is %s",
+    (membership) => {
+      expect(
+        getProjectHomeNextSteps({
+          ...input,
+          database: "present",
+          membership,
+        })
+      ).toEqual([]);
+    }
+  );
 
   test("hides setup after the first database-change rollout", () => {
     expect(
@@ -194,9 +157,9 @@ describe("getProjectHomeNextSteps", () => {
       getProjectHomeNextSteps({
         ...input,
         database: "present",
-        canCreateChange: false,
+        canManageMembers: false,
       })
-    ).toEqual(["members"]);
+    ).toEqual([]);
   });
 
   test("does not show project setup on the default project", () => {

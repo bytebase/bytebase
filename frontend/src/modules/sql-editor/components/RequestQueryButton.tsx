@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useAppProject } from "@/hooks/useAppProject";
 import { cn } from "@/lib/utils";
 import { RequestRoleSheet } from "@/modules/access-control/RequestRoleSheet";
+import { getQueryAccessRequest } from "@/modules/sql-editor/model/queryAccessRequest";
 import { getDefaultQueryRole } from "@/modules/sql-editor/model/requestQueryRole";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import { useAppStore } from "@/stores/app";
@@ -65,24 +66,18 @@ export function RequestQueryButton({
     [roleList, permissionDeniedDetail.requiredPermissions, hasCustomRoleFeature]
   );
 
-  const useJIT = useMemo(
+  const request = useMemo(
     () =>
-      !!project?.allowJustInTimeAccess &&
-      permissionDeniedDetail.requiredPermissions.every(
-        (perm) => perm === "bb.sql.select" || perm === "bb.sql.info"
+      getQueryAccessRequest(
+        project,
+        permissionDeniedDetail.requiredPermissions
       ),
     [project, permissionDeniedDetail.requiredPermissions]
   );
-
-  const requiredPermission: Permission = useJIT
-    ? "bb.accessGrants.create"
-    : "bb.issues.create";
-
-  const requiredFeature = useJIT
-    ? PlanFeature.FEATURE_JIT
-    : PlanFeature.FEATURE_REQUEST_ROLE_WORKFLOW;
-
-  const hasRequestFeature = useAppStore((s) => s.hasFeature(requiredFeature));
+  const useJIT = request?.kind === "accessGrant";
+  const hasRequestFeature = useAppStore((s) =>
+    request ? s.hasFeature(request.requiredFeature) : false
+  );
 
   const missingResources = useMemo((): DatabaseResource[] => {
     const resources: DatabaseResource[] = [];
@@ -94,8 +89,6 @@ export function RequestQueryButton({
     }
     return resources;
   }, [permissionDeniedDetail.resources]);
-
-  const available = !!project?.allowRequestRole || useJIT;
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -123,12 +116,14 @@ export function RequestQueryButton({
     }
   };
 
-  if (!available) {
+  if (!request) {
     return null;
   }
+  const { requiredPermission, requiredFeature } = request;
+  const compactAction = size === "sm" && !text;
 
   return (
-    <div>
+    <div className={compactAction ? "flex min-w-0 max-w-full" : undefined}>
       <PermissionGuard permissions={[requiredPermission]} project={project}>
         {({ disabled }) => (
           <Button
@@ -137,14 +132,22 @@ export function RequestQueryButton({
             disabled={disabled || !hasRequestFeature}
             onClick={handleClick}
             className={cn(
-              "gap-x-1",
-              text && "text-accent hover:bg-transparent hover:text-accent-hover"
+              compactAction
+                ? "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                : "gap-x-1",
+              text && "text-accent hover:bg-transparent hover:text-main"
             )}
           >
             {hasRequestFeature ? (
-              <ShieldUser className="size-4" />
+              <ShieldUser
+                className={compactAction ? "size-3.5 shrink-0" : "size-4"}
+              />
             ) : (
-              <FeatureBadge clickable={false} feature={requiredFeature} />
+              <FeatureBadge
+                className="inline-flex text-inherit"
+                clickable={false}
+                feature={requiredFeature}
+              />
             )}
             {useJIT
               ? t("sql-editor.request-query")

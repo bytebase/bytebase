@@ -17,6 +17,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -485,6 +486,98 @@ func TestAuditRowCarriesMCPDelegationProvenance(t *testing.T) {
 	})
 }
 
+func TestAuditRowCarriesFederatedIdentity(t *testing.T) {
+	t.Parallel()
+	federated := &common.FederatedIdentity{
+		Issuer:  "https://token.actions.githubusercontent.com",
+		Subject: "repo:my-org/app:ref:refs/heads/main",
+	}
+	want := &storepb.FederatedIdentity{Issuer: federated.Issuer, Subject: federated.Subject}
+	in := NewAuditInterceptor(nil, "test-secret", &config.Profile{})
+
+	t.Run("a call made with an exchanged token", func(t *testing.T) {
+		t.Parallel()
+		ctx := newAuditTestContext(&common.AuthContext{
+			Audit:             true,
+			Resources:         []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace}},
+			FederatedIdentity: federated,
+		})
+		rows, err := in.buildAuditRows(ctx, &auditEntry{
+			request: &v1pb.QueryRequest{Name: "instances/i/databases/d"},
+			method:  "/bytebase.v1.SQLService/Query",
+		})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.True(t, proto.Equal(want, rows[0].payload.GetFederatedIdentity()))
+	})
+
+	t.Run("any other call carries none", func(t *testing.T) {
+		t.Parallel()
+		ctx := newAuditTestContext(&common.AuthContext{
+			Audit:     true,
+			Resources: []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace}},
+		})
+		rows, err := in.buildAuditRows(ctx, &auditEntry{
+			request: &v1pb.QueryRequest{Name: "instances/i/databases/d"},
+			method:  "/bytebase.v1.SQLService/Query",
+		})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Nil(t, rows[0].payload.GetFederatedIdentity())
+	})
+
+	t.Run("a successful exchange names the identity and the workload behind it", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.WithValue(context.Background(), common.AuthContextKey, &common.AuthContext{
+			Audit:             true,
+			FederatedIdentity: federated,
+		})
+		rows, err := in.buildAuditRows(ctx, &auditEntry{
+			request:                 &v1pb.ExchangeTokenRequest{Email: "CI@workload.bytebase.com"},
+			response:                &v1pb.ExchangeTokenResponse{},
+			method:                  v1connect.AuthServiceExchangeTokenProcedure,
+			handlerAuditWorkspaceID: auditTestWorkspace,
+		})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, "workloadIdentities/ci@workload.bytebase.com", rows[0].payload.GetUser())
+		require.True(t, proto.Equal(want, rows[0].payload.GetFederatedIdentity()))
+	})
+
+	t.Run("a successful exchange names the identity even when another credential is sent", func(t *testing.T) {
+		t.Parallel()
+		ctx := newAuditTestContext(&common.AuthContext{
+			Audit:             true,
+			FederatedIdentity: federated,
+		})
+		rows, err := in.buildAuditRows(ctx, &auditEntry{
+			request:                 &v1pb.ExchangeTokenRequest{Email: "ci@workload.bytebase.com"},
+			response:                &v1pb.ExchangeTokenResponse{},
+			method:                  v1connect.AuthServiceExchangeTokenProcedure,
+			handlerAuditWorkspaceID: auditTestWorkspace,
+		})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, "workloadIdentities/ci@workload.bytebase.com", rows[0].payload.GetUser())
+		require.True(t, proto.Equal(want, rows[0].payload.GetFederatedIdentity()))
+	})
+
+	t.Run("a refused exchange names no actor", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.WithValue(context.Background(), common.AuthContextKey, &common.AuthContext{Audit: true})
+		rows, err := in.buildAuditRows(ctx, &auditEntry{
+			request:                 &v1pb.ExchangeTokenRequest{Email: "ci@workload.bytebase.com"},
+			method:                  v1connect.AuthServiceExchangeTokenProcedure,
+			handlerAuditWorkspaceID: auditTestWorkspace,
+			rerr:                    connect.NewError(connect.CodeUnauthenticated, errors.New("token validation failed")),
+		})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Empty(t, rows[0].payload.GetUser())
+		require.Nil(t, rows[0].payload.GetFederatedIdentity())
+	})
+}
+
 // TestAuditParentsDeduplicated pins that an audited call writes ONE row per
 // distinct parent. Batch requests repeat the same project resource once per
 // item; without dedup, a single batch call naming N items would write N
@@ -589,7 +682,7 @@ func TestAuditSinks(t *testing.T) {
 		return func(ctx context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
 			switch outcome {
 			case outcomeRefusedInHandler:
-				setPermissionDenied(ctx)
+				common.SetPermissionDenied(ctx)
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 			case outcomeFailedInHandler:
 				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("setting is locked"))

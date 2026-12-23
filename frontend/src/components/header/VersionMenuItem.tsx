@@ -7,29 +7,21 @@ import {
   useSubscription,
   useWorkspacePermission,
 } from "@/hooks/useAppState";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { planTitleKey } from "@/types/plan";
 
 export function VersionMenuItem({ onCloseMenu }: { onCloseMenu: () => void }) {
   const { t } = useTranslation();
   const serverInfo = useServerInfo();
-  const { subscription } = useSubscription();
+  const { subscription, isSaaSMode } = useSubscription();
   const canManageSettings = useWorkspacePermission("bb.settings.set");
 
   const version = serverInfo?.version ?? "";
   const gitCommitBE = serverInfo?.gitCommit || "unknown";
   const gitCommitFE = import.meta.env.GIT_COMMIT || "unknown";
-  const currentPlan = subscription?.plan ?? PlanType.FREE;
-
-  const planLabel = useMemo(() => {
-    switch (currentPlan) {
-      case PlanType.TEAM:
-        return t("subscription.plan.team.title");
-      case PlanType.ENTERPRISE:
-        return t("subscription.plan.enterprise.title");
-      default:
-        return t("subscription.plan.free.title");
-    }
-  }, [currentPlan, t]);
+  const planLabel = t(
+    planTitleKey(subscription?.plan, isSaaSMode) ??
+      "settings.sidebar.subscription"
+  );
 
   const formattedVersion = useMemo(() => {
     if (version && version.split(".").length === 3) {

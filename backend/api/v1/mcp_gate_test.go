@@ -119,7 +119,6 @@ func TestForbiddenClassMembership(t *testing.T) {
 		v1connect.IdentityProviderServiceCreateIdentityProviderProcedure,
 		v1connect.IdentityProviderServiceUpdateIdentityProviderProcedure,
 		v1connect.IdentityProviderServiceTestIdentityProviderProcedure,
-		v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
 		v1connect.WorkloadIdentityServiceUpdateWorkloadIdentityProcedure,
 		v1connect.SettingServiceTestEmailSettingProcedure,
 		v1connect.UserServiceUpdateEmailProcedure,
@@ -176,7 +175,6 @@ func TestForbiddenClassMembership(t *testing.T) {
 		v1connect.IdentityProviderServiceCreateIdentityProviderProcedure: v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS,
 		v1connect.IdentityProviderServiceUpdateIdentityProviderProcedure: v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS,
 		v1connect.IdentityProviderServiceTestIdentityProviderProcedure:   v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS,
-		v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure: v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS,
 		v1connect.WorkloadIdentityServiceUpdateWorkloadIdentityProcedure: v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS,
 		v1connect.SettingServiceTestEmailSettingProcedure:                v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS,
 		v1connect.InstanceServiceUpdateDataSourceProcedure:               v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS,
@@ -196,10 +194,7 @@ func TestForbiddenClassMembership(t *testing.T) {
 // fail.
 
 // The serving table this lint holds the classification against is
-// mcpServingClasses, the one the gate evaluates — not a copy. 1b-1 declared it
-// here as a specification with a note that the gate PR had to lift it into the
-// code, because two copies would let this lint stay green while the runtime
-// rules drifted away from it. This is that lift.
+// auth.MCPServingClasses, the one the gate evaluates.
 
 // checkEveryMethodIsClassified is the clause that ends the whack-a-mole. A new
 // RPC arrives unannotated, which is UNSPECIFIED, which fails the build — so it
@@ -255,7 +250,7 @@ func checkReasonsMatchTheClass(rows []mcpClassification, wording map[v1pb.MCPDen
 }
 
 // mcpDeniedClasses is the other half of the same decision: the classes no mode
-// serves. Held against mcpServingClasses (mcp_gate.go) below.
+// serves. Held against auth.MCPServingClasses below.
 var mcpDeniedClasses = []v1pb.MCPMethodClass{v1pb.MCPMethodClass_FORBIDDEN, v1pb.MCPMethodClass_EXCLUDED}
 
 // checkEveryClassHasAServingDecision proves that "no method is both denied and
@@ -329,7 +324,9 @@ func checkEveryClassHasAServingDecision(
 	for i := range modeValues.Len() {
 		value := modeValues.Get(i)
 		mode := storepb.MCPSetting_Capability(value.Number())
-		if mode == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
+		// PROJECT_LIMITED marks a stored limit; the mode it serves is the one
+		// inside the limit (store.MCPMode).
+		if mode == storepb.MCPSetting_CAPABILITY_UNSPECIFIED || mode == storepb.MCPSetting_PROJECT_LIMITED {
 			continue
 		}
 		if _, ok := serving[mode]; !ok {
@@ -369,7 +366,7 @@ func TestLintEveryClassHasAServingDecision(t *testing.T) {
 	t.Parallel()
 	classes, modes := mcpEnums(t)
 	require.Empty(t, checkEveryClassHasAServingDecision(
-		mcpClassificationsFromDescriptors(t), mcpServingClasses, mcpDeniedClasses, classes, modes))
+		mcpClassificationsFromDescriptors(t), auth.MCPServingClasses(), mcpDeniedClasses, classes, modes))
 }
 
 // TestLintRefusedClassesMatchTheServingTable is what lets a second package
@@ -382,7 +379,7 @@ func TestLintEveryClassHasAServingDecision(t *testing.T) {
 func TestLintRefusedClassesMatchTheServingTable(t *testing.T) {
 	t.Parallel()
 	served := map[v1pb.MCPMethodClass]bool{}
-	for _, classes := range mcpServingClasses {
+	for _, classes := range auth.MCPServingClasses() {
 		for _, class := range classes {
 			served[class] = true
 		}
@@ -407,7 +404,7 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 	for i := range values.Len() {
 		capability := storepb.MCPSetting_Capability(values.Get(i).Number())
 		verdict := auth.ClassifyMCPCeiling(&storepb.MCPSetting{Capability: capability}, nil)
-		require.Equal(t, len(mcpServingClasses[capability]) > 0, verdict == auth.MCPCeilingServes,
+		require.Equal(t, len(auth.MCPServingClasses()[capability]) > 0, verdict == auth.MCPCeilingServes,
 			"%v: the serving table and auth.ClassifyMCPCeiling disagree about whether this ceiling serves anything", capability)
 	}
 	// A stored number no release ever wrote is refused too, and it cannot come
@@ -420,28 +417,25 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 }
 
 // TestMCPCapabilityEnumsAgree is what lets the lint above read one enum and the
-// gate read the other. The settings API writes the v1 ceiling, the setting row
-// stores the store ceiling, and the conversion between them is by number
-// (setting_service_converter.go). If the two ever disagree — a mode added to
-// one, a number reused — a customer could set a ceiling the gate would read as
-// something else entirely, and every serving decision above would be about the
-// wrong vocabulary.
+// gate read the other.
 func TestMCPCapabilityEnumsAgree(t *testing.T) {
 	t.Parallel()
 	v1Values := v1pb.MCPSetting_Capability(0).Descriptor().Values()
-	storeValues := storepb.MCPSetting_Capability(0).Descriptor().Values()
-
-	byNumber := func(values protoreflect.EnumValueDescriptors) map[int32]string {
-		out := map[int32]string{}
-		for i := range values.Len() {
-			value := values.Get(i)
-			out[int32(value.Number())] = string(value.Name())
-		}
-		return out
+	for i := range v1Values.Len() {
+		mode := v1pb.MCPSetting_Capability(v1Values.Get(i).Number())
+		stored := convertToStoreMCPCapability(mode)
+		require.Equal(t, mode.String(), stored.String(), "API mode %v stores as %v", mode, stored)
+		require.Equal(t, mode, convertToV1MCPCapability(stored), "stored mode %v reads back as another", stored)
 	}
-	require.Equal(t, byNumber(v1Values), byNumber(storeValues),
-		"the API ceiling enum and the stored ceiling enum must name the same numbers; "+
-			"they convert by number and the gate reads the stored one")
+	storeValues := storepb.MCPSetting_Capability(0).Descriptor().Values()
+	for i := range storeValues.Len() {
+		stored := storepb.MCPSetting_Capability(storeValues.Get(i).Number())
+		if stored == storepb.MCPSetting_PROJECT_LIMITED {
+			require.Equal(t, v1pb.MCPSetting_CAPABILITY_UNSPECIFIED, convertToV1MCPCapability(stored))
+			continue
+		}
+		require.Equal(t, stored.String(), convertToV1MCPCapability(stored).String(), "stored mode %v has no API mode", stored)
+	}
 }
 
 // TestLintClausesFireWhenBroken is the RED half: one mutation per clause,
@@ -556,7 +550,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 	t.Run("a row carrying an undecided class fails", func(t *testing.T) {
 		rows := []mcpClassification{{procedure: "/p", class: v1pb.MCPMethodClass(9999)}}
 		require.Equal(t, []string{"/p: carries 9999, which has no serving decision"},
-			checkEveryClassHasAServingDecision(rows, mcpServingClasses, mcpDeniedClasses, classes, modes))
+			checkEveryClassHasAServingDecision(rows, auth.MCPServingClasses(), mcpDeniedClasses, classes, modes))
 	})
 }
 
@@ -715,6 +709,7 @@ func TestTheApprovalReadsAreServed(t *testing.T) {
 		v1connect.WorkspaceServiceGetIamPolicyProcedure,
 		v1connect.GroupServiceGetGroupProcedure,
 		v1connect.GroupServiceListGroupsProcedure,
+		v1connect.GroupServiceSearchGroupsProcedure,
 		v1connect.GroupServiceBatchGetGroupsProcedure,
 		v1connect.RoleServiceGetRoleProcedure,
 		v1connect.RoleServiceListRolesProcedure,
@@ -940,6 +935,161 @@ func TestMCPGateServesASettingUpdateOnlyWithItsConfirmation(t *testing.T) {
 	})
 }
 
+func TestMCPGateServesAnInstanceCreationOnlyWithItsConfirmation(t *testing.T) {
+	const instance = "projects/hr/instances/hr-staging"
+	write := classContext(v1pb.MCPMethodClass_WRITE)
+	procedure := v1connect.InstanceServiceCreateInstanceProcedure
+	request := func(parent *string, instanceID string) connect.AnyRequest {
+		return connect.NewRequest(&v1pb.CreateInstanceRequest{Parent: parent, InstanceId: instanceID, Instance: &v1pb.Instance{}})
+	}
+	confirmed := func(procedure, name string) context.Context {
+		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
+	}
+
+	t.Run("an unconfirmed request, as call_api sends it, is refused", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), write, procedure, request(new("projects/hr"), "hr-staging"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+		require.Contains(t, got.err.Error(), "administer_workspace", "the denial must name the tool that can confirm")
+		require.Contains(t, got.err.Error(), "Bytebase console", "the denial must name where other instances are added")
+		require.True(t, got.auditMarked)
+	})
+
+	t.Run("the confirmed request is served", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, instance), t, readWriteCeiling(), write, procedure, request(new("projects/hr"), "hr-staging"))
+		require.NoError(t, got.err)
+		require.True(t, got.dispatched)
+	})
+
+	for name, refused := range map[string]connect.AnyRequest{
+		"a confirmation for another instance ID is refused":              request(new("projects/hr"), "hr-prod"),
+		"a confirmation for another project is refused":                  request(new("projects/finance"), "hr-staging"),
+		"a workspace instance with the confirmed ID is refused":          request(nil, "hr-staging"),
+		"a parent that names no project matches no confirmation, either": request(new("hr"), "hr-staging"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := invokeMCPGateFrom(confirmed(procedure, instance), t, readWriteCeiling(), write, procedure, refused)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+			require.False(t, got.dispatched)
+		})
+	}
+
+	t.Run("a confirmation for another procedure is refused", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(v1connect.SettingServiceUpdateSettingProcedure, instance), t, readWriteCeiling(), write, procedure, request(new("projects/hr"), "hr-staging"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+	})
+
+	t.Run("a confirmed request is still held to the ceiling", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, instance), t, readOnlyCeiling(), write, procedure, request(new("projects/hr"), "hr-staging"))
+		require.Error(t, got.err)
+		require.False(t, got.dispatched)
+	})
+}
+
+func TestMCPGateServesAnIdentityCreationOnlyWithItsConfirmation(t *testing.T) {
+	const identity = "workloadIdentities/hr-ci@hr.workload.bytebase.com"
+	write := classContext(v1pb.MCPMethodClass_WRITE)
+	procedure := v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure
+	request := func(parent, id string) connect.AnyRequest {
+		return connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{Parent: parent, WorkloadIdentityId: id, WorkloadIdentity: &v1pb.WorkloadIdentity{}})
+	}
+	confirmed := func(procedure, name string) context.Context {
+		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
+	}
+
+	t.Run("an unconfirmed request, as call_api sends it, is refused", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), write, procedure, request("projects/hr", "hr-ci"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+		require.Contains(t, got.err.Error(), "administer_workspace", "the denial must name the tool that can confirm")
+		require.Contains(t, got.err.Error(), "Bytebase console", "the denial must name where other identities are created")
+		require.True(t, got.auditMarked)
+	})
+
+	t.Run("the confirmed request is served", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, identity), t, readWriteCeiling(), write, procedure, request("projects/hr", "hr-ci"))
+		require.NoError(t, got.err)
+		require.True(t, got.dispatched)
+	})
+
+	for name, refused := range map[string]connect.AnyRequest{
+		"a confirmation for another identity ID is refused":      request("projects/hr", "finance-ci"),
+		"a confirmation for another project is refused":          request("projects/finance", "hr-ci"),
+		"a workspace identity with the confirmed ID is refused":  request("workspaces/ws-test", "hr-ci"),
+		"a parent that names no project matches no confirmation": request("hr", "hr-ci"),
+		"an empty identity ID matches no confirmation":           request("projects/hr", ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := invokeMCPGateFrom(confirmed(procedure, identity), t, readWriteCeiling(), write, procedure, refused)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+			require.False(t, got.dispatched)
+		})
+	}
+
+	t.Run("a confirmation naming the parent is refused", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, "projects/hr"), t, readWriteCeiling(), write, procedure, request("projects/hr", "hr-ci"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+	})
+
+	t.Run("a confirmation for another procedure is refused", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(v1connect.ProjectServiceSetIamPolicyProcedure, identity), t, readWriteCeiling(), write, procedure, request("projects/hr", "hr-ci"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+	})
+
+	t.Run("a confirmed request is still held to the ceiling", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, identity), t, readOnlyCeiling(), write, procedure, request("projects/hr", "hr-ci"))
+		require.Error(t, got.err)
+		require.False(t, got.dispatched)
+	})
+}
+
+func TestMCPGateServesARoleGrantOnlyWithItsConfirmation(t *testing.T) {
+	write := classContext(v1pb.MCPMethodClass_WRITE)
+	procedure := v1connect.ProjectServiceSetIamPolicyProcedure
+	request := func(resource string) connect.AnyRequest {
+		return connect.NewRequest(&v1pb.SetIamPolicyRequest{Resource: resource, Policy: &v1pb.IamPolicy{}})
+	}
+	confirmed := func(procedure, name string) context.Context {
+		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
+	}
+
+	t.Run("an unconfirmed request, as call_api sends it, is refused", func(t *testing.T) {
+		got := invokeMCPGate(t, readWriteCeiling(), write, procedure, request("projects/hr"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+		require.Contains(t, got.err.Error(), "IAM policy changes over MCP only when administer_workspace grants a workload identity it creates its role")
+		require.Contains(t, got.err.Error(), "Change other members, roles and conditions signed in to the Bytebase console")
+		require.True(t, got.auditMarked)
+	})
+
+	t.Run("the confirmed request is served", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, "projects/hr"), t, readWriteCeiling(), write, procedure, request("projects/hr"))
+		require.NoError(t, got.err)
+		require.True(t, got.dispatched)
+	})
+
+	t.Run("a confirmation for another project is refused", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, "projects/hr"), t, readWriteCeiling(), write, procedure, request("projects/finance"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+	})
+
+	t.Run("a confirmation for the identity's create is refused", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, "projects/hr"), t, readWriteCeiling(), write, procedure, request("projects/hr"))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+		require.False(t, got.dispatched)
+	})
+
+	t.Run("a confirmed request is still held to the ceiling", func(t *testing.T) {
+		got := invokeMCPGateFrom(confirmed(procedure, "projects/hr"), t, readOnlyCeiling(), write, procedure, request("projects/hr"))
+		require.Error(t, got.err)
+		require.False(t, got.dispatched)
+	})
+}
+
 // TestDeprecatedSQLServiceAliasesMatchTheirCanonicalMethod pins the three
 // query-history RPCs that SQLService still carries as deprecated aliases of
 // QueryHistoryService. They have no HTTP binding, but the MCP surface indexes
@@ -1045,7 +1195,7 @@ type mcpGateStore struct {
 	err     error
 }
 
-func (s mcpGateStore) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+func (s mcpGateStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -1093,7 +1243,7 @@ func invokeMCPGateFrom(ctx context.Context, t *testing.T, stores mcpSettingsRead
 		ctx = context.WithValue(ctx, common.AuthContextKey, authCtx)
 	}
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, auditTestWorkspace)
-	ctx = withSetPermissionDenied(ctx, func() { out.auditMarked = true })
+	ctx = common.WithSetPermissionDenied(ctx, func() { out.auditMarked = true })
 	_, out.err = NewInternalMCPGateInterceptor(stores).WrapUnary(next)(ctx,
 		&specRequest{AnyRequest: req, procedure: procedure})
 	return out
@@ -1341,7 +1491,7 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 		wayOut    []string
 		notWayOut string
 	}{
-		v1pb.Issue_ROLE_GRANT:   {[]string{"whatever the approval rules say", "request_access_grant", "Bytebase console"}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
+		v1pb.Issue_ROLE_GRANT:   {[]string{"do not file role requests", "whatever the approval rules say", "request_access_grant", "Bytebase console"}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
 		v1pb.Issue_ACCESS_GRANT: {[]string{v1connect.AccessGrantServiceCreateAccessGrantProcedure, "request_access_grant"}, mcpConsoleWayOut},
 	} {
 		t.Run("CreateIssue refuses "+issueType.String(), func(t *testing.T) {
@@ -1707,8 +1857,8 @@ type mcpDenialRequestReview struct {
 // The decision is keyed on (method, field), not on the field name alone. A name
 // exempted globally is an exemption for every future method that happens to
 // reuse it, which is the same silent admission the exercise is trying to close:
-// `schema` looks inert next to `name` and `parent`, and on DiffSchema it is the
-// caller's entire DDL body.
+// `query` looks inert next to `name` and `parent`, and on ListIssues it is free
+// text the caller wrote.
 //
 // This exists because the first sweep was done by reading, and reading missed
 // ListInstanceDatabase — whose request carries an entire Instance, and with it
@@ -1756,8 +1906,7 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 		"recorded: the caller's own proposed schema, which is the subject of the call",
 	},
 	v1connect.DatabaseServiceDiffSchemaProcedure: {
-		[]string{"changelog", "schema"},
-		"recorded: the caller's own proposed schema, or the changelog it named",
+		[]string{"changelog", "database"}, "recorded: resource names",
 	},
 	v1connect.DatabaseServiceGetSchemaStringProcedure: {
 		[]string{"metadata", "object", "schema", "type"},
@@ -1833,10 +1982,9 @@ var mcpDenialRequestsUnderReview = map[string]mcpDenialRequestReview{
 // — `page_token` is an opaque cursor on every method that has one, by
 // definition.
 //
-// Nothing else is exempt by name, and the near misses are the reason. `schema`
-// looks like vocabulary and is DiffSchema's entire DDL body; `query` looks like
-// `filter` and is free text the caller wrote. A field means whatever its own
-// RPC decided, so it is reviewed per method above.
+// Nothing else is exempt by name, and the near misses are the reason. `query`
+// looks like `filter` and is free text the caller wrote. A field means whatever
+// its own RPC decided, so it is reviewed per method above.
 var mcpAIPRequestFields = map[string]bool{
 	"name": true, "parent": true, "filter": true, "order_by": true,
 	"page_size": true, "page_token": true, "show_deleted": true, "view": true,
@@ -1926,7 +2074,7 @@ func TestRejectMCPOriginatedGrantIssue(t *testing.T) {
 		notWayOut string
 	}{
 		"an MCP session may not create a role grant": {mcpCtx, v1pb.Issue_ROLE_GRANT,
-			[]string{"whatever the approval rules say", "request_access_grant", "Bytebase console"}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
+			[]string{"do not file role requests", "whatever the approval rules say", "request_access_grant", "Bytebase console"}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
 		"an MCP session may not create an access grant": {mcpCtx, v1pb.Issue_ACCESS_GRANT,
 			[]string{v1connect.AccessGrantServiceCreateAccessGrantProcedure, "request_access_grant"}, mcpConsoleWayOut},
 		"an MCP session may not create an unknown type": {mcpCtx, v1pb.Issue_Type(9999), []string{mcpConsoleWayOut}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},

@@ -42,10 +42,7 @@ const (
 
 // Issue object of issue.
 type Issue struct {
-	ID          int64
 	Name        string
-	Status      string
-	Type        string
 	Description string
 	Creator     Creator
 }
@@ -56,7 +53,6 @@ type Creator struct {
 }
 
 type Rollout struct {
-	UID   int
 	Title string
 }
 
@@ -75,10 +71,8 @@ type Context struct {
 	TitleZh     string
 	Description string
 	Link        string
-	ActorID     int
 	ActorName   string
 	ActorEmail  string
-	CreatedTS   int64
 	Issue       *Issue
 	Rollout     *Rollout
 	Project     *Project
@@ -88,20 +82,8 @@ type Context struct {
 	DirectMessage bool
 	IMSetting     *storepb.AppIMSetting
 
-	// Event-specific data
-	FailedTasks []FailedTaskInfo
-
 	// Environment is the environment resource ID (e.g., "environments/prod").
 	Environment string
-}
-
-// FailedTaskInfo contains information about a failed task.
-type FailedTaskInfo struct {
-	Name         string
-	Instance     string
-	Database     string
-	ErrorMessage string
-	FailedAt     string
 }
 
 // Receiver is the webhook receiver.

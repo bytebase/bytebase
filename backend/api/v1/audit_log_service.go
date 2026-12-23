@@ -33,16 +33,15 @@ func NewAuditLogService(store *store.Store, licenseService *enterprise.LicenseSe
 
 func (s *AuditLogService) SearchAuditLogs(ctx context.Context, request *connect.Request[v1pb.SearchAuditLogsRequest]) (*connect.Response[v1pb.SearchAuditLogsResponse], error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_AUDIT_LOG); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+	retentionCutoff, err := s.licenseService.GetAuditLogRetentionCutoff(ctx, workspaceID)
+	if err != nil {
+		return nil, featureAccessError(err)
 	}
 	filterQ, err := store.GetSearchAuditLogsFilter(request.Msg.Filter)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	// Apply retention-based filtering based on the plan
-	retentionCutoff := s.licenseService.GetAuditLogRetentionCutoff(ctx, workspaceID)
 	if retentionCutoff != nil {
 		filterQ = store.ApplyRetentionFilter(filterQ, retentionCutoff)
 	}
@@ -108,9 +107,6 @@ func (s *AuditLogService) SearchAuditLogs(ctx context.Context, request *connect.
 }
 
 func (s *AuditLogService) ExportAuditLogs(ctx context.Context, request *connect.Request[v1pb.ExportAuditLogsRequest]) (*connect.Response[v1pb.ExportAuditLogsResponse], error) {
-	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_AUDIT_LOG); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
-	}
 	if request.Msg.Filter == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("filter is required to export audit logs"))
 	}
@@ -177,18 +173,19 @@ func convertToAuditLogs(auditLogs []*store.AuditLog) []*v1pb.AuditLog {
 
 func convertToAuditLog(l *store.AuditLog) *v1pb.AuditLog {
 	return &v1pb.AuditLog{
-		Name:          fmt.Sprintf("%s/%s%s", l.Payload.Parent, common.AuditLogPrefix, l.ResourceID),
-		CreateTime:    timestamppb.New(l.CreatedAt),
-		Actor:         l.Payload.User,
-		Method:        l.Payload.Method,
-		Severity:      convertToAuditLogSeverity(l.Payload.Severity),
-		Resource:      l.Payload.Resource,
-		Request:       l.Payload.Request,
-		Response:      l.Payload.Response,
-		Status:        l.Payload.Status,
-		Latency:       l.Payload.Latency,
-		ServiceData:   l.Payload.ServiceData,
-		McpDelegation: convertToMCPDelegation(l.Payload.McpDelegation),
+		Name:              fmt.Sprintf("%s/%s%s", l.Payload.Parent, common.AuditLogPrefix, l.ResourceID),
+		CreateTime:        timestamppb.New(l.CreatedAt),
+		Actor:             l.Payload.User,
+		Method:            l.Payload.Method,
+		Severity:          convertToAuditLogSeverity(l.Payload.Severity),
+		Resource:          l.Payload.Resource,
+		Request:           l.Payload.Request,
+		Response:          l.Payload.Response,
+		Status:            l.Payload.Status,
+		Latency:           l.Payload.Latency,
+		ServiceData:       l.Payload.ServiceData,
+		McpDelegation:     convertToMCPDelegation(l.Payload.McpDelegation),
+		FederatedIdentity: convertToFederatedIdentity(l.Payload.FederatedIdentity),
 	}
 }
 
@@ -205,6 +202,13 @@ func convertToMCPDelegation(d *storepb.MCPDelegation) *v1pb.MCPDelegation {
 		ClientId:      d.ClientId,
 		CorrelationId: d.CorrelationId,
 	}
+}
+
+func convertToFederatedIdentity(f *storepb.FederatedIdentity) *v1pb.FederatedIdentity {
+	if f == nil {
+		return nil
+	}
+	return &v1pb.FederatedIdentity{Issuer: f.Issuer, Subject: f.Subject}
 }
 
 func convertToAuditLogSeverity(s storepb.AuditLog_Severity) v1pb.AuditLog_Severity {

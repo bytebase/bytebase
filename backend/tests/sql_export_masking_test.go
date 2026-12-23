@@ -3,7 +3,6 @@ package tests
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/alexmullins/zip"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -23,7 +23,24 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 	a := require.New(t)
 	ctl, ctx := startWorkspace(context.Background(), t)
 
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	// Clear the workspace's seeded default masking rules so the legacy column-level
+	// MD5Mask semantic type fallback applies directly (non-idempotent hash check).
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	a.NoError(err)
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		Policy: &v1pb.Policy{
+			Name: workspace.Msg.Name + "/policies/masking_rule",
+			Type: v1pb.PolicyType_MASKING_RULE,
+			Policy: &v1pb.Policy_MaskingRulePolicy{
+				MaskingRulePolicy: &v1pb.MaskingRulePolicy{},
+			},
+		},
+		AllowMissing: true,
+		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
+	}))
+	a.NoError(err)
+
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_SEMANTIC_TYPES.String(),
@@ -44,32 +61,9 @@ func TestSQLExportMatchesQueryMasking(t *testing.T) {
 	}))
 	a.NoError(err)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("export-masking"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "Export masking",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{sharedPgTarget(t).adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-	databaseName := generateRandomString("maskdb")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, databaseName, ""))
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
+	database := ctl.createTestDatabase(ctx, t)
 
-	setup, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("CREATE TABLE employee(id INT PRIMARY KEY, secret TEXT); INSERT INTO employee VALUES (1, 'plain');")},
-	}))
-	a.NoError(err)
-	a.NoError(ctl.changeDatabase(ctx, ctl.project, database, setup.Msg, false))
+	ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE employee(id INT PRIMARY KEY, secret TEXT); INSERT INTO employee VALUES (1, 'plain');")
 	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
 		Catalog: &v1pb.DatabaseCatalog{
 			Name: database.Name + "/catalog",

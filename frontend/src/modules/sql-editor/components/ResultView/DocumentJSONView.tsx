@@ -7,7 +7,7 @@ import type {
   ITextModel,
   MonacoModule,
 } from "@/components/monaco/types";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ import {
 import { normalizeSearchQuery } from "./detail-panel-search";
 
 interface DocumentJSONViewProps {
+  className?: string;
   result: QueryResult;
   disallowCopyingData: boolean;
   compact: boolean;
@@ -50,6 +51,7 @@ const findDocumentIndex = (
 };
 
 export function DocumentJSONView({
+  className,
   result,
   disallowCopyingData,
   compact,
@@ -233,7 +235,8 @@ export function DocumentJSONView({
       aria-label={t("sql-editor.json-view")}
       className={cn(
         "relative w-full min-h-0 overflow-hidden border border-control-border",
-        compact ? "h-80" : "flex-1"
+        compact ? "h-80" : "flex-1",
+        className
       )}
       onMouseLeave={() => updateCopyAction(cursorLineNumberRef.current)}
       onCopyCapture={(event) => {
@@ -268,20 +271,27 @@ export function DocumentJSONView({
           className="absolute z-10"
           style={{ left: copyAction.left, top: copyAction.top }}
         >
-          <Tooltip content={t("common.copy")} side="left">
-            <Button
-              size="xs"
-              appearance="outline"
-              className="w-6 bg-background p-0 shadow-sm"
-              aria-label={t("common.copy")}
-              onClick={() => void handleCopyDocument(copyAction.documentIndex)}
-            >
-              {copiedDocumentIndex === copyAction.documentIndex ? (
-                <CheckIcon className="size-3.5" />
-              ) : (
-                <CopyIcon className="size-3.5" />
-              )}
-            </Button>
+          <Tooltip
+            content={t("common.copy-document")}
+            side="left"
+            render={
+              <IconButton
+                icon={
+                  copiedDocumentIndex === copyAction.documentIndex
+                    ? CheckIcon
+                    : CopyIcon
+                }
+                size="xs"
+                appearance="outline"
+                className="bg-background shadow-sm"
+                aria-label={t("common.copy-document")}
+                onClick={() =>
+                  void handleCopyDocument(copyAction.documentIndex)
+                }
+              />
+            }
+          >
+            {null}
           </Tooltip>
         </div>
       )}

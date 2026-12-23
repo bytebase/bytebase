@@ -3,6 +3,22 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "Physical street or mailing address",
+            "title": "Address"
+          },
+          "bb-bank_account": {
+            "description": "Bank account or IBAN number",
+            "title": "Bank Account"
+          },
+          "bb-birth_date": {
+            "description": "Date of birth",
+            "title": "Birth Date"
+          },
+          "bb-credit_card": {
+            "description": "Payment card number",
+            "title": "Credit Card"
+          },
           "bb-default": {
             "algorithm": {
               "description": "All values will be masked as \"******\"",
@@ -18,6 +34,34 @@
             },
             "description": "Default partial type with partial masking",
             "title": "Default Partial"
+          },
+          "bb-email": {
+            "description": "Email address",
+            "title": "Email"
+          },
+          "bb-ip_address": {
+            "description": "IPv4 or IPv6 network address",
+            "title": "IP Address"
+          },
+          "bb-national_id": {
+            "description": "Government-issued national ID or Social Security Number",
+            "title": "National ID"
+          },
+          "bb-person_name": {
+            "description": "Personal name",
+            "title": "Person Name"
+          },
+          "bb-phone": {
+            "description": "Telephone or mobile number",
+            "title": "Phone"
+          },
+          "bb-secret": {
+            "description": "Password, API key, token, or private credential",
+            "title": "Secret"
+          },
+          "bb-sensitive": {
+            "description": "General sensitive data",
+            "title": "Sensitive"
           }
         }
       }
@@ -215,7 +259,7 @@
       },
       "FEATURE_PRE_DEPLOYMENT_SQL_REVIEW": {
         "desc": "Enforce SQL best practices with 100+ lint rules and schema consistency checks.",
-        "title": "SQL review"
+        "title": "Rule-based SQL review"
       },
       "FEATURE_PROGRESSIVE_ENVIRONMENT_DEPLOYMENT": {
         "desc": "Deploy changes progressively through different environments.",
@@ -313,42 +357,15 @@
     "purchase": {
       "features": {
         "enterprise": {
-          "2fa": "2FA & advanced authentication policies",
           "approval": "Risk assessment & approval workflows",
           "audit-log": "Full audit logging",
-          "branding": "Custom branding & watermarking",
-          "custom-limits": "Custom user & instance limits",
-          "everything": "Everything in Pro, plus:",
-          "limits": "Custom limits based on needs",
-          "masking": "Data masking & classification",
-          "roles": "Custom roles & role request workflows",
-          "scim": "SCIM user provisioning & directory sync",
-          "secret": "External secret manager integration",
-          "sso": "Enterprise SSO (Custom OAuth2, OIDC, LDAP)",
           "support": "Dedicated support with SLA"
         },
         "free": {
           "backup": "Automatic backups & one-click rollback",
           "dcm": "Complete database change management",
           "git": "Git-based version control & schema migration",
-          "iam": "Basic IAM and security features",
-          "limits": "Up to 20 users and 10 instances",
-          "schema": "Schema diagrams & data export",
-          "sql-editor": "Web-based SQL editor with AI assistance",
-          "sql-review": "SQL review with 200+ rules",
           "support": "Community support"
-        },
-        "pro": {
-          "audit-log": "Limited audit logging",
-          "batch-query": "Batch query capabilities",
-          "db-groups": "Database groups",
-          "everything": "Everything in Free, plus:",
-          "groups": "User groups management",
-          "limits": "Unlimited users at $20/user/month, 10 instances",
-          "query-policy": "Query policies for governance",
-          "read-only": "Instance read-only connections",
-          "sso": "Google & GitHub SSO",
-          "support": "Email support"
         }
       }
     }

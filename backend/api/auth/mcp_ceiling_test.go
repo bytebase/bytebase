@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
 // TestClassifyMCPCeiling pins the one split three doors depend on.
@@ -89,4 +90,41 @@ func TestRefusalsDistinguishTheStoredStates(t *testing.T) {
 	}
 	require.Contains(t, MCPCeilingDisabled.Refusal(), "turned MCP access off")
 	require.Contains(t, MCPCeilingUnserved.Refusal(), "not one this build serves")
+}
+
+func TestRefuseMCPMethodByCeiling(t *testing.T) {
+	const procedure = "/bytebase.v1.IssueService/ApproveIssue"
+	ceiling := func(capability storepb.MCPSetting_Capability) *storepb.MCPSetting {
+		return &storepb.MCPSetting{Capability: capability}
+	}
+	for _, tt := range []struct {
+		name     string
+		settings *storepb.MCPSetting
+		err      error
+		class    v1pb.MCPMethodClass
+		// want is part of the reason, or empty when the ceiling serves the class.
+		want   string
+		policy bool
+	}{
+		{"read-write serves a write", ceiling(storepb.MCPSetting_READ_WRITE), nil, v1pb.MCPMethodClass_WRITE, "", false},
+		{"read-only serves a read", ceiling(storepb.MCPSetting_READ_ONLY), nil, v1pb.MCPMethodClass_READ, "", false},
+		{"read-only refuses a write", ceiling(storepb.MCPSetting_READ_ONLY), nil, v1pb.MCPMethodClass_WRITE, "is a WRITE method and this workspace's MCP capability ceiling is READ_ONLY, which serves READ methods", true},
+		{"disabled serves no method", ceiling(storepb.MCPSetting_DISABLED), nil, v1pb.MCPMethodClass_READ, "ceiling is DISABLED, which serves no method", true},
+		{"a value from a newer build", ceiling(99), nil, v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true},
+		{"the read failed", nil, errors.New("connection refused"), v1pb.MCPMethodClass_READ, MCPCeilingUnavailable.Refusal(), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RefuseMCPMethodByCeiling(tt.settings, tt.err, procedure, tt.class)
+			if tt.want == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			require.Contains(t, got.Reason, procedure)
+			require.Contains(t, got.Reason, tt.want)
+			require.Contains(t, got.Reason, MCPCeilingLocation)
+			require.NotContains(t, got.Reason, "connection refused")
+			require.Equal(t, tt.policy, got.IsPolicy())
+		})
+	}
 }

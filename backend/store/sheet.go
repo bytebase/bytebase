@@ -129,15 +129,12 @@ func (s *Store) getSheetsFull(ctx context.Context, sha256Hexes ...string) (map[s
 	// keys encode() produces all agree, and mixed-case duplicates collapse.
 	sha256Hexes = common.Uniq(validSheetSha256Hexes(sha256Hexes))
 	result := make(map[string]*SheetMessage, len(sha256Hexes))
-	misses := sha256Hexes
-	if s.enableCache {
-		misses = nil
-		for _, sha256Hex := range sha256Hexes {
-			if v, ok := s.sheetFullCache.Get(sha256Hex); ok {
-				result[sha256Hex] = v
-			} else {
-				misses = append(misses, sha256Hex)
-			}
+	var misses []string
+	for _, sha256Hex := range sha256Hexes {
+		if v, ok := s.sheetFullCache.Get(sha256Hex); ok {
+			result[sha256Hex] = v
+		} else {
+			misses = append(misses, sha256Hex)
 		}
 	}
 	if len(misses) == 0 {
@@ -150,9 +147,7 @@ func (s *Store) getSheetsFull(ctx context.Context, sha256Hexes ...string) (map[s
 	}
 	for sha256Hex, sheet := range fetched {
 		result[sha256Hex] = sheet
-		if s.enableCache {
-			s.sheetFullCache.Add(sha256Hex, sheet)
-		}
+		s.sheetFullCache.Add(sha256Hex, sheet)
 	}
 	return result, nil
 }

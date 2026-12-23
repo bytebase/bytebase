@@ -6,13 +6,11 @@ export const CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME = "resource.database_name";
 export const CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME = "resource.schema_name";
 export const CEL_ATTRIBUTE_RESOURCE_TABLE_NAME = "resource.table_name";
 export const CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME = "resource.column_name";
+export const CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE = "resource.semantic_type";
 export const CEL_ATTRIBUTE_RESOURCE_DB_ENGINE = "resource.db_engine";
 export const CEL_ATTRIBUTE_RESOURCE_DATABASE = "resource.database";
 export const CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL =
   "resource.classification_level";
-export const CEL_ATTRIBUTE_RESOURCE_DATABASE_LABELS =
-  "resource.database_labels";
-
 // CEL attribute names for statement scope.
 export const CEL_ATTRIBUTE_STATEMENT_AFFECTED_ROWS = "statement.affected_rows";
 export const CEL_ATTRIBUTE_STATEMENT_TABLE_ROWS = "statement.table_rows";

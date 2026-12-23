@@ -1,102 +1,66 @@
 package ghost
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	omnidriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
-func TestBinlogValidationResultGetUserFriendlyError(t *testing.T) {
+type fakeBinlogDriver struct {
+	db.Driver
+	access omnidriver.BinlogAccess
+	err    error
+}
+
+func (d *fakeBinlogDriver) BinlogAccess(context.Context) (omnidriver.BinlogAccess, error) {
+	return d.access, d.err
+}
+
+func TestValidateBinlogAccess(t *testing.T) {
 	tests := []struct {
-		name        string
-		result      *BinlogValidationResult
-		wantTitle   string
-		wantContent string
+		name   string
+		access omnidriver.BinlogAccess
+		err    error
+		want   string
 	}{
 		{
-			name: "valid result",
-			result: &BinlogValidationResult{
-				Valid: true,
-			},
-			wantTitle:   "",
-			wantContent: "",
+			name:   "readable",
+			access: omnidriver.BinlogAccess{Enabled: true, Listable: true, Granted: true, Format: "MIXED"},
 		},
 		{
-			name: "binlog status inaccessible",
-			result: &BinlogValidationResult{
-				Valid:         false,
-				BinlogEnabled: false,
-				Error:         errors.New("cannot access binary logs - ensure user has REPLICATION CLIENT privilege"),
-				FailureReason: binlogStatusInaccessible,
-			},
-			wantTitle:   "gh-ost migration prerequisites not met",
-			wantContent: "Cannot access binary log status. Ensure the Bytebase admin user has REPLICATION CLIENT privilege.",
+			name: "query failed",
+			err:  errors.New("failed to check user grants: access denied"),
+			want: "Validation failed: failed to check user grants: access denied",
 		},
 		{
 			name: "binary logging disabled",
-			result: &BinlogValidationResult{
-				Valid:         false,
-				BinlogEnabled: false,
-				Error:         errors.New("binary logging is not enabled on this MySQL instance"),
-				FailureReason: binlogDisabled,
-			},
-			wantTitle:   "gh-ost migration prerequisites not met",
-			wantContent: "Binary logging is not enabled on this MySQL instance.",
+			want: "Binary logging is not enabled on this MySQL instance.",
 		},
 		{
-			name: "missing replication privilege",
-			result: &BinlogValidationResult{
-				Valid:             false,
-				BinlogEnabled:     true,
-				HasPrivilege:      false,
-				MissingPrivileges: []string{"REPLICATION SLAVE"},
-				Error:             errors.New("user does not have REPLICATION SLAVE privilege required for gh-ost"),
-				FailureReason:     missingReplicationPrivilege,
-			},
-			wantTitle:   "gh-ost migration prerequisites not met",
-			wantContent: "Database user is missing required privilege: REPLICATION SLAVE\nPlease grant REPLICATION SLAVE or an equivalent replication privilege to the Bytebase admin user.",
+			name:   "binary logs inaccessible",
+			access: omnidriver.BinlogAccess{Enabled: true},
+			want:   "Cannot access binary log status. Ensure the Bytebase admin user has REPLICATION CLIENT privilege.",
 		},
 		{
-			name: "unsupported binlog format",
-			result: &BinlogValidationResult{
-				Valid:         false,
-				BinlogEnabled: true,
-				HasPrivilege:  true,
-				BinlogFormat:  "statement",
-				Error:         errors.New("binlog_format is statement, but gh-ost requires ROW or MIXED format"),
-				FailureReason: unsupportedBinlogFormat,
-			},
-			wantTitle:   "gh-ost migration prerequisites not met",
-			wantContent: "Current binlog_format is statement, but gh-ost requires ROW or MIXED format.\nPlease change it with:\nSET GLOBAL binlog_format='ROW'",
+			name:   "missing replication privilege",
+			access: omnidriver.BinlogAccess{Enabled: true, Listable: true},
+			want:   "Database user is missing required privilege: REPLICATION SLAVE\nPlease grant REPLICATION SLAVE or an equivalent replication privilege to the Bytebase admin user.",
 		},
 		{
-			name: "generic validation query failure",
-			result: &BinlogValidationResult{
-				Valid:         false,
-				BinlogEnabled: false,
-				Error:         errors.New("failed to check if binary logging is enabled: access denied"),
-				FailureReason: validationQueryFailed,
-			},
-			wantTitle:   "gh-ost migration prerequisites not met",
-			wantContent: "Validation failed: failed to check if binary logging is enabled: access denied",
-		},
-		{
-			name: "unknown invalid result falls back to error",
-			result: &BinlogValidationResult{
-				Valid: false,
-				Error: errors.New("unexpected validator failure"),
-			},
-			wantTitle:   "gh-ost migration prerequisites not met",
-			wantContent: "Validation failed: unexpected validator failure",
+			name:   "unsupported binlog format",
+			access: omnidriver.BinlogAccess{Enabled: true, Listable: true, Granted: true, Format: "statement"},
+			want:   "Current binlog_format is statement, but gh-ost requires ROW or MIXED format.\nPlease change it with:\nSET GLOBAL binlog_format='ROW'",
 		},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotTitle, gotContent := tt.result.GetUserFriendlyError()
-			require.Equal(t, tt.wantTitle, gotTitle)
-			require.Equal(t, tt.wantContent, gotContent)
+			require.Equal(t, tt.want, ValidateBinlogAccess(context.Background(), &fakeBinlogDriver{access: tt.access, err: tt.err}))
 		})
 	}
+	require.Equal(t, "Validation failed: the driver cannot report binary log access", ValidateBinlogAccess(context.Background(), nil))
 }

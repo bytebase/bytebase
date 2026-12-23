@@ -15,6 +15,7 @@ import {
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_PROJECT_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
   CEL_ATTRIBUTE_RISK_LEVEL,
   CEL_ATTRIBUTE_STATEMENT_AFFECTED_ROWS,
@@ -50,18 +51,21 @@ export const StringOperatorList = [
   "contains",
   "@not_contains",
   "matches",
-  "matches",
   "startsWith",
   "endsWith",
 ] as const;
 export type StringOperator = (typeof StringOperatorList)[number];
+
+export const PresenceOperatorList = ["@is_set"] as const;
+export type PresenceOperator = (typeof PresenceOperatorList)[number];
 
 export type ConditionOperator =
   | EqualityOperator
   | CompareOperator
   | CollectionOperator
   | ListMembershipOperator
-  | StringOperator;
+  | StringOperator
+  | PresenceOperator;
 export type Operator = LogicalOperator | NegativeOperator | ConditionOperator;
 
 export const isNegativeOperator = (op: Operator): op is NegativeOperator => {
@@ -89,6 +93,9 @@ export const isListMembershipOperator = (
 ): op is ListMembershipOperator => {
   return ListMembershipOperatorList.includes(op as ListMembershipOperator);
 };
+export const isPresenceOperator = (op: Operator): op is PresenceOperator => {
+  return PresenceOperatorList.includes(op as PresenceOperator);
+};
 
 // Display labels for operators that differ from their source form.
 const OPERATOR_DISPLAY: Record<string, string> = {
@@ -100,6 +107,7 @@ const OPERATOR_DISPLAY: Record<string, string> = {
   "@not_in": "not in",
   "@contains": "contains",
   "@not_contains": "not contains",
+  "@is_set": "is set",
 };
 
 // Returns a human-readable label for any operator form:
@@ -133,6 +141,7 @@ const OperatorList: Record<Factor, Operator[]> = {
   [CEL_ATTRIBUTE_RESOURCE_ENVIRONMENT_ID]: uniq([
     ...EqualityOperatorList,
     ...CollectionOperatorList,
+    ...StringOperatorList,
   ]),
   [CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID]: uniq([
     ...EqualityOperatorList,
@@ -163,6 +172,11 @@ const OperatorList: Record<Factor, Operator[]> = {
     ...EqualityOperatorList,
     ...CollectionOperatorList,
     ...StringOperatorList,
+  ]),
+  [CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE]: uniq([
+    ...EqualityOperatorList,
+    ...CollectionOperatorList,
+    ...PresenceOperatorList,
   ]),
   [CEL_ATTRIBUTE_RESOURCE_DB_ENGINE]: uniq([
     ...EqualityOperatorList,
@@ -196,8 +210,13 @@ const OperatorList: Record<Factor, Operator[]> = {
   [CEL_ATTRIBUTE_REQUEST_UNMASK]: uniq([...EqualityOperatorList]),
   [CEL_ATTRIBUTE_REQUEST_EXPORT]: uniq([...EqualityOperatorList]),
 
-  // These factors don't have operator candidates for user selection.
-  [CEL_ATTRIBUTE_RESOURCE_DATABASE]: [],
+  [CEL_ATTRIBUTE_RESOURCE_DATABASE]: uniq([
+    ...EqualityOperatorList,
+    ...CollectionOperatorList,
+    ...StringOperatorList,
+  ]),
+
+  // Expiration is configured separately from the expression selector.
   [CEL_ATTRIBUTE_REQUEST_TIME]: [],
 
   [CEL_ATTRIBUTE_ISSUE_LABELS]: uniq([...ListMembershipOperatorList]),

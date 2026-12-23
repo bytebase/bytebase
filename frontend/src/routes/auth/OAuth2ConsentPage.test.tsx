@@ -1,3 +1,4 @@
+import { within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -200,11 +201,9 @@ describe("OAuth2ConsentPage", () => {
     );
     render();
     await flushPromises();
-    // The component now resolves error text via the i18n key. Our t() mock
-    // returns the key as-is, so we assert on the key rather than English.
-    expect(container.textContent).toContain(
-      "oauth2.consent.error-missing-params"
-    );
+    const error = container.querySelector('[role="alert"]');
+    expect(error).toHaveTextContent("oauth2.consent.error-missing-params");
+    expect(error?.querySelector('[data-slot="alert-footer"] button')).toHaveTextContent("common.go-back");
     unmount();
   });
 
@@ -555,57 +554,33 @@ describe("OAuth2ConsentPage", () => {
     handle.unmount();
   });
 
-  test("a read-only ceiling starts compact and can reveal the complete MCP policy boundary", async () => {
+  test("a read-only ceiling lists what the session may, then may not, do", async () => {
     const { container, unmount } = await renderWithCeiling({ capability: 3 });
-    expect(container.textContent).toContain("settings.mcp.ladder.row.read-schemas.title");
-    expect(container.textContent).not.toContain(
-      "settings.mcp.ladder.row.read-schemas.details"
-    );
-    expect(container.textContent).toContain(
-      "settings.mcp.ladder.row.run-statements.title"
-    );
-    expect(container.textContent).not.toContain(
-      "settings.mcp.ladder.row.run-statements.details"
-    );
-    expect(container.textContent).toContain("settings.mcp.ladder.stops.read");
-    expect(container.textContent).toContain("settings.mcp.ladder.floor.text");
-    expect(container.textContent).not.toContain("oauth2.consent.mcp.line.no-write");
-    expect(container.textContent).toContain("settings.mcp.ladder.show-details");
-    expect(container.textContent).toContain("oauth2.consent.allow-access");
-
-    const detailsAction = [...container.querySelectorAll("button")].find(
-      (button) =>
-        button.textContent?.includes("settings.mcp.ladder.show-details")
-    );
-    const sessionTitle = [...container.querySelectorAll("p")].find((node) =>
-      node.textContent?.includes("oauth2.consent.mcp.title")
+    const text = container.textContent ?? "";
+    const label = [...container.querySelectorAll("p")].find((node) =>
+      node.textContent?.includes("oauth2.consent.mcp.policy-label")
     );
     const modeBadge = [...container.querySelectorAll("span")].find((node) =>
       node.textContent?.includes("settings.mcp.policy.mode.read-only.title")
     );
-    expect(detailsAction).toHaveAttribute("aria-expanded", "false");
-    expect(detailsAction?.parentElement).toHaveClass("ml-auto", "shrink-0");
-    expect(sessionTitle?.parentElement).toHaveClass("items-center", "gap-2");
-    expect(sessionTitle?.parentElement?.parentElement).toHaveClass(
-      "flex-col",
-      "gap-2"
-    );
+    expect(label).toBeDefined();
     expect(modeBadge).toHaveClass("whitespace-nowrap");
-    expect(modeBadge?.parentElement).toHaveClass(
-      "flex-wrap",
-      "max-w-full"
-    );
-    expect(modeBadge?.parentElement).not.toHaveClass("ml-auto", "xl:ml-auto");
-    act(() => detailsAction?.click());
+    expect(
+      [...container.querySelectorAll("h2")].map((node) => node.textContent)
+    ).toEqual(["oauth2.consent.mcp.title", "oauth2.consent.mcp.title-refused"]);
 
-    expect(container.textContent).toContain(
-      "settings.mcp.ladder.row.read-schemas.details"
-    );
-    expect(container.textContent).toContain(
-      "settings.mcp.ladder.row.run-statements.details"
-    );
-    expect(container.textContent).toContain("settings.mcp.ladder.hide-details");
-    expect(detailsAction).toHaveAttribute("aria-expanded", "true");
+    const [allowed, refused] = [...container.querySelectorAll("ul[role='list']")]
+      .filter((list) => list.textContent?.includes("settings.mcp.ladder."))
+      .map((list) => list.textContent ?? "");
+    expect(allowed).toContain("settings.mcp.ladder.row.read-databases.title");
+    expect(allowed).not.toContain("settings.mcp.ladder.row.run-statements.title");
+    expect(refused).toContain("settings.mcp.ladder.row.run-statements.title");
+    expect(refused.endsWith("settings.mcp.ladder.floor.text")).toBe(true);
+
+    expect(text).not.toContain("details");
+    expect(text).not.toContain("settings.mcp.ladder.stops.");
+    expect(text).not.toContain("oauth2.consent.mcp.write-caution");
+    expect(text).toContain("oauth2.consent.allow-access");
     unmount();
   });
 
@@ -711,17 +686,33 @@ describe("OAuth2ConsentPage", () => {
     expect(container.textContent).not.toContain("oauth2.consent.allow-access");
     expect(container.querySelector('form[method="POST"]')).toBeNull();
 
-    // The default mock resolves, so the retry reaches a ceiling and the page
-    // becomes the ordinary consent card — the failure was not terminal.
-    const retry = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("oauth2.consent.mcp.undisclosed.unknown.retry")
+    const alert = within(container).getByRole("alert");
+    const policyGroup = alert.parentElement;
+    expect(policyGroup).toHaveClass("gap-4");
+    expect(alert.previousElementSibling).toHaveTextContent("oauth2.consent.workspace-label");
+    expect(alert.nextElementSibling).toHaveTextContent("oauth2.consent.mcp.undisclosed.policy-label");
+    const retry = within(alert).getByRole("button", {
+      name: "oauth2.consent.mcp.undisclosed.unknown.retry",
+    });
+    expect(retry.closest('[data-slot="alert-actions"]')?.parentElement).toHaveAttribute(
+      "data-slot",
+      "alert-footer"
     );
-    expect(retry).toBeDefined();
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
+    const close = within(container).getByRole("button", { name: "common.close" });
+    expect(close.parentElement).toHaveClass("gap-6");
+    expect(close.previousElementSibling).toBe(policyGroup);
+
+    const pending = Promise.withResolvers<{ mcpSetting: { capability: number } }>();
+    mocks.refreshServerInfo.mockReturnValueOnce(pending.promise);
+    act(() => retry.click());
+    expect(retry).toBeDisabled();
+    expect(close).toBeDisabled();
     await act(async () => {
-      retry?.click();
+      pending.resolve({ mcpSetting: { capability: 3 } });
     });
     await flushPromises();
-    expect(container.textContent).toContain("settings.mcp.ladder.row.read-schemas.title");
+    expect(container.textContent).toContain("settings.mcp.ladder.row.read-databases.title");
     expect(container.textContent).toContain("oauth2.consent.allow-access");
     unmount();
   });
@@ -751,6 +742,7 @@ describe("OAuth2ConsentPage", () => {
     expect(container.textContent).not.toContain(
       "oauth2.consent.mcp.undisclosed.undisclosable.retry"
     );
+    expect(within(container).getByRole("alert").querySelector('[data-slot="alert-footer"]')).toBeNull();
     unmount();
   });
 

@@ -13,7 +13,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/component/sample"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/plugin/db/util"
+	"github.com/bytebase/bytebase/backend/plugin/db"
 )
 
 type allocation struct {
@@ -101,7 +101,7 @@ func newPostgresTarget(targetURL string) (*postgresTarget, error) {
 	}
 	var sslCA string
 	if path := query.Get("sslrootcert"); path != "" {
-		resolved, err := util.ResolveTLSMaterial(&storepb.DataSource{UseSsl: true, SslCaPath: path})
+		resolved, err := db.ResolveTLSMaterial(&storepb.DataSource{UseSsl: true, SslCaPath: path})
 		if err != nil {
 			return nil, staticTargetError("invalid sample project instance target sslrootcert")
 		}

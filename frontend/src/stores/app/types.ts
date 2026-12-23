@@ -41,7 +41,6 @@ import type {
 import type { Group } from "@/types/proto-es/v1/group_service_pb";
 import type { IamPolicy } from "@/types/proto-es/v1/iam_policy_pb";
 import type { IdentityProvider } from "@/types/proto-es/v1/idp_service_pb";
-import type { InstanceRole } from "@/types/proto-es/v1/instance_role_service_pb";
 import type {
   DataSource,
   Instance,
@@ -87,11 +86,8 @@ import type {
   QueryRequest,
 } from "@/types/proto-es/v1/sql_service_pb";
 import type {
-  BillingInterval,
-  PaymentInfo,
   PlanFeature,
   PlanType,
-  PurchasePlan,
   Subscription,
 } from "@/types/proto-es/v1/subscription_service_pb";
 import type {
@@ -200,8 +196,6 @@ export type AuthSlice = {
   // Resource name `users/{email}` of the signed-in user; drives `isLoggedIn`.
   currentUserName?: string;
   unauthenticatedOccurred: boolean;
-  authSessionKey: string;
-  isSelfEmailUpdate: boolean;
   loadAuthenticationInfo: () => Promise<AuthenticationInfo | undefined>;
   fetchAuthenticationInfo: (
     workspace?: string
@@ -225,13 +219,10 @@ export type AuthSlice = {
   signup: (request: Partial<User>) => Promise<void>;
   logout: () => Promise<void>;
   sendEmailLoginCode: (email: string, workspace?: string) => Promise<void>;
-  updateCurrentUserNameForEmailChange: (newName: string) => void;
-  setIsSelfEmailUpdate: (value: boolean) => void;
 };
 
 export type WorkspaceSlice = {
   serverInfo?: ActuatorInfo;
-  serverInfoTs: number;
   serverInfoRequest?: Promise<ActuatorInfo | undefined>;
   workspace?: Workspace;
   workspaceList: Workspace[];
@@ -247,9 +238,14 @@ export type WorkspaceSlice = {
   appFeatures: AppFeatures;
   subscription?: Subscription;
   subscriptionRequest?: Promise<Subscription | undefined>;
+  subscriptionReadFailed?: boolean;
+  // The first activation revision in this workspace. Earlier writes belong elsewhere.
+  workspaceRevision: number;
+  activationRevision: number;
+  // Mounted views watch this set for license changes. Workspace switches
+  // invalidate requests without triggering new reads for the old view.
+  staleActivation?: WeakSet<Instance | Database>;
   // Subscription purchase metadata (SaaS).
-  purchasePlans: PurchasePlan[];
-  paymentInfo?: PaymentInfo;
   loadServerInfo: () => Promise<ActuatorInfo | undefined>;
   refreshServerInfo: () => Promise<ActuatorInfo | undefined>;
   fetchServerInfo: () => Promise<ActuatorInfo | undefined>;
@@ -262,7 +258,8 @@ export type WorkspaceSlice = {
   ) => Promise<Workspace>;
   switchWorkspace: (
     workspaceName: string,
-    redirect?: boolean,
+    // Use a resolved route for a custom destination, or false to switch in place.
+    redirect?: boolean | string,
     recordVisit?: boolean
   ) => Promise<void>;
   loadWorkspaceProfile: (
@@ -287,17 +284,14 @@ export type WorkspaceSlice = {
     updateMask?: FieldMask;
   }) => Promise<Setting>;
   loadSubscription: () => Promise<Subscription | undefined>;
+  subscriptionUnavailable: () => boolean;
   refreshSubscription: () => Promise<Subscription | undefined>;
-  startTrial: () => Promise<Subscription>;
   uploadLicense: (license: string) => Promise<Subscription | undefined>;
   currentPlan: () => PlanType;
   isFreePlan: () => boolean;
   isTrialing: () => boolean;
-  canStartTrial: () => boolean;
   isExpired: () => boolean;
   daysBeforeExpire: () => number;
-  trialingDays: () => number;
-  showTrial: () => boolean;
   expireAt: () => string;
   instanceCountLimit: () => number;
   userCountLimit: () => number;
@@ -310,9 +304,9 @@ export type WorkspaceSlice = {
   ) => boolean;
   instanceMissingLicense: (
     feature: PlanFeature,
-    instance?: Instance | InstanceResource
+    instance?: Pick<Instance, "activation">
   ) => boolean;
-  getMinimumRequiredPlan: (feature: PlanFeature) => PlanType;
+  getMinimumRequiredPlan: (...features: PlanFeature[]) => PlanType;
   isSaaSMode: () => boolean;
   workspaceResourceName: () => string;
   externalUrl: () => string;
@@ -352,21 +346,6 @@ export type WorkspaceSlice = {
     predicate: (subscription: Subscription) => boolean,
     options?: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal }
   ) => Promise<Subscription | undefined>;
-  createPurchase: (
-    plan: PlanType,
-    interval: BillingInterval,
-    seats: number
-  ) => Promise<string>;
-  updatePurchase: (
-    plan: PlanType,
-    interval: BillingInterval,
-    seats: number,
-    etag: string
-  ) => Promise<string>;
-  cancelPurchase: (feedback: string, comment: string) => Promise<void>;
-  fetchPaymentInfo: () => Promise<PaymentInfo | undefined>;
-  verifyCheckoutSession: (sessionId: string) => Promise<string>;
-  fetchPurchasePlans: () => Promise<PurchasePlan[] | undefined>;
 };
 
 export type IamSlice = {
@@ -562,7 +541,6 @@ export type DatabaseSlice = {
   // Synchronous read with the `unknownDatabase` fallback (never null), so
   // callers can read `.project` / `.instanceResource` without null checks.
   getDatabaseByName: (name: string) => Database;
-  fetchDatabase: (name: string) => Promise<Database | undefined>;
   // Async read that resolves to the cached/fetched database, or the
   // `unknownDatabase` fallback for invalid names / fetch failures.
   getOrFetchDatabaseByName: (
@@ -607,7 +585,6 @@ export type DBGroupSlice = {
     name: string,
     view?: DatabaseGroupView
   ) => Promise<DatabaseGroup | undefined>;
-  listDBGroupsForProject: (project: string) => Promise<DatabaseGroup[]>;
   // Synchronous cache read. Returns a stable unknownDatabaseGroup when absent or
   // when a FULL view is requested but only BASIC is cached.
   getDBGroupByName: (name: string, view?: DatabaseGroupView) => DatabaseGroup;
@@ -669,7 +646,8 @@ export type SavedQuerySlice = {
   ) => SavedQuery | undefined;
   getOrFetchSavedQueryByName: (
     name: string,
-    silent?: boolean
+    silent?: boolean,
+    isCurrent?: () => boolean
   ) => Promise<SavedQuery | undefined>;
   fetchSavedQueryList: (
     parent: string,
@@ -690,7 +668,8 @@ export type SavedQuerySlice = {
   patchSavedQuery: (
     savedQuery: SavedQuery,
     updateMask: string[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    isCurrent?: () => boolean
   ) => Promise<SavedQuery | undefined>;
   deleteSavedQueryByName: (name: string) => Promise<void>;
   updateSavedQueryStar: (name: string, starred: boolean) => Promise<void>;
@@ -743,12 +722,6 @@ export type SavedQuerySlice = {
     name: string,
     policy: SavedQueryPolicy
   ) => Promise<SavedQueryPolicy>;
-};
-
-export type InstanceRoleSlice = {
-  rolesByInstance: Record<string, InstanceRole[]>;
-  roleRequests: Record<string, Promise<InstanceRole[]>>;
-  fetchInstanceRoles: (instance: string) => Promise<InstanceRole[]>;
 };
 
 export type GroupSlice = {
@@ -833,7 +806,6 @@ export type IdentityProviderSlice = {
     name: string,
     silent?: boolean
   ) => Promise<IdentityProvider | undefined>;
-  getIdentityProvider: (name: string) => IdentityProvider | undefined;
   createIdentityProvider: (
     identityProvider: IdentityProvider
   ) => Promise<IdentityProvider>;
@@ -853,10 +825,6 @@ export type AccessGrantSlice = {
   listAccessGrants: (
     params: ListAccessGrantsParams
   ) => Promise<{ accessGrants: AccessGrant[]; nextPageToken: string }>;
-  createAccessGrant: (
-    parent: string,
-    accessGrant: AccessGrant
-  ) => Promise<AccessGrant>;
   activateAccessGrant: (name: string) => Promise<AccessGrant>;
   revokeAccessGrant: (name: string) => Promise<AccessGrant>;
 };
@@ -906,14 +874,7 @@ export type ReleaseSlice = {
     name: string,
     silent?: boolean
   ) => Promise<Release | undefined>;
-  getReleasesByProject: (project: string) => Release[];
   getReleaseByName: (name: string) => Release | undefined;
-  updateRelease: (
-    release: Partial<Release>,
-    updateMask: string[]
-  ) => Promise<Release>;
-  deleteRelease: (name: string) => Promise<void>;
-  undeleteRelease: (name: string) => Promise<Release>;
 };
 
 export type RevisionSlice = {
@@ -927,25 +888,16 @@ export type RevisionSlice = {
     pagination?: { pageSize?: number }
   ) => Promise<Revision[]>;
   fetchRevision: (name: string) => Promise<Revision>;
-  getRevisionsByDatabase: (database: string) => Revision[];
   getRevisionByName: (name: string) => Revision | undefined;
   deleteRevision: (name: string) => Promise<void>;
 };
 
 export type ChangelogSlice = {
   changelogsByCacheKey: Record<string, Changelog>;
-  changelogsByDatabase: Record<string, Changelog[]>;
   changelogRequests: Record<string, Promise<Changelog | undefined>>;
-  clearChangelogCache: (parent: string) => void;
   listChangelogs: (
     params: Partial<ListChangelogsRequest>
   ) => Promise<{ changelogs: Changelog[]; nextPageToken: string }>;
-  getOrFetchChangelogListOfDatabase: (
-    database: string,
-    pageSize: number,
-    view?: ChangelogView
-  ) => Promise<Changelog[]>;
-  changelogListByDatabase: (database: string) => Changelog[];
   fetchChangelog: (
     params: Partial<GetChangelogRequest>
   ) => Promise<Changelog | undefined>;
@@ -995,11 +947,12 @@ export type PreferencesSlice = {
 
 // Org policy slice: keyed by the policy resource name. Async fetchers dedupe
 // via `policyRequests`. `getQueryDataPolicyByParent` returns a stable empty
-// fallback when the policy isn't cached.
+// fallback when the policy isn't cached. Failed reads preserve the cache and
+// expose `policyErrorsByName` for consumers that must reject stale policy data.
 export type PolicySlice = {
   policyMapByName: Record<string, Policy>;
   policyRequests: Record<string, Promise<Policy | null | undefined>>;
-  getPolicyByName: (name: string) => Policy | undefined;
+  policyErrorsByName: Record<string, Error | undefined>;
   getOrFetchPolicyByName: (
     name: string,
     refresh?: boolean
@@ -1221,8 +1174,6 @@ export type PlanSlice = {
 export type RolloutSlice = {
   rolloutsByName: Record<string, Rollout>;
   fetchRolloutByName: (name: string, silent?: boolean) => Promise<Rollout>;
-  // Synchronous cache read; returns a stable unknownRollout on miss.
-  getRolloutByName: (name: string) => Rollout;
   // Seed/refresh the cache with a rollout fetched elsewhere. Returns the
   // stored, identity-preserved instance — use it instead of the wire object so
   // consumers share references.
@@ -1238,7 +1189,6 @@ export type AppStoreState = AuthSlice &
   DBGroupSlice &
   SheetSlice &
   SavedQuerySlice &
-  InstanceRoleSlice &
   GroupSlice &
   ServiceAccountSlice &
   WorkloadIdentitySlice &

@@ -34,7 +34,7 @@ func NewDatabaseGroupService(store *store.Store, licenseService *enterprise.Lice
 // CreateDatabaseGroup creates a database group.
 func (s *DatabaseGroupService) CreateDatabaseGroup(ctx context.Context, req *connect.Request[v1pb.CreateDatabaseGroupRequest]) (*connect.Response[v1pb.DatabaseGroup], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATABASE_GROUPS); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	projectResourceID, err := common.GetProjectID(req.Msg.Parent)
 	if err != nil {
@@ -54,7 +54,7 @@ func (s *DatabaseGroupService) CreateDatabaseGroup(ctx context.Context, req *con
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q has been deleted", req.Msg.Parent))
 	}
 
-	if !isValidResourceID(req.Msg.DatabaseGroupId) {
+	if !common.IsValidResourceID(req.Msg.DatabaseGroupId) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid database group id %q", req.Msg.DatabaseGroupId))
 	}
 	if req.Msg.DatabaseGroup.Title == "" {
@@ -95,7 +95,7 @@ func (s *DatabaseGroupService) CreateDatabaseGroup(ctx context.Context, req *con
 // UpdateDatabaseGroup updates a database group.
 func (s *DatabaseGroupService) UpdateDatabaseGroup(ctx context.Context, req *connect.Request[v1pb.UpdateDatabaseGroupRequest]) (*connect.Response[v1pb.DatabaseGroup], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATABASE_GROUPS); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	projectResourceID, databaseGroupResourceID, err := common.GetProjectIDDatabaseGroupID(req.Msg.DatabaseGroup.Name)
 	if err != nil {

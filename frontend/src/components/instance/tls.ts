@@ -2,15 +2,6 @@ import { cloneDeep } from "lodash-es";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { DataSource } from "@/types/proto-es/v1/instance_service_pb";
 
-export const LOCAL_TLS_SOURCE_DISABLED = "DISABLED" as const;
-export const LOCAL_TLS_SOURCE_INLINE_PEM = "INLINE_PEM" as const;
-export const LOCAL_TLS_SOURCE_FILE_PATH = "FILE_PATH" as const;
-
-export type LocalTlsSource =
-  | typeof LOCAL_TLS_SOURCE_DISABLED
-  | typeof LOCAL_TLS_SOURCE_INLINE_PEM
-  | typeof LOCAL_TLS_SOURCE_FILE_PATH;
-
 export const LOCAL_TLS_CA_SOURCE_SYSTEM_TRUST = "SYSTEM_TRUST" as const;
 export const LOCAL_TLS_CA_SOURCE_INLINE_PEM = "INLINE_PEM" as const;
 export const LOCAL_TLS_CA_SOURCE_FILE_PATH = "FILE_PATH" as const;
@@ -254,53 +245,6 @@ export const disableLocalTls = (ds: DataSource): DataSource => {
   next.sslCaPathSet = false;
   next.sslCertPathSet = false;
   next.sslKeyPathSet = false;
-  return next;
-};
-
-export const getLocalTlsSource = (
-  ds: LocalTlsDataSource | undefined
-): LocalTlsSource => {
-  if (!ds?.useSsl) return LOCAL_TLS_SOURCE_DISABLED;
-  if (
-    ds.sslCaPath ||
-    ds.sslCertPath ||
-    ds.sslKeyPath ||
-    ds.sslCaPathSet ||
-    ds.sslCertPathSet ||
-    ds.sslKeyPathSet
-  ) {
-    return LOCAL_TLS_SOURCE_FILE_PATH;
-  }
-  return LOCAL_TLS_SOURCE_INLINE_PEM;
-};
-
-export const applyLocalTlsSource = (
-  ds: DataSource,
-  source: LocalTlsSource
-): DataSource => {
-  const next = cloneDeep(ds);
-  switch (source) {
-    case LOCAL_TLS_SOURCE_DISABLED:
-      return disableLocalTls(next);
-    case LOCAL_TLS_SOURCE_INLINE_PEM:
-      next.useSsl = true;
-      next.sslCaPath = "";
-      next.sslCertPath = "";
-      next.sslKeyPath = "";
-      next.sslCaPathSet = false;
-      next.sslCertPathSet = false;
-      next.sslKeyPathSet = false;
-      break;
-    case LOCAL_TLS_SOURCE_FILE_PATH:
-      next.useSsl = true;
-      next.sslCa = "";
-      next.sslCert = "";
-      next.sslKey = "";
-      next.sslCaSet = false;
-      next.sslCertSet = false;
-      next.sslKeySet = false;
-      break;
-  }
   return next;
 };
 

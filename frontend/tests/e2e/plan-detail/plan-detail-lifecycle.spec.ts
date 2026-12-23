@@ -10,10 +10,12 @@
 //
 //   DRAFT
 //   - Create stays actionable and states every blocker on press. (C1)
+//   - Create blocks a change with no targets. (C2)
 //   - A clean draft becomes ready for review in one press. (S1)
 //   - Failed checks are either a blocker or one named override. (S2)
 //   - Forced labels stay in metadata and block only submission. (S3)
 //   - Unsaved edits and missing permissions are actionable blockers. (S4/S5)
+//   - A change with no targets blocks submission. (S7)
 //
 //   REVIEW
 //   - Persona split: candidate sees the "Review" action; a non-candidate
@@ -57,6 +59,7 @@ import { signInBrowserAs } from "../framework/sign-in";
 import { PlanDetailPage } from "./plan-detail.page";
 import {
   authorMayApprove,
+  headerFocusRingsPastClip,
   seedDraftPlan,
   seedReviewPlan,
   setPermissiveGates,
@@ -352,6 +355,35 @@ test.describe("Create states every blocker and advances to a real draft (C1)", (
   });
 });
 
+test.describe("Create blocks a change with no targets (C2)", () => {
+  test.beforeAll(async () => {
+    await setApproval(false);
+  });
+
+  test("Create names the missing targets and stays on the create page", async () => {
+    await planPage.gotoCreate(projectId);
+    await planPage.dismissModals();
+    await planPage.headerTitle.fill(`E2E Lifecycle Create No Targets ${Date.now()}`);
+    await planPage.fillPlanStatement("SELECT 1;");
+    await expect(
+      page.getByText("Targets", { exact: true }).locator(".."),
+    ).toHaveText("Targets*");
+
+    await planPage.headerCreateButton.click();
+
+    const notice = planPage.lifecycleAlert("Cannot create plan");
+    await expect(notice).toContainText("Targets are required");
+    await expect(notice).not.toContainText("Statement is empty");
+    await expect(page).toHaveURL(/\/plans\/create/);
+
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Select Targets", exact: true }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Select Targets" }),
+    ).toBeVisible();
+  });
+});
+
 test.describe("A clean draft submits for review without an intermediate form (S1)", () => {
   let seeded: Awaited<ReturnType<typeof seedDraftPlan>>;
 
@@ -416,12 +448,14 @@ test.describe("Failed checks resolve to a blocker or one explicit override (S2)"
     await page.waitForLoadState("networkidle");
     await planPage.headerReadyForReviewButton.click();
 
-    const submitAnyway = page.getByRole("button", {
+    const decision = page.getByRole("note").filter({
+      hasText: "Some checks were not successful",
+    });
+    const submitAnyway = decision.getByRole("button", {
       name: "Submit anyway",
       exact: true,
     });
     await expect(submitAnyway).toBeVisible();
-    const decision = submitAnyway.locator("..").locator("..");
     await expect(
       decision.getByText("Some checks were not successful", { exact: true }),
     ).toBeVisible();
@@ -436,14 +470,12 @@ test.describe("Failed checks resolve to a blocker or one explicit override (S2)"
     ).toHaveCount(0);
     await expect(decision.getByRole("checkbox")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await decision.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(submitAnyway).toHaveCount(0);
     await waitForIssueDraft(seeded.issueName, true);
 
     await planPage.headerReadyForReviewButton.click();
-    await page
-      .getByRole("button", { name: "Submit anyway", exact: true })
-      .click();
+    await submitAnyway.click();
     await waitForIssueDraft(seeded.issueName, false);
     await expect(planPage.headerStatusPill("Under review")).toBeVisible({
       timeout: 15_000,
@@ -498,6 +530,14 @@ test.describe("Forced labels stay in metadata and block only submission (S3)", (
         exact: true,
       }),
     ).toBeVisible();
+    // A chip lines up with the text beside it: every part is one row high.
+    const partHeights = await page
+      .locator('[data-testid="plan-details"] [data-part]')
+      .evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().height));
+    expect(partHeights.length).toBeGreaterThan(2);
+    expect(new Set(partHeights).size, `part heights ${partHeights.join(", ")}`).toBe(1);
+    // A chip's remove button and the add-label button may start a row.
+    expect(await headerFocusRingsPastClip(page)).toEqual([]);
 
     await planPage.headerReadyForReviewButton.click();
     await waitForIssueDraft(seeded.issueName, false);
@@ -582,6 +622,35 @@ test.describe("A persisted Plan without its draft Issue is incomplete (S6)", () 
       timeout: 15_000,
     });
     await expect(planPage.headerReadyForReviewButton).toHaveCount(0);
+  });
+});
+
+test.describe("A change with no targets blocks submission (S7)", () => {
+  let planId = "";
+  let issueName = "";
+
+  test.beforeAll(async () => {
+    await setApproval(false);
+    const ts = Date.now();
+    const title = `E2E Lifecycle No Targets ${ts}`;
+    const sheet = await env.api.createSheet(env.project, "SELECT 1;");
+    const plan = await env.api.createPlan(env.project, title, [
+      { id: `spec-${ts}`, targets: [], sheet },
+    ]);
+    const issue = await env.api.createDraftIssue(env.project, title, plan.name);
+    planId = plan.name.split("/").pop()!;
+    issueName = issue.name;
+  });
+
+  test("Ready for Review names the missing targets and leaves the draft unsubmitted", async () => {
+    await goPlan(planId);
+    await planPage.headerReadyForReviewButton.click();
+
+    await expect(
+      planPage.lifecycleAlert("Not ready for review"),
+    ).toContainText("Targets are required");
+    await expect(page.getByText("missing change targets")).toHaveCount(0);
+    await waitForIssueDraft(issueName, true);
   });
 });
 
@@ -821,7 +890,6 @@ test.describe("A multi-stage rollout advances the header stage by stage to Deplo
 
 test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () => {
   const titlePrefix = "E2E Hdr T1";
-  const acceptDialogs = (d: import("@playwright/test").Dialog) => d.accept();
 
   test.beforeAll(async () => {
     // Open review, no rollout yet (self-approval off → observer, unapproved).
@@ -832,12 +900,6 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
       runChecks: true,
     });
     await waitForApprovalStatus(env.api, seeded.issueName, ["PENDING"]);
-    // Close/reopen confirm via window.confirm — auto-accept for this block.
-    page.on("dialog", acceptDialogs);
-  });
-
-  test.afterAll(async () => {
-    page.off("dialog", acceptDialogs);
   });
 
   test("Close and Reopen update both Plan Detail and the restored Plan List row", async () => {
@@ -861,6 +923,7 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
     // Close lives in the ⋯ overflow (the slot's primary is the status pill).
     await planPage.openOverflow();
     await planPage.overflowItem("Close").click();
+    await planPage.confirmLifecycleAction("Close");
     await expect(planPage.headerStamp("Closed")).toBeVisible({ timeout: 15_000 });
 
     // Back must not restore the stale under-review cache (#21017).
@@ -872,6 +935,7 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
     // With a terminal slot (no primary), Reopen is promoted to a direct button.
     await expect(planPage.headerReopenButton).toBeVisible({ timeout: 10_000 });
     await planPage.headerReopenButton.click();
+    await planPage.confirmLifecycleAction("Reopen");
     await expect(planPage.headerStatusPill("Under review")).toBeVisible({
       timeout: 15_000,
     });
@@ -887,7 +951,6 @@ test.describe("Close and reopen the review from the ⋯ overflow menu (T1)", () 
 
 test.describe("Close and reopen a draft plan from the ⋯ overflow menu (T2)", () => {
   let planId = "";
-  const acceptDialogs = (d: import("@playwright/test").Dialog) => d.accept();
 
   test.beforeAll(async () => {
     await setApproval(false);
@@ -899,11 +962,6 @@ test.describe("Close and reopen a draft plan from the ⋯ overflow menu (T2)", (
       sql: "SELECT 1;",
     });
     planId = seeded.planId;
-    page.on("dialog", acceptDialogs);
-  });
-
-  test.afterAll(async () => {
-    page.off("dialog", acceptDialogs);
   });
 
   test("Close deletes the draft plan (Closed stamp); Reopen restores it", async () => {
@@ -916,10 +974,12 @@ test.describe("Close and reopen a draft plan from the ⋯ overflow menu (T2)", (
 
     await planPage.openOverflow();
     await planPage.overflowItem("Close").click();
+    await planPage.confirmLifecycleAction("Close");
     await expect(planPage.headerStamp("Closed")).toBeVisible({ timeout: 15_000 });
 
     await expect(planPage.headerReopenButton).toBeVisible({ timeout: 10_000 });
     await planPage.headerReopenButton.click();
+    await planPage.confirmLifecycleAction("Reopen");
     await expect(planPage.headerReadyForReviewButton).toBeVisible({
       timeout: 15_000,
     });

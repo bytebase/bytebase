@@ -9,7 +9,10 @@ import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { Engine } from "@/types/proto-es/v1/common_pb";
-import { TableCatalogSchema } from "@/types/proto-es/v1/database_catalog_service_pb";
+import {
+  ObjectSchema_Type,
+  TableCatalogSchema,
+} from "@/types/proto-es/v1/database_catalog_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { DataClassificationSetting_DataClassificationConfig } from "@/types/proto-es/v1/setting_service_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
@@ -34,7 +37,6 @@ const mocks = vi.hoisted(() => ({
   hasFeature: vi.fn(() => true),
   instanceMissingLicense: vi.fn(() => false),
   updateColumnCatalog: vi.fn(),
-  updateTableCatalog: vi.fn(),
   getDatabaseProject: vi.fn(),
   getInstanceResource: vi.fn(),
   instanceV1MaskingForNoSQL: vi.fn(),
@@ -56,6 +58,39 @@ vi.mock("@/components/ui/dialog", () => ({
     <div>{children}</div>
   ),
   DialogTitle: ({ children }: { children: ReactNode }) => <h1>{children}</h1>,
+}));
+
+vi.mock("@/components/ui/confirmation-popover", () => ({
+  ConfirmationPopover: ({
+    open,
+    confirmLabel,
+    onConfirm,
+    onOpenChange,
+  }: {
+    open: boolean;
+    confirmLabel: string;
+    onConfirm: () => Promise<unknown>;
+    onOpenChange: (open: boolean) => void;
+  }) =>
+    open ? (
+      <>
+        <button
+          data-testid="cancel-remove"
+          onClick={() => onOpenChange(false)}
+        >
+          Cancel
+        </button>
+        <button
+          data-testid="confirm-remove"
+          onClick={async () => {
+            await onConfirm();
+            onOpenChange(false);
+          }}
+        >
+          {confirmLabel}
+        </button>
+      </>
+    ) : null,
 }));
 
 vi.mock("@/components/ui/sheet", () => ({
@@ -173,14 +208,27 @@ vi.mock("@/components/FeatureAttention", () => ({
 
 vi.mock("@/types/semanticTypes", () => ({
   isBuiltinSemanticTypeId: (id: string) => id.startsWith("bb."),
+  isLegacyBuiltinSemanticTypeId: (id: string) =>
+    id === "bb.default" || id === "bb.default-partial",
+  filterSelectableSemanticTypes: (
+    semanticTypes: Array<{ id: string; title: string }>,
+    preserveIds?: Iterable<string>
+  ) => {
+    const preserved = preserveIds ? new Set(preserveIds) : undefined;
+    return semanticTypes.filter(
+      ({ id }) =>
+        (id !== "bb.default" && id !== "bb.default-partial") ||
+        preserved?.has(id) === true
+    );
+  },
   getSemanticTypeListWithBuiltins: (
     semanticTypeList: Array<{ id: string; title: string }>
   ) => [
+    { id: "bb.email", title: "Email" },
+    { id: "bb.sensitive", title: "Sensitive" },
     { id: "bb.default", title: "Default" },
     { id: "bb.default-partial", title: "Default Partial" },
-    ...semanticTypeList.filter(
-      ({ id }) => id !== "bb.default" && id !== "bb.default-partial"
-    ),
+    ...semanticTypeList.filter(({ id }) => !id.startsWith("bb.")),
   ],
 }));
 
@@ -224,7 +272,6 @@ vi.mock("@/utils", () => ({
 
 vi.mock("@/lib/column-data-table/utils", () => ({
   updateColumnCatalog: mocks.updateColumnCatalog,
-  updateTableCatalog: mocks.updateTableCatalog,
 }));
 
 const renderIntoContainer = (element: ReturnType<typeof createElement>) => {
@@ -369,8 +416,6 @@ beforeEach(async () => {
   mocks.pushNotification.mockReset();
   mocks.updateColumnCatalog.mockReset();
   mocks.updateColumnCatalog.mockResolvedValue(undefined);
-  mocks.updateTableCatalog.mockReset();
-  mocks.updateTableCatalog.mockResolvedValue(undefined);
   mocks.getDatabaseProject.mockReset();
   mocks.getDatabaseProject.mockReturnValue({
     name: "projects/proj1",
@@ -505,7 +550,6 @@ describe("TableDetailSheet", () => {
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "PII",
           classificationConfig,
           columns: [
             {
@@ -577,7 +621,7 @@ describe("TableDetailSheet", () => {
     unmount();
   });
 
-  test("restores edit actions for table classification and column semantic metadata", async () => {
+  test("supports column classification and semantic type editing without table-level classification", async () => {
     const classificationConfig = {
       id: "classification-config",
       levels: [
@@ -608,7 +652,6 @@ describe("TableDetailSheet", () => {
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "PII",
           classificationConfig,
           columns: [
             {
@@ -634,9 +677,9 @@ describe("TableDetailSheet", () => {
     render();
     await flush();
 
-    const tableEditButton = container.querySelector(
-      '[data-testid="table-classification-edit"]'
-    );
+    expect(
+      container.querySelector('[data-testid="table-classification-edit"]')
+    ).toBeNull();
     const semanticTypeEditButton = container.querySelector(
       '[data-testid="column-semantic-type-query-edit"]'
     );
@@ -650,20 +693,10 @@ describe("TableDetailSheet", () => {
       '[data-testid="column-classification-query-remove"]'
     );
 
-    expect(tableEditButton).not.toBeNull();
     expect(semanticTypeEditButton).not.toBeNull();
     expect(semanticTypeRemoveButton).not.toBeNull();
     expect(classificationEditButton).not.toBeNull();
     expect(classificationRemoveButton).not.toBeNull();
-
-    press(tableEditButton as HTMLElement);
-    await flush();
-    click(
-      container.querySelector(
-        '[data-testid="classification-option-CONFIDENTIAL"]'
-      ) as HTMLElement
-    );
-    await flush();
 
     press(semanticTypeEditButton as HTMLElement);
     await flush();
@@ -674,17 +707,30 @@ describe("TableDetailSheet", () => {
     );
     await flush();
 
-    click(classificationRemoveButton as HTMLElement);
+    press(classificationEditButton as HTMLElement);
+    await flush();
+    click(
+      container.querySelector(
+        '[data-testid="classification-option-CONFIDENTIAL"]'
+      ) as HTMLElement
+    );
     await flush();
 
-    expect(mocks.updateTableCatalog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        database: "instances/inst1/databases/db",
-        schema: "public",
-        table: "audit",
-        tableCatalog: { classification: "CONFIDENTIAL" },
-      })
-    );
+    click(classificationRemoveButton as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    click(container.querySelector('[data-testid="cancel-remove"]') as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-testid="confirm-remove"]')).toBeNull();
+
+    click(classificationRemoveButton as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(2);
+    click(container.querySelector('[data-testid="confirm-remove"]') as HTMLElement);
+    await flush();
+    expect(mocks.updateColumnCatalog).toHaveBeenCalledTimes(3);
+
     expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -697,6 +743,16 @@ describe("TableDetailSheet", () => {
     );
     expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
       2,
+      expect.objectContaining({
+        database: "instances/inst1/databases/db",
+        schema: "public",
+        table: "audit",
+        column: "query",
+        columnCatalog: { classification: "CONFIDENTIAL" },
+      })
+    );
+    expect(mocks.updateColumnCatalog).toHaveBeenNthCalledWith(
+      3,
       expect.objectContaining({
         database: "instances/inst1/databases/db",
         schema: "public",
@@ -759,13 +815,21 @@ describe("TableDetailSheet", () => {
     await flush();
 
     expect(
-      container.querySelector('[data-testid="semantic-type-option-bb-default"]')
+      container.querySelector('[data-testid="semantic-type-option-bb-email"]')
     ).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-testid="semantic-type-option-bb-sensitive"]'
+      )
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="semantic-type-option-bb-default"]')
+    ).toBeNull();
     expect(
       container.querySelector(
         '[data-testid="semantic-type-option-bb-default-partial"]'
       )
-    ).not.toBeNull();
+    ).toBeNull();
 
     unmount();
   });
@@ -781,7 +845,6 @@ describe("TableDetailSheet", () => {
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "PII",
           columns: [
             {
               name: "query",
@@ -808,7 +871,7 @@ describe("TableDetailSheet", () => {
 
     expect(
       container.querySelector('[data-testid="table-classification-edit"]')
-    ).not.toBeNull();
+    ).toBeNull();
     expect(
       container.querySelector(
         '[data-testid="column-classification-query-edit"]'
@@ -836,7 +899,7 @@ describe("TableDetailSheet", () => {
     unmount();
   });
 
-  test("shows unknown classification ids instead of replacing them with a placeholder", async () => {
+  test("shows unknown column classification ids instead of replacing them with a placeholder", async () => {
     const { container, render, unmount } = renderIntoContainer(
       createElement(TableDetailSheet as unknown as ElementType, {
         open: true,
@@ -847,12 +910,20 @@ describe("TableDetailSheet", () => {
           name: '"public"."audit"',
           schema: "public",
           tableName: "audit",
-          classification: "LEGACY_PII",
-          columns: [],
+          columns: [
+            {
+              name: "query",
+              classification: "LEGACY_PII",
+              type: "text",
+              defaultValue: "No default",
+              nullable: true,
+            },
+          ],
           rowCount: "0",
           dataSize: "8 KB",
           indexSize: "32 KB",
           indexes: [],
+          showColumnClassification: true,
           showIndexes: false,
         },
       })
@@ -927,7 +998,13 @@ describe("TableDetailSheet", () => {
           tables: [
             create(TableCatalogSchema, {
               name: "orders",
-              classification: "PII",
+              kind: {
+                case: "objectSchema",
+                value: {
+                  type: ObjectSchema_Type.OBJECT,
+                  semanticType: "bb.email",
+                },
+              },
             }),
           ],
         },
@@ -966,7 +1043,7 @@ describe("TableDetailSheet", () => {
       '"name": "orders"'
     );
     expect((textarea as HTMLTextAreaElement).value).toContain(
-      '"classification": "PII"'
+      '"semanticType": "bb.email"'
     );
 
     changeValue(
@@ -975,7 +1052,13 @@ describe("TableDetailSheet", () => {
         TableCatalogSchema,
         create(TableCatalogSchema, {
           name: "orders",
-          classification: "PUBLIC",
+          kind: {
+            case: "objectSchema",
+            value: {
+              type: ObjectSchema_Type.OBJECT,
+              semanticType: "bb.phone",
+            },
+          },
         }),
         { prettySpaces: 2 }
       )
@@ -998,7 +1081,12 @@ describe("TableDetailSheet", () => {
             tables: expect.arrayContaining([
               expect.objectContaining({
                 name: "orders",
-                classification: "PUBLIC",
+                kind: expect.objectContaining({
+                  case: "objectSchema",
+                  value: expect.objectContaining({
+                    semanticType: "bb.phone",
+                  }),
+                }),
               }),
             ]),
           }),

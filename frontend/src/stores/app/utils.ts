@@ -9,7 +9,6 @@ export const isMissingOrForbidden = (error: unknown) =>
 
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import {
-  getProjectName,
   getUserName,
   isValidProjectName,
   projectNamePrefix,
@@ -17,13 +16,13 @@ import {
 } from "@/lib/resourceName";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Binding } from "@/types/proto-es/v1/iam_policy_pb";
-import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import {
   isValidEnvironmentName,
   unknownEnvironment,
 } from "@/types/v1/environment";
 import { isValidInstanceName } from "@/types/v1/instance";
+import { getGuaranteedExpiration } from "@/utils/issue/cel";
 import { workspaceCacheScope } from "@/utils/storage-keys";
 import { celMapField, celString, celStringList } from "@/utils/v1/celLiteral";
 import { bindingScopesResources } from "@/utils/v1/iam";
@@ -33,6 +32,16 @@ export const MAX_RECENT_PROJECT = 5;
 export const MAX_RECENT_VISIT = 10;
 
 const ALL_USERS_NAME = `${userNamePrefix}allUsers`;
+
+// Only a license change warrants a retry, not a plain reset or workspace switch.
+export function activationChangedInWorkspace(
+  state: AppStoreState,
+  revision: number
+) {
+  return (
+    state.workspaceRevision <= revision && revision < state.activationRevision
+  );
+}
 
 export function getCurrentUserEmail(get: () => AppStoreState): string {
   return get().currentUser?.email ?? "";
@@ -173,13 +182,19 @@ function bindingMemberToNames(member: string): string[] {
   return [getUserName(member)];
 }
 
+const CANONICAL_EXPIRY_CONDITION =
+  /^\s*request\.time\s*<\s*timestamp\(\s*"([^"]+)"\s*\)\s*$/;
+
 export function getBindingExpirationDate(binding: Binding): Date | undefined {
-  const expression = binding.condition?.expression;
-  const match = expression?.match(/request\.time\s*<\s*timestamp\("([^"]+)"\)/);
-  if (match) {
-    return new Date(match[1]);
+  if (binding.parsedExpr) {
+    return getGuaranteedExpiration(binding.parsedExpr);
   }
-  return undefined;
+  // Without a parsed condition, only the whole canonical form proves expiry;
+  // a deadline in an OR branch does not necessarily expire the binding.
+  const match = binding.condition?.expression.match(CANONICAL_EXPIRY_CONDITION);
+  if (!match) return undefined;
+  const expiration = new Date(match[1]);
+  return Number.isNaN(expiration.getTime()) ? undefined : expiration;
 }
 
 export function isBindingExpired(binding: Binding): boolean {
@@ -210,12 +225,6 @@ export function bindingMatchesUser(
     });
   });
 }
-
-// The canonical expiry condition is the only non-empty form the client
-// evaluates, and the whole expression must be it — matching a substring would
-// let a lower-bounded window ("not before") read as already granting.
-const CANONICAL_EXPIRY_CONDITION =
-  /^\s*request\.time\s*<\s*timestamp\(\s*"([^"]+)"\s*\)\s*$/;
 
 // Whether the client can positively evaluate the binding's condition as
 // granting right now. The server evaluates the full CEL expression; the
@@ -296,8 +305,4 @@ export function toError(error: unknown): Error {
 
 export function projectResourceNameFromId(projectId: string | undefined) {
   return projectId ? `${projectNamePrefix}${projectId}` : "";
-}
-
-export function getProjectResourceId(project: Project) {
-  return getProjectName(project.name);
 }

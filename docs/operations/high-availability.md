@@ -24,6 +24,9 @@ Before you keep more than one Bytebase server active at the same time, make sure
    - Start replicas with the same `--external-url` value so Bytebase reports one `externalUrl` for user access and callbacks.
 4. **Your platform provides traffic management and rollout control.**
    - For example, a load balancer plus a rolling update strategy managed by your orchestrator.
+5. **The load balancer keeps each MCP session on one replica.**
+   - A replica holds the sessions of its `/mcp` endpoint in its own memory. Any other replica answers a request for that session with `404 session not found`, and the client must start a new session.
+   - Use client IP affinity for `/mcp`, or a load balancer that remembers which replica returned each `Mcp-Session-Id` response header. Hashing that header does not work, because the request that starts a session does not carry it. Cookie affinity works only for MCP clients that keep cookies.
 
 ### AWS RDS IAM authentication for metadata PostgreSQL
 
@@ -63,7 +66,7 @@ If more than one active replica is detected and the license does not enable HA, 
 The current runtime behavior is to log warnings such as:
 
 ```text
-multiple replicas detected (<count>) but HA is not enabled in license
+multiple Bytebase server replicas detected (<count>) sharing the metadata database, but HA is not enabled in license; scale Bytebase server down to 1 replica or upgrade to an HA license
 ```
 
 When that condition is present, background runners that check the replica limit skip work instead of continuing in an unsupported topology. This includes scheduler and cleaner paths used for task execution, plan checks, schema sync, approvals, and stale-run cleanup.
@@ -107,14 +110,16 @@ Check the following:
 
 ### `replicaCount` is lower than expected during a restart
 
-A replica falls out of the active set after roughly 30 seconds without a heartbeat. A brief drop during restarts or node moves can therefore be expected.
+A replica that shuts down gracefully removes its heartbeat when it stops. A replica that crashes or is killed falls out of the active set after roughly 30 seconds without a heartbeat. Each server also caches the count for up to 30 seconds, so a brief drop during restarts or node moves can be expected.
 
-### Logs show `multiple replicas detected ... but HA is not enabled in license`
+### Logs show `multiple Bytebase server replicas detected ... but HA is not enabled in license`
 
 This means the deployment topology and license do not match. Resolve it by doing one of the following:
 
 - reduce the deployment back to a single active replica, or
 - install a license where `GET /v1/subscription` returns `ha: true`.
+
+A rolling update that starts the new server before stopping the old one runs two servers for a short time, so this message can appear briefly during the rollout. It needs action only if it persists after the old server has stopped.
 
 ### Old heartbeat rows exist in the database
 

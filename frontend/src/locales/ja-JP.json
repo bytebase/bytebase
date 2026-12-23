@@ -1,4 +1,20 @@
 {
+  "account-list": {
+    "deactivate-description": "{{email}} はサインインできなくなります。後で復元できます。",
+    "deactivate-title": "{{name}} を無効にしますか？",
+    "more-actions": "{{name}} のその他の操作",
+    "no-role": "ロールなし",
+    "no-service-accounts": "サービスアカウントはありません",
+    "no-workload-identities": "ワークロード ID はありません",
+    "nothing-matches": "一致する項目はありません",
+    "search-placeholder": "名前またはメールで検索",
+    "service-accounts-description": "サービスアカウントはキーでサインインします。スクリプト、Terraform、API 呼び出しに使用します。GitHub や GitLab の CI では、ワークロード ID なら保存するシークレットは不要です。",
+    "trust-any-environment": "環境で実行されるジョブのみ",
+    "trust-environment": "<code>environment: {{environment}}</code> のジョブのみ",
+    "trust-environment-plain": "environment: {{environment}} のジョブのみ",
+    "trusts": "信頼先",
+    "workload-identities-description": "ワークロード ID を使うと、CI ジョブは自身の短期トークンでサインインできるため、保存するシークレットはありません。それぞれが信頼するジョブと付与するロールを指定します。"
+  },
   "activity": {
     "n-similar-activities": "{{count}} 件の類似アクティビティ",
     "sentence": {
@@ -23,9 +39,22 @@
   },
   "agent": {
     "access-grant-draft": {
+      "default-reason": "{{database}} への一時的なクエリアクセスを申請します。",
+      "default-unmask-reason": "{{database}} への一時的なクエリアクセスと、マスキングされていない結果の表示を申請します。",
       "open": "Open access request draft",
       "storage-failed": "Couldn't prepare the access request. Try again.",
       "unavailable": "Couldn't open the access request. The database or access settings may have changed."
+    },
+    "action-receipt": {
+      "changed": "保存後に変更されています",
+      "matching": "一致する設定が見つかりました",
+      "not-found": "保存した設定が見つかりません",
+      "open-exemption": "マスキング免除を開く",
+      "open-rule": "マスキングルールを開く",
+      "open-unavailable": "保存した設定を開けませんでした。現在のページと権限を確認してください。",
+      "saved": "保存済み",
+      "status-unavailable": "現在の設定を確認できませんでした。保存結果は変わりません。権限を確認して再試行してください。",
+      "unavailable": "状態を確認できません"
     },
     "ai-not-configured": {
       "configure": "設定",
@@ -41,14 +70,69 @@
     "api-permission-expires-in": "有効期限まで {{time}}",
     "api-permission-request": "AI アシスタントによるこの API リクエストの実行を許可しますか？",
     "api-permission-title": "実行の許可を求める",
+    "api-recovery": {
+      "acknowledged": "RPC 応答を確認",
+      "delete-warning": "履歴を削除するとローカルの復旧記録が失われます。サーバーでの操作はキャンセルも取り消しもされません。",
+      "failed-possible": "RPC は失敗しましたが、変更された可能性があります",
+      "in-flight": "リクエストを処理中",
+      "no-replay": "このリクエストが自動的に再送されることはありません。",
+      "none-created": "インスタンスは作成されませんでした",
+      "not-sent": "未送信",
+      "partial": "一部の変更を確認",
+      "possible": "RPC 応答を確認しましたが、変更内容は不明です",
+      "rejected": "変更が発生する前に拒否されました",
+      "repeat-risk": "以前の同一リクエストが既に反映されている可能性があります。許可すると変更を繰り返したり、その後の編集を上書きしたりするおそれがあります。",
+      "title": "リクエストの復旧",
+      "unknown": "結果は不明です",
+      "verifying": "リクエストの状態は未確認です"
+    },
+    "approval-rule-draft": {
+      "append-warning": "新しいルールは末尾に追加されます。先に一致するルールが優先される場合があります。",
+      "applied": "下書きに適用済み",
+      "apply": "下書きに適用",
+      "changes_one": "{{count}} 件のフィールドを変更",
+      "changes_other": "{{count}} 件のフィールドを変更",
+      "current-form": "現在のフォーム",
+      "edit-note": "このルールを現在の位置で更新します。他のルールとルールの順序は変わりません。",
+      "expressions": "条件式を表示",
+      "field": "項目",
+      "handoff-note": "下書きを開く、または適用するだけではルールは保存されません。",
+      "health-candidate-not-checked": "下書きのルールは確認されていません。",
+      "health-duplicate-condition": "この下書きを保存した場合、ルール {{rulePosition}}「{{ruleTitle}}」は、前のルール {{earlierRulePosition}}「{{earlierRuleTitle}}」と条件が同じため、適用されません。",
+      "health-empty-condition": "この下書きを保存した場合、ルール {{rulePosition}}「{{ruleTitle}}」は条件が空のためスキップされます。",
+      "health-partial": "一部のみ確認済み：{{checkedRules}} 件のルールを確認しました。未確認のルールには他の問題がある可能性があります。",
+      "health-shadowed-by-catch-all": "この下書きを保存した場合、ルール {{rulePosition}}「{{ruleTitle}}」は、前のルール {{earlierRulePosition}}「{{earlierRuleTitle}}」がこの種類のすべてのリクエストに一致するため、適用されません。",
+      "health-warning-title": "ルールの動作を確認",
+      "inactive": "この下書きは利用できません。Agent に再作成を依頼してください。",
+      "incomplete": "条件が未完成です",
+      "no-approval-title": "承認不要",
+      "no-approval-warning": "このルールに一致するリクエストは承認不要です。",
+      "no-changes": "下書きは現在のフォームと同じです。適用する変更はありません。",
+      "open": "承認ルールの下書きを開く",
+      "opened": "下書きを開きました",
+      "proposed": "変更案",
+      "source": "リクエストの種類",
+      "steps": "承認ステップ",
+      "unavailable": "この下書きを適用できませんでした。エディター、権限、または設定が変更された可能性があります。現在のフォームを確認し、Agent に再作成を依頼してください。",
+      "unsaved": "未保存です。作成を選択する前にルールを確認してください。",
+      "unsaved-edit": "未保存です。更新を選択する前に変更内容を確認してください。"
+    },
     "archive-all-chats": "すべてのチャットをアーカイブ",
+    "archive-all-chats-confirmation": "すべてのチャット（{{count}}件）をアーカイブしますか？",
     "archive-chat": "チャットをアーカイブ",
+    "archive-chat-confirmation": "このチャットをアーカイブしますか？",
+    "archive-chat-consequences": "待機中の追加メッセージと SQL 修正の下書きを完全に破棄します。保留中の実行や承認が終了する場合があります。",
     "archived-only-chats": "アーカイブ済みのチャットを表示",
     "args": "引数",
     "assistant-title": "AI アシスタント",
+    "attention": {
+      "needs-attention": "対応が必要です",
+      "needs-input": "Agent が入力を待っています",
+      "review-request": "続行する前にこのリクエストを確認してください。"
+    },
     "cancel": "キャンセル",
     "cancel-request": "リクエストをキャンセル",
-    "chat-archived-label": "アーカイブ済み",
+    "chat-archived-notice": "このチャットはアーカイブされています。",
     "chat-default-title": "新しいチャット",
     "chat-list-label": "チャット",
     "chat-total-tokens": "チャットのトークン数: {{count}}",
@@ -60,7 +144,7 @@
     "context-workspace": "ワークスペース",
     "contextual-start": {
       "active-request": "別のチャットを始める前に、進行中のリクエストを完了してください。",
-      "continue-chat": "現在のチャットを続ける",
+      "continue-chat": "前回のチャットを続ける",
       "database-heading": "このデータベースについて質問する",
       "database-recent": "このデータベースでは最近何が変更されましたか？",
       "database-schema": "このデータベースにはどのテーブルがありますか？",
@@ -92,6 +176,9 @@
       "masking-global-effect": "この Inner Mask ルールの対象値は開発者にどう表示されますか？",
       "masking-global-exemptions": "例外によって元の値が見えることはありますか？",
       "masking-global-heading": "データマスキングについて質問する",
+      "masking-rule-configure": "このルールの設定を手伝ってください。",
+      "masking-rule-effect": "このルールのマスキング効果を説明してください。",
+      "masking-rule-review": "このルールをレビューしてください。",
       "masking-semantic-algorithm": "このマスキングアルゴリズムで保持される部分はどこですか？",
       "masking-semantic-heading": "セマンティックタイプについて質問する",
       "masking-semantic-rules": "このセマンティックタイプを使うマスキングルールはどれですか？",
@@ -103,13 +190,32 @@
       "plan-risks": "このプランにレビューやデプロイ上のリスクはありますか？",
       "plan-status": "現在のレビューとロールアウトの状態は？",
       "project-heading": "このプロジェクトについて質問する",
-      "resource-unavailable": "このリソースは参照できません。"
+      "resource-unavailable": "このリソースは参照できません。",
+      "sql-explain-selection": "選択した SQL を説明して",
+      "sql-explore-database": "このデータベースを調べて",
+      "sql-find-database": "このプロジェクトのデータベースを表示して",
+      "sql-fix-error": "SQL エラーの修正を手伝って",
+      "sql-heading": "SQL について質問",
+      "sql-improve-selection": "改善案を提案して",
+      "sql-review-selection": "選択した SQL の問題を見つけて",
+      "sql-table-relationships": "テーブル間の関係を説明して",
+      "sql-write-query": "クエリの作成を手伝って"
     },
+    "custom-input-label": "詳細",
+    "custom-input-placeholder": "値を入力",
     "database-reference-unavailable": "このデータベースは利用できないか、アクセス権がありません。",
     "delete-all-chats": "すべてのチャットを削除",
-    "delete-all-chats-confirmation": "アーカイブ済みのチャットをすべて削除しますか？この操作は元に戻せません。",
+    "delete-all-chats-confirmation": "アーカイブ済みのチャット（{{count}}件）をすべて削除しますか？この操作は元に戻せません。",
     "delete-chat": "チャットを削除",
     "delete-chat-confirmation": "このチャットを削除しますか？この操作は元に戻せません。",
+    "delete-chat-title": "「{{title}}」を削除しますか？",
+    "diagnostic-help": {
+      "ask-agent": "Agent に質問",
+      "scope-mismatch": "この診断チャットは元のリソースに紐付いています。別のリソースには新しいヘルプリクエストを開始してください。"
+    },
+    "draft-handoff": {
+      "retry-hint": "このドラフトを開くか適用できませんでした。現在のページと権限を確認してから再試行してください。"
+    },
     "empty-chat": {
       "project-heading": "このプロジェクトについて、何をお手伝いできますか？",
       "suggestions": "おすすめの質問",
@@ -122,7 +228,19 @@
       "references": "根拠"
     },
     "follow-up": {
-      "ask-next": "次の質問"
+      "ask-next": "次の質問",
+      "query-mask": "これらのカラムをマスキングするには?",
+      "query-mask-database": "{{database}} のカラムをマスキングするには?",
+      "query-unmask": "マスキングされていないデータへのアクセスを申請するには?",
+      "query-unmask-database": "{{database}} のマスキングされていないデータへのアクセスを申請するには?"
+    },
+    "follow-up-queue": {
+      "enqueue": "キューに追加",
+      "input-placeholder": "追加のメッセージを入力",
+      "paused": "一時停止中",
+      "queued-count": "{{count}} 件待機中",
+      "remove": "待機中のメッセージ {{position}} を削除",
+      "resume": "キューを再開"
     },
     "handoff": {
       "open-data-classification": "データ分類の設定を開く",
@@ -140,13 +258,11 @@
       "view-failed-tasks": "失敗したタスクを表示"
     },
     "input-keyboard-hint": "Enter で送信・Shift+Enter で改行",
+    "input-keyboard-hint-newline": "Enter で改行・Cmd/Ctrl+Enter で送信",
     "input-placeholder": "AI に質問するか、@ でリソースを選択",
     "input-processing-placeholder": "処理中...",
     "interrupted": "中断",
     "interrupted-retry-hint": "会話が中断されました。再試行するか、新しいメッセージを送信できます。",
-    "issue-assistance": {
-      "review": "Agent とレビュー"
-    },
     "issue-comment-draft": {
       "existing": "This issue already has an unsent comment. Review it before opening another draft.",
       "open": "Draft review comment",
@@ -175,25 +291,95 @@
       "workspace-setup-first": "最初に何を設定すればよいですか？"
     },
     "masking": {
-      "ask-agent": "マスキングについて Agent に質問"
+      "ask-agent-short": "Agent に質問",
+      "exemption-scope": {
+        "another-database": "別のデータベース",
+        "database-placeholder": "データベース名を入力",
+        "only-database": "{{database}} のみ",
+        "project": "このプロジェクトのすべてのデータベース",
+        "question": "このマスキング免除をどのデータベースに適用しますか？"
+      },
+      "rule-scope": {
+        "choose-project": "プロジェクトを選択",
+        "question": "このマスキングルールをどのデータベースに適用しますか？",
+        "workspace": "ワークスペース内のすべてのデータベース"
+      },
+      "semantic-type-choice": {
+        "create": "カスタムセマンティックタイプを作成…",
+        "create-description": "機密列にタグ付けする新しいセマンティックタイプを準備します。",
+        "create-placeholder": "このタイプで識別するデータを入力",
+        "question": "このルールで対象とするセマンティックタイプを選択してください。"
+      },
+      "unmask-method": {
+        "exemption": "マスキング免除",
+        "exemption-description": "自分または選択したメンバーが、異なるクエリで選択したデータにアクセスする場合に適しています。有効期限を設定するか、無期限にできます。既存のクエリ実行権限は引き続き必要です。",
+        "exemption-feature-unavailable": "現在のサブスクリプションではデータマスキングを利用できません。",
+        "exemption-permission-denied": "マスキング免除の準備に必要な権限がすべて揃っていません。",
+        "exemption-query-access-required": "マスキング免除では、不足しているクエリ実行権限を付与できません。",
+        "exemption-unverified": "マスキング免除を利用できるか確認できませんでした。",
+        "jit": "アクセス付与",
+        "jit-description": "短時間の作業や調査に適しています。プロジェクトの承認ポリシーに従って、自分用に、特定の読み取り専用クエリ1つへの有効期限付きアクセスを申請します。マスク解除はクエリ結果全体に適用されます。",
+        "jit-disabled": "このプロジェクトではアクセス付与が無効になっています。",
+        "jit-feature-unavailable": "現在のサブスクリプションではアクセス付与を利用できません。",
+        "jit-permission-denied": "このプロジェクトでアクセス付与を申請する権限がありません。",
+        "jit-self-only": "アクセス付与は自分用にのみ申請できます。",
+        "jit-unverified": "アクセス付与を利用できるか確認できませんでした。",
+        "question": "マスクされていないデータにどの方法でアクセスしますか？"
+      }
+    },
+    "masking-exemption-draft": {
+      "applied": "下書きに適用済み",
+      "apply": "下書きに適用",
+      "inactive": "この下書きは利用できなくなりました。現在の免除を確認してから、新しい下書きを準備してください。",
+      "open": "免除の下書きを開く",
+      "opened": "免除の下書きを開きました",
+      "unavailable": "この下書きを適用できませんでした。エディター、権限、または設定が変更された可能性があります。現在のフォームを確認し、Agent に再準備を依頼してください。",
+      "unsaved": "未保存のフォームに入力するだけです。免除を付与する前に内容を確認してください。"
+    },
+    "masking-rule-draft": {
+      "all-databases": "ワークスペース内のすべてのデータベース",
+      "applied": "下書きに適用済み",
+      "apply": "下書きに適用",
+      "help-prompt": "まず get_masking_rule_draft で現在の未保存ルールを読み取ってください。以前の提案ではなく実際のフィールドを使用し、不足情報だけを質問してください。設定は保存しないでください。",
+      "inactive": "この下書きは利用できなくなりました。新しい下書きを準備する前に、現在のマスキングルールを確認してください。",
+      "open": "ルールの下書きを開く",
+      "opened": "ルールの下書きを開きました",
+      "queue": {
+        "check-failed": "マスキングルールの下書きを確認できませんでした。もう一度お試しください。",
+        "editing": "編集中",
+        "needs-recheck": "マスキングルールまたはセマンティックタイプが変更されました。続行する前に下書きを再確認してください。",
+        "pending": "保留中",
+        "recheck": "下書きを再確認",
+        "review": "確認",
+        "title": "確認待ちの下書き ({{count}})"
+      },
+      "review-many": "{{count}} 件のルールの下書きを確認",
+      "scope": "データベースの範囲",
+      "semantic-type": "セマンティックタイプ",
+      "unavailable": "下書きを適用できませんでした。エディター、権限、設定が変更された可能性があります。現在のフォームを確認し、Agent に再作成を依頼してください。",
+      "unsaved": "未保存のフォームにのみ入力します。ルールを作成する前に確認してください。"
     },
     "minimize": "最小化",
     "new-chat": "新しいチャット",
     "other-chats": "その他のチャット",
-    "pending-choose-hint": "上のオプションから選択してください",
+    "pending-choose-hint": "選択肢を選んでから「返信」をクリックしてください。",
     "pending-confirm-hint": "上で確認またはキャンセルしてください",
-    "pending-input-hint": "上に入力してください",
     "permission": {
+      "after": "変更後",
+      "before": "変更前",
+      "database-environment": "データベース環境を更新",
+      "database-labels": "データベースラベルを更新",
+      "exact-request": "実行する API リクエスト",
       "issue-approval": "この承認でイシューは次のレビュー段階に進みます。ロールアウトはまだ作成されません。",
       "issue-approval-access-grant": "これは最終承認です。承認によって、ロールアウトなしで申請されたアクセス権が直ちに有効になる場合があります。",
       "issue-approval-final": "これで承認判断は完了しますが、それだけでロールアウトの作成やタスクの実行が保証されるわけではありません。",
       "issue-approval-role-grant": "これは最終承認です。承認によって、ロールアウトなしで申請されたプロジェクトロールが直ちに付与される場合があります。",
       "issue-approval-rollout": "これは最終承認です。必要なチェックとレビューを通過するとロールアウトが作成される場合がありますが、タスクの実行は保証されません。",
-      "issue-rejection": "このイシューを却下すると、現在の承認フローは停止します。承認を再開するには却下理由への対応が必要です。"
+      "issue-rejection": "このイシューを却下すると、現在の承認フローは停止します。承認を再開するには却下理由への対応が必要です。",
+      "not-set": "未設定"
     },
     "plan-assistance": {
-      "ask-draft-sql": "Agent に SQL の作成を依頼",
-      "review": "Agent とレビュー"
+      "ask-draft-sql": "Agent に SQL の作成を依頼"
     },
     "plan-draft": {
       "append-sql": "SQL を追加",
@@ -204,9 +390,27 @@
       "existing-sql-title": "この Plan には SQL が既にあります",
       "open": "プランの下書きを開く",
       "replace-sql": "SQL を置き換え",
+      "statement-source-changed": "このステートメントは変更されました。この下書きをキャンセルしてステートメントを開き直し、最新の内容を編集してください。",
       "unavailable": "プランの下書きを開けませんでした。データベースまたは SQL が変更された可能性があります。エージェントに再生成を依頼してください。"
     },
     "plan-reference-unavailable": "このプランは利用できないか、アクセス権がありません。",
+    "preferences": {
+      "back": "チャットに戻る",
+      "continue-last-chat": "前回のチャットを続ける",
+      "enter-help": "Shift+Enter で改行します。",
+      "invalid-token-limit": "小数点以下3桁以内の正の上限値を入力してください。",
+      "newline-help": "Enter で改行し、Cmd/Ctrl+Enter で送信します。",
+      "reset": "既定値に戻す",
+      "reset-confirmation": "設定を既定値に戻しますか？",
+      "scope": "このワークスペースとブラウザー内のアカウント設定として保存されます。",
+      "send-with-enter": "Enter で送信",
+      "show-landing": "開始ページを表示",
+      "storage-failed": "ローカルに保存できませんでした。変更はページを再読み込みするまで適用されます。",
+      "thousand-tokens": "千トークン",
+      "title": "エージェントの設定",
+      "token-limit": "実行ごとのトークン上限",
+      "when-opening": "エージェントを開くとき"
+    },
     "project-attention": {
       "checking": "対応が必要な項目を確認しています...",
       "empty": "このプロジェクトに対応が必要なオープン issue はありません。",
@@ -218,8 +422,13 @@
       "unavailable": "このプロジェクトで対応が必要な項目を読み込めません。"
     },
     "project-reference-unavailable": "このプロジェクトは利用できないか、アクセス権がありません。",
+    "provider-attempt-limit": "この実行が AI プロバイダーへのリクエスト試行回数の上限に達したため、新たな AI リクエストを送信する前に停止しました。以前の操作はすでに完了している可能性があります。再試行を依頼する前に、その状態を確認してください。",
     "query-result": {
+      "omitted-rows": "行プレビューの有効期限が切れました。{{received}} 行を受信しました。",
+      "preview-expired": "行プレビューの有効期限が切れました。クエリの詳細と実行結果は保持されています。",
+      "preview-partial": "行プレビューは一部のみ保持されています。",
       "returned-rows": "返された行数: {{count}}",
+      "sampled-rows": "受信した {{received}} 行のうち {{retained}} 行をプレビューに保持しています。",
       "showing-columns": "{{total}} 列中 {{shown}} 列を表示",
       "showing-results": "{{total}} 件の結果セット中 {{shown}} 件を表示",
       "showing-rows": "返された {{total}} 行中 {{shown}} 行を表示"
@@ -233,11 +442,14 @@
       "unavailable": "最近のアクティビティを読み込めません。",
       "unknown-time": "不明な時刻"
     },
+    "rename-chat": "名前を変更",
     "rename-chat-placeholder": "チャット名を入力",
     "reply": "返信",
+    "reply-placeholder": "回答を入力",
     "request-failed": "アシスタントはこのリクエストを完了できませんでした。",
     "request-stopped-by-user": "ユーザーがリクエストを停止しました",
     "request-stopped-retry-hint": "送信済みの操作は完了する可能性があります。再試行する前に状態を確認してください。",
+    "resend-message": "メッセージを再送信",
     "resource-picker": {
       "add-context": "コンテキストを追加",
       "databases": "データベース",
@@ -262,14 +474,127 @@
     "result": "結果",
     "retry-last-chat-turn": "再試行",
     "self": "エージェント",
+    "semantic-type-draft": {
+      "created": "作成済み",
+      "inactive": "この下書きは利用できなくなりました。別の下書きを準備する前に現在のセマンティックタイプを確認してください。",
+      "open": "セマンティックタイプの下書きを開く",
+      "opened": "セマンティックタイプの下書きを開きました",
+      "save-failed": "セマンティックタイプを作成できませんでした。フォームを確認して再試行してください。",
+      "saved": "このセマンティックタイプは作成済みです。マスキングルールで使用する前に設定を再取得してください。",
+      "unavailable": "この下書きを開けませんでした。エディター、権限、または設定が変更された可能性があります。現在のフォームを確認し、エージェントに再準備を依頼してください。",
+      "unsaved": "未保存のフォームに入力するだけです。「作成」を選択する前に確認してください。"
+    },
     "send": "送信",
+    "sql-block": {
+      "actions": "SQL の操作",
+      "autosave": "この編集後、SQL エディターが保存済みクエリを自動で作成または更新することがあります。",
+      "copy": "SQL をコピー",
+      "executed-sql": "実行済み SQL",
+      "insert": "挿入",
+      "readonly": "この SQL エディターは読み取り専用です。",
+      "replace-selection": "選択範囲を置換",
+      "run-again": "再実行",
+      "run-query": "クエリを実行",
+      "stale": "元のエディターまたはチャットでは、現在この操作を実行できません。",
+      "unavailable": "元の SQL エディターを利用できません。"
+    },
+    "sql-editor-landing-starters": {
+      "databases": "このプロジェクトのデータベースを表示",
+      "projects": "アクセス可能なプロジェクトを表示",
+      "prompts": {
+        "databases": "選択中のプロジェクト {{project}} のデータベースを表示してください。DatabaseService.SearchDatabases を使用し、フィルターを厳密に project == \"{{project}}\"、pageSize を 20 に設定し、pageToken は指定しないでください。最初のページのみを読み取り、他のプロジェクトのデータベースを列挙しないでください。返されたデータベースを要約し、追加の結果がある場合はその旨を示してください。結果がない場合や読み取りを利用できない場合は、その旨を伝えて終了し、対象範囲を広げたり SQL を求めたりしないでください。SQL を実行したり、データや設定を変更したりしないでください。",
+        "projects": "このワークスペースで自分がアクセスできるプロジェクトを表示してください。ProjectService.SearchProjects を使用し、pageSize を 20 に設定し、pageToken は指定しないでください。最初のページのみを読み取り、返されたプロジェクトを要約し、追加の結果がある場合はその旨を示してください。プロジェクトの選択、データベースの列挙、SQL の実行、データや設定の変更は行わないでください。結果がない場合や読み取りを利用できない場合は、その旨を伝えて終了し、対象範囲を広げたり SQL を求めたりしないでください。",
+        "recent-queries": "選択中のプロジェクト {{project}} で自分が実行した最近のクエリを表示してください。呼び出し元本人の履歴のみを返す QueryHistoryService.SearchQueryHistories を使用し、parent を \"{{project}}\"、フィルターを type == \"QUERY\"、pageSize を 20 に設定し、pageToken は指定しないでください。最初のページのみを読み取り、ListQueryHistories の使用、他のユーザーの履歴の読み取り、他のプロジェクトの検索は行わないでください。返された履歴を要約し、追加の結果がある場合はその旨を示してください。結果がない場合や読み取りを利用できない場合は、その旨を伝えて終了し、対象範囲を広げたり SQL を求めたりしないでください。SQL を再実行したり、データや設定を変更したりしないでください。"
+      },
+      "recent-queries": "このプロジェクトの自分の最近のクエリを表示"
+    },
+    "sql-fix": {
+      "applied": "SQL を下書きに適用しました",
+      "apply": "下書きに適用",
+      "apply-failed": "SQL を適用できませんでした。変更は行われていません。",
+      "busy": "この診断が完了してから提案を適用してください。",
+      "checked-sql": "チェック済み SQL",
+      "loading": "元の SQL エディターを読み込み中...",
+      "open-failed": "元の変更を開けませんでした。SQL は変更されていません。",
+      "open-original": "元の変更を開く",
+      "original-unavailable": "このタブでは元の SQL を利用できません。問題の箇所から新しい診断を開始してください。",
+      "permission-denied": "この SQL を編集する権限がありません。",
+      "proposed-sql": "提案された SQL",
+      "read-only-suggestion": "読み取り専用の提案",
+      "readonly": "この SQL は読み取り専用です。",
+      "review": "SQL 修正を確認",
+      "review-current": "現在の SQL を確認",
+      "stale": "この修正は現在の SQL 変更と一致しなくなりました。現在の SQL を確認してから新しい修正を作成してください。",
+      "stale-reasons": {
+        "context-mismatch": "適用できません。この修正は別のプランまたはエディターのコンテキストに属しています。",
+        "revision-mismatch": "適用できません。この修正は異なる SQL リビジョンから作成されています。",
+        "spec-mismatch": "適用できません。この修正の作成に使用した SQL 変更が現在のエディターと一致しなくなりました。",
+        "sql-mismatch": "適用できません。現在の SQL がこの修正の作成に使用した SQL と異なります。",
+        "targets-mismatch": "適用できません。この修正の対象データベースが現在の変更と一致しません。"
+      },
+      "unavailable": "元の SQL エディターを利用できません。元の変更に戻って提案を適用してください。",
+      "unsaved-checks": "未保存 SQL のチェック",
+      "unsaved-only": "未保存の下書きにのみ適用",
+      "view-suggestion": "提案を表示"
+    },
+    "sql-review": {
+      "applied": "エディターに適用済み",
+      "apply": "エディターに適用",
+      "autosave": "適用するとエディターの内容が更新され、自動保存によってクエリが保存される場合があります。クエリは実行されません。",
+      "not-run": "クエリは実行されていません。",
+      "review-correction": "SQL 修正を確認",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "書き換え案を確認",
+      "sql-proposal": "SQL {{number}}"
+    },
     "stop": "停止",
+    "storage": {
+      "free-and-retry": "空き容量を確保して再試行",
+      "free-description": "このブラウザーの他の保存済みチャットとその下書き、メッセージ、復旧情報が削除される場合があります。他のアカウントやワークスペースも対象です。現在のチャットは保持されますが、クエリ結果のプレビューは消去される場合があります。使用中のチャットと、保護された読み取り不能な API 復旧証跡は保持されます。",
+      "free-failed": "十分な空き容量を確保できませんでした。他の Agent タブを閉じるか、進行中の実行を終了してから再試行してください。",
+      "free-title": "他の保存済み Agent チャットを削除しますか？",
+      "full": "Agent 履歴のストレージがいっぱいです。",
+      "load-unavailable": "Agent を利用できません",
+      "load-unavailable-description": "このアカウントとワークスペースの会話を読み込めませんでした。保存済みの履歴は削除されていません。",
+      "retention-info": "チャット履歴の保持",
+      "retention-policy": "クエリ結果のプレビューを最初に削除します。さらに空き容量が必要な場合は、アーカイブの有無にかかわらず、完了した古いチャットを削除します。開いているチャット、未完了の実行、下書きは保持されます。",
+      "retry": "保存を再試行",
+      "retry-loading": "再試行",
+      "save-failed": "Agent の履歴を保存できませんでした。再試行してください。",
+      "title": "Agent 履歴のストレージ"
+    },
+    "submitted-access-grant": {
+      "check-status": "ステータスを確認",
+      "observed-at": "最終確認 {{time}}",
+      "open": "リクエストを開く",
+      "open-unavailable": "リクエストを開けませんでした。利用できなくなったか、アクセス権がない可能性があります。",
+      "status-unavailable": "リクエストのステータスを確認できませんでした。利用できなくなったか、アクセス権がない可能性があります。"
+    },
+    "token-budget": {
+      "action-failed": "この実行を更新できませんでした。もう一度お試しください。",
+      "apply": "適用",
+      "continuation-unavailable": "この実行を安全に再開できません。メッセージと下書きは保持されています。新しいチャットを開始して続けてください。",
+      "end-run": "実行を終了",
+      "increase": "上限を引き上げ",
+      "increase-and-resume": "上限を引き上げて再開",
+      "increase-title": "この実行の上限を引き上げる",
+      "invalid-limit": "{{minimum}} K トークンより大きい値を小数点以下3桁以内で入力してください。",
+      "partial": "一部のトークン使用量が報告されていません。",
+      "paused": "トークン上限に達したため実行を一時停止しました。",
+      "reached": "この実行のトークン上限に達しました。",
+      "recovery-unavailable": "このブラウザーでは保存された Agent の実行を安全に継続できません。サポート対象の最新ブラウザーをご利用ください。",
+      "run-limit": "この実行のトークン上限",
+      "title": "実行のトークン予算",
+      "usage": "{{used}} / {{limit}} トークン",
+      "warning": "この実行のトークン上限に近づいています。"
+    },
     "token-usage": {
       "answer": "回答",
       "answer-total": "回答の合計",
       "at-least": "少なくとも {{count}}",
       "cached-input": "キャッシュされた入力",
       "chat-total": "チャットの合計",
+      "failed-attempts": "失敗または中断した試行: {{count}}",
       "follow-up-questions": "フォローアップの質問",
       "input": "入力",
       "latest-answer": "最新の回答",
@@ -279,6 +604,8 @@
       "not-recorded": "記録なし",
       "not-reported": "報告なし",
       "output": "出力",
+      "run-limit": "実行の上限",
+      "run-usage": "実行の使用量",
       "title": "トークン使用量",
       "total": "合計"
     },
@@ -291,13 +618,14 @@
     "tool-completed-with-warnings": "警告ありで完了",
     "tool-default-value": "デフォルト",
     "tool-failed": "失敗",
+    "tool-manual-required": "手動操作が必要",
     "tool-options": "オプション",
     "tool-prompt": "プロンプト",
     "tool-request-canceled": "リクエストをキャンセルしました",
     "tool-response-submitted": "回答が送信されました",
     "tool-value": "値",
     "unarchive-all-chats": "すべてのチャットのアーカイブを解除",
-    "unarchive-chat": "アーカイブ解除",
+    "unarchive-chat": "チャットを復元",
     "workspace-attention": {
       "checking": "対応が必要な項目を確認しています...",
       "empty": "対応が必要なオープン issue はありません。",
@@ -328,6 +656,11 @@
     },
     "export-finished": "エクスポートが完了しました",
     "export-tooltip": "30日以内の開始時間と終了時間を選択する必要があります",
+    "federated-identity": {
+      "issuer": "発行者",
+      "origin": "外部ワークロードからのサインイン",
+      "subject": "Subject"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "クライアント ID",
@@ -434,14 +767,7 @@
   "banner": {
     "external-url": "Bytebase は --extern-url を設定していません",
     "license-expired": "{{plan}} のライセンスは {{expireAt}} に期限切れになりました。",
-    "license-expires": "{{plan}} ライセンスは {{days}} 日後の {{expireAt}} に期限切れになります",
-    "trial-expires": "{{plan}} トライアルは {{days}} 日後の {{expireAt}} に期限切れになります"
-  },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "この操作は元に戻すことができません。",
-      "sure-to-delete": "本当に削除してもよろしいですか?"
-    }
+    "license-expires": "{{plan}} ライセンスは {{days}} 日後の {{expireAt}} に期限切れになります"
   },
   "cel": {
     "agent-help": {
@@ -455,6 +781,9 @@
       "mode-raw": "Raw CEL",
       "mode-selector": "セレクター",
       "no-attributes": "なし",
+      "retry-raw": "Raw CEL を再試行",
+      "retry-selector": "セレクターを再試行",
+      "selector-instructions": "セレクターで編集できる CEL を優先してください。対応するフィールド、値の型、演算テンプレート（例のリテラルは仮の値）: {{capabilities}}。条件は &&、||、括弧で組み合わせてください。セレクター用の出力では、フィールドの変換（lowerAscii() など）、フィールド同士の比較、任意の関数、単独の定数、raw CEL を使わないでください。大文字と小文字を区別しない照合には、対応している場合のみ同等の matches() パターンを使ってください。要求を表現できない場合は、意味を変えずに制約を説明し、進め方を確認してください。raw CEL は許可されている場合のみ提案してください: {{allowRaw}}。",
       "starter": "このエディターの CEL 条件を作成してください。まず、条件について一度に一つずつ確認してください。モード: {{mode}}。利用可能な属性: {{attributes}}。これらの属性のみを使用し、データを調べたりクエリを実行したりしないでください。準備ができたら、条件を説明し、`cel` のコードブロックを 1 つだけ提示してください。適用または保存したと主張しないでください。適用前に私が確認します。",
       "unsaved": "適用すると未保存エディターの現在の式が置き換わります。ルールは保存されません。"
     },
@@ -464,6 +793,7 @@
       "add-group": "条件グループの追加",
       "add-raw-expression": "生の式を追加",
       "add-root-condition-placeholder": "「条件を追加」または「条件グループを追加」をクリックして条件を追加します。",
+      "cannot-convert-to-selection": "この条件は手動選択では表現できません。",
       "description-tips": "条件は、式を通じて設定されるルールです。たとえば、「環境は本番」という条件は、「本番」環境で実行されたイシューと一致します。",
       "group": {
         "and": {
@@ -491,6 +821,7 @@
   "common": {
     "Default": "デフォルト",
     "access-denied": "アクセスが拒否されました",
+    "action-outcome-unknown": "操作が完了している可能性があります。再試行する前に、このページを再読み込みしてください。",
     "action-required": "対応が必要",
     "actions": "アクション",
     "activated": "有効化しました",
@@ -503,6 +834,7 @@
     "admin": "管理者",
     "all": "全て",
     "and": "と",
+    "apply": "適用",
     "approve": "承認",
     "approved": "承認済み",
     "archive": "アーカイブ",
@@ -514,14 +846,12 @@
     "bypassed": "バイパス済み",
     "cancel": "キャンセル",
     "canceled": "キャンセル",
-    "cannot-undo-this-action": "この操作は元に戻せません",
     "catalog": "カタログ",
     "changelog": "Changelog",
     "classification-level": "分類レベル",
     "clear": "クリア",
     "clear-filters": "フィルタをクリア",
     "close": "閉じる",
-    "close-mobile-sidebar": "モバイルサイドバーを閉じる",
     "closed": "閉まっている",
     "collapse": "折りたたむ",
     "column": "列",
@@ -529,14 +859,30 @@
     "configure": "設定",
     "configure-now": "今すぐ設定する",
     "confirm": "確認する",
-    "confirm-archive": "リソースをアーカイブしますか？",
-    "confirm-delete": "リソースを削除しますか？",
     "confirm-to-revert": "編集内容を元に戻してもよろしいですか？",
     "continue-anyway": "まだ続けたい",
     "copied": "コピーされました",
     "copy": "コピー",
     "copy-all": "すべてコピー",
+    "copy-code": "コードをコピー",
+    "copy-document": "ドキュメントをコピー",
+    "copy-email": "メールアドレスをコピー",
     "copy-failed": "コピーに失敗しました",
+    "copy-file-contents": "ファイルの内容をコピー",
+    "copy-file-path": "ファイルパスをコピー",
+    "copy-format": "コピー形式を選択",
+    "copy-link": "リンクをコピー",
+    "copy-message": "メッセージをコピー",
+    "copy-password": "パスワードをコピー",
+    "copy-resource-id": "リソース ID をコピー",
+    "copy-resource-name": "リソース名をコピー",
+    "copy-row": "行を JSON としてコピー",
+    "copy-schema": "スキーマをコピー",
+    "copy-secret": "シークレットをコピー",
+    "copy-sql": "SQL をコピー",
+    "copy-token": "トークンをコピー",
+    "copy-value": "値をコピー",
+    "copy-workspace-id": "ワークスペース ID をコピー",
     "create": "作成する",
     "created": "作成済",
     "created-at": "作成日時",
@@ -608,6 +954,7 @@
     "id": "ID",
     "import": "インポート",
     "in-progress": "進行中",
+    "inactive": "無効",
     "info": "情報",
     "input-value-press-enter": "値を入力し、Enter キーを押して確定します",
     "instance": "インスタンス",
@@ -633,6 +980,7 @@
     "members": "メンバー",
     "members_one": "メンバー",
     "members_other": "メンバー",
+    "merge": "結合",
     "minutes": "分",
     "missing-permission": "必要な権限がありません",
     "missing-required-permission": "必要な権限がありません {{permissions}}",
@@ -642,6 +990,7 @@
     "n-more": "+{{n}} もっと",
     "n-selected": "{{n}} 件選択中",
     "name": "名前",
+    "navigation": "ナビゲーション",
     "next": "次のステップ",
     "no": "いいえ",
     "no-data": "データなし",
@@ -686,6 +1035,7 @@
     "resources": "リソース",
     "restore": "復元する",
     "restored": "復元済み",
+    "retry": "再試行",
     "revert": "元に戻す",
     "revoke": "キャンセル",
     "revoked": "取り消し済み",
@@ -798,6 +1148,17 @@
     "resend-in": "{{seconds}} 秒後に再送信できます"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "承認設定が変更されました。現在のルールを確認し、保存前に新しい下書きを作成してください。",
+      "draft-with-agent": "Agent で下書き",
+      "help-prompt": "{{source}}の承認設定を手伝ってください。何を制御する設定かを説明し、一つずつ案内してください。",
+      "help-unavailable": "この下書きでは Agent の支援を利用できません。会話の準備ができたら再試行してください。",
+      "refine-prompt": "{{source}}の未保存の承認ルールの改善を手伝ってください。現在のフォームと会話を参考に、まだ不明な点だけを確認してください。",
+      "refine-with-agent": "Agent で調整",
+      "save-failed": "この承認ルールを保存できませんでした。下書きを確認して再試行してください。",
+      "saving": "保存中...",
+      "uncertain": "保存結果を確認できませんでした。再度保存する前に承認設定を更新し、新しい下書きを確認してください。"
+    },
     "approval-flow": {
       "fallback-rules": "フォールバックルール",
       "fallback-rules-hint": "フォールバックルールは、ソース固有のルールが一致しない場合にのみ、上から順に評価されます。",
@@ -825,6 +1186,8 @@
         "presets-title": "プリセット"
       }
     },
+    "delete-rule-title": "承認ルール「{{name}}」を削除しますか？",
+    "editor-owner-changed": "アカウントまたはワークスペースが変更されました。エディターを開き直し、現在の承認ルールを確認してから保存してください。",
     "issue-review": {
       "and-n-other-users": "{{names}} と他の {{count}} 人のユーザー",
       "approved-by": "承認者",
@@ -841,6 +1204,11 @@
       "rejected-issue": "Issue を拒否しました",
       "retry-approval-finding": "リトライ",
       "self-approval-not-allowed": "このプロジェクトでは自己承認は許可されていません。作成者として承認することはできません。"
+    },
+    "reviewers": {
+      "ask-agent": "誰がレビューできますか？",
+      "help-prompt": "これらの承認フローで誰がレビューできるか教えてください。一つずつ案内してください。",
+      "help-unavailable": "レビュアーの確認を開始できませんでした。もう一度お試しください。"
     },
     "risk": {
       "description": "リスク評価は、データベースの変更を自動的に評価し、実行される操作の種類に基づいてリスクレベルを割り当てます。",
@@ -864,7 +1232,6 @@
           "request-role": "ロールのリクエスト"
         },
         "risk-level": {
-          "default": "デフォルト",
           "high": "高",
           "low": "低",
           "moderate": "中"
@@ -1003,6 +1370,8 @@
       "available-files-description": "新しいリビジョンとしてインポートするファイルを選択",
       "content-preview": "コンテンツプレビュー",
       "delete-confirm-dialog": "これにより、適用されたリビジョンが削除され、データベース スキーマは変更されません。このアクションは元に戻せません。",
+      "delete-description": "Bytebase からリビジョン記録を {{count}} 件削除します。データベースは変更されません。",
+      "delete-status-unverified": "削除結果を確認できませんでした。再度削除する前にリビジョンの状態を確認してください。",
       "drag-drop-or-click": "ファイルをここにドラッグアンドドロップするか、クリックして選択してください",
       "filename": "ファイル名",
       "files-already-imported": "すでにインポート済み",
@@ -1028,7 +1397,8 @@
       "upload-files": "ファイルをアップロードする",
       "upload-files-description": "ローカルコンピュータからSQLファイルをアップロードしてデータベースのリビジョンを作成します",
       "uploaded-files": "アップロードされたファイル",
-      "version-already-exists": "このバージョンは既にデータベースに存在します"
+      "version-already-exists": "このバージョンは既にデータベースに存在します",
+      "versioned-delete-description": "移行履歴を {{count}} 件削除しますか？バージョン付きリビジョンの削除により、適用済みの SQL が再実行される可能性があります。"
     },
     "row-count-est": "推定行数",
     "row-count-estimate": "推定行数",
@@ -1037,12 +1407,12 @@
       "unspecified": "不特定"
     },
     "select": "データベースの選択",
+    "select-no-environment": "環境なし",
     "successfully-exported-schema": "スキーマのエクスポートに成功しました",
     "successfully-transferred-databases": "データベースの転送に成功しました",
     "sync-complete-for-instance": "インスタンス '{{0}}' の同期が完了しました",
     "sync-database": "データベース同期",
     "sync-schema": {
-      "copy-schema": "スキーマをコピー",
       "description": "Bytebase は、1 つまたは複数のターゲットデータベースへのスキーマ同期をサポートしています。（MySQL、PostgreSQL、Oracle、MSSQL、TiDB のみ）",
       "generated-ddl-statement": "生成された DDL ステートメント",
       "message": {
@@ -1067,9 +1437,10 @@
     "sync-status": "同期ステータス",
     "sync-status-failed": "同期に失敗しました",
     "transfer-project": "プロジェクトの転送",
+    "transfer-source-changed": "データベースの所有先が変更されました。この確認を閉じてデータベースを選択し直してください。",
     "unassign": "割り当てを解除する",
-    "unassign-alert-description": "選択したデータベースがプロジェクトから削除されます",
     "unassign-alert-title": "データベースの割り当てを解除する",
+    "unassign-review-description": "{{count}} 個のデータベースを {{project}} に移動します。移動元のポリシーに代わり、移動先のプロジェクトのポリシーが適用されます。データベースは削除されません。",
     "unique": "唯一",
     "visible": "見える"
   },
@@ -1077,6 +1448,7 @@
     "condition": {
       "self": "条件"
     },
+    "delete-description": "データベースセレクターを削除します。対象のデータベースは削除されません。",
     "delete-group": "データベースグループ {{name}} を削除",
     "load-database-failed": "データベースの読み込みに失敗しました",
     "matched-databases": "一致したデータベース",
@@ -1121,7 +1493,7 @@
     "project-instance-synced-title": "データベースが接続されました",
     "project-instance-syncing-description": "数秒から数分かかる場合があります。後でこのページを更新してください。",
     "project-instance-syncing-empty": "データベースはまだ同期中です。しばらくしてからこのページを更新すると表示されます。",
-    "project-instance-syncing-title": "<instance></instance> のデータベースを同期中です。",
+    "project-instance-syncing-title": "<instance /> のデータベースを同期中です。",
     "schema": {
       "default": "デフォルトスキーマ"
     },
@@ -1165,6 +1537,7 @@
     "unexpected-error-description": "このページの表示中に予期しないエラーが発生しました。通常は更新すると解決します。問題が続く場合は、管理者にご報告ください。"
   },
   "export-data": {
+    "all-rows": "すべての行",
     "destination": {
       "download": "ダウンロード",
       "self": "エクスポート先",
@@ -1184,59 +1557,179 @@
     },
     "sharepoint": {
       "canceled-description": "このデータベースのエクスポート中にエクスポートがキャンセルされました。SharePoint にファイルが存在する可能性があります。",
+      "error": {
+        "credential-rejected": "Microsoft Entra が SharePoint アプリの資格情報を拒否しました。ワークスペース管理者にワークスペース設定で更新するよう依頼してください。",
+        "destination-not-folder": "SharePoint のエクスポート先がファイルです。プロジェクトオーナーにドキュメント ライブラリまたはフォルダーを設定するよう依頼してください。",
+        "destination-not-found": "SharePoint のフォルダーが存在しないか、SharePoint アプリがアクセスできません。プロジェクトオーナーにエクスポート先を確認するよう依頼してください。",
+        "files-may-exist": "フォルダー「{{folder}}」に一部のファイルが既に存在する可能性があります。",
+        "not-configured": "このプロジェクトでは SharePoint へのエクスポートが設定されていません。管理者に SharePoint の設定を確認するよう依頼してください。",
+        "request-failed": "SharePoint でエクスポートを完了できませんでした。もう一度お試しください。失敗が続く場合は、エラー詳細を管理者に共有してください。",
+        "storage-full": "SharePoint サイトのストレージが不足しています。SharePoint 管理者に空き容量を確保するよう依頼してください。",
+        "upload-unconfirmed": "Bytebase はアップロードの完了を確認できませんでした。"
+      },
       "exported-title": "SharePoint にエクスポートしました",
       "not-started-description": "このデータベースの処理を開始する前にエクスポートがキャンセルされました。何もエクスポートされていません。",
       "open": "SharePoint で開く",
       "result-title": "SharePoint エクスポートの結果",
+      "retry-failed": "失敗分を再試行",
+      "retry-unconfirmed-warning": "再試行すると新しいフォルダーにエクスポートされます。「未確認」のデータベースは以前のフォルダーに既にファイルがある可能性があるため、SharePoint にファイルが重複することがあります。",
+      "retrying": "再試行しています…",
       "status": {
         "canceled": "キャンセル済み",
         "exported": "エクスポート済み",
         "failed": "失敗",
         "not-started": "未エクスポート",
+        "retrying": "再試行中",
         "unconfirmed": "未確認"
       }
     }
   },
   "gitops": {
     "back-to-releases": "リリースに戻る",
-    "checklist": {
-      "database-group-recommendation": "同じスキーマを持つデータベースには、データベースグループを使用すると一度の変更でまとめてマイグレーションできます。グループを一度定義すれば、毎回個別にデータベースを選択することなく、マイグレーション全体で再利用できます。",
-      "external-url": "外部URL",
-      "target-databases": "ターゲットデータベース",
-      "title": "開始前の確認",
-      "wif-notice-suffix": "サービスアカウントを使用して GitOps を設定できます。",
-      "wif-notice-text": "Workload Identity Federation は現在 GitHub と GitLab のみサポートしています。他の VCS については、チュートリアルを参照してください：",
-      "workload-identity": "ワークロードアイデンティティ"
-    },
-    "documentation": "ドキュメントを見る",
-    "overview": {
-      "description": "Bytebase GitOps は、データベーススキーマの変更を CI/CD パイプラインに統合し、Database as Code として管理できます。",
-      "description-git": "データベーススキーマはアプリケーションコードと一緒に Git で管理されます。プルリクエストで SQL レビューがトリガーされ、ターゲットブランチへのマージで自動的にロールアウトが作成されます。",
-      "title": "GitOps とは"
-    },
-    "test-setup": {
-      "description": "サンプルマイグレーションファイルでワークフロー全体が正常に動作するか確認します。",
-      "naming-convention": "マイグレーションファイルは辞書順に適用されます。タイムスタンプまたはシーケンス番号のプレフィックスを使用してください（例: 20240101000000_create_table.sql）。変更タイプを示すために _ddl または _dml を末尾に追加してください。",
-      "step-create-branch": "新しいブランチを作成し、上記のファイルを追加して、{{branch}} へのプルリクエストを作成します。",
-      "step-merge": "レビューが通過したら PR をマージします。Bytebase が自動的にロールアウトを作成し、ターゲット環境にデプロイします。",
-      "step-sql-review": "SQL Review がプルリクエストで自動的に実行され、レビューコメントが投稿されます。",
-      "title": "最初の GitOps マイグレーションをテスト"
-    },
-    "workflow": {
-      "description": "ワークフローファイルをリポジトリにコピーして、SQL レビューとデータベースロールアウトを自動化します。",
-      "file-hint": "リポジトリ {{repository}} 内に {{filePath}} として保存",
-      "provider-not-match": "選択された ワークロード アイデンティティ は {{provider}} 専用です。",
-      "self-hosted-runner": "セルフホスト runner",
-      "title": "ワークフローファイル生成"
-    },
-    "workload-identity": {
-      "select-placeholder": "ワークロードアイデンティティを選択"
+    "setup": {
+      "databases": {
+        "create-group": "データベースグループを作成",
+        "databases-hint": "これらのデータベースはワークフローファイルに書き込まれます。後で追加するにはファイルを編集してください。",
+        "databases-placeholder": "データベースを選択",
+        "databases-tab": "データベース",
+        "deploy-order-hint": "変更はこの順序で、一度に 1 つの環境ずつデプロイされます。",
+        "group-hint": "後からこのグループに加わったデータベースにも、ワークフローファイルを変更せずにデプロイされます。",
+        "group-matches-none": "このグループに一致するデータベースはまだないため、デプロイ対象がありません。",
+        "group-placeholder": "データベースグループを選択",
+        "group-tab": "データベースグループ",
+        "no-group-description": "後からグループに加わったデータベースにも、ワークフローファイルを変更せずにデプロイされるため、グループを推奨します。",
+        "no-group-title": "このプロジェクトにはデータベースグループがありません",
+        "none-pickable-description": "このプロジェクトのどのデータベースにも環境がないため、デプロイ順序に入りません。選択するにはデータベースに環境を割り当ててください。",
+        "none-pickable-title": "選択できるデータベースがありません",
+        "view-databases": "データベースを表示",
+        "view-group": "グループを表示"
+      },
+      "deploy-order": {
+        "database-count_one": "{{count}} 個のデータベース",
+        "database-count_other": "{{count}} 個のデータベース",
+        "environment-count_one": "{{count}} 個の環境",
+        "environment-count_other": "{{count}} 個の環境",
+        "label": "デプロイ順序",
+        "summary": "{{environments}}に{{databases}}",
+        "unassigned-description_one": "環境が設定されていないため、デプロイはエラーを出さずにスキップします。含めるには環境を割り当ててください。",
+        "unassigned-description_other": "環境が設定されていないため、デプロイはエラーを出さずにスキップします。含めるには環境を割り当ててください。",
+        "unassigned-title_one": "{{count}} 個のデータベースはデプロイされません",
+        "unassigned-title_other": "{{count}} 個のデータベースはデプロイされません",
+        "unsupported-description_one": "状態ベースは PostgreSQL と MySQL に対応しています。このデータベースではデプロイが失敗します。「デプロイ先」から外すか、マイグレーションベースを使用してください。",
+        "unsupported-description_other": "状態ベースは PostgreSQL と MySQL に対応しています。これらのデータベースではデプロイが失敗します。「デプロイ先」から外すか、マイグレーションベースを使用してください。",
+        "unsupported-title_one": "{{count}} 個のデータベースは状態ベースに対応していません",
+        "unsupported-title_other": "{{count}} 個のデータベースは状態ベースに対応していません"
+      },
+      "deploy-to": {
+        "label": "デプロイ先"
+      },
+      "export-schema": {
+        "description": "エクスポートされたスキーマファイルには、このデータベースの完全なスキーマ定義が CREATE 文として含まれます。最初のデプロイで「デプロイ先」のすべてのデータベースがこれに一致します。",
+        "label": "スキーマのエクスポート元",
+        "none-supported": "「デプロイ先」に状態ベース対応のデータベースがありません",
+        "placeholder": "データベースを選択"
+      },
+      "external-url-description": "ワークフローはこのアドレスで Bytebase に接続します。手順は今すぐ進められます。ワークスペース管理者が設定すると、ワークフローファイルが完成します。",
+      "files": {
+        "choice-needs-environment": "環境のあるデータベースが必要です",
+        "choice-needs-role": "GitOps のロールが必要です",
+        "copy-off": "外部 URL が設定されるまでコピーできません",
+        "copy-path": "ファイルパスをコピー",
+        "description": "ファイルにはデータベースとワークロード ID がすでに含まれています。そのままコピーしてください。",
+        "description-pending": "セットアップは上の選択内容からリポジトリ用のワークフローファイルを作成します。1 つのジョブがマイグレーションフォルダへの変更をすべてレビューし、もう 1 つがマージ後にデプロイします。Bytebase には何も保存されず、設定はすべてファイルに含まれます。",
+        "description-pending-state": "セットアップは上の選択内容からリポジトリ用のワークフローファイルとスキーマファイルを作成します。ワークフローはスキーマファイルへの変更をすべてレビューし、マージ後にデプロイします。Bytebase には何も保存されず、設定はすべてファイルに含まれます。",
+        "description-state": "ワークフローファイルにはデータベースとワークロード ID がすでに含まれています。スキーマファイルは下で選択するデータベースからエクスポートされます。どちらもそのまま追加してください。",
+        "developers-github": "開発者向け: <code>{{file}}</code> のようなファイルをプルリクエストで追加してください。ファイル名はバージョン番号で始めます。番号のないファイルはスキップされます。",
+        "developers-gitlab": "開発者向け: <code>{{file}}</code> のようなファイルをマージリクエストで追加してください。ファイル名はバージョン番号で始めます。番号のないファイルはスキップされます。",
+        "developers-state-github": "開発者向け: プルリクエストでスキーマファイルを編集してください。CREATE 文を変更、追加、削除すると、Bytebase が各データベースのマイグレーション DDL を生成します。",
+        "developers-state-gitlab": "開発者向け: マージリクエストでスキーマファイルを編集してください。CREATE 文を変更、追加、削除すると、Bytebase が各データベースのマイグレーション DDL を生成します。",
+        "folder-hint": "ワークフローはこのフォルダー内の SQL ファイルをレビューし、デプロイします。",
+        "folder-invalid": "リポジトリのルートからの相対パスを入力してください（例: migrations、db/migrations）。",
+        "folder-label": "マイグレーションフォルダー",
+        "gitlab-include-note": "リポジトリにすでに <code>.gitlab-ci.yml</code> がある場合は、次の行を追加してください。",
+        "heading": "ファイルをリポジトリに追加",
+        "locked-request-step": "ファイルのマージ後に起こることを説明します。",
+        "locked-schema-step": "エクスポートしたスキーマを表示し、ダウンロードできます。",
+        "locked-workflow-step": "選択内容を反映したファイルを表示します。",
+        "next-github": "ファイルがデフォルトブランチに入ると、次にマイグレーションフォルダーを変更するプルリクエストに Bytebase のレビューコメントが付きます。マージするとデプロイされます。",
+        "next-gitlab": "ファイルがデフォルトブランチに入ると、次にマイグレーションフォルダーを変更するマージリクエストに Bytebase のレビューコメントが付きます。マージするとデプロイされます。",
+        "next-state-github": "ファイルがデフォルトブランチに入ると、次にスキーマファイルを変更するプルリクエストに、各データベースのマイグレーション DDL を含む Bytebase のレビューコメントが付きます。マージするとデプロイされます。",
+        "next-state-gitlab": "ファイルがデフォルトブランチに入ると、次にスキーマファイルを変更するマージリクエストに、各データベースのマイグレーション DDL を含む Bytebase のレビューコメントが付きます。マージするとデプロイされます。",
+        "repository": "リポジトリ",
+        "request-step-description-github": "ファイルをコミットし、デフォルトブランチへのプルリクエストを作成してください。",
+        "request-step-description-gitlab": "ファイルをコミットし、デフォルトブランチへのマージリクエストを作成してください。",
+        "request-step-title": "プルリクエストまたはマージリクエストを作成",
+        "request-step-title-github": "プルリクエストを作成",
+        "request-step-title-gitlab": "マージリクエストを作成",
+        "schema-folder-hint": "ワークフローはこのフォルダー内のスキーマファイルをレビューし、デプロイします。",
+        "schema-folder-invalid": "リポジトリのルートからの相対パスを入力してください（例: schema、db/schema）。",
+        "schema-folder-label": "スキーマフォルダー",
+        "schema-step-description": "最初のスキーマ変更の前に、このフォルダーに完全なスキーマが必要です。ここでエクスポートして <code>{{folder}}</code> に展開してください。リポジトリに既にある場合は、この手順をスキップできます。",
+        "schema-step-title": "スキーマファイルを追加",
+        "show-all": "全 {{lines}} 行を表示",
+        "url-missing": "ファイルでは Bytebase のアドレスの位置に <code>{{placeholder}}</code> が表示されています。アドレスのないワークフローは Bytebase に接続できないため、外部 URL が設定されるまでコピーはできません。",
+        "waiting-for": "未選択の項目",
+        "workflow-step-description": "表示されたパスに各ファイルを作成してください。",
+        "workflow-step-title": "ワークフローファイルを追加"
+      },
+      "identity": {
+        "create": "ワークロード ID を作成",
+        "description": "ワークフローはこの ID で Bytebase にサインインするため、リポジトリにシークレットを保存しません。",
+        "every-repository": "{{owner}} のすべてのリポジトリ",
+        "field-label": "サインインする ID",
+        "no-role-description": "ワークフローはサインインできますが、Bytebase はレビューとデプロイを拒否します。メンバーページで GitOps Service Agent ロールを付与してください。",
+        "no-role-title": "この ID には GitOps を許可するロールがありません",
+        "none": "このプロジェクトにはまだワークロード ID がありません。",
+        "open-members": "メンバーを開く",
+        "other-provider": "その他の OIDC。セットアップにはこのためのワークフローファイルがありません。",
+        "placeholder": "ワークロード ID を選択",
+        "role-line": "このプロジェクトでのロール: {{roles}}"
+      },
+      "no-database": {
+        "description": "GitOps はこのプロジェクトのデータベースにデプロイします。まずデータベースをこのプロジェクトに追加または移動してください。",
+        "title": "このプロジェクトにはデータベースがありません"
+      },
+      "no-identity": {
+        "description": "ワークフローはこのプロジェクトのワークロード ID として Bytebase にサインインします。プロジェクトオーナーに作成を依頼してください。",
+        "title": "このプロジェクトにはワークロード ID がありません"
+      },
+      "outcome": "SQL ファイルを変更するすべてのプルリクエストが Bytebase のレビューを受けます。マージするとデプロイされます。",
+      "schema-files": {
+        "empty": "このデータベースにはスキーマオブジェクトがないため、エクスポートするものがありません。スキーマを持つデータベースを選択してください。",
+        "exporting": "{{database}} のスキーマをエクスポートしています",
+        "failed": "スキーマをエクスポートできませんでした",
+        "filter": "ファイルを絞り込む",
+        "filter-count_one": "{{count}} 個中 {{shown}} 個のファイル",
+        "filter-count_other": "{{count}} 個中 {{shown}} 個のファイル",
+        "more-matches_one": "さらに {{count}} 個のファイルが一致します。入力を増やして絞り込んでください。",
+        "more-matches_other": "さらに {{count}} 個のファイルが一致します。入力を増やして絞り込んでください。",
+        "no-match": "「{{query}}」に一致するファイルはありません。",
+        "show-all": "{{count}} 個のファイルをすべて表示",
+        "summary_one": "{{database}} の {{count}} 個のファイル",
+        "summary_other": "{{database}} の {{count}} 個のファイル"
+      },
+      "scope": "セットアップは GitHub Actions と GitLab CI 用のワークフローファイルを作成します。その他の CI/CD プラットフォームについては <docs>GitOps ドキュメント</docs>をご覧ください。",
+      "title": "GitOps",
+      "workflow-type": {
+        "label": "ワークフローの種類",
+        "limits-engines": "<b>PostgreSQL を推奨。</b>MySQL 8.0 以降にも対応しています。",
+        "limits-link": "ドキュメントですべての制限を見る",
+        "limits-schema-only": "<b>スキーマ変更のみ。</b>データ変更（INSERT、UPDATE、DELETE）にはマイグレーションベースを使用してください。",
+        "limits-statements": "<b>対応する文は限られます。</b>PostgreSQL では、CREATE TABLE、CREATE INDEX、CREATE VIEW、CREATE SEQUENCE、CREATE FUNCTION、および OWNED BY 用の ALTER SEQUENCE のみ対応しています。",
+        "limits-title": "状態ベースを選ぶ前に",
+        "migration-description": "増分のマイグレーションファイルを書きます。バージョン番号の順に実行されます。",
+        "migration-title": "マイグレーションベース",
+        "state-description": "完全なスキーマ定義を管理します。Bytebase が各データベースをその状態にするマイグレーション DDL を生成します。",
+        "state-title": "状態ベース（SDL）"
+      }
     }
   },
   "identity-provider": {
     "attributes-description": "一致したディレクトリエントリから返された属性は以下のとおりです。ユーザー情報のフィールドマッピングには、これらの属性名をそのまま使用してください。",
     "claims-description": "IDプロバイダーから以下のクレームが返されました。この情報は、フィールドマッピングの設定に役立ちます。",
-    "delete-warning": "このアイデンティティプロバイダを削除してもよろしいですか？このSSO経由でサインアップしたユーザーは、今後このSSOでサインインできなくなります。ワークスペースの設定でパスワードによるサインインが無効になっている場合、これらのユーザーは完全にロックアウトされる可能性があります。",
+    "delete-description": "このプロバイダーでサインインできなくなります。他の設定済みのサインイン方法は変更されません。",
+    "delete-last-signin-path": "このプロバイダーを削除する前に、別のサインイン方法を有効にしてください。",
+    "delete-title": "ID プロバイダー「{{name}}」を削除しますか？",
     "identity-provider-create-failed": "IDプロバイダの作成に失敗しました",
     "identity-provider-created": "ID プロバイダが正常に作成されました",
     "identity-provider-delete-failed": "IDプロバイダの削除に失敗しました",
@@ -1272,6 +1765,7 @@
       }
     },
     "archive-instance-instance-name": "インスタンス '{{0}}' をアーカイブしますか?",
+    "archive-preserves-databases": "データベース自体は削除されません。",
     "archived-instances-will-not-be-displayed": "アーカイブされたインスタンスは表示されなくなります。",
     "ask-agent": "お困りですか？Agent に質問",
     "ask-agent-about-error": "このエラーを Agent に相談",
@@ -1361,6 +1855,61 @@
         "title": "データベースエンジンのサポートを確認"
       }
     },
+    "connection-string": {
+      "filled": "URL から入力しました",
+      "filled-missing-password": "URL から入力しました。データベースのパスワードを入力してください。",
+      "filled-missing-token": "URL から入力しました。アクセストークンを入力してください。",
+      "filled-neon-pooled": "URL から入力しました。-pooler を含まない直接エンドポイントのホストを使用してください。",
+      "help": {
+        "cassandra": "Cassandra の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "clickhouse": "ClickHouse の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "cockroachdb": "CockroachDB の接続 URL または接続文字列を貼り付けると、ホスト、ポート、認証情報、データベース、TLS を自動入力します。",
+        "databricks": "Databricks の接続 URL またはウェアハウス URL を貼り付けると、ワークスペースホスト、ウェアハウス ID、トークンを自動入力します。",
+        "doris": "Doris の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "elasticsearch": "Elasticsearch の URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "hive": "Hive JDBC URL または beeline コマンドを貼り付けると、ホスト、ポート、認証情報を自動入力します。",
+        "mariadb": "MariaDB の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "mongodb": "MongoDB の接続 URL または mongosh コマンドを貼り付けると、ホスト、ポート、認証情報、レプリカセット、認証データベース、TLS を自動入力します。",
+        "mssql": "SQL Server の接続 URL または接続文字列を貼り付けると、ホスト、ポート、認証情報、データベース、TLS を自動入力します。",
+        "mysql": "MySQL の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "neon": "Neon の直接接続 URL または接続文字列を貼り付けると、ホスト、ポート、認証情報、データベースを自動入力します。",
+        "oceanbase": "OceanBase の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "oracle": "Oracle の接続 URL または Easy Connect 文字列を貼り付けると、ホスト、ポート、認証情報、サービス名または SID、TLS を自動入力します。",
+        "postgres": "PostgreSQL の接続 URL または接続文字列を貼り付けると、ホスト、ポート、認証情報、データベース、TLS を自動入力します。",
+        "redis": "Redis の接続 URL または redis-cli コマンドを貼り付けると、ホスト、ポート、認証情報、クラスターまたは Sentinel 設定、TLS を自動入力します。",
+        "redshift": "Redshift の接続 URL または接続文字列を貼り付けると、ホスト、ポート、認証情報、データベースを自動入力します。",
+        "snowflake": "Snowflake の接続 URL またはアカウント URL を貼り付けると、アカウントロケーターと認証情報を自動入力します。",
+        "starrocks": "StarRocks の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "tidb": "TiDB の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。",
+        "trino": "Trino の接続 URL を貼り付けると、ホスト、ポート、認証情報、TLS を自動入力します。"
+      },
+      "invalid": {
+        "cassandra": "有効な cassandra:// 接続 URL を入力してください。",
+        "clickhouse": "有効な clickhouse:// または clickhouses:// 接続 URL を入力してください。",
+        "cockroachdb": "有効な postgresql://、cockroachdb://、または key=value 接続文字列を入力してください。",
+        "databricks": "有効な databricks://、jdbc:databricks://、またはウェアハウス URL を入力してください。",
+        "doris": "有効な doris:// または mysql:// 接続 URL を入力してください。",
+        "elasticsearch": "有効な https://、http://、elasticsearch://、または opensearch:// URL を入力してください。",
+        "engine-mismatch": "{{detected}} の接続文字列のようです。上でエンジンを {{detected}} に切り替えるか、{{selected}} の接続文字列を入力してください。",
+        "hive": "有効な jdbc:hive2:// URL または beeline コマンドを入力してください。",
+        "mariadb": "有効な mariadb:// または mysql:// 接続 URL を入力してください。",
+        "mongodb": "有効な mongodb://、mongodb+srv:// URL、または mongosh コマンドを入力してください。",
+        "mssql": "有効な sqlserver:// URL または Server=…; 接続文字列を入力してください。",
+        "mysql": "有効な mysql:// 接続 URL を入力してください。",
+        "neon": "TLS が有効な postgresql:// URL または key=value 接続文字列を入力してください。",
+        "oceanbase": "有効な mysql:// または oceanbase:// 接続 URL を入力してください。",
+        "oracle": "サービス名または SID を含む有効な oracle:// URL または Easy Connect 文字列を入力してください。",
+        "postgres": "有効な postgresql:// URL または key=value 接続文字列を入力してください。",
+        "redis": "有効な redis://、rediss://、または redis-sentinel:// 接続 URL を入力してください。",
+        "redshift": "有効な redshift://、postgresql://、または key=value 接続文字列を入力してください。",
+        "snowflake": "有効な snowflake://、jdbc:snowflake://、または .snowflakecomputing.com URL を入力してください。",
+        "starrocks": "有効な starrocks:// または mysql:// 接続 URL を入力してください。",
+        "tidb": "有効な mysql:// または tidb:// 接続 URL を入力してください。",
+        "trino": "有効な trino://、https://、または http:// 接続 URL を入力してください。"
+      },
+      "label": "接続 URL",
+      "trigger": "URL からインポート"
+    },
     "create-failed": "インスタンスの作成に失敗しました",
     "create-gcp-credentials": "認証情報の作成方法については、を参照してください",
     "database-region": "データベース領域",
@@ -1418,7 +1967,7 @@
     "filter-instance-name": "インスタンス名のフィルタリング",
     "find-gcp-project-id": "GCP プロジェクト ID とインスタンス ID を表示するには、次を参照してください。",
     "find-gcp-project-id-and-instance-id": "GCP プロジェクト ID の確認方法については、次を参照してください",
-    "force-archive-description": "アーカイブを強制します。すべてのデータベースの割り当てが解除されます。",
+    "force-archive-review": "割り当て済みのデータベースを未割り当てに移動する",
     "gcp-endpoint-tip": "省略可能。デフォルトの Google API エンドポイントを上書きします（例：Private Service Connect エンドポイント {{example}}）。",
     "gcp-endpoint-toggle": "カスタム API エンドポイントを設定",
     "grants": "権限",
@@ -1515,6 +2064,437 @@
     "master-name": "マスター名",
     "master-password": "マスターパスワード",
     "master-username": "マスターユーザー名",
+    "neon": {
+      "choose-role": "ロールを選択",
+      "close": {
+        "body_one": "未解決の {{count}} 件のエントリは破棄されます。作成済みのインスタンスは残ります。",
+        "body_other": "未解決の {{count}} 件のエントリは破棄されます。作成済みのインスタンスは残ります。",
+        "stay": "とどまる",
+        "title": "未解決のエントリを残したままセットアップを閉じますか？"
+      },
+      "configure": {
+        "bulk": {
+          "apply": "適用",
+          "choose-interval": "間隔を選択",
+          "environment-title_one": "{{count}} 行の環境を設定",
+          "environment-title_other": "{{count}} 行の環境を設定",
+          "interval-title_one": "{{count}} 行の同期間隔を設定",
+          "interval-title_other": "{{count}} 行の同期間隔を設定",
+          "remove": "インポートから除外",
+          "set-environment": "環境を設定",
+          "set-interval": "同期間隔を設定",
+          "use-shared": "共通設定を使用",
+          "use-shared-setting": "共通設定を使用"
+        },
+        "differ_one": "{{count}} 行が個別に設定されています。",
+        "differ_other": "{{count}} 行が個別に設定されています。",
+        "edit-label": "{{name}} のすべての設定を編集",
+        "empty": "行がありません。",
+        "empty-needs": "入力が必要な行はありません。",
+        "footer-needs_one": "上の {{count}} 件のインスタンスで入力が必要です",
+        "footer-needs_other": "上の {{count}} 件のインスタンスで入力が必要です",
+        "footer-over": "上限を{{instances}}超過",
+        "interval": "定期同期の間隔",
+        "limit": {
+          "over": "上限を{{instances}}超えています。続行するには行を削除してください。",
+          "title": "インスタンス上限",
+          "unlimited": "現在のプランにインスタンス上限はありません。",
+          "usage": "残り {{capacity}} 件中 {{count}} 件を使用"
+        },
+        "needs": {
+          "id-body": "インスタンス ID が無効か、別の行で使用されています。",
+          "id-title": "{{name}} のインスタンス ID を修正",
+          "label": "入力が必要なインスタンス",
+          "name-title": "{{id}} のインスタンス名を入力",
+          "password-title": "{{name}} のロール {{role}} のパスワードを入力",
+          "role-body": "データベースのオーナーが異なります（{{owners}}）。",
+          "role-title": "{{names}} の接続ロールを選択",
+          "title_one": "インポート前に {{count}} 件のインスタンスで入力が必要です",
+          "title_other": "インポート前に {{count}} 件のインスタンスで入力が必要です",
+          "use-neon": "代わりに Neon から読み取る"
+        },
+        "needs-id": "有効な ID が必要",
+        "needs-name": "名前が必要",
+        "needs-password": "パスワードが必要",
+        "needs-role": "ロールが必要",
+        "no-environment": "環境なし",
+        "no-role": "ロールなし",
+        "owners-differ": "データベースのオーナーが異なります",
+        "password-needed": "パスワードが必要です",
+        "password-typed": "パスワード入力済み",
+        "row-environment-label": "{{name}} の環境",
+        "row-role-label": "{{name}} の接続ロール",
+        "schedule": "定期同期",
+        "select-shown": "表示中の行をすべて選択",
+        "set-on-row": "この行で個別に設定",
+        "shared": {
+          "title": "共通設定"
+        },
+        "shared-option": "{{value}}（共通）",
+        "show-all": "すべて表示",
+        "tab-all": "すべて {{count}}",
+        "tab-changed": "変更済み {{count}}",
+        "tab-needs": "要入力 {{count}}",
+        "title_one": "{{count}} 件のインスタンスを設定",
+        "title_other": "{{count}} 件のインスタンスを設定"
+      },
+      "confirm": {
+        "instances-value_one": "Neon プロジェクトのデフォルトブランチから {{count}} 件の PostgreSQL インスタンス。",
+        "instances-value_other": "{{count}} 件の PostgreSQL インスタンス（各 Neon プロジェクトのデフォルトブランチごとに 1 件）。",
+        "remain": "一部のエントリが失敗しても、作成済みのインスタンスは残ります。",
+        "sync-all-scheduled": "定期同期。データベースは初回同期後に表示されます。",
+        "sync-manual_one": "{{count}} 件は手動同期のみ。",
+        "sync-manual_other": "{{count}} 件は手動同期のみ。",
+        "sync-scheduled_one": "{{count}} 件は定期同期されます。",
+        "sync-scheduled_other": "{{count}} 件は定期同期されます。",
+        "title_one": "{{count}} 件のインスタンスをインポートしますか？",
+        "title_other": "{{count}} 件のインスタンスをインポートしますか？"
+      },
+      "connect": {
+        "api-key": "API キー",
+        "api-key-help": "個人、組織、またはプロジェクトスコープのキー。保存されません。",
+        "error": {
+          "key-empty": "Neon API キーを入力してください。",
+          "key-invalid": "Neon がこの API キーを拒否しました。キーが有効で期限切れでないことを確認してください。",
+          "other-body": "リクエストが失敗しました。もう一度お試しください。",
+          "other-title": "Bytebase は Neon プロジェクトを一覧取得できませんでした",
+          "permission-body": "あなたの Bytebase ロールでは {{destination}} にインスタンスを作成できません。",
+          "permission-title": "この追加先にインスタンスを追加できません",
+          "project-id-invalid": "有効な Neon プロジェクト ID を入力してください。",
+          "project-id-required": "このキーではプロジェクトを一覧取得できません。プロジェクトスコープのキーの場合は、Neon プロジェクト ID を入力してください。",
+          "project-id-unreadable": "この API キーではこの Neon プロジェクトにアクセスできませんでした。",
+          "rate-limited-now": "今すぐ再試行できます。",
+          "rate-limited-title": "Neon がこの API キーのリクエストを制限しています",
+          "rate-limited-wait": "{{time}} 以降に再試行してください。",
+          "unavailable-body": "リクエストがタイムアウトしたか、Neon が一時的に利用できません。しばらくしてからもう一度お試しください。",
+          "unavailable-title": "Neon から応答がありません"
+        },
+        "find": "Neon プロジェクトを検索",
+        "finding": "Neon に接続中…",
+        "project-id": "Neon プロジェクト ID",
+        "project-id-help": "プロジェクトスコープのキーでは必須です。",
+        "retry-in": "{{time}} 後に再試行",
+        "try-again": "再試行"
+      },
+      "count": {
+        "entries_one": "{{count}} 件のエントリ",
+        "entries_other": "{{count}} 件のエントリ",
+        "instances_one": "{{count}} 件のインスタンス",
+        "instances_other": "{{count}} 件のインスタンス",
+        "more-instances_one": "あと {{count}} 件のインスタンス",
+        "more-instances_other": "あと {{count}} 件のインスタンス",
+        "neon-projects_one": "{{count}} 件の Neon プロジェクト",
+        "neon-projects_other": "{{count}} 件の Neon プロジェクト",
+        "rows-selected_one": "{{count}} 行を選択中",
+        "rows-selected_other": "{{count}} 行を選択中"
+      },
+      "destination": {
+        "project": "Bytebase プロジェクト · {{project}}",
+        "workspace": "ワークスペース"
+      },
+      "edit-settings": "設定を編集",
+      "import": {
+        "and-more": "ほか {{count}} 件",
+        "awaiting": {
+          "description_one": "バッチ {{index}}（{{count}} 件）· {{time}} に送信。",
+          "description_other": "バッチ {{index}}（{{count}} 件）· {{time}} に送信。",
+          "retrying": "再試行中…"
+        },
+        "banner": {
+          "finished-body_one": "{{count}} 件のエントリは作成されていないことが確認されました。下で修正し、準備ができたら再試行してください。",
+          "finished-body_other": "{{count}} 件のエントリは作成されていないことが確認されました。下で修正し、準備ができたら再試行してください。",
+          "finished-title": "すべてのバッチが返りました",
+          "paused-lost-body": "Bytebase がバッチを送信した後、結果が返る前に接続が切れました。",
+          "paused-lost-title": "インポートを一時停止しました: バッチの応答を受信できませんでした",
+          "paused-note": "残りのバッチは続行するまで一時停止しています。",
+          "paused-note-all-sent": "再試行する前に下の結果不明のエントリを確認してください。",
+          "paused-resolved-body": "結果不明のエントリはなくなりました。",
+          "paused-resolved-title": "インポートはまだ一時停止中です",
+          "paused-unknown-body": "バッチは返りましたが、一部のエントリの結果を確認できませんでした。",
+          "paused-unknown-title_one": "インポートを一時停止しました: {{count}} 件の結果が不明です",
+          "paused-unknown-title_other": "インポートを一時停止しました: {{count}} 件の結果が不明です",
+          "rejected-body": "そのバッチでは何も作成されていません。",
+          "rejected-title": "Bytebase がバッチを拒否しました",
+          "running": "インポートが完了するまでこのタブを開いたままにしてください。",
+          "stopped-created": "作成済みのインスタンスは残ります。",
+          "stopped-title": "インポートを停止しました",
+          "stopped-unknown_one": "送信済みバッチの {{count}} 件のエントリは、作成されている場合とされていない場合があります。",
+          "stopped-unknown_other": "送信済みバッチの {{count}} 件のエントリは、作成されている場合とされていない場合があります。",
+          "stopped-unsent_one": "{{count}} 件のエントリは送信されていません。",
+          "stopped-unsent_other": "{{count}} 件のエントリは送信されていません。",
+          "unsent_one": "{{count}} 件のエントリが未送信です。準備ができたら続行してください。",
+          "unsent_other": "{{count}} 件のエントリが未送信です。準備ができたら続行してください。"
+        },
+        "batch": {
+          "awaiting": "送信済み、結果待ち",
+          "lost": "送信済み、応答を受信できず",
+          "returned": "応答あり",
+          "stopped": "送信済み、結果の前に停止",
+          "unknown": "応答あり、一部の結果が不明",
+          "unsent": "未送信"
+        },
+        "batch-label": "バッチ {{index}}（{{size}}）: {{state}}",
+        "close": "セットアップを閉じる",
+        "created": {
+          "badge-manual": "手動同期が必要",
+          "badge-scheduled": "定期同期",
+          "by-check": "確認時にインスタンス一覧で見つかりました。",
+          "by-retry": "再試行で作成されました。",
+          "description": "データベースは初回同期後に表示されます。",
+          "manual": "{{count}} 件は手動同期のみです。",
+          "manual-help_one": "インスタンスを開いて手動で同期してください。",
+          "manual-help_other": "各インスタンスを開いて手動で同期してください。",
+          "open": "{{name}} を開く",
+          "scheduled": "{{count}} 件は定期同期されます。",
+          "show-all": "{{count}} 件すべて表示",
+          "show-fewer": "表示を減らす"
+        },
+        "failed": {
+          "choose-database": "データベースを選択",
+          "database-error": "データベース {{database}} はデフォルトブランチに存在しなくなりました。",
+          "database-help": "別のデータベースを選択してください。",
+          "description": "下の問題を修正して再試行してください。",
+          "id-error": "インスタンス ID {{id}} はすでに存在します。",
+          "id-help": "別のインスタンス ID を選択してください。",
+          "id-scope": "{{destination}} 内で一意である必要があります。",
+          "limit-error": "ワークスペースのインスタンス上限に達しました。",
+          "limit-help": "不要なインスタンスを削除してから再試行してください。",
+          "limit-title_one": "{{count}} 件のエントリ: インスタンス上限に達しました",
+          "limit-title_other": "{{count}} 件のエントリ: インスタンス上限に達しました",
+          "other-help": "このまま再試行するか、先にこのエントリの設定を変更してください。",
+          "password-error": "Neon はロール {{role}} のパスワードを返せませんでした。",
+          "password-help": "パスワードを入力して再試行してください。",
+          "ready": "再試行できます。",
+          "retry-none": "修正済みのエントリを再試行",
+          "retry_one": "{{count}} 件のエントリを再試行",
+          "retry_other": "{{count}} 件のエントリを再試行",
+          "role-error": "ロール {{role}} はデフォルトブランチに存在しなくなりました。",
+          "role-help": "別のロールを選択してください。"
+        },
+        "open-list": "インスタンス一覧を開く",
+        "progress": "{{total}} 件中 {{processed}} 件を処理済み",
+        "progress-batch_one": "バッチ {{index}}/{{total}}（{{count}} 件）· {{time}} に送信",
+        "progress-batch_other": "バッチ {{index}}/{{total}}（{{count}} 件）· {{time}} に送信",
+        "progress-batches_one": "{{count}} バッチ",
+        "progress-batches_other": "{{count}} バッチ",
+        "progress-label": "インポートの進行状況",
+        "progress-retry": "再試行したエントリを待機中です。",
+        "state": {
+          "awaiting": "結果待ち",
+          "created": "作成済み",
+          "failed": "未作成",
+          "unknown": "結果不明",
+          "unsent": "未送信"
+        },
+        "stop": "インポートを停止",
+        "title": {
+          "done_one": "{{count}} 件すべてのインスタンスを作成しました",
+          "done_other": "{{count}} 件すべてのインスタンスを作成しました",
+          "finished": "インポートは完了しましたが、修正が必要なエントリがあります",
+          "paused": "インポートを一時停止しました",
+          "running_one": "{{count}} 件のインスタンスをインポート中",
+          "running_other": "{{count}} 件のインスタンスをインポート中",
+          "stopped": "インポートを停止しました"
+        },
+        "unknown": {
+          "check": "インスタンス一覧を確認",
+          "check-again": "もう一度確認",
+          "check-failed": "このエントリは確認結果を取得できませんでした。もう一度確認してください。",
+          "checked": "{{time}} の時点でインスタンス一覧にありませんでした。最初のリクエストが完了途中の場合、後から現れることがあります。",
+          "checking": "確認中…",
+          "description": "応答を受信できなかったため、これらのインスタンスはすでに作成されている可能性があります。再試行する前にインスタンス一覧を確認してください。",
+          "lost": "応答を受信できなかったバッチで送信されました。",
+          "reported": "Bytebase はこのインスタンスが作成されたかどうかを確認できませんでした。",
+          "retry": "このエントリを再試行",
+          "stopped": "停止した時点で送信済みだったバッチに含まれています。"
+        },
+        "unresolved_one": "{{count}} 件のエントリが未解決",
+        "unresolved_other": "{{count}} 件のエントリが未解決",
+        "unsent": {
+          "continue_one": "{{count}} 件のエントリで続行",
+          "continue_other": "{{count}} 件のエントリで続行",
+          "description_one": "{{count}} 件のエントリが未送信です。",
+          "description_other": "{{count}} 件のエントリが未送信です。",
+          "waiting": "次のバッチを待機中です。"
+        },
+        "view-instances": "インスタンスを表示"
+      },
+      "import-count_one": "{{count}} 件のインスタンスをインポート",
+      "import-count_other": "{{count}} 件のインスタンスをインポート",
+      "interval": {
+        "days_one": "{{count}} 日",
+        "days_other": "{{count}} 日",
+        "every-n-hours": "{{hours}} 時間ごと",
+        "hourly": "1 時間ごと",
+        "hours_one": "{{count}} 時間",
+        "hours_other": "{{count}} 時間",
+        "minutes_one": "{{count}} 分",
+        "minutes_other": "{{count}} 分",
+        "off": "オフ"
+      },
+      "leave": {
+        "body": "選択した Neon プロジェクトと設定は破棄されます。",
+        "confirm": "セットアップを終了",
+        "title": "Neon のセットアップを終了しますか？"
+      },
+      "limit-reached": {
+        "body": "不要なインスタンスを削除してから再試行してください。",
+        "title": "ワークスペースのインスタンス上限に達しました"
+      },
+      "method": {
+        "discover": "Neon からプロジェクトをインポート",
+        "discover-help": "Neon API キーでプロジェクトを一覧取得し、各プロジェクトのデフォルトブランチをインポートします。",
+        "manual": "接続情報を入力",
+        "manual-help": "接続文字列またはホストで任意の Neon ブランチを手動接続します。",
+        "title": "セットアップ方法"
+      },
+      "optional": "（任意）",
+      "password-for": "{{role}} のパスワード",
+      "reason": {
+        "access-denied": "Neon がこの API キーのアクセスを拒否しました。",
+        "batch-rejected": "Bytebase は何も作成する前にバッチを拒否しました。",
+        "connection-auth-failed": "データベースがこのロールとパスワードを拒否しました。",
+        "connection-failed": "Bytebase はこの設定で接続できませんでした。",
+        "connection-unreachable": "Bytebase は時間内にデータベースのエンドポイントへ到達できませんでした。",
+        "database-not-found": "初期接続データベースはデフォルトブランチに存在しなくなりました。",
+        "destination-not-found": "追加先が存在しなくなりました。",
+        "endpoint-unavailable": "直接接続の読み書きエンドポイントがありません",
+        "inspection-failed": "このプロジェクトの検査中に Neon がエラーを返しました",
+        "instance-id-exists": "このインスタンス ID はすでに存在します。",
+        "instance-limit": "ワークスペースがインスタンス上限に達しました。",
+        "key-invalid": "Neon が API キーを拒否しました。セットアップを閉じて、有効なキーでやり直してください。",
+        "no-databases": "デフォルトブランチにデータベースがありません",
+        "not-processed": "このエントリが処理される前にリクエストが終了したため、何も作成されていません。",
+        "other": "リクエストが失敗しました。",
+        "password-required": "Neon はこのロールのパスワードを返せませんでした。",
+        "permission-denied": "あなたの Bytebase ロールでは、この追加先にインスタンスを作成できません。",
+        "rate-limited": "Neon がこの API キーのリクエストを制限しています。しばらく待ってから再試行してください。",
+        "resource-not-found": "Neon はこの API キーでは対象を見つけられませんでした。",
+        "response-invalid": "Neon が Bytebase の解釈できない応答を返しました。再試行しても解決しません。",
+        "role-not-found": "接続ロールはデフォルトブランチに存在しなくなりました。",
+        "session-expired": "バッチが受け付けられる前に Bytebase のセッションが期限切れになりました。再度サインインしてから再試行してください。",
+        "settings-invalid": "Bytebase はこのインスタンス設定を拒否しました。",
+        "unavailable": "Neon が時間内に応答しませんでした。"
+      },
+      "retry-unknown": {
+        "body": "{{id}} は {{time}} の時点でインスタンス一覧にありませんでした。最初のリクエストが Bytebase でまだ完了途中の場合、この確認の後にインスタンスが現れることがあります。再試行では同じインスタンス ID を使用します。",
+        "title": "{{name}} を再試行しますか？"
+      },
+      "scope": {
+        "all": "すべてのデータベース",
+        "none": "データベースなし",
+        "some_one": "{{total}} 件中 {{count}} 件のデータベース",
+        "some_other": "{{total}} 件中 {{count}} 件のデータベース"
+      },
+      "select": {
+        "all-selected-matching_one": "一致する {{count}} 件の Neon プロジェクトを選択済み",
+        "all-selected-matching_other": "一致する {{count}} 件の Neon プロジェクトをすべて選択済み",
+        "all-selected_one": "{{count}} 件の Neon プロジェクトを選択済み",
+        "all-selected_other": "{{count}} 件の Neon プロジェクトをすべて選択済み",
+        "available": "利用可能",
+        "cannot-import": "インポート不可",
+        "clear-filter": "絞り込みを解除",
+        "col": {
+          "databases": "データベース",
+          "default-branch": "デフォルトブランチ",
+          "project": "Neon プロジェクト",
+          "roles": "ロール"
+        },
+        "configure-none": "インスタンスを設定",
+        "configure_one": "{{count}} 件のインスタンスを設定",
+        "configure_other": "{{count}} 件のインスタンスを設定",
+        "deselect-shown": "表示中の選択済み Neon プロジェクトの選択を解除",
+        "empty": "この API キーに対して Neon からプロジェクトが返されませんでした。",
+        "empty-filter": "「{{query}}」に一致する読み込み済みの Neon プロジェクトはありません。",
+        "empty-more": "これまでに読み込んだページに Neon プロジェクトはありません。さらにページがあります。",
+        "empty-selected": "まだ Neon プロジェクトが選択されていません。",
+        "filter-label": "読み込み済みの Neon プロジェクトを絞り込む",
+        "filter-locked": "絞り込むにはすべての Neon プロジェクトを読み込んでください。",
+        "filter-placeholder": "名前で絞り込み",
+        "footer-over": "上限を {{projects}} 超過",
+        "load-all": "残りをすべて読み込む",
+        "load-more": "プロジェクトをさらに読み込む",
+        "loading": "読み込み中…",
+        "not-available": "取得できません",
+        "over-limit-body": "続行するには {{projects}} の選択を解除してください。",
+        "over-limit-title": "{{projects}} 選択中、プランで追加できるのは {{instances}} です",
+        "owner": "オーナー {{owner}}",
+        "page-error-key": "Neon が API キーを拒否しました。戻ってもう一度入力してください。",
+        "page-error-rate": "Neon がこの API キーのリクエストを制限しています。",
+        "page-error-retry-in": "{{time}} 以降に再試行できます。",
+        "page-error-retry-now": "今すぐ再試行できます。",
+        "page-error-title": "次のページを読み込めませんでした",
+        "page-error-token": "この一覧取得は続行できません。検出をやり直してください。",
+        "page-error-unavailable": "Neon が時間内に応答しませんでした。",
+        "project-failed": "Neon プロジェクト {{id}} を一覧取得できませんでした",
+        "restart": "検出をやり直す",
+        "restart-help": "最初のページから Neon プロジェクトを再取得します。再度返されたプロジェクトの選択状態は保持されます。",
+        "retry": "再試行",
+        "retry-page": "このページを再試行",
+        "retry-project": "Neon プロジェクト {{id}} を再試行",
+        "retrying": "再試行中…",
+        "row-select-label": "{{name}} を選択",
+        "select-all-label": "読み込み済みで利用可能な Neon プロジェクトをすべて選択",
+        "select-all-matching_one": "一致する {{count}} 件の Neon プロジェクトを選択",
+        "select-all-matching_other": "一致する {{count}} 件の Neon プロジェクトをすべて選択",
+        "select-all_one": "{{count}} 件の Neon プロジェクトを選択",
+        "select-all_other": "{{count}} 件の Neon プロジェクトをすべて選択",
+        "selected-shown_one": "選択中の {{count}} 件のプロジェクトを表示",
+        "selected-shown_other": "選択中の {{count}} 件のプロジェクトを表示",
+        "status": {
+          "complete": "{{projects}} を読み込みました。",
+          "failed-projects_one": "{{count}} 件の Neon プロジェクトを一覧取得できませんでした。",
+          "failed-projects_other": "{{count}} 件の Neon プロジェクトを一覧取得できませんでした。",
+          "listing": "Neon プロジェクトを取得中…",
+          "partial": "{{projects}} を読み込みました。さらにあります。"
+        },
+        "view-label": "表示する行",
+        "view-loaded": "読み込み済み {{count}}",
+        "view-selected": "選択済み {{count}}"
+      },
+      "sheet": {
+        "connection": "接続",
+        "database": "初期接続データベース",
+        "databases-legend": "同期するデータベース",
+        "description": "Neon プロジェクト {{project}} ({{projectId}}) · デフォルトブランチ {{branch}} ({{branchId}})",
+        "id-duplicate": "別の行がこのインスタンス ID を使用しています。",
+        "identity": "識別情報",
+        "instance-id": "インスタンス ID",
+        "instance-id-help": "インポート後は変更できません。",
+        "password-neon": "インポート時に Neon から読み取る",
+        "password-required": "パスワードを入力するか、Neon から読み取ってください。",
+        "password-typed": "パスワードを入力",
+        "reset": "共通設定に戻す",
+        "role": "接続ロール",
+        "role-required": "ロールを選択してください。ここのデータベースはオーナーが異なります。",
+        "scope-none": "データベースは同期されません。",
+        "sync": "同期",
+        "title-required": "インスタンス名を入力してください。"
+      },
+      "steps": {
+        "configure": "設定",
+        "connect": "接続",
+        "import": "インポート",
+        "label": "セットアップの手順",
+        "select": "Neon プロジェクトを選択"
+      },
+      "stop": {
+        "awaiting_one": "送信中の {{count}} 件のインスタンスは結果不明としてマークされます。",
+        "awaiting_other": "送信中の {{count}} 件のインスタンスは結果不明としてマークされます。",
+        "created_one": "作成済みの {{count}} 件のインスタンスは残ります。",
+        "created_other": "作成済みの {{count}} 件のインスタンスは残ります。",
+        "keep": "インポートを続ける",
+        "title": "インポートを停止しますか？",
+        "unsent_one": "残りの {{count}} 件のインスタンスは送信されません。",
+        "unsent_other": "残りの {{count}} 件のインスタンスは送信されません。"
+      },
+      "sync": {
+        "default-help": "現在のプランでは 1 時間ごとに同期されます。",
+        "manual": "手動同期のみ",
+        "scheduled": "{{interval}}ごとに定期同期",
+        "unscheduled-help": "現在のプランでは手動同期のみです。"
+      }
+    },
     "new-instance": "新しいインスタンス",
     "no-environment": "このインスタンスは環境にバインドされていません",
     "no-extra-params-configured": "追加の接続パラメーターは構成されていません",
@@ -1544,7 +2524,6 @@
     "project-bound-description": "このインスタンスはこのプロジェクトに紐付けられています。すべてのデータベースは自動的にこのプロジェクトへ移管され、移管や割り当て解除はできません。",
     "project-bound-title": "プロジェクトに紐付けられたインスタンス",
     "project-id": "プロジェクトID",
-    "restore-instance-instance-name-to-normal-state": "インスタンス '{{0}}' を通常の状態に復元しますか?",
     "role-arn": "ロール ARN",
     "role-arn-description": "クロスアカウントアクセス用の IAM ロール。同一アカウントアクセスの場合は空のままにしてください。",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -1666,6 +2645,7 @@
       "gcp-instance": "小文字、数字、ハイフンを使用してください。",
       "gcp-project": "小文字、数字、ピリオド、コロン、ハイフンを使用してください。",
       "keytab-resupply": "接続先が変更されたため、keytab ファイルを再度アップロードしてください。",
+      "neon-pooled-host": "これはプール接続のエンドポイントです。-pooler を含まない直接エンドポイントのホストを使用してください。",
       "oracle-service": "サービス名または SID を入力してください。",
       "pem-certificate": "BEGIN および END CERTIFICATE 行を含む PEM 形式の証明書を入力してください。",
       "pem-key": "PEM 形式の秘密鍵（PKCS#1、PKCS#8、または EC）を入力してください。",
@@ -1673,6 +2653,11 @@
       "specific-credential": "認証情報を指定してください。Bytebase Cloud ではデフォルトの認証情報を使用できません。",
       "tls-pair": "クライアント証明書と秘密鍵の両方を指定してください。",
       "tls-source-conflict": "PEM の内容またはファイルパスのいずれか一方を使用してください。"
+    },
+    "vendor": {
+      "generic": "任意のホストまたはクラウド",
+      "neon": "Neon",
+      "self": "ホスティング先"
     },
     "your-snowflake-account-locator": "Snowflake アカウント ロケーター"
   },
@@ -1895,13 +2880,21 @@
     },
     "quick-link": {
       "manage": "クイックリンクを管理する",
+      "move-down": "{{name}}を下に移動",
+      "move-up": "{{name}}を上に移動",
       "visit-issues": "イシューを開く",
       "visit-prjects": "プロジェクトを開く",
       "yours": "クイックリンク"
-    },
-    "workspace": "ワークスペース"
+    }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "完全マスク",
+      "hash-md5": "ハッシュ (MD5)",
+      "hash-sha256": "ハッシュ (SHA-256)",
+      "inner-outer-mask": "内側/外側マスク",
+      "partial-mask": "部分マスク"
+    },
     "reason": {
       "algorithm": "マスキング方法",
       "classification": "分類レベル",
@@ -1945,7 +2938,9 @@
           "policy-label": "ワークスペースポリシー",
           "title": "MCP アクセスはオフです"
         },
+        "policy-label": "ワークスペースポリシー",
         "title": "このセッションでできること",
+        "title-refused": "このセッションでできないこと",
         "undisclosed": {
           "line": {
             "nothing-approved": "何も承認されておらず、何も接続されていません"
@@ -1963,7 +2958,7 @@
             "title": "MCP ポリシーを確認できませんでした"
           }
         },
-        "write-caution": "書き込み権限のある AI セッションは実際に変更を加えます。自分が管理しているマシンでのみ承認してください。"
+        "write-caution": "書き込み権限のある AI セッションは実際に変更を加えます。確認を求められないクライアントでは、書き込みクエリは確認なしで実行されます。自分が管理しているマシンでのみ承認してください。"
       },
       "title": "認証リクエスト",
       "workspace-label": "アクセスを許可するワークスペース"
@@ -1972,12 +2967,27 @@
   "plan": {
     "add-spec": "変更を追加",
     "add-spec-pending-draft": "新しい変更を追加する前に、保留中の変更を保存または破棄してください",
-    "ai-review": {
-      "failed-to-run": "AI レビューを開始できませんでした",
-      "run": "AI レビューを実行",
-      "run-again-description": "実行するたびにレビュー対象の各データベースでモデルを呼び出すため、結果が異なる場合があります。新しい検出事項は、解決済みのものを含め前回の結果を置き換えます。",
-      "run-again-title": "AI レビューを再実行しますか？",
-      "save-first": "AI レビューを実行するには、編集内容を保存または破棄してください。"
+    "affected-rows": {
+      "details": "詳細",
+      "estimate": "見積もり",
+      "estimated": "見積もり済み",
+      "estimated-on_one": "{{count}} 個のデータベースで見積もり",
+      "estimated-on_other": "{{count}} 個のデータベースで見積もり",
+      "explanation": "UPDATE、DELETE、INSERT ... SELECT が変更する行数（サンプルのステートメントに EXPLAIN を実行して見積もり）に、INSERT ... VALUES が追加する行数と、DDL ステートメントが変更する各テーブルの行数を加えたものです。承認ルールはデータベースごとにこの数値を参照します。",
+      "filter": "表示するデータベース",
+      "filter-all": "すべて {{n}}",
+      "filter-incomplete": "不完全 {{n}}",
+      "go-to-line": "{{line}} 行目へ移動",
+      "incomplete": "不完全",
+      "incomplete-on_one": "{{count}} 個で不完全",
+      "incomplete-on_other": "{{count}} 個で不完全",
+      "n-databases_one": "{{count}} 個のデータベース",
+      "n-databases_other": "{{count}} 個のデータベース",
+      "not-estimated": "見積もりなし",
+      "on": "{{database}} で {{rows}} 行",
+      "rerun": "再実行",
+      "self": "影響行数",
+      "up-to-on": "最大で {{database}} の {{rows}} 行"
     },
     "automated-review": {
       "checks": "プランチェック",
@@ -1987,15 +2997,11 @@
       "ghost": "オンラインマイグレーションのドライラン",
       "n-databases_one": "{{count}} 個のデータベース",
       "n-databases_other": "{{count}} 個のデータベース",
-      "n-errors_one": "{{count}} 件のエラー",
-      "n-errors_other": "{{count}} 件のエラー",
-      "n-open": "未解決 {{count}} 件",
-      "n-warnings_one": "{{count}} 件の警告",
-      "n-warnings_other": "{{count}} 件の警告",
       "needs-attention": "{{total}} 件中 {{count}} 件に対応が必要",
       "no-findings": "検出事項なし",
       "not-run": "未実行",
-      "nothing-needs-attention": "対応が必要な項目はありません",
+      "off": "オフ",
+      "off-for-project": "このプロジェクトではオフです",
       "opens-in-sql": "クリックすると SQL 内で順に確認できます。",
       "out-of-date": "古い結果",
       "outdated": "この実行後に SQL が変更されました",
@@ -2004,12 +3010,13 @@
       "passed-on_other": "{{count}} 個のデータベースで合格",
       "policy": "レビューポリシー",
       "project-rules": "プロジェクトのルール：{{total}} 件中 {{on}} 件が有効",
-      "report": "ステートメントレポート",
       "rerun": "再実行",
       "rerun-all": "すべて再実行",
       "retry": "再試行",
+      "reviewing": "レビュー中…",
       "running": "実行中",
-      "sampled": "{{total}} 個中 {{count}} 個のデータベースを抽出",
+      "sampled": "レビューは {{total}} 個中 {{count}} 個のデータベースを抽出して実行されました",
+      "save-first": "レビューを実行するには、編集内容を保存または破棄してください。",
       "scope": "{{databases}} をレビュー",
       "scope-label": "このレビューの対象",
       "scope-with-engines": "{{databases}}（{{engines}}）をレビュー",
@@ -2043,17 +3050,45 @@
       "overridden_other": "{{reviewer}} の P0 の検出事項 {{count}} 件が変更されずに解決されました",
       "ready-to-deploy": "すべて通過しました。デプロイできます。",
       "reviewer-failed": "{{reviewer}} を実行できませんでした",
-      "reviewer-findings": "{{reviewer}}：{{findings}}",
+      "reviewer-findings": "{{reviewer}}：<findings />",
       "reviewer-not-run": "{{reviewer}} は未実行です",
       "reviewer-outdated": "{{reviewer}} の実行後に SQL が変更されました",
       "reviewer-running": "{{reviewer}} を実行中",
       "show": "表示",
+      "statement-error": "SQL に構文エラーがあります",
       "submit": "レビューに提出",
       "waiting-on": "待機中の項目",
       "worth-a-look": "ロールアウトは止めませんが、確認をおすすめします"
     },
     "description": {
       "placeholder": "説明を追加"
+    },
+    "details": {
+      "approved": "承認済み",
+      "approved-by": "{{user}} が承認",
+      "awaiting-approval": "承認待ち",
+      "by-author": "作成者 {{author}}",
+      "changes": "変更",
+      "changes-on-targets": "{{targets}} での {{kind}}",
+      "created": "作成",
+      "database-groups_one": "{{count}} データベースグループ",
+      "database-groups_other": "{{count}} データベースグループ",
+      "databases_one": "{{count}} データベース",
+      "databases_other": "{{count}} データベース",
+      "labels": "ラベル",
+      "migration-based": "マイグレーションベース",
+      "no-approval": "承認不要",
+      "progress": "進捗",
+      "rejected": "却下",
+      "release": "リリース",
+      "release-files_one": "{{count}} ファイル",
+      "release-files_other": "{{count}} ファイル",
+      "review": "レビュー",
+      "source": "ソース",
+      "state-based": "ステートベース",
+      "triggered-by": "{{user}} がトリガー",
+      "update-to-version": "バージョン {{version}} に更新",
+      "waiting-for": "{{role}} の承認待ち"
     },
     "draft-update-permission-required": "この下書きは表示できますが、イシューラベルの編集やレビューへの提出には bb.issues.update が必要です。",
     "editor": {
@@ -2096,6 +3131,8 @@
       "checking": "チェック中…",
       "checks-failing": "チェック失敗",
       "deployed": "デプロイ済み",
+      "deployed-with-skipped_one": "デプロイ済み、{{count}} 件のタスクをスキップ",
+      "deployed-with-skipped_other": "デプロイ済み、{{count}} 件のタスクをスキップ",
       "gate-automated-review-passed": "自動レビューに合格",
       "gate-checks-failed": "一部のチェックが失敗しました",
       "gate-checks-failed-sub": "{{failing}} 件失敗、{{passed}} 件成功",
@@ -2116,9 +3153,6 @@
       "run": "実行"
     },
     "list-description": "UI で作成された変更リクエストとそのデプロイ進捗。",
-    "meta": {
-      "created-by": "{{user}} が作成"
-    },
     "navigator": {
       "changes": "変更点",
       "checks": "チェック",
@@ -2155,33 +3189,29 @@
         "add-a-comment": "コメントを追加...",
         "created-this-plan": "がこのプランを作成しました",
         "marked-ready-for-review": "がこのプランをレビュー準備完了にしました",
-        "n-findings_one": "検出事項 {{count}} 件",
-        "n-findings_other": "検出事項 {{count}} 件",
         "n-hidden-events_one": "{{count}} 件の非表示イベント",
         "n-hidden-events_other": "{{count}} 件の非表示イベント",
-        "n-new_one": "新規 {{count}} 件",
-        "n-new_other": "新規 {{count}} 件",
-        "n-no-longer-found_one": "解消 {{count}} 件",
-        "n-no-longer-found_other": "解消 {{count}} 件",
-        "n-still-found_one": "継続 {{count}} 件",
-        "n-still-found_other": "継続 {{count}} 件",
-        "no-findings": "検出事項なし",
+        "n-new-findings_one": "新規の検出事項 {{count}} 件",
+        "n-new-findings_other": "新規の検出事項 {{count}} 件",
+        "no-new-findings": "新規の検出事項なし",
         "reviewed-the-sql": "が SQL をレビューしました",
         "self": "アクティビティ",
         "show-all": "すべて表示"
       },
       "approval-after-submit": "レビューに提出すると承認が始まります。",
       "approval-flow": {
-        "and-n-more_one": "他 {{count}} 名",
-        "and-n-more_other": "他 {{count}} 名",
         "approved-by": "{{user}} が承認",
+        "clear-search": "検索をクリア",
+        "copy-email": "{{user}} のメールアドレスをコピー",
         "current": "現在",
         "n-approved": "{{n}} 件承認済み",
         "n-pending": "{{n}} 件保留中",
         "n-reviewers_one": "{{count}} 名のレビュアー",
         "n-reviewers_other": "{{count}} 名のレビュアー",
+        "no-matching-reviewers": "「{{query}}」に一致するレビュアーはいません",
         "no-reviewers": "レビュアーなし",
-        "rejected-by": "{{user}} が却下"
+        "rejected-by": "{{user}} が却下",
+        "search-placeholder": "名前またはメールアドレスで検索"
       },
       "candidate-last-changed-plan": "承認不可 — このプランを最後に変更",
       "comment-required-to-reject": "却下するにはコメントが必要です",
@@ -2204,8 +3234,8 @@
         "confirm-unresolved-threads_one": "未解決のスレッド {{count}} 件",
         "confirm-unresolved-threads_other": "未解決のスレッド {{count}} 件",
         "creating-rollout-automatically": "ロールアウトを自動作成中...",
-        "errors-passed-not-created_one": "{{count}} 件のエラー、{{passed}} 件合格。ロールアウトは自動作成されませんでした。",
-        "errors-passed-not-created_other": "{{count}} 件のエラー、{{passed}} 件合格。ロールアウトは自動作成されませんでした。",
+        "errors-passed-not-created_one": "P0 {{count}} 件、{{passed}} 件合格。ロールアウトは自動作成されませんでした。",
+        "errors-passed-not-created_other": "P0 {{count}} 件、{{passed}} 件合格。ロールアウトは自動作成されませんでした。",
         "gate-approval": "課題の承認",
         "gate-no-failed-checks": "失敗したプランチェックなし",
         "gates-blocked": "必須のプロジェクトゲートが満たされていないため、デプロイはブロックされています。",
@@ -2241,14 +3271,18 @@
           "view-in-statement": "ステートメントで表示"
         },
         "applies-to": "対象",
+        "comment-actions": "{{name}} のコメントの操作",
         "comment-on-lines": "選択行にコメント",
+        "comment-on-plan": "プランへのコメント",
+        "comment-title_one": "{{range}} 行目へのコメント",
+        "comment-title_other": "{{range}} 行目へのコメント",
+        "fold-label_one": "{{title}}、{{range}} 行目",
+        "fold-label_other": "{{title}}、{{range}} 行目",
         "n-replies-hidden_one": "{{count}} 件の返信が非表示",
         "n-replies-hidden_other": "{{count}} 件の返信が非表示",
-        "n-replies_one": "{{count}} 件の返信",
-        "n-replies_other": "{{count}} 件の返信",
         "priority": {
           "p1": "危険ですが正当な変更です。担当者による承認が必要です。",
-          "p2": "参考情報です。"
+          "p2": "提案です。確認したら、採用しない場合も解決してください。"
         },
         "publish": "公開",
         "reopen-thread": "スレッドを再開",
@@ -2258,6 +3292,18 @@
         "resolve": "解決",
         "resolve-thread": "スレッドを解決",
         "resolved": "解決済み",
+        "targets": {
+          "clear-search": "検索をクリア",
+          "list-label": "データベース",
+          "more-environments": "+{{n}}",
+          "n-databases_one": "{{count}} 件のデータベース",
+          "n-databases_other": "{{count}} 件のデータベース",
+          "n-of-m-databases_one": "{{total}} 件中 {{count}} 件のデータベース",
+          "n-of-m-databases_other": "{{total}} 件中 {{count}} 件のデータベース",
+          "no-match": "「{{query}}」に一致するデータベースはありません",
+          "open-group": "グループを開く",
+          "search-placeholder": "データベースを検索"
+        },
         "threads-on-line_one": "この行に {{count}} 件のスレッド",
         "threads-on-line_other": "この行に {{count}} 件のスレッド",
         "walker": {
@@ -2293,6 +3339,8 @@
         "new-change": "新しい変更",
         "tooltip-title": "変更 {{index}}"
       },
+      "delete-description": "保存済みの提案項目を削除します。SQL の実行や保存済み SQL シートの削除は行いません。",
+      "delete-title": "変更 {{name}} を削除しますか？",
       "type": {
         "database-change": "データベース変更"
       }
@@ -2301,11 +3349,8 @@
       "close-confirm": "このプランを閉じますか？",
       "close-review-confirm": "このレビューを閉じますか？",
       "reopen-confirm": "このプランを再開きますか？",
-      "reopen-review-confirm": "このレビューを再開しますか？"
-    },
-    "statement-summary": {
-      "affected-rows_one": "約 {{count}} 行に影響",
-      "affected-rows_other": "約 {{count}} 行に影響"
+      "reopen-review-confirm": "このレビューを再開しますか？",
+      "updated-refresh-needed": "状態は更新されました。結果を表示するにはプランとディスカッションを更新してください。"
     },
     "status-scope": {
       "description": "プラン内のタスクの現在のステータスで絞り込みます",
@@ -2318,21 +3363,21 @@
       "n-changes": "{{n}} 件の変更",
       "n-database-groups": "{{n}} 個のデータベースグループ",
       "n-databases": "{{n}} 個のデータベース",
-      "n-error": "{{n}} 件のエラー",
       "n-of-m-approved": "{{m}} 件中 {{n}} 件承認済み",
       "n-of-m-tasks": "{{n}}/{{m}} タスク",
       "n-passed": "{{n}} 件合格",
       "n-unresolved-threads_one": "未解決のスレッド {{count}} 件",
       "n-unresolved-threads_other": "未解決のスレッド {{count}} 件",
-      "n-warning": "{{n}} 件の警告",
       "no-approval-required": "承認不要"
     },
     "targets": {
       "no-targets-found": "対象が見つかりません",
+      "no-targets-selected": "対象が選択されていません",
       "non-env-warning": {
         "one": "有効な環境がないため、{{count}} 件のデータベースはロールアウトから除外されます:",
         "other": "有効な環境がないため、{{count}} 件のデータベースはロールアウトから除外されます:"
       },
+      "required": "ターゲットは必須です",
       "title": "ターゲット",
       "view-all": "すべて表示 ({{count}})"
     },
@@ -2343,32 +3388,15 @@
       "actions": {
         "explain-code": "コードの説明",
         "find-problems": "問題を見つける",
-        "insert-at-caret": "カーソル位置に挿入",
-        "new-chat-using-selection": "選択範囲を使用して新しいチャットを開始"
+        "new-chat-using-selection": "選択範囲を使用して新しいチャットを開始",
+        "sql-attachment-unavailable": "SQL を添付できませんでした。現在のエディタを確認し、32 KiB 以下の SQL を選択してください。"
       },
       "ai-assistant": "AI アシスタント",
-      "conversation": {
-        "delete": "セッションの削除",
-        "history-conversations": "歴史対話",
-        "new-conversation": "新しい会話を開始する",
-        "no-message": "この会話にはメッセージはありません",
-        "rename": "セッション名の変更",
-        "select-or-create": "開始するセッションを選択または {{create}} します。",
-        "tips": {
-          "no-more": "何も残っていない",
-          "suggest-prompt": "プロンプト単語を生成..."
-        },
-        "untitled": "名前のないセッション",
-        "view-history-conversations": "過去の会話を表示する"
-      },
-      "new-line": "改行",
       "not-configured": {
         "contact-admin-to-configure": "組織の管理者に問い合わせてください。",
         "go-to-configure": "設定に移動",
         "self": "AI アシスタントが設定されていません。"
-      },
-      "send": "送信",
-      "text-to-sql-placeholder": "ここに自然言語を入力すると、Bytebase はすぐにそれを SQL ステートメントに変換します。"
+      }
     }
   },
   "policy": {
@@ -2397,13 +3425,13 @@
         "title_other": "{{count}} 件のプロジェクトをアーカイブしますか?"
       },
       "delete": {
-        "description": "選択したプロジェクトを完全に削除し、すべてのデータベースをデフォルトプロジェクトに移動します。",
+        "archive-first": "選択したすべてのプロジェクトを完全に削除する前にアーカイブしてください。",
+        "description": "選択したプロジェクトとその履歴を完全に削除します。",
         "error": "プロジェクトを削除できませんでした",
         "success_one": "{{count}} 件のプロジェクトを正常に削除しました",
         "success_other": "{{count}} 件のプロジェクトを正常に削除しました",
         "title_one": "{{count}} 件のプロジェクトを削除しますか?",
-        "title_other": "{{count}} 件のプロジェクトを削除しますか?",
-        "warning": "この操作は元に戻せません。イシュー、設定、履歴を含むすべてのプロジェクトデータが完全に削除されます。"
+        "title_other": "{{count}} 件のプロジェクトを削除しますか?"
       }
     },
     "connect-instance": "インスタンスを接続",
@@ -2414,14 +3442,20 @@
       "project-name": "プロジェクト名前",
       "success-prompt": "{{name}} が正常に作成されました。"
     },
+    "delete-impact": {
+      "connected-databases": "接続したデータベース自体は削除されません。ただし、Bytebase 提供のサンプルデータベースは削除されます。",
+      "project-instances": "プロジェクトインスタンスは Bytebase から削除されます。",
+      "workspace-databases": "ワークスペースインスタンスのデータベースは未割り当てに移動します。"
+    },
     "filter-projects": "プロジェクトをフィルタリング",
     "home": {
       "active-issues": "あなたの対応中の課題",
+      "active-issues-load-error": "アクティブな課題を読み込めませんでした。もう一度お試しください。",
+      "active-issues-partial": "一部のアクティブな課題を読み込めませんでした。この一覧は完全ではない可能性があります。",
       "active-issues-unavailable": "このプロジェクトの課題は表示できません。",
       "ai-placeholder": "このプロジェクトについて質問するか、@ でリソースを選択",
       "archived-description": "このプロジェクトはアーカイブされており、読み取り専用です。",
       "change-database": "データベースを変更",
-      "change-database-description": "このプロジェクトで管理されたデータベース変更を計画します。",
       "connect": "インスタンスを接続",
       "connect-description": "データベースサーバーをこのプロジェクトに接続します。",
       "create-database": "データベースを作成",
@@ -2439,10 +3473,10 @@
       "no-databases": "アクセスできるデータベースはまだありません。",
       "no-databases-create-description": "接続済みインスタンスにデータベースを作成して始めましょう。",
       "no-databases-description": "インスタンスを接続して、このプロジェクトにデータベースを追加します。",
-      "no-databases-prerequisite": "ここにデータベースを表示するには、インスタンスの接続が必要です。",
+      "no-databases-prerequisite": "プロジェクトオーナーまたはワークスペース管理者に、インスタンスの接続か、このプロジェクトへのデータベースの移管を依頼してください。",
+      "no-databases-transfer-connect-description": "未割り当てのデータベースをこのプロジェクトに移管するか、インスタンスを接続します。",
       "no-databases-transfer-description": "未割り当てのデータベースをこのプロジェクトに移管するか、新しく作成します。",
       "query-database": "データベースをクエリ",
-      "query-database-description": "SQL エディターでこのプロジェクトのデータベースを参照します。",
       "transfer-databases": "データベースを移管",
       "transfer-databases-description": "未割り当てのデータベースをこのプロジェクトに移管します。",
       "view-all": "すべて表示",
@@ -2513,10 +3547,19 @@
       },
       "revoke-role-from-member": "'{{member}}' から '{{role}}' を取り消しますか？"
     },
+    "picker": {
+      "load-error": "プロジェクトを読み込めませんでした。",
+      "no-matches": "検索に一致するプロジェクトはありません。",
+      "no-projects": "アクセス可能なプロジェクトはまだありません。",
+      "no-recent-projects": "最近のプロジェクトはありません。",
+      "recent-error": "最近のプロジェクトを読み込めませんでした。"
+    },
     "select": "プロジェクトを選択",
     "settings": {
+      "archive-before-delete": "このプロジェクトを完全に削除する前にアーカイブしてください。",
       "confirm-archive-project": "\"{{name}}\" をアーカイブすると、読み取り専用になり、アクティブなプロジェクト一覧から非表示になります。すべての Issue、データベース、設定は保持されます。後でアーカイブ済みプロジェクト一覧から復元できます。",
-      "confirm-delete-project": "\"{{name}}\" を削除すると、Issue、設定、履歴を含むプロジェクトとそれに関連するすべてのデータが完全に削除されます。このプロジェクト内のすべてのデータベースはデフォルトプロジェクトに移動されます。この操作は元に戻せません。",
+      "confirm-delete-project": "このプロジェクトとその履歴を完全に削除します。",
+      "confirm-delete-project-title": "\"{{name}}\" を削除しますか?",
       "export-destination": {
         "description": "このプロジェクトのエクスポートのアップロード先です。",
         "self": "エクスポート先",
@@ -2640,7 +3683,8 @@
         "view-doc": "{{destination}} の公式ドキュメント"
       },
       "deletion": {
-        "confirm-title": "Webhook '{{title}}' を削除しますか?"
+        "confirm-title": "Webhook '{{title}}' を削除しますか?",
+        "description": "このエンドポイントはプロジェクト通知を受信しなくなります。"
       },
       "destination": "外部アプリケーション",
       "direct-messages": "プライベートメッセージ通知",
@@ -2667,6 +3711,14 @@
   "release": {
     "and-n-more-files": "他 {{count}} 件のファイル",
     "change-tip": "この変更はリリースアーティファクトにリンクされています。",
+    "changes": {
+      "load-all": "すべて読み込む（{{count}}）",
+      "load-more": "さらに {{count}} 件読み込む",
+      "manifest_one": "{{count}} ファイル · 最新 {{version}}",
+      "manifest_other": "{{count}} ファイル · 最新 {{version}}",
+      "schema": "スキーマ",
+      "show-fewer": "表示を減らす"
+    },
     "empty": {
       "description": "CI パイプラインが Bytebase にリリースした変更が、デプロイ進捗とともにここに表示されます。",
       "read-guide": "GitOps ガイドを読む",
@@ -2689,7 +3741,16 @@
     "vcs-type": {
       "unspecified": "不明な VCS"
     },
-    "view-all-files": "すべてのファイルを表示"
+    "view-all-files": "すべてのファイルを表示",
+    "viewer": {
+      "already-applied": "適用済み。この実行では対象外",
+      "already-applied-before-run": "このロールアウト以前に適用済み",
+      "applied-by-run": "この実行で適用",
+      "failed-on": "{{stage}} で失敗",
+      "open-at-commit": "{{platform}} で {{sha}} を開く",
+      "size": "{{size}} バイト",
+      "statement-unavailable": "ファイルのステートメントを読み込めませんでした。"
+    }
   },
   "remind": {
     "role-expire": {
@@ -2797,6 +3858,7 @@
     },
     "stage": {
       "confirm-create": "このステージのタスクを作成しますか？",
+      "created-refresh-needed": "ステージは作成されました。タスクを読み込むには更新してください。",
       "self_one": "ステージ",
       "self_other": "ステージ"
     },
@@ -2844,7 +3906,6 @@
       "type": "型"
     },
     "columns": "カラム",
-    "create-foreign-key": "外部キーを作成",
     "database": {
       "collation": "文字の並べ替え規則",
       "comment": "コメント",
@@ -2853,13 +3914,6 @@
     },
     "default": {
       "placeholder": "デフォルト値を入力するか、デフォルト値がない場合は空白のままにします"
-    },
-    "edit-foreign-key": "外部キーを編集",
-    "foreign-key": {
-      "name": "外部キー名",
-      "referenced-column": "参照先カラム",
-      "referenced-schema": "参照先スキーマ",
-      "referenced-table": "参照先テーブル"
     },
     "index": {
       "columns": "カラム",
@@ -2878,7 +3932,6 @@
     },
     "partitions": "パーティション",
     "preview": "プレビュー",
-    "raw-sql": "生 SQL",
     "schema": {
       "duplicate-name": "スキーマ名は既に存在します",
       "name-placeholder": "スキーマ名",
@@ -2905,9 +3958,6 @@
       "search": "カテゴリを検索する"
     }
   },
-  "sensitive-data": {
-    "self": "機密データ"
-  },
   "setting": {
     "label": {
       "key-placeholder": "タグキー...",
@@ -2930,19 +3980,15 @@
       "provider": "プロバイダー"
     },
     "general": {
+      "im": {
+        "delete-title": "{{name}} 連携を削除しますか？"
+      },
       "workspace": {
-        "access-token-duration": {
-          "description": "アクセストークンが更新を必要とするまで有効な期間です。期間を短くするとセキュリティが向上します。",
-          "hours": "時間",
-          "minutes": "分",
-          "self": "アクセストークンの有効期間"
-        },
         "account": "アカウント",
         "ai-assistant": {
           "api-key": {
             "description": "読み取り専用の API キーを入力してください。{{viewDoc}}",
             "find-my-key": "鍵を探す",
-            "placeholder": "API キーは通常 sk-***** で始まります",
             "self": "APIキー"
           },
           "available-in-saas": "AI アシスタントはこのワークスペースで利用でき、Bytebase によって管理されています。",
@@ -3026,8 +4072,7 @@
           "exit-description": "このワークスペースを離れ、アクセス権を削除します。再参加するには再度招待を受ける必要があります。",
           "exit-failed": "ワークスペースの退出に失敗しました。",
           "exit-workspace": "ワークスペースを退出",
-          "exited": "ワークスペースを退出しました。",
-          "exiting": "退出中..."
+          "exited": "ワークスペースを退出しました。"
         },
         "data-copy": "データのコピーを有効にする",
         "default-landing-page": {
@@ -3077,13 +4122,13 @@
         },
         "failed-to-update-setting": "設定「{{title}}」の更新に失敗しました",
         "id": "ワークスペースID",
-        "id-description": "一意の読み取り専用ワークスペース ID",
         "inactive-session-timeout": {
           "description": "ユーザーの活動が検出されない場合のセッション有効期限です。ユーザーが制限時間に達すると、強制的にログアウトされます。",
           "hours": "時間",
           "self": "非アクティブセッションタイムアウト"
         },
         "log": "ログ",
+        "log-replica-restart": "新しいログ設定をすべてのレプリカに反映するには、Bytebase を再起動してください。",
         "logo": "ロゴ",
         "logo-aspect": "推奨されるロゴの幅:高さの比率 (例: 100 x 40 ピクセル)",
         "logo-upload-tip": "{{extension}} タイプのファイルをサポートします。{{size}} MiB より大きくすることはできません",
@@ -3149,13 +4194,13 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "アクセント",
-            "accent-tip": "ボタン、アクティブなタブ、リンク、選択項目。",
+            "accent-tip": "アクティブなタブ、リンク、選択項目、フォーカスリング。",
             "background": "背景",
             "background-tip": "エディター本体の背景色。",
             "border": "境界線",
             "border-tip": "入力欄・表・パネルの区切り線と枠線。",
             "text": "テキスト",
-            "text-tip": "主要なテキストとコントロールの色。"
+            "text-tip": "主要なテキストとコントロールの色、および主要ボタンの背景色。"
           },
           "custom": "カスタム",
           "description": "ワークスペースの SQL エディター用に、組み込みテーマを選択するかカスタムテーマを定義します。",
@@ -3175,91 +4220,113 @@
     },
     "mcp": {
       "connect": {
-        "description": "Bytebase を AI クライアントに追加すれば、すぐに質問を始められます。初回接続時にはブラウザーでサインインし、アクセスを承認します。",
-        "desktop-note": "Claude Desktop はリモートサーバーを設定ファイルではなく Claude アカウントから読み込みます。claude.ai の Customize > Connectors でこの URL をカスタムコネクタとして追加すると、Claude Desktop に表示されます。",
-        "json-note": "これは mcpServers 形式です。クライアントごとに設定形式が異なります。たとえば VS Code は独自の mcp.json で servers を使うため、その場合は VS Code タブを使ってください。",
-        "title": "クライアントを接続"
+        "antigravity": {
+          "add": "<code>{{key}}</code> にすでにサーバーがある場合は、<code>{{key}}</code> の <code>{{brace}}</code> の直後に <code>{{name}}</code> のエントリを入れ、後ろにカンマを付けます。ない場合は、次の内容をファイル全体として貼り付けます。最後に保存します。",
+          "copy-path": "Antigravity で <ui>{{plugins}}</ui>、<ui>{{installed}}</ui> の順にクリックします。<ui>{{servers}}</ui> の横にあるコピーアイコン <icon></icon>（<ui>{{copy}}</ui>）をクリックします。",
+          "guide": "Antigravity のセットアップガイド",
+          "open-file": "そのパスにあるファイルをテキストエディターで開きます。",
+          "restart": "Antigravity を終了して、もう一度開きます。"
+        },
+        "copy-off": "外部 URL が設定されるまでコピーできません。",
+        "copy-prompt": "プロンプトをコピー",
+        "copy-setup": "{{tool}} の設定をコピー",
+        "desktop": {
+          "add": "最初の <code>{{brace}}</code> の直後に次の内容を貼り付け、ファイルを保存します。",
+          "example": "例を見る",
+          "open-file": "そのフォルダーにある <code>{{file}}</code> をテキストエディターで開きます。",
+          "open-folder": "Claude Desktop で左下の自分の名前をクリックし、<ui>{{path}}</ui> を選択します。<ui>{{section}}</ui> の下にある <ui>{{button}}</ui> をクリックします。フォルダーが開きます。",
+          "other-file": "ファイルが空の場合、<code>{{empty}}</code> だけの場合、またはすでに <code>{{key}}</code> がある場合は、手順 4 の代わりに例に従ってください。",
+          "quit": "Claude Desktop を完全に終了します。ウィンドウを閉じるだけでは動作し続けます。",
+          "requirement": "Node.js 20 以降が必要です。"
+        },
+        "other": {
+          "note": "形式はツールによって異なる場合があります。",
+          "tab": "その他",
+          "title": "AI ツールの MCP 設定に追加"
+        },
+        "prompt-title": "AI ツールに質問",
+        "setup-guide": "セットアップガイド",
+        "sign-in": {
+          "antigravity": "Antigravity で {{path}} を開き、bytebase の横にある {{authenticate}} をクリックします。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。表示されたコードを Antigravity に貼り付け、{{submit}} をクリックします。",
+          "claude-code": "Claude Code で /mcp を実行し、bytebase を選択して Authenticate を選びます。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。",
+          "claude-desktop": "Claude Desktop をもう一度開きます。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。",
+          "codex": "コマンドを実行するとブラウザーウィンドウが開きます。Bytebase にサインインし、「{{allow}}」をクリックします。ウィンドウが開かなかった場合は、codex mcp login bytebase を実行します。",
+          "copilot-cli": "Copilot CLI を起動します。開いたブラウザーウィンドウで Bytebase にサインインし、「{{allow}}」をクリックします。ウィンドウが開かない場合は、Copilot CLI で /mcp auth bytebase を実行します。",
+          "default": "AI ツールが初めて Bytebase を使うときに、ブラウザーウィンドウが開きます。Bytebase にサインインし、「{{allow}}」をクリックします。"
+        },
+        "step": {
+          "add": "Bytebase を AI ツールに追加",
+          "prompt": "プロンプトを試す",
+          "sign-in": "サインイン"
+        },
+        "terminal": "ターミナルで実行",
+        "title": "AI ツールを接続",
+        "vscode": {
+          "guide": "VS Code セットアップガイド",
+          "install": "VS Code にインストール",
+          "off": "外部 URL が設定されるまでインストールできません。"
+        }
       },
-      "description": "Model Context Protocol を使用して、AI アシスタントを Bytebase に接続します。",
+      "description": "Model Context Protocol を使用して、AI ツールを Bytebase に接続します。",
       "first-prompt": {
-        "description": "接続後、AI アシスタントに聞いてみてください：",
-        "example": "Bytebase インスタンス内のすべてのプロジェクトをリストする",
-        "title": "最初のプロンプト"
+        "example": "Bytebase インスタンス内のすべてのプロジェクトをリストする"
       },
       "ladder": {
         "disabled": "何も許可されません。MCP セッションは接続できません。",
+        "docs-link": "各機能の対象範囲",
         "floor": {
-          "label": "どのモードでも決してできないこと：",
-          "text": "このポリシーの引き上げ、サービスアカウントキーの作成、ユーザーのパスワード・メールアドレス・MFA の変更、保存済みシークレットの表示、Admin モードのセッションの開始、他人のクエリ履歴の閲覧。"
+          "text": "MCP アクセスポリシーの変更、サービスアカウントキーの作成、ユーザーのパスワード・メールアドレス・MFA の変更、保存済みシークレットの表示、Admin モードのセッションの開始、監査ログの閲覧・エクスポート、他のユーザーのクエリ履歴の閲覧"
         },
-        "heading": "{{mode}} で許可されること",
-        "hide-details": "詳細を隠す",
+        "heading": "このポリシーで許可されること",
+        "heading-refused": "このポリシーで許可されないこと",
         "mark": {
           "allowed": "許可",
           "refused": "不許可"
         },
         "row": {
-          "approval-rules": {
-            "details": "データベース変更を誰が承認するかを決めるルールの追加・削除・並べ替え・変更 · 各変更は、実行される前にユーザーの MCP クライアントで確認されます · フォールバックルールと、ほかの種類の Issue のルールは変更されません",
-            "title": "データベース変更の承認ルールの管理"
-          },
           "approve": {
-            "details": "各判断は、実行される前にユーザーの MCP クライアントで確認されます · ロール申請はコンソールで承認・却下します · 承認ルールとプロジェクトの自己承認設定は、コンソールと同じように適用されます",
-            "title": "Issue の承認・却下"
+            "title": "Issue を承認・却下する"
+          },
+          "data-access": {
+            "title": "データアクセスの管理：アクセス付与とマスキング免除"
           },
           "export": {
-            "details": "結果をファイルとしてエクスポートします。データが Bytebase の外に出ます。",
             "title": "クエリ結果をエクスポートする"
           },
-          "manage": {
-            "details": "インスタンスとデータベースの同期 · 保存済みクエリ",
-            "title": "データベースの運用設定を管理する"
+          "instances": {
+            "title": "インスタンスとデータベースの追加と同期"
           },
-          "masking-exemptions": {
-            "details": "データベース、スキーマ、テーブル、列、またはプロジェクト内のすべてのデータベースについて、メンバー1人をマスキングから免除します（有効期限は任意） · 各免除とその取り消しは、適用前にユーザーのMCPクライアントで確認されます · 免除されたデータは、クエリとエクスポートの結果でマスクなしで表示されます",
-            "title": "マスキング免除を付与・取り消す"
+          "policies": {
+            "title": "ポリシーの変更：承認ルール・マスキングルール・アクセス付与の設定"
           },
           "propose": {
-            "details": "シートの作成 · Plan と Issue の作成・編集 · プランチェックとレビューの実行 · リリースの作成・削除・復元 · リビジョンの作成・削除 · スキーマ差分の生成。変更に承認が必要かどうかはプロジェクトの承認ポリシーが決めます",
-            "title": "変更を提案する"
+            "title": "データベース変更を提案してロールアウトする"
           },
-          "read-access": {
-            "details": "ワークスペースとそのプロジェクトで誰がどのロールを持つか · グループとそのメンバー · ロールとその権限 · マスキングルールとマスキング免除 · リリース戦略、およびデータクエリ・タグ・レビューのポリシー · 承認ルール、環境、セマンティックタイプ、データ分類 · アクセス付与（承認待ちのリクエストを含む）",
+          "read-changes": {
+            "title": "プラン・ロールアウト・Issue・アクセス付与の読み取り"
+          },
+          "read-databases": {
+            "title": "データベースのスキーマとデータの読み取り"
+          },
+          "read-policies": {
             "title": "メンバー・ロール・ポリシーの読み取り"
           },
-          "read-data": {
-            "details": "読み取り専用のクエリを実行 · 読み取り専用では、すべてのステートメントがデータを返す読み取りだと確認できない限りリクエスト全体を拒否します。どこまで確認できるかはエンジンによって異なり、どのステートメントも読み取りだと確認できないエンジンもあります · 自分のクエリ履歴 · アクセス権のある保存済みクエリとシート",
-            "title": "クエリを実行してデータを読み取る"
-          },
-          "read-schemas": {
-            "details": "スキーマ · データベースとインスタンス · プロジェクトとデータベースグループ · カタログ・変更履歴・リビジョン · SQL レビュー設定 · 自分のセッションとワークスペースの情報",
-            "title": "スキーマとメタデータの読み取り"
-          },
-          "read-workflow": {
-            "details": "Issue とコメント · Plan とプランチェック · ロールアウト・タスク実行・ログ · リリース · ロールバックのプレビュー",
-            "title": "変更ワークフローの読み取り"
-          },
-          "request-access": {
-            "details": "特定のステートメントを実行するための期限付きアクセス付与をリクエストします。結果のマスク解除やエクスポートも含められます。エンジンが確認できる範囲で、ステートメントは読み取りでなければなりません · 付与は承認された後にのみ有効になり、誰の承認も必要としないリクエストは拒否されます · 付与は、プロジェクトがアクセス付与を許可している場合にのみ適用されます · 有効なアクセス付与を取り消す · プロジェクトの「アクセス付与を許可」をオン・オフにする（ユーザーの確認後）",
-            "title": "アクセス付与をリクエストする"
-          },
-          "run-rollouts": {
-            "details": "ロールアウトの作成 · プロジェクトの承認ポリシーのもとでタスクを実行・スキップ・キャンセル",
-            "title": "ロールアウトとタスクを実行する"
+          "read-workspace": {
+            "title": "プロジェクト・インスタンス・データベースの読み取り"
           },
           "run-statements": {
-            "details": "クエリを通じた INSERT・UPDATE・DELETE・CREATE・ALTER・DROP。エンジンとそのユーザー自身の権限が許す範囲で行われます · ユーザーの MCP クライアントが確認に対応している場合、エンジンが確認できる範囲で読み取りではないクエリは、ユーザーが確認した後にのみ実行されます · それ以外のクライアントでは、そのようなクエリは確認を求めずに実行されることがあります",
             "title": "DML と DDL のステートメントを実行する"
+          },
+          "saved-queries": {
+            "title": "保存済みクエリの管理"
+          },
+          "workload-identities": {
+            "title": "GitOps 用のワークロード ID の作成"
           }
         },
-        "show-details": "詳細を表示",
-        "stops": {
-          "read": "読み取り専用はここまで",
-          "write": "読み書きはここまで"
-        },
         "summary": {
-          "read-only": "スキーマ・データ・変更ワークフロー・メンバー・ロール・ポリシーの読み取り。読み取りだと確認できないものを含むリクエストは拒否され、エクスポートもできません",
-          "read-write": "スキーマ・データ・変更ワークフロー・メンバー・ロール・ポリシーの読み取り。提案・アクセスのリクエストと取り消し・マスキング免除の付与・承認・実行・エクスポート・管理"
+          "read-only": "スキーマ・データ・プラン・ロールアウト・Issue・アクセス付与・プロジェクト・インスタンス・データベース・メンバー・ロール・ポリシーの読み取り。読み取りだと確認できないものを含むリクエストは拒否され、エクスポートもできません",
+          "read-write": "スキーマ・データ・プラン・ロールアウト・Issue・アクセス付与・プロジェクト・インスタンス・データベース・メンバー・ロール・ポリシーの読み取り。ステートメントの実行・エクスポート・変更の提案とロールアウト・承認・データアクセスと保存済みクエリの管理・インスタンスの追加・ワークロード ID の作成・ポリシーの変更"
         },
         "tier": {
           "read": "読み取り",
@@ -3267,8 +4334,8 @@
         }
       },
       "policy": {
-        "audit": "MCP 操作は Bytebase の監査ログに記録されます。",
-        "bound": "各 MCP セッションは、接続ユーザーの Bytebase 権限と対象データベースエンジンが対応する操作によって制限されます。",
+        "audit": "MCP を介して実行されたすべての操作は監査ログに記録されます。",
+        "bound": "各 MCP セッションは、接続ユーザーの Bytebase 権限によって制限されます。",
         "current": "現在のポリシー：{{mode}}",
         "description": "{{bound}}{{audit}}",
         "edit": "ポリシーを編集",
@@ -3290,6 +4357,27 @@
             "caption": "データとスキーマの変更",
             "title": "読み書き"
           }
+        },
+        "projects": {
+          "add": "プロジェクトを追加",
+          "all": "すべてのプロジェクト",
+          "allow-all": "すべてのプロジェクトを許可",
+          "allow-all-off": "下のプロジェクトのみ。新しいプロジェクトは追加するまで対象外です。",
+          "allow-all-on": "今後作成されるプロジェクトも含みます。",
+          "archived": "アーカイブ済み",
+          "default-description": "プロジェクトに割り当てられていないデータベース（新しく検出されたものを含む）。",
+          "description": "AI ツールがアクセスできるプロジェクトです。",
+          "empty": "保存するには少なくとも 1 つのプロジェクトを追加してください。すべてのプロジェクトをブロックするには「無効」を選択します。",
+          "none-left": "リストのプロジェクトがすべて削除されたため、AI ツールはどのプロジェクトにもアクセスできません。",
+          "remove": "{{project}} を削除",
+          "remove-column": "削除",
+          "search": "プロジェクトを検索",
+          "some_one": "{{count}} 件のプロジェクト",
+          "some_other": "{{count}} 件のプロジェクト",
+          "title": "プロジェクト",
+          "view-all": "AI ツールはすべてのプロジェクトにアクセスできます。",
+          "view-selected": "AI ツールがアクセスできるのは次のプロジェクトのみです：{{projects}}。",
+          "view-selected-unlisted": "AI ツールがアクセスできるのは、ワークスペース管理者が指定したプロジェクトのみです。"
         },
         "read-failed": {
           "description": "再読み込みしてやり直してください。失敗が続く場合、保存されたポリシーは Bytebase が解釈できないもので、運用担当者が行を直接修復する必要があります。読み取れない間、MCP 接続はすべて拒否されます。",
@@ -3361,6 +4449,7 @@
       },
       "grant-access": "アクセスを許可する",
       "groups": {
+        "delete-title": "グループ「{{name}}」を削除しますか？",
         "external-readonly": "外部グループは読み取り専用です。",
         "form": {
           "description": "説明",
@@ -3376,9 +4465,7 @@
         "self": "グループ",
         "workspace-domain-required": "まずワークスペースドメインを設定してください。"
       },
-      "inactive-service-accounts": "非アクティブサービスアカウント",
       "inactive-users": "非アクティブユーザー",
-      "inactive-workload-identities": "非アクティブワークロードID",
       "invite-email-hint": "新しいメンバーに招待メールが送信されます。",
       "pending-invite": "招待済み",
       "reset-service-key": "サービスキーのリセット",
@@ -3386,6 +4473,8 @@
       "revoke-access": "アクセスを取り消す",
       "revoke-access-alert": "アクセスを取り消してもよろしいですか?",
       "revoke-allusers-alert": "「すべてのユーザー」を取り消すと、ワークスペース内の他のすべてのユーザーの関連ロールが取り消されます。続行しますか?",
+      "revoke-member-title": "{{name}} のアクセスを取り消しますか？",
+      "revoke-selected-title": "選択したメンバーのアクセスを取り消しますか ({{count}})？",
       "revoked": "取り消されました",
       "search-member": "メンバーを検索",
       "select-account-hint": "ユーザーやグループを検索するか、完全なメールアドレスを入力してサービスアカウントまたはワークロードアイデンティティを選択できます。",
@@ -3406,31 +4495,8 @@
       "view-by-roles": "ロールごとに表示",
       "workload-identities": "ワークロードID",
       "workload-identity": "Workload Identity",
-      "workload-identity-advanced": "詳細設定",
-      "workload-identity-all-branches-tags": "すべてのブランチとタグ",
-      "workload-identity-allowed-branches-tags": "許可するブランチ/タグ",
-      "workload-identity-audience": "Audience",
-      "workload-identity-audience-hint": "パイプラインが要求する audience。Bytebase が生成するワークフローは bytebase を要求します。セットアップガイドはプロバイダーの既定値を要求するため、パイプラインがそちらを使う場合は行を追加してください。",
-      "workload-identity-branch": "ブランチ",
-      "workload-identity-branch-hint": "すべてのブランチを対象とする場合は空欄にしてください",
       "workload-identity-config-rejected": "Bytebase はこの設定を受け付けられません:",
-      "workload-identity-generic-oidc": "汎用 OIDC",
-      "workload-identity-gitlab-url": "GitLab URL",
-      "workload-identity-gitlab-url-hint": "GitLab インスタンスの URL",
-      "workload-identity-group": "グループ / ユーザー名",
-      "workload-identity-issuer": "Issuer URL",
-      "workload-identity-jwks-url": "JWKS URL",
-      "workload-identity-owner": "組織 / ユーザー名",
-      "workload-identity-platform": "プラットフォーム",
-      "workload-identity-project": "プロジェクト",
-      "workload-identity-project-hint": "すべてのプロジェクトを許可する場合は空欄にしてください",
-      "workload-identity-repo": "リポジトリ",
-      "workload-identity-repo-hint": "組織内のすべてのリポジトリを対象とする場合は空欄にしてください",
-      "workload-identity-specific-branch": "特定のブランチ",
-      "workload-identity-specific-tag": "特定のタグ",
-      "workload-identity-subject": "Subject パターン",
-      "workload-identity-tag": "タグ",
-      "workload-identity-tag-hint": "すべてのタグを許可する場合は空欄にしてください"
+      "workload-identity-generic-oidc": "汎用 OIDC"
     },
     "profile": {
       "display-name": "あなたの名前",
@@ -3446,9 +4512,8 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "アルゴリズムを追加",
-        "edit": "アルゴリズムを編集",
         "error": {
+          "outer-margin-required": "プレフィックス長またはサフィックス長は 0 より大きくする必要があります",
           "salt-required": "塩分値を入力してください",
           "slice-invalid-number": "マスク範囲の開始値と終了値は数値である必要があります",
           "slice-overlap": "マスキング範囲は重複できません",
@@ -3471,6 +4536,7 @@
           "suffix-length": "サフィックスの長さ",
           "type": "マスクタイプ"
         },
+        "legacy": "レガシー",
         "md5-mask": {
           "salt": "ソルト値",
           "salt-label": "ソルト値は、元の値からハッシュ値を生成するために使用されます。",
@@ -3483,12 +4549,18 @@
           "slice-start": "出発点",
           "substitution": "マスク文字列"
         },
+        "sha256-mask": {
+          "description": "クエリごとにランダム生成されるソルトを使い、値を小文字の 16 進 SHA-256 ダイジェストに置き換えます。",
+          "self": "ハッシュ (SHA-256)"
+        },
         "table": {
           "masking-type": "アルゴリズムの種類"
         }
       },
-      "apply-masking": "マスキングを適用",
+      "apply-masking": "機密としてマーク",
+      "catalog-cleanup-pending": "{{target}} のカタログメタデータは削除されました。一致するマスキング除外の削除はまだ完了していません。",
       "classification": {
+        "clear-title": "データ分類をクリアしますか？",
         "empty-classification": "「classification」フィールドが空です",
         "guide-classification": "「classification」は各カテゴリを ID でマッピングします。リーフカテゴリはレベル番号を参照する必要があり、親カテゴリはレベルを省略します。",
         "guide-hierarchy": "ID はダッシュ区切りの階層を使用します（例: 「1」は親、「1-1」と「1-2」はその子）。",
@@ -3498,32 +4570,68 @@
         "missing-classification": "「classification」フィールドがありません",
         "missing-levels": "「levels」フィールドがありません"
       },
-      "columns-to-mask": "マスキングするカラム",
+      "columns-to-mask": "マークするカラム",
       "global-rules": {
+        "algorithm": "マスキングアルゴリズム",
+        "condition": "ルール条件",
         "condition-order": "条件付きシーケンス",
+        "configure-algorithm": "アルゴリズムを設定",
+        "create-rule": "ルールを作成",
+        "default-rules-banner": {
+          "action": "デフォルトルールを追加",
+          "description": "resource.semantic_type に一致するグローバルマスキングルールがまだありません。メール、電話番号、クレジットカード、およびその他のタグ付き列をマスクする 4 つのデフォルトルールを追加します。",
+          "title": "デフォルトのセマンティックタイプマスキングルールが未設定です"
+        },
+        "delete-rule": "ルールを削除",
         "delete-rule-tip": "このルールを削除しますか?",
-        "description": "グローバル ルールを使用してバッチでマスキングを適用します。たとえば、「email」という名前のすべての列は特定のセマンティック タイプでマスキングされ、マスキング アルゴリズムが適用されます。",
+        "description": "カラム名、セマンティックタイプ、分類レベルなどの条件に一致するカラムへ、マスキングアルゴリズムを直接適用するワークスペース全体のルールを定義します。",
+        "edit-rule": "{{name}}を編集",
+        "edit-rule-tooltip": "ルールを編集",
         "error": {
           "invalid-condition": "条件が無効です",
-          "missing-semantic-type": "セマンティックタイプは必須です"
+          "missing-algorithm": "マスキングアルゴリズムを設定してください。",
+          "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。"
         },
-        "re-order": "並び替え"
+        "legacy-default-partial": "デフォルト部分マスク",
+        "legacy-migration-notice": "このルールを保存すると、設定したマスキングアルゴリズムへ移行され、非推奨のセマンティックタイプ参照がクリアされます。",
+        "legacy-preserve-notice": "このルールは旧形式のセマンティックタイプ参照を使用しています。名前や条件の変更を保存しても、アルゴリズムに置き換えるまで現在のマスキング動作が維持されます。",
+        "legacy-rule-badge": "レガシーセマンティックタイプルール",
+        "name": "ルール名",
+        "no-algorithm": "マスキングアルゴリズムが選択されていません",
+        "re-order": "並び替え",
+        "replace-algorithm": "アルゴリズムに置き換える",
+        "rule-count": "ルール（{{count}}）",
+        "save-rule": "ルールを保存"
       },
       "grant-access": "アクセスを許可する",
       "mark-sensitive-data": "機密データをマークする",
-      "mark-sensitive-data-description": "クエリ結果で値を非表示にするカラムを選択します。",
+      "mark-sensitive-data-description": "セマンティックタイプでタグ付けするカラムを選択し、マスキングルールやガバナンスポリシーで一致させられるようにします。",
       "never-expires": "有効期限なし",
+      "open-global-masking-rules": "グローバルマスキングを開く",
+      "remove-sensitive-column-scope": "{{target}} のカタログ分類を削除します。一致するプロジェクトのマスキング除外も全体が削除され、他の列やデータベースに適用される除外も含まれる場合があります。列自体は削除されません。",
       "remove-sensitive-column-tips": "このデータ列を表示しますか？",
-      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムをグループ化し、Bytebase が一貫したマスキングを適用できるようにします。",
+      "semantic-type-description": "セマンティックタイプは同じ種類のデータを表すカラムを分類し、グローバルマスキングルールで一貫して一致させられるようにします。",
       "semantic-types": {
+        "built-in": "組み込み",
+        "copy-id": "セマンティックタイプ ID をコピー",
+        "create-title": "セマンティックタイプを作成",
+        "description-placeholder": "このタイプが識別するデータの説明（任意）",
+        "edit-title": "セマンティックタイプを編集",
         "error": {
-          "no-changes-to-save": "保存する変更はありません",
+          "icon-too-large": "アイコンファイルは 2 MiB 以下にしてください。",
+          "save-failed": "変更を保存できませんでした。下書きは保持されています。再試行してください。",
           "title-required": "タイトルは必須です"
         },
-        "label": "同じセマンティック タイプの列は、同じマスキング アルゴリズムを使用します。",
+        "icon-hint": "PNG、JPG、WebP、または SVG（最大 2 MiB）。",
+        "keep-fallback-algorithm": "フォールバックアルゴリズムを保持",
+        "label": "セマンティックタイプは、データ分類やグローバルマスキングルールでの条件一致のために、カラムにデータ種別（メールや電話番号など）のタグを付けます。",
+        "legacy-fallback-algorithm": "レガシーフォールバックアルゴリズム",
+        "managed-by-rules": "グローバルマスキングルールで管理",
         "masking-effect": "マスキング効果: {{effect}}",
+        "remove-fallback-algorithm": "フォールバックアルゴリズムを削除",
         "select": "セマンティックタイプの選択",
         "self": "セマンティックタイプ",
+        "summary": "カスタム {{custom}} 件 · 組み込み {{builtin}} 件",
         "table": {
           "delete": "このセマンティック タイプを削除しますか?",
           "description": "説明",
@@ -3531,8 +4639,13 @@
           "masking-algorithm": "マスキングアルゴリズム",
           "semantic-type": "セマンティックタイプ",
           "title": "タイトル"
-        }
-      }
+        },
+        "title-placeholder": "例: 社員番号"
+      },
+      "unmasked-semantic-type-warning": "このセマンティックタイプには組み込みのマスキングアルゴリズムがなく、現在セマンティックタイプに一致するグローバルマスキングルールもありません。グローバルマスキングルールが設定されるまで、マークされた列はマスクされません。",
+      "unset-catalog-field-description": "このカタログ項目のみをクリアします。データベースオブジェクトやマスキング除外は削除されません。",
+      "unset-classification-title": "{{target}} の分類を削除しますか？",
+      "unset-semantic-type-title": "{{target}} のセマンティック型を削除しますか？"
     },
     "sharepoint": {
       "caption": "Microsoft Entra アプリケーション",
@@ -3566,7 +4679,6 @@
       "mcp": "MCP",
       "members": "メンバー",
       "members-and-groups": "メンバーとグループ",
-      "profile": "プロフィール",
       "security-and-policy": "セキュリティポリシー",
       "sso": "SSO",
       "subscription": "サブスクリプション",
@@ -3665,15 +4777,15 @@
       "show-shared": "共有を表示"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "選択した保存済みクエリとフォルダーは完全に削除されます。",
+      "confirm-multi-delete-scope": "選択した読み込み済みクエリ {{count}} 件とフォルダー {{folderCount}} 個を削除しますか？選択されていないクエリは保持され、ルートフォルダーに移動されます。",
       "confirm-multi-delete-title": "選択した項目を削除しますか?",
-      "confirm-to-delete-sheet-title": "この保存済みクエリを削除しますか?",
-      "confirm-to-duplicate-sheet": "この保存済みクエリを複製しますか?",
-      "delete-all-sheets": "すべて削除",
+      "delete-loaded-sheets": "読み込み済みのクエリを削除 ({{count}})",
+      "delete-saved-query-title": "「{{name}}」を削除しますか？",
+      "delete-status-unverified": "削除結果を確認できませんでした。再度削除またはこのフォルダーの移動を行う前に保存済みクエリの状態を確認してください。",
       "duplicate-folder-name-content": "すべてのサブフォルダーと保存済みクエリを既存のフォルダー \"{{folder}}\" にマージしますか?",
       "duplicate-folder-name-title": "重複したフォルダ名",
       "move-to-root-folder": "ルートフォルダに移動する",
-      "non-empty-folder-content": "すべての保存済みクエリをルート フォルダーに移動しますか、それとも削除するだけですか?",
+      "non-empty-folder-loaded-content": "読み込み済みの {{count}} 件のクエリを削除するか、ルートフォルダーに移動して保持できます。このツリーに読み込まれていないクエリは常に保持され、ルートフォルダーに移動されます。",
       "non-empty-folder-title": "空でないフォルダ"
     },
     "mine": "マイクエリ",
@@ -3705,18 +4817,26 @@
     "access-type-export": "クエリ結果をエクスポート",
     "access-type-unmask": "マスク解除された機密データを表示",
     "activate-access": "有効化",
-    "activate-confirm": "このアクセス付与を有効化してもよろしいですか？",
+    "activate-confirm": "有効化すると、このアクセス付与で承認済みのクエリを実行できるようになります。",
     "add-a-new-instance": "新しいインスタンスを追加",
     "admin-mode": {
       "exit": "管理者モードを終了する",
       "self": "管理者モード"
     },
-    "allow-admin-mode-only": "インスタンス <instance></instance> には管理者モードでのみアクセスできます。",
+    "agent": {
+      "analyze-plan": "Agent で分析",
+      "context-unavailable": "この実行は利用できなくなりました。現在の結果を開いて、もう一度お試しください。",
+      "diagnose-error": "Agent で診断",
+      "error-prompt": "SQL を実行せずに、このクエリのエラーを診断し、修正案を提示してください。",
+      "evidence-sharing-blocked": "データベースまたはデータコピーポリシーが利用不可、制限中、または確認中のため、実行情報を送信できません。",
+      "plan-prompt": "SQL を実行せずに、この実行計画を分析し、安全な改善案を提示してください。"
+    },
     "and-more-grant": "他 {{count}} 件のアクセス付与",
     "and-more-grants": "他 {{count}} 件のアクセス付与",
     "and-n-more-databases": "他 {{n}} 件のデータベース",
     "batch-export": {
       "failed-for-db": "{{db}} のデータのエクスポートに失敗しました",
+      "lookup-failed": "この一括エクスポートの権限を確認できませんでした。",
       "partial": "部分的な一括エクスポート",
       "self": "一括エクスポート",
       "tooltip": "最新のクエリ結果を一括エクスポートするには、最大 {{max}} 個のデータベースを選択してください"
@@ -3758,6 +4878,8 @@
     "data-explorer-filter-placeholder": "クエリ条件を入力（例: WHERE c.id = \"1\"）",
     "data-explorer-mongodb-filter-placeholder": "フィルタードキュメントを入力（例: { \"status\": \"active\" }）",
     "data-explorer-sql-filter-placeholder": "クエリ条件を入力（例: WHERE id = 1）",
+    "database-discovery-empty": "このプロジェクトには利用可能なデータベースがありません。",
+    "database-discovery-unavailable": "このプロジェクトのデータベースを読み込めませんでした。もう一度お試しください。",
     "ddl-dml-requires-data-change-plan": "<environment></environment> で DDL/DML ステートメントを実行するには、承認のためデータ変更プランを送信してください。",
     "download-as-file": "{{file}} 形式でダウンロード",
     "dry-run": "ドライラン",
@@ -3794,6 +4916,27 @@
     },
     "invalid-database": "無効なデータベース {{database}}",
     "json-view": "JSON ビュー",
+    "landing": {
+      "access-grants-error": "アクセス許可を読み込めませんでした。",
+      "discard-and-open-project": "破棄してプロジェクトを開く",
+      "find-database": "データベースを検索",
+      "history-error": "最近のクエリを読み込めませんでした。",
+      "my-access-grants": "自分のアクセス許可",
+      "no-recent-queries": "このプロジェクトにはまだクエリ履歴がありません。",
+      "open-project-error": "プロジェクトを開けませんでした。もう一度選択してください。",
+      "open-query": "クエリを開く",
+      "open-query-error": "クエリを開けませんでした。アクセス許可またはデータベースが変更された可能性があります。",
+      "open-saved-query": "保存済みクエリを開く",
+      "query-database": "データベースをクエリ",
+      "recent-queries": "最近のクエリ",
+      "unavailable": "この一覧にはアクセスできません。",
+      "unsaved-projectless-description": "プロジェクト未選択で作成したクエリは、プロジェクトを切り替えると復元できません。破棄してこのプロジェクトを開きますか？",
+      "unsaved-projectless-title": "未保存のクエリ",
+      "view-all": "すべて表示",
+      "view-history": "履歴を表示",
+      "view-request": "リクエストを表示",
+      "workspace": "ワークスペース"
+    },
     "last-synced": "最終同期時間: <time></time>",
     "loading-data": "データのロード...",
     "loading-databases": "データベース情報をロードしています...",
@@ -4005,6 +5148,7 @@
     "request-unmask": "マスク解除をリクエスト",
     "result-detail": {
       "cell": "セルの詳細",
+      "copy-row": "行をコピー",
       "next-match": "次の一致",
       "previous-match": "前の一致",
       "search": "詳細を検索"
@@ -4014,7 +5158,7 @@
     },
     "result-view-mode": "結果表示モード",
     "revoke-access": "取り消し",
-    "revoke-confirm": "このアクセス付与を取り消してもよろしいですか？",
+    "revoke-confirm": "取り消すと、このアクセス付与では承認済みのクエリを実行できなくなります。",
     "rows": {
       "self": "行"
     },
@@ -4031,6 +5175,8 @@
       "people-with-access": "アクセスできるユーザー",
       "policy-changed": "共有設定が別の場所で変更されました。最新の状態を再読み込みしました。",
       "private-hint": "この保存済みクエリを開けるのは、あなたとワークスペース管理者のみです。",
+      "remove-description": "この保存済みクエリの共有ポリシーによるメンバーのアクセスを削除します。",
+      "remove-title": "{{member}} のアクセスを削除しますか？",
       "share-title": "「{{title}}」",
       "viewer": "閲覧者"
     },
@@ -4092,15 +5238,15 @@
     }
   },
   "subscription": {
-    "contact-to-upgrade": "試用版にアップグレードするには、ワークスペースの所有者に問い合わせてください。",
+    "activated-instances": "有効なインスタンス",
+    "contact-sales": "営業に問い合わせる",
+    "contact-to-upgrade": "プランのアップグレードについては、ワークスペース管理者にお問い合わせください。",
     "contact-us": "お問い合わせ",
     "current": "現在のプラン",
-    "description": "ここで購入した Bytebase ライセンスをアップロードして、プロフェッショナル/エンタープライズ機能のロックを解除できます。",
+    "description": "Bytebase ライセンスをアップロードすると、契約に応じた機能と利用上限が適用されます。",
     "disabled-feature": "無効な機能",
-    "enterprise-free-trial": "Enterprise の {{days}} 日間の無料トライアル",
     "expired": "期限切れ",
     "expires-at": "有効期限",
-    "inquire-enterprise-plan": "Enterprise版のお問い合わせ",
     "instance-assignment": {
       "assign-license": "ライセンスの割り当て",
       "license": "ライセンス",
@@ -4110,40 +5256,75 @@
       "project-instance-hint": "この一覧にはワークスペースのインスタンスのみが表示されます。プロジェクトのインスタンスのライセンスを管理するには、そのインスタンスの詳細ページを開いてください。",
       "require-license": "インスタンスライセンスが必要です",
       "success-notification": "ライセンスの割り当てが正常に更新されました",
-      "used-and-total-instance": "アクティブ/合計インスタンス制限",
-      "used-and-total-license": "割り当てられた/合計インスタンスライセンス",
-      "used-and-total-user": "アクティブ/合計ユーザー制限"
+      "used-and-total-license": "割り当てられた/合計インスタンスライセンス"
     },
+    "license-key": "ライセンスキー",
+    "load-failed": "サブスクリプション情報を読み込めませんでした。",
+    "manage-assignments": "割り当てを管理",
     "overuse-modal": {
       "description": "{{plan}} では使用できない機能を使用しています。通常どおり使用できるように、できるだけ早くアップグレードしてください："
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> は {{currentPlan}} で制限されます。通常どおり使用できるように、できるだけ早くアップグレードしてください。",
     "plan": {
+      "cloud": {
+        "add": "シートを追加",
+        "billing-failed": "請求状況を確認できませんでした。更新してから再試行してください。",
+        "cancel": "有料シートを解約",
+        "checkout": "支払いに進む",
+        "decrease": "シートを 1 つ減らす",
+        "description": "Bytebase がホストするワークスペースで、データベースの変更をレビューし、機密データへのアクセスを管理できます。",
+        "extra-seats": "追加シート: {{seats}} × {{price}}",
+        "features": "利用できる機能",
+        "in-use": "使用中の {{seats}} シート以上を選択してください。",
+        "included": "最初の {{users}} シート分",
+        "included-seats": "無料シート数: {{seats}}",
+        "increase": "シートを 1 つ追加",
+        "instances": "シート数にかかわらず、最大 {{instances}} インスタンスまで。",
+        "invalid-seat-count": "決済サービスがこのシート数を受け付けませんでした。ページを更新し、別のシート数を選択してください。",
+        "manage": "シートを管理",
+        "monthly": "月額合計",
+        "paused": "請求は一時停止中です。無料シートのみ利用できます。",
+        "payment-declined": "支払いに失敗しました。支払い方法を確認し、ページを更新してからもう一度お試しください。",
+        "pending": "{{seats}} シートへの変更を確認中です。現在の上限が引き続き適用されます。",
+        "price": "/ 追加シート / 月",
+        "price-unavailable": "Cloud の料金を読み込めませんでした。",
+        "pricing": "シート料金",
+        "prorate": "追加シートは、現在の請求期間の残り日数に応じて今すぐ課金されます。",
+        "purchased": "購入済みの追加シート: {{seats}}",
+        "reduce": "上限の引き下げは {{date}} に適用されます。",
+        "renewal-pending": "更新手続き中です。お支払いの確認後にシート数を変更できます。",
+        "retry-reduction": "現在 {{seats}} 席を使用中です。更新時に上限が下がっても、既存のメンバーは引き続きアクセスできます。",
+        "scheduled": "{{date}} に上限が {{seats}} シートに変更されます。",
+        "title": "Cloud",
+        "total-seats": "合計シート数",
+        "unavailable": "現在、シートを追加購入できません。",
+        "unconfirmed": "シートの変更はまだ確認されていません。更新して最新の状態をご確認ください。"
+      },
       "enterprise": {
-        "desc": "追加のセキュリティ、コンプライアンス、および権限機能。SLA付きの専任サポート。",
-        "label": "",
+        "everything": "無料版のすべての機能",
+        "limits": "シート数とインスタンス数の上限",
+        "masking": "データマスキングとカスタムロール",
+        "sso": "エンタープライズ SSO と SCIM",
         "title": "エンタープライズ"
       },
       "free": {
-        "desc": "データベース開発ライフサイクルを管理するためのチームの基本機能。",
-        "label": "",
+        "docs": "ドキュメントを見る",
+        "limits": "{{seats}} シート、{{instances}} インスタンス",
+        "name": "無料版",
+        "per-month": "月額",
+        "sql": "SQL レビューと AI 支援 SQL エディタ",
         "title": "コミュニティ"
       },
-      "team": {
-        "desc": "チーム間のコラボレーションを標準化し、促進するためのさらなるポリシー。",
-        "label": "",
-        "title": "プロ"
-      },
-      "title": "コミュニティ",
-      "try": "無料トライアルを開始する"
+      "legacy-team": {
+        "title": "Team（旧プラン）"
+      }
     },
-    "plan-compare": "異なるプラン間の機能を比較する",
+    "plan-compare": "プランを比較",
     "plan-features": "{{plan}} の機能",
     "purchase": {
       "accept-terms-prefix": "以下に同意します：",
       "and": "および",
       "billing-period": "請求期間",
-      "cancel": "サブスクリプションをキャンセル",
       "cancel-dialog": {
         "comment-label": "その他に共有したいことはありますか？（任意）",
         "comment-placeholder": "改善のため、詳しくお聞かせください...",
@@ -4163,37 +5344,16 @@
         "reason-label": "解約の理由を教えてください（必須）",
         "title": "サブスクリプションを解約"
       },
-      "cancel-pending": "サブスクリプションはキャンセル済みで、{{date}} に終了します。",
-      "canceled": "サブスクリプションがキャンセルされました",
       "custom": "カスタム",
-      "discount": {
-        "month-off": "{{value}} ヶ月無料",
-        "percentage-off": "初月 {{value}}% オフ",
-        "price-off": "${{value}} オフ"
-      },
-      "enterprise-description": "コンプライアンスを維持しながら、ビジネスを安全にスケールします。",
-      "free-description": "個人開発者、サイドプロジェクト、実験向けに設計されています。",
       "manage-invoices": "請求書を管理",
-      "next-period-price": "次期間の金額",
-      "payment-info": "支払い情報",
-      "pending-description": "お支払いの確認中です。通常は数秒で完了します。",
       "pending-title": "購入を完了しています...",
-      "per-user-per-month": "/ ユーザー / 月",
       "privacy-policy": "プライバシーポリシー",
-      "pro-description": "本番環境対応のアプリケーションを開発するチーム向けに構築されています。",
-      "seats": "ユーザー数",
-      "see-comparison": "機能の詳細比較を見る",
-      "subscribe": "今すぐ購読",
       "terms-of-service": "利用規約",
-      "total-price": "合計金額",
       "update": "サブスクリプションを更新"
     },
-    "request-n-days-trial": "{{days}} 日間のトライアルをリクエストします (クレジット カードは必要ありません)",
+    "replace-license": "ライセンスを更新",
     "require-subscription": "この機能は、{{requiredPlan}} のサブスクリプションが必要です。この機能のロックを解除するには、Bytebase ライセンスを購入してください。",
-    "required-plan-with-trial": "この機能は、{{requiredPlan}} のサブスクリプションが必要です。{{startTrial}} ",
-    "trial-for-days": "{{days}} 日間の無料トライアルを開始できます。クレジット カードや前払いは必要ありません。",
-    "trialing": "トライアル中",
-    "try-for-free": "無料トライアル",
+    "seats-used": "使用中のシート",
     "update": {
       "failure": {
         "description": "ライセンスが有効かどうかを確認してください",
@@ -4208,10 +5368,16 @@
     "upgrade-now": "今すぐアップグレード",
     "upload-license": "ライセンスのアップロード",
     "usage": {
+      "activation-limit": "有効化されたインスタンス数の上限",
+      "exceeded": "使用数: {{count}}、上限: {{limit}}、追加要求数: {{increase}}。",
+      "free-activations": "追加で有効化する前に、未使用のライセンスの割り当てを解除してください。",
+      "free-seats": "シートを空けるか、請求管理者に連絡してから再試行してください。",
       "instance-count": {
-        "runoutof": "すべての {{total}} インスタンス クレジットが使用されました。",
+        "runoutof": "インスタンス利用数: {{count}}、上限: {{total}}。 不要なインスタンスを削除してから再試行してください。",
         "title": "インスタンスの制限"
       },
+      "manage-seats": "シートを空けるか、シート上限を確認してから再試行してください。",
+      "review-seats": "シートを確認",
       "user-count": {
         "remaining": "現在の合計ユーザー割り当ては {{total}} で、使用できる共有は {{count}} 個のみです。",
         "runoutof": "{{total}} 個のユーザー クレジットがすべて使用されました。",
@@ -4239,7 +5405,7 @@
       },
       "sql-review": {
         "description": "SQL ステートメントを分析して潜在的な問題を検出し、推奨事項を提示します。組み込みルールとカスタムルールが含まれます。",
-        "self": "SQLレビュー"
+        "self": "ルールベースの SQL レビュー"
       }
     },
     "created": "作成日時",
@@ -4248,6 +5414,25 @@
     },
     "executed-by": "実行者",
     "execution-time": "実行時間",
+    "folded": {
+      "about-rows_one": "約 {{rows}} 行",
+      "about-rows_other": "約 {{rows}} 行",
+      "all-applied_one": "全 {{count}} 件適用済み",
+      "all-applied_other": "全 {{count}} 件適用済み",
+      "already-applied_one": "{{count}} 件は以前に適用済み",
+      "already-applied_other": "{{count}} 件は以前に適用済み",
+      "applying_one": "{{count}} ファイルを適用中",
+      "applying_other": "{{count}} ファイルを適用中",
+      "kind-ddl": "DDL",
+      "kind-dml": "DML",
+      "kind-mixed": "混在",
+      "nothing-to-apply": "適用対象なし",
+      "scheduled": "予定",
+      "skipped-by": "{{user}} がスキップ",
+      "started": "{{time}} 開始",
+      "to-apply_one": "{{count}} 件適用予定",
+      "to-apply_other": "{{count}} 件適用予定"
+    },
     "no-cancelable-tasks": "キャンセル可能なタスクはありません",
     "no-permission": "この操作を実行する権限がありません",
     "no-runnable-tasks": "実行可能なタスクはありません",
@@ -4270,6 +5455,7 @@
     "select-task": "タスクを選択",
     "skip-prior-backup": "事前バックアップをスキップ",
     "skip-prior-backup-description": "変更適用前の自動データバックアップをスキップする",
+    "skip-reason-required": "タスクをスキップする理由を入力してください。",
     "skip-task": "タスクをスキップ | タスクをスキップ",
     "skipped-no-reason": "理由が指定されていません",
     "started": "開始日時",
@@ -4335,11 +5521,71 @@
       }
     },
     "run-number": "実行 #{{number}}",
+    "spine": {
+      "already-applied_one": "{{count}} ファイルはこのデータベースに適用済み",
+      "already-applied_other": "{{count}} ファイルはこのデータベースに適用済み",
+      "as-of": "ロールアウト作成時点（{{time}}）の状態です。実行時にデータベースを再確認します。",
+      "count": {
+        "already-applied": "{{count}} 件は以前に適用済み",
+        "applied": "{{count}} 件適用済み",
+        "canceled": "{{count}} 件キャンセル済み",
+        "failed": "{{count}} 件失敗",
+        "files_one": "{{count}} ファイル",
+        "files_other": "{{count}} ファイル",
+        "pending": "{{count}} 件保留中",
+        "running": "{{count}} 件実行中"
+      },
+      "load": {
+        "all": "すべて読み込む（{{count}}）",
+        "applied": "適用済み {{count}} 件を読み込む",
+        "files": "{{count}} ファイルを読み込む",
+        "more-applied": "適用済みをさらに {{count}} 件読み込む",
+        "more-files": "さらに {{count}} ファイルを読み込む",
+        "more-pending": "保留中をさらに {{count}} 件読み込む",
+        "pending": "保留中 {{count}} 件を読み込む"
+      },
+      "no-statement": "このエラーに対応するステートメントを特定できませんでした。",
+      "not-applied": "未適用",
+      "planned_one": "ロールアウト作成時の計画 · 適用予定 {{count}} ファイル",
+      "planned_other": "ロールアウト作成時の計画 · 適用予定 {{count}} ファイル",
+      "revision-deleted": "以前のリビジョンは {{date}} に {{user}} が削除",
+      "revision-deleted-after-rollout": "以前のリビジョンはこのロールアウト作成後に削除",
+      "revisions-on": "{{database}} のリビジョン",
+      "run-failed": "実行失敗",
+      "status": {
+        "applied": "適用済み",
+        "applied-again": "再適用済み",
+        "canceled": "キャンセル済み",
+        "failed": "失敗",
+        "running": "実行中"
+      },
+      "will-apply": "適用予定",
+      "will-apply-again": "再適用予定 · リビジョン削除済み"
+    },
     "status": {
       "enqueued": "実行を待っています。",
       "enqueued-with-rollout-time": "{{time}} の後に実行される予定です。",
       "waiting-max-tasks-per-rollout": "他のタスクが完了するのを待っています。ロールアウトごとの最大実行タスク数制限に達しました。最後の報告は {{time}} です。"
     }
+  },
+  "time-range": {
+    "add-time": "時刻を追加",
+    "all-time": "全期間",
+    "clear": "期間をクリア",
+    "end-day": "終了日",
+    "from-time": "開始時刻（24 時間表記）",
+    "invalid-time": "09:30 のように 24 時間表記で入力してください。",
+    "last-12-months": "過去 12 か月",
+    "last-3-months": "過去 3 か月",
+    "last-30-days": "過去 30 日間",
+    "last-6-months": "過去 6 か月",
+    "last-7-days": "過去 7 日間",
+    "quick-ranges": "クイック範囲",
+    "remove-time": "時刻を削除",
+    "start-day": "開始日",
+    "to-before-from": "終了が開始より前になっています。",
+    "to-time": "終了時刻（24 時間表記）",
+    "today": "今日"
   },
   "two-factor": {
     "description": "2 要素認証は、システム メンバーに追加のセキュリティ層を提供します。ログインするとき、ユーザーは認証アプリケーションによって生成されたセキュリティ コードを入力する必要があります。",
@@ -4391,6 +5637,117 @@
       "self": "二要素認証キー"
     }
   },
+  "workload-identity": {
+    "account": {
+      "description-project": "サインインしたジョブは、プロジェクト {{project}} でこのアカウントとして動作します。",
+      "description-workspace": "サインインしたジョブは、このワークスペースでこのアカウントとして動作します。",
+      "display-name": "表示名",
+      "display-name-hint": "メンバー一覧に表示されます。空欄の場合はメールアドレスの名前を使用します。",
+      "email-hint": "ワークフローはこのメールアドレスでサインインします。後から変更できません。",
+      "email-invalid": "英字、数字、ドット、ハイフン、アンダースコアを使用してください。",
+      "email-required": "メールアドレスの名前を入力してください。",
+      "email-used": "別のワークロード ID で使用されています。",
+      "no-permission-project": "このプロジェクトでロールを付与する権限がありません。ID はロールなしで作成され、プロジェクトオーナーがロールを付与するまで何もできません。",
+      "no-permission-workspace": "このワークスペースでロールを付与する権限がありません。ID はロールなしで作成され、ワークスペース管理者がロールを付与するまで何もできません。",
+      "question": "Bytebase ではどのアカウントになりますか？",
+      "role-hint-project": "このアカウントがこのプロジェクトでできること。GitOps Service Agent は GitOps ワークフローに必要なロールです。",
+      "role-hint-workspace": "このアカウントがこのワークスペースのすべてのプロジェクトでできること。",
+      "role-required": "ロールを選択してください。"
+    },
+    "continue": "続行",
+    "create-title": "ワークロード ID を作成",
+    "done": {
+      "description-oidc-project": "subject が {{pattern}} に一致するトークンは、この ID としてプロジェクト {{project}} にサインインできるようになりました。",
+      "description-oidc-workspace": "subject が {{pattern}} に一致するトークンは、この ID としてこのワークスペースにサインインできるようになりました。",
+      "description-project": "{{target}} のジョブは、この ID としてプロジェクト {{project}} にサインインできるようになりました。",
+      "description-workspace": "{{target}} のジョブは、この ID としてこのワークスペースにサインインできるようになりました。",
+      "email-hint": "ワークフローで <code>BYTEBASE_WORKLOAD_IDENTITY</code> に設定してください。GitOps ページで生成したワークフローは既にこれを使用しています。",
+      "external-url-placeholder": "外部 URL が設定されていないため、このファイルはプレースホルダーを使用しています。{{placeholder}} を CI ジョブがアクセスできるアドレスに置き換えるか、外部 URL を設定してください。",
+      "github-caption": "このファイルを {{repository}} の任意のブランチにコミットしてプッシュしてください。プッシュのたびではなく、このファイルが変更されたときに実行されます。ジョブが成功すれば ID はサインインできます。失敗した場合は Bytebase がトークンを拒否した理由が出力されます。",
+      "gitlab-caption": "任意のブランチにコミットし、パイプラインでこのジョブの実行を押してください。",
+      "gitlab-file-hint": "このジョブを追加",
+      "role-not-granted": "ID は作成されましたが、ロールは付与されませんでした: {{error}}。メンバーページで付与してください。",
+      "target-any-project": "{{owner}} 内のすべてのプロジェクト",
+      "target-any-repository": "{{owner}} のすべてのリポジトリ",
+      "test-description": "この ID に頼る前に、このワークフローを一度実行して動作を確認してください。",
+      "test-title": "サインインを確認する",
+      "title": "ワークロード ID を作成しました",
+      "title-updated": "変更を保存しました",
+      "updated-oidc-project": "次回の実行から、subject が {{pattern}} に一致するトークンはこの ID としてプロジェクト {{project}} にサインインできます。",
+      "updated-oidc-workspace": "次回の実行から、subject が {{pattern}} に一致するトークンはこの ID としてこのワークスペースにサインインできます。",
+      "updated-project": "次回の実行から、{{target}} のジョブはこの ID としてプロジェクト {{project}} にサインインできます。",
+      "updated-workspace": "次回の実行から、{{target}} のジョブはこの ID としてこのワークスペースにサインインできます。"
+    },
+    "edit-banner": "{{email}} を編集しています。変更は次回のサインインから適用されます。",
+    "edit-title": "ワークロード ID を編集",
+    "optional": "（任意）",
+    "rail": {
+      "account": "アカウント",
+      "done": "完了",
+      "label": "ステップ",
+      "repositories": "リポジトリ",
+      "subject": "Subject",
+      "token-source": "トークンの発行元"
+    },
+    "repositories": {
+      "any-environment-warning": "環境内で実行されるジョブのみサインインできます。SQL レビュージョブなど、環境のないジョブは失敗します。",
+      "description": "一致するリポジトリのすべてのジョブがサインインできます。他のアカウントのジョブはサインインできません。",
+      "environment-warning": "<code>environment: {{environment}}</code> のジョブのみサインインできます。SQL レビュージョブなど、環境のないジョブは失敗します。",
+      "github-pattern-editing-hint": "上のオーナー、オーナー ID、リポジトリは入力内容に応じて更新されます。後でフィールドを変更すると、パターンのその部分だけが置き換わります。リセットするとフィールドからパターンを再生成します。",
+      "gitlab-pattern-editing-hint": "上のグループとプロジェクトは入力内容に応じて更新されます。後でフィールドを変更すると、パターンのその部分だけが置き換わります。リセットするとフィールドからパターンを再生成します。",
+      "group": "グループ",
+      "group-hint": "プロジェクトを所有するグループ（またはユーザー）。",
+      "group-required": "グループを入力してください。",
+      "name-invalid": "スペース、*、:、@、/ を含まない名前を使用してください。",
+      "oidc-pattern-hint": "トークンの <code>sub</code> と一致する必要があります。<code>*</code> で終えると前方一致になります。",
+      "oidc-question": "どのトークンがサインインできますか？",
+      "owner": "オーナー",
+      "owner-hint": "リポジトリを所有する組織（またはユーザー）。",
+      "owner-id": "オーナー ID",
+      "owner-id-hint": "<code>gh api users/{{owner}} --jq .id</code> で取得できます。アカウント名を変更しても変わりません。",
+      "owner-id-invalid": "数字のみを使用してください。",
+      "owner-id-note": "ID がないと、ルールは名前だけを信頼します。アカウントの名前が変更されるか削除されると、誰でもその名前を登録してこの ID としてサインインできます。",
+      "owner-id-note-link": "GitHub 変更履歴",
+      "owner-id-note-title": "オーナー ID は名前の再利用からこのルールを守ります",
+      "owner-required": "オーナーを入力してください。",
+      "pattern-hint": "上のフィールドから生成されます。フィールドで表せないルールの場合にのみ編集してください。",
+      "pattern-required": "Subject パターンを入力してください。",
+      "pattern-unreadable": "上のフィールドではこのパターンを読み取れないため無効になっており、パターンは前方一致のみで照合されます。リセットするとフィールドからパターンを再生成します。",
+      "project": "プロジェクト",
+      "project-hint": "空欄にするとグループ内のすべてのプロジェクトに一致します。",
+      "project-invalid": "スペース、*、:、@ を含まないパスを使用してください。",
+      "question": "どのリポジトリがサインインできますか？",
+      "repo-required": "このパターンはリポジトリ以外も指定しています。リポジトリを空にする前にリセットしてください。",
+      "repository": "リポジトリ",
+      "repository-hint": "空欄にするとオーナーのすべてのリポジトリに一致します。",
+      "subject-pattern": "Subject パターン"
+    },
+    "token-source": {
+      "audiences": "オーディエンス",
+      "audiences-hint": "トークンのオーディエンスはこのいずれかである必要があります。GitOps ページで生成したワークフローは <code>bytebase</code> を要求します。",
+      "audiences-placeholder": "入力して Enter を押す",
+      "audiences-required": "オーディエンスを 1 つ以上追加してください。",
+      "description": "ジョブのトークンに署名する CI プロバイダーを選択してください。ワークロード ID を使うと、ジョブはシークレットを保存せずに Bytebase にサインインできます。",
+      "github-issuer-hint": "GitHub Enterprise Server、GHE.com、またはエンタープライズのカスタム発行者を使う場合にのみ変更してください。",
+      "github-note": "GitHub はすべての Actions ジョブのトークンに単一のグローバル発行者で署名します。GitHub 側の設定は不要です。",
+      "github-subtitle": "CI/CD ワークフロー",
+      "github-title": "GitHub Actions",
+      "gitlab-issuer-hint": "セルフマネージドの GitLab インスタンスを使う場合にのみ、そのインスタンスの URL に変更してください。",
+      "gitlab-note": "GitLab はすべてのジョブのトークンに GitLab インスタンスの URL を発行者として署名します。GitLab 側の設定は不要です。",
+      "gitlab-subtitle": "gitlab.com またはセルフマネージド",
+      "gitlab-title": "GitLab CI",
+      "issuer": "発行者 URL",
+      "issuer-required": "発行者 URL を入力してください。",
+      "jwks-url": "JWKS URL",
+      "jwks-url-hint": "Bytebase が発行者の公開鍵をダウンロードする場所です。発行者が <code>/.well-known/openid-configuration</code> を公開している場合は空欄のままにしてください。",
+      "oidc-audiences-hint": "トークンのオーディエンスはこのいずれかである必要があります。",
+      "oidc-subtitle": "独自の発行者を使用",
+      "oidc-title": "その他の OIDC",
+      "provider-required": "トークンの発行元を選択してください。",
+      "question": "CI ジョブのトークンはどこから発行されますか？",
+      "remove-audience": "{{audience}} を削除"
+    }
+  },
   "workspace-setup": {
     "continue": "続行",
     "elsewhere": {
@@ -4402,42 +5759,39 @@
     "goal": {
       "change": {
         "description": "スキーマ変更またはデータ修正を作成し、SQLレビューでチェックしてからデータベースにロールアウトします。",
-        "finish-line": "ゴール：SQLレビューを通過してロールアウトされた変更",
         "title": "データベース変更を計画・レビューしてロールアウトする"
       },
-      "description": "ここに来た目的を選択してください。セットアップ完了後、最初にそれを提案します。",
+      "description": "ここに来た目的を選んでください。",
       "explore": {
-        "description": "まず簡単なクエリを提案します。方向は後で選べます。",
+        "description": "方向は後で選べます。",
         "title": "まだ決めていない、試してみたい"
       },
       "query": {
         "description": "エディタからデータベースに対してSQLを実行します。すべてのステートメントがクエリ履歴に記録されます。",
-        "finish-line": "ゴール：データベースからのクエリ結果",
         "title": "ガードレール付きでデータをクエリする"
       },
-      "required": "続行するには1つ選択してください",
       "title": "最初に何をしますか？"
     },
     "optional": "任意",
     "panel": {
       "connected-after-setup": "セットアップ後に接続",
+      "masked": "マスク済み",
       "own-databases": "そのデータベース",
       "own-instance": "あなたのインスタンス",
+      "query-recorded": "3 行。クエリ履歴に記録されました。",
       "sample-database": "サンプルデータベース",
       "sample-instance": "サンプルプロジェクトインスタンス",
       "workspace": "ワークスペース"
     },
     "project": {
       "database-title": "{{project}} のデータベース",
-      "description": "Bytebase を使うにはデータベースが必要です。それを保持するプロジェクトに名前を付け、最初のデータベースの入手元を選択してください。",
+      "description": "プロジェクトは、チームが扱うデータベースをメンバーやポリシーとともにまとめます。",
       "exists": "このプロジェクトはすでに存在します。名前はプロジェクト設定で変更できます。",
       "name": "プロジェクト名",
-      "name-hint": "プロジェクトは、チームが扱うデータベースをメンバーやポリシーとともにまとめます。すべての変更とクエリはプロジェクト内で行われます。",
-      "name-optional-note": "空欄のままにすると、プロジェクトは後で作成できます。",
       "name-placeholder": "決済、データ基盤、社内ツール",
       "name-required": "プロジェクト名を入力してください",
       "own": {
-        "description": "インスタンスとはお使いのデータベースサーバーです。先にセットアップを完了し、その後 {{project}} から接続します。",
+        "description": "インスタンスとはお使いのデータベースサーバーです。後で {{project}} から接続します。",
         "title": "セットアップ後に自分のインスタンスを接続する"
       },
       "sample": {
@@ -4449,8 +5803,8 @@
         "unavailable": "このサーバーではサンプルデータベースを利用できません。",
         "used": "このワークスペースはすでにサンプルデータベースを使用しています。"
       },
-      "skip": "後で設定する",
-      "title": "プロジェクトを作成してデータベースを選択",
+      "skip": "プロジェクトを作らずに完了",
+      "title": "最初のプロジェクトを作成",
       "your-project": "あなたのプロジェクト"
     },
     "steps": {
@@ -4464,16 +5818,17 @@
       "address-own": "あなた自身のアドレスです",
       "address-placeholder": "name@company.com",
       "address-placeholder-more": "別のアドレス",
-      "description": "完了前の最後の質問です。",
       "failed": {
         "invitees": "指定したメンバーを追加できませんでした。",
         "names": "名前とワークスペース名を保存できませんでした。",
         "project": "{{project}} を作成できませんでした。",
-        "sample": "サンプルデータベースを準備できませんでした。"
+        "sample": "サンプルデータベースを準備できませんでした。",
+        "workspace-name": "ワークスペース名を保存できませんでした。"
       },
       "finish": "完了",
       "finish-invite_one": "{{count}} 件の招待を送信して完了",
       "finish-invite_other": "{{count}} 件の招待を送信して完了",
+      "finish-without-invites": "招待せずに完了",
       "finish-without-sample": "サンプルなしで完了",
       "finishing": "セットアップ中…",
       "invite-teammates": "チームメンバーを招待",
@@ -4484,8 +5839,9 @@
       "progress": "{{project}} を作成中…",
       "progress-sample": "{{project}} とサンプルデータベースを作成中…",
       "remove-address": "{{email}} を削除",
+      "seats": "新たに必要なシート数: {{needed}}、利用可能: {{available}}。",
+      "seats-short": "一部のアドレスを削除するか、招待せずに設定を完了してください。",
       "size": "Bytebase を何人で使いますか？",
-      "size-required": "完了するにはチームの人数を選択してください",
       "sizes": {
         "11-50": "11–50",
         "2-10": "2–10",
@@ -4493,17 +5849,17 @@
         "51-200": "51–200",
         "just-me": "自分だけ"
       },
-      "title": "あなたのチーム",
       "try-again": "再試行"
     },
     "workspace": {
       "default-name": "{{name}} のワークスペース",
       "default-name-anonymous": "マイワークスペース",
-      "description": "ワークスペース、プロジェクト、データベースがそろえば Bytebase を使い始められます。",
+      "description": "ワークスペースには、プロジェクト、データベース、メンバーがまとまります。",
       "name-placeholder": "名前を入力",
-      "title": "ワークスペースをセットアップ",
+      "name-required": "名前を入力してください",
+      "skip": "セットアップをスキップ",
+      "title": "ワークスペースに名前を付ける",
       "workspace-name": "ワークスペース名",
-      "workspace-name-hint": "追加したメンバーは全員このワークスペースに参加します。",
       "workspace-name-placeholder": "通常は会社名",
       "workspace-name-required": "ワークスペース名を入力してください"
     }

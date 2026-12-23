@@ -105,6 +105,17 @@ describe("QueryPlanViewer", () => {
     expect(screen.getByText("2 nodes · estimated cost 39.18")).toBeVisible();
   });
 
+  test("uses a compact info icon beside the plan totals without losing its legend label", () => {
+    renderViewer();
+
+    const totals = screen.getByText("2 nodes · estimated cost 39.18");
+    const legend = within(totals).getByRole("button", {
+      name: /each card's bar is that node's share of the plan's estimated cost/i,
+    });
+    expect(legend.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(legend.querySelector("svg")).toHaveAttribute("height", "14");
+  });
+
   test("ranks the costliest operators beside the diagram", () => {
     renderViewer();
 
@@ -185,7 +196,7 @@ describe("QueryPlanViewer", () => {
     openTab("Text");
     expect(screen.getByText(/"Node Type": "Bitmap Heap Scan"/)).toBeVisible();
     expect(screen.getByTestId("plan-diagram-viewport")).not.toBeVisible();
-    expect(screen.getByTestId("plan-copy-button")).toHaveTextContent(
+    expect(screen.getByTestId("plan-copy-button")).toHaveAccessibleName(
       "Copy plan"
     );
 
@@ -294,9 +305,7 @@ describe("QueryPlanViewer", () => {
 
     openTab("Text");
     expect(screen.queryByTestId("plan-copy-button")).toBeNull();
-    expect(screen.getByRole("tablist").parentElement).toHaveClass(
-      "select-none"
-    );
+    expect(screen.getByRole("tablist").closest(".select-none")).not.toBeNull();
   });
 
   test("keeps the diagram's zoom while the reader moves between tabs", () => {
@@ -358,14 +367,48 @@ describe("QueryPlanViewer", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("shows a note at the end of the tab row", () => {
+  test("groups view tabs with status and separates trailing commands", () => {
     render(
-      <QueryPlanViewer tree={tree()} rawPlan={rawPlan} note="Estimated now" />
+      <QueryPlanViewer
+        tree={tree()}
+        rawPlan={rawPlan}
+        note="Estimated now"
+        actions={<button>Analyze plan</button>}
+      />
     );
 
     const note = screen.getByText("Estimated now");
-    expect(note).toHaveClass("ml-auto");
-    expect(note.closest('[role="tablist"]')).not.toBeNull();
+    const action = screen.getByRole("button", { name: "Analyze plan" });
+    const controls = screen.getByTestId("query-plan-view-controls");
+    expect(controls).toContainElement(screen.getByRole("tablist"));
+    expect(controls).toContainElement(note);
+    expect(controls).not.toContainElement(action);
+    expect(note.closest('[role="tablist"]')).toBeNull();
+    expect(action.closest('[role="tablist"]')).toBeNull();
+    expect(screen.getByTestId("query-plan-actions")).toHaveClass("ml-auto", "shrink-0", "pb-2");
+    expect(screen.getByTestId("query-plan-toolbar")).toHaveClass("items-end");
+    expect(note.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    for (const tab of ["Table", "Text", "Diagram"]) {
+      openTab(tab);
+      expect(note).toBeVisible();
+      expect(action).toBeVisible();
+    }
+  });
+
+  test("keeps standalone viewer tabs without an empty action group", () => {
+    renderViewer();
+
+    expect(screen.getByTestId("query-plan-toolbar")).toContainElement(screen.getByRole("tablist"));
+    expect(screen.queryByTestId("query-plan-actions")).toBeNull();
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+  });
+
+  test("aligns plan status with tab labels rather than their padded button boxes", () => {
+    render(<QueryPlanViewer tree={tree()} rawPlan={rawPlan} note="Estimated now" />);
+
+    expect(screen.getByTestId("query-plan-view-controls")).toHaveClass("items-baseline");
+    expect(screen.getByText("Estimated now")).not.toHaveClass("self-center");
   });
 });
 

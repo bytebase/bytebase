@@ -1,9 +1,15 @@
 import type { CSSProperties } from "react";
-// Import the `dark` preset DIRECTLY (a plain token object), NOT the `./presets`
-// barrel — the barrel may pull in presets *derived* from this file (via
-// `deriveThemeFromAnchors`), which would create an init-order cycle (TDZ on the
-// helper consts below).
+import {
+  contrastRatio,
+  hexToRgb,
+  MIN_TEXT_CONTRAST,
+  onFill,
+  type RGB3,
+  relativeLuminance,
+} from "@/lib/color-contrast";
+// Import base presets directly: the barrel can include presets derived here.
 import { dark } from "./presets/dark";
+import { light } from "./presets/light";
 import {
   DEFAULT_DARK_EDITOR_THEME,
   DEFAULT_LIGHT_EDITOR_THEME,
@@ -18,6 +24,29 @@ export function themeToCssVars(
   const vars: Record<string, string> = {};
   for (const token of SQL_EDITOR_THEME_TOKENS) {
     vars[token] = hexToRgbString(tokens[token]);
+  }
+  // Compute action colors per scope without adding required tokens to saved themes.
+  Object.assign(vars, actionColors(tokens));
+  vars["--color-accent-text"] = onFill(
+    tokens["--color-accent"],
+    tokens["--color-accent-text"]
+  );
+  vars["--color-accent-hover-text"] = onFill(
+    tokens["--color-accent-hover"],
+    tokens["--color-accent-text"]
+  );
+  vars["--color-error-text"] = onFill(tokens["--color-error"]);
+  vars["--color-error-hover-text"] = onFill(tokens["--color-error-hover"]);
+
+  // Saved custom themes contain full token snapshots; normalize only the legacy warning pair.
+  if (
+    luminance(hexToRgb(tokens["--color-background"])) < 0.5 &&
+    tokens["--color-warning"] === "#f59e0b" &&
+    tokens["--color-warning-hover"] === "#b45309"
+  ) {
+    vars["--color-warning-hover"] = hexToRgbString(
+      dark.tokens["--color-warning-hover"]
+    );
   }
   return vars as CSSProperties & Record<string, string>;
 }
@@ -69,7 +98,7 @@ export function validateTheme(theme: SQLEditorTheme): void {
 /**
  * The 4 colors an admin picks (each a `#rrggbb` hex). We derive all 29 chrome
  * tokens from these — the elevated "surface" is the background nudged toward the
- * text, status + matrix-green are held fixed.
+ * text, status + matrix-green retain their semantic colors.
  */
 export interface ThemeAnchors {
   background: string;
@@ -78,29 +107,7 @@ export interface ThemeAnchors {
   border: string;
 }
 
-// Semantic status + matrix-green tokens — constant across brands so they stay
-// recognizable (warning=amber, error=red, success=green). Inlined (the light
-// preset's values) so `deriveThemeFromAnchors` has no dependency on the preset
-// catalog. NOTE: `--color-info` is intentionally NOT here — it's derived from
-// the accent (the least-semantic "brand" status) so info surfaces match the
-// theme instead of clashing with a fixed blue.
-const FIXED_TOKEN_VALUES: Record<string, string> = {
-  "--color-warning": "#f59e0b",
-  "--color-warning-hover": "#b45309",
-  "--color-error": "#dc2626",
-  "--color-error-hover": "#b91c1c",
-  "--color-success": "#16a34a",
-  "--color-success-hover": "#15803d",
-  "--color-matrix-green": "#00cc00",
-  "--color-matrix-green-hover": "#88ff88",
-};
-
-type RGB3 = [number, number, number];
 const isHexColor = (value: string): boolean => /^#[\da-fA-F]{6}$/.test(value);
-const hexToRgb = (h: string): RGB3 => {
-  const x = h.replace("#", "");
-  return [0, 2, 4].map((i) => Number.parseInt(x.slice(i, i + 2), 16)) as RGB3;
-};
 const normalizeRgb = (c: RGB3): RGB3 =>
   c.map((n) => Math.max(0, Math.min(255, Math.round(n)))) as RGB3;
 const toHex = (c: RGB3): string =>
@@ -115,10 +122,95 @@ const mix = (a: RGB3, b: RGB3, t: number): RGB3 =>
 const luminance = ([r, g, b]: RGB3): number =>
   (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 
+function actionColors(tokens: SQLEditorTheme["tokens"]) {
+  // Nested light scopes must reset the parent theme, even for a copied preset.
+  const defaultLight = SQL_EDITOR_THEME_TOKENS.every(
+    (key) => tokens[key] === light.tokens[key]
+  );
+  const primary = tokens["--color-main"];
+  const hover = tokens["--color-main-hover"];
+  const pressed = defaultLight
+    ? hover
+    : toHex(mix(hexToRgb(primary), hexToRgb(hover), 0.5));
+  const disabled = defaultLight ? "#f1f3f5" : tokens["--color-control-bg"];
+  const background = hexToRgb(tokens["--color-background"]);
+  const accent = hexToRgb(tokens["--color-accent"]);
+  const selected = defaultLight
+    ? tokens["--color-control-bg-hover"]
+    : toHex(mix(background, accent, 0.12));
+  const selectedHover = defaultLight
+    ? "#dbe6fa"
+    : toHex(mix(background, accent, 0.2));
+  const label = tokens["--color-main-text"];
+  const surfaces = [
+    tokens["--color-background"],
+    tokens["--color-control-bg"],
+    tokens["--color-control-bg-hover"],
+    selected,
+    selectedHover,
+  ];
+  const indicator = contrastShade([tokens["--color-accent"]], surfaces, 3);
+  const outline = contrastShade(
+    [defaultLight ? "#757f8c" : tokens["--color-control-border"]],
+    surfaces,
+    3
+  );
+  const accents = [tokens["--color-accent"], tokens["--color-accent-hover"]];
+  return {
+    "--color-control-outline": hexToRgbString(outline),
+    "--color-indicator": hexToRgbString(indicator),
+    "--color-indicator-text": onFill(indicator, tokens["--color-accent-text"]),
+    "--color-link": hexToRgbString(contrastShade(accents, surfaces)),
+    "--color-primary": hexToRgbString(primary),
+    "--color-primary-text": onFill(primary, label),
+    "--color-primary-hover": hexToRgbString(hover),
+    "--color-primary-hover-text": onFill(hover, label),
+    "--color-primary-pressed": hexToRgbString(pressed),
+    "--color-primary-pressed-text": onFill(pressed, label),
+    "--color-primary-disabled": hexToRgbString(disabled),
+    "--color-primary-disabled-text": onFill(
+      disabled,
+      tokens["--color-control-light"]
+    ),
+    "--color-selected": hexToRgbString(selected),
+    "--color-selected-hover": hexToRgbString(selectedHover),
+    "--color-selected-text": hexToRgbString(
+      contrastShade(accents, [selected, selectedHover])
+    ),
+  };
+}
+
+function contrastShade(
+  candidates: string[],
+  backgrounds: string[],
+  minimum = MIN_TEXT_CONTRAST
+): string {
+  const surfaces = backgrounds.map(relativeLuminance);
+  const contrast = (color: string) => {
+    const fg = relativeLuminance(color);
+    return Math.min(...surfaces.map((bg) => contrastRatio(fg, bg)));
+  };
+  const color = candidates.reduce((best, next) =>
+    contrast(best) >= contrast(next) ? best : next
+  );
+  if (contrast(color) >= minimum) return color;
+
+  // A readable accent on the canvas can still disappear on a selected row.
+  const target =
+    contrast("#ffffff") > contrast("#000000") ? "#ffffff" : "#000000";
+  const from = hexToRgb(color);
+  const to = hexToRgb(target);
+  for (let step = 1; step <= 10; step++) {
+    const shade = toHex(mix(from, to, step / 10));
+    if (contrast(shade) >= minimum) return shade;
+  }
+  return contrast(target) > contrast(color) ? target : color;
+}
+
 /**
- * Derive a complete theme from 5 anchor colors. The 5 anchors map directly to
- * background/control-bg/main/accent/block-border; the rest are blended toward
- * the text or background to keep contrast. Status + matrix tokens are fixed.
+ * Derive a complete theme from 4 anchors: background, main text, accent, and
+ * block border. Other chrome tokens are blended to keep contrast; status and
+ * matrix colors stay semantic.
  * `monacoBase` defaults to the background luminance (dark background →
  * `vs-dark`), but callers may pass an explicit base to override that — the
  * editor's syntax palette (light/dark) is then admin-chosen, not inferred.
@@ -132,7 +224,7 @@ export function deriveThemeFromAnchors(
   const text = hexToRgb(anchors.text);
   const accent = hexToRgb(anchors.accent);
   const border = hexToRgb(anchors.border);
-  const dark = luminance(bg) < 0.5;
+  const isDark = luminance(bg) < 0.5;
   const elevate = (c: RGB3, t: number) => mix(c, text, t); // toward text (more contrast)
   const recede = (c: RGB3, t: number) => mix(c, bg, t); // toward background
 
@@ -140,9 +232,12 @@ export function deriveThemeFromAnchors(
   // text. Derived (not an anchor) so the admin only picks 4 colors.
   const surface = elevate(bg, 0.06);
   const accentHex = toHex(accent);
-  const accentHover = toHex(dark ? elevate(accent, 0.15) : recede(accent, 0.2));
+  const accentHover = toHex(
+    isDark ? elevate(accent, 0.15) : recede(accent, 0.2)
+  );
 
-  const tokens: Record<string, string> = {
+  const tokens: SQLEditorTheme["tokens"] = {
+    ...(isDark ? dark : light).tokens,
     "--color-background": toHex(bg),
     "--color-dark-bg": toHex(bg),
     "--color-control-bg": toHex(surface),
@@ -158,9 +253,7 @@ export function deriveThemeFromAnchors(
     "--color-accent": accentHex,
     "--color-accent-hover": accentHover,
     "--color-accent-disabled": toHex(recede(accent, 0.5)),
-    // On-accent text (e.g. the Run button label): use whichever of the theme's
-    // Text / Background anchors contrasts better with the accent — so it follows
-    // the theme's own colors while staying legible on the accent fill.
+    // Use the more contrasting anchor for labels on filled selections.
     "--color-accent-text":
       Math.abs(luminance(bg) - luminance(accent)) >=
       Math.abs(luminance(text) - luminance(accent))
@@ -173,14 +266,13 @@ export function deriveThemeFromAnchors(
     "--color-main-hover": toHex(recede(text, 0.2)),
     "--color-main-text": luminance(text) < 0.5 ? "#ffffff" : "#18181b",
   };
-  Object.assign(tokens, FIXED_TOKEN_VALUES);
 
   const theme: SQLEditorTheme = {
     id: "",
     name,
     monacoBase:
       monacoBase ??
-      (dark ? DEFAULT_DARK_EDITOR_THEME : DEFAULT_LIGHT_EDITOR_THEME),
+      (isDark ? DEFAULT_DARK_EDITOR_THEME : DEFAULT_LIGHT_EDITOR_THEME),
     tokens,
   };
   validateTheme(theme); // throws if a key is missing

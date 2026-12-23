@@ -106,11 +106,9 @@ export interface InstanceFormContextValue {
   readonlyDataSourceList: EditDataSource[];
   hasReadOnlyDataSource: boolean;
   hasReadonlyReplicaFeature: boolean;
-  missingFeature: PlanFeature | undefined;
   setMissingFeature: React.Dispatch<
     React.SetStateAction<PlanFeature | undefined>
   >;
-  resourceIdValidated: boolean;
   setResourceIdValidated: React.Dispatch<React.SetStateAction<boolean>>;
   labelErrors: string[];
   setLabelErrors: React.Dispatch<React.SetStateAction<string[]>>;
@@ -132,7 +130,6 @@ export interface InstanceFormContextValue {
   onDismiss?: () => void;
   dataSourceResetEvent: number;
   emitDataSourceReset: () => void;
-  showConnectionOptionsEvent: number;
   emitShowConnectionOptions: () => void;
 }
 
@@ -175,13 +172,30 @@ export function InstanceFormProvider({
     isRequesting: false,
   }));
 
-  const [basicInfo, setBasicInfo] = useState<BasicInfo>(() => {
+  const [basicInfoDraft, setBasicInfo] = useState<BasicInfo>(() => {
     const info = extractBasicInfo(instance);
     if (!instance && parent) {
       info.name = `${parent}/${info.name}`;
     }
     return info;
   });
+  const intervalLocked = useAppStore(
+    (s) =>
+      !!instance &&
+      !s.hasInstanceFeature(
+        PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME,
+        instance
+      )
+  );
+  // Keep the draft through activation reloads, but display and submit only
+  // the persisted interval while the field is locked.
+  const basicInfo = useMemo(
+    () =>
+      instance && intervalLocked
+        ? { ...basicInfoDraft, syncInterval: instance.syncInterval }
+        : basicInfoDraft,
+    [basicInfoDraft, instance, intervalLocked]
+  );
   const [dataSourceEditState, setDataSourceEditState] =
     useState<DataSourceEditState>(() => extractDataSourceEditState(instance));
   const [labelKVList, setLabelKVList] = useState(() =>
@@ -192,8 +206,6 @@ export function InstanceFormProvider({
   >();
   const [resourceIdValidated, setResourceIdValidated] = useState(false);
   const [labelErrors, setLabelErrors] = useState<string[]>([]);
-  const [showConnectionOptionsEvent, setShowConnectionOptionsEvent] =
-    useState(0);
   const [dataSourceResetEvent, setDataSourceResetEvent] = useState(0);
   const syncedInstanceRef = useRef({
     name: instance?.name,
@@ -215,6 +227,15 @@ export function InstanceFormProvider({
       state: instance?.state,
     };
     if (previous.name === next.name && previous.state === next.state) {
+      // Activation is saved independently; a license refresh must not turn it
+      // into a pending edit or reset the rest of the form.
+      if (instance) {
+        setBasicInfo((info) =>
+          info.activation === instance.activation
+            ? info
+            : { ...info, activation: instance.activation }
+        );
+      }
       return;
     }
 
@@ -247,9 +268,7 @@ export function InstanceFormProvider({
     );
   }, [basicInfo.environment, environmentList, isCreating]);
 
-  const emitShowConnectionOptions = useCallback(() => {
-    setShowConnectionOptionsEvent((prev) => prev + 1);
-  }, []);
+  const emitShowConnectionOptions = useCallback(() => {}, []);
 
   const hasPermission = useCallback(
     (permission: Permission) => hasInstancePermission(project, permission),
@@ -374,11 +393,18 @@ export function InstanceFormProvider({
     (ds: EditDataSource) =>
       validateDataSource(ds, {
         engine: basicInfo.engine,
+        vendor: basicInfo.vendor,
         isSaaSMode,
         stored: instance?.dataSources.find((stored) => stored.id === ds.id),
         keytabResupply: needsKeytabResupply(ds),
       }),
-    [basicInfo.engine, isSaaSMode, instance, needsKeytabResupply]
+    [
+      basicInfo.engine,
+      basicInfo.vendor,
+      isSaaSMode,
+      instance,
+      needsKeytabResupply,
+    ]
   );
 
   const checkDataSource = useCallback(
@@ -632,9 +658,7 @@ export function InstanceFormProvider({
       readonlyDataSourceList,
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
-      missingFeature,
       setMissingFeature,
-      resourceIdValidated,
       setResourceIdValidated,
       labelErrors,
       setLabelErrors,
@@ -650,7 +674,6 @@ export function InstanceFormProvider({
       onDismiss,
       dataSourceResetEvent,
       emitDataSourceReset,
-      showConnectionOptionsEvent,
       emitShowConnectionOptions,
     }),
     [
@@ -673,8 +696,6 @@ export function InstanceFormProvider({
       readonlyDataSourceList,
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
-      missingFeature,
-      resourceIdValidated,
       labelErrors,
       checkDataSource,
       getDataSourceErrors,
@@ -688,7 +709,6 @@ export function InstanceFormProvider({
       onDismiss,
       dataSourceResetEvent,
       emitDataSourceReset,
-      showConnectionOptionsEvent,
       emitShowConnectionOptions,
     ]
   );

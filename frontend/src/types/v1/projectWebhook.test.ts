@@ -18,7 +18,6 @@ describe("projectWebhookV1TypeItemList", () => {
 
     expect(item).toMatchObject({
       name: "Google Chat",
-      urlPrefix: "https://chat.googleapis.com",
       urlPlaceholder:
         "https://chat.googleapis.com/v1/spaces/.../messages?key=...&token=...",
       docUrl:

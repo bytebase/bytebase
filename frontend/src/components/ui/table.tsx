@@ -45,7 +45,9 @@ function TableRow({ className, striped = true, ...props }: TableRowProps) {
     <tr
       data-striped={striped ? undefined : "false"}
       className={cn(
-        "border-b border-block-border transition-colors hover:bg-control-bg/60 data-[state=selected]:!bg-control-bg",
+        "border-b border-block-border transition-colors hover:bg-control-bg/60",
+        "data-[state=selected]:!bg-selected data-[state=selected]:hover:!bg-selected-hover",
+        "data-[state=selected]:[&>td:first-child]:inset-shadow-[3px_0_0] data-[state=selected]:[&>td:first-child]:inset-shadow-selected-text",
         !striped && "!bg-transparent",
         className
       )}

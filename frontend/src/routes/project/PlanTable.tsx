@@ -93,34 +93,67 @@ export function createPlanStagesColumn(t: TFunction): PlanColumn {
   };
 }
 
-function PlanStages({ plan }: { plan: Plan }) {
+// Each stage's status icon and name, joined by arrows. Also the plan page's
+// Progress row.
+// A rollout stage's name as the reader sees it: its environment's title.
+export const useStageTitle = () => {
   // Subscribe so stage names re-render when the environment cache loads.
   const getEnvironmentByName = useAppStore((s) => s.getEnvironmentByName);
   void useAppStore((s) => s.environmentList);
+  return (stage: string) => {
+    const envName = formatEnvironmentName(extractStageUID(stage));
+    return getEnvironmentByName(envName)?.title || envName;
+  };
+};
 
+export function PlanStages({ plan }: { plan: Plan }) {
   if (plan.rolloutStageSummaries.length === 0) {
     return <span className="text-control-light">-</span>;
   }
   return (
-    <div className="flex items-center gap-1 flex-wrap">
-      {plan.rolloutStageSummaries.map((summary, index) => {
-        const envName = formatEnvironmentName(extractStageUID(summary.stage));
-        const environment = getEnvironmentByName(envName);
-        const stageStatus = getStageStatusFromCounts(summary.taskStatusCounts);
-        return (
-          <div key={summary.stage} className="flex items-center gap-1">
-            <div className="flex items-center gap-1">
-              <TaskStatusIcon size="tiny" status={stageStatus} />
-              <span className="text-sm">{environment?.title || envName}</span>
-            </div>
-            {index < plan.rolloutStageSummaries.length - 1 && (
-              <span className="mx-1 text-control-light">&rarr;</span>
-            )}
-          </div>
-        );
-      })}
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <PlanStageParts plan={plan} />
     </div>
   );
+}
+
+// One wrap unit per stage, its arrow before it, so a wrapped row never ends
+// with an arrow.
+export function PlanStageParts({
+  plan,
+  partClassName,
+  arrowClassName,
+}: {
+  plan: Plan;
+  partClassName?: (index: number) => string;
+  arrowClassName?: string;
+}) {
+  const stageTitle = useStageTitle();
+  return plan.rolloutStageSummaries.map((summary, index) => (
+    <span
+      key={summary.stage}
+      className={cn("flex min-w-0 items-center gap-2", partClassName?.(index))}
+      data-part="stage"
+    >
+      {index > 0 && (
+        <span
+          aria-hidden="true"
+          className={cn("text-control-light", arrowClassName)}
+        >
+          &rarr;
+        </span>
+      )}
+      <span className="flex min-w-0 items-center gap-1">
+        <TaskStatusIcon
+          size="tiny"
+          status={getStageStatusFromCounts(summary.taskStatusCounts)}
+        />
+        <span className="truncate text-sm" title={stageTitle(summary.stage)}>
+          {stageTitle(summary.stage)}
+        </span>
+      </span>
+    </span>
+  ));
 }
 
 const resolvePlanDetailUrl = (plan: Plan, projectId: string): string =>

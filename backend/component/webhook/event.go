@@ -24,12 +24,9 @@ func NewIssue(i *store.IssueMessage) *Issue {
 	}
 	return &Issue{
 		UID:          i.UID,
-		Status:       i.Status.String(),
-		Type:         i.Type.String(),
 		Title:        i.Title,
 		Description:  i.Description,
 		CreatorEmail: i.CreatorEmail,
-		Approval:     i.Payload.GetApproval(),
 	}
 }
 
@@ -50,12 +47,9 @@ func NewRollout(r *store.PlanMessage) *Rollout {
 
 type Issue struct {
 	UID          int64
-	Status       string
-	Type         string
 	Title        string
 	Description  string
 	CreatorEmail string
-	Approval     *storepb.IssuePayloadApproval
 }
 
 type Project struct {

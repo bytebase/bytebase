@@ -9,7 +9,7 @@ const time = (seconds: number) =>
   create(TimestampSchema, { seconds: BigInt(seconds) });
 
 describe("selectActiveProjectIssues", () => {
-  test("keeps only member-related issues in the current project, newest first", () => {
+  test("keeps only member-related issues in the current project", () => {
     const review = create(IssueSchema, {
       name: "projects/orders/issues/review",
       title: "Review migration",
@@ -39,6 +39,43 @@ describe("selectActiveProjectIssues", () => {
     expect(result.map(({ name, relation }) => [name, relation])).toEqual([
       [review.name, "review"],
       [created.name, "created"],
+    ]);
+  });
+
+  test("prioritizes reviews before newer created issues and sorts each group newest first", () => {
+    const olderReview = create(IssueSchema, {
+      name: "projects/orders/issues/older-review",
+      updateTime: time(10),
+    });
+    const newerReview = create(IssueSchema, {
+      name: "projects/orders/issues/newer-review",
+      updateTime: time(20),
+    });
+    const createdIssues = [30, 50, 40].map((seconds) =>
+      create(IssueSchema, {
+        name: `projects/orders/issues/created-${seconds}`,
+        creator: "users/alice",
+        updateTime: time(seconds),
+      })
+    );
+    const result = selectActiveProjectIssues({
+      projectName: "projects/orders",
+      memberName: "users/alice",
+      awaitingReview: [olderReview, newerReview],
+      createdIssues,
+    });
+
+    expect(result.map(({ name }) => name)).toEqual([
+      newerReview.name,
+      olderReview.name,
+      "projects/orders/issues/created-50",
+      "projects/orders/issues/created-40",
+      "projects/orders/issues/created-30",
+    ]);
+    expect(result.slice(0, 3).map(({ name }) => name)).toEqual([
+      newerReview.name,
+      olderReview.name,
+      "projects/orders/issues/created-50",
     ]);
   });
 

@@ -1,6 +1,7 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   storageKeyRecentProjects,
   workspaceCacheScope,
@@ -11,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   getProjectByName: vi.fn(),
   loadCurrentUser: vi.fn(),
   loadServerInfo: vi.fn(),
+  loadSubscription: vi.fn(),
+  isExpired: vi.fn(() => false),
   projectsByName: {} as Record<string, Project>,
   searchProjects: vi.fn(),
 }));
@@ -30,107 +33,31 @@ vi.mock("@/stores/app", () => ({
       getProjectByName: mocks.getProjectByName,
       loadCurrentUser: mocks.loadCurrentUser,
       loadServerInfo: mocks.loadServerInfo,
+      loadSubscription: mocks.loadSubscription,
+      isExpired: mocks.isExpired,
+      hasFeature: () => !mocks.isExpired(),
       projectsByName: mocks.projectsByName,
       searchProjects: mocks.searchProjects,
       serverInfo: { saas: false },
     }),
 }));
 
-import { useProjectList, useRecentProjects } from "./useAppState";
+import { usePlanFeature, useProjectList } from "./useAppState";
 
 const recentProjectsKey = storageKeyRecentProjects(
   workspaceCacheScope(false, "workspaces/default"),
   "dev@example.com"
 );
 
-describe("useRecentProjects", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
-    mocks.projectsByName = {};
-    mocks.batchFetchProjects.mockResolvedValue([]);
-    mocks.getProjectByName.mockImplementation((name: string) => ({
-      name: name === "projects/default" ? name : "projects/-1",
-    }));
-    mocks.searchProjects.mockResolvedValue({
-      projects: [],
-      nextPageToken: "",
-    });
-  });
-
-  test("fetches an already-settled project query immediately", () => {
-    const { rerender } = renderHook(
-      ({ query }: { query: string }) => useProjectList(query),
-      { initialProps: { query: "alpha" } }
-    );
-
-    expect(mocks.searchProjects).toHaveBeenLastCalledWith({
-      pageSize: 50,
-      pageToken: "",
-      query: "alpha",
-      excludeDefault: true,
-    });
-
-    rerender({ query: "beta" });
-    expect(mocks.searchProjects).toHaveBeenLastCalledWith({
-      pageSize: 50,
-      pageToken: "",
-      query: "beta",
-      excludeDefault: true,
-    });
-  });
-
-  test("does not expose the unknown project placeholder for uncached recent projects", async () => {
-    localStorage.setItem(recentProjectsKey, JSON.stringify(["projects/app"]));
-
-    const { result } = renderHook(() => useRecentProjects());
-
-    await waitFor(() => {
-      expect(mocks.batchFetchProjects).toHaveBeenCalledWith(
-        ["projects/app"],
-        true
-      );
-    });
-
-    expect(result.current.projects).toEqual([]);
-  });
-
-  test("loads recent projects silently and omits inaccessible cached projects", async () => {
-    const accessibleProject = { name: "projects/app" } as Project;
-    localStorage.setItem(
-      recentProjectsKey,
-      JSON.stringify(["projects/app", "projects/removed"])
-    );
-    mocks.getProjectByName.mockImplementation((name: string) =>
-      name === accessibleProject.name
-        ? accessibleProject
-        : { name: "projects/-1" }
-    );
-
-    const { result } = renderHook(() => useRecentProjects());
-
-    await waitFor(() => {
-      expect(mocks.batchFetchProjects).toHaveBeenCalledWith(
-        ["projects/app", "projects/removed"],
-        true
-      );
-    });
-
-    expect(result.current.projects).toEqual([accessibleProject]);
-  });
-
-  test("keeps the synthesized default project when requested", async () => {
-    localStorage.setItem(
-      recentProjectsKey,
-      JSON.stringify(["projects/default"])
-    );
-
-    const { result } = renderHook(() =>
-      useRecentProjects({ excludeDefault: false })
-    );
-
-    await waitFor(() => {
-      expect(result.current.projects).toEqual([{ name: "projects/default" }]);
-    });
-  });
+test("a mounted plan gate reloads on expiry, not on each render of the expired policy", () => {
+  const gate = renderHook(() => usePlanFeature(PlanFeature.FEATURE_TWO_FA));
+  expect(gate.result.current).toBe(true);
+  expect(mocks.loadSubscription).toHaveBeenCalledOnce();
+  mocks.isExpired.mockReturnValue(true);
+  gate.rerender();
+  expect(gate.result.current).toBe(false);
+  expect(mocks.loadSubscription).toHaveBeenCalledTimes(2);
+  gate.rerender();
+  expect(mocks.loadSubscription).toHaveBeenCalledTimes(2);
 });
+

@@ -259,7 +259,6 @@ function SchemaEditorSheetBody({
                 clearable={false}
                 size="sm"
                 className="w-56"
-                portal
               />
             </div>
           )}
@@ -268,7 +267,6 @@ function SchemaEditorSheetBody({
       <SheetBody className="relative overflow-hidden px-4 py-2">
         <SchemaEditorLite
           ref={schemaEditorRef}
-          project={project}
           targets={targets}
           loading={isPreparingMetadata}
         />

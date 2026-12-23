@@ -111,7 +111,7 @@ export function SensitiveColumnTable({
     item: MaskData,
     classificationId: string
   ) => void | Promise<void>;
-  onDelete: (item: MaskData) => void;
+  onDelete: (item: MaskData, anchor: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   const checkedKeySet = useMemo(
@@ -200,8 +200,7 @@ export function SensitiveColumnTable({
               const key = itemKey(item);
               const databaseRoute = autoDatabaseRoute(database);
               const isChecked = checkedKeySet.has(key);
-              const semanticTypeDisabled =
-                !canEdit || !!item.disableSemanticType;
+              const semanticTypeDisabled = !canEdit;
               const classificationDisabled =
                 !canEdit || !!item.disableClassification;
 
@@ -268,7 +267,7 @@ export function SensitiveColumnTable({
                         type="button"
                         appearance="secondary"
                         size="sm"
-                        onClick={() => onDelete(item)}
+                        onClick={(event) => onDelete(item, event.currentTarget)}
                         title={t(
                           "settings.sensitive-data.remove-sensitive-column-tips"
                         )}
@@ -276,7 +275,7 @@ export function SensitiveColumnTable({
                           "settings.sensitive-data.remove-sensitive-column-tips"
                         )}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="size-4" />
                       </Button>
                     </TableCell>
                   )}

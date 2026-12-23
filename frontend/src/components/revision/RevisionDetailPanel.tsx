@@ -175,7 +175,13 @@ export function RevisionDetailPanel({
                   ({formattedStatementSize})
                 </span>
               ) : null}
-              {statement ? <CopyButton content={statement} /> : null}
+              {statement ? (
+                <CopyButton
+                  content={statement}
+                  size="sm"
+                  label={t("common.copy-sql")}
+                />
+              ) : null}
             </p>
             {withheld && !statement ? (
               <Alert variant="info" description={withheldMessage} />

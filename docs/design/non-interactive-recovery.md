@@ -124,6 +124,10 @@ one. Two conditions stay:
   When no server runs and recovery starts PostgreSQL itself, do not start Bytebase until recovery
   exits: a server in another container cannot see recovery's PostgreSQL either.
 
+> **Superseded on 2026-12-21.** The server no longer caches users, settings, policies, roles or
+> groups, with or without `--ha`, so a recovery change is live at once and the command says
+> "Live now." The rest of D5 records the original decision.
+
 **D5 · The user, setting and policy caches expire after one minute.** `userEmailCache`,
 `settingCache` and `policyCache` become `expirable.LRU` with a one-minute lifetime, the type and
 lifetime `rolesCache` and the group caches already use. An entry is dropped one minute after it was
@@ -181,16 +185,13 @@ the user's password hash from the database again when the cached one does not ma
 password works at once. Every rejected sign-in, including each guess in a password-guessing attack,
 would then cost a database read.
 
-**D7 · Simultaneous misses each reload.** A `userEmailCache` miss reloads every user
-(`listAndCacheAllUsers`). With expiry that reload runs about once a minute for the users that
-exist, and requests that miss at the same moment each run their own. An email with no user is never
-cached, so each sign-in with one reloads the list; that is so today, and this design does not
-change it. `settingCache` serializes its fills, and a fill that waited for the lock looks at the
-cache again, so simultaneous misses on one stored setting cost one read. A setting with no row is
-not cached, and the fills of all settings wait on the same lock. The user-list reloads are
-accepted for now: a server with `--ha` already reloads the user list on every request. Rejected
-for now: sharing one reload between simultaneous misses, as `LicenseService` does with
-`singleflight`. It is the first thing to add if a large workspace shows a spike.
+**D7 · Simultaneous misses each read.** A `userEmailCache` miss reads the one user it needs, and
+requests that miss at the same moment each run their own read. An email with no user is never
+cached, so each sign-in with one costs a read. `settingCache` serializes its fills, and a fill
+that waited for the lock looks at the cache again, so simultaneous misses on one stored setting
+cost one read. A setting with no row is not cached, and the fills of all settings wait on the same
+lock. Rejected: sharing one user read between simultaneous misses, as `LicenseService` does with
+`singleflight`; each read is one index lookup.
 
 ## States
 

@@ -1,4 +1,20 @@
 {
+  "account-list": {
+    "deactivate-description": "{{email}} sẽ không thể đăng nhập nữa. Bạn có thể khôi phục sau.",
+    "deactivate-title": "Vô hiệu hóa {{name}}?",
+    "more-actions": "Thêm thao tác cho {{name}}",
+    "no-role": "Không có vai trò",
+    "no-service-accounts": "Chưa có tài khoản dịch vụ",
+    "no-workload-identities": "Chưa có danh tính khối lượng công việc",
+    "nothing-matches": "Không có kết quả phù hợp",
+    "search-placeholder": "Tìm theo tên hoặc email",
+    "service-accounts-description": "Tài khoản dịch vụ đăng nhập bằng khóa. Dùng chúng cho script, Terraform và lệnh gọi API. Với CI trên GitHub hoặc GitLab, danh tính khối lượng công việc không cần lưu bí mật.",
+    "trust-any-environment": "Chỉ các job chạy trong một môi trường",
+    "trust-environment": "Chỉ các job có <code>environment: {{environment}}</code>",
+    "trust-environment-plain": "Chỉ các job có environment: {{environment}}",
+    "trusts": "Tin cậy",
+    "workload-identities-description": "Danh tính khối lượng công việc cho phép các job CI đăng nhập bằng token ngắn hạn của chính chúng, nên không có bí mật nào cần lưu. Mỗi danh tính chỉ rõ các job nó tin cậy và vai trò chúng nhận được."
+  },
   "activity": {
     "n-similar-activities": "{{count}} hoạt động tương tự",
     "sentence": {
@@ -23,9 +39,22 @@
   },
   "agent": {
     "access-grant-draft": {
+      "default-reason": "Yêu cầu quyền truy vấn tạm thời đối với {{database}}.",
+      "default-unmask-reason": "Yêu cầu quyền truy vấn tạm thời đối với {{database}} với kết quả không bị che.",
       "open": "Open access request draft",
       "storage-failed": "Couldn't prepare the access request. Try again.",
       "unavailable": "Couldn't open the access request. The database or access settings may have changed."
+    },
+    "action-receipt": {
+      "changed": "Đã thay đổi sau khi lưu",
+      "matching": "Đã tìm thấy cấu hình khớp",
+      "not-found": "Không tìm thấy cấu hình đã lưu",
+      "open-exemption": "Mở miễn trừ che dữ liệu",
+      "open-rule": "Mở quy tắc che dữ liệu",
+      "open-unavailable": "Không thể mở cấu hình đã lưu. Hãy kiểm tra trang hiện tại và quyền truy cập.",
+      "saved": "Đã lưu",
+      "status-unavailable": "Không thể kiểm tra cấu hình hiện tại. Kết quả lưu không đổi; hãy kiểm tra quyền rồi thử lại.",
+      "unavailable": "Không thể xem trạng thái"
     },
     "ai-not-configured": {
       "configure": "Cấu hình",
@@ -41,14 +70,69 @@
     "api-permission-expires-in": "Hết hạn sau {{time}}",
     "api-permission-request": "Cho phép trợ lý thực hiện yêu cầu API này?",
     "api-permission-title": "Yêu cầu quyền thực hiện",
+    "api-recovery": {
+      "acknowledged": "RPC đã được xác nhận",
+      "delete-warning": "Xóa lịch sử này sẽ xóa bằng chứng khôi phục cục bộ. Việc này không hủy hay hoàn tác hành động trên máy chủ.",
+      "failed-possible": "RPC thất bại; thay đổi có thể đã xảy ra",
+      "in-flight": "Đang xử lý yêu cầu",
+      "no-replay": "Yêu cầu sẽ không được tự động gửi lại.",
+      "none-created": "Không có phiên bản nào được tạo",
+      "not-sent": "Chưa gửi",
+      "partial": "Đã xác nhận một phần thay đổi",
+      "possible": "RPC đã được xác nhận; chưa rõ tác động",
+      "rejected": "Bị từ chối trước khi có tác động",
+      "repeat-risk": "Yêu cầu giống hệt trước đó có thể đã có hiệu lực. Việc cho phép yêu cầu này có thể lặp lại thay đổi hoặc ghi đè các chỉnh sửa sau đó.",
+      "title": "Khôi phục yêu cầu",
+      "unknown": "Chưa rõ kết quả",
+      "verifying": "Chưa xác minh trạng thái yêu cầu"
+    },
+    "approval-rule-draft": {
+      "append-warning": "Quy tắc mới được thêm vào cuối. Các quy tắc khớp trước đó có thể được ưu tiên.",
+      "applied": "Đã áp dụng vào bản nháp",
+      "apply": "Áp dụng vào bản nháp",
+      "changes_one": "Đã thay đổi {{count}} trường",
+      "changes_other": "Đã thay đổi {{count}} trường",
+      "current-form": "Biểu mẫu hiện tại",
+      "edit-note": "Cập nhật quy tắc này tại vị trí hiện tại. Các quy tắc khác và thứ tự quy tắc không thay đổi.",
+      "expressions": "Xem biểu thức điều kiện",
+      "field": "Trường",
+      "handoff-note": "Mở hoặc áp dụng bản nháp không lưu quy tắc.",
+      "health-candidate-not-checked": "Quy tắc trong bản nháp chưa được kiểm tra.",
+      "health-duplicate-condition": "Nếu lưu bản nháp này, quy tắc {{rulePosition}} \"{{ruleTitle}}\" sẽ không được áp dụng vì có cùng điều kiện với quy tắc trước đó {{earlierRulePosition}} \"{{earlierRuleTitle}}\".",
+      "health-empty-condition": "Nếu lưu bản nháp này, quy tắc {{rulePosition}} \"{{ruleTitle}}\" sẽ bị bỏ qua vì điều kiện trống.",
+      "health-partial": "Kiểm tra một phần: đã kiểm tra {{checkedRules}} quy tắc. Các quy tắc chưa được kiểm tra có thể còn vấn đề khác.",
+      "health-shadowed-by-catch-all": "Nếu lưu bản nháp này, quy tắc {{rulePosition}} \"{{ruleTitle}}\" sẽ không được áp dụng vì quy tắc trước đó {{earlierRulePosition}} \"{{earlierRuleTitle}}\" khớp với mọi yêu cầu thuộc loại này.",
+      "health-warning-title": "Kiểm tra cách áp dụng quy tắc",
+      "inactive": "Bản nháp này không còn khả dụng. Hãy yêu cầu Agent chuẩn bị lại.",
+      "incomplete": "Điều kiện chưa đầy đủ",
+      "no-approval-title": "Không cần phê duyệt",
+      "no-approval-warning": "Quy tắc này không yêu cầu phê duyệt cho các yêu cầu khớp.",
+      "no-changes": "Bản nháp giống với biểu mẫu hiện tại. Không có thay đổi nào để áp dụng.",
+      "open": "Mở bản nháp quy tắc phê duyệt",
+      "opened": "Đã mở bản nháp",
+      "proposed": "Đề xuất",
+      "source": "Loại yêu cầu",
+      "steps": "Các bước phê duyệt",
+      "unavailable": "Không thể áp dụng bản nháp này. Trình chỉnh sửa, quyền hoặc cấu hình có thể đã thay đổi. Hãy kiểm tra biểu mẫu hiện tại và yêu cầu Agent chuẩn bị lại.",
+      "unsaved": "Chưa lưu. Hãy kiểm tra quy tắc trước khi chọn Tạo.",
+      "unsaved-edit": "Chưa lưu. Hãy kiểm tra các thay đổi trước khi chọn Cập nhật."
+    },
     "archive-all-chats": "Lưu trữ tất cả cuộc trò chuyện",
+    "archive-all-chats-confirmation": "Lưu trữ tất cả cuộc trò chuyện ({{count}})?",
     "archive-chat": "Lưu trữ cuộc trò chuyện",
+    "archive-chat-confirmation": "Lưu trữ cuộc trò chuyện này?",
+    "archive-chat-consequences": "Loại bỏ vĩnh viễn tin nhắn tiếp theo trong hàng đợi và bản nháp sửa SQL. Lượt chạy hoặc phê duyệt đang chờ có thể kết thúc.",
     "archived-only-chats": "Xem các cuộc trò chuyện đã lưu trữ",
     "args": "Tham số",
     "assistant-title": "Trợ lý AI",
+    "attention": {
+      "needs-attention": "Cần chú ý",
+      "needs-input": "Agent cần phản hồi của bạn",
+      "review-request": "Xem lại yêu cầu này trước khi tiếp tục."
+    },
     "cancel": "Hủy",
     "cancel-request": "Hủy yêu cầu",
-    "chat-archived-label": "Đã lưu trữ",
+    "chat-archived-notice": "Cuộc trò chuyện này đã được lưu trữ.",
     "chat-default-title": "Cuộc trò chuyện mới",
     "chat-list-label": "Cuộc trò chuyện",
     "chat-total-tokens": "Token của cuộc trò chuyện: {{count}}",
@@ -60,7 +144,7 @@
     "context-workspace": "Không gian làm việc",
     "contextual-start": {
       "active-request": "Hoàn tất yêu cầu đang chạy trước khi bắt đầu cuộc trò chuyện khác.",
-      "continue-chat": "Tiếp tục cuộc trò chuyện hiện tại",
+      "continue-chat": "Tiếp tục cuộc trò chuyện gần nhất",
       "database-heading": "Hỏi về cơ sở dữ liệu này",
       "database-recent": "Cơ sở dữ liệu này có thay đổi gì gần đây?",
       "database-schema": "Cơ sở dữ liệu này có những bảng nào?",
@@ -92,6 +176,9 @@
       "masking-global-effect": "Nhà phát triển sẽ thấy gì với các giá trị thuộc quy tắc Inner Mask này?",
       "masking-global-exemptions": "Ngoại lệ có thể làm lộ giá trị gốc không?",
       "masking-global-heading": "Hỏi về che dữ liệu",
+      "masking-rule-configure": "Giúp tôi cấu hình quy tắc này.",
+      "masking-rule-effect": "Giải thích tác động che dữ liệu của quy tắc này.",
+      "masking-rule-review": "Xem xét quy tắc này.",
       "masking-semantic-algorithm": "Thuật toán che dữ liệu này giữ lại phần nào?",
       "masking-semantic-heading": "Hỏi về kiểu ngữ nghĩa",
       "masking-semantic-rules": "Quy tắc che dữ liệu nào sử dụng kiểu ngữ nghĩa này?",
@@ -103,13 +190,32 @@
       "plan-risks": "Kế hoạch này có rủi ro nào về xét duyệt hoặc triển khai không?",
       "plan-status": "Trạng thái xét duyệt và triển khai hiện tại là gì?",
       "project-heading": "Hỏi về dự án này",
-      "resource-unavailable": "Không thể tham chiếu tài nguyên này."
+      "resource-unavailable": "Không thể tham chiếu tài nguyên này.",
+      "sql-explain-selection": "Giải thích SQL đã chọn",
+      "sql-explore-database": "Khám phá cơ sở dữ liệu này",
+      "sql-find-database": "Hiển thị cơ sở dữ liệu trong dự án này",
+      "sql-fix-error": "Giúp tôi sửa lỗi SQL",
+      "sql-heading": "Hỏi về SQL",
+      "sql-improve-selection": "Đề xuất cải tiến",
+      "sql-review-selection": "Tìm vấn đề trong SQL đã chọn",
+      "sql-table-relationships": "Giải thích mối quan hệ giữa các bảng",
+      "sql-write-query": "Giúp tôi viết truy vấn"
     },
+    "custom-input-label": "Chi tiết",
+    "custom-input-placeholder": "Nhập giá trị",
     "database-reference-unavailable": "Cơ sở dữ liệu này không còn khả dụng hoặc bạn không có quyền truy cập.",
     "delete-all-chats": "Xóa tất cả cuộc trò chuyện",
-    "delete-all-chats-confirmation": "Bạn có chắc chắn muốn xóa tất cả cuộc trò chuyện đã lưu trữ không? Hành động này không thể hoàn tác.",
+    "delete-all-chats-confirmation": "Xóa tất cả cuộc trò chuyện đã lưu trữ ({{count}})? Hành động này không thể hoàn tác.",
     "delete-chat": "Xóa cuộc trò chuyện",
     "delete-chat-confirmation": "Bạn có chắc chắn muốn xóa cuộc trò chuyện này? Hành động này không thể hoàn tác.",
+    "delete-chat-title": "Xóa \"{{title}}\"?",
+    "diagnostic-help": {
+      "ask-agent": "Hỏi Agent",
+      "scope-mismatch": "Cuộc trò chuyện chẩn đoán này được liên kết với tài nguyên ban đầu. Hãy tạo yêu cầu trợ giúp mới cho tài nguyên khác."
+    },
+    "draft-handoff": {
+      "retry-hint": "Không thể mở hoặc áp dụng bản nháp này. Hãy kiểm tra trang hiện tại và quyền truy cập, rồi thử lại."
+    },
     "empty-chat": {
       "project-heading": "Tôi có thể hỗ trợ gì cho dự án này?",
       "suggestions": "Câu hỏi gợi ý",
@@ -122,7 +228,19 @@
       "references": "Bằng chứng"
     },
     "follow-up": {
-      "ask-next": "Câu hỏi tiếp theo"
+      "ask-next": "Câu hỏi tiếp theo",
+      "query-mask": "Làm thế nào để che dữ liệu trong các cột này?",
+      "query-mask-database": "Làm thế nào để che dữ liệu trong các cột của {{database}}?",
+      "query-unmask": "Làm thế nào để yêu cầu quyền truy cập dữ liệu không bị che?",
+      "query-unmask-database": "Làm thế nào để yêu cầu quyền truy cập dữ liệu không bị che trong {{database}}?"
+    },
+    "follow-up-queue": {
+      "enqueue": "Thêm vào hàng đợi",
+      "input-placeholder": "Thêm tin nhắn tiếp theo",
+      "paused": "Đã tạm dừng",
+      "queued-count": "{{count}} tin nhắn đang chờ",
+      "remove": "Xóa tin nhắn thứ {{position}} khỏi hàng đợi",
+      "resume": "Tiếp tục hàng đợi"
     },
     "handoff": {
       "open-data-classification": "Mở cài đặt phân loại dữ liệu",
@@ -140,13 +258,11 @@
       "view-failed-tasks": "Xem các tác vụ thất bại"
     },
     "input-keyboard-hint": "Enter để gửi · Shift+Enter để xuống dòng",
+    "input-keyboard-hint-newline": "Enter để xuống dòng · Cmd/Ctrl+Enter để gửi",
     "input-placeholder": "Hỏi AI hoặc nhập @ để chọn tài nguyên",
     "input-processing-placeholder": "Đang xử lý...",
     "interrupted": "Bị gián đoạn",
     "interrupted-retry-hint": "Cuộc trò chuyện đã bị gián đoạn. Bạn có thể thử lại hoặc gửi tin nhắn mới.",
-    "issue-assistance": {
-      "review": "Đánh giá cùng Agent"
-    },
     "issue-comment-draft": {
       "existing": "This issue already has an unsent comment. Review it before opening another draft.",
       "open": "Draft review comment",
@@ -175,25 +291,95 @@
       "workspace-setup-first": "Tôi nên thiết lập gì trước?"
     },
     "masking": {
-      "ask-agent": "Hỏi Agent về che dữ liệu"
+      "ask-agent-short": "Hỏi Agent",
+      "exemption-scope": {
+        "another-database": "Cơ sở dữ liệu khác",
+        "database-placeholder": "Nhập tên cơ sở dữ liệu",
+        "only-database": "Chỉ {{database}}",
+        "project": "Tất cả cơ sở dữ liệu trong dự án này",
+        "question": "Miễn trừ này áp dụng cho những cơ sở dữ liệu nào?"
+      },
+      "rule-scope": {
+        "choose-project": "Chọn dự án",
+        "question": "Quy tắc che dữ liệu này áp dụng cho những cơ sở dữ liệu nào?",
+        "workspace": "Tất cả cơ sở dữ liệu trong không gian làm việc"
+      },
+      "semantic-type-choice": {
+        "create": "Tạo kiểu ngữ nghĩa tùy chỉnh…",
+        "create-description": "Chuẩn bị kiểu ngữ nghĩa mới để gắn thẻ các cột nhạy cảm.",
+        "create-placeholder": "Mô tả dữ liệu mà kiểu này nhận diện",
+        "question": "Quy tắc này nên áp dụng cho kiểu ngữ nghĩa nào?"
+      },
+      "unmask-method": {
+        "exemption": "Miễn trừ che dữ liệu",
+        "exemption-description": "Để bạn hoặc các thành viên được chọn truy cập dữ liệu đã chọn qua nhiều truy vấn khác nhau. Chọn thời hạn hoặc không hết hạn. Vẫn cần có sẵn quyền truy vấn.",
+        "exemption-feature-unavailable": "Tính năng che dữ liệu không khả dụng trong gói đăng ký hiện tại.",
+        "exemption-permission-denied": "Bạn chưa có đủ các quyền cần thiết để chuẩn bị miễn trừ che dữ liệu.",
+        "exemption-query-access-required": "Miễn trừ che dữ liệu không thể cấp quyền truy vấn mà bạn đang thiếu.",
+        "exemption-unverified": "Không thể xác minh tính khả dụng của miễn trừ che dữ liệu.",
+        "jit": "Cấp quyền truy cập",
+        "jit-description": "Dành cho tác vụ ngắn hoặc hoạt động điều tra. Yêu cầu quyền truy cập cho chính bạn vào một truy vấn chỉ đọc cụ thể đến khi hết hạn, theo chính sách phê duyệt của dự án. Bỏ che dữ liệu áp dụng cho toàn bộ kết quả truy vấn.",
+        "jit-disabled": "Tính năng cấp quyền truy cập đã bị tắt trong dự án này.",
+        "jit-feature-unavailable": "Tính năng cấp quyền truy cập không khả dụng trong gói đăng ký hiện tại.",
+        "jit-permission-denied": "Bạn không có quyền yêu cầu cấp quyền truy cập trong dự án này.",
+        "jit-self-only": "Bạn chỉ có thể yêu cầu cấp quyền truy cập cho chính mình.",
+        "jit-unverified": "Không thể xác minh tính khả dụng của việc cấp quyền truy cập.",
+        "question": "Bạn muốn truy cập dữ liệu chưa che bằng cách nào?"
+      }
+    },
+    "masking-exemption-draft": {
+      "applied": "Đã áp dụng vào bản nháp",
+      "apply": "Áp dụng vào bản nháp",
+      "inactive": "Bản nháp này không còn khả dụng. Hãy kiểm tra các miễn trừ hiện tại trước khi chuẩn bị bản nháp khác.",
+      "open": "Mở bản nháp miễn trừ",
+      "opened": "Đã mở bản nháp miễn trừ",
+      "unavailable": "Không thể áp dụng bản nháp này. Trình chỉnh sửa, quyền hoặc cấu hình có thể đã thay đổi. Hãy xem lại biểu mẫu hiện tại và yêu cầu Agent chuẩn bị lại.",
+      "unsaved": "Chỉ điền vào biểu mẫu chưa lưu. Hãy xem lại trước khi chọn Cấp miễn trừ."
+    },
+    "masking-rule-draft": {
+      "all-databases": "Tất cả cơ sở dữ liệu trong không gian làm việc",
+      "applied": "Đã áp dụng vào bản nháp",
+      "apply": "Áp dụng vào bản nháp",
+      "help-prompt": "Trước tiên hãy đọc quy tắc chưa lưu hiện tại bằng get_masking_rule_draft. Dùng các trường thực tế, không dùng đề xuất trước đó. Chỉ hỏi thông tin còn thiếu. Không lưu cài đặt.",
+      "inactive": "Bản nháp này không còn khả dụng. Hãy kiểm tra các quy tắc che dữ liệu hiện tại trước khi chuẩn bị bản nháp mới.",
+      "open": "Mở bản nháp quy tắc",
+      "opened": "Đã mở bản nháp quy tắc",
+      "queue": {
+        "check-failed": "Không thể xác minh các bản nháp quy tắc che dữ liệu. Hãy thử lại.",
+        "editing": "Đang chỉnh sửa",
+        "needs-recheck": "Quy tắc che dữ liệu hoặc loại ngữ nghĩa đã thay đổi. Hãy kiểm tra lại bản nháp trước khi tiếp tục.",
+        "pending": "Đang chờ",
+        "recheck": "Kiểm tra lại bản nháp",
+        "review": "Xem lại",
+        "title": "Bản nháp cần xem lại ({{count}})"
+      },
+      "review-many": "Xem lại {{count}} bản nháp quy tắc",
+      "scope": "Phạm vi cơ sở dữ liệu",
+      "semantic-type": "Kiểu ngữ nghĩa",
+      "unavailable": "Không thể áp dụng bản nháp. Trình chỉnh sửa, quyền hoặc cấu hình có thể đã thay đổi. Hãy xem lại biểu mẫu hiện tại và nhờ Agent chuẩn bị lại.",
+      "unsaved": "Chỉ điền biểu mẫu chưa lưu. Hãy xem lại trước khi chọn Tạo quy tắc."
     },
     "minimize": "Thu nhỏ",
     "new-chat": "Cuộc trò chuyện mới",
     "other-chats": "Các cuộc trò chuyện khác",
-    "pending-choose-hint": "Vui lòng chọn một tùy chọn ở trên",
+    "pending-choose-hint": "Chọn một tùy chọn, sau đó nhấp vào Trả lời.",
     "pending-confirm-hint": "Vui lòng xác nhận hoặc hủy ở trên",
-    "pending-input-hint": "Vui lòng cung cấp đầu vào ở trên",
     "permission": {
+      "after": "Sau",
+      "before": "Trước",
+      "database-environment": "Cập nhật môi trường cơ sở dữ liệu",
+      "database-labels": "Cập nhật nhãn cơ sở dữ liệu",
+      "exact-request": "Yêu cầu API chính xác",
       "issue-approval": "Phê duyệt này chuyển vấn đề sang bước xem xét tiếp theo. Chưa tạo đợt triển khai.",
       "issue-approval-access-grant": "Đây là bước phê duyệt cuối cùng. Việc phê duyệt có thể kích hoạt quyền truy cập được yêu cầu ngay lập tức, không cần đợt triển khai.",
       "issue-approval-final": "Quyết định phê duyệt được hoàn tất, nhưng riêng quyết định này không đảm bảo tạo đợt triển khai hoặc thực thi tác vụ.",
       "issue-approval-role-grant": "Đây là bước phê duyệt cuối cùng. Việc phê duyệt có thể cấp vai trò dự án được yêu cầu ngay lập tức, không cần đợt triển khai.",
       "issue-approval-rollout": "Đây là bước phê duyệt cuối cùng. Việc phê duyệt có thể tạo đợt triển khai sau khi các kiểm tra và đánh giá bắt buộc đạt yêu cầu; không đảm bảo các tác vụ sẽ được thực thi.",
-      "issue-rejection": "Từ chối vấn đề này sẽ dừng quy trình phê duyệt hiện tại. Cần xử lý lý do từ chối trước khi tiếp tục phê duyệt."
+      "issue-rejection": "Từ chối vấn đề này sẽ dừng quy trình phê duyệt hiện tại. Cần xử lý lý do từ chối trước khi tiếp tục phê duyệt.",
+      "not-set": "Chưa đặt"
     },
     "plan-assistance": {
-      "ask-draft-sql": "Nhờ Agent soạn SQL",
-      "review": "Đánh giá cùng Agent"
+      "ask-draft-sql": "Nhờ Agent soạn SQL"
     },
     "plan-draft": {
       "append-sql": "Thêm SQL",
@@ -204,9 +390,27 @@
       "existing-sql-title": "Plan này đã có SQL",
       "open": "Mở bản nháp Plan",
       "replace-sql": "Thay thế SQL",
+      "statement-source-changed": "Câu lệnh này đã thay đổi. Hãy hủy bản nháp này rồi mở lại câu lệnh để chỉnh sửa phiên bản mới nhất.",
       "unavailable": "Không thể mở bản nháp Plan. Cơ sở dữ liệu hoặc SQL có thể đã thay đổi. Hãy yêu cầu Agent tạo lại."
     },
     "plan-reference-unavailable": "Kế hoạch này không còn khả dụng hoặc bạn không có quyền truy cập.",
+    "preferences": {
+      "back": "Quay lại trò chuyện",
+      "continue-last-chat": "Tiếp tục cuộc trò chuyện trước",
+      "enter-help": "Shift+Enter để xuống dòng.",
+      "invalid-token-limit": "Nhập giới hạn dương với tối đa 3 chữ số thập phân.",
+      "newline-help": "Enter để xuống dòng. Cmd/Ctrl+Enter để gửi.",
+      "reset": "Khôi phục mặc định",
+      "reset-confirmation": "Khôi phục tùy chọn về mặc định?",
+      "scope": "Được lưu cho tài khoản của bạn trong không gian làm việc và trình duyệt này.",
+      "send-with-enter": "Gửi bằng Enter",
+      "show-landing": "Hiển thị trang bắt đầu",
+      "storage-failed": "Không thể lưu cục bộ. Thay đổi có hiệu lực cho đến khi tải lại trang này.",
+      "thousand-tokens": "K token",
+      "title": "Tùy chọn Agent",
+      "token-limit": "Giới hạn token mỗi lần chạy",
+      "when-opening": "Khi mở Agent"
+    },
     "project-attention": {
       "checking": "Đang kiểm tra các mục cần bạn chú ý...",
       "empty": "Bạn không có issue mở nào cần chú ý trong dự án này.",
@@ -218,8 +422,13 @@
       "unavailable": "Không thể tải các mục cần bạn chú ý trong dự án này."
     },
     "project-reference-unavailable": "Dự án này không còn khả dụng hoặc bạn không có quyền truy cập.",
+    "provider-attempt-limit": "Tôi đã dừng trước khi gửi thêm yêu cầu AI vì lượt chạy này đã đạt giới hạn số lần thử với nhà cung cấp. Các thao tác trước đó có thể đã hoàn tất; hãy kiểm tra trạng thái trước khi yêu cầu tôi thử lại.",
     "query-result": {
+      "omitted-rows": "Bản xem trước hàng đã hết hạn. Đã nhận {{received}} hàng.",
+      "preview-expired": "Bản xem trước hàng đã hết hạn; chi tiết truy vấn và kết quả thực thi vẫn được giữ lại.",
+      "preview-partial": "Chỉ giữ lại một phần bản xem trước hàng.",
       "returned-rows": "Số hàng trả về: {{count}}",
+      "sampled-rows": "Bản xem trước giữ lại {{retained}} trong {{received}} hàng đã nhận.",
       "showing-columns": "Hiển thị {{shown}} trong {{total}} cột",
       "showing-results": "Hiển thị {{shown}} trong {{total}} bộ kết quả",
       "showing-rows": "Hiển thị {{shown}} trong {{total}} hàng trả về"
@@ -233,11 +442,14 @@
       "unavailable": "Không thể tải hoạt động gần đây.",
       "unknown-time": "thời gian không xác định"
     },
+    "rename-chat": "Đổi tên",
     "rename-chat-placeholder": "Nhập tên cuộc trò chuyện",
     "reply": "Trả lời",
+    "reply-placeholder": "Nhập câu trả lời của bạn",
     "request-failed": "Trợ lý không thể hoàn tất yêu cầu này.",
     "request-stopped-by-user": "Yêu cầu đã được người dùng dừng",
     "request-stopped-retry-hint": "Thao tác đã gửi vẫn có thể hoàn tất. Hãy kiểm tra trạng thái trước khi thử lại.",
+    "resend-message": "Gửi lại tin nhắn",
     "resource-picker": {
       "add-context": "Thêm ngữ cảnh",
       "databases": "Cơ sở dữ liệu",
@@ -262,14 +474,127 @@
     "result": "Kết quả",
     "retry-last-chat-turn": "Thử lại",
     "self": "Trợ lý",
+    "semantic-type-draft": {
+      "created": "Đã tạo",
+      "inactive": "Bản nháp này không còn khả dụng. Kiểm tra các kiểu ngữ nghĩa hiện tại trước khi chuẩn bị bản nháp khác.",
+      "open": "Mở bản nháp kiểu ngữ nghĩa",
+      "opened": "Đã mở bản nháp kiểu ngữ nghĩa",
+      "save-failed": "Không thể tạo kiểu ngữ nghĩa. Kiểm tra biểu mẫu rồi thử lại.",
+      "saved": "Kiểu ngữ nghĩa này đã được tạo. Làm mới cấu hình trước khi sử dụng trong quy tắc che dữ liệu.",
+      "unavailable": "Không thể mở bản nháp này. Trình chỉnh sửa, quyền hoặc cấu hình có thể đã thay đổi. Kiểm tra biểu mẫu hiện tại và yêu cầu Agent chuẩn bị lại.",
+      "unsaved": "Chỉ điền vào biểu mẫu chưa lưu. Kiểm tra trước khi chọn Tạo."
+    },
     "send": "Gửi",
+    "sql-block": {
+      "actions": "Thao tác SQL",
+      "autosave": "Trình soạn thảo SQL có thể tự động tạo hoặc cập nhật truy vấn đã lưu sau khi chỉnh sửa.",
+      "copy": "Sao chép SQL",
+      "executed-sql": "SQL đã thực thi",
+      "insert": "Chèn",
+      "readonly": "Trình soạn thảo SQL này ở chế độ chỉ đọc.",
+      "replace-selection": "Thay thế vùng chọn",
+      "run-again": "Chạy lại",
+      "run-query": "Chạy truy vấn",
+      "stale": "Trình soạn thảo hoặc cuộc trò chuyện ban đầu không còn sẵn sàng cho thao tác này.",
+      "unavailable": "Không thể truy cập trình soạn thảo SQL ban đầu."
+    },
+    "sql-editor-landing-starters": {
+      "databases": "Hiển thị cơ sở dữ liệu trong dự án này",
+      "projects": "Hiển thị các dự án tôi có quyền truy cập",
+      "prompts": {
+        "databases": "Hiển thị các cơ sở dữ liệu trong dự án đã chọn {{project}}. Sử dụng DatabaseService.SearchDatabases với bộ lọc chính xác project == \"{{project}}\", pageSize 20 và không có pageToken. Chỉ đọc trang đầu tiên; không liệt kê cơ sở dữ liệu trong các dự án khác. Tóm tắt các cơ sở dữ liệu được trả về và cho biết nếu còn kết quả khác. Nếu không có kết quả trả về hoặc không thể đọc, hãy nêu rõ rồi dừng lại, không mở rộng phạm vi hoặc yêu cầu cung cấp SQL. Không chạy SQL hoặc thay đổi bất kỳ dữ liệu hay cấu hình nào.",
+        "projects": "Hiển thị các dự án tôi có quyền truy cập trong không gian làm việc này. Sử dụng ProjectService.SearchProjects với pageSize 20 và không có pageToken. Chỉ đọc trang đầu tiên và tóm tắt các dự án được trả về, đồng thời cho biết nếu còn kết quả khác. Không chọn dự án, liệt kê cơ sở dữ liệu, chạy SQL hoặc thay đổi bất kỳ dữ liệu hay cấu hình nào. Nếu không có kết quả trả về hoặc không thể đọc, hãy nêu rõ rồi dừng lại, không mở rộng phạm vi hoặc yêu cầu cung cấp SQL.",
+        "recent-queries": "Hiển thị các truy vấn gần đây của tôi trong dự án đã chọn {{project}}. Sử dụng QueryHistoryService.SearchQueryHistories, chỉ trả về lịch sử của người gọi API, với parent \"{{project}}\", bộ lọc type == \"QUERY\", pageSize 20 và không có pageToken. Chỉ đọc trang đầu tiên; tuyệt đối không sử dụng ListQueryHistories, đọc lịch sử của người dùng khác hoặc tìm kiếm trong các dự án khác. Tóm tắt lịch sử được trả về và cho biết nếu còn kết quả khác. Nếu không có kết quả trả về hoặc không thể đọc, hãy nêu rõ rồi dừng lại, không mở rộng phạm vi hoặc yêu cầu cung cấp SQL. Không chạy lại SQL hoặc thay đổi bất kỳ dữ liệu hay cấu hình nào."
+      },
+      "recent-queries": "Hiển thị các truy vấn gần đây của tôi trong dự án này"
+    },
+    "sql-fix": {
+      "applied": "Đã áp dụng SQL vào bản nháp",
+      "apply": "Áp dụng vào bản nháp",
+      "apply-failed": "Không thể áp dụng SQL. Chưa có thay đổi nào được thực hiện.",
+      "busy": "Hãy đợi chẩn đoán này hoàn tất trước khi áp dụng đề xuất.",
+      "checked-sql": "SQL đã kiểm tra",
+      "loading": "Đang tải trình soạn thảo SQL gốc...",
+      "open-failed": "Không thể mở thay đổi gốc. Chưa có SQL nào được thay đổi.",
+      "open-original": "Mở thay đổi gốc",
+      "original-unavailable": "SQL gốc không còn trong thẻ này. Hãy bắt đầu chẩn đoán mới từ vấn đề.",
+      "permission-denied": "Bạn không có quyền chỉnh sửa SQL này.",
+      "proposed-sql": "SQL được đề xuất",
+      "read-only-suggestion": "Đề xuất chỉ đọc",
+      "readonly": "SQL này ở chế độ chỉ đọc.",
+      "review": "Xem lại bản sửa SQL",
+      "review-current": "Xem SQL hiện tại",
+      "stale": "Bản sửa này không còn khớp với thay đổi SQL hiện tại. Hãy xem SQL hiện tại trước khi chuẩn bị bản sửa mới.",
+      "stale-reasons": {
+        "context-mismatch": "Không thể áp dụng: bản sửa này thuộc một kế hoạch hoặc ngữ cảnh trình soạn thảo khác.",
+        "revision-mismatch": "Không thể áp dụng: bản sửa này được chuẩn bị từ một phiên bản SQL khác.",
+        "spec-mismatch": "Không thể áp dụng: thay đổi SQL dùng để chuẩn bị bản sửa này không còn khớp với trình soạn thảo hiện tại.",
+        "sql-mismatch": "Không thể áp dụng: SQL hiện tại khác với SQL dùng để chuẩn bị bản sửa này.",
+        "targets-mismatch": "Không thể áp dụng: các cơ sở dữ liệu đích của bản sửa này không khớp với thay đổi hiện tại."
+      },
+      "unavailable": "Trình soạn thảo SQL gốc không khả dụng. Hãy quay lại thay đổi gốc để áp dụng đề xuất này.",
+      "unsaved-checks": "Kiểm tra SQL chưa lưu",
+      "unsaved-only": "Chỉ áp dụng vào bản nháp chưa lưu",
+      "view-suggestion": "Xem đề xuất"
+    },
+    "sql-review": {
+      "applied": "Đã áp dụng vào trình chỉnh sửa",
+      "apply": "Áp dụng vào trình chỉnh sửa",
+      "autosave": "Khi áp dụng, trình chỉnh sửa sẽ được cập nhật và truy vấn có thể được lưu tự động như bình thường. Truy vấn sẽ không được chạy.",
+      "not-run": "Truy vấn chưa được chạy.",
+      "review-correction": "Xem lại bản sửa SQL",
+      "review-proposal": "{{action}} ({{proposal}})",
+      "review-rewrite": "Xem phương án viết lại",
+      "sql-proposal": "SQL {{number}}"
+    },
     "stop": "Dừng",
+    "storage": {
+      "free-and-retry": "Giải phóng bộ nhớ và thử lại",
+      "free-description": "Thao tác này có thể xóa các cuộc trò chuyện đã lưu khác cùng bản nháp, tin nhắn và chi tiết khôi phục trong trình duyệt này, kể cả tài khoản và không gian làm việc khác. Cuộc trò chuyện hiện tại được giữ, nhưng bản xem trước kết quả truy vấn có thể bị xóa. Các cuộc trò chuyện đang dùng và bằng chứng khôi phục API không đọc được đã bảo vệ sẽ được giữ.",
+      "free-failed": "Không thể giải phóng đủ bộ nhớ. Hãy đóng các thẻ Agent khác hoặc kết thúc các lượt chạy đang hoạt động rồi thử lại.",
+      "free-title": "Xóa các cuộc trò chuyện Agent đã lưu khác?",
+      "full": "Bộ nhớ lịch sử Agent đã đầy.",
+      "load-unavailable": "Agent không khả dụng",
+      "load-unavailable-description": "Không thể tải cuộc trò chuyện cho tài khoản và không gian làm việc này. Lịch sử đã lưu chưa bị xóa.",
+      "retention-info": "Lưu giữ lịch sử trò chuyện",
+      "retention-policy": "Bản xem trước kết quả truy vấn được xóa trước. Nếu cần thêm dung lượng, các cuộc trò chuyện đã hoàn tất cũ nhất sẽ bị xóa, dù đã lưu trữ hay chưa. Các cuộc trò chuyện đang mở, lượt chạy chưa hoàn tất và bản nháp được giữ lại.",
+      "retry": "Thử lưu lại",
+      "retry-loading": "Thử lại",
+      "save-failed": "Không thể lưu lịch sử Agent. Hãy thử lại.",
+      "title": "Bộ nhớ lịch sử Agent"
+    },
+    "submitted-access-grant": {
+      "check-status": "Kiểm tra trạng thái",
+      "observed-at": "Lần kiểm tra gần nhất: {{time}}",
+      "open": "Mở yêu cầu",
+      "open-unavailable": "Không thể mở yêu cầu. Yêu cầu có thể không còn khả dụng hoặc bạn không còn quyền truy cập.",
+      "status-unavailable": "Không thể kiểm tra trạng thái yêu cầu. Yêu cầu có thể không còn khả dụng hoặc bạn không còn quyền truy cập."
+    },
+    "token-budget": {
+      "action-failed": "Không thể cập nhật lượt chạy này. Vui lòng thử lại.",
+      "apply": "Áp dụng",
+      "continuation-unavailable": "Không thể tiếp tục lượt chạy này một cách an toàn. Tin nhắn và bản nháp của bạn được giữ nguyên. Hãy bắt đầu cuộc trò chuyện mới để tiếp tục.",
+      "end-run": "Kết thúc lượt chạy",
+      "increase": "Tăng giới hạn",
+      "increase-and-resume": "Tăng và tiếp tục",
+      "increase-title": "Tăng giới hạn cho lần chạy này",
+      "invalid-limit": "Nhập giới hạn lớn hơn {{minimum}} K token, tối đa 3 chữ số thập phân.",
+      "partial": "Một phần mức sử dụng token chưa được báo cáo.",
+      "paused": "Lượt chạy đã tạm dừng khi đạt giới hạn token.",
+      "reached": "Lượt chạy này đã đạt giới hạn token.",
+      "recovery-unavailable": "Trình duyệt này không thể tiếp tục an toàn các lượt chạy Agent đã lưu. Hãy sử dụng trình duyệt được hỗ trợ và đã cập nhật.",
+      "run-limit": "Giới hạn token của lượt chạy này",
+      "title": "Ngân sách token của lượt chạy",
+      "usage": "{{used}} / {{limit}} token",
+      "warning": "Lượt chạy này sắp đạt giới hạn token."
+    },
     "token-usage": {
       "answer": "Câu trả lời",
       "answer-total": "Tổng của câu trả lời",
       "at-least": "Ít nhất {{count}}",
       "cached-input": "Đầu vào từ bộ nhớ đệm",
       "chat-total": "Tổng cuộc trò chuyện",
+      "failed-attempts": "Số lần thử thất bại hoặc bị gián đoạn: {{count}}",
       "follow-up-questions": "Câu hỏi tiếp theo",
       "input": "Đầu vào",
       "latest-answer": "Câu trả lời mới nhất",
@@ -279,6 +604,8 @@
       "not-recorded": "Chưa ghi nhận",
       "not-reported": "Không được báo cáo",
       "output": "Đầu ra",
+      "run-limit": "Giới hạn lượt chạy",
+      "run-usage": "Mức sử dụng của lượt chạy",
       "title": "Mức sử dụng token",
       "total": "Tổng"
     },
@@ -291,13 +618,14 @@
     "tool-completed-with-warnings": "Đã hoàn thành với cảnh báo",
     "tool-default-value": "Mặc định",
     "tool-failed": "Thất bại",
+    "tool-manual-required": "Cần thao tác thủ công",
     "tool-options": "Tùy chọn",
     "tool-prompt": "Lời nhắc",
     "tool-request-canceled": "Yêu cầu đã được hủy",
     "tool-response-submitted": "Phản hồi đã được gửi",
     "tool-value": "Giá trị",
     "unarchive-all-chats": "Bỏ lưu trữ tất cả cuộc trò chuyện",
-    "unarchive-chat": "Bỏ lưu trữ",
+    "unarchive-chat": "Khôi phục cuộc trò chuyện",
     "workspace-attention": {
       "checking": "Đang kiểm tra các mục cần bạn chú ý...",
       "empty": "Bạn không có issue mở nào cần chú ý.",
@@ -328,6 +656,11 @@
     },
     "export-finished": "Xuất hoàn tất",
     "export-tooltip": "Phải chọn thời gian bắt đầu và kết thúc trong vòng 30 ngày",
+    "federated-identity": {
+      "issuer": "Nhà phát hành",
+      "origin": "Đăng nhập từ một khối lượng công việc bên ngoài",
+      "subject": "Subject"
+    },
     "mcp": {
       "badge": "MCP",
       "client-id": "ID máy khách",
@@ -434,14 +767,7 @@
   "banner": {
     "external-url": "Bytebase chưa được cấu hình --external-url",
     "license-expired": "Giấy phép {{plan}} của bạn đã hết hạn vào {{expireAt}}.",
-    "license-expires": "Giấy phép {{plan}} của bạn sẽ hết hạn sau {{days}} ngày vào {{expireAt}}.",
-    "trial-expires": "Bản dùng thử miễn phí {{plan}} của bạn sẽ hết hạn trong {{days}} ngày nữa vào {{expireAt}}."
-  },
-  "bbkit": {
-    "confirm-button": {
-      "cannot-undo": "Bạn không thể hoàn tác hành động này.",
-      "sure-to-delete": "Bạn có chắc chắn muốn xóa?"
-    }
+    "license-expires": "Giấy phép {{plan}} của bạn sẽ hết hạn sau {{days}} ngày vào {{expireAt}}."
   },
   "cel": {
     "agent-help": {
@@ -455,6 +781,9 @@
       "mode-raw": "CEL thô",
       "mode-selector": "bộ chọn",
       "no-attributes": "không có",
+      "retry-raw": "Thử lại CEL thô",
+      "retry-selector": "Thử lại bộ chọn",
+      "selector-instructions": "Ưu tiên CEL tương thích với bộ chọn. Các trường, kiểu giá trị và mẫu phép toán được hỗ trợ (giá trị ví dụ chỉ là chỗ giữ chỗ): {{capabilities}}. Kết hợp điều kiện bằng &&, || và dấu ngoặc. Với đầu ra cho bộ chọn, không biến đổi trường (như lowerAscii()), so sánh các trường với nhau, dùng hàm tùy ý hoặc trả về hằng số độc lập hay CEL thô. Để so khớp không phân biệt hoa thường, chỉ dùng mẫu matches() tương đương nếu được hỗ trợ. Nếu không thể biểu diễn yêu cầu, hãy giải thích giới hạn và hỏi cách tiếp tục mà không đổi ý nghĩa. Chỉ đề xuất CEL thô nếu được phép: {{allowRaw}}.",
       "starter": "Hãy giúp tôi viết điều kiện CEL cho trình chỉnh sửa này. Trước tiên, hãy hỏi để làm rõ, mỗi lần một câu. Chế độ: {{mode}}. Thuộc tính có thể dùng: {{attributes}}. Chỉ dùng các thuộc tính này, không kiểm tra dữ liệu hoặc chạy truy vấn. Khi sẵn sàng, hãy giải thích điều kiện và cung cấp đúng một khối mã `cel`. Không nói rằng biểu thức đã được áp dụng hoặc lưu; tôi sẽ xem lại trước khi áp dụng.",
       "unsaved": "Thao tác thay thế biểu thức hiện tại trong trình chỉnh sửa chưa lưu này, không lưu quy tắc."
     },
@@ -464,6 +793,7 @@
       "add-group": "Thêm nhóm điều kiện",
       "add-raw-expression": "Thêm biểu thức thô",
       "add-root-condition-placeholder": "Nhấp vào \"Thêm điều kiện\" hoặc \"Thêm nhóm điều kiện\" để thêm điều kiện",
+      "cannot-convert-to-selection": "Không thể biểu diễn điều kiện này bằng lựa chọn thủ công.",
       "description-tips": "Điều kiện là một quy tắc có thể được định cấu hình thông qua một biểu thức. Ví dụ: điều kiện \"Môi trường là sản xuất\" sẽ khớp với các vấn đề được thực hiện trong môi trường \"sản xuất\".",
       "group": {
         "and": {
@@ -491,6 +821,7 @@
   "common": {
     "Default": "Mặc định",
     "access-denied": "Truy cập bị từ chối",
+    "action-outcome-unknown": "Thao tác có thể đã hoàn tất. Hãy tải lại trang này trước khi thử lại.",
     "action-required": "Cần thực hiện hành động",
     "actions": "Hành động",
     "activated": "Đã kích hoạt",
@@ -503,6 +834,7 @@
     "admin": "Quản trị viên",
     "all": "Tất cả",
     "and": "và",
+    "apply": "Áp dụng",
     "approve": "Phê duyệt",
     "approved": "Đã phê duyệt",
     "archive": "Lưu trữ",
@@ -514,14 +846,12 @@
     "bypassed": "Đã bỏ qua",
     "cancel": "Hủy",
     "canceled": "Đã hủy",
-    "cannot-undo-this-action": "Bạn không thể hoàn tác hành động này.",
     "catalog": "Danh mục",
     "changelog": "Changelog",
     "classification-level": "Cấp phân loại",
     "clear": "Xóa",
     "clear-filters": "Xóa bộ lọc",
     "close": "Đóng",
-    "close-mobile-sidebar": "Đóng thanh bên di động",
     "closed": "Đã đóng",
     "collapse": "Thu gọn",
     "column": "Cột",
@@ -529,14 +859,30 @@
     "configure": "Cấu hình",
     "configure-now": "Cấu hình ngay",
     "confirm": "Xác nhận",
-    "confirm-archive": "Lưu trữ tài nguyên?",
-    "confirm-delete": "Xóa tài nguyên?",
     "confirm-to-revert": "Xác nhận hoàn tác chỉnh sửa của bạn?",
     "continue-anyway": "Tiếp tục",
     "copied": "Đã sao chép",
     "copy": "Sao chép",
     "copy-all": "Sao chép tất cả",
+    "copy-code": "Sao chép mã",
+    "copy-document": "Sao chép tài liệu",
+    "copy-email": "Sao chép email",
     "copy-failed": "Sao chép thất bại",
+    "copy-file-contents": "Sao chép nội dung tệp",
+    "copy-file-path": "Sao chép đường dẫn tệp",
+    "copy-format": "Chọn định dạng sao chép",
+    "copy-link": "Sao chép liên kết",
+    "copy-message": "Sao chép tin nhắn",
+    "copy-password": "Sao chép mật khẩu",
+    "copy-resource-id": "Sao chép ID tài nguyên",
+    "copy-resource-name": "Sao chép tên tài nguyên",
+    "copy-row": "Sao chép hàng dưới dạng JSON",
+    "copy-schema": "Sao chép lược đồ",
+    "copy-secret": "Sao chép bí mật",
+    "copy-sql": "Sao chép SQL",
+    "copy-token": "Sao chép token",
+    "copy-value": "Sao chép giá trị",
+    "copy-workspace-id": "Sao chép ID không gian làm việc",
     "create": "Tạo",
     "created": "Đã tạo",
     "created-at": "Thời gian tạo",
@@ -608,6 +954,7 @@
     "id": "ID",
     "import": "Nhập",
     "in-progress": "Đang thực hiện",
+    "inactive": "Không hoạt động",
     "info": "Thông tin",
     "input-value-press-enter": "Nhập giá trị, nhấn Enter để xác nhận",
     "instance": "Phiên bản",
@@ -633,6 +980,7 @@
     "members": "Thành viên",
     "members_one": "Thành viên",
     "members_other": "Thành viên",
+    "merge": "Hợp nhất",
     "minutes": "Phút",
     "missing-permission": "Thiếu quyền cần thiết",
     "missing-required-permission": "Thiếu quyền cần thiết {{permissions}}",
@@ -642,6 +990,7 @@
     "n-more": "+{{n}} nữa",
     "n-selected": "Đã chọn {{n}}",
     "name": "Tên",
+    "navigation": "Điều hướng",
     "next": "Tiếp theo",
     "no": "Không",
     "no-data": "Không có dữ liệu",
@@ -686,6 +1035,7 @@
     "resources": "Tài nguyên",
     "restore": "Khôi phục",
     "restored": "Đã khôi phục",
+    "retry": "Thử lại",
     "revert": "Hoàn tác",
     "revoke": "Thu hồi",
     "revoked": "Đã thu hồi",
@@ -798,6 +1148,17 @@
     "resend-in": "Gửi lại sau {{seconds}} giây"
   },
   "custom-approval": {
+    "agent-draft": {
+      "changed": "Cấu hình phê duyệt đã thay đổi. Hãy kiểm tra các quy tắc hiện tại và chuẩn bị bản nháp mới trước khi lưu.",
+      "draft-with-agent": "Nhờ Agent tạo",
+      "help-prompt": "Hãy giúp tôi thiết lập phê duyệt cho {{source}}. Giải thích thiết lập này kiểm soát điều gì, rồi hướng dẫn tôi từng bước.",
+      "help-unavailable": "Agent chưa thể hỗ trợ bản nháp này. Hãy thử lại khi cuộc trò chuyện đã sẵn sàng.",
+      "refine-prompt": "Hãy giúp tôi cải thiện quy tắc phê duyệt chưa lưu cho {{source}}. Dựa vào biểu mẫu hiện tại và cuộc trò chuyện, chỉ hỏi những điểm còn chưa rõ.",
+      "refine-with-agent": "Nhờ Agent chỉnh sửa",
+      "save-failed": "Không thể lưu quy tắc phê duyệt này. Hãy kiểm tra bản nháp và thử lại.",
+      "saving": "Đang lưu...",
+      "uncertain": "Không thể xác minh kết quả lưu. Hãy làm mới cài đặt phê duyệt và kiểm tra bản nháp mới trước khi lưu lại."
+    },
     "approval-flow": {
       "fallback-rules": "Quy tắc dự phòng",
       "fallback-rules-hint": "Quy tắc dự phòng được đánh giá từ trên xuống dưới chỉ khi không có quy tắc theo nguồn nào khớp.",
@@ -825,6 +1186,8 @@
         "presets-title": "Mẫu có sẵn"
       }
     },
+    "delete-rule-title": "Xóa quy tắc phê duyệt \"{{name}}\"?",
+    "editor-owner-changed": "Tài khoản hoặc không gian làm việc của bạn đã thay đổi. Hãy mở lại trình chỉnh sửa và kiểm tra các quy tắc phê duyệt hiện tại trước khi lưu.",
     "issue-review": {
       "and-n-other-users": "{{names}} và {{count}} người dùng khác",
       "approved-by": "Được chấp thuận bởi",
@@ -841,6 +1204,11 @@
       "rejected-issue": "đã từ chối issue",
       "retry-approval-finding": "Thử lại",
       "self-approval-not-allowed": "Không được phép tự phê duyệt cho dự án này. Bạn không thể phê duyệt với tư cách là người sáng tạo."
+    },
+    "reviewers": {
+      "ask-agent": "Ai có thể đánh giá?",
+      "help-prompt": "Cho tôi biết ai có thể đánh giá trong các quy trình phê duyệt này. Hãy hướng dẫn tôi từng bước.",
+      "help-unavailable": "Không thể bắt đầu tra cứu người đánh giá. Vui lòng thử lại."
     },
     "risk": {
       "description": "Đánh giá rủi ro tự động đánh giá các thay đổi cơ sở dữ liệu và phân loại mức độ rủi ro dựa trên loại thao tác được thực hiện.",
@@ -864,7 +1232,6 @@
           "request-role": "Yêu cầu vai trò"
         },
         "risk-level": {
-          "default": "Mặc định",
           "high": "Cao",
           "low": "Thấp",
           "moderate": "Trung bình"
@@ -1003,6 +1370,8 @@
       "available-files-description": "Chọn các tập tin để nhập dưới dạng bản sửa đổi mới",
       "content-preview": "Xem trước nội dung",
       "delete-confirm-dialog": "Thao tác này sẽ xóa các bản sửa đổi đã áp dụng này và lược đồ cơ sở dữ liệu sẽ không bị thay đổi. Hành động này không thể hoàn tác.",
+      "delete-description": "Xóa {{count}} bản ghi sửa đổi khỏi Bytebase. Thao tác này không thay đổi cơ sở dữ liệu.",
+      "delete-status-unverified": "Không thể xác minh kết quả xóa. Hãy xác minh trạng thái bản sửa đổi trước khi thử xóa lại.",
       "drag-drop-or-click": "Kéo và thả tệp vào đây hoặc nhấp để chọn",
       "filename": "Tên tệp",
       "files-already-imported": "Đã nhập khẩu",
@@ -1028,7 +1397,8 @@
       "upload-files": "Tải lên tập tin",
       "upload-files-description": "Tải lên các tệp SQL từ máy tính cục bộ của bạn để tạo bản sửa đổi cơ sở dữ liệu",
       "uploaded-files": "Tệp đã tải lên",
-      "version-already-exists": "Phiên bản này đã tồn tại trong cơ sở dữ liệu"
+      "version-already-exists": "Phiên bản này đã tồn tại trong cơ sở dữ liệu",
+      "versioned-delete-description": "Xóa {{count}} bản ghi di chuyển? Xóa bản sửa đổi có phiên bản có thể khiến SQL đã áp dụng đủ điều kiện chạy lại."
     },
     "row-count-est": "Ước tính số hàng",
     "row-count-estimate": "Ước tính số hàng",
@@ -1037,12 +1407,12 @@
       "unspecified": "Không xác định"
     },
     "select": "Chọn cơ sở dữ liệu",
+    "select-no-environment": "Chưa có môi trường",
     "successfully-exported-schema": "Đã xuất schema thành công",
     "successfully-transferred-databases": "Chuyển cơ sở dữ liệu thành công",
     "sync-complete-for-instance": "Đồng bộ hoàn tất cho instance '{{0}}'",
     "sync-database": "Đồng bộ cơ sở dữ liệu",
     "sync-schema": {
-      "copy-schema": "Sao chép schema",
       "description": "Bytebase hỗ trợ đồng bộ một schema tới một hoặc nhiều cơ sở dữ liệu đích. (Chỉ MySQL, PostgreSQL, Oracle, MSSQL, TiDB)",
       "generated-ddl-statement": "Câu lệnh DDL được tạo",
       "message": {
@@ -1067,9 +1437,10 @@
     "sync-status": "Trạng thái đồng bộ",
     "sync-status-failed": "Đồng bộ thất bại",
     "transfer-project": "Chuyển dự án",
+    "transfer-source-changed": "Quyền sở hữu cơ sở dữ liệu đã thay đổi. Đóng phần xem xét này và chọn lại cơ sở dữ liệu.",
     "unassign": "Hủy gán",
-    "unassign-alert-description": "Các cơ sở dữ liệu đã chọn sẽ bị xóa khỏi dự án",
     "unassign-alert-title": "Hủy gán cơ sở dữ liệu",
+    "unassign-review-description": "Chuyển {{count}} cơ sở dữ liệu sang {{project}}. Chính sách dự án nguồn không còn áp dụng; chính sách dự án đích sẽ áp dụng. Các cơ sở dữ liệu không bị xóa.",
     "unique": "Duy nhất",
     "visible": "Hiển thị"
   },
@@ -1077,6 +1448,7 @@
     "condition": {
       "self": "Điều kiện"
     },
+    "delete-description": "Thao tác này xóa bộ chọn cơ sở dữ liệu, không xóa các cơ sở dữ liệu phù hợp.",
     "delete-group": "Xóa nhóm cơ sở dữ liệu {{name}}",
     "load-database-failed": "Không tải được cơ sở dữ liệu",
     "matched-databases": "Cơ sở dữ liệu khớp",
@@ -1121,7 +1493,7 @@
     "project-instance-synced-title": "Đã kết nối cơ sở dữ liệu",
     "project-instance-syncing-description": "Quá trình này có thể mất vài giây đến vài phút. Bạn có thể làm mới trang này sau.",
     "project-instance-syncing-empty": "Cơ sở dữ liệu vẫn đang được đồng bộ hóa. Hãy làm mới trang này sau ít phút để thấy chúng ở đây.",
-    "project-instance-syncing-title": "Cơ sở dữ liệu từ <instance></instance> đang được đồng bộ hóa.",
+    "project-instance-syncing-title": "Cơ sở dữ liệu từ <instance /> đang được đồng bộ hóa.",
     "schema": {
       "default": "Schema mặc định"
     },
@@ -1165,6 +1537,7 @@
     "unexpected-error-description": "Đã xảy ra lỗi không mong muốn khi hiển thị trang này. Tải lại thường sẽ khắc phục được; nếu lỗi tiếp diễn, vui lòng báo cáo cho quản trị viên."
   },
   "export-data": {
+    "all-rows": "Tất cả các hàng",
     "destination": {
       "download": "Tải xuống",
       "self": "Đích xuất",
@@ -1184,59 +1557,179 @@
     },
     "sharepoint": {
       "canceled-description": "Quá trình xuất đã bị hủy khi đang xuất cơ sở dữ liệu này. Có thể đã có tệp trong SharePoint.",
+      "error": {
+        "credential-rejected": "Microsoft Entra đã từ chối thông tin xác thực của ứng dụng SharePoint. Hãy nhờ quản trị viên không gian làm việc cập nhật chúng trong cài đặt không gian làm việc.",
+        "destination-not-folder": "Đích SharePoint là một tệp. Hãy nhờ chủ sở hữu dự án đặt một thư viện tài liệu hoặc thư mục.",
+        "destination-not-found": "Thư mục SharePoint không tồn tại hoặc ứng dụng SharePoint không thể truy cập. Hãy nhờ chủ sở hữu dự án kiểm tra đích xuất.",
+        "files-may-exist": "Có thể đã có một số tệp trong thư mục “{{folder}}”.",
+        "not-configured": "Dự án này chưa thiết lập xuất sang SharePoint. Hãy nhờ quản trị viên kiểm tra cài đặt SharePoint.",
+        "request-failed": "SharePoint không thể hoàn tất việc xuất. Hãy thử lại. Nếu vẫn thất bại, hãy chia sẻ chi tiết lỗi với quản trị viên.",
+        "storage-full": "Trang SharePoint đã hết dung lượng lưu trữ. Hãy nhờ quản trị viên SharePoint giải phóng dung lượng.",
+        "upload-unconfirmed": "Bytebase không thể xác nhận việc tải lên đã hoàn tất."
+      },
       "exported-title": "Đã xuất sang SharePoint",
       "not-started-description": "Quá trình xuất đã bị hủy trước khi bắt đầu cơ sở dữ liệu này. Không có gì được xuất.",
       "open": "Mở trong SharePoint",
       "result-title": "Kết quả xuất sang SharePoint",
+      "retry-failed": "Thử lại mục thất bại",
+      "retry-unconfirmed-warning": "Mỗi lần thử lại sẽ xuất vào một thư mục mới. Cơ sở dữ liệu được đánh dấu Chưa xác nhận có thể đã có tệp trong thư mục trước đó, nên SharePoint có thể có tệp trùng lặp.",
+      "retrying": "Đang thử lại…",
       "status": {
         "canceled": "Đã hủy",
         "exported": "Đã xuất",
         "failed": "Thất bại",
         "not-started": "Chưa xuất",
+        "retrying": "Đang thử lại",
         "unconfirmed": "Chưa xác nhận"
       }
     }
   },
   "gitops": {
     "back-to-releases": "Quay lại Bản phát hành",
-    "checklist": {
-      "database-group-recommendation": "Đối với các cơ sở dữ liệu có cùng schema, nhóm cơ sở dữ liệu cho phép bạn migration tất cả cùng lúc trong một thay đổi. Chỉ cần định nghĩa nhóm một lần và tái sử dụng trong các lần migration mà không cần chọn từng cơ sở dữ liệu mỗi lần.",
-      "external-url": "URL bên ngoài",
-      "target-databases": "Cơ sở dữ liệu đích",
-      "title": "Kiểm tra trước khi bắt đầu",
-      "wif-notice-suffix": "để thiết lập GitOps bằng tài khoản dịch vụ.",
-      "wif-notice-text": "Workload Identity Federation hiện chỉ hỗ trợ GitHub và GitLab. Đối với các VCS khác, vui lòng tham khảo hướng dẫn cho",
-      "workload-identity": "Workload Identity"
-    },
-    "documentation": "Xem tài liệu",
-    "overview": {
-      "description": "Bytebase GitOps cho phép bạn quản lý Database as Code bằng cách tích hợp các thay đổi schema cơ sở dữ liệu vào pipeline CI/CD.",
-      "description-git": "Schema cơ sở dữ liệu của bạn được lưu trữ trong Git cùng với mã nguồn ứng dụng. Pull request sẽ kích hoạt SQL review, và việc merge vào nhánh đích sẽ tự động tạo rollout.",
-      "title": "GitOps là gì"
-    },
-    "test-setup": {
-      "description": "Xác minh workflow hoạt động đầy đủ với một tệp migration mẫu.",
-      "naming-convention": "Các tệp migration được áp dụng theo thứ tự từ điển. Sử dụng tiền tố timestamp hoặc số thứ tự, ví dụ: 20240101000000_create_table.sql. Thêm _ddl hoặc _dml để chỉ loại thay đổi.",
-      "step-create-branch": "Tạo nhánh mới, thêm tệp ở trên và mở pull request nhắm đến {{branch}}.",
-      "step-merge": "Sau khi review thông qua, merge PR. Bytebase sẽ tự động tạo rollout và triển khai đến các môi trường đích.",
-      "step-sql-review": "SQL Review tự động chạy trên pull request và đăng nhận xét review.",
-      "title": "Thử nghiệm migration GitOps đầu tiên"
-    },
-    "workflow": {
-      "description": "Sao chép các tệp workflow vào kho lưu trữ của bạn để tự động hóa SQL review và triển khai cơ sở dữ liệu.",
-      "file-hint": "Lưu dưới dạng {{filePath}} trong kho lưu trữ {{repository}} của bạn",
-      "provider-not-match": "Workload identity đã chọn chỉ hoạt động cho {{provider}}.",
-      "self-hosted-runner": "Runner tự lưu trữ",
-      "title": "Tạo tệp workflow"
-    },
-    "workload-identity": {
-      "select-placeholder": "Chọn một workload identity"
+    "setup": {
+      "databases": {
+        "create-group": "Tạo nhóm cơ sở dữ liệu",
+        "databases-hint": "Các cơ sở dữ liệu này được ghi vào tệp workflow. Để thêm sau này, hãy sửa các tệp.",
+        "databases-placeholder": "Chọn cơ sở dữ liệu",
+        "databases-tab": "Cơ sở dữ liệu",
+        "deploy-order-hint": "Thay đổi được triển khai lần lượt từng môi trường, theo thứ tự này.",
+        "group-hint": "Cơ sở dữ liệu tham gia nhóm này sau này cũng được triển khai mà không cần sửa tệp workflow.",
+        "group-matches-none": "Nhóm này chưa khớp với cơ sở dữ liệu nào, nên chưa có gì để triển khai.",
+        "group-placeholder": "Chọn nhóm cơ sở dữ liệu",
+        "group-tab": "Nhóm cơ sở dữ liệu",
+        "no-group-description": "Nên dùng nhóm vì cơ sở dữ liệu tham gia nhóm sau này cũng được triển khai mà không cần sửa tệp workflow.",
+        "no-group-title": "Dự án này chưa có nhóm cơ sở dữ liệu",
+        "none-pickable-description": "Mọi cơ sở dữ liệu trong dự án này đều chưa có môi trường, nên không có vị trí trong thứ tự triển khai. Hãy gán môi trường cho một cơ sở dữ liệu để chọn nó.",
+        "none-pickable-title": "Không có cơ sở dữ liệu nào để chọn",
+        "view-databases": "Xem cơ sở dữ liệu",
+        "view-group": "Xem nhóm"
+      },
+      "deploy-order": {
+        "database-count_one": "{{count}} cơ sở dữ liệu",
+        "database-count_other": "{{count}} cơ sở dữ liệu",
+        "environment-count_one": "{{count}} môi trường",
+        "environment-count_other": "{{count}} môi trường",
+        "label": "Thứ tự triển khai",
+        "summary": "{{databases}} trong {{environments}}",
+        "unassigned-description_one": "Cơ sở dữ liệu này chưa có môi trường nên lần triển khai bỏ qua mà không báo lỗi. Hãy gán môi trường để đưa vào.",
+        "unassigned-description_other": "Các cơ sở dữ liệu này chưa có môi trường nên lần triển khai bỏ qua mà không báo lỗi. Hãy gán môi trường để đưa vào.",
+        "unassigned-title_one": "{{count}} cơ sở dữ liệu sẽ không được triển khai",
+        "unassigned-title_other": "{{count}} cơ sở dữ liệu sẽ không được triển khai",
+        "unsupported-description_one": "Workflow dựa trên trạng thái hỗ trợ PostgreSQL và MySQL. Lần triển khai sẽ thất bại trên cơ sở dữ liệu này. Hãy bỏ nó khỏi “Triển khai tới” hoặc dùng workflow dựa trên migration.",
+        "unsupported-description_other": "Workflow dựa trên trạng thái hỗ trợ PostgreSQL và MySQL. Lần triển khai sẽ thất bại trên các cơ sở dữ liệu này. Hãy bỏ chúng khỏi “Triển khai tới” hoặc dùng workflow dựa trên migration.",
+        "unsupported-title_one": "{{count}} cơ sở dữ liệu không hỗ trợ workflow dựa trên trạng thái",
+        "unsupported-title_other": "{{count}} cơ sở dữ liệu không hỗ trợ workflow dựa trên trạng thái"
+      },
+      "deploy-to": {
+        "label": "Triển khai tới"
+      },
+      "export-schema": {
+        "description": "Các tệp schema được xuất chứa định nghĩa schema đầy đủ của cơ sở dữ liệu này, dưới dạng câu lệnh CREATE. Lần triển khai đầu tiên làm mọi cơ sở dữ liệu trong “Triển khai tới” khớp với chúng.",
+        "label": "Xuất schema từ",
+        "none-supported": "Không có cơ sở dữ liệu nào trong “Triển khai tới” hỗ trợ workflow dựa trên trạng thái",
+        "placeholder": "Chọn cơ sở dữ liệu"
+      },
+      "external-url-description": "Workflow của bạn dùng địa chỉ này để kết nối Bytebase. Bạn có thể làm các bước ngay bây giờ. Các tệp workflow sẽ hoàn chỉnh khi quản trị viên workspace thiết lập địa chỉ này.",
+      "files": {
+        "choice-needs-environment": "Cần một cơ sở dữ liệu có môi trường",
+        "choice-needs-role": "Cần vai trò GitOps",
+        "copy-off": "Không thể sao chép cho đến khi External URL được thiết lập",
+        "copy-path": "Sao chép đường dẫn tệp",
+        "description": "Các tệp đã chứa cơ sở dữ liệu và workload identity của bạn. Hãy sao chép nguyên văn.",
+        "description-pending": "Thiết lập biến các lựa chọn ở trên thành các tệp workflow cho repository của bạn: một job review mọi thay đổi trong thư mục migration, một job khác triển khai sau khi merge. Bytebase không lưu gì cả; các tệp chứa toàn bộ thiết lập.",
+        "description-pending-state": "Thiết lập biến các lựa chọn ở trên thành các tệp workflow và tệp schema cho repository của bạn: workflow review mọi thay đổi trong các tệp schema và triển khai sau khi merge. Bytebase không lưu gì cả; các tệp chứa toàn bộ thiết lập.",
+        "description-state": "Các tệp workflow đã chứa cơ sở dữ liệu và workload identity của bạn. Các tệp schema được xuất từ cơ sở dữ liệu bạn chọn bên dưới. Hãy thêm cả hai nguyên văn.",
+        "developers-github": "Dành cho lập trình viên: thêm một tệp như <code>{{file}}</code> trong pull request. Tên tệp bắt đầu bằng số phiên bản. Workflow bỏ qua tệp không có số này.",
+        "developers-gitlab": "Dành cho lập trình viên: thêm một tệp như <code>{{file}}</code> trong merge request. Tên tệp bắt đầu bằng số phiên bản. Workflow bỏ qua tệp không có số này.",
+        "developers-state-github": "Dành cho lập trình viên: chỉnh sửa các tệp schema trong pull request. Thay đổi, thêm hoặc xoá một câu lệnh CREATE, và Bytebase tạo DDL migration cho từng cơ sở dữ liệu.",
+        "developers-state-gitlab": "Dành cho lập trình viên: chỉnh sửa các tệp schema trong merge request. Thay đổi, thêm hoặc xoá một câu lệnh CREATE, và Bytebase tạo DDL migration cho từng cơ sở dữ liệu.",
+        "folder-hint": "Workflow review và triển khai các tệp SQL trong thư mục này.",
+        "folder-invalid": "Nhập đường dẫn thư mục tính từ gốc repository, ví dụ migrations hoặc db/migrations.",
+        "folder-label": "Thư mục migration",
+        "gitlab-include-note": "Nếu repository đã có <code>.gitlab-ci.yml</code>, hãy thêm các dòng này vào đó.",
+        "heading": "Thêm các tệp vào repository của bạn",
+        "locked-request-step": "Cho biết điều gì xảy ra sau khi các tệp được merge.",
+        "locked-schema-step": "Hiển thị schema đã xuất, kèm nút tải xuống.",
+        "locked-workflow-step": "Hiển thị các tệp, đã điền theo lựa chọn của bạn.",
+        "next-github": "Khi các tệp đã có trên nhánh mặc định, pull request tiếp theo thay đổi thư mục migration sẽ nhận bình luận review của Bytebase. Khi merge, thay đổi được triển khai.",
+        "next-gitlab": "Khi các tệp đã có trên nhánh mặc định, merge request tiếp theo thay đổi thư mục migration sẽ nhận bình luận review của Bytebase. Khi merge, thay đổi được triển khai.",
+        "next-state-github": "Khi các tệp đã có trên nhánh mặc định, pull request tiếp theo thay đổi các tệp schema sẽ nhận bình luận review của Bytebase kèm DDL migration cho từng cơ sở dữ liệu. Khi merge, thay đổi được triển khai.",
+        "next-state-gitlab": "Khi các tệp đã có trên nhánh mặc định, merge request tiếp theo thay đổi các tệp schema sẽ nhận bình luận review của Bytebase kèm DDL migration cho từng cơ sở dữ liệu. Khi merge, thay đổi được triển khai.",
+        "repository": "Repository",
+        "request-step-description-github": "Commit các tệp và mở pull request vào nhánh mặc định.",
+        "request-step-description-gitlab": "Commit các tệp và mở merge request vào nhánh mặc định.",
+        "request-step-title": "Mở pull request hoặc merge request",
+        "request-step-title-github": "Mở pull request",
+        "request-step-title-gitlab": "Mở merge request",
+        "schema-folder-hint": "Workflow review và triển khai các tệp schema trong thư mục này.",
+        "schema-folder-invalid": "Nhập đường dẫn thư mục tính từ gốc repository, ví dụ schema hoặc db/schema.",
+        "schema-folder-label": "Thư mục schema",
+        "schema-step-description": "Thư mục phải chứa toàn bộ schema trước lần thay đổi schema đầu tiên. Hãy xuất tại đây và giải nén vào <code>{{folder}}</code>, hoặc bỏ qua bước này nếu repository của bạn đã có.",
+        "schema-step-title": "Thêm các tệp schema",
+        "show-all": "Hiện tất cả {{lines}} dòng",
+        "url-missing": "Các tệp hiển thị <code>{{placeholder}}</code> ở vị trí địa chỉ Bytebase. Chức năng sao chép bị tắt cho đến khi External URL được thiết lập, vì workflow không có địa chỉ thì không thể kết nối Bytebase.",
+        "waiting-for": "Đang chờ chọn",
+        "workflow-step-description": "Tạo từng tệp tại đường dẫn hiển thị.",
+        "workflow-step-title": "Thêm các tệp workflow"
+      },
+      "identity": {
+        "create": "Tạo workload identity",
+        "description": "Workflow của bạn đăng nhập Bytebase bằng identity này, nên không có secret nào được lưu trong repository.",
+        "every-repository": "Mọi repository của {{owner}}",
+        "field-label": "Đăng nhập bằng",
+        "no-role-description": "Workflow có thể đăng nhập, nhưng Bytebase sẽ từ chối review và triển khai. Hãy cấp vai trò GitOps Service Agent cho identity này trên trang Thành viên.",
+        "no-role-title": "Identity này không có vai trò cho phép GitOps",
+        "none": "Dự án này chưa có workload identity nào.",
+        "open-members": "Mở Thành viên",
+        "other-provider": "OIDC khác. Phần thiết lập không có tệp workflow cho loại này.",
+        "placeholder": "Chọn workload identity",
+        "role-line": "Vai trò trong dự án này: {{roles}}"
+      },
+      "no-database": {
+        "description": "GitOps triển khai lên các cơ sở dữ liệu của dự án này. Hãy thêm hoặc chuyển một cơ sở dữ liệu vào dự án này trước.",
+        "title": "Dự án này chưa có cơ sở dữ liệu"
+      },
+      "no-identity": {
+        "description": "Workflow của bạn đăng nhập Bytebase bằng một workload identity của dự án này. Hãy nhờ chủ sở hữu dự án tạo một workload identity.",
+        "title": "Dự án này chưa có workload identity"
+      },
+      "outcome": "Mỗi pull request thay đổi các tệp SQL đều được Bytebase review. Khi merge, thay đổi được triển khai.",
+      "schema-files": {
+        "empty": "Cơ sở dữ liệu này không có đối tượng schema nào nên không có gì để xuất. Hãy chọn một cơ sở dữ liệu có chứa schema.",
+        "exporting": "Đang xuất schema của {{database}}",
+        "failed": "Không thể xuất schema",
+        "filter": "Lọc tệp",
+        "filter-count_one": "{{shown}} / {{count}} tệp",
+        "filter-count_other": "{{shown}} / {{count}} tệp",
+        "more-matches_one": "Còn {{count}} tệp khớp. Hãy gõ thêm để thu hẹp danh sách.",
+        "more-matches_other": "Còn {{count}} tệp khớp. Hãy gõ thêm để thu hẹp danh sách.",
+        "no-match": "Không có tệp nào khớp với “{{query}}”.",
+        "show-all": "Hiện tất cả {{count}} tệp",
+        "summary_one": "{{count}} tệp từ {{database}}",
+        "summary_other": "{{count}} tệp từ {{database}}"
+      },
+      "scope": "Phần thiết lập tạo tệp workflow cho GitHub Actions và GitLab CI. Với các nền tảng CI/CD khác, hãy xem <docs>tài liệu GitOps</docs>.",
+      "title": "GitOps",
+      "workflow-type": {
+        "label": "Loại workflow",
+        "limits-engines": "<b>Khuyến nghị PostgreSQL.</b> MySQL 8.0 trở lên cũng được hỗ trợ.",
+        "limits-link": "Xem tất cả giới hạn trong tài liệu",
+        "limits-schema-only": "<b>Chỉ thay đổi schema.</b> Với thay đổi dữ liệu (INSERT, UPDATE, DELETE), hãy dùng workflow dựa trên migration.",
+        "limits-statements": "<b>Câu lệnh giới hạn.</b> Trên PostgreSQL, chỉ hỗ trợ CREATE TABLE, CREATE INDEX, CREATE VIEW, CREATE SEQUENCE, CREATE FUNCTION và ALTER SEQUENCE (cho OWNED BY).",
+        "limits-title": "Trước khi chọn workflow dựa trên trạng thái",
+        "migration-description": "Bạn viết các tệp migration tăng dần. Chúng chạy theo thứ tự số phiên bản.",
+        "migration-title": "Dựa trên migration",
+        "state-description": "Bạn duy trì định nghĩa schema đầy đủ. Bytebase tạo DDL migration để đưa mỗi cơ sở dữ liệu về trạng thái đó.",
+        "state-title": "Dựa trên trạng thái (SDL)"
+      }
     }
   },
   "identity-provider": {
     "attributes-description": "Các thuộc tính sau được trả về từ mục thư mục khớp. Hãy dùng chính xác các tên thuộc tính này trong ánh xạ trường thông tin người dùng.",
     "claims-description": "Các yêu cầu sau đây đã được nhà cung cấp danh tính trả về. Thông tin này có thể giúp bạn cấu hình ánh xạ trường.",
-    "delete-warning": "Bạn có chắc chắn muốn xóa nhà cung cấp danh tính này không? Người dùng đã đăng ký qua SSO này sẽ không thể đăng nhập bằng SSO này nữa. Nếu đăng nhập bằng mật khẩu bị vô hiệu hóa trong cài đặt không gian làm việc của bạn, những người dùng này có thể bị khóa hoàn toàn.",
+    "delete-description": "Người dùng sẽ không thể đăng nhập qua nhà cung cấp này. Các phương thức đăng nhập khác đã cấu hình không thay đổi.",
+    "delete-last-signin-path": "Bật phương thức đăng nhập khác trước khi xóa nhà cung cấp này.",
+    "delete-title": "Xóa nhà cung cấp danh tính \"{{name}}\"?",
     "identity-provider-create-failed": "Không tạo được nhà cung cấp danh tính",
     "identity-provider-created": "Nhà cung cấp danh tính đã được tạo thành công",
     "identity-provider-delete-failed": "Không xóa được nhà cung cấp danh tính",
@@ -1272,6 +1765,7 @@
       }
     },
     "archive-instance-instance-name": "Lưu trữ phiên bản '{{0}}'?",
+    "archive-preserves-databases": "Cơ sở dữ liệu vật lý không bị xóa.",
     "archived-instances-will-not-be-displayed": "Các phiên bản đã lưu trữ sẽ không được hiển thị.",
     "ask-agent": "Cần trợ giúp? Hỏi Agent",
     "ask-agent-about-error": "Hỏi Agent về lỗi này",
@@ -1361,6 +1855,61 @@
         "title": "Kiểm tra hỗ trợ engine cơ sở dữ liệu"
       }
     },
+    "connection-string": {
+      "filled": "Đã điền từ URL",
+      "filled-missing-password": "Đã điền từ URL. Hãy nhập mật khẩu cơ sở dữ liệu.",
+      "filled-missing-token": "Đã điền từ URL. Hãy nhập mã token truy cập.",
+      "filled-neon-pooled": "Đã điền từ URL. Hãy dùng máy chủ endpoint trực tiếp, không có -pooler.",
+      "help": {
+        "cassandra": "Dán URL kết nối Cassandra để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "clickhouse": "Dán URL kết nối ClickHouse để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "cockroachdb": "Dán URL hoặc chuỗi kết nối CockroachDB để tự động điền máy chủ, cổng, thông tin xác thực, cơ sở dữ liệu và TLS.",
+        "databricks": "Dán URL kết nối hoặc URL warehouse Databricks để tự động điền máy chủ workspace, warehouse ID và mã token.",
+        "doris": "Dán URL kết nối Doris để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "elasticsearch": "Dán URL Elasticsearch để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "hive": "Dán URL JDBC của Hive hoặc lệnh beeline để tự động điền máy chủ, cổng và thông tin xác thực.",
+        "mariadb": "Dán URL kết nối MariaDB để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "mongodb": "Dán URL kết nối MongoDB hoặc lệnh mongosh để tự động điền máy chủ, cổng, thông tin xác thực, replica set, cơ sở dữ liệu xác thực và TLS.",
+        "mssql": "Dán URL hoặc chuỗi kết nối SQL Server để tự động điền máy chủ, cổng, thông tin xác thực, cơ sở dữ liệu và TLS.",
+        "mysql": "Dán URL kết nối MySQL để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "neon": "Dán URL hoặc chuỗi kết nối trực tiếp của Neon để tự động điền máy chủ, cổng, thông tin xác thực và cơ sở dữ liệu.",
+        "oceanbase": "Dán URL kết nối OceanBase để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "oracle": "Dán URL kết nối hoặc chuỗi Easy Connect của Oracle để tự động điền máy chủ, cổng, thông tin xác thực, tên dịch vụ hoặc SID và TLS.",
+        "postgres": "Dán URL hoặc chuỗi kết nối PostgreSQL để tự động điền máy chủ, cổng, thông tin xác thực, cơ sở dữ liệu và TLS.",
+        "redis": "Dán URL kết nối Redis hoặc lệnh redis-cli để tự động điền máy chủ, cổng, thông tin xác thực, cấu hình cluster hoặc sentinel và TLS.",
+        "redshift": "Dán URL hoặc chuỗi kết nối Redshift để tự động điền máy chủ, cổng, thông tin xác thực và cơ sở dữ liệu.",
+        "snowflake": "Dán URL kết nối hoặc URL tài khoản Snowflake để tự động điền định danh tài khoản và thông tin xác thực.",
+        "starrocks": "Dán URL kết nối StarRocks để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "tidb": "Dán URL kết nối TiDB để tự động điền máy chủ, cổng, thông tin xác thực và TLS.",
+        "trino": "Dán URL kết nối Trino để tự động điền máy chủ, cổng, thông tin xác thực và TLS."
+      },
+      "invalid": {
+        "cassandra": "Hãy nhập URL kết nối cassandra:// hợp lệ.",
+        "clickhouse": "Hãy nhập URL kết nối clickhouse:// hoặc clickhouses:// hợp lệ.",
+        "cockroachdb": "Hãy nhập URL postgresql://, cockroachdb:// hoặc chuỗi kết nối key=value hợp lệ.",
+        "databricks": "Hãy nhập URL databricks://, jdbc:databricks:// hoặc URL warehouse hợp lệ.",
+        "doris": "Hãy nhập URL kết nối doris:// hoặc mysql:// hợp lệ.",
+        "elasticsearch": "Hãy nhập URL https://, http://, elasticsearch:// hoặc opensearch:// hợp lệ.",
+        "engine-mismatch": "Đây có vẻ là chuỗi kết nối {{detected}}. Hãy chuyển Engine sang {{detected}} ở trên hoặc nhập chuỗi {{selected}}.",
+        "hive": "Hãy nhập URL jdbc:hive2:// hoặc lệnh beeline hợp lệ.",
+        "mariadb": "Hãy nhập URL kết nối mariadb:// hoặc mysql:// hợp lệ.",
+        "mongodb": "Hãy nhập URL mongodb://, mongodb+srv:// hoặc lệnh mongosh hợp lệ.",
+        "mssql": "Hãy nhập URL sqlserver:// hoặc chuỗi kết nối Server=…; hợp lệ.",
+        "mysql": "Hãy nhập URL kết nối mysql:// hợp lệ.",
+        "neon": "Hãy nhập URL postgresql:// hoặc chuỗi kết nối key=value hợp lệ có bật TLS.",
+        "oceanbase": "Hãy nhập URL kết nối mysql:// hoặc oceanbase:// hợp lệ.",
+        "oracle": "Hãy nhập URL oracle:// hoặc chuỗi Easy Connect hợp lệ có tên dịch vụ hoặc SID.",
+        "postgres": "Hãy nhập URL postgresql:// hoặc chuỗi kết nối key=value hợp lệ.",
+        "redis": "Hãy nhập URL kết nối redis://, rediss:// hoặc redis-sentinel:// hợp lệ.",
+        "redshift": "Hãy nhập URL redshift://, postgresql:// hoặc chuỗi kết nối key=value hợp lệ.",
+        "snowflake": "Hãy nhập URL snowflake://, jdbc:snowflake:// hoặc .snowflakecomputing.com hợp lệ.",
+        "starrocks": "Hãy nhập URL kết nối starrocks:// hoặc mysql:// hợp lệ.",
+        "tidb": "Hãy nhập URL kết nối mysql:// hoặc tidb:// hợp lệ.",
+        "trino": "Hãy nhập URL kết nối trino://, https:// hoặc http:// hợp lệ."
+      },
+      "label": "URL kết nối",
+      "trigger": "Nhập từ URL"
+    },
     "create-failed": "Tạo instance thất bại",
     "create-gcp-credentials": "Để tạo thông tin xác thực, xem",
     "database-region": "Khu vực cơ sở dữ liệu",
@@ -1418,7 +1967,7 @@
     "filter-instance-name": "Lọc tên phiên bản",
     "find-gcp-project-id": "Để tìm ID dự án GCP, xem",
     "find-gcp-project-id-and-instance-id": "Để tìm ID dự án GCP và ID phiên bản, xem",
-    "force-archive-description": "Buộc lưu trữ. Tất cả cơ sở dữ liệu sẽ bị hủy gán.",
+    "force-archive-review": "Chuyển cơ sở dữ liệu đã gán sang Chưa được gán",
     "gcp-endpoint-tip": "Tùy chọn. Ghi đè điểm cuối Google API mặc định, ví dụ: điểm cuối Private Service Connect như {{example}}.",
     "gcp-endpoint-toggle": "Thiết lập điểm cuối API tùy chỉnh",
     "grants": "Quyền",
@@ -1515,6 +2064,437 @@
     "master-name": "Tên nút chính",
     "master-password": "Mật khẩu nút chính",
     "master-username": "Tên người dùng nút chính",
+    "neon": {
+      "choose-role": "Chọn vai trò",
+      "close": {
+        "body_one": "{{count}} mục chưa xử lý sẽ bị hủy. Các phiên bản đã tạo vẫn được giữ.",
+        "body_other": "{{count}} mục chưa xử lý sẽ bị hủy. Các phiên bản đã tạo vẫn được giữ.",
+        "stay": "Ở lại",
+        "title": "Đóng thiết lập khi còn mục chưa xử lý?"
+      },
+      "configure": {
+        "bulk": {
+          "apply": "Áp dụng",
+          "choose-interval": "Chọn khoảng thời gian",
+          "environment-title_one": "Đặt môi trường cho {{count}} hàng",
+          "environment-title_other": "Đặt môi trường cho {{count}} hàng",
+          "interval-title_one": "Đặt khoảng thời gian đồng bộ cho {{count}} hàng",
+          "interval-title_other": "Đặt khoảng thời gian đồng bộ cho {{count}} hàng",
+          "remove": "Loại khỏi lần nhập",
+          "set-environment": "Đặt môi trường",
+          "set-interval": "Đặt khoảng thời gian đồng bộ",
+          "use-shared": "Dùng cài đặt chung",
+          "use-shared-setting": "Dùng cài đặt chung"
+        },
+        "differ_one": "{{count}} hàng được đặt khác.",
+        "differ_other": "{{count}} hàng được đặt khác.",
+        "edit-label": "Chỉnh sửa mọi cài đặt của {{name}}",
+        "empty": "Không có hàng nào.",
+        "empty-needs": "Không có gì cần nhập.",
+        "footer-needs_one": "{{count}} phiên bản ở trên cần nhập thông tin",
+        "footer-needs_other": "{{count}} phiên bản ở trên cần nhập thông tin",
+        "footer-over": "Vượt giới hạn {{instances}}",
+        "interval": "Khoảng thời gian đồng bộ định kỳ",
+        "limit": {
+          "over": "Vượt giới hạn {{instances}}. Xóa bớt hàng để tiếp tục.",
+          "title": "Giới hạn phiên bản",
+          "unlimited": "Gói của bạn không giới hạn số phiên bản.",
+          "usage": "Dùng {{count}} trên {{capacity}} còn lại"
+        },
+        "needs": {
+          "id-body": "ID phiên bản không hợp lệ, hoặc đã được hàng khác dùng.",
+          "id-title": "Sửa ID phiên bản của {{name}}",
+          "label": "Các phiên bản cần nhập thông tin",
+          "name-title": "Nhập tên phiên bản cho {{id}}",
+          "password-title": "Nhập mật khẩu của vai trò {{role}} trên {{name}}",
+          "role-body": "Các cơ sở dữ liệu có chủ sở hữu khác nhau ({{owners}}).",
+          "role-title": "Chọn vai trò kết nối cho {{names}}",
+          "title_one": "{{count}} phiên bản cần bạn nhập thông tin trước khi nhập",
+          "title_other": "{{count}} phiên bản cần bạn nhập thông tin trước khi nhập",
+          "use-neon": "Đọc từ Neon thay vào đó"
+        },
+        "needs-id": "Cần ID hợp lệ",
+        "needs-name": "Cần tên",
+        "needs-password": "Cần mật khẩu",
+        "needs-role": "Cần vai trò",
+        "no-environment": "Không có môi trường",
+        "no-role": "chưa có vai trò",
+        "owners-differ": "Chủ sở hữu cơ sở dữ liệu khác nhau",
+        "password-needed": "Cần mật khẩu",
+        "password-typed": "Đã nhập mật khẩu",
+        "row-environment-label": "Môi trường của {{name}}",
+        "row-role-label": "Vai trò kết nối của {{name}}",
+        "schedule": "Đồng bộ định kỳ",
+        "select-shown": "Chọn tất cả hàng đang hiển thị",
+        "set-on-row": "Đặt riêng trên hàng này",
+        "shared": {
+          "title": "Cài đặt dùng chung"
+        },
+        "shared-option": "{{value}} (dùng chung)",
+        "show-all": "Hiển thị tất cả",
+        "tab-all": "Tất cả {{count}}",
+        "tab-changed": "Đã thay đổi {{count}}",
+        "tab-needs": "Cần nhập {{count}}",
+        "title_one": "Cấu hình {{count}} phiên bản",
+        "title_other": "Cấu hình {{count}} phiên bản"
+      },
+      "confirm": {
+        "instances-value_one": "{{count}} phiên bản PostgreSQL từ nhánh mặc định của dự án Neon.",
+        "instances-value_other": "{{count}} phiên bản PostgreSQL, mỗi phiên bản từ nhánh mặc định của một dự án Neon.",
+        "remain": "Nếu có mục thất bại, các phiên bản đã tạo vẫn được giữ.",
+        "sync-all-scheduled": "Đồng bộ định kỳ. Cơ sở dữ liệu xuất hiện sau lần đồng bộ đầu tiên.",
+        "sync-manual_one": "{{count}} phiên bản chỉ đồng bộ thủ công.",
+        "sync-manual_other": "{{count}} phiên bản chỉ đồng bộ thủ công.",
+        "sync-scheduled_one": "{{count}} phiên bản đồng bộ theo lịch.",
+        "sync-scheduled_other": "{{count}} phiên bản đồng bộ theo lịch.",
+        "title_one": "Nhập {{count}} phiên bản?",
+        "title_other": "Nhập {{count}} phiên bản?"
+      },
+      "connect": {
+        "api-key": "Khóa API",
+        "api-key-help": "Khóa cá nhân, tổ chức hoặc theo dự án. Không bao giờ được lưu.",
+        "error": {
+          "key-empty": "Hãy nhập khóa API Neon.",
+          "key-invalid": "Neon từ chối khóa API này. Hãy kiểm tra khóa còn hợp lệ và chưa hết hạn.",
+          "other-body": "Yêu cầu thất bại. Hãy thử lại.",
+          "other-title": "Bytebase không thể liệt kê dự án Neon",
+          "permission-body": "Vai trò Bytebase của bạn không thể tạo phiên bản trong {{destination}}.",
+          "permission-title": "Bạn không thể thêm phiên bản vào đích này",
+          "project-id-invalid": "Hãy nhập ID dự án Neon hợp lệ.",
+          "project-id-required": "Khóa này không thể liệt kê dự án. Nếu đây là khóa theo dự án, hãy nhập ID dự án Neon của khóa.",
+          "project-id-unreadable": "Neon không thể truy cập dự án này bằng khóa API này.",
+          "rate-limited-now": "Bạn có thể thử lại ngay.",
+          "rate-limited-title": "Neon đang giới hạn yêu cầu của khóa API này",
+          "rate-limited-wait": "Thử lại sau {{time}}.",
+          "unavailable-body": "Yêu cầu hết thời gian chờ hoặc Neon tạm thời không khả dụng. Hãy thử lại sau giây lát.",
+          "unavailable-title": "Neon không phản hồi"
+        },
+        "find": "Tìm dự án Neon",
+        "finding": "Đang kết nối Neon…",
+        "project-id": "ID dự án Neon",
+        "project-id-help": "Bắt buộc đối với khóa theo dự án.",
+        "retry-in": "Thử lại sau {{time}}",
+        "try-again": "Thử lại"
+      },
+      "count": {
+        "entries_one": "{{count}} mục",
+        "entries_other": "{{count}} mục",
+        "instances_one": "{{count}} phiên bản",
+        "instances_other": "{{count}} phiên bản",
+        "more-instances_one": "thêm {{count}} phiên bản",
+        "more-instances_other": "thêm {{count}} phiên bản",
+        "neon-projects_one": "{{count}} dự án Neon",
+        "neon-projects_other": "{{count}} dự án Neon",
+        "rows-selected_one": "Đã chọn {{count}} hàng",
+        "rows-selected_other": "Đã chọn {{count}} hàng"
+      },
+      "destination": {
+        "project": "Dự án Bytebase · {{project}}",
+        "workspace": "Không gian làm việc"
+      },
+      "edit-settings": "Chỉnh sửa cài đặt",
+      "import": {
+        "and-more": "và {{count}} mục khác",
+        "awaiting": {
+          "description_one": "Lô {{index}} ({{count}}) · gửi lúc {{time}}.",
+          "description_other": "Lô {{index}} ({{count}}) · gửi lúc {{time}}.",
+          "retrying": "Đang thử lại…"
+        },
+        "banner": {
+          "finished-body_one": "Đã xác nhận {{count}} mục chưa được tạo. Hãy sửa bên dưới và thử lại khi sẵn sàng.",
+          "finished-body_other": "Đã xác nhận {{count}} mục chưa được tạo. Hãy sửa bên dưới và thử lại khi sẵn sàng.",
+          "finished-title": "Mọi lô đã trả về",
+          "paused-lost-body": "Bytebase đã gửi lô và kết nối bị ngắt trước khi kết quả trả về.",
+          "paused-lost-title": "Đã tạm dừng nhập: mất phản hồi của một lô",
+          "paused-note": "Các lô còn lại đang tạm dừng cho đến khi bạn tiếp tục.",
+          "paused-note-all-sent": "Hãy kiểm tra các mục chưa rõ kết quả bên dưới trước khi thử lại.",
+          "paused-resolved-body": "Hiện không còn kết quả nào chưa rõ.",
+          "paused-resolved-title": "Việc nhập vẫn đang tạm dừng",
+          "paused-unknown-body": "Một lô trả về mà không có kết quả xác nhận cho một số mục.",
+          "paused-unknown-title_one": "Đã tạm dừng nhập: {{count}} kết quả chưa rõ",
+          "paused-unknown-title_other": "Đã tạm dừng nhập: {{count}} kết quả chưa rõ",
+          "rejected-body": "Không có gì trong lô đó được tạo.",
+          "rejected-title": "Bytebase đã từ chối một lô",
+          "running": "Hãy giữ tab này mở cho đến khi nhập xong.",
+          "stopped-created": "Các phiên bản đã tạo vẫn được giữ.",
+          "stopped-title": "Bạn đã dừng việc nhập",
+          "stopped-unknown_one": "{{count}} mục trong lô đã gửi có thể đã tồn tại hoặc chưa.",
+          "stopped-unknown_other": "{{count}} mục trong lô đã gửi có thể đã tồn tại hoặc chưa.",
+          "stopped-unsent_one": "{{count}} mục chưa từng được gửi.",
+          "stopped-unsent_other": "{{count}} mục chưa từng được gửi.",
+          "unsent_one": "Còn {{count}} mục chưa gửi. Hãy tiếp tục khi bạn sẵn sàng.",
+          "unsent_other": "Còn {{count}} mục chưa gửi. Hãy tiếp tục khi bạn sẵn sàng."
+        },
+        "batch": {
+          "awaiting": "đã gửi, đang chờ kết quả",
+          "lost": "đã gửi, mất phản hồi",
+          "returned": "đã trả về",
+          "stopped": "đã gửi, bị dừng trước khi có kết quả",
+          "unknown": "đã trả về, một số kết quả chưa rõ",
+          "unsent": "chưa gửi"
+        },
+        "batch-label": "Lô {{index}} ({{size}}): {{state}}",
+        "close": "Đóng thiết lập",
+        "created": {
+          "badge-manual": "Cần đồng bộ thủ công",
+          "badge-scheduled": "Đồng bộ định kỳ",
+          "by-check": "Được tìm thấy trong danh sách phiên bản khi bạn kiểm tra.",
+          "by-retry": "Được tạo khi thử lại.",
+          "description": "Cơ sở dữ liệu xuất hiện sau lần đồng bộ đầu tiên.",
+          "manual": "{{count}} phiên bản chỉ đồng bộ thủ công.",
+          "manual-help_one": "Mở phiên bản để đồng bộ thủ công.",
+          "manual-help_other": "Mở từng phiên bản để đồng bộ thủ công.",
+          "open": "Mở {{name}}",
+          "scheduled": "{{count}} phiên bản đồng bộ định kỳ.",
+          "show-all": "Hiển thị tất cả {{count}}",
+          "show-fewer": "Hiển thị ít hơn"
+        },
+        "failed": {
+          "choose-database": "Chọn cơ sở dữ liệu",
+          "database-error": "Cơ sở dữ liệu {{database}} không còn tồn tại trên nhánh mặc định.",
+          "database-help": "Hãy chọn cơ sở dữ liệu khác.",
+          "description": "Hãy sửa các vấn đề bên dưới rồi thử lại.",
+          "id-error": "ID phiên bản {{id}} đã tồn tại.",
+          "id-help": "Hãy chọn ID phiên bản khác.",
+          "id-scope": "Phải là duy nhất trong {{destination}}.",
+          "limit-error": "Không gian làm việc đã đạt giới hạn phiên bản.",
+          "limit-help": "Hãy xóa các phiên bản không dùng rồi thử lại.",
+          "limit-title_one": "{{count}} mục: đã đạt giới hạn phiên bản",
+          "limit-title_other": "{{count}} mục: đã đạt giới hạn phiên bản",
+          "other-help": "Thử lại như hiện tại, hoặc đổi cài đặt của mục này trước.",
+          "password-error": "Neon không thể trả về mật khẩu cho vai trò {{role}}.",
+          "password-help": "Nhập mật khẩu để thử lại.",
+          "ready": "Sẵn sàng thử lại.",
+          "retry-none": "Thử lại các mục đã sửa",
+          "retry_one": "Thử lại {{count}} mục",
+          "retry_other": "Thử lại {{count}} mục",
+          "role-error": "Vai trò {{role}} không còn tồn tại trên nhánh mặc định.",
+          "role-help": "Hãy chọn vai trò khác."
+        },
+        "open-list": "Mở danh sách phiên bản",
+        "progress": "Đã xử lý {{processed}} trên {{total}}",
+        "progress-batch_one": "Lô {{index}} trên {{total}} ({{count}}) · gửi lúc {{time}}",
+        "progress-batch_other": "Lô {{index}} trên {{total}} ({{count}}) · gửi lúc {{time}}",
+        "progress-batches_one": "{{count}} lô",
+        "progress-batches_other": "{{count}} lô",
+        "progress-label": "Tiến độ nhập",
+        "progress-retry": "Đang chờ các mục được thử lại.",
+        "state": {
+          "awaiting": "Đang chờ kết quả",
+          "created": "Đã tạo",
+          "failed": "Chưa tạo",
+          "unknown": "Chưa rõ kết quả",
+          "unsent": "Chưa gửi"
+        },
+        "stop": "Dừng nhập",
+        "title": {
+          "done_one": "Đã tạo tất cả {{count}} phiên bản",
+          "done_other": "Đã tạo tất cả {{count}} phiên bản",
+          "finished": "Nhập xong nhưng còn mục cần sửa",
+          "paused": "Đã tạm dừng nhập",
+          "running_one": "Đang nhập {{count}} phiên bản",
+          "running_other": "Đang nhập {{count}} phiên bản",
+          "stopped": "Đã dừng nhập"
+        },
+        "unknown": {
+          "check": "Kiểm tra danh sách phiên bản",
+          "check-again": "Kiểm tra lại",
+          "check-failed": "Lần kiểm tra không nhận được câu trả lời cho mục này. Hãy kiểm tra lại.",
+          "checked": "Không có trong danh sách phiên bản lúc {{time}}. Nó vẫn có thể xuất hiện nếu yêu cầu đầu tiên đang hoàn tất.",
+          "checking": "Đang kiểm tra…",
+          "description": "Phản hồi bị mất nên các phiên bản này có thể đã tồn tại. Hãy kiểm tra danh sách phiên bản trước khi thử lại.",
+          "lost": "Được gửi trong lô bị mất phản hồi.",
+          "reported": "Bytebase không thể xác nhận phiên bản này đã được tạo hay chưa.",
+          "retry": "Thử lại mục này",
+          "stopped": "Nằm trong lô đã gửi khi bạn dừng."
+        },
+        "unresolved_one": "{{count}} mục chưa xử lý",
+        "unresolved_other": "{{count}} mục chưa xử lý",
+        "unsent": {
+          "continue_one": "Tiếp tục với {{count}} mục",
+          "continue_other": "Tiếp tục với {{count}} mục",
+          "description_one": "{{count}} mục chưa gửi.",
+          "description_other": "{{count}} mục chưa gửi.",
+          "waiting": "Đang chờ lô tiếp theo."
+        },
+        "view-instances": "Xem phiên bản"
+      },
+      "import-count_one": "Nhập {{count}} phiên bản",
+      "import-count_other": "Nhập {{count}} phiên bản",
+      "interval": {
+        "days_one": "{{count}} ngày",
+        "days_other": "{{count}} ngày",
+        "every-n-hours": "Mỗi {{hours}} giờ",
+        "hourly": "Mỗi giờ",
+        "hours_one": "{{count}} giờ",
+        "hours_other": "{{count}} giờ",
+        "minutes_one": "{{count}} phút",
+        "minutes_other": "{{count}} phút",
+        "off": "Tắt"
+      },
+      "leave": {
+        "body": "Các dự án Neon đã chọn và cấu hình sẽ bị hủy.",
+        "confirm": "Rời thiết lập",
+        "title": "Rời khỏi thiết lập Neon?"
+      },
+      "limit-reached": {
+        "body": "Hãy xóa các phiên bản không dùng rồi thử lại.",
+        "title": "Không gian làm việc đã đạt giới hạn phiên bản"
+      },
+      "method": {
+        "discover": "Nhập dự án từ Neon",
+        "discover-help": "Dùng khóa API Neon để liệt kê dự án và nhập nhánh mặc định của từng dự án.",
+        "manual": "Nhập thông tin kết nối",
+        "manual-help": "Kết nối thủ công bất kỳ nhánh Neon nào bằng chuỗi kết nối hoặc máy chủ.",
+        "title": "Phương thức thiết lập"
+      },
+      "optional": "(không bắt buộc)",
+      "password-for": "Mật khẩu của {{role}}",
+      "reason": {
+        "access-denied": "Neon từ chối quyền truy cập của khóa API này.",
+        "batch-rejected": "Bytebase đã từ chối lô trước khi tạo bất kỳ thứ gì.",
+        "connection-auth-failed": "Cơ sở dữ liệu đã từ chối vai trò và mật khẩu này.",
+        "connection-failed": "Bytebase không thể kết nối với các cài đặt này.",
+        "connection-unreachable": "Bytebase không thể kết nối kịp tới endpoint của cơ sở dữ liệu.",
+        "database-not-found": "Cơ sở dữ liệu kết nối ban đầu không còn tồn tại trên nhánh mặc định.",
+        "destination-not-found": "Đích không còn tồn tại.",
+        "endpoint-unavailable": "Không có endpoint đọc-ghi trực tiếp",
+        "inspection-failed": "Neon trả về lỗi khi kiểm tra dự án này",
+        "instance-id-exists": "ID phiên bản này đã tồn tại.",
+        "instance-limit": "Không gian làm việc đã đạt giới hạn phiên bản.",
+        "key-invalid": "Neon từ chối khóa API. Hãy đóng thiết lập và bắt đầu lại với khóa hợp lệ.",
+        "no-databases": "Không có cơ sở dữ liệu nào trên nhánh mặc định",
+        "not-processed": "Yêu cầu kết thúc trước khi mục này được xử lý, nên chưa có gì được tạo cho mục này.",
+        "other": "Yêu cầu thất bại.",
+        "password-required": "Neon không thể trả về mật khẩu của vai trò này.",
+        "permission-denied": "Vai trò Bytebase của bạn không thể tạo phiên bản trong đích này.",
+        "rate-limited": "Neon đang giới hạn yêu cầu của khóa API này. Hãy chờ giây lát rồi thử lại.",
+        "resource-not-found": "Neon không tìm thấy tài nguyên với khóa API này.",
+        "response-invalid": "Neon trả về phản hồi mà Bytebase không hiểu được. Thử lại sẽ không khắc phục được.",
+        "role-not-found": "Vai trò kết nối không còn tồn tại trên nhánh mặc định.",
+        "session-expired": "Phiên Bytebase của bạn đã hết hạn trước khi lô được chấp nhận. Hãy đăng nhập lại rồi thử lại.",
+        "settings-invalid": "Bytebase đã từ chối các cài đặt phiên bản này.",
+        "unavailable": "Neon không phản hồi kịp thời."
+      },
+      "retry-unknown": {
+        "body": "{{id}} không có trong danh sách phiên bản lúc {{time}}. Nếu yêu cầu đầu tiên vẫn đang hoàn tất trong Bytebase, phiên bản có thể xuất hiện sau lần kiểm tra này. Lần thử lại dùng cùng ID phiên bản.",
+        "title": "Thử lại {{name}}?"
+      },
+      "scope": {
+        "all": "Tất cả cơ sở dữ liệu",
+        "none": "Không có cơ sở dữ liệu",
+        "some_one": "{{count}} trên {{total}} cơ sở dữ liệu",
+        "some_other": "{{count}} trên {{total}} cơ sở dữ liệu"
+      },
+      "select": {
+        "all-selected-matching_one": "Đã chọn {{count}} dự án Neon khớp",
+        "all-selected-matching_other": "Đã chọn tất cả {{count}} dự án Neon khớp",
+        "all-selected_one": "Đã chọn {{count}} dự án Neon",
+        "all-selected_other": "Đã chọn tất cả {{count}} dự án Neon",
+        "available": "Khả dụng",
+        "cannot-import": "Không thể nhập",
+        "clear-filter": "Xóa bộ lọc",
+        "col": {
+          "databases": "Cơ sở dữ liệu",
+          "default-branch": "Nhánh mặc định",
+          "project": "Dự án Neon",
+          "roles": "Vai trò"
+        },
+        "configure-none": "Cấu hình phiên bản",
+        "configure_one": "Cấu hình {{count}} phiên bản",
+        "configure_other": "Cấu hình {{count}} phiên bản",
+        "deselect-shown": "Bỏ chọn các dự án Neon đang hiển thị",
+        "empty": "Neon không trả về dự án nào cho khóa API này.",
+        "empty-filter": "Không có dự án Neon đã tải nào khớp với “{{query}}”.",
+        "empty-more": "Chưa có dự án Neon nào trong các trang đã tải. Vẫn còn thêm.",
+        "empty-selected": "Chưa chọn dự án Neon nào.",
+        "filter-label": "Lọc dự án Neon đã tải",
+        "filter-locked": "Tải tất cả dự án Neon để lọc.",
+        "filter-placeholder": "Lọc theo tên",
+        "footer-over": "Vượt giới hạn {{projects}}",
+        "load-all": "Tải tất cả phần còn lại",
+        "load-more": "Tải thêm dự án",
+        "loading": "Đang tải…",
+        "not-available": "Không có",
+        "over-limit-body": "Bỏ chọn {{projects}} để tiếp tục.",
+        "over-limit-title": "Đã chọn {{projects}}, và gói của bạn có thể thêm {{instances}}",
+        "owner": "chủ sở hữu {{owner}}",
+        "page-error-key": "Neon từ chối khóa API. Hãy quay lại và nhập lại.",
+        "page-error-rate": "Neon đang giới hạn yêu cầu của khóa API này.",
+        "page-error-retry-in": "Bạn có thể thử lại lúc {{time}}.",
+        "page-error-retry-now": "Bạn có thể thử lại ngay.",
+        "page-error-title": "Không tải được trang tiếp theo",
+        "page-error-token": "Không thể tiếp tục lần liệt kê này. Hãy tìm lại từ đầu.",
+        "page-error-unavailable": "Neon không phản hồi kịp thời.",
+        "project-failed": "Không thể liệt kê dự án Neon {{id}}",
+        "restart": "Tìm lại từ đầu",
+        "restart-help": "Liệt kê lại các dự án Neon từ trang đầu tiên. Lựa chọn sẽ được giữ lại cho các dự án được trả về lại.",
+        "retry": "Thử lại",
+        "retry-page": "Thử lại trang này",
+        "retry-project": "Thử lại dự án Neon {{id}}",
+        "retrying": "Đang thử lại…",
+        "row-select-label": "Chọn {{name}}",
+        "select-all-label": "Chọn tất cả dự án Neon đã tải và khả dụng",
+        "select-all-matching_one": "Chọn {{count}} dự án Neon khớp",
+        "select-all-matching_other": "Chọn tất cả {{count}} dự án Neon khớp",
+        "select-all_one": "Chọn {{count}} dự án Neon",
+        "select-all_other": "Chọn tất cả {{count}} dự án Neon",
+        "selected-shown_one": "Đang hiển thị {{count}} dự án đã chọn",
+        "selected-shown_other": "Đang hiển thị {{count}} dự án đã chọn",
+        "status": {
+          "complete": "Đã tải {{projects}}.",
+          "failed-projects_one": "Không thể liệt kê {{count}} dự án Neon.",
+          "failed-projects_other": "Không thể liệt kê {{count}} dự án Neon.",
+          "listing": "Đang liệt kê dự án Neon…",
+          "partial": "Đã tải {{projects}}. Vẫn còn thêm."
+        },
+        "view-label": "Các hàng hiển thị",
+        "view-loaded": "Đã tải {{count}}",
+        "view-selected": "Đã chọn {{count}}"
+      },
+      "sheet": {
+        "connection": "Kết nối",
+        "database": "Cơ sở dữ liệu kết nối ban đầu",
+        "databases-legend": "Cơ sở dữ liệu cần đồng bộ",
+        "description": "Dự án Neon {{project}} ({{projectId}}) · nhánh mặc định {{branch}} ({{branchId}})",
+        "id-duplicate": "Một hàng khác đang dùng ID phiên bản này.",
+        "identity": "Định danh",
+        "instance-id": "ID phiên bản",
+        "instance-id-help": "Không thể thay đổi sau khi nhập.",
+        "password-neon": "Đọc từ Neon khi nhập",
+        "password-required": "Hãy nhập mật khẩu, hoặc đọc từ Neon.",
+        "password-typed": "Nhập mật khẩu",
+        "reset": "Đặt lại về cài đặt chung",
+        "role": "Vai trò kết nối",
+        "role-required": "Hãy chọn vai trò. Các cơ sở dữ liệu ở đây có chủ sở hữu khác nhau.",
+        "scope-none": "Không có cơ sở dữ liệu nào được đồng bộ.",
+        "sync": "Đồng bộ",
+        "title-required": "Hãy nhập tên phiên bản."
+      },
+      "steps": {
+        "configure": "Cấu hình",
+        "connect": "Kết nối",
+        "import": "Nhập",
+        "label": "Các bước thiết lập",
+        "select": "Chọn dự án Neon"
+      },
+      "stop": {
+        "awaiting_one": "{{count}} phiên bản đang gửi sẽ được đánh dấu là chưa rõ kết quả.",
+        "awaiting_other": "{{count}} phiên bản đang gửi sẽ được đánh dấu là chưa rõ kết quả.",
+        "created_one": "Giữ nguyên {{count}} phiên bản đã tạo.",
+        "created_other": "Giữ nguyên {{count}} phiên bản đã tạo.",
+        "keep": "Tiếp tục nhập",
+        "title": "Dừng việc nhập?",
+        "unsent_one": "{{count}} phiên bản còn lại sẽ không được gửi.",
+        "unsent_other": "{{count}} phiên bản còn lại sẽ không được gửi."
+      },
+      "sync": {
+        "default-help": "Mỗi giờ theo gói hiện tại.",
+        "manual": "Chỉ đồng bộ thủ công",
+        "scheduled": "Đồng bộ định kỳ mỗi {{interval}}",
+        "unscheduled-help": "Chỉ đồng bộ thủ công theo gói hiện tại."
+      }
+    },
     "new-instance": "Phiên bản mới",
     "no-environment": "Trường hợp này không bị ràng buộc với môi trường",
     "no-extra-params-configured": "Không có thông số kết nối bổ sung được cấu hình",
@@ -1544,7 +2524,6 @@
     "project-bound-description": "Phiên bản này được gắn với dự án này. Tất cả cơ sở dữ liệu của phiên bản sẽ tự động được chuyển vào dự án và không thể chuyển hoặc hủy gán.",
     "project-bound-title": "Phiên bản gắn với dự án",
     "project-id": "ID dự án",
-    "restore-instance-instance-name-to-normal-state": "Khôi phục phiên bản '{{0}}' về trạng thái bình thường?",
     "role-arn": "ARN vai trò",
     "role-arn-description": "Vai trò IAM để đảm nhận cho truy cập xuyên tài khoản. Để trống cho truy cập cùng tài khoản.",
     "role-arn-placeholder": "arn:aws:iam::123456789012:role/CrossAccountRole",
@@ -1666,6 +2645,7 @@
       "gcp-instance": "Sử dụng chữ thường, số hoặc dấu gạch nối.",
       "gcp-project": "Sử dụng chữ thường, số, dấu chấm, dấu hai chấm hoặc dấu gạch nối.",
       "keytab-resupply": "Tải lại tệp keytab cho đích kết nối mới.",
+      "neon-pooled-host": "Đây là endpoint dùng pool kết nối. Hãy dùng máy chủ endpoint trực tiếp, không có -pooler.",
       "oracle-service": "Nhập tên dịch vụ hoặc SID.",
       "pem-certificate": "Nhập chứng chỉ PEM, bao gồm các dòng BEGIN và END CERTIFICATE.",
       "pem-key": "Nhập khóa riêng PEM (PKCS#1, PKCS#8 hoặc EC).",
@@ -1673,6 +2653,11 @@
       "specific-credential": "Cung cấp thông tin xác thực cụ thể. Bytebase Cloud không hỗ trợ thông tin xác thực mặc định.",
       "tls-pair": "Cung cấp cả chứng chỉ máy khách và khóa riêng.",
       "tls-source-conflict": "Sử dụng nội dung PEM hoặc đường dẫn tệp, không dùng cả hai."
+    },
+    "vendor": {
+      "generic": "Bất kỳ máy chủ hoặc đám mây nào",
+      "neon": "Neon",
+      "self": "Được lưu trữ tại"
     },
     "your-snowflake-account-locator": "Định vị tài khoản Snowflake của bạn"
   },
@@ -1895,13 +2880,21 @@
     },
     "quick-link": {
       "manage": "Quản lý liên kết nhanh",
+      "move-down": "Di chuyển {{name}} xuống",
+      "move-up": "Di chuyển {{name}} lên",
       "visit-issues": "Truy cập Vấn đề",
       "visit-prjects": "Truy cập Dự án",
       "yours": "Liên kết nhanh của bạn"
-    },
-    "workspace": "Không gian làm việc"
+    }
   },
   "masking": {
+    "algorithms": {
+      "full-mask": "Che giấu toàn bộ",
+      "hash-md5": "Băm (MD5)",
+      "hash-sha256": "Băm (SHA-256)",
+      "inner-outer-mask": "Che giấu trong/ngoài",
+      "partial-mask": "Che giấu một phần"
+    },
     "reason": {
       "algorithm": "Phương pháp che dữ liệu",
       "classification": "Mức phân loại",
@@ -1945,7 +2938,9 @@
           "policy-label": "Chính sách không gian làm việc",
           "title": "Truy cập MCP đang tắt"
         },
+        "policy-label": "Chính sách không gian làm việc",
         "title": "Phiên này có thể",
+        "title-refused": "Phiên này không thể",
         "undisclosed": {
           "line": {
             "nothing-approved": "Chưa có gì được phê duyệt và chưa có gì được kết nối"
@@ -1963,7 +2958,7 @@
             "title": "Không kiểm tra được chính sách MCP"
           }
         },
-        "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật. Chỉ phê duyệt trên máy bạn kiểm soát."
+        "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
       },
       "title": "Yêu cầu ủy quyền",
       "workspace-label": "Cấp quyền truy cập vào workspace"
@@ -1972,12 +2967,27 @@
   "plan": {
     "add-spec": "Thêm thay đổi",
     "add-spec-pending-draft": "Lưu hoặc hủy thay đổi đang chờ trước khi thêm thay đổi khác",
-    "ai-review": {
-      "failed-to-run": "Không thể bắt đầu đánh giá bằng AI",
-      "run": "Chạy đánh giá bằng AI",
-      "run-again-description": "Mỗi lần chạy sẽ gọi mô hình cho từng cơ sở dữ liệu được đánh giá và có thể cho kết quả khác. Phát hiện mới sẽ thay thế phát hiện của lần chạy trước, kể cả những mục đã được giải quyết.",
-      "run-again-title": "Chạy lại đánh giá AI?",
-      "save-first": "Hãy lưu hoặc hủy các thay đổi để chạy đánh giá bằng AI."
+    "affected-rows": {
+      "details": "Chi tiết",
+      "estimate": "Ước tính",
+      "estimated": "Đã ước tính",
+      "estimated-on_one": "Đã ước tính trên {{count}} cơ sở dữ liệu",
+      "estimated-on_other": "Đã ước tính trên {{count}} cơ sở dữ liệu",
+      "explanation": "Đếm số dòng mà UPDATE, DELETE và INSERT ... SELECT thay đổi, ước tính bằng EXPLAIN trên các câu lệnh mẫu, cộng với số dòng INSERT ... VALUES thêm vào và số dòng của mỗi bảng mà câu lệnh DDL thay đổi. Quy tắc phê duyệt đọc con số này cho từng cơ sở dữ liệu.",
+      "filter": "Cơ sở dữ liệu hiển thị",
+      "filter-all": "Tất cả {{n}}",
+      "filter-incomplete": "Chưa đầy đủ {{n}}",
+      "go-to-line": "Đi đến dòng {{line}}",
+      "incomplete": "Chưa đầy đủ",
+      "incomplete-on_one": "Chưa đầy đủ trên {{count}}",
+      "incomplete-on_other": "Chưa đầy đủ trên {{count}}",
+      "n-databases_one": "{{count}} cơ sở dữ liệu",
+      "n-databases_other": "{{count}} cơ sở dữ liệu",
+      "not-estimated": "Chưa ước tính",
+      "on": "{{rows}} trên {{database}}",
+      "rerun": "Chạy lại",
+      "self": "Số dòng bị ảnh hưởng",
+      "up-to-on": "tối đa {{rows}} trên {{database}}"
     },
     "automated-review": {
       "checks": "Kiểm tra kế hoạch",
@@ -1987,15 +2997,11 @@
       "ghost": "Chạy thử di chuyển trực tuyến",
       "n-databases_one": "{{count}} cơ sở dữ liệu",
       "n-databases_other": "{{count}} cơ sở dữ liệu",
-      "n-errors_one": "{{count}} lỗi",
-      "n-errors_other": "{{count}} lỗi",
-      "n-open": "{{count}} đang mở",
-      "n-warnings_one": "{{count}} cảnh báo",
-      "n-warnings_other": "{{count}} cảnh báo",
       "needs-attention": "{{count}}/{{total}} cần xử lý",
       "no-findings": "Không có phát hiện",
       "not-run": "Chưa chạy",
-      "nothing-needs-attention": "Không có mục nào cần xử lý",
+      "off": "đã tắt",
+      "off-for-project": "Đã tắt cho dự án này",
       "opens-in-sql": "Nhấp để xem lần lượt trong SQL.",
       "out-of-date": "đã cũ",
       "outdated": "SQL đã thay đổi sau lần chạy này",
@@ -2004,12 +3010,13 @@
       "passed-on_other": "Đạt trên {{count}} cơ sở dữ liệu",
       "policy": "Chính sách đánh giá",
       "project-rules": "Quy tắc dự án: bật {{on}}/{{total}}",
-      "report": "Báo cáo câu lệnh",
       "rerun": "Chạy lại",
       "rerun-all": "Chạy lại tất cả",
       "retry": "Thử lại",
+      "reviewing": "Đang đánh giá…",
       "running": "Đang chạy",
-      "sampled": "lấy mẫu {{count}}/{{total}} cơ sở dữ liệu",
+      "sampled": "Đánh giá đã lấy mẫu {{count}}/{{total}} cơ sở dữ liệu",
+      "save-first": "Hãy lưu hoặc hủy các thay đổi để chạy đánh giá.",
       "scope": "Đã đánh giá {{databases}}",
       "scope-label": "Phạm vi của lần đánh giá này",
       "scope-with-engines": "Đã đánh giá {{databases}} ({{engines}})",
@@ -2043,17 +3050,45 @@
       "overridden_other": "{{count}} phát hiện P0 trong {{reviewer}} đã được giải quyết mà không sửa",
       "ready-to-deploy": "Mọi thứ đã đạt; sẵn sàng triển khai.",
       "reviewer-failed": "{{reviewer}} không thể chạy",
-      "reviewer-findings": "{{reviewer}}: {{findings}}",
+      "reviewer-findings": "{{reviewer}}: <findings />",
       "reviewer-not-run": "{{reviewer}} chưa chạy",
       "reviewer-outdated": "SQL đã thay đổi sau khi {{reviewer}} chạy",
       "reviewer-running": "{{reviewer}} đang chạy",
       "show": "Xem",
+      "statement-error": "SQL có lỗi cú pháp",
       "submit": "Gửi để đánh giá",
       "waiting-on": "Đang chờ",
       "worth-a-look": "Không chặn bản triển khai, nhưng nên xem qua"
     },
     "description": {
       "placeholder": "Thêm mô tả"
+    },
+    "details": {
+      "approved": "Đã phê duyệt",
+      "approved-by": "Được {{user}} phê duyệt",
+      "awaiting-approval": "Đang chờ phê duyệt",
+      "by-author": "bởi {{author}}",
+      "changes": "Thay đổi",
+      "changes-on-targets": "{{kind}} trên {{targets}}",
+      "created": "Tạo",
+      "database-groups_one": "{{count}} nhóm cơ sở dữ liệu",
+      "database-groups_other": "{{count}} nhóm cơ sở dữ liệu",
+      "databases_one": "{{count}} cơ sở dữ liệu",
+      "databases_other": "{{count}} cơ sở dữ liệu",
+      "labels": "Nhãn",
+      "migration-based": "Dựa trên migration",
+      "no-approval": "Không cần phê duyệt",
+      "progress": "Tiến độ",
+      "rejected": "Bị từ chối",
+      "release": "Bản phát hành",
+      "release-files_one": "{{count}} tệp",
+      "release-files_other": "{{count}} tệp",
+      "review": "Duyệt",
+      "source": "Nguồn",
+      "state-based": "Dựa trên trạng thái",
+      "triggered-by": "Kích hoạt bởi {{user}}",
+      "update-to-version": "cập nhật lên phiên bản {{version}}",
+      "waiting-for": "Đang chờ {{role}}"
     },
     "draft-update-permission-required": "Bạn có thể xem bản nháp này, nhưng cần bb.issues.update để chỉnh sửa nhãn vấn đề hoặc gửi đi xem xét.",
     "editor": {
@@ -2096,6 +3131,8 @@
       "checking": "Đang kiểm tra…",
       "checks-failing": "Kiểm tra thất bại",
       "deployed": "Đã triển khai",
+      "deployed-with-skipped_one": "Đã triển khai, {{count}} tác vụ bị bỏ qua",
+      "deployed-with-skipped_other": "Đã triển khai, {{count}} tác vụ bị bỏ qua",
       "gate-automated-review-passed": "Đánh giá tự động đã đạt",
       "gate-checks-failed": "Một số kiểm tra không thành công",
       "gate-checks-failed-sub": "{{failing}} thất bại, {{passed}} thành công",
@@ -2116,9 +3153,6 @@
       "run": "Chạy"
     },
     "list-description": "Các yêu cầu thay đổi được tạo trong giao diện và tiến độ triển khai của chúng.",
-    "meta": {
-      "created-by": "Tạo bởi {{user}}"
-    },
     "navigator": {
       "changes": "Thay đổi",
       "checks": "Kiểm tra",
@@ -2155,33 +3189,29 @@
         "add-a-comment": "Thêm bình luận...",
         "created-this-plan": "đã tạo kế hoạch này",
         "marked-ready-for-review": "đã đánh dấu kế hoạch này sẵn sàng xét duyệt",
-        "n-findings_one": "{{count}} phát hiện",
-        "n-findings_other": "{{count}} phát hiện",
         "n-hidden-events_one": "{{count}} sự kiện ẩn",
         "n-hidden-events_other": "{{count}} sự kiện ẩn",
-        "n-new_one": "{{count}} mới",
-        "n-new_other": "{{count}} mới",
-        "n-no-longer-found_one": "{{count}} không còn",
-        "n-no-longer-found_other": "{{count}} không còn",
-        "n-still-found_one": "{{count}} vẫn còn",
-        "n-still-found_other": "{{count}} vẫn còn",
-        "no-findings": "không có phát hiện",
+        "n-new-findings_one": "{{count}} phát hiện mới",
+        "n-new-findings_other": "{{count}} phát hiện mới",
+        "no-new-findings": "không có phát hiện mới",
         "reviewed-the-sql": "đã đánh giá SQL",
         "self": "Hoạt động",
         "show-all": "Hiển thị tất cả"
       },
       "approval-after-submit": "Phê duyệt bắt đầu khi bạn gửi để đánh giá.",
       "approval-flow": {
-        "and-n-more_one": "và {{count}} người khác",
-        "and-n-more_other": "và {{count}} người khác",
         "approved-by": "Được phê duyệt bởi {{user}}",
+        "clear-search": "Xóa tìm kiếm",
+        "copy-email": "Sao chép email của {{user}}",
         "current": "Hiện tại",
         "n-approved": "{{n}} đã phê duyệt",
         "n-pending": "{{n}} đang chờ",
         "n-reviewers_one": "{{count}} người xét duyệt",
         "n-reviewers_other": "{{count}} người xét duyệt",
+        "no-matching-reviewers": "Không có người xét duyệt nào khớp với “{{query}}”",
         "no-reviewers": "Không có người xét duyệt",
-        "rejected-by": "Bị từ chối bởi {{user}}"
+        "rejected-by": "Bị từ chối bởi {{user}}",
+        "search-placeholder": "Tìm theo tên hoặc email"
       },
       "candidate-last-changed-plan": "Không thể phê duyệt — là người thay đổi kế hoạch gần đây nhất",
       "comment-required-to-reject": "Cần có bình luận để từ chối",
@@ -2204,8 +3234,8 @@
         "confirm-unresolved-threads_one": "{{count}} luồng chưa giải quyết",
         "confirm-unresolved-threads_other": "{{count}} luồng chưa giải quyết",
         "creating-rollout-automatically": "đang tự động tạo bản triển khai...",
-        "errors-passed-not-created_one": "{{count}} lỗi, {{passed}} đạt. Bản triển khai không được tạo tự động.",
-        "errors-passed-not-created_other": "{{count}} lỗi, {{passed}} đạt. Bản triển khai không được tạo tự động.",
+        "errors-passed-not-created_one": "{{count}} P0, {{passed}} đạt. Bản triển khai không được tạo tự động.",
+        "errors-passed-not-created_other": "{{count}} P0, {{passed}} đạt. Bản triển khai không được tạo tự động.",
         "gate-approval": "Phê duyệt vấn đề",
         "gate-no-failed-checks": "Không có kiểm tra kế hoạch thất bại",
         "gates-blocked": "Các cổng bắt buộc của dự án chưa được đáp ứng — việc triển khai bị chặn.",
@@ -2241,14 +3271,18 @@
           "view-in-statement": "Xem trong câu lệnh"
         },
         "applies-to": "Áp dụng cho",
+        "comment-actions": "Thao tác cho bình luận của {{name}}",
         "comment-on-lines": "Bình luận các dòng đã chọn",
+        "comment-on-plan": "Bình luận về kế hoạch",
+        "comment-title_one": "Bình luận về dòng {{range}}",
+        "comment-title_other": "Bình luận về dòng {{range}}",
+        "fold-label_one": "{{title}}, dòng {{range}}",
+        "fold-label_other": "{{title}}, dòng {{range}}",
         "n-replies-hidden_one": "{{count}} phản hồi bị ẩn",
         "n-replies-hidden_other": "{{count}} phản hồi bị ẩn",
-        "n-replies_one": "{{count}} phản hồi",
-        "n-replies_other": "{{count}} phản hồi",
         "priority": {
           "p1": "Nguy hiểm nhưng hợp lệ. Cần có người chấp nhận.",
-          "p2": "Chỉ mang tính tham khảo."
+          "p2": "Một gợi ý. Hãy giải quyết sau khi đọc, dù có áp dụng hay không."
         },
         "publish": "Đăng",
         "reopen-thread": "Mở lại luồng",
@@ -2258,6 +3292,18 @@
         "resolve": "Giải quyết",
         "resolve-thread": "Giải quyết luồng",
         "resolved": "Đã giải quyết",
+        "targets": {
+          "clear-search": "Xóa tìm kiếm",
+          "list-label": "Cơ sở dữ liệu",
+          "more-environments": "+{{n}}",
+          "n-databases_one": "{{count}} cơ sở dữ liệu",
+          "n-databases_other": "{{count}} cơ sở dữ liệu",
+          "n-of-m-databases_one": "{{count}} trên {{total}} cơ sở dữ liệu",
+          "n-of-m-databases_other": "{{count}} trên {{total}} cơ sở dữ liệu",
+          "no-match": "Không có cơ sở dữ liệu nào khớp với “{{query}}”",
+          "open-group": "Mở nhóm",
+          "search-placeholder": "Tìm cơ sở dữ liệu"
+        },
         "threads-on-line_one": "{{count}} chủ đề trên dòng này",
         "threads-on-line_other": "{{count}} chủ đề trên dòng này",
         "walker": {
@@ -2293,6 +3339,8 @@
         "new-change": "Thay đổi mới",
         "tooltip-title": "Thay đổi {{index}}"
       },
+      "delete-description": "Thao tác này xóa mục đề xuất đã lưu. SQL không được thực thi và trang SQL đã lưu không bị xóa.",
+      "delete-title": "Xóa thay đổi {{name}}?",
       "type": {
         "database-change": "Thay đổi cơ sở dữ liệu"
       }
@@ -2301,11 +3349,8 @@
       "close-confirm": "Đóng kế hoạch này?",
       "close-review-confirm": "Đóng đợt xem xét này?",
       "reopen-confirm": "Mở lại kế hoạch này?",
-      "reopen-review-confirm": "Mở lại đợt xem xét này?"
-    },
-    "statement-summary": {
-      "affected-rows_one": "~{{count}} dòng bị ảnh hưởng",
-      "affected-rows_other": "~{{count}} dòng bị ảnh hưởng"
+      "reopen-review-confirm": "Mở lại đợt xem xét này?",
+      "updated-refresh-needed": "Đã cập nhật trạng thái. Làm mới kế hoạch và thảo luận để xem kết quả."
     },
     "status-scope": {
       "description": "Lọc theo trạng thái hiện tại của các tác vụ trong kế hoạch",
@@ -2318,21 +3363,21 @@
       "n-changes": "{{n}} thay đổi",
       "n-database-groups": "{{n}} nhóm cơ sở dữ liệu",
       "n-databases": "{{n}} cơ sở dữ liệu",
-      "n-error": "{{n}} lỗi",
       "n-of-m-approved": "{{n}} trên {{m}} đã được phê duyệt",
       "n-of-m-tasks": "{{n}}/{{m}} tác vụ",
       "n-passed": "{{n}} đã vượt qua",
       "n-unresolved-threads_one": "{{count}} luồng chưa giải quyết",
       "n-unresolved-threads_other": "{{count}} luồng chưa giải quyết",
-      "n-warning": "{{n}} cảnh báo",
       "no-approval-required": "Không cần phê duyệt"
     },
     "targets": {
       "no-targets-found": "Không tìm thấy mục tiêu",
+      "no-targets-selected": "Chưa chọn mục tiêu",
       "non-env-warning": {
         "one": "{{count}} cơ sở dữ liệu sẽ bị loại khỏi rollout vì không có môi trường hiệu lực:",
         "other": "{{count}} cơ sở dữ liệu sẽ bị loại khỏi rollout vì không có môi trường hiệu lực:"
       },
+      "required": "Mục tiêu là bắt buộc",
       "title": "Mục tiêu",
       "view-all": "Xem tất cả ({{count}})"
     },
@@ -2343,32 +3388,15 @@
       "actions": {
         "explain-code": "Giải thích mã",
         "find-problems": "Tìm vấn đề",
-        "insert-at-caret": "Chèn tại con trỏ",
-        "new-chat-using-selection": "Cuộc trò chuyện mới bằng nội dung đã chọn"
+        "new-chat-using-selection": "Cuộc trò chuyện mới bằng nội dung đã chọn",
+        "sql-attachment-unavailable": "Không thể đính kèm SQL. Hãy kiểm tra trình soạn thảo hiện tại và chọn tối đa 32 KiB SQL."
       },
       "ai-assistant": "Trợ lý AI",
-      "conversation": {
-        "delete": "Xóa cuộc trò chuyện",
-        "history-conversations": "Cuộc trò chuyện lịch sử",
-        "new-conversation": "Bắt đầu cuộc trò chuyện mới",
-        "no-message": "Không có tin nhắn trong cuộc trò chuyện này",
-        "rename": "Đổi tên cuộc trò chuyện",
-        "select-or-create": "Chọn hoặc {{create}} một cuộc trò chuyện để bắt đầu.",
-        "tips": {
-          "no-more": "không còn nữa",
-          "suggest-prompt": "Gợi ý nhắc nhở..."
-        },
-        "untitled": "Cuộc trò chuyện không có tiêu đề",
-        "view-history-conversations": "Xem cuộc trò chuyện lịch sử"
-      },
-      "new-line": "Dòng mới",
       "not-configured": {
         "contact-admin-to-configure": "Vui lòng liên hệ với quản trị viên tổ chức của bạn.",
         "go-to-configure": "Đi tới cấu hình",
         "self": "Trợ lý AI chưa được định cấu hình."
-      },
-      "send": "Gửi",
-      "text-to-sql-placeholder": "Sử dụng ngôn ngữ tự nhiên và Bytebase sẽ chuyển đổi nó thành SQL"
+      }
     }
   },
   "policy": {
@@ -2397,13 +3425,13 @@
         "title_other": "Lưu trữ {{count}} Dự án?"
       },
       "delete": {
-        "description": "Thao tác này sẽ xóa vĩnh viễn các dự án đã chọn và chuyển tất cả cơ sở dữ liệu sang dự án mặc định.",
+        "archive-first": "Lưu trữ tất cả dự án đã chọn trước khi xóa vĩnh viễn.",
+        "description": "Xóa vĩnh viễn các dự án đã chọn và lịch sử của chúng.",
         "error": "Không xóa được dự án",
         "success_one": "Đã xóa thành công {{count}} dự án",
         "success_other": "Đã xóa thành công {{count}} dự án",
         "title_one": "Xóa {{count}} Dự án?",
-        "title_other": "Xóa {{count}} Dự án?",
-        "warning": "Hành động này không thể hoàn tác. Tất cả dữ liệu dự án bao gồm vấn đề, cấu hình và lịch sử sẽ bị xóa vĩnh viễn."
+        "title_other": "Xóa {{count}} Dự án?"
       }
     },
     "connect-instance": "Kết nối instance",
@@ -2414,14 +3442,20 @@
       "project-name": "Dự án Tên",
       "success-prompt": "Đã tạo thành công dự án {{name}}."
     },
+    "delete-impact": {
+      "connected-databases": "Cơ sở dữ liệu đã kết nối không bị xóa vật lý; cơ sở dữ liệu mẫu của Bytebase thì có.",
+      "project-instances": "Instance của dự án bị xóa khỏi Bytebase.",
+      "workspace-databases": "Cơ sở dữ liệu trên instance của không gian làm việc được chuyển sang Chưa được gán."
+    },
     "filter-projects": "Lọc dự án",
     "home": {
       "active-issues": "Yêu cầu đang xử lý của bạn",
+      "active-issues-load-error": "Không thể tải các yêu cầu đang hoạt động của bạn. Vui lòng thử lại.",
+      "active-issues-partial": "Một số yêu cầu đang hoạt động không thể tải. Danh sách này có thể chưa đầy đủ.",
       "active-issues-unavailable": "Bạn không thể xem các yêu cầu trong dự án này.",
       "ai-placeholder": "Hỏi về dự án này hoặc nhập @ để chọn tài nguyên",
       "archived-description": "Dự án này đã được lưu trữ và ở chế độ chỉ đọc.",
       "change-database": "Thay đổi cơ sở dữ liệu",
-      "change-database-description": "Lập kế hoạch thay đổi cơ sở dữ liệu có kiểm soát trong dự án này.",
       "connect": "Kết nối phiên bản",
       "connect-description": "Kết nối máy chủ cơ sở dữ liệu với dự án này.",
       "create-database": "Tạo cơ sở dữ liệu",
@@ -2439,10 +3473,10 @@
       "no-databases": "Chưa có cơ sở dữ liệu nào có thể truy cập.",
       "no-databases-create-description": "Tạo cơ sở dữ liệu trên một phiên bản đã kết nối để bắt đầu.",
       "no-databases-description": "Kết nối một phiên bản để đưa cơ sở dữ liệu vào dự án này.",
-      "no-databases-prerequisite": "Cần kết nối một phiên bản trước khi cơ sở dữ liệu xuất hiện ở đây.",
+      "no-databases-prerequisite": "Nhờ chủ sở hữu dự án hoặc quản trị viên không gian làm việc kết nối một phiên bản hoặc chuyển cơ sở dữ liệu vào dự án này.",
+      "no-databases-transfer-connect-description": "Chuyển cơ sở dữ liệu chưa được gán vào dự án này hoặc kết nối một phiên bản.",
       "no-databases-transfer-description": "Chuyển cơ sở dữ liệu chưa được gán vào dự án này hoặc tạo cơ sở dữ liệu mới.",
       "query-database": "Truy vấn cơ sở dữ liệu",
-      "query-database-description": "Khám phá cơ sở dữ liệu của dự án này trong Trình soạn thảo SQL.",
       "transfer-databases": "Chuyển cơ sở dữ liệu",
       "transfer-databases-description": "Chuyển một cơ sở dữ liệu chưa được gán vào dự án này.",
       "view-all": "Xem tất cả",
@@ -2513,10 +3547,19 @@
       },
       "revoke-role-from-member": "Thu hồi '{{role}}' từ '{{member}}'?"
     },
+    "picker": {
+      "load-error": "Không thể tải dự án.",
+      "no-matches": "Không có dự án khớp với tìm kiếm.",
+      "no-projects": "Chưa có dự án nào bạn có thể truy cập.",
+      "no-recent-projects": "Không có dự án gần đây.",
+      "recent-error": "Không thể tải các dự án gần đây."
+    },
     "select": "Chọn dự án",
     "settings": {
+      "archive-before-delete": "Lưu trữ dự án này trước khi xóa vĩnh viễn.",
       "confirm-archive-project": "Việc lưu trữ \"{{name}}\" sẽ khiến nó trở thành chỉ đọc và ẩn khỏi danh sách dự án đang hoạt động. Tất cả issue, cơ sở dữ liệu và cài đặt sẽ được giữ lại. Bạn có thể khôi phục lại sau từ danh sách dự án đã lưu trữ.",
-      "confirm-delete-project": "Việc xóa \"{{name}}\" sẽ xóa vĩnh viễn dự án và tất cả dữ liệu liên quan bao gồm issue, cấu hình và lịch sử. Tất cả cơ sở dữ liệu trong dự án này sẽ được chuyển sang dự án mặc định. Hành động này không thể hoàn tác.",
+      "confirm-delete-project": "Xóa vĩnh viễn dự án này và lịch sử của dự án.",
+      "confirm-delete-project-title": "Xóa \"{{name}}\"?",
       "export-destination": {
         "description": "Nơi tải lên các bản xuất của dự án này.",
         "self": "Đích xuất",
@@ -2640,7 +3683,8 @@
         "view-doc": "Xem tài liệu của {{destination}}"
       },
       "deletion": {
-        "confirm-title": "Xóa webhook '{{title}}'?"
+        "confirm-title": "Xóa webhook '{{title}}'?",
+        "description": "Điểm cuối này sẽ không còn nhận thông báo dự án."
       },
       "destination": "Đích",
       "direct-messages": "Tin nhắn trực tiếp",
@@ -2667,6 +3711,14 @@
   "release": {
     "and-n-more-files": "và {{count}} tệp khác",
     "change-tip": "Thay đổi này được liên kết với một artifact phát hành.",
+    "changes": {
+      "load-all": "Tải tất cả ({{count}})",
+      "load-more": "Tải thêm {{count}}",
+      "manifest_one": "{{count}} tệp · mới nhất {{version}}",
+      "manifest_other": "{{count}} tệp · mới nhất {{version}}",
+      "schema": "Schema",
+      "show-fewer": "Thu gọn"
+    },
     "empty": {
       "description": "Các thay đổi mà pipeline CI của bạn phát hành lên Bytebase sẽ hiển thị ở đây cùng tiến độ triển khai.",
       "read-guide": "Đọc hướng dẫn GitOps",
@@ -2689,7 +3741,16 @@
     "vcs-type": {
       "unspecified": "VCS không xác định"
     },
-    "view-all-files": "Xem tất cả tệp"
+    "view-all-files": "Xem tất cả tệp",
+    "viewer": {
+      "already-applied": "Đã áp dụng; lần chạy này đã bỏ qua",
+      "already-applied-before-run": "Đã áp dụng trước lần triển khai này",
+      "applied-by-run": "Được áp dụng bởi lần chạy này",
+      "failed-on": "Thất bại ở {{stage}}",
+      "open-at-commit": "Mở trong {{platform}} tại {{sha}}",
+      "size": "{{size}} byte",
+      "statement-unavailable": "Không thể tải câu lệnh của tệp."
+    }
   },
   "remind": {
     "role-expire": {
@@ -2797,6 +3858,7 @@
     },
     "stage": {
       "confirm-create": "Xác nhận tạo tác vụ cho giai đoạn này?",
+      "created-refresh-needed": "Đã tạo giai đoạn. Làm mới để tải các tác vụ.",
       "self_one": "Giai đoạn",
       "self_other": "Các giai đoạn"
     },
@@ -2844,7 +3906,6 @@
       "type": "Loại"
     },
     "columns": "Cột",
-    "create-foreign-key": "Tạo khóa ngoại",
     "database": {
       "collation": "Đối chiếu",
       "comment": "Bình luận",
@@ -2853,13 +3914,6 @@
     },
     "default": {
       "placeholder": "Nhập giá trị mặc định hoặc để trống nếu không có giá trị mặc định"
-    },
-    "edit-foreign-key": "Chỉnh sửa khóa ngoại",
-    "foreign-key": {
-      "name": "Tên khóa ngoại",
-      "referenced-column": "Cột được tham chiếu",
-      "referenced-schema": "Schema được tham chiếu",
-      "referenced-table": "Bảng được tham chiếu"
     },
     "index": {
       "columns": "Cột",
@@ -2878,7 +3932,6 @@
     },
     "partitions": "Phân vùng",
     "preview": "Xem trước",
-    "raw-sql": "SQL thô",
     "schema": {
       "duplicate-name": "Tên schema đã tồn tại",
       "name-placeholder": "Tên schema",
@@ -2905,9 +3958,6 @@
       "search": "Tìm kiếm phân loại"
     }
   },
-  "sensitive-data": {
-    "self": "Dữ liệu nhạy cảm"
-  },
   "setting": {
     "label": {
       "key-placeholder": "Khóa nhãn...",
@@ -2930,19 +3980,15 @@
       "provider": "Nhà cung cấp"
     },
     "general": {
+      "im": {
+        "delete-title": "Xóa tích hợp {{name}}?"
+      },
       "workspace": {
-        "access-token-duration": {
-          "description": "Access token còn hiệu lực trong bao lâu trước khi cần làm mới. Thời lượng ngắn hơn giúp tăng cường bảo mật.",
-          "hours": "Giờ",
-          "minutes": "Phút",
-          "self": "Thời lượng access token"
-        },
         "account": "Tài khoản",
         "ai-assistant": {
           "api-key": {
             "description": "Cung cấp Khóa API, chỉ đọc. {{viewDoc}}",
             "find-my-key": "Tìm khóa của tôi",
-            "placeholder": "Khóa API thường bắt đầu bằng sk-*****",
             "self": "Khóa API"
           },
           "available-in-saas": "Trợ lý AI có sẵn trong workspace này và do Bytebase quản lý.",
@@ -3026,8 +4072,7 @@
           "exit-description": "Rời khỏi không gian làm việc này và xóa quyền truy cập của bạn. Bạn cần được mời lại để tham gia.",
           "exit-failed": "Không thể rời khỏi không gian làm việc.",
           "exit-workspace": "Rời khỏi không gian làm việc",
-          "exited": "Bạn đã rời khỏi không gian làm việc.",
-          "exiting": "Đang rời..."
+          "exited": "Bạn đã rời khỏi không gian làm việc."
         },
         "data-copy": "Bật sao chép dữ liệu",
         "default-landing-page": {
@@ -3077,13 +4122,13 @@
         },
         "failed-to-update-setting": "Không cập nhật được cài đặt \"{{title}}\"",
         "id": "ID không gian làm việc",
-        "id-description": "ID không gian làm việc duy nhất, chỉ đọc.",
         "inactive-session-timeout": {
           "description": "Thời gian hết hạn phiên nếu không phát hiện hoạt động từ người dùng. Người dùng sẽ bị buộc phải đăng xuất khi đạt đến giới hạn.",
           "hours": "Giờ",
           "self": "Thời gian chờ phiên không hoạt động"
         },
         "log": "Nhật ký",
+        "log-replica-restart": "Hãy khởi động lại Bytebase để mọi bản sao đều áp dụng cài đặt nhật ký mới.",
         "logo": "Logo",
         "logo-aspect": "Kích thước logo được đề xuất nên theo tỷ lệ 5:2, ví dụ 100 x 40.",
         "logo-upload-tip": "{{extension}} tối đa {{size}} MiB",
@@ -3149,13 +4194,13 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "Màu nhấn",
-            "accent-tip": "Nút, tab đang chọn, liên kết và vùng chọn.",
+            "accent-tip": "Tab đang chọn, liên kết, vùng chọn và viền tiêu điểm.",
             "background": "Nền",
             "background-tip": "Màu nền chính của trình soạn thảo.",
             "border": "Viền",
             "border-tip": "Đường phân cách và viền của ô nhập, bảng và bảng điều khiển.",
             "text": "Văn bản",
-            "text-tip": "Màu chữ và điều khiển chính."
+            "text-tip": "Màu chữ chính, các thành phần điều khiển và nền của nút chính."
           },
           "custom": "Tùy chỉnh",
           "description": "Chọn một giao diện có sẵn hoặc tự định nghĩa giao diện cho SQL Editor của không gian làm việc.",
@@ -3175,91 +4220,113 @@
     },
     "mcp": {
       "connect": {
-        "description": "Thêm Bytebase vào ứng dụng AI của bạn và bắt đầu hỏi. Ở lần kết nối đầu tiên, bạn đăng nhập và phê duyệt quyền truy cập trong trình duyệt.",
-        "desktop-note": "Claude Desktop đọc máy chủ từ xa từ tài khoản Claude của bạn, không phải từ tệp cấu hình. Hãy thêm URL này làm trình kết nối tùy chỉnh tại Customize > Connectors trên claude.ai, sau đó nó sẽ xuất hiện trong Claude Desktop.",
-        "json-note": "Đây là định dạng mcpServers. Mỗi client có định dạng cấu hình khác nhau: ví dụ VS Code dùng servers trong mcp.json của nó, nên hãy dùng tab VS Code cho trường hợp đó.",
-        "title": "Kết nối một client"
+        "antigravity": {
+          "add": "Nếu tệp đã liệt kê máy chủ trong <code>{{key}}</code>, hãy đặt mục <code>{{name}}</code> ngay sau dấu <code>{{brace}}</code> của <code>{{key}}</code>, kèm một dấu phẩy phía sau. Nếu không, dán nội dung này làm toàn bộ tệp. Lưu tệp.",
+          "copy-path": "Trong Antigravity, nhấp <ui>{{plugins}}</ui>, rồi <ui>{{installed}}</ui>. Bên cạnh <ui>{{servers}}</ui>, nhấp biểu tượng sao chép <icon></icon> (<ui>{{copy}}</ui>).",
+          "guide": "Hướng dẫn thiết lập Antigravity",
+          "open-file": "Mở tệp tại đường dẫn đó bằng trình soạn thảo văn bản.",
+          "restart": "Thoát Antigravity rồi mở lại."
+        },
+        "copy-off": "Không thể sao chép cho đến khi External URL được thiết lập.",
+        "copy-prompt": "Sao chép lời nhắc",
+        "copy-setup": "Sao chép phần thiết lập cho {{tool}}",
+        "desktop": {
+          "add": "Dán nội dung này ngay sau dấu <code>{{brace}}</code> đầu tiên rồi lưu tệp.",
+          "example": "Xem ví dụ",
+          "open-file": "Trong thư mục đó, mở <code>{{file}}</code> bằng trình soạn thảo văn bản.",
+          "open-folder": "Trong Claude Desktop, nhấp vào tên của bạn ở góc dưới bên trái, rồi chọn <ui>{{path}}</ui>. Trong phần <ui>{{section}}</ui>, nhấp <ui>{{button}}</ui>. Một thư mục sẽ mở ra.",
+          "other-file": "Nếu tệp trống, chỉ có <code>{{empty}}</code> hoặc đã có <code>{{key}}</code>, hãy làm theo ví dụ thay cho bước 4.",
+          "quit": "Thoát hoàn toàn Claude Desktop. Nếu chỉ đóng cửa sổ, ứng dụng vẫn chạy.",
+          "requirement": "Yêu cầu Node.js 20 trở lên."
+        },
+        "other": {
+          "note": "Định dạng có thể khác nhau tùy công cụ.",
+          "tab": "Khác",
+          "title": "Thêm vào cấu hình MCP của công cụ AI"
+        },
+        "prompt-title": "Hỏi công cụ AI của bạn",
+        "setup-guide": "Hướng dẫn thiết lập",
+        "sign-in": {
+          "antigravity": "Trong Antigravity, mở {{path}} và nhấp {{authenticate}} bên cạnh bytebase. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}. Dán mã hiển thị vào Antigravity và nhấp {{submit}}.",
+          "claude-code": "Trong Claude Code, chạy /mcp, chọn bytebase rồi chọn Authenticate. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}.",
+          "claude-desktop": "Mở lại Claude Desktop. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}.",
+          "codex": "Lệnh sẽ mở một cửa sổ trình duyệt. Đăng nhập vào Bytebase và nhấp {{allow}}. Nếu không có cửa sổ nào mở ra, chạy codex mcp login bytebase.",
+          "copilot-cli": "Khởi động Copilot CLI. Trong cửa sổ trình duyệt mở ra, đăng nhập vào Bytebase và nhấp {{allow}}. Nếu không có cửa sổ nào mở ra, chạy /mcp auth bytebase trong Copilot CLI.",
+          "default": "Lần đầu công cụ AI của bạn dùng Bytebase, một cửa sổ trình duyệt sẽ mở ra. Đăng nhập vào Bytebase và nhấp {{allow}}."
+        },
+        "step": {
+          "add": "Thêm Bytebase vào công cụ AI của bạn",
+          "prompt": "Thử một lời nhắc",
+          "sign-in": "Đăng nhập"
+        },
+        "terminal": "Chạy trong terminal",
+        "title": "Kết nối công cụ AI của bạn",
+        "vscode": {
+          "guide": "Hướng dẫn thiết lập VS Code",
+          "install": "Cài đặt trong VS Code",
+          "off": "Không thể cài đặt cho đến khi External URL được thiết lập."
+        }
       },
-      "description": "Kết nối trợ lý AI với Bytebase bằng Model Context Protocol.",
+      "description": "Kết nối các công cụ AI với Bytebase bằng Model Context Protocol.",
       "first-prompt": {
-        "description": "Sau khi kết nối, hãy thử hỏi trợ lý AI của bạn:",
-        "example": "Liệt kê tất cả các dự án trong phiên bản Bytebase của tôi",
-        "title": "Lời nhắc đầu tiên của bạn"
+        "example": "Liệt kê tất cả các dự án trong phiên bản Bytebase của tôi"
       },
       "ladder": {
         "disabled": "Không cho phép gì; không phiên MCP nào có thể kết nối.",
+        "docs-link": "Mỗi khả năng bao gồm những gì",
         "floor": {
-          "label": "Không bao giờ, ở mọi chế độ:",
-          "text": "nâng chính sách này, tạo khóa tài khoản dịch vụ, đổi mật khẩu, email hoặc MFA của một người, hiển thị bí mật đã lưu, mở phiên chế độ Admin, hoặc đọc lịch sử truy vấn của người khác."
+          "text": "Thay đổi chính sách truy cập MCP, tạo khóa tài khoản dịch vụ, đổi mật khẩu, email hoặc MFA của người dùng, hiển thị bí mật đã lưu, mở phiên chế độ Admin, đọc hoặc xuất nhật ký kiểm toán, hoặc đọc lịch sử truy vấn của người dùng khác"
         },
-        "heading": "{{mode}} cho phép",
-        "hide-details": "Ẩn chi tiết",
+        "heading": "Chính sách này cho phép",
+        "heading-refused": "Chính sách này không cho phép",
         "mark": {
           "allowed": "Được phép",
           "refused": "Không được phép"
         },
         "row": {
-          "approval-rules": {
-            "details": "Thêm, xóa, sắp xếp lại hoặc thay đổi các quy tắc quyết định ai phê duyệt một thay đổi cơ sở dữ liệu · Mỗi thay đổi được xác nhận trong ứng dụng MCP của người dùng trước khi được thực hiện · Quy tắc dự phòng và quy tắc cho các loại Issue khác giữ nguyên",
-            "title": "Quản lý quy tắc phê duyệt thay đổi cơ sở dữ liệu"
-          },
           "approve": {
-            "details": "Mỗi quyết định được xác nhận trong ứng dụng MCP của người dùng trước khi được thực hiện · Yêu cầu vai trò được quyết định trên bảng điều khiển · Các quy tắc phê duyệt và thiết lập tự phê duyệt của dự án vẫn áp dụng, như trên bảng điều khiển",
             "title": "Phê duyệt hoặc từ chối Issue"
           },
+          "data-access": {
+            "title": "Quản lý quyền truy cập dữ liệu: các lượt cấp quyền truy cập và miễn trừ che giấu"
+          },
           "export": {
-            "details": "Xuất kết quả dưới dạng tệp. Dữ liệu rời khỏi Bytebase.",
             "title": "Xuất kết quả truy vấn"
           },
-          "manage": {
-            "details": "Đồng bộ phiên bản và cơ sở dữ liệu · Truy vấn đã lưu",
-            "title": "Quản lý vận hành cơ sở dữ liệu"
+          "instances": {
+            "title": "Thêm và đồng bộ phiên bản và cơ sở dữ liệu"
           },
-          "masking-exemptions": {
-            "details": "Miễn che giấu cho một thành viên trên một cơ sở dữ liệu, lược đồ, bảng hoặc cột, hoặc trên mọi cơ sở dữ liệu của dự án, có thể đặt thời hạn · Mỗi miễn trừ và mỗi lần thu hồi được xác nhận trong ứng dụng MCP của người dùng trước khi thực hiện · Dữ liệu được miễn trừ hiển thị không che trong kết quả truy vấn và xuất",
-            "title": "Cấp hoặc thu hồi miễn trừ che giấu"
+          "policies": {
+            "title": "Thay đổi chính sách: quy tắc phê duyệt, quy tắc che giấu và cài đặt cấp quyền truy cập"
           },
           "propose": {
-            "details": "Tạo sheet · Tạo và sửa Plan và Issue · Chạy kiểm tra plan và rà soát · Tạo, xóa và khôi phục bản phát hành · Tạo và xóa bản sửa đổi · Tạo khác biệt lược đồ. Chính sách phê duyệt của dự án quyết định liệu một thay đổi có cần phê duyệt hay không",
-            "title": "Đề xuất thay đổi"
+            "title": "Đề xuất và triển khai thay đổi cơ sở dữ liệu"
           },
-          "read-access": {
-            "details": "Ai giữ vai trò nào trong không gian làm việc và các dự án của nó · Nhóm và thành viên của nhóm · Vai trò và quyền của vai trò · Quy tắc che giấu và miễn trừ che giấu · Chính sách triển khai, truy vấn dữ liệu, tag và rà soát · Quy tắc phê duyệt, môi trường, loại ngữ nghĩa và phân loại dữ liệu · Cấp quyền truy cập, kể cả các yêu cầu đang chờ duyệt",
+          "read-changes": {
+            "title": "Đọc kế hoạch, triển khai, Issue và các lượt cấp quyền truy cập"
+          },
+          "read-databases": {
+            "title": "Đọc lược đồ và dữ liệu cơ sở dữ liệu"
+          },
+          "read-policies": {
             "title": "Đọc thành viên, vai trò và chính sách"
           },
-          "read-data": {
-            "details": "Chạy truy vấn chỉ đọc · Ở chế độ Chỉ đọc, toàn bộ yêu cầu bị từ chối trừ khi mọi câu lệnh đều được chứng minh là một truy vấn đọc có trả về dữ liệu; mức độ kiểm tra tùy theo engine, và trên một số engine không câu lệnh nào có thể được chứng minh là đọc · Lịch sử truy vấn của riêng bạn · Truy vấn đã lưu và sheet mà bạn có quyền truy cập",
-            "title": "Đọc dữ liệu bằng cách chạy truy vấn"
-          },
-          "read-schemas": {
-            "details": "Lược đồ · Cơ sở dữ liệu và phiên bản · Dự án và nhóm cơ sở dữ liệu · Danh mục, nhật ký thay đổi và bản sửa đổi · Cấu hình rà soát SQL · Thông tin phiên và không gian làm việc của chính bạn",
-            "title": "Đọc lược đồ và siêu dữ liệu"
-          },
-          "read-workflow": {
-            "details": "Issue và bình luận · Plan và kiểm tra plan · Triển khai, lần chạy tác vụ và nhật ký · Bản phát hành · Xem trước khôi phục",
-            "title": "Đọc quy trình thay đổi"
-          },
-          "request-access": {
-            "details": "Xin cấp quyền truy cập có thời hạn để chạy một câu lệnh cụ thể, có thể kèm xem kết quả chưa che hoặc xuất kết quả; câu lệnh phải là lệnh đọc trong phạm vi engine kiểm tra được · Quyền chỉ bắt đầu sau khi được phê duyệt, và yêu cầu không cần ai phê duyệt sẽ bị từ chối · Quyền chỉ áp dụng khi dự án cho phép cấp quyền truy cập · Thu hồi quyền đang có hiệu lực · Bật hoặc tắt \"Cho phép cấp quyền truy cập\" của dự án, sau khi người dùng xác nhận",
-            "title": "Yêu cầu cấp quyền truy cập"
-          },
-          "run-rollouts": {
-            "details": "Tạo một triển khai · Chạy, bỏ qua hoặc hủy các tác vụ của nó, theo chính sách phê duyệt của dự án",
-            "title": "Chạy triển khai và tác vụ"
+          "read-workspace": {
+            "title": "Đọc dự án, phiên bản và cơ sở dữ liệu"
           },
           "run-statements": {
-            "details": "INSERT, UPDATE, DELETE, CREATE, ALTER, DROP qua truy vấn, trong phạm vi engine và quyền của chính người dùng cho phép · Nếu ứng dụng MCP của người dùng hỗ trợ xác nhận, truy vấn không phải lệnh đọc trong phạm vi engine kiểm tra được chỉ chạy sau khi người dùng xác nhận · Ở các ứng dụng khác, truy vấn như vậy có thể chạy mà không cần hỏi",
             "title": "Chạy câu lệnh DML và DDL"
+          },
+          "saved-queries": {
+            "title": "Quản lý truy vấn đã lưu"
+          },
+          "workload-identities": {
+            "title": "Tạo workload identity cho GitOps"
           }
         },
-        "show-details": "Hiện chi tiết",
-        "stops": {
-          "read": "Chỉ đọc dừng ở đây",
-          "write": "Đọc và ghi dừng ở đây"
-        },
         "summary": {
-          "read-only": "Đọc lược đồ, dữ liệu, quy trình thay đổi, thành viên, vai trò và chính sách; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được gì",
-          "read-write": "Đọc lược đồ, dữ liệu, quy trình thay đổi, thành viên, vai trò và chính sách; đề xuất, yêu cầu và thu hồi truy cập, cấp miễn trừ che giấu, phê duyệt, chạy, xuất và quản lý"
+          "read-only": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, thành viên, vai trò và chính sách; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được gì",
+          "read-write": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, thành viên, vai trò và chính sách; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, quản lý quyền truy cập dữ liệu và truy vấn đã lưu, thêm phiên bản, tạo workload identity và thay đổi chính sách"
         },
         "tier": {
           "read": "đọc",
@@ -3267,8 +4334,8 @@
         }
       },
       "policy": {
-        "audit": "Các thao tác MCP được ghi lại trong nhật ký kiểm toán của Bytebase.",
-        "bound": "Mỗi phiên MCP bị giới hạn bởi quyền Bytebase của người dùng đã kết nối và các thao tác mà engine cơ sở dữ liệu đích hỗ trợ.",
+        "audit": "Mọi thao tác được thực hiện qua MCP sẽ được ghi lại trong nhật ký kiểm toán.",
+        "bound": "Mỗi phiên MCP bị giới hạn bởi quyền Bytebase của người dùng đã kết nối.",
         "current": "Chính sách hiện tại: {{mode}}",
         "description": "{{bound}} {{audit}}",
         "edit": "Sửa chính sách",
@@ -3290,6 +4357,27 @@
             "caption": "Thay đổi dữ liệu và lược đồ",
             "title": "Đọc và ghi"
           }
+        },
+        "projects": {
+          "add": "Thêm dự án",
+          "all": "Tất cả dự án",
+          "allow-all": "Cho phép tất cả dự án",
+          "allow-all-off": "Chỉ các dự án bên dưới. Dự án mới bị loại trừ cho đến khi bạn thêm vào.",
+          "allow-all-on": "Bao gồm cả các dự án được tạo sau này.",
+          "archived": "Đã lưu trữ",
+          "default-description": "Các cơ sở dữ liệu chưa được gán cho dự án nào, kể cả cơ sở dữ liệu mới phát hiện.",
+          "description": "Những dự án mà công cụ AI có thể truy cập.",
+          "empty": "Thêm ít nhất một dự án để lưu. Để chặn mọi dự án, hãy chọn Tắt.",
+          "none-left": "Công cụ AI không thể truy cập dự án nào, vì mọi dự án trong danh sách đã bị xóa.",
+          "remove": "Xóa {{project}}",
+          "remove-column": "Xóa",
+          "search": "Tìm dự án",
+          "some_one": "{{count}} dự án",
+          "some_other": "{{count}} dự án",
+          "title": "Dự án",
+          "view-all": "Công cụ AI có thể truy cập mọi dự án.",
+          "view-selected": "Công cụ AI chỉ có thể truy cập các dự án sau: {{projects}}.",
+          "view-selected-unlisted": "Công cụ AI chỉ có thể truy cập các dự án mà quản trị viên không gian làm việc đã liệt kê."
         },
         "read-failed": {
           "description": "Hãy tải lại để thử lần nữa. Nếu vẫn lỗi, chính sách đã lưu là loại Bytebase không phân tích được và cần người vận hành sửa trực tiếp bản ghi. Trong lúc chưa đọc được, mọi kết nối MCP đều bị từ chối.",
@@ -3361,6 +4449,7 @@
       },
       "grant-access": "Cấp Quyền truy cập",
       "groups": {
+        "delete-title": "Xóa nhóm \"{{name}}\"?",
         "external-readonly": "Nhóm bên ngoài là chỉ đọc.",
         "form": {
           "description": "Mô tả",
@@ -3376,9 +4465,7 @@
         "self": "Nhóm",
         "workspace-domain-required": "Vui lòng thiết lập tên miền không gian làm việc trước."
       },
-      "inactive-service-accounts": "Tài khoản dịch vụ không hoạt động",
       "inactive-users": "Người dùng không hoạt động",
-      "inactive-workload-identities": "Danh tính Workload không hoạt động",
       "invite-email-hint": "Email mời sẽ được gửi đến các thành viên mới.",
       "pending-invite": "Đã mời",
       "reset-service-key": "Đặt lại Khóa Dịch vụ",
@@ -3386,6 +4473,8 @@
       "revoke-access": "Thu hồi Quyền truy cập",
       "revoke-access-alert": "Bạn có chắc muốn thu hồi quyền truy cập?",
       "revoke-allusers-alert": "Thu hồi \"Tất cả người dùng\" sẽ thu hồi các vai trò liên quan từ tất cả người dùng khác trong không gian làm việc của bạn. Bạn có chắc chắn muốn tiếp tục không?",
+      "revoke-member-title": "Thu hồi quyền truy cập của {{name}}?",
+      "revoke-selected-title": "Thu hồi quyền truy cập của thành viên đã chọn ({{count}})?",
       "revoked": "Đã thu hồi",
       "search-member": "Tìm kiếm thành viên",
       "select-account-hint": "Bạn có thể tìm kiếm người dùng và nhóm, hoặc nhập toàn bộ email để chọn tài khoản dịch vụ hoặc danh tính khối lượng công việc.",
@@ -3406,31 +4495,8 @@
       "view-by-roles": "Xem theo vai trò",
       "workload-identities": "Danh tính Workload",
       "workload-identity": "Workload Identity",
-      "workload-identity-advanced": "Cài đặt nâng cao",
-      "workload-identity-all-branches-tags": "Tất cả branch và tag",
-      "workload-identity-allowed-branches-tags": "Branch/Tag được phép",
-      "workload-identity-audience": "Audience",
-      "workload-identity-audience-hint": "Audience mà pipeline của bạn yêu cầu. Các workflow do Bytebase tạo yêu cầu bytebase; hướng dẫn thiết lập yêu cầu giá trị mặc định của nhà cung cấp, vì vậy hãy thêm dòng đó nếu pipeline của bạn dùng nó.",
-      "workload-identity-branch": "Branch",
-      "workload-identity-branch-hint": "Để trống cho tất cả branch",
       "workload-identity-config-rejected": "Bytebase không thể chấp nhận cấu hình này:",
-      "workload-identity-generic-oidc": "OIDC chung",
-      "workload-identity-gitlab-url": "GitLab URL",
-      "workload-identity-gitlab-url-hint": "URL phiên bản GitLab của bạn",
-      "workload-identity-group": "Nhóm / Tên người dùng",
-      "workload-identity-issuer": "Issuer URL",
-      "workload-identity-jwks-url": "URL JWKS",
-      "workload-identity-owner": "Tổ chức / Tên người dùng",
-      "workload-identity-platform": "Nền tảng",
-      "workload-identity-project": "Dự án",
-      "workload-identity-project-hint": "Để trống để cho phép tất cả dự án",
-      "workload-identity-repo": "Repository",
-      "workload-identity-repo-hint": "Để trống cho tất cả repository trong tổ chức",
-      "workload-identity-specific-branch": "Branch cụ thể",
-      "workload-identity-specific-tag": "Tag cụ thể",
-      "workload-identity-subject": "Mẫu Subject",
-      "workload-identity-tag": "Tag",
-      "workload-identity-tag-hint": "Để trống để cho phép tất cả tag"
+      "workload-identity-generic-oidc": "OIDC chung"
     },
     "profile": {
       "display-name": "Tên của bạn",
@@ -3446,9 +4512,8 @@
     },
     "sensitive-data": {
       "algorithms": {
-        "add": "Thêm thuật toán",
-        "edit": "Chỉnh sửa thuật toán",
         "error": {
+          "outer-margin-required": "Độ dài tiền tố hoặc hậu tố phải lớn hơn 0",
           "salt-required": "Yêu cầu muối",
           "slice-invalid-number": "Lát cắt bắt đầu hoặc kết thúc không phải là một số hợp lệ",
           "slice-overlap": "Phạm vi lát cắt không được chồng chéo",
@@ -3471,6 +4536,7 @@
           "suffix-length": "Độ dài hậu tố",
           "type": "Loại che"
         },
+        "legacy": "Cũ",
         "md5-mask": {
           "salt": "Muối",
           "salt-label": "Muối được sử dụng để tạo một hàm băm từ giá trị ban đầu.",
@@ -3483,12 +4549,18 @@
           "slice-start": "Bắt đầu lát cắt",
           "substitution": "Thay thế"
         },
+        "sha256-mask": {
+          "description": "Thay thế giá trị bằng chuỗi băm SHA-256 dạng thập lục phân chữ thường với muối ngẫu nhiên cho mỗi truy vấn.",
+          "self": "Băm (SHA-256)"
+        },
         "table": {
           "masking-type": "Loại che"
         }
       },
-      "apply-masking": "Áp dụng che dữ liệu",
+      "apply-masking": "Đánh dấu nhạy cảm",
+      "catalog-cleanup-pending": "Đã xóa siêu dữ liệu danh mục của {{target}}. Việc dọn các miễn trừ che dữ liệu phù hợp vẫn đang chờ.",
       "classification": {
+        "clear-title": "Xóa phân loại dữ liệu?",
         "empty-classification": "Trường \"classification\" đang trống",
         "guide-classification": "\"classification\" ánh xạ mỗi danh mục theo ID. Danh mục lá phải tham chiếu một số cấp độ; danh mục cha bỏ qua cấp độ.",
         "guide-hierarchy": "ID sử dụng cấu trúc phân cấp ngăn cách bằng dấu gạch ngang (ví dụ, \"1\" là cha, \"1-1\" và \"1-2\" là con của nó).",
@@ -3498,32 +4570,68 @@
         "missing-classification": "Thiếu trường \"classification\"",
         "missing-levels": "Thiếu trường \"levels\""
       },
-      "columns-to-mask": "Các cột cần che",
+      "columns-to-mask": "Các cột cần đánh dấu",
       "global-rules": {
+        "algorithm": "Thuật toán che giấu",
+        "condition": "Điều kiện quy tắc",
         "condition-order": "Thứ tự điều kiện",
+        "configure-algorithm": "Cấu hình thuật toán",
+        "create-rule": "Tạo quy tắc",
+        "default-rules-banner": {
+          "action": "Thêm quy tắc mặc định",
+          "description": "Chưa có quy tắc che giấu toàn cục nào khớp với resource.semantic_type. Thêm 4 quy tắc mặc định để che giấu Email, Số điện thoại, Thẻ tín dụng và các cột được gắn thẻ khác.",
+          "title": "Chưa cấu hình quy tắc che giấu loại ngữ nghĩa mặc định"
+        },
+        "delete-rule": "Xóa quy tắc",
         "delete-rule-tip": "Xóa quy tắc này?",
-        "description": "Sử dụng quy tắc toàn cục để áp dụng che giấu hàng loạt, ví dụ: tất cả các cột có tên là \"email\" sẽ được che bằng loại ngữ nghĩa cụ thể và áp dụng thuật toán che.",
+        "description": "Định nghĩa các quy tắc che giấu toàn cục để áp dụng trực tiếp thuật toán che giấu cho các cột khớp với điều kiện như tên cột, loại ngữ nghĩa hoặc cấp độ phân loại.",
+        "edit-rule": "Chỉnh sửa {{name}}",
+        "edit-rule-tooltip": "Chỉnh sửa quy tắc",
         "error": {
           "invalid-condition": "Điều kiện không hợp lệ",
-          "missing-semantic-type": "Kiểu ngữ nghĩa là bắt buộc"
+          "missing-algorithm": "Hãy cấu hình thuật toán che giấu.",
+          "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại."
         },
-        "re-order": "Sắp xếp lại"
+        "legacy-default-partial": "Che một phần mặc định",
+        "legacy-migration-notice": "Lưu quy tắc này sẽ chuyển sang sử dụng thuật toán che giấu đã cấu hình và xóa tham chiếu loại ngữ nghĩa cũ.",
+        "legacy-preserve-notice": "Quy tắc này đang dùng tham chiếu loại ngữ nghĩa cũ. Lưu thay đổi về tên hoặc điều kiện sẽ giữ nguyên hành vi che giấu hiện tại cho đến khi bạn thay bằng một thuật toán.",
+        "legacy-rule-badge": "Quy tắc loại ngữ nghĩa cũ",
+        "name": "Tên quy tắc",
+        "no-algorithm": "Chưa chọn thuật toán che giấu",
+        "re-order": "Sắp xếp lại",
+        "replace-algorithm": "Thay bằng thuật toán",
+        "rule-count": "Quy tắc ({{count}})",
+        "save-rule": "Lưu quy tắc"
       },
       "grant-access": "Cấp Quyền truy cập",
       "mark-sensitive-data": "Đánh dấu dữ liệu nhạy cảm",
-      "mark-sensitive-data-description": "Chọn các cột có giá trị cần được ẩn trong kết quả truy vấn.",
+      "mark-sensitive-data-description": "Chọn các cột để gắn thẻ loại ngữ nghĩa nhằm giúp các quy tắc che giấu và chính sách quản trị khớp điều kiện.",
       "never-expires": "Không bao giờ hết hạn",
+      "open-global-masking-rules": "Mở Che giấu toàn cục",
+      "remove-sensitive-column-scope": "Xóa phân loại danh mục cho {{target}}. Thao tác này cũng xóa toàn bộ các miễn trừ che dữ liệu phù hợp của dự án, kể cả các miễn trừ có thể áp dụng cho cột hoặc cơ sở dữ liệu khác. Cột không bị xóa.",
       "remove-sensitive-column-tips": "Hiển thị cột này?",
-      "semantic-type-description": "Kiểu ngữ nghĩa nhóm các cột biểu thị cùng một loại dữ liệu để Bytebase áp dụng cách che nhất quán.",
+      "semantic-type-description": "Loại ngữ nghĩa phân loại các cột biểu thị cùng một loại dữ liệu để Quy tắc che giấu toàn cục khớp nhất quán.",
       "semantic-types": {
+        "built-in": "Tích hợp sẵn",
+        "copy-id": "Sao chép ID loại ngữ nghĩa",
+        "create-title": "Tạo loại ngữ nghĩa",
+        "description-placeholder": "Mô tả tùy chọn về loại dữ liệu này",
+        "edit-title": "Chỉnh sửa loại ngữ nghĩa",
         "error": {
-          "no-changes-to-save": "Không có thay đổi để lưu",
+          "icon-too-large": "Tệp biểu tượng phải có dung lượng tối đa 2 MiB.",
+          "save-failed": "Không thể lưu thay đổi. Bản nháp được giữ lại; hãy thử lại.",
           "title-required": "Tiêu đề là bắt buộc"
         },
-        "label": "Các cột có cùng loại ngữ nghĩa sẽ sử dụng cùng một thuật toán che.",
+        "icon-hint": "PNG, JPG, WebP hoặc SVG tối đa 2 MiB.",
+        "keep-fallback-algorithm": "Giữ thuật toán dự phòng",
+        "label": "Loại ngữ nghĩa gắn thẻ các cột theo danh mục dữ liệu (như email hoặc số điện thoại) để phân loại và khớp điều kiện trong Quy tắc che giấu toàn cục.",
+        "legacy-fallback-algorithm": "Thuật toán dự phòng cũ",
+        "managed-by-rules": "Quản lý bởi Quy tắc che giấu toàn cục",
         "masking-effect": "Hiệu ứng che: {{effect}}",
+        "remove-fallback-algorithm": "Xóa thuật toán dự phòng",
         "select": "Chọn loại ngữ nghĩa",
         "self": "Loại ngữ nghĩa",
+        "summary": "{{custom}} tùy chỉnh · {{builtin}} tích hợp sẵn",
         "table": {
           "delete": "Xóa loại ngữ nghĩa này?",
           "description": "Mô tả",
@@ -3531,8 +4639,13 @@
           "masking-algorithm": "Thuật toán che",
           "semantic-type": "Loại ngữ nghĩa",
           "title": "Tiêu đề"
-        }
-      }
+        },
+        "title-placeholder": "VD: Mã nhân viên"
+      },
+      "unmasked-semantic-type-warning": "Loại ngữ nghĩa này không có thuật toán che giấu tích hợp và hiện chưa có Quy tắc che giấu toàn cục nào khớp với loại ngữ nghĩa. Các cột được đánh dấu sẽ chưa được che giấu cho đến khi có Quy tắc che giấu toàn cục áp dụng.",
+      "unset-catalog-field-description": "Chỉ trường danh mục này bị xóa. Không xóa đối tượng cơ sở dữ liệu hay miễn trừ che dữ liệu.",
+      "unset-classification-title": "Xóa phân loại của {{target}}?",
+      "unset-semantic-type-title": "Xóa kiểu ngữ nghĩa của {{target}}?"
     },
     "sharepoint": {
       "caption": "Ứng dụng Microsoft Entra",
@@ -3566,7 +4679,6 @@
       "mcp": "MCP",
       "members": "Thành viên",
       "members-and-groups": "Thành viên & Nhóm",
-      "profile": "Hồ sơ",
       "security-and-policy": "Bảo mật & Chính sách",
       "sso": "SSO",
       "subscription": "Gói đăng ký",
@@ -3665,15 +4777,15 @@
       "show-shared": "Hiển thị chia sẻ"
     },
     "hint-tips": {
-      "confirm-multi-delete-content": "Các truy vấn đã lưu và thư mục đã chọn sẽ bị xóa vĩnh viễn.",
+      "confirm-multi-delete-scope": "Xóa {{count}} truy vấn đã tải được chọn và {{folderCount}} thư mục? Các truy vấn không được chọn sẽ được giữ và chuyển vào thư mục gốc.",
       "confirm-multi-delete-title": "Xóa các mục đã chọn?",
-      "confirm-to-delete-sheet-title": "Xóa truy vấn đã lưu này?",
-      "confirm-to-duplicate-sheet": "Nhân bản truy vấn đã lưu này?",
-      "delete-all-sheets": "Xóa tất cả",
+      "delete-loaded-sheets": "Xóa truy vấn đã tải ({{count}})",
+      "delete-saved-query-title": "Xóa \"{{name}}\"?",
+      "delete-status-unverified": "Không thể xác minh kết quả xóa. Hãy xác minh trạng thái truy vấn đã lưu trước khi thử xóa hoặc di chuyển thư mục này lần nữa.",
       "duplicate-folder-name-content": "Bạn có muốn hợp nhất tất cả các thư mục con và truy vấn đã lưu vào thư mục hiện có \"{{folder}}\" không?",
       "duplicate-folder-name-title": "Tên thư mục trùng lặp",
       "move-to-root-folder": "Di chuyển đến thư mục gốc",
-      "non-empty-folder-content": "Bạn muốn di chuyển tất cả truy vấn đã lưu vào thư mục gốc hay chỉ xóa chúng?",
+      "non-empty-folder-loaded-content": "Có thể xóa {{count}} truy vấn đã tải hoặc giữ chúng bằng cách chuyển vào thư mục gốc. Các truy vấn chưa tải trong cây này luôn được giữ và chuyển vào thư mục gốc.",
       "non-empty-folder-title": "Thư mục không trống"
     },
     "mine": "Của tôi",
@@ -3705,18 +4817,26 @@
     "access-type-export": "Xuất kết quả truy vấn",
     "access-type-unmask": "Xem dữ liệu nhạy cảm chưa che",
     "activate-access": "Kích hoạt",
-    "activate-confirm": "Bạn có chắc chắn muốn kích hoạt cấp quyền truy cập này không?",
+    "activate-confirm": "Khi được kích hoạt, quyền truy cập này sẽ cho phép chạy truy vấn đã được phê duyệt.",
     "add-a-new-instance": "Thêm phiên bản mới",
     "admin-mode": {
       "exit": "Thoát chế độ quản trị",
       "self": "Chế độ quản trị"
     },
-    "allow-admin-mode-only": "Phiên bản <instance></instance> chỉ có thể truy cập ở chế độ quản trị.",
+    "agent": {
+      "analyze-plan": "Phân tích với Agent",
+      "context-unavailable": "Lần thực thi này không còn khả dụng. Hãy mở kết quả hiện tại và thử lại.",
+      "diagnose-error": "Chẩn đoán với Agent",
+      "error-prompt": "Chẩn đoán lỗi truy vấn này và đề xuất cách sửa mà không chạy SQL.",
+      "evidence-sharing-blocked": "Không thể gửi thông tin thực thi khi cơ sở dữ liệu hoặc chính sách sao chép dữ liệu không khả dụng, bị hạn chế hoặc đang được kiểm tra.",
+      "plan-prompt": "Phân tích kế hoạch thực thi này và đề xuất cải tiến an toàn mà không chạy SQL."
+    },
     "and-more-grant": "… và {{count}} cấp quyền nữa",
     "and-more-grants": "… và {{count}} cấp quyền nữa",
     "and-n-more-databases": "và {{n}} cơ sở dữ liệu khác",
     "batch-export": {
       "failed-for-db": "Không xuất được dữ liệu cho {{db}}",
+      "lookup-failed": "Không thể kiểm tra quyền xuất cho lô này.",
       "partial": "Xuất hàng loạt một phần",
       "self": "Xuất hàng loạt",
       "tooltip": "Chọn tối đa {{max}} cơ sở dữ liệu để xuất hàng loạt kết quả truy vấn mới nhất"
@@ -3758,6 +4878,8 @@
     "data-explorer-filter-placeholder": "Nhập điều kiện truy vấn, ví dụ WHERE c.id = \"1\"",
     "data-explorer-mongodb-filter-placeholder": "Nhập tài liệu bộ lọc, ví dụ { \"status\": \"active\" }",
     "data-explorer-sql-filter-placeholder": "Nhập điều kiện truy vấn, ví dụ WHERE id = 1",
+    "database-discovery-empty": "Không có cơ sở dữ liệu nào khả dụng trong dự án này.",
+    "database-discovery-unavailable": "Không thể tải cơ sở dữ liệu của dự án này. Vui lòng thử lại.",
     "ddl-dml-requires-data-change-plan": "Để thực thi câu lệnh DDL/DML trong <environment></environment>, vui lòng gửi Kế hoạch Thay đổi Dữ liệu để được phê duyệt.",
     "download-as-file": "Tải xuống dưới dạng {{file}}",
     "dry-run": "Chạy thử",
@@ -3794,6 +4916,27 @@
     },
     "invalid-database": "Cơ sở dữ liệu không hợp lệ {{database}}",
     "json-view": "Chế độ xem JSON",
+    "landing": {
+      "access-grants-error": "Không thể tải các quyền truy cập của bạn.",
+      "discard-and-open-project": "Hủy thay đổi và mở dự án",
+      "find-database": "Tìm cơ sở dữ liệu",
+      "history-error": "Không thể tải các truy vấn gần đây.",
+      "my-access-grants": "Quyền truy cập của tôi",
+      "no-recent-queries": "Dự án này chưa có lịch sử truy vấn.",
+      "open-project-error": "Không thể mở dự án. Hãy chọn lại dự án.",
+      "open-query": "Mở truy vấn",
+      "open-query-error": "Không thể mở truy vấn này. Quyền truy cập hoặc cơ sở dữ liệu có thể đã thay đổi.",
+      "open-saved-query": "Mở truy vấn đã lưu",
+      "query-database": "Truy vấn cơ sở dữ liệu",
+      "recent-queries": "Truy vấn gần đây",
+      "unavailable": "Bạn không có quyền truy cập danh sách này.",
+      "unsaved-projectless-description": "Các truy vấn được tạo khi chưa chọn dự án không thể khôi phục sau khi chuyển dự án. Hủy chúng và mở dự án này?",
+      "unsaved-projectless-title": "Truy vấn chưa lưu",
+      "view-all": "Xem tất cả",
+      "view-history": "Xem lịch sử",
+      "view-request": "Xem yêu cầu",
+      "workspace": "Không gian làm việc"
+    },
     "last-synced": "Đã đồng bộ lần cuối: <time></time>",
     "loading-data": "Đang tải Dữ liệu...",
     "loading-databases": "Đang tải Cơ sở dữ liệu...",
@@ -4005,6 +5148,7 @@
     "request-unmask": "Yêu cầu bỏ che",
     "result-detail": {
       "cell": "Chi tiết ô",
+      "copy-row": "Sao chép hàng",
       "next-match": "Kết quả tiếp theo",
       "previous-match": "Kết quả trước",
       "search": "Tìm trong chi tiết"
@@ -4014,7 +5158,7 @@
     },
     "result-view-mode": "Chế độ xem kết quả",
     "revoke-access": "Thu hồi",
-    "revoke-confirm": "Bạn có chắc chắn muốn thu hồi cấp quyền truy cập này không?",
+    "revoke-confirm": "Quyền truy cập này sẽ không còn cho phép chạy truy vấn đã được phê duyệt.",
     "rows": {
       "self": "dòng"
     },
@@ -4031,6 +5175,8 @@
       "people-with-access": "Người có quyền truy cập",
       "policy-changed": "Cài đặt chia sẻ đã thay đổi ở nơi khác. Đã tải lại bản mới nhất.",
       "private-hint": "Chỉ bạn và quản trị viên workspace có thể mở truy vấn đã lưu này.",
+      "remove-description": "Thao tác này xóa quyền truy cập của thành viên qua chính sách chia sẻ của truy vấn đã lưu này.",
+      "remove-title": "Xóa quyền truy cập của {{member}}?",
       "share-title": "“{{title}}”",
       "viewer": "Người xem"
     },
@@ -4092,15 +5238,15 @@
     }
   },
   "subscription": {
+    "activated-instances": "Phiên bản đã kích hoạt",
+    "contact-sales": "Liên hệ bán hàng",
     "contact-to-upgrade": "Liên hệ với quản trị viên Không gian làm việc của bạn để nâng cấp gói.",
     "contact-us": "Liên hệ chúng tôi",
     "current": "Gói hiện tại",
-    "description": "Bạn có thể tải lên giấy phép Bytebase của mình để mở khóa các tính năng chuyên nghiệp/doanh nghiệp.",
+    "description": "Tải giấy phép Bytebase lên để kích hoạt các tính năng và hạn mức tương ứng.",
     "disabled-feature": "Tính năng bị vô hiệu hóa",
-    "enterprise-free-trial": "Dùng thử Doanh nghiệp miễn phí {{days}} ngày",
     "expired": "đã hết hạn",
     "expires-at": "Hết hạn vào",
-    "inquire-enterprise-plan": "Yêu cầu gói Doanh nghiệp",
     "instance-assignment": {
       "assign-license": "Gán giấy phép",
       "license": "Giấy phép",
@@ -4110,40 +5256,75 @@
       "project-instance-hint": "Danh sách này chỉ bao gồm các phiên bản trong không gian làm việc. Để quản lý giấy phép của một phiên bản dự án, hãy mở trang chi tiết của phiên bản đó.",
       "require-license": "Yêu cầu giấy phép phiên bản",
       "success-notification": "Đã cập nhật thành công gán giấy phép",
-      "used-and-total-instance": "Giới hạn phiên bản đang hoạt động / Tổng số",
-      "used-and-total-license": "Giấy phép phiên bản đã gán / Tổng số",
-      "used-and-total-user": "Giới hạn người dùng đang hoạt động / Tổng số"
+      "used-and-total-license": "Giấy phép phiên bản đã gán / Tổng số"
     },
+    "license-key": "Khóa giấy phép",
+    "load-failed": "Không thể tải thông tin gói đăng ký.",
+    "manage-assignments": "Quản lý phân bổ",
     "overuse-modal": {
       "description": "Bạn đang sử dụng các tính năng không có trong {{plan}}. Nâng cấp ngay để đảm bảo quyền truy cập liên tục:"
     },
     "overuse-warning": "<neededPlan>{{neededPlan}}</neededPlan> trên {{currentPlan}} sẽ bị hạn chế. Nâng cấp ngay để đảm bảo quyền truy cập liên tục.",
     "plan": {
+      "cloud": {
+        "add": "Thêm chỗ",
+        "billing-failed": "Không thể xác nhận trạng thái thanh toán. Hãy làm mới trước khi thử lại.",
+        "cancel": "Hủy chỗ trả phí",
+        "checkout": "Tiếp tục thanh toán",
+        "decrease": "Bớt một chỗ",
+        "description": "Xem xét các thay đổi cơ sở dữ liệu và kiểm soát quyền truy cập dữ liệu nhạy cảm trong không gian làm việc do Bytebase lưu trữ.",
+        "extra-seats": "Chỗ bổ sung: {{seats}} × {{price}}",
+        "features": "Tính năng đi kèm",
+        "in-use": "Đang dùng {{seats}} chỗ. Vui lòng chọn ít nhất số chỗ này.",
+        "included": "cho {{users}} chỗ đầu tiên",
+        "included-seats": "Chỗ miễn phí: {{seats}}",
+        "increase": "Thêm một chỗ",
+        "instances": "Tối đa {{instances}} phiên bản, bất kể số chỗ.",
+        "invalid-seat-count": "Nhà cung cấp dịch vụ thanh toán đã từ chối số chỗ này. Hãy làm mới trang và chọn số chỗ khác.",
+        "manage": "Quản lý chỗ",
+        "monthly": "Tổng mỗi tháng",
+        "paused": "Thanh toán đang tạm dừng. Chỉ có thể sử dụng các chỗ miễn phí.",
+        "payment-declined": "Thanh toán không thành công. Hãy kiểm tra phương thức thanh toán và làm mới trang trước khi thử lại.",
+        "pending": "Đang chờ xác nhận thay đổi thành {{seats}} chỗ. Giới hạn hiện tại vẫn được áp dụng.",
+        "price": "mỗi chỗ bổ sung mỗi tháng",
+        "price-unavailable": "Không thể tải giá Cloud.",
+        "pricing": "Giá mỗi chỗ",
+        "prorate": "Các chỗ bổ sung sẽ được tính phí ngay cho phần còn lại của kỳ thanh toán này.",
+        "purchased": "Chỗ bổ sung đã mua: {{seats}}",
+        "reduce": "Giới hạn thấp hơn có hiệu lực vào {{date}}.",
+        "renewal-pending": "Đang chờ gia hạn. Bạn có thể thay đổi số chỗ sau khi thanh toán được xác nhận.",
+        "retry-reduction": "Đang dùng {{seats}} chỗ. Thành viên hiện tại vẫn có quyền truy cập khi giới hạn giảm vào kỳ gia hạn.",
+        "scheduled": "Giới hạn sẽ chuyển thành {{seats}} chỗ vào {{date}}.",
+        "title": "Cloud",
+        "total-seats": "Tổng số chỗ",
+        "unavailable": "Hiện không thể mua thêm chỗ.",
+        "unconfirmed": "Thay đổi số chỗ chưa được xác nhận. Làm mới để kiểm tra trạng thái mới nhất."
+      },
       "enterprise": {
-        "desc": "Các tính năng bảo mật, tuân thủ và quyền bổ sung. Hỗ trợ chuyên dụng với SLA.",
-        "label": "",
+        "everything": "Mọi tính năng của gói miễn phí",
+        "limits": "giới hạn chỗ và phiên bản",
+        "masking": "Che dữ liệu và vai trò tùy chỉnh",
+        "sso": "SSO doanh nghiệp và SCIM",
         "title": "Doanh nghiệp"
       },
       "free": {
-        "desc": "Các yếu tố cần thiết cho nhóm để quản lý vòng đời phát triển cơ sở dữ liệu.",
-        "label": "",
+        "docs": "Xem tài liệu",
+        "limits": "{{seats}} chỗ và {{instances}} phiên bản",
+        "name": "Miễn phí",
+        "per-month": "mỗi tháng",
+        "sql": "Đánh giá SQL và trình soạn thảo SQL hỗ trợ AI",
         "title": "Cộng đồng"
       },
-      "team": {
-        "desc": "Nhiều chính sách hơn để chuẩn hóa và tạo điều kiện cộng tác giữa các nhóm.",
-        "label": "",
-        "title": "Pro"
-      },
-      "title": "Cộng đồng",
-      "try": "Bắt đầu dùng thử miễn phí"
+      "legacy-team": {
+        "title": "Team (gói cũ)"
+      }
     },
-    "plan-compare": "So sánh tính năng giữa các gói khác nhau",
+    "plan-compare": "So sánh các gói",
     "plan-features": "Tính năng của {{plan}}",
     "purchase": {
       "accept-terms-prefix": "Tôi chấp nhận",
       "and": "và",
       "billing-period": "Kỳ thanh toán",
-      "cancel": "Hủy đăng ký",
       "cancel-dialog": {
         "comment-label": "Bạn có điều gì khác muốn chia sẻ không? (tùy chọn)",
         "comment-placeholder": "Hãy cho chúng tôi biết thêm để chúng tôi cải thiện...",
@@ -4163,37 +5344,16 @@
         "reason-label": "Tại sao bạn hủy? (bắt buộc)",
         "title": "Hủy đăng ký của bạn"
       },
-      "cancel-pending": "Đăng ký đã bị hủy và sẽ kết thúc vào {{date}}.",
-      "canceled": "Đã hủy đăng ký",
       "custom": "Tùy chỉnh",
-      "discount": {
-        "month-off": "{{value}} tháng miễn phí",
-        "percentage-off": "tháng đầu giảm {{value}}%",
-        "price-off": "giảm ${{value}}"
-      },
-      "enterprise-description": "Mở rộng quy mô doanh nghiệp của bạn một cách an toàn trong khi vẫn tuân thủ.",
-      "free-description": "Được thiết kế cho lập trình viên độc lập, dự án phụ và các thử nghiệm.",
       "manage-invoices": "Quản lý hóa đơn",
-      "next-period-price": "Giá kỳ tiếp theo",
-      "payment-info": "Thông tin thanh toán",
-      "pending-description": "Vui lòng đợi trong khi chúng tôi xác nhận thanh toán. Thường chỉ mất vài giây.",
       "pending-title": "Đang hoàn tất giao dịch...",
-      "per-user-per-month": "/ người dùng / tháng",
       "privacy-policy": "Chính sách bảo mật",
-      "pro-description": "Được xây dựng cho các nhóm tạo ra ứng dụng sẵn sàng cho production.",
-      "seats": "Người dùng",
-      "see-comparison": "Xem so sánh tính năng chi tiết",
-      "subscribe": "Đăng ký ngay",
       "terms-of-service": "Điều khoản dịch vụ",
-      "total-price": "Tổng giá",
       "update": "Cập nhật đăng ký"
     },
-    "request-n-days-trial": "Yêu cầu dùng thử {{days}} ngày (không cần thẻ tín dụng)",
+    "replace-license": "Thay giấy phép",
     "require-subscription": "Tính năng này yêu cầu đăng ký {{requiredPlan}}, vui lòng mua giấy phép Bytebase để mở khóa.",
-    "required-plan-with-trial": "Tính năng này yêu cầu {{requiredPlan}}. {{startTrial}}",
-    "trial-for-days": "Bạn có thể bắt đầu dùng thử miễn phí trong {{days}} ngày - không cần thẻ tín dụng.",
-    "trialing": "đang dùng thử",
-    "try-for-free": "Dùng thử miễn phí",
+    "seats-used": "Chỗ đã dùng",
     "update": {
       "failure": {
         "description": "Vui lòng kiểm tra xem giấy phép của bạn có hợp lệ không.",
@@ -4208,10 +5368,16 @@
     "upgrade-now": "Nâng cấp ngay",
     "upload-license": "Tải lên giấy phép",
     "usage": {
+      "activation-limit": "Giới hạn phiên bản đã kích hoạt",
+      "exceeded": "Đang dùng: {{count}} trên {{limit}}. Yêu cầu thêm: {{increase}}.",
+      "free-activations": "Hãy bỏ gán giấy phép không dùng trước khi kích hoạt thêm phiên bản.",
+      "free-seats": "Hãy giải phóng chỗ hoặc liên hệ quản trị viên thanh toán rồi thử lại.",
       "instance-count": {
-        "runoutof": "Bạn đã hết hạn ngạch {{total}} phiên bản của mình.",
+        "runoutof": "Đã dùng {{count}} trên {{total}} phiên bản. Hãy xóa các phiên bản không dùng rồi thử lại.",
         "title": "Giới hạn số lượng phiên bản"
       },
+      "manage-seats": "Hãy giải phóng chỗ hoặc xem lại giới hạn chỗ rồi thử lại.",
+      "review-seats": "Xem số chỗ",
       "user-count": {
         "remaining": "Tổng hạn ngạch người dùng của bạn là {{total}}, chỉ còn lại {{count}} người dùng.",
         "runoutof": "Bạn đã hết hạn ngạch {{total}} người dùng của mình.",
@@ -4239,7 +5405,7 @@
       },
       "sql-review": {
         "description": "Phân tích câu lệnh SQL để tìm các vấn đề tiềm ẩn và đưa ra khuyến nghị. Bao gồm các quy tắc tích hợp sẵn và các quy tắc tùy chỉnh của bạn.",
-        "self": "Xem xét SQL"
+        "self": "Đánh giá SQL dựa trên quy tắc"
       }
     },
     "created": "Đã tạo",
@@ -4248,6 +5414,25 @@
     },
     "executed-by": "Người thực thi",
     "execution-time": "Thời gian thực thi",
+    "folded": {
+      "about-rows_one": "khoảng {{rows}} hàng",
+      "about-rows_other": "khoảng {{rows}} hàng",
+      "all-applied_one": "Đã áp dụng tất cả {{count}}",
+      "all-applied_other": "Đã áp dụng tất cả {{count}}",
+      "already-applied_one": "{{count}} đã áp dụng trước đó",
+      "already-applied_other": "{{count}} đã áp dụng trước đó",
+      "applying_one": "Đang áp dụng {{count}} tệp",
+      "applying_other": "Đang áp dụng {{count}} tệp",
+      "kind-ddl": "DDL",
+      "kind-dml": "DML",
+      "kind-mixed": "Hỗn hợp",
+      "nothing-to-apply": "Không có gì để áp dụng",
+      "scheduled": "đã lên lịch",
+      "skipped-by": "{{user}} đã bỏ qua",
+      "started": "bắt đầu lúc {{time}}",
+      "to-apply_one": "{{count}} cần áp dụng",
+      "to-apply_other": "{{count}} cần áp dụng"
+    },
     "no-cancelable-tasks": "Không có tác vụ nào có thể hủy",
     "no-permission": "Không có quyền thực hiện hành động này",
     "no-runnable-tasks": "Không có tác vụ nào có thể chạy được",
@@ -4270,6 +5455,7 @@
     "select-task": "Chọn tác vụ",
     "skip-prior-backup": "Bỏ qua sao lưu trước",
     "skip-prior-backup-description": "Bỏ qua sao lưu dữ liệu tự động trước khi áp dụng thay đổi",
+    "skip-reason-required": "Nhập lý do bỏ qua tác vụ.",
     "skip-task": "Bỏ qua nhiệm vụ | Bỏ qua nhiệm vụ",
     "skipped-no-reason": "Không có lý do",
     "started": "Bắt đầu",
@@ -4335,11 +5521,71 @@
       }
     },
     "run-number": "Lần chạy #{{number}}",
+    "spine": {
+      "already-applied_one": "{{count}} tệp đã được áp dụng cho cơ sở dữ liệu này",
+      "already-applied_other": "{{count}} tệp đã được áp dụng cho cơ sở dữ liệu này",
+      "as-of": "Tính đến lúc tạo triển khai, {{time}}; lần chạy sẽ kiểm tra lại cơ sở dữ liệu.",
+      "count": {
+        "already-applied": "{{count}} đã áp dụng trước đó",
+        "applied": "{{count}} đã áp dụng",
+        "canceled": "{{count}} đã hủy",
+        "failed": "{{count}} thất bại",
+        "files_one": "{{count}} tệp",
+        "files_other": "{{count}} tệp",
+        "pending": "{{count}} đang chờ",
+        "running": "{{count}} đang chạy"
+      },
+      "load": {
+        "all": "Tải tất cả ({{count}})",
+        "applied": "Tải {{count}} đã áp dụng",
+        "files": "Tải {{count}} tệp",
+        "more-applied": "Tải thêm {{count}} đã áp dụng",
+        "more-files": "Tải thêm {{count}} tệp",
+        "more-pending": "Tải thêm {{count}} đang chờ",
+        "pending": "Tải {{count}} đang chờ"
+      },
+      "no-statement": "Không xác định được câu lệnh cho lỗi này.",
+      "not-applied": "Chưa áp dụng",
+      "planned_one": "Kế hoạch khi tạo rollout · {{count}} tệp sẽ áp dụng",
+      "planned_other": "Kế hoạch khi tạo rollout · {{count}} tệp sẽ áp dụng",
+      "revision-deleted": "Bản sửa đổi trước đó đã bị {{user}} xóa vào {{date}}",
+      "revision-deleted-after-rollout": "Bản sửa đổi trước đó đã bị xóa sau khi tạo lượt triển khai này",
+      "revisions-on": "Các bản sửa đổi trên {{database}}",
+      "run-failed": "Chạy thất bại",
+      "status": {
+        "applied": "Đã áp dụng",
+        "applied-again": "Đã áp dụng lại",
+        "canceled": "Đã hủy",
+        "failed": "Thất bại",
+        "running": "Đang chạy"
+      },
+      "will-apply": "Sẽ áp dụng",
+      "will-apply-again": "Sẽ áp dụng lại · bản sửa đổi đã bị xóa"
+    },
     "status": {
       "enqueued": "Đang chờ thực thi.",
       "enqueued-with-rollout-time": "Đang chờ thực thi sau {{time}}.",
       "waiting-max-tasks-per-rollout": "Đang chờ các tác vụ khác hoàn thành. Đã đạt đến giới hạn số lượng tác vụ đang chạy tối đa cho mỗi lần triển khai. Báo cáo gần nhất lúc {{time}}."
     }
+  },
+  "time-range": {
+    "add-time": "Thêm giờ",
+    "all-time": "Toàn bộ thời gian",
+    "clear": "Xóa khoảng thời gian",
+    "end-day": "Kết thúc",
+    "from-time": "Giờ bắt đầu, định dạng 24 giờ",
+    "invalid-time": "Dùng định dạng 24 giờ, ví dụ 09:30.",
+    "last-12-months": "12 tháng qua",
+    "last-3-months": "3 tháng qua",
+    "last-30-days": "30 ngày qua",
+    "last-6-months": "6 tháng qua",
+    "last-7-days": "7 ngày qua",
+    "quick-ranges": "Khoảng nhanh",
+    "remove-time": "Bỏ giờ",
+    "start-day": "Bắt đầu",
+    "to-before-from": "Thời điểm kết thúc sớm hơn thời điểm bắt đầu.",
+    "to-time": "Giờ kết thúc, định dạng 24 giờ",
+    "today": "Hôm nay"
   },
   "two-factor": {
     "description": "Xác thực hai yếu tố cung cấp một lớp bảo mật bổ sung cho các tài khoản thành viên. Khi đăng nhập, bạn sẽ được yêu cầu nhập mã bảo mật do Ứng dụng xác thực của bạn tạo.",
@@ -4391,6 +5637,117 @@
       "self": "Bí mật hai yếu tố của bạn"
     }
   },
+  "workload-identity": {
+    "account": {
+      "description-project": "Các job đăng nhập sẽ hoạt động dưới tài khoản này trong dự án {{project}}.",
+      "description-workspace": "Các job đăng nhập sẽ hoạt động dưới tài khoản này trong không gian làm việc này.",
+      "display-name": "Tên hiển thị",
+      "display-name-hint": "Hiển thị trong danh sách thành viên. Để trống sẽ dùng tên email.",
+      "email-hint": "Workflow của bạn đăng nhập bằng email này. Không thể thay đổi sau.",
+      "email-invalid": "Dùng chữ cái, chữ số, dấu chấm, gạch nối và gạch dưới.",
+      "email-required": "Nhập tên cho email.",
+      "email-used": "Đã được một danh tính khối lượng công việc khác sử dụng.",
+      "no-permission-project": "Bạn không thể cấp vai trò trong dự án này. Danh tính được tạo không có vai trò và không làm được gì cho đến khi chủ dự án cấp vai trò.",
+      "no-permission-workspace": "Bạn không thể cấp vai trò trong không gian làm việc này. Danh tính được tạo không có vai trò và không làm được gì cho đến khi quản trị viên không gian làm việc cấp vai trò.",
+      "question": "Nó là ai trong Bytebase?",
+      "role-hint-project": "Những gì tài khoản có thể làm trong dự án này. GitOps Service Agent là vai trò mà các workflow GitOps cần.",
+      "role-hint-workspace": "Những gì tài khoản có thể làm trong mọi dự án của không gian làm việc này.",
+      "role-required": "Chọn một vai trò."
+    },
+    "continue": "Tiếp tục",
+    "create-title": "Tạo danh tính khối lượng công việc",
+    "done": {
+      "description-oidc-project": "Các token có subject khớp {{pattern}} giờ có thể đăng nhập vào dự án {{project}} bằng danh tính này.",
+      "description-oidc-workspace": "Các token có subject khớp {{pattern}} giờ có thể đăng nhập vào không gian làm việc này bằng danh tính này.",
+      "description-project": "Các job trong {{target}} giờ có thể đăng nhập vào dự án {{project}} bằng danh tính này.",
+      "description-workspace": "Các job trong {{target}} giờ có thể đăng nhập vào không gian làm việc này bằng danh tính này.",
+      "email-hint": "Đặt nó làm <code>BYTEBASE_WORKLOAD_IDENTITY</code> trong workflow của bạn. Các workflow tạo từ trang GitOps đã dùng nó.",
+      "external-url-placeholder": "URL bên ngoài chưa được đặt, nên tệp này dùng giá trị giữ chỗ. Thay {{placeholder}} bằng địa chỉ mà các job CI của bạn truy cập được, hoặc đặt URL bên ngoài.",
+      "github-caption": "Commit tệp này trên bất kỳ nhánh nào của {{repository}} và push. Nó chạy khi tệp này thay đổi, không phải mỗi lần push. Job xanh nghĩa là danh tính đăng nhập được; job đỏ in ra lý do Bytebase từ chối token.",
+      "gitlab-caption": "Commit nó trên bất kỳ nhánh nào và nhấn Chạy trên job trong pipeline.",
+      "gitlab-file-hint": "thêm job này",
+      "role-not-granted": "Danh tính đã được tạo nhưng vai trò chưa được cấp: {{error}}. Hãy cấp trên trang Thành viên.",
+      "target-any-project": "mọi dự án trong {{owner}}",
+      "target-any-repository": "mọi kho mã của {{owner}}",
+      "test-description": "Chạy workflow này một lần để xác nhận danh tính hoạt động trước khi phụ thuộc vào nó.",
+      "test-title": "Kiểm tra đăng nhập",
+      "title": "Đã tạo danh tính khối lượng công việc",
+      "title-updated": "Đã lưu thay đổi",
+      "updated-oidc-project": "Từ lần chạy tiếp theo, các token có subject khớp {{pattern}} có thể đăng nhập vào dự án {{project}} bằng danh tính này.",
+      "updated-oidc-workspace": "Từ lần chạy tiếp theo, các token có subject khớp {{pattern}} có thể đăng nhập vào không gian làm việc này bằng danh tính này.",
+      "updated-project": "Từ lần chạy tiếp theo, các job trong {{target}} có thể đăng nhập vào dự án {{project}} bằng danh tính này.",
+      "updated-workspace": "Từ lần chạy tiếp theo, các job trong {{target}} có thể đăng nhập vào không gian làm việc này bằng danh tính này."
+    },
+    "edit-banner": "Đang chỉnh sửa {{email}}. Thay đổi có hiệu lực từ lần đăng nhập tiếp theo.",
+    "edit-title": "Chỉnh sửa danh tính khối lượng công việc",
+    "optional": "(tùy chọn)",
+    "rail": {
+      "account": "Tài khoản",
+      "done": "Hoàn tất",
+      "label": "Các bước",
+      "repositories": "Kho mã",
+      "subject": "Subject",
+      "token-source": "Nguồn token"
+    },
+    "repositories": {
+      "any-environment-warning": "Chỉ các job chạy trong một môi trường mới đăng nhập được. Job không có môi trường, như job xem xét SQL, sẽ thất bại.",
+      "description": "Mọi job trong các kho mã khớp đều có thể đăng nhập. Job từ tài khoản khác không bao giờ có thể.",
+      "environment-warning": "Chỉ các job có <code>environment: {{environment}}</code> mới đăng nhập được. Job không có môi trường, như job xem xét SQL, sẽ thất bại.",
+      "github-pattern-editing-hint": "Chủ sở hữu, ID chủ sở hữu và Kho mã phía trên cập nhật theo nội dung bạn nhập. Đổi một trường sau đó chỉ thay phần của chính nó trong mẫu. Đặt lại sẽ tạo lại mẫu từ các trường.",
+      "gitlab-pattern-editing-hint": "Nhóm và Dự án phía trên cập nhật theo nội dung bạn nhập. Đổi một trường sau đó chỉ thay phần của chính nó trong mẫu. Đặt lại sẽ tạo lại mẫu từ các trường.",
+      "group": "Nhóm",
+      "group-hint": "Nhóm (hoặc người dùng) sở hữu dự án.",
+      "group-required": "Nhập nhóm.",
+      "name-invalid": "Dùng tên không chứa khoảng trắng, *, :, @ hoặc /.",
+      "oidc-pattern-hint": "Phải bằng <code>sub</code> của token. Kết thúc bằng <code>*</code> để khớp theo tiền tố.",
+      "oidc-question": "Những token nào có thể đăng nhập?",
+      "owner": "Chủ sở hữu",
+      "owner-hint": "Tổ chức (hoặc người dùng) sở hữu kho mã.",
+      "owner-id": "ID chủ sở hữu",
+      "owner-id-hint": "Lấy bằng <code>gh api users/{{owner}} --jq .id</code>. ID không bao giờ thay đổi, kể cả khi tài khoản được đổi tên.",
+      "owner-id-invalid": "Chỉ dùng chữ số.",
+      "owner-id-note": "Nếu không có nó, quy tắc chỉ tin vào tên. Nếu tài khoản bị đổi tên hoặc bị xóa, bất kỳ ai cũng có thể đăng ký tên đó và đăng nhập bằng danh tính này.",
+      "owner-id-note-link": "Nhật ký thay đổi của GitHub",
+      "owner-id-note-title": "ID chủ sở hữu bảo vệ quy tắc này khỏi việc tái sử dụng tên",
+      "owner-required": "Nhập chủ sở hữu.",
+      "pattern-hint": "Được tạo từ các trường phía trên. Chỉ chỉnh sửa cho quy tắc mà các trường không biểu diễn được.",
+      "pattern-required": "Nhập mẫu subject.",
+      "pattern-unreadable": "Các trường phía trên không đọc được mẫu này nên đã bị tắt, và mẫu chỉ được so khớp theo tiền tố. Đặt lại sẽ tạo lại mẫu từ các trường.",
+      "project": "Dự án",
+      "project-hint": "Để trống để khớp mọi dự án trong nhóm.",
+      "project-invalid": "Dùng đường dẫn không chứa khoảng trắng, *, : hoặc @.",
+      "question": "Những kho mã nào có thể đăng nhập?",
+      "repo-required": "Mẫu chỉ định nhiều hơn kho mã. Hãy đặt lại mẫu trước khi xóa kho mã.",
+      "repository": "Kho mã",
+      "repository-hint": "Để trống để khớp mọi kho mã của chủ sở hữu.",
+      "subject-pattern": "Mẫu subject"
+    },
+    "token-source": {
+      "audiences": "Đối tượng",
+      "audiences-hint": "Đối tượng của token phải là một trong các giá trị này. Workflow từ trang GitOps yêu cầu <code>bytebase</code>.",
+      "audiences-placeholder": "Nhập rồi nhấn Enter",
+      "audiences-required": "Thêm ít nhất một đối tượng.",
+      "description": "Chọn nhà cung cấp CI ký token cho các job. Danh tính khối lượng công việc cho phép các job đó đăng nhập Bytebase mà không cần lưu bí mật.",
+      "github-issuer-hint": "Chỉ thay đổi khi dùng GitHub Enterprise Server, GHE.com hoặc nhà phát hành tùy chỉnh của doanh nghiệp.",
+      "github-note": "GitHub ký token của mọi job Actions bằng một nhà phát hành toàn cục duy nhất. Không cần cấu hình gì phía GitHub.",
+      "github-subtitle": "Workflow CI/CD",
+      "github-title": "GitHub Actions",
+      "gitlab-issuer-hint": "Chỉ thay đổi khi dùng phiên bản GitLab tự quản lý, thành URL của phiên bản đó.",
+      "gitlab-note": "GitLab ký token của mọi job với URL của phiên bản GitLab làm nhà phát hành. Không cần cấu hình gì phía GitLab.",
+      "gitlab-subtitle": "gitlab.com hoặc tự quản lý",
+      "gitlab-title": "GitLab CI",
+      "issuer": "URL nhà phát hành",
+      "issuer-required": "Nhập URL nhà phát hành.",
+      "jwks-url": "URL JWKS",
+      "jwks-url-hint": "Nơi Bytebase tải khóa công khai của nhà phát hành. Để trống nếu nhà phát hành công bố <code>/.well-known/openid-configuration</code>.",
+      "oidc-audiences-hint": "Đối tượng của token phải là một trong các giá trị này.",
+      "oidc-subtitle": "Dùng nhà phát hành của riêng bạn",
+      "oidc-title": "OIDC khác",
+      "provider-required": "Chọn nguồn của token.",
+      "question": "Các job CI của bạn lấy token từ đâu?",
+      "remove-audience": "Xóa {{audience}}"
+    }
+  },
   "workspace-setup": {
     "continue": "Tiếp tục",
     "elsewhere": {
@@ -4402,42 +5759,39 @@
     "goal": {
       "change": {
         "description": "Viết một thay đổi schema hoặc một bản sửa dữ liệu, để SQL review kiểm tra, rồi triển khai lên cơ sở dữ liệu.",
-        "finish-line": "Đích đến: một thay đổi đã qua SQL review và được triển khai",
         "title": "Lập kế hoạch, review và triển khai một thay đổi cơ sở dữ liệu"
       },
-      "description": "Chọn điều đã đưa bạn đến đây. Chúng tôi sẽ gợi ý nó đầu tiên khi thiết lập xong.",
+      "description": "Chọn điều đưa bạn đến đây.",
       "explore": {
-        "description": "Chúng tôi sẽ gợi ý một truy vấn nhanh để bắt đầu. Bạn có thể chọn hướng đi sau.",
+        "description": "Bạn có thể chọn hướng đi sau.",
         "title": "Chưa chắc, chỉ đang khám phá"
       },
       "query": {
         "description": "Chạy SQL trên cơ sở dữ liệu từ trình soạn thảo, mọi câu lệnh đều được ghi vào lịch sử truy vấn.",
-        "finish-line": "Đích đến: một kết quả truy vấn từ cơ sở dữ liệu",
         "title": "Truy vấn dữ liệu có kiểm soát"
       },
-      "required": "Chọn một mục để tiếp tục",
       "title": "Bạn muốn làm gì trước?"
     },
     "optional": "tùy chọn",
     "panel": {
       "connected-after-setup": "Kết nối sau khi thiết lập",
+      "masked": "Đã che",
       "own-databases": "Các cơ sở dữ liệu của nó",
       "own-instance": "Phiên bản của bạn",
+      "query-recorded": "3 hàng. Đã ghi vào lịch sử truy vấn.",
       "sample-database": "Cơ sở dữ liệu mẫu",
       "sample-instance": "Phiên bản dự án mẫu",
       "workspace": "Không gian làm việc"
     },
     "project": {
       "database-title": "Cơ sở dữ liệu cho {{project}}",
-      "description": "Bytebase cần một cơ sở dữ liệu để hoạt động. Đặt tên cho dự án sẽ chứa nó, rồi chọn nguồn của cơ sở dữ liệu đầu tiên.",
+      "description": "Dự án nhóm các cơ sở dữ liệu mà một nhóm làm việc cùng, kèm thành viên và chính sách.",
       "exists": "Dự án này đã tồn tại. Đổi tên trong phần cài đặt của dự án.",
       "name": "Tên dự án",
-      "name-hint": "Dự án nhóm các cơ sở dữ liệu mà một nhóm làm việc cùng, kèm thành viên và chính sách. Mọi thay đổi và truy vấn đều diễn ra trong một dự án.",
-      "name-optional-note": "Để trống để tạo dự án sau.",
       "name-placeholder": "Thanh toán, Nền tảng dữ liệu, Công cụ nội bộ",
       "name-required": "Nhập tên dự án",
       "own": {
-        "description": "Phiên bản là máy chủ cơ sở dữ liệu của bạn. Thiết lập hoàn tất trước; sau đó bạn kết nối nó từ {{project}}.",
+        "description": "Phiên bản là máy chủ cơ sở dữ liệu của bạn. Sau đó bạn kết nối nó từ {{project}}.",
         "title": "Kết nối phiên bản của tôi sau khi thiết lập"
       },
       "sample": {
@@ -4449,8 +5803,8 @@
         "unavailable": "Cơ sở dữ liệu mẫu không có sẵn trên máy chủ này.",
         "used": "Không gian làm việc này đã dùng cơ sở dữ liệu mẫu của mình."
       },
-      "skip": "Để sau",
-      "title": "Tạo dự án và chọn cơ sở dữ liệu",
+      "skip": "Hoàn tất mà không tạo dự án",
+      "title": "Tạo dự án đầu tiên của bạn",
       "your-project": "dự án của bạn"
     },
     "steps": {
@@ -4464,16 +5818,17 @@
       "address-own": "Địa chỉ của chính bạn",
       "address-placeholder": "name@company.com",
       "address-placeholder-more": "Địa chỉ khác",
-      "description": "Một câu hỏi trước khi hoàn tất.",
       "failed": {
         "invitees": "Không thể thêm những người bạn đã liệt kê.",
         "names": "Không thể lưu tên của bạn và tên không gian làm việc.",
         "project": "Không thể tạo {{project}}.",
-        "sample": "Không thể chuẩn bị cơ sở dữ liệu mẫu."
+        "sample": "Không thể chuẩn bị cơ sở dữ liệu mẫu.",
+        "workspace-name": "Không thể lưu tên không gian làm việc."
       },
       "finish": "Hoàn tất",
       "finish-invite_one": "Gửi {{count}} lời mời và hoàn tất",
       "finish-invite_other": "Gửi {{count}} lời mời và hoàn tất",
+      "finish-without-invites": "Hoàn tất mà không mời",
       "finish-without-sample": "Hoàn tất mà không dùng mẫu",
       "finishing": "Đang thiết lập…",
       "invite-teammates": "Mời đồng đội",
@@ -4484,8 +5839,9 @@
       "progress": "Đang tạo {{project}}…",
       "progress-sample": "Đang tạo {{project}} và cơ sở dữ liệu mẫu…",
       "remove-address": "Xóa {{email}}",
+      "seats": "Số chỗ mới cần dùng: {{needed}}. Còn trống: {{available}}.",
+      "seats-short": "Xóa bớt địa chỉ hoặc hoàn tất mà không mời ai.",
       "size": "Bao nhiêu người sẽ dùng Bytebase?",
-      "size-required": "Chọn quy mô nhóm để hoàn tất",
       "sizes": {
         "11-50": "11–50",
         "2-10": "2–10",
@@ -4493,17 +5849,17 @@
         "51-200": "51–200",
         "just-me": "Chỉ mình tôi"
       },
-      "title": "Nhóm của bạn",
       "try-again": "Thử lại"
     },
     "workspace": {
       "default-name": "Không gian làm việc của {{name}}",
       "default-name-anonymous": "Không gian làm việc của tôi",
-      "description": "Bytebase sẵn sàng khi có một không gian làm việc, một dự án và một cơ sở dữ liệu.",
+      "description": "Không gian làm việc chứa các dự án, cơ sở dữ liệu và thành viên của bạn.",
       "name-placeholder": "Nhập tên của bạn",
-      "title": "Thiết lập không gian làm việc",
+      "name-required": "Nhập tên của bạn",
+      "skip": "Bỏ qua thiết lập",
+      "title": "Đặt tên cho không gian làm việc",
       "workspace-name": "Tên không gian làm việc",
-      "workspace-name-hint": "Mọi người bạn thêm đều tham gia không gian làm việc này.",
       "workspace-name-placeholder": "Thường là công ty của bạn",
       "workspace-name-required": "Nhập tên không gian làm việc"
     }

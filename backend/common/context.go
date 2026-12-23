@@ -15,7 +15,25 @@ const (
 	UserContextKey ContextKey = iota
 	AuthContextKey
 	WorkspaceIDContextKey
+	permissionDeniedContextKey
 )
+
+// WithSetPermissionDenied registers a callback that SetPermissionDenied calls.
+// The audit interceptor registers it, because a value a check puts on the
+// context cannot travel back out of the call that made it.
+func WithSetPermissionDenied(ctx context.Context, setPermissionDenied func()) context.Context {
+	return context.WithValue(ctx, permissionDeniedContextKey, setPermissionDenied)
+}
+
+// SetPermissionDenied reports that a permission check refused the current
+// request, so the audit interceptor stamps it WARNING. Mark only a verdict about
+// the caller's permission, not an outage, a license gate, a workflow state or an
+// ownership rule.
+func SetPermissionDenied(ctx context.Context) {
+	if setter, ok := ctx.Value(permissionDeniedContextKey).(func()); ok {
+		setter()
+	}
+}
 
 // GetWorkspaceIDFromContext returns the workspace ID from the request context.
 func GetWorkspaceIDFromContext(ctx context.Context) string {
@@ -89,6 +107,13 @@ type DelegatedGrant struct {
 	CorrelationID string
 }
 
+// FederatedIdentity is the issuer and subject of the verified OIDC token a
+// workload identity token was exchanged for.
+type FederatedIdentity struct {
+	Issuer  string
+	Subject string
+}
+
 type AuthContext struct {
 	Audit                  bool
 	AllowWithoutCredential bool
@@ -113,6 +138,10 @@ type AuthContext struct {
 	// on internal-chain requests; nil on the public chain. Presence, not any
 	// field value, marks a request as MCP-originated.
 	DelegatedGrant *DelegatedGrant
+	// FederatedIdentity is the external workload behind a workload identity;
+	// nil for every other caller. It is written to the audit row and never
+	// read for authorization.
+	FederatedIdentity *FederatedIdentity
 }
 
 func GetAuthContextFromContext(ctx context.Context) (*AuthContext, bool) {

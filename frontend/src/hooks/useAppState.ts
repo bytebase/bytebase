@@ -1,22 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import {
-  getProjectResourceId,
-  isConnectAlreadyExists,
-  isDefaultProjectName,
-  useAppStore,
-} from "@/stores/app";
-import type { AppFeatures } from "@/types/appProfile";
+import { isConnectAlreadyExists, useAppStore } from "@/stores/app";
 import type { Permission } from "@/types/iam/permission";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import type { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { resolveEnvironment } from "@/types/v1/environment";
-import { isValidProjectName } from "@/types/v1/project";
 import { unknownUser } from "@/types/v1/user";
-import {
-  storageKeyRecentProjects,
-  workspaceCacheScope,
-} from "@/utils/storage-keys";
 
 export { isConnectAlreadyExists };
 
@@ -60,58 +49,53 @@ export function useSwitchWorkspace() {
   return useAppStore((state) => state.switchWorkspace);
 }
 
-export function useSubscription() {
-  const subscription = useAppStore((state) => state.subscription);
+function useSubscriptionExpiry() {
   const loadSubscription = useAppStore((state) => state.loadSubscription);
-  const uploadLicense = useAppStore((state) => state.uploadLicense);
+  const isExpired = useAppStore((state) => state.isExpired());
   useEffect(() => {
     void loadSubscription();
-  }, [loadSubscription]);
-  return { subscription, uploadLicense };
+  }, [loadSubscription, isExpired]);
+  return isExpired;
+}
+
+export function useSubscription() {
+  const subscription = useAppStore((state) => state.subscription);
+  const isSaaSMode = useAppStore((state) => state.isSaaSMode());
+  const uploadLicense = useAppStore((state) => state.uploadLicense);
+  useSubscriptionExpiry();
+  return { subscription, uploadLicense, isSaaSMode };
 }
 
 export function useSubscriptionState() {
   const subscription = useAppStore((state) => state.subscription);
-  const loadSubscription = useAppStore((state) => state.loadSubscription);
   const uploadLicense = useAppStore((state) => state.uploadLicense);
   const currentPlan = useAppStore((state) => state.currentPlan());
   const isFreePlan = useAppStore((state) => state.isFreePlan());
   const isTrialing = useAppStore((state) => state.isTrialing());
-  const canStartTrial = useAppStore((state) => state.canStartTrial());
-  const startTrial = useAppStore((state) => state.startTrial);
-  const isExpired = useAppStore((state) => state.isExpired());
+  const isExpired = useSubscriptionExpiry();
   const daysBeforeExpire = useAppStore((state) => state.daysBeforeExpire());
-  const trialingDays = useAppStore((state) => state.trialingDays());
-  const showTrial = useAppStore((state) => state.showTrial());
   const expireAt = useAppStore((state) => state.expireAt());
   const instanceCountLimit = useAppStore((state) => state.instanceCountLimit());
   const userCountLimit = useAppStore((state) => state.userCountLimit());
   const instanceLicenseCount = useAppStore((state) =>
     state.instanceLicenseCount()
   );
-  const hasUnifiedInstanceLicense = useAppStore((state) =>
-    state.hasUnifiedInstanceLicense()
+  const hasSplitInstanceLicense = useAppStore((state) =>
+    state.hasSplitInstanceLicense()
   );
-  useEffect(() => {
-    void loadSubscription();
-  }, [loadSubscription]);
   return {
     subscription,
     uploadLicense,
     currentPlan,
     isFreePlan,
     isTrialing,
-    canStartTrial,
-    startTrial,
     isExpired,
     daysBeforeExpire,
-    trialingDays,
-    showTrial,
     expireAt,
     instanceCountLimit,
     userCountLimit,
     instanceLicenseCount,
-    hasUnifiedInstanceLicense,
+    hasSplitInstanceLicense,
   };
 }
 
@@ -169,17 +153,6 @@ export function useIsSaaSMode() {
   return useServerInfo()?.saas ?? false;
 }
 
-export function useAppFeature<T extends keyof AppFeatures>(feature: T) {
-  const value = useAppStore((state) => state.appFeatures[feature]);
-  const loadWorkspaceProfile = useAppStore(
-    (state) => state.loadWorkspaceProfile
-  );
-  useEffect(() => {
-    void loadWorkspaceProfile();
-  }, [loadWorkspaceProfile]);
-  return value;
-}
-
 export function useWorkspaceProfile() {
   const workspaceProfile = useAppStore((state) => state.workspaceProfile);
   const loadWorkspaceProfile = useAppStore(
@@ -209,12 +182,8 @@ export function useEnvironment(name: string | undefined) {
 }
 
 export function usePlanFeature(feature: PlanFeature) {
-  const loadSubscription = useAppStore((state) => state.loadSubscription);
-  const hasFeature = useAppStore((state) => state.hasFeature(feature));
-  useEffect(() => {
-    void loadSubscription();
-  }, [loadSubscription]);
-  return hasFeature;
+  useSubscriptionExpiry();
+  return useAppStore((state) => state.hasFeature(feature));
 }
 
 export function useWorkspacePermission(permission: Permission) {
@@ -230,15 +199,6 @@ export function useWorkspacePermission(permission: Permission) {
   return allowed;
 }
 
-export function useProjectPermission(
-  project: Project | undefined,
-  permission: Permission
-) {
-  return useAppStore((state) =>
-    project ? state.hasProjectPermission(project, permission) : false
-  );
-}
-
 export function useProject(name: string | undefined) {
   const project = useAppStore((state) =>
     name ? state.projectsByName[name] : undefined
@@ -252,40 +212,10 @@ export function useProject(name: string | undefined) {
   return project;
 }
 
-export function useInstance(name: string | undefined) {
-  const instance = useAppStore((state) =>
-    name ? state.instancesByName[name] : undefined
-  );
-  const fetchInstance = useAppStore((state) => state.fetchInstance);
-  useEffect(() => {
-    if (name) {
-      void fetchInstance(name);
-    }
-  }, [fetchInstance, name]);
-  return instance;
-}
-
-export function useGroups() {
-  const groupsByName = useAppStore((state) => state.groupsByName);
-  return useMemo(
-    () =>
-      Object.values(groupsByName).sort((a, b) => a.name.localeCompare(b.name)),
-    [groupsByName]
-  );
-}
-
-export function useGroupByIdentifier(id: string) {
-  return useAppStore((state) => state.getGroupByIdentifier(id));
-}
-
 export function useUserByIdentifier(identifier: string | undefined) {
   return useAppStore((state) =>
     identifier ? state.getUserByIdentifier(identifier) : undefined
   );
-}
-
-export function useRoleByName(name: string | undefined) {
-  return useAppStore((state) => (name ? state.getRoleByName(name) : undefined));
 }
 
 export function useReleaseByName(name: string | undefined) {
@@ -300,30 +230,8 @@ export function useRevisionByName(name: string | undefined) {
   );
 }
 
-export function useChangelogByName(name: string | undefined) {
-  return useAppStore((state) =>
-    name ? state.getChangelogByName(name) : undefined
-  );
-}
-
-export function useServiceAccount(name: string) {
-  return useAppStore(useShallow((state) => state.getServiceAccount(name)));
-}
-
-export function useWorkloadIdentity(name: string) {
-  return useAppStore(useShallow((state) => state.getWorkloadIdentity(name)));
-}
-
 export function useIdentityProviderList() {
   return useAppStore(useShallow((state) => state.identityProviderList()));
-}
-
-export function useIdentityProvider(name: string) {
-  return useAppStore((state) => state.identityProvidersByName[name]);
-}
-
-export function useAccessGrant(name: string) {
-  return useAppStore((state) => state.accessGrantsByName[name]);
 }
 
 export function useProjectList(
@@ -401,59 +309,6 @@ export function useProjectList(
   };
 }
 
-function readRecentProjectNames(scope: string, email: string) {
-  if (!email) return [];
-  try {
-    const raw = localStorage.getItem(storageKeyRecentProjects(scope, email));
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((name): name is string => typeof name === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-export function useRecentProjects({
-  excludeDefault = true,
-}: {
-  excludeDefault?: boolean;
-} = {}) {
-  const currentUser = useOptionalCurrentUser();
-  const isSaaS = useIsSaaSMode();
-  const batchFetchProjects = useAppStore((state) => state.batchFetchProjects);
-  const getProjectByName = useAppStore((state) => state.getProjectByName);
-  const projectsByName = useAppStore((state) => state.projectsByName);
-  const [projectNames, setProjectNames] = useState<string[]>([]);
-
-  const scope = workspaceCacheScope(isSaaS, currentUser?.workspace ?? "");
-  const refreshNames = useCallback(() => {
-    setProjectNames(readRecentProjectNames(scope, currentUser?.email ?? ""));
-  }, [scope, currentUser?.email]);
-
-  useEffect(() => {
-    refreshNames();
-  }, [refreshNames]);
-
-  useEffect(() => {
-    if (projectNames.length > 0) {
-      void batchFetchProjects(projectNames, true);
-    }
-  }, [batchFetchProjects, projectNames]);
-
-  const projects = useMemo(() => {
-    return projectNames
-      .map((name) => getProjectByName(name))
-      .filter((project): project is Project => Boolean(project))
-      .filter((project) => isValidProjectName(project.name))
-      .filter(
-        (project) => !excludeDefault || !isDefaultProjectName(project.name)
-      );
-  }, [excludeDefault, getProjectByName, projectNames, projectsByName]);
-
-  return { projects, refresh: refreshNames };
-}
-
 export function useRecentVisit() {
   useOptionalCurrentUser();
   const recordRecentVisit = useAppStore((state) => state.recordRecentVisit);
@@ -489,14 +344,4 @@ export function useCreateProject() {
     createProject,
     setRecentProject,
   };
-}
-
-export function projectMatchesKeyword(project: Project, keyword: string) {
-  const normalized = keyword.trim().toLowerCase();
-  if (!normalized) return true;
-  return (
-    project.title.toLowerCase().includes(normalized) ||
-    project.name.toLowerCase().includes(normalized) ||
-    getProjectResourceId(project).toLowerCase().includes(normalized)
-  );
 }

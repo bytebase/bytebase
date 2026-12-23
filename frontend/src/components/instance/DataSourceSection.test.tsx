@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { fireEvent, screen } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -8,6 +9,7 @@ import {
   DataSource_AuthenticationType,
   DataSourceType,
   InstanceSchema,
+  Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
 import type { DataSourceEditState, EditDataSource } from "./common";
 import { DataSourceSection } from "./DataSourceSection";
@@ -20,6 +22,7 @@ import { validateDataSource } from "./validation";
 const mocks = vi.hoisted(() => ({
   context: undefined as Record<string, unknown> | undefined,
   checkDataSource: vi.fn((_dataSources: EditDataSource[]) => true),
+  deleteDataSource: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -43,39 +46,8 @@ vi.mock("./DataSourceForm", () => ({
   ),
 }));
 
-vi.mock("@/components/ui/alert", () => ({
-  Alert: ({ description }: { description: React.ReactNode }) => (
-    <div>{description}</div>
-  ),
-}));
-
-vi.mock("@/components/ui/button", () => ({
-  Button: ({
-    children,
-    className,
-    disabled,
-    onClick,
-    type = "button",
-  }: {
-    children: React.ReactNode;
-    className?: string;
-    disabled?: boolean;
-    onClick?: () => void;
-    type?: "button" | "submit" | "reset";
-  }) => (
-    <button
-      className={className}
-      disabled={disabled}
-      onClick={onClick}
-      type={type}
-    >
-      {children}
-    </button>
-  ),
-}));
-
 vi.mock("@/stores/app", () => ({
-  useAppStore: { getState: () => ({ deleteDataSource: vi.fn() }) },
+  useAppStore: { getState: () => ({ deleteDataSource: mocks.deleteDataSource }) },
 }));
 
 vi.mock("@/types", () => ({
@@ -108,6 +80,7 @@ const readonlyDataSource = editDataSource(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  document.body.innerHTML = "";
   mocks.checkDataSource.mockImplementation(() => true);
   mocks.context = {
     instance: create(InstanceSchema, { name: "instances/hive" }),
@@ -131,6 +104,7 @@ beforeEach(() => {
 
 const renderSection = async () => {
   const container = document.createElement("div");
+  document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => {
     root.render(<DataSourceSection />);
@@ -161,6 +135,22 @@ const renderSection = async () => {
 // the open tab renders its own errors. Without the marker the operator sees a
 // dead button and nothing else — the silent failure this whole gate replaces.
 describe("DataSourceSection incomplete markers", () => {
+  test("places the missing read-only source action below its message", async () => {
+    mocks.context = { ...mocks.context, hasReadOnlyDataSource: false };
+    const { container, unmount } = await renderSection();
+    const alert = container.querySelector('[role="alert"]');
+    const button = Array.from(alert?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "common.create"
+    );
+    expect(button).toBeTruthy();
+    expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(button).toHaveClass(
+      "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(button).toHaveClass("border-control-border");
+    expect(alert?.textContent).toContain("data-source.no-read-only-data-source");
+    unmount();
+  });
   test("marks no tab while every data source passes the check", async () => {
     const { tabs, unmount } = await renderSection();
 
@@ -211,6 +201,42 @@ describe("DataSourceSection incomplete markers", () => {
   });
 });
 
+test("saved data-source removal requires contextual confirmation and retains failed deletion", async () => {
+  const { container, unmount } = await renderSection();
+  try {
+    const remove = screen.getByRole("button", { name: "data-source.delete-read-only-data-source" });
+    expect(remove).toHaveClass("h-auto", "pb-2");
+    expect(remove).toHaveTextContent("✕");
+    await act(async () => remove.click());
+    expect(mocks.deleteDataSource).not.toHaveBeenCalled();
+    await act(async () => screen.getByRole("button", { name: "common.cancel" }).click());
+    expect(mocks.deleteDataSource).not.toHaveBeenCalled();
+    expect(remove).toHaveFocus();
+    await act(async () => remove.click());
+    mocks.deleteDataSource.mockRejectedValueOnce(new Error("failed"));
+    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("common.failed");
+    expect(mocks.context?.setDataSourceEditState).not.toHaveBeenCalled();
+    mocks.deleteDataSource.mockResolvedValueOnce(undefined);
+    await act(async () => screen.getByRole("button", { name: "common.delete" }).click());
+    expect(mocks.deleteDataSource).toHaveBeenCalledTimes(2);
+    expect(mocks.context?.setDataSourceEditState).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("common.read-only");
+  } finally { unmount(); }
+});
+
+test("removing an unsaved data-source draft does not prompt or call the server", async () => {
+  mocks.context = { ...mocks.context, readonlyDataSourceList: [{ ...readonlyDataSource, pendingCreate: true }] };
+  const { unmount } = await renderSection();
+  try {
+    await act(async () => screen.getByRole("button", { name: "data-source.delete-read-only-data-source" }).click());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.deleteDataSource).not.toHaveBeenCalled();
+    expect(mocks.context?.setDataSourceEditState).toHaveBeenCalledOnce();
+  } finally { unmount(); }
+});
+
 
 test.each([Engine.SPANNER, Engine.BIGQUERY])(
   "new read-only GCP connections use IAM and require SaaS credentials for engine %s",
@@ -234,3 +260,44 @@ test.each([Engine.SPANNER, Engine.BIGQUERY])(
     } finally {unmount();}
   }
 );
+
+test("new read-only connection on a Neon instance enables TLS and certificate verification by default", async () => {
+  let state: DataSourceEditState = {
+    dataSources: [adminDataSource],
+    editingDataSourceId: "admin",
+  };
+  mocks.context = {
+    ...mocks.context,
+    basicInfo: create(InstanceSchema, {
+      engine: Engine.POSTGRES,
+      vendor: Vendor.NEON,
+    }),
+    adminDataSource: {
+      ...adminDataSource,
+      host: "ep-example.us-east-2.aws.neon.tech",
+      port: "5432",
+      useSsl: true,
+      verifyTlsCertificate: true,
+    },
+    setDataSourceEditState: (
+      update: (previous: DataSourceEditState) => DataSourceEditState
+    ) => {
+      state = update(state);
+    },
+  };
+  const { container, unmount } = await renderSection();
+  try {
+    const add = container.querySelector("svg.lucide-plus")?.closest("button");
+    expect(add).toBeTruthy();
+    await act(async () => {
+      add!.click();
+    });
+    expect(state.dataSources).toHaveLength(2);
+    const draft = state.dataSources[1];
+    expect(draft.type).toBe(DataSourceType.READ_ONLY);
+    expect(draft.useSsl).toBe(true);
+    expect(draft.verifyTlsCertificate).toBe(true);
+  } finally {
+    unmount();
+  }
+});

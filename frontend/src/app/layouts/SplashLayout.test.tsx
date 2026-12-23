@@ -59,6 +59,33 @@ describe("SplashLayout", () => {
     expect(rightColumn).toHaveClass("lg:w-1/2", "lg:flex-none");
   });
 
+  test("keeps the setup wizard's panel in view, one window tall, while the page scrolls", () => {
+    const { container } = renderLayout(AUTH_SETUP_MODULE);
+
+    const [leftColumn] = container.firstElementChild?.children ?? [];
+    expect(leftColumn).toHaveClass("lg:sticky", "lg:top-0", "lg:h-dvh");
+  });
+
+  test.each([
+    { route: AUTH_SIGNIN_MODULE, wide: true, aligned: "centered" },
+    { route: AUTH_SETUP_MODULE, wide: true, aligned: "top" },
+    { route: AUTH_SETUP_MODULE, wide: false, aligned: "top" },
+  ])("aligns the $route page's column to the $aligned (wide: $wide)", ({
+    route,
+    wide,
+    aligned,
+  }) => {
+    const { getByTestId } = renderLayout(route, { wide });
+
+    const column = getByTestId("auth-page").parentElement;
+    if (aligned === "top") {
+      expect(column).toHaveClass("justify-start");
+      expect(column).not.toHaveClass("justify-center");
+    } else {
+      expect(column).toHaveClass("justify-center");
+    }
+  });
+
   test("gives the setup page no slot below lg, where the left column is hidden", () => {
     const { getByTestId, queryByText } = renderLayout(AUTH_SETUP_MODULE, {
       wide: false,

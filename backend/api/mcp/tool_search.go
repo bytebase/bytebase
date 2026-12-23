@@ -117,11 +117,11 @@ func (s *Server) formatService(service string) string {
 	unavailable := s.openAPIIndex.GetUnavailableEndpoints(service)
 	switch {
 	case len(endpoints) > 0 && len(unavailable) > 0:
-		return s.formatEndpoints(endpoints, 0) + "## Not available over MCP\n\n" +
+		return s.formatEndpoints(endpoints) + "## Not available over MCP\n\n" +
 			"These exist in Bytebase, but no MCP session can call them, whatever the user's permissions. " +
 			mcpUnavailableWayOut + "\n\n" + formatRefusals(unavailable)
 	case len(endpoints) > 0:
-		return s.formatEndpoints(endpoints, 0)
+		return s.formatEndpoints(endpoints)
 	case len(unavailable) > 0:
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "%s is not available over MCP: no MCP session can call its operations, whatever the user's permissions. %s\n\n",
@@ -179,28 +179,49 @@ func endpointNote(ep *EndpointInfo) string {
 	case v1connect.SettingServiceUpdateSettingProcedure:
 		return "MCP sessions change only the approval rules for database changes, through the administer_workspace tool, " +
 			"which asks the user to confirm first. call_api is refused for every setting."
+	case v1connect.OrgPolicyServiceUpdatePolicyProcedure:
+		return "MCP sessions change the workspace masking rules through the administer_workspace tool, and masking exemptions " +
+			"through grant_masking_exemption and revoke_masking_exemption; each asks the user to confirm first. " +
+			"For masking rules, author algorithm (fullMask, rangeMask, innerOuterMask, or sha256Mask) rather than deprecated semanticType or md5Mask " +
+			"(untouched stored legacy rules are preserved verbatim); conditions can match resource.semantic_type and resource.schema_name, " +
+			"and upper bounds on resource.classification_level (< or <=) must guard resource.classification_level > 0. " +
+			"call_api is refused for every policy."
+	case v1connect.InstanceServiceCreateInstanceProcedure:
+		return "MCP sessions add a PostgreSQL instance that signs in with a user name and password to a project, through the administer_workspace tool, " +
+			"which asks the user to confirm first. call_api is refused for every instance."
+	case v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure:
+		return "MCP sessions create a workload identity for GitHub Actions or GitLab CI in a project through the administer_workspace tool, " +
+			"which asks the user to confirm first and then grants it the GitOps Service Agent role in the project. " +
+			"Send parent \"projects/{project}\", workloadIdentityId (the name of its email, such as \"hr-ci\"), and workloadIdentity with title and " +
+			"workloadIdentityConfig: providerType GITHUB or GITLAB, and subjectPattern \"repo:{owner}/{repo}:*\" or \"project_path:{group}/{project}:*\". " +
+			"The tool sets the issuer and the audience \"bytebase\". Write the owner and repository as GitHub shows them, and put the owner's ID in the pattern " +
+			"when you know it, as \"repo:{owner}@{id}/{repo}:*\" (gh api users/{owner} --jq .id): without it or the repository's ID, whoever registers " +
+			"the owner's name after it is freed can sign in. The role's rollouts carry no issue, so no approval rule holds them. " +
+			"The pattern admits every job in the repository, which the GitOps workflows need: their checks run on pull requests and their deploys in " +
+			"environments, and the workflow's triggers decide which branch deploys; say so when the user asked for one branch. " +
+			"A workflow signs in with the identity's email. Patterns for a branch, an environment or every repository of an owner, other providers " +
+			"and other roles are set up in the console. call_api is refused for every workload identity write."
+	case v1connect.ProjectServiceSetIamPolicyProcedure:
+		return "A project's IAM policy changes over MCP only when administer_workspace grants a workload identity it creates the GitOps Service Agent role, " +
+			"after the user confirms. call_api is refused; change other members, roles and conditions signed in to the Bytebase console."
 	case v1connect.SettingServiceGetSettingProcedure:
 	default:
 		return ""
 	}
 	// Masking adds the built-in types to the saved ones
-	// (getSemanticTypesSettingWithBuiltins, backend/api/v1/semantic_type.go).
+	// (SemanticTypesSetting, backend/component/query/result_masker.go).
 	return fmt.Sprintf("MCP sessions read only these settings: %s. The user's own Bytebase permissions still apply. "+
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". "+
 		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. "+
-		"The built-in types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, "+
+		"The built-in entity types (bb.email, bb.phone, bb.person_name, bb.address, bb.birth_date, bb.national_id, bb.credit_card, bb.bank_account, bb.ip_address, bb.secret, bb.sensitive) "+
+		"and legacy types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, "+
 		"so \"not found\" for SEMANTIC_TYPES means only that no custom types are saved.", strings.Join(auth.MCPReadableSettingNames(), ", "))
 }
 
-func (*Server) formatEndpoints(endpoints []*EndpointInfo, limit int) string {
+func (*Server) formatEndpoints(endpoints []*EndpointInfo) string {
 	var sb strings.Builder
 
-	if limit > 0 && len(endpoints) > limit {
-		fmt.Fprintf(&sb, "Showing %d of %d results:\n\n", limit, len(endpoints))
-		endpoints = endpoints[:limit]
-	} else {
-		fmt.Fprintf(&sb, "Found %d endpoints:\n\n", len(endpoints))
-	}
+	fmt.Fprintf(&sb, "Found %d endpoints:\n\n", len(endpoints))
 
 	for i, ep := range endpoints {
 		fmt.Fprintf(&sb, "### %d. %s/%s\n", i+1, ep.Service, ep.Method)

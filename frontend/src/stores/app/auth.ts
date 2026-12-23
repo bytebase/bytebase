@@ -1,6 +1,5 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, createContextValues } from "@connectrpc/connect";
-import { uniqueId } from "lodash-es";
 import { authServiceClientConnect, userServiceClientConnect } from "@/api";
 import { ignoredCodesContextKey, silentContextKey } from "@/api/context-key";
 import {
@@ -48,8 +47,6 @@ function isFirstLogin(user: User): boolean {
 
 export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
   unauthenticatedOccurred: false,
-  authSessionKey: uniqueId(),
-  isSelfEmailUpdate: false,
 
   loadAuthenticationInfo: async () => {
     const existing = get().authenticationInfo;
@@ -191,7 +188,6 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     await get().loadWorkspaceProfile(true);
 
     // After user login, reset the auth session key.
-    set({ authSessionKey: uniqueId() });
 
     if (resp.requireResetPassword) {
       navigateByName(AUTH_PASSWORD_RESET_MODULE, {
@@ -246,7 +242,6 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
         .fetchWorkspaceIamPolicy(true)
         .catch(() => undefined),
     ]);
-    set({ authSessionKey: uniqueId() });
 
     if (get().enableOnboarding()) {
       if (get().isSaaSMode()) {
@@ -292,12 +287,4 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
       create(SendEmailLoginCodeRequestSchema, { email, workspace })
     );
   },
-
-  // Update currentUserName after a self email change. Sets the flag to
-  // suppress the "logged in as another user" notification.
-  updateCurrentUserNameForEmailChange: (newName) => {
-    set({ isSelfEmailUpdate: true, currentUserName: newName });
-  },
-
-  setIsSelfEmailUpdate: (value) => set({ isSelfEmailUpdate: value }),
 });

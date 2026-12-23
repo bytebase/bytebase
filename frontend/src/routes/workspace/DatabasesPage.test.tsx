@@ -1,7 +1,11 @@
-import { act, useEffect } from "react";
+import { create } from "@bufbuild/protobuf";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, type ComponentProps, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { TransferProjectSheet as RealTransferProjectSheet } from "@/components/database/TransferProjectSheet";
+import { type BatchUpdateDatabasesRequest, type Database, DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -13,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   currentRoute: { query: {} as Record<string, string> },
   batchSyncDatabases: vi.fn(),
   batchUpdateDatabases: vi.fn(),
+  pushNotification: vi.fn(),
   removeDatabaseMetadataCache: vi.fn(),
   useProductIntro: vi.fn(),
   hasWorkspacePermission: true,
@@ -21,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   databaseTableSelectedNames: [] as string[],
   batchOperationDatabases: [] as { name: string }[],
   scopeValues: {} as Record<string, string | undefined>,
+  databasesByName: {} as Record<string, Database>,
+  onSelectionChange: undefined as ((names: Set<string>) => void) | undefined,
 }));
 
 let DatabasesPage: typeof import("./DatabasesPage").DatabasesPage;
@@ -50,6 +57,19 @@ vi.mock("@/components/AdvancedSearch", () => ({
 
 vi.mock("@/components/EditEnvironmentSheet", () => ({
   EditEnvironmentSheet: () => null,
+}));
+
+vi.mock("@/components/ProjectSelect", () => ({
+  ProjectSelect: ({ value, disabled, onChange }: {
+    value: string;
+    disabled?: boolean;
+    onChange: (name: string) => void;
+  }) => (
+    <select aria-label="Destination project" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+      <option value="">Select project</option>
+      <option value="projects/destination">Destination</option>
+    </select>
+  ),
 }));
 
 vi.mock("@/components/EngineIcon", () => ({
@@ -88,12 +108,19 @@ vi.mock("@/components/database", () => ({
   ),
   DatabaseBatchOperationsBar: ({
     databases,
+    onTransferProject,
   }: {
     databases: { name: string }[];
+    onTransferProject?: () => void;
   }) => {
     mocks.batchOperationDatabases = databases;
-    return null;
+    return <button onClick={onTransferProject}>Transfer project</button>;
   },
+  DatabaseTableView: ({ databases }: { databases: Database[] }) => (
+    <ul aria-label="Reviewed databases">
+      {databases.map((database) => <li key={database.name}>{database.name}</li>)}
+    </ul>
+  ),
   DatabaseTable: ({
     filter,
     emptyPlaceholder,
@@ -101,6 +128,7 @@ vi.mock("@/components/database", () => ({
     onSelectedNamesChange,
     onDatabasesChange,
     onLoadingChange,
+    refreshToken,
   }: {
     filter?: { instance?: string };
     emptyPlaceholder?: React.ReactNode;
@@ -108,6 +136,7 @@ vi.mock("@/components/database", () => ({
     onSelectedNamesChange?: (selectedNames: Set<string>) => void;
     onDatabasesChange?: (databases: unknown[]) => void;
     onLoadingChange?: (loading: boolean) => void;
+    refreshToken?: number;
   }) => (
     <DatabaseTableMock
       filter={filter}
@@ -116,18 +145,18 @@ vi.mock("@/components/database", () => ({
       onSelectedNamesChange={onSelectedNamesChange}
       onDatabasesChange={onDatabasesChange}
       onLoadingChange={onLoadingChange}
+      refreshToken={refreshToken}
     />
   ),
   LabelEditorSheet: () => null,
-  TransferProjectSheet: ({
-    initialProjectName,
-  }: {
-    initialProjectName?: string;
-  }) => (
+  TransferProjectSheet: (props: ComponentProps<typeof RealTransferProjectSheet>) => (
     <div
       data-testid="transfer-project-sheet"
-      data-initial-project={initialProjectName ?? ""}
-    />
+      data-initial-project={props.initialProjectName ?? ""}
+      data-open={String(props.open)}
+    >
+      <RealTransferProjectSheet {...props} />
+    </div>
   ),
 }));
 
@@ -138,6 +167,7 @@ const DatabaseTableMock = ({
   onSelectedNamesChange,
   onDatabasesChange,
   onLoadingChange,
+  refreshToken,
 }: {
   filter?: { instance?: string };
   emptyPlaceholder?: React.ReactNode;
@@ -145,7 +175,9 @@ const DatabaseTableMock = ({
   onSelectedNamesChange?: (selectedNames: Set<string>) => void;
   onDatabasesChange?: (databases: unknown[]) => void;
   onLoadingChange?: (loading: boolean) => void;
+  refreshToken?: number;
 }) => {
+  mocks.onSelectionChange = onSelectedNamesChange;
   useEffect(() => {
     onDatabasesChange?.(mocks.databaseTableRows);
   }, [onDatabasesChange]);
@@ -161,6 +193,7 @@ const DatabaseTableMock = ({
       data-instance-filter={filter?.instance ?? ""}
       data-has-empty-placeholder={String(!!emptyPlaceholder)}
       data-selection-column-intro-target={selectionColumnIntroTarget ?? ""}
+      data-refresh-token={refreshToken}
     >
       {emptyPlaceholder}
     </div>
@@ -169,9 +202,9 @@ const DatabaseTableMock = ({
 
 vi.mock("@/stores/app", () => {
   const appState = {
-    databasesByName: {},
+    get databasesByName() { return mocks.databasesByName; },
     environmentList: [],
-    getDatabaseByName: (name: string) => ({ name }),
+    getDatabaseByName: (name: string) => mocks.databasesByName[name] ?? { name },
     removeDatabaseMetadataCache: mocks.removeDatabaseMetadataCache,
     serverInfo: { defaultProject: "projects/default" },
   };
@@ -190,7 +223,7 @@ vi.mock("@/stores/app", () => {
 });
 
 vi.mock("@/stores", () => ({
-  pushNotification: vi.fn(),
+  pushNotification: mocks.pushNotification,
 }));
 
 vi.mock("@/utils", async () => {
@@ -217,10 +250,103 @@ beforeEach(async () => {
   mocks.databaseTableSelectedNames = [];
   mocks.batchOperationDatabases = [];
   mocks.scopeValues = {};
+  mocks.databasesByName = {};
+  mocks.onSelectionChange = undefined;
+  mocks.batchUpdateDatabases.mockReset().mockResolvedValue(undefined);
   ({ DatabasesPage } = await import("./DatabasesPage"));
 });
 
+afterEach(cleanup);
+
 describe("DatabasesPage", () => {
+  const first = create(DatabaseSchema$, {
+    name: "instances/shared/databases/first",
+    project: "projects/source",
+  });
+  const second = create(DatabaseSchema$, {
+    name: "instances/shared/databases/second",
+    project: "projects/source",
+  });
+
+  const firstTransfer = [
+    { name: first.name, project: "projects/destination", paths: ["project"] },
+  ];
+
+  const submittedTransfers = () =>
+    mocks.batchUpdateDatabases.mock.calls.map(([request]) =>
+      (request as BatchUpdateDatabasesRequest).requests.map(
+        ({ database, updateMask }) => ({
+          name: database?.name,
+          project: database?.project,
+          paths: updateMask?.paths,
+        })
+      )
+    );
+
+  async function openTransfer() {
+    mocks.databasesByName = { [first.name]: first, [second.name]: second };
+    mocks.databaseTableSelectedNames = [first.name];
+    mocks.currentRoute.query.targetProject = "projects/destination";
+    render(<MemoryRouter><DatabasesPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Transfer project" }));
+    await screen.findByRole("dialog", { name: "database.transfer-project" });
+    return screen.getByRole("button", { name: "common.transfer" });
+  }
+
+  test("transfers the reviewed snapshot when the live selection changes", async () => {
+    const transfer = await openTransfer();
+    act(() => mocks.onSelectionChange?.(new Set([second.name])));
+    expect(mocks.batchOperationDatabases).toEqual([second]);
+    expect(screen.getByRole("list", { name: "Reviewed databases" })).toHaveTextContent(first.name);
+    expect(screen.getByRole("list", { name: "Reviewed databases" })).not.toHaveTextContent(second.name);
+
+    fireEvent.click(transfer);
+
+    await waitFor(() => expect(submittedTransfers()).toEqual([firstTransfer]));
+    expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false");
+  });
+
+  test("keeps a rejected review open and retries the same targets", async () => {
+    mocks.batchUpdateDatabases.mockRejectedValueOnce(new Error("transfer failed"));
+    const transfer = await openTransfer();
+    fireEvent.click(transfer);
+
+    expect(await screen.findByText("transfer failed")).toBeVisible();
+    expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "true");
+    expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "0");
+    expect(mocks.batchOperationDatabases).toEqual([first]);
+    expect(mocks.pushNotification).not.toHaveBeenCalledWith(expect.objectContaining({ style: "SUCCESS" }));
+    expect(transfer).toBeEnabled();
+
+    act(() => mocks.onSelectionChange?.(new Set([second.name])));
+    fireEvent.click(transfer);
+
+    await waitFor(() => expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false"));
+    expect(submittedTransfers()).toEqual([firstTransfer, firstTransfer]);
+    expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "1");
+    expect(mocks.pushNotification.mock.calls.filter(([notification]) => notification.style === "SUCCESS")).toHaveLength(1);
+  });
+
+  test("awaits transfer success before refreshing or closing the review", async () => {
+    let finish!: () => void;
+    mocks.batchUpdateDatabases.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const transfer = await openTransfer();
+    act(() => { transfer.click(); transfer.click(); });
+
+    expect(mocks.batchUpdateDatabases).toHaveBeenCalledOnce();
+    expect(transfer).toBeDisabled();
+    expect(screen.getByRole("button", { name: "common.cancel" })).toBeDisabled();
+    expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "0");
+    expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "true");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+
+    await act(async () => finish());
+
+    expect(screen.getByTestId("transfer-project-sheet")).toHaveAttribute("data-open", "false");
+    expect(screen.getByTestId("database-table")).toHaveAttribute("data-refresh-token", "1");
+    expect(mocks.pushNotification).toHaveBeenCalledWith(expect.objectContaining({ style: "SUCCESS" }));
+  });
+
   test("carries the Project Home transfer target into the transfer sheet", async () => {
     mocks.currentRoute = {
       query: { targetProject: "projects/orders" },

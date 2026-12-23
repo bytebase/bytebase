@@ -32,9 +32,10 @@ jobs:
         run: |
           files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           changed() { grep -qE "$1" <<<"$files" && echo true || echo false; }
-          go=$(changed '^(backend/|action/|proto/.*\.go$|go\.(mod|sum)$|\.golangci\.yaml$|\.github/workflows/ci\.yml$)')
+          # backend/api/mcp renders these frontend cases too.
+          go=$(changed '^(backend/|action/|proto/.*\.go$|go\.(mod|sum)$|\.golangci\.yaml$|frontend/src/routes/project/gitops-workflow-cases/|\.github/workflows/ci\.yml$)')
           # The frontend gate's `prepare` script also reads these backend files.
-          frontend=$(changed '^(frontend/|backend/enterprise/plan\.yaml$|backend/common/permission/permission\.yaml$|backend/api/mcp/gen/openapi\.yaml$|scripts/check_link_test\.go$|\.github/workflows/ci\.yml$)')
+          frontend=$(changed '^(frontend/|backend/enterprise/pricing/plan\.yaml$|backend/common/permission/permission\.yaml$|backend/api/mcp/gen/openapi\.yaml$|scripts/check_link_test\.go$|\.github/workflows/ci\.yml$)')
           proto=$(changed '^(proto/|\.github/workflows/ci\.yml$)')
           printf 'go=%s\nfrontend=%s\nproto=%s\n' "$go" "$frontend" "$proto" >> "$GITHUB_OUTPUT"
           echo "Changed areas: go=$go, frontend=$frontend, proto=$proto. Checks for an unchanged area are skipped, and all-checks-passed counts a skipped check as passing." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -48,7 +49,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache: false # Caching is slow.
       - name: Verify go.mod is tidy
         run: |
@@ -80,13 +81,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache: false # Caching is slow.
       - name: Install golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
           # renovate: datasource=github-releases depName=golangci/golangci-lint
-          version: v2.15.0
+          version: v2.16.0
           install-only: true
           skip-cache: true
       - name: Verify Go version compatibility
@@ -128,7 +129,7 @@ jobs:
           cache: ''
       - uses: pnpm/setup@v3
         with:
-          version: '12.16.1'
+          version: '12.29.0'
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
         working-directory: frontend
@@ -139,7 +140,7 @@ jobs:
         working-directory: frontend
       - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache: false # Caching is slow.
       - name: Validate links
         run: go test -timeout 600s -v ./scripts/...

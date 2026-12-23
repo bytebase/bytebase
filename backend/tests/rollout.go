@@ -4,18 +4,28 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
+	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
-func (ctl *controller) changeDatabase(ctx context.Context, project *v1pb.Project, database *v1pb.Database, sheet *v1pb.Sheet, _ bool) error {
-	_, err := ctl.changeDatabaseAndReturnRollout(ctx, project, database, sheet)
-	return err
+// changeDatabase applies the statement to the database through a plan, an issue
+// and a rollout, and fails the test if it does not apply.
+func (ctl *controller) changeDatabase(ctx context.Context, t *testing.T, project *v1pb.Project, database *v1pb.Database, statement string) {
+	t.Helper()
+	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+		Parent: project.Name,
+		Sheet:  &v1pb.Sheet{Content: []byte(statement)},
+	}))
+	require.NoError(t, err)
+	_, err = ctl.changeDatabaseAndReturnRollout(ctx, project, database, sheet.Msg)
+	require.NoError(t, err)
 }
 
 func (ctl *controller) changeDatabaseAndReturnRollout(ctx context.Context, project *v1pb.Project, database *v1pb.Database, sheet *v1pb.Sheet) (*v1pb.Rollout, error) {
@@ -74,8 +84,8 @@ func (ctl *controller) changeDatabaseWithConfigAndReturnRollout(ctx context.Cont
 const pollInterval = 100 * time.Millisecond
 
 // waitRollout waits for pipeline to finish and approves tasks when necessary.
-// Both loops read before they wait: a ticker in front of the first read charges
-// its interval to every caller, and this waits twice.
+// Its loops read before they wait: a ticker in front of the first read charges
+// its interval to every caller.
 func (ctl *controller) waitRollout(ctx context.Context, issueName, rolloutName string) error {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
@@ -84,8 +94,6 @@ func (ctl *controller) waitRollout(ctx context.Context, issueName, rolloutName s
 	timeout := time.After(2 * time.Minute)
 	startTime := time.Now()
 
-	// Wait for approval
-waitApproval:
 	for {
 		issueResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issueName}))
 		if err != nil {
@@ -93,7 +101,7 @@ waitApproval:
 		}
 		issue := issueResp.Msg
 		if issue.ApprovalStatus == v1pb.ApprovalStatus_APPROVED || issue.ApprovalStatus == v1pb.ApprovalStatus_SKIPPED {
-			break waitApproval
+			return ctl.waitRolloutWithoutApproval(ctx, rolloutName)
 		}
 		// If the issue is pending approval, approve it (test user should be project owner)
 		if issue.ApprovalStatus == v1pb.ApprovalStatus_PENDING {
@@ -111,87 +119,6 @@ waitApproval:
 		case <-ticker.C:
 		}
 	}
-
-	rolloutResp, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
-		Name: rolloutName,
-	}))
-	if err != nil {
-		return err
-	}
-	rollout := rolloutResp.Msg
-	for _, stage := range rollout.Stages {
-		var runTasks []string
-		for _, task := range stage.Tasks {
-			if task.Status == v1pb.Task_NOT_STARTED {
-				runTasks = append(runTasks, task.Name)
-			}
-		}
-		if len(runTasks) > 0 {
-			_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
-				Parent: fmt.Sprintf("%s/stages/-", rolloutName),
-				Tasks:  runTasks,
-			}))
-			if err != nil {
-				return err
-			}
-		}
-	}
-
-	for {
-		select {
-		case <-timeout:
-			return errors.Errorf("timeout after %v waiting for rollout to complete", time.Since(startTime))
-		default:
-		}
-		rolloutResp, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
-			Name: rolloutName,
-		}))
-		if err != nil {
-			return err
-		}
-		rollout := rolloutResp.Msg
-		completed := true
-		var runTasks []string
-		for _, stage := range rollout.Stages {
-			for _, task := range stage.Tasks {
-				switch task.Status {
-				case v1pb.Task_NOT_STARTED:
-					runTasks = append(runTasks, task.Name)
-					completed = false
-				case v1pb.Task_DONE:
-					continue
-				case v1pb.Task_SKIPPED:
-					continue
-				case v1pb.Task_FAILED:
-					resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{Parent: task.Name}))
-					if err != nil {
-						return err
-					}
-					if len(resp.Msg.TaskRuns) > 0 {
-						return errors.New(resp.Msg.TaskRuns[0].Detail)
-					}
-				default:
-					completed = false
-				}
-			}
-		}
-
-		// Rollout tasks.
-		if len(runTasks) > 0 {
-			_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
-				Parent: fmt.Sprintf("%s/stages/-", rolloutName),
-				Tasks:  runTasks,
-			}))
-			if err != nil {
-				return err
-			}
-		}
-
-		if completed {
-			return nil
-		}
-		<-ticker.C
-	}
 }
 
 // waitRolloutWithoutApproval waits for a rollout to complete without going through the issue approval flow.
@@ -200,34 +127,8 @@ func (ctl *controller) waitRolloutWithoutApproval(ctx context.Context, rolloutNa
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
-	// Add timeout to prevent infinite loops
 	timeout := time.After(2 * time.Minute)
 	startTime := time.Now()
-
-	rolloutResp, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
-		Name: rolloutName,
-	}))
-	if err != nil {
-		return err
-	}
-	rollout := rolloutResp.Msg
-	for _, stage := range rollout.Stages {
-		var runTasks []string
-		for _, task := range stage.Tasks {
-			if task.Status == v1pb.Task_NOT_STARTED {
-				runTasks = append(runTasks, task.Name)
-			}
-		}
-		if len(runTasks) > 0 {
-			_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
-				Parent: fmt.Sprintf("%s/stages/-", rolloutName),
-				Tasks:  runTasks,
-			}))
-			if err != nil {
-				return err
-			}
-		}
-	}
 
 	for {
 		rolloutResp, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
@@ -238,16 +139,14 @@ func (ctl *controller) waitRolloutWithoutApproval(ctx context.Context, rolloutNa
 		}
 		rollout := rolloutResp.Msg
 		completed := true
-		var runTasks []string
 		for _, stage := range rollout.Stages {
+			var runTasks []string
 			for _, task := range stage.Tasks {
 				switch task.Status {
 				case v1pb.Task_NOT_STARTED:
 					runTasks = append(runTasks, task.Name)
 					completed = false
-				case v1pb.Task_DONE:
-					continue
-				case v1pb.Task_SKIPPED:
+				case v1pb.Task_DONE, v1pb.Task_SKIPPED:
 					continue
 				case v1pb.Task_FAILED:
 					resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{Parent: task.Name}))
@@ -261,15 +160,13 @@ func (ctl *controller) waitRolloutWithoutApproval(ctx context.Context, rolloutNa
 					completed = false
 				}
 			}
-		}
-
-		// Rollout tasks.
-		if len(runTasks) > 0 {
-			if _, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
-				Parent: fmt.Sprintf("%s/stages/-", rolloutName),
-				Tasks:  runTasks,
-			})); err != nil {
-				return err
+			if len(runTasks) > 0 {
+				if _, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+					Parent: fmt.Sprintf("%s/stages/-", rolloutName),
+					Tasks:  runTasks,
+				})); err != nil {
+					return err
+				}
 			}
 		}
 

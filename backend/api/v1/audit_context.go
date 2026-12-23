@@ -5,6 +5,8 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/anypb"
+
+	"github.com/bytebase/bytebase/backend/common"
 )
 
 type auditContextKey int
@@ -12,7 +14,6 @@ type auditContextKey int
 const (
 	serviceDataKey auditContextKey = iota
 	auditWorkspaceIDKey
-	permissionDeniedKey
 	handlerReachedKey
 )
 
@@ -48,30 +49,13 @@ func setAuditWorkspaceID(ctx context.Context, workspaceID string) {
 	setter(workspaceID)
 }
 
-// withSetPermissionDenied registers a callback that a permission check inside
-// the audit interceptor uses to report that it refused the request. The check
-// runs inside the interceptor, so a value it puts on the context cannot travel
-// back out; withSetAuditWorkspaceID has the same shape for the same reason.
-func withSetPermissionDenied(ctx context.Context, setPermissionDenied func()) context.Context {
-	return context.WithValue(ctx, permissionDeniedKey, setPermissionDenied)
-}
-
-// setPermissionDenied reports that a permission check refused the current
-// request. Mark only a verdict about the caller's permission, not an outage, a
-// license gate, a workflow state or an ownership rule.
-func setPermissionDenied(ctx context.Context) {
-	if setter, ok := ctx.Value(permissionDeniedKey).(func()); ok {
-		setter()
-	}
-}
-
 // permissionDeniedError is the refusal a handler answers with when its own
 // permission check turns the caller away. It marks the request, so the audit
 // interceptor streams the refusal and stamps it WARNING. A license gate, a
 // workflow state or an ownership rule answers connect.NewError directly: none
 // of them is a verdict about a permission the caller holds.
 func permissionDeniedError(ctx context.Context, err error) *connect.Error {
-	setPermissionDenied(ctx)
+	common.SetPermissionDenied(ctx)
 	return connect.NewError(connect.CodePermissionDenied, err)
 }
 

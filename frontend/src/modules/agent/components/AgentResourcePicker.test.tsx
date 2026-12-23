@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getLayerRoot } from "@/components/ui/layer";
-import { DEBOUNCE_SEARCH_DELAY } from "@/types/common";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
@@ -168,9 +167,9 @@ const secondPlan = create(PlanSchema, {
   state: State.ACTIVE,
 });
 
-function deferredPage() {
-  let resolve!: (page: { items: Project[]; nextPageToken: string }) => void;
-  const promise = new Promise<{ items: Project[]; nextPageToken: string }>(
+function deferredPage<T = Project>() {
+  let resolve!: (page: { items: T[]; nextPageToken: string }) => void;
+  const promise = new Promise<{ items: T[]; nextPageToken: string }>(
     (complete) => { resolve = complete; }
   );
   return { promise, resolve };
@@ -180,11 +179,13 @@ function PickerHarness({
   workspaceName = "workspaces/default",
   projectName,
   selectedProjectName,
+  requireProjectForDatabases = false,
   hasSelectedReference = false,
 }: {
   workspaceName?: string;
   projectName?: string;
   selectedProjectName?: string;
+  requireProjectForDatabases?: boolean;
   hasSelectedReference?: boolean;
 } = {}) {
   const anchorRef = useRef<HTMLTextAreaElement>(null);
@@ -202,6 +203,7 @@ function PickerHarness({
         workspaceName={workspaceName}
         projectName={projectName}
         selectedProjectName={selectedProjectName}
+        requireProjectForDatabases={requireProjectForDatabases}
         hasSelectedReference={hasSelectedReference}
         onSelectProject={mocks.onSelectProject}
         onSelectDatabase={mocks.onSelectDatabase}
@@ -269,6 +271,59 @@ afterEach(() => {
 });
 
 describe("AgentResourcePicker", () => {
+  test("uses compact label icons in every resource category", () => {
+    render(<PickerHarness projectName={project.name} />);
+    for (const name of ["Projects", "Databases", "Issues", "Plans"]) {
+      const category = screen.getByRole("button", { name });
+      const icons = category.querySelectorAll("svg");
+      expect(icons).toHaveLength(2);
+      for (const icon of icons) {
+        expect(icon).toHaveAttribute("width", "14");
+        expect(icon).toHaveAttribute("height", "14");
+      }
+    }
+  });
+
+  test.each([
+    { category: "Projects", search: mocks.searchAgentProjects, item: project, rowName: "Orders projects/orders" },
+    { category: "Plans", search: mocks.searchAgentPlans, item: plan, rowName: /Add an orders index.*#42/ },
+  ])("uses compact label icons in $category results and Back", async ({ category, search, item, rowName }) => {
+    search.mockResolvedValueOnce({ items: [item], nextPageToken: "" });
+    render(<PickerHarness projectName={project.name} />);
+    fireEvent.click(screen.getByRole("button", { name: category }));
+    const row = await screen.findByRole("button", { name: rowName });
+    const back = screen.getByRole("button", { name: "Back" });
+    for (const button of [row, back]) {
+      expect(button.querySelector("svg")).toHaveAttribute("width", "14");
+      expect(button.querySelector("svg")).toHaveAttribute("height", "14");
+    }
+    fireEvent.click(back);
+    expect(screen.getByRole("button", { name: category })).toBeInTheDocument();
+  });
+
+  test("requires a project before offering database discovery when requested", async () => {
+    mocks.searchAgentDatabases.mockResolvedValue({
+      items: [database],
+      nextPageToken: "",
+    });
+    const { rerender } = render(<PickerHarness requireProjectForDatabases />);
+    expect(screen.queryByRole("button", { name: "Databases" })).toBeNull();
+    expect(mocks.searchAgentDatabases).not.toHaveBeenCalled();
+
+    rerender(<PickerHarness requireProjectForDatabases projectName="projects/-" />);
+    expect(screen.queryByRole("button", { name: "Databases" })).toBeNull();
+
+    rerender(<PickerHarness requireProjectForDatabases selectedProjectName={project.name} />);
+    fireEvent.click(screen.getByRole("button", { name: "Databases" }));
+    await screen.findByRole("button", { name: /orders/ });
+    expect(mocks.searchAgentDatabases).toHaveBeenCalledExactlyOnceWith(
+      project.name,
+      "",
+      "",
+      expect.any(AbortSignal)
+    );
+  });
+
   test("offers Plans only after a concrete project is in context or mentioned", () => {
     const { rerender } = render(<PickerHarness />);
     expect(screen.queryByRole("button", { name: "Plans" })).toBeNull();
@@ -425,6 +480,43 @@ describe("AgentResourcePicker", () => {
 
     fireEvent.mouseEnter(projects);
     expect(projects).toHaveFocus();
+  });
+
+  test.each([
+    { category: "Projects", search: mocks.searchAgentProjects, items: [project, secondProject], resultAttribute: "data-agent-resource-project" },
+    { category: "Databases", search: mocks.searchAgentDatabases, items: [database, secondDatabase], resultAttribute: "data-agent-resource-database" },
+    { category: "Issues", search: mocks.searchAgentIssues, items: [issue, secondIssue], resultAttribute: "data-agent-resource-issue" },
+    { category: "Plans", search: mocks.searchAgentPlans, items: [plan, secondPlan], resultAttribute: "data-agent-resource-plan" },
+  ])("keeps $category search focused when arriving results are under the pointer", async ({ category, search: searchResources, items, resultAttribute }) => {
+    const page = deferredPage<(typeof items)[number]>();
+    searchResources
+      .mockResolvedValueOnce({ items: [], nextPageToken: "" })
+      .mockReturnValueOnce(page.promise);
+    render(<PickerHarness projectName={project.name} />);
+    fireEvent.click(screen.getByRole("button", { name: category }));
+    const search = screen.getByRole("textbox", {
+      name: `Search ${category.toLowerCase()}`,
+    }) as HTMLInputElement;
+    await waitFor(() => expect(search).toHaveFocus());
+    fireEvent.change(search, { target: { value: "orders" } });
+    search.setSelectionRange(3, 3);
+    await waitFor(() => expect(searchResources).toHaveBeenCalledTimes(2));
+    expect(search).toHaveFocus();
+    await act(async () => page.resolve({ items, nextPageToken: "" }));
+    const results = document.querySelectorAll<HTMLButtonElement>(`[${resultAttribute}]`);
+    expect(results).toHaveLength(2);
+
+    fireEvent.mouseEnter(results[1]);
+
+    expect(search).toHaveFocus();
+    expect(search.selectionStart).toBe(3);
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(results[0]).toHaveFocus();
+    fireEvent.keyDown(results[0], { key: "ArrowUp" });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: "orders2" } });
+    expect(search).toHaveValue("orders2");
+    expect(search).toHaveFocus();
   });
 
   test("moves the active result to the hovered option", async () => {
@@ -1325,6 +1417,8 @@ describe("AgentResourcePicker", () => {
     const loading = screen.getByRole("button", { name: "Loading" });
     expect(loading).toBeDisabled();
     expect(loading.querySelector(".animate-spin")).not.toBeNull();
+    expect(loading.querySelector("svg")).toHaveAttribute("width", "14");
+    expect(loading.querySelector("svg")).toHaveAttribute("height", "14");
     expect(screen.getByRole("button", {
       name: "Orders projects/orders",
     })).toBeInTheDocument();
@@ -1422,7 +1516,13 @@ describe("AgentResourcePicker", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Could not load projects")
     );
     expect(screen.queryByText("No projects found")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(screen.getByRole("alert")).toHaveClass("bg-error/10", "border-error/40", "text-sm", "text-main");
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3", "flex-wrap");
+    expect(retry).toHaveClass("border-control-border", "whitespace-normal");
+    expect(retry.lastChild).toHaveClass("lucide-refresh-cw", "size-3.5");
+    fireEvent.click(retry);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Orders projects/orders" })).toBeInTheDocument()
     );
@@ -1461,9 +1561,7 @@ describe("AgentResourcePicker", () => {
     fireEvent.change(search, { target: { value: "pay" } });
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
-    await waitFor(() => expect(mocks.searchAgentProjects).toHaveBeenCalledTimes(2), {
-      timeout: DEBOUNCE_SEARCH_DELAY + 1000,
-    });
+    await waitFor(() => expect(mocks.searchAgentProjects).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("button", {
       name: "Orders projects/orders",
     })).toBeInTheDocument();
@@ -1515,8 +1613,7 @@ describe("AgentResourcePicker", () => {
     await waitFor(() =>
       expect(mocks.searchAgentProjects).toHaveBeenCalledWith(
         "pay", "", expect.any(AbortSignal)
-      ),
-      { timeout: DEBOUNCE_SEARCH_DELAY + 1000 }
+      )
     );
 
     await act(async () => {

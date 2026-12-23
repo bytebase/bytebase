@@ -161,7 +161,7 @@ PostgreSQL holds row locks until a transaction ends. Transactions that acquire t
    preserve `issue -> plan` and `plan_check_run -> plan` ordering.
 3. Identify project-scoped rows with every scope column plus either the remaining primary-key columns or every remaining column of a declared non-partial unique key. Verify alternate keys in `LATEST.sql`. Lock batches in full primary-key order; project-scoped `(project, id)` batches therefore use that order, not `id` alone.
 4. Treat locks acquired by `UPDATE`, `DELETE`, foreign-key checks, and `INSERT ... ON CONFLICT DO UPDATE` as part of the order. An upsert that can update an existing row is not a new-row-only insert.
-5. `nextProjectID` locks `project` and requires it to be active before allocating an ID. Call it after locking any existing descendants, and do not lock an existing descendant afterward. Creation is rejected when the project is missing or deleted.
+5. `nextProjectID` locks `project` and requires it to be active before allocating an ID. Call it after locking any existing descendants, and do not lock an existing descendant afterward. Creation is rejected when the project is missing or deleted. It locks `FOR NO KEY UPDATE`, never `FOR UPDATE`: an insert's foreign-key check can take the project's key lock before its other parents', so a stronger lock deadlocks with it.
 
 Row ordering prevents wait-for cycles on existing rows. Keep transactions short
 and preserve this order whether locks are acquired explicitly or by `UPDATE` and

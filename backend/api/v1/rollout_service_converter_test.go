@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	odriver "github.com/bytebase/omni/driver"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -143,4 +144,21 @@ func TestConvertToTaskRunLogEntries_TieOrderPairing(t *testing.T) {
 		require.NotNil(t, entries[0].SchemaDump.EndTime)
 		require.Equal(t, "boom", entries[0].SchemaDump.Error)
 	})
+}
+
+func TestConvertToTaskRunSession(t *testing.T) {
+	started := time.Date(2026, 3, 4, 5, 0, 0, 0, time.UTC)
+	state := "active"
+	activity := convertToTaskRunSession(&odriver.Activity{
+		Session:          &odriver.BackendSession{PID: "100", BlockedByPIDs: []string{"50"}, State: &state, BackendStart: &started},
+		BlockingSessions: []*odriver.BackendSession{{PID: "50"}},
+	})
+	session := activity.GetPostgres().GetSession()
+	require.Equal(t, "100", session.GetPid())
+	require.Equal(t, []string{"50"}, session.GetBlockedByPids())
+	require.Equal(t, "active", session.GetState())
+	require.Equal(t, int64(1772600400), session.GetBackendStart().GetSeconds())
+	require.Nil(t, session.GetQueryStart())
+	require.Empty(t, activity.GetPostgres().GetBlockedSessions())
+	require.Equal(t, "50", activity.GetPostgres().GetBlockingSessions()[0].GetPid())
 }

@@ -7,10 +7,10 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // TestSchemaForWriteTargetResolution pins the per-engine default schema used to resolve
@@ -20,6 +20,9 @@ import (
 func TestSchemaForWriteTargetResolution(t *testing.T) {
 	t.Parallel()
 	const dbName = "ORADB"
+	dbMeta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+		Schemas: []*metadatapb.SchemaMetadata{{Name: "other_schema"}},
+	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
 	tests := []struct {
 		name          string
 		engine        storepb.Engine
@@ -27,6 +30,7 @@ func TestSchemaForWriteTargetResolution(t *testing.T) {
 		want          string
 	}{
 		{"postgres with request schema resolves to it", storepb.Engine_POSTGRES, "other_schema", "other_schema"},
+		{"postgres with a request schema that is missing is unknowable → sentinel", storepb.Engine_POSTGRES, "missing", unresolvedSchemaSentinel},
 		{"postgres without request schema is unknowable ($user/public) → sentinel", storepb.Engine_POSTGRES, "", unresolvedSchemaSentinel},
 		{"mssql is always sentinel (login default_schema; never trust a request schema)", storepb.Engine_MSSQL, "ignored", unresolvedSchemaSentinel},
 		{"oracle pins CURRENT_SCHEMA to the database name", storepb.Engine_ORACLE, "", dbName},
@@ -43,32 +47,7 @@ func TestSchemaForWriteTargetResolution(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, schemaForWriteTargetResolution(tc.engine, dbName, tc.requestSchema))
-		})
-	}
-}
-
-func TestPostgresWriteTargetSchemaForRequest(t *testing.T) {
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-		Schemas: []*metadatapb.SchemaMetadata{
-			{Name: "app"},
-			{Name: "public"},
-		},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
-
-	tests := []struct {
-		name          string
-		requestSchema string
-		want          string
-	}{
-		{"selected schema exists", "app", "app"},
-		{"selected public schema exists", "public", "public"},
-		{"selected schema is missing", "missing", unresolvedSchemaSentinel},
-		{"empty selected schema is unknowable", "", unresolvedSchemaSentinel},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, postgresWriteTargetSchemaForRequest(tc.requestSchema, dbMeta))
+			require.Equal(t, tc.want, schemaForWriteTargetResolution(tc.engine, dbName, tc.requestSchema, dbMeta))
 		})
 	}
 }
@@ -80,34 +59,14 @@ func TestUnresolvedSchemaSentinelIsImpossible(t *testing.T) {
 	require.Contains(t, unresolvedSchemaSentinel, "\x00")
 }
 
-// TestWriteTargetsFromChangeSummaryRefusesSkippedStatements covers the refusal on
-// its own. No engine sets SkippedStatements, so the summary is built here rather
-// than extracted from a statement.
-func TestWriteTargetsFromChangeSummaryRefusesSkippedStatements(t *testing.T) {
-	t.Parallel()
-	changedResources := model.NewChangedResources(nil /* dbMetadata */)
-	changedResources.AddTable("db", "", &storepb.ChangedResourceTable{Name: "t"}, false)
-
-	require.Equal(t,
-		[]writeTargetResource{{database: "db", table: "t"}},
-		writeTargetsFromChangeSummary(&parserbase.ChangeSummary{ChangedResources: changedResources}),
-	)
-	require.Nil(t, writeTargetsFromChangeSummary(&parserbase.ChangeSummary{
-		ChangedResources:  changedResources,
-		SkippedStatements: 1,
-	}))
-}
-
 // TestWriteTargetsFromChangeSummaryReadsMariaDBOnlyStatements pins the write
-// target a MariaDB-only statement resolves to. A statement the extractor cannot
-// read counts as skipped, and a skipped statement may write any table, which
-// falls the whole sheet back to the database-level check.
+// target a MariaDB-only statement resolves to.
 func TestWriteTargetsFromChangeSummaryReadsMariaDBOnlyStatements(t *testing.T) {
 	t.Parallel()
-	extract := func(statement string) *parserbase.ChangeSummary {
-		stmts, err := parserbase.ParseStatements(storepb.Engine_MARIADB, statement)
+	extract := func(statement string) *parser.ChangeSummary {
+		stmts, err := parser.ParseStatements(storepb.Engine_MARIADB, statement)
 		require.NoError(t, err)
-		changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, parserbase.ExtractASTs(stmts), statement)
+		changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MARIADB, "db", "", nil /* dbMetadata */, stmts, statement)
 		require.NoError(t, err)
 		return changeSummary
 	}
@@ -124,7 +83,7 @@ func TestWriteTargetsFromChangeSummaryReadsMariaDBOnlyStatements(t *testing.T) {
 
 func TestMSSQLDMLWriteTargetGrantConditions(t *testing.T) {
 	t.Parallel()
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
+	dbMeta := store.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
 		Name: "db",
 		Schemas: []*metadatapb.SchemaMetadata{{
 			Name:   "dbo",
@@ -134,16 +93,16 @@ func TestMSSQLDMLWriteTargetGrantConditions(t *testing.T) {
 	instance := &store.InstanceMessage{ResourceID: "i"}
 
 	targets := func(statement string) []writeTargetResource {
-		stmts, err := parserbase.ParseStatements(storepb.Engine_MSSQL, statement)
+		stmts, err := parser.ParseStatements(storepb.Engine_MSSQL, statement)
 		require.NoError(t, err, statement)
-		changeSummary, err := parserbase.ExtractChangedResources(storepb.Engine_MSSQL, "db",
-			schemaForWriteTargetResolution(storepb.Engine_MSSQL, "db", ""), dbMeta, parserbase.ExtractASTs(stmts), statement)
+		changeSummary, err := parser.ExtractChangedResources(storepb.Engine_MSSQL, "db",
+			schemaForWriteTargetResolution(storepb.Engine_MSSQL, "db", "", dbMeta), dbMeta, stmts, statement)
 		require.NoError(t, err, statement)
 		return writeTargetsFromChangeSummary(changeSummary)
 	}
 	authorized := func(grant string, target writeTargetResource) bool {
 		databaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{InstanceID: "i", DatabaseName: target.database})
-		ok, err := evaluateQueryExportPolicyCondition(grant, writeTargetAttributes(time.Now(), databaseFullName, "prod", target, false))
+		ok, err := query.EvaluateQueryExportPolicyCondition(grant, writeTargetAttributes(time.Now(), databaseFullName, "prod", target, false))
 		return err == nil && ok
 	}
 	const (

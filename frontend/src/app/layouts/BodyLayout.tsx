@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Outlet, useLocation, useMatches } from "react-router";
-import type { DashboardShellTargets } from "@/app/dashboard-shell";
+import {
+  type DashboardShellTargets,
+  SidebarVisibilityContext,
+} from "@/app/dashboard-shell";
 import {
   PROJECT_V1_ROUTE_DASHBOARD,
   WORKSPACE_ROOT_MODULE,
@@ -83,7 +86,17 @@ export function BodyLayout() {
 
       {showSidebar
         ? sidebarTargets.map((target, i) =>
-            target ? createPortal(<Sidebar />, target, `sidebar-${i}`) : null
+            target
+              ? createPortal(
+                  <SidebarVisibilityContext.Provider
+                    value={i === 0 || targets.mobileSidebarOpen === true}
+                  >
+                    <Sidebar />
+                  </SidebarVisibilityContext.Provider>,
+                  target,
+                  `sidebar-${i}`
+                )
+              : null
           )
         : null}
 

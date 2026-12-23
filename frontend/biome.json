@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.4/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": true,
@@ -311,6 +311,7 @@
         "!src/**/*.test.tsx",
         "!src/utils/datetime.ts",
         "!src/utils/accessGrant.ts",
+        "!src/modules/agent/logic/actionReceipt.ts",
         "!src/hooks/useTimeReading.ts"
       ],
       "plugins": ["./biome-plugins/time-reading-through-hook.grit"]

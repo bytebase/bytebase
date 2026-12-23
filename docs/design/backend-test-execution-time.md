@@ -474,7 +474,7 @@ Sorting the expensive tests by that rule gave four outcomes rather than one:
   covers the execution half of the `-- txn-mode` directive:
   `executeInTransactionMode` and `executeInAutoCommitMode` appear in no test, so
   `txn-mode = on` could stop wrapping and every test would stay green. Parsing is
-  still covered by `plugin/parser/base`. Anyone reintroducing coverage should
+  still covered by `plugin/parser`. Anyone reintroducing coverage should
   guard the mode switch on one engine, and the case actually worth an engine
   matrix is DDL inside `txn-mode = on`, where MySQL and Oracle implicitly commit
   and defeat it — which is the reason the directive exists, and which no version
@@ -657,7 +657,7 @@ Port it when omni owns the metadata model, because these tests assert engine
 fidelity and that is omni's to assert. Not to make the suite faster.
 
 The blocker is that the round-trip is expressed in Bytebase's metadata proto
-(`storepb`, `plugin/schema`, `store/model`), so omni must own the metadata model
+(`storepb`, `plugin/schema`, `backend/store`), so omni must own the metadata model
 first. The ownership split above is the plan: all of `plugin/schema/*` moves,
 all of `plugin/db/*` stays, because that is our driver. The figures in the rest
 of this section are the ones the analysis was done against; the split they

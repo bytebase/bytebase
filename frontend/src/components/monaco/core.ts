@@ -8,8 +8,6 @@ let monacoModule: typeof MonacoType | undefined;
 const monacoLoadDefer = defer<typeof MonacoType>();
 const monacoEditorReadyDefer = defer<void>();
 
-export const MonacoEditorReady = monacoEditorReadyDefer.promise;
-
 const state = {
   themeInitialized: false,
   registeredThemes: new Set<string>(["vs", "vs-dark", "hc-black", "hc-light"]),

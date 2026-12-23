@@ -28,8 +28,6 @@ const translations: Record<string, string> = {
   "banner.external-url": "Bytebase has not configured --external-url",
   "banner.license-expired": "{{plan}} expired on {{expireAt}}",
   "banner.license-expires": "{{plan}} expires in {{days}} days on {{expireAt}}",
-  "banner.trial-expires":
-    "{{plan}} trial expires in {{days}} days on {{expireAt}}",
   "common.configure-now": "Configure now",
   "common.dismiss": "Dismiss",
   "subscription.overuse-modal.description": "Overuse {{plan}}",
@@ -37,7 +35,7 @@ const translations: Record<string, string> = {
   "subscription.plan.enterprise.title": "Enterprise",
   "subscription.plan-features": "{{plan}} Features",
   "subscription.plan.free.title": "Free",
-  "subscription.plan.team.title": "Pro",
+  "subscription.plan.legacy-team.title": "Team (legacy)",
   "subscription.purchase.subscribe": "Subscribe now",
   "subscription.purchase.update": "Update Subscription",
   "subscription.upgrade": "Upgrade",
@@ -159,13 +157,15 @@ beforeEach(async () => {
   mocks.useAppStore.mockImplementation((selector) =>
     selector({
       getMinimumRequiredPlan: mocks.getMinimumRequiredPlan,
+      hasFeature: mocks.usePlanFeature,
     })
   );
   ({ BannersWrapper } = await import("./BannersWrapper"));
 });
 
 describe("BannersWrapper", () => {
-  test("renders trialing subscription banner with subscription action", () => {
+  test("does not promote subscriptions during an existing trial", () => {
+    mocks.useServerState.mockReturnValue({ isSaaSMode: true });
     mocks.useSubscriptionState.mockReturnValue({
       ...defaultSubscriptionState,
       currentPlan: PlanType.TEAM,
@@ -175,10 +175,38 @@ describe("BannersWrapper", () => {
     });
     const { container, unmount } = renderIntoContainer(<BannersWrapper />);
 
-    expect(container.textContent).toContain(
-      "Pro trial expires in 3 days on 2030-01-01"
-    );
-    expect(container.textContent).toContain("Subscribe now");
+    expect(container.textContent).not.toContain("2030-01-01");
+    expect(container.textContent).not.toContain("Subscribe now");
+    unmount();
+  });
+
+  test("shows legacy Team expiry and only the suggested Enterprise upgrade on self-hosted", () => {
+    mocks.useServerState.mockReturnValue({
+      isSaaSMode: false,
+      serverInfo: { unlicensedFeatures: ["FEATURE_DATA_MASKING"] },
+    });
+    mocks.useSubscriptionState.mockReturnValue({
+      ...defaultSubscriptionState,
+      currentPlan: PlanType.TEAM,
+      daysBeforeExpire: 5,
+      expireAt: "2030-01-01",
+    });
+    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container).toHaveTextContent("Team (legacy) expires in 5 days on 2030-01-01");
+    expect(container).toHaveTextContent("Enterprise Features on Team (legacy)");
+    expect(container).not.toHaveTextContent("Pro");
+    unmount();
+  });
+
+  test("does not treat a Cloud subscription without an expiry date as expiring", () => {
+    mocks.useServerState.mockReturnValue({ isSaaSMode: true });
+    mocks.useSubscriptionState.mockReturnValue({
+      ...defaultSubscriptionState,
+      currentPlan: PlanType.CLOUD,
+    });
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container.textContent).toBe("");
     unmount();
   });
 
@@ -274,9 +302,18 @@ describe("BannersWrapper", () => {
     const banner = Array.from(container.querySelectorAll("div")).find((el) =>
       el.textContent?.includes("Untheméd banner")
     );
-    // info preset background follows --color-accent (#4f46e5), white text.
-    expect(banner?.style.backgroundColor).toBe("rgb(79, 70, 229)");
+    expect(banner?.style.backgroundColor).toBe("rgb(43, 102, 255)");
     expect(banner?.style.color).toBe("rgb(255, 255, 255)");
+    unmount();
+  });
+
+  test("does not advertise Enterprise for an unknown upgrade target", () => {
+    mocks.useServerState.mockReturnValue({
+      serverInfo: { unlicensedFeatures: ["FEATURE_BATCH_QUERY"] },
+    });
+    mocks.getMinimumRequiredPlan.mockReturnValue(99);
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container.querySelector(".bb-banner-scroll")).toBeNull();
     unmount();
   });
 
@@ -285,10 +322,10 @@ describe("BannersWrapper", () => {
       needConfigureExternalUrl: false,
       serverInfo: { unlicensedFeatures: ["FEATURE_BATCH_QUERY"] },
     });
-    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.TEAM);
+    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
     const { container, unmount } = renderIntoContainer(<BannersWrapper />);
 
-    expect(container.textContent).toContain("Pro Features on Free");
+    expect(container.textContent).toContain("Enterprise Features on Free");
     expect(container.textContent).toContain("Upgrade");
     unmount();
   });
@@ -298,7 +335,7 @@ describe("BannersWrapper", () => {
       needConfigureExternalUrl: false,
       serverInfo: { unlicensedFeatures: ["FEATURE_BATCH_QUERY"] },
     });
-    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.TEAM);
+    mocks.getMinimumRequiredPlan.mockReturnValue(PlanType.ENTERPRISE);
     const { container, unmount } = renderIntoContainer(<BannersWrapper />);
 
     const banner = container.querySelector(".bb-banner-scroll");

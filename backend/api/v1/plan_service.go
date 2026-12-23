@@ -19,7 +19,6 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
-	"github.com/bytebase/bytebase/backend/component/webhook"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -33,19 +32,17 @@ type PlanService struct {
 	store          *store.Store
 	bus            *bus.Bus
 	iamManager     *iam.Manager
-	webhookManager *webhook.Manager
 	licenseService *enterprise.LicenseService
 	profile        *config.Profile
 	reviewWorkflow *review.Workflow
 }
 
 // NewPlanService returns a plan service instance.
-func NewPlanService(store *store.Store, bus *bus.Bus, iamManager *iam.Manager, webhookManager *webhook.Manager, licenseService *enterprise.LicenseService, profile *config.Profile) *PlanService {
+func NewPlanService(store *store.Store, bus *bus.Bus, iamManager *iam.Manager, licenseService *enterprise.LicenseService, profile *config.Profile) *PlanService {
 	return &PlanService{
 		store:          store,
 		bus:            bus,
 		iamManager:     iamManager,
-		webhookManager: webhookManager,
 		licenseService: licenseService,
 		profile:        profile,
 		reviewWorkflow: review.NewWorkflow(store),
@@ -143,28 +140,15 @@ func getProjectIDsSearchFilter(ctx context.Context, user *store.UserMessage, per
 		return nil, errors.Wrapf(err, "failed to list projects")
 	}
 
-	ok, err := iamManager.CheckPermission(ctx, permission, user, workspaceID)
+	projectIDs := make([]string, 0, len(projects))
+	for _, project := range projects {
+		projectIDs = append(projectIDs, project.ResourceID)
+	}
+	granted, err := iamManager.GetProjectsWithPermission(ctx, permission, user, workspaceID, projectIDs)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to check permission %q", permission)
 	}
-	if ok {
-		projectIDs := make([]string, 0, len(projects))
-		for _, project := range projects {
-			projectIDs = append(projectIDs, project.ResourceID)
-		}
-		return &projectIDs, nil
-	}
-
-	var projectIDs []string
-	for _, project := range projects {
-		ok, err := iamManager.CheckPermission(ctx, permission, user, workspaceID, project.ResourceID)
-		if err != nil {
-			return nil, errors.Wrapf(err, "failed to check permission %q", permission)
-		}
-		if ok {
-			projectIDs = append(projectIDs, project.ResourceID)
-		}
-	}
+	projectIDs = slices.DeleteFunc(projectIDs, func(projectID string) bool { return !granted[projectID] })
 	return &projectIDs, nil
 }
 
@@ -277,7 +261,7 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %q not found", req.Plan.Name))
 	}
 
-	if storePlanConfigHasRelease(oldPlan.Config) && slices.Contains(req.UpdateMask.Paths, "specs") {
+	if review.IsReleaseBackedPlan(oldPlan.Config) && slices.Contains(req.UpdateMask.Paths, "specs") {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("disallowed to update the plan specs because the plan is created from a release"))
 	}
 
@@ -386,11 +370,11 @@ func (s *PlanService) UpdatePlan(ctx context.Context, request *connect.Request[v
 		}
 	}
 
-	// The reviews start before the plan checks and the approval check are
-	// signaled, as either can create the rollout: a rule slot already reset
-	// holds it until the rule review of the new SQL is done.
+	// The review starts before the plan checks and the approval check are
+	// signaled, as either can create the rollout: a slot already reset holds
+	// it until the review of the new SQL is done.
 	if planCheckRunsTrigger {
-		startReviews(ctx, s.profile, s.store, s.bus, updateResult.Issue, store.ReviewRunTypeRule, store.ReviewRunTypeAI)
+		startReview(ctx, s.profile, s.store, s.bus, updateResult.Issue)
 	}
 
 	if updatedIssue := updateResult.Issue; updateResult.ApprovalReset && updatedIssue != nil {
@@ -452,28 +436,6 @@ func (s *PlanService) GetPlanCheckRun(ctx context.Context, request *connect.Requ
 	return connect.NewResponse(converted), nil
 }
 
-// startRuleReviewOfPlan starts the standard rule review of the plan's issue,
-// if it has one. Rerunning the checks leaves the AI review alone: rerunning it
-// costs model calls, so it has its own RunReview.
-func (s *PlanService) startRuleReviewOfPlan(ctx context.Context, plan *store.PlanMessage) {
-	if !s.profile.SQLReviewV2 {
-		return
-	}
-	issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
-		Workspace:  common.GetWorkspaceIDFromContext(ctx),
-		ProjectIDs: []string{plan.ProjectID},
-		PlanUID:    &plan.UID,
-	})
-	if err != nil {
-		slog.Warn("failed to find the plan's issue for the standard rule review",
-			slog.String("project", plan.ProjectID),
-			slog.Int64("plan_id", plan.UID),
-			log.BBError(err))
-		return
-	}
-	startReviews(ctx, s.profile, s.store, s.bus, issue, store.ReviewRunTypeRule)
-}
-
 // RunPlanChecks runs plan checks for a plan.
 func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Request[v1pb.RunPlanChecksRequest]) (*connect.Response[v1pb.RunPlanChecksResponse], error) {
 	req := request.Msg
@@ -502,7 +464,7 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Reques
 	if plan == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan not found"))
 	}
-	if storePlanConfigHasRelease(plan.Config) {
+	if review.IsReleaseBackedPlan(plan.Config) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("cannot run plan checks because plan %q has release", plan.Name))
 	}
 	// Once a rollout exists the plan is frozen; re-running checks produces the
@@ -529,7 +491,6 @@ func (s *PlanService) RunPlanChecks(ctx context.Context, request *connect.Reques
 			}
 		}
 	}
-	s.startRuleReviewOfPlan(ctx, plan)
 	planCheckRun, err := getPlanCheckRunFromPlan(ctx, s.store, project, plan, databaseGroup)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan check run for plan"))
@@ -742,6 +703,11 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		databaseGroup = dg
 	}
 
+	databases, err := listDatabasesByName(ctx, s, databaseNames, false)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	projectActive := false
 	for _, name := range databaseNames {
 		targetProjectID, instanceID, dbName, err := common.GetDatabaseResourceName(name)
 		if err != nil {
@@ -750,29 +716,24 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		if targetProjectID != nil && *targetProjectID != projectID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, *targetProjectID, projectID))
 		}
-		db, err := s.GetDatabase(ctx, &store.FindDatabaseMessage{
-			Workspace:    common.GetWorkspaceIDFromContext(ctx),
-			InstanceID:   &instanceID,
-			DatabaseName: &dbName,
-		})
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database %q: %v", name, err))
-		}
+		db := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: dbName}]
 		if db == nil {
 			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", name))
 		}
-		instanceName := common.FormatInstance(instanceID)
-		if targetProjectID != nil {
-			instanceName = common.FormatProjectInstance(*targetProjectID, instanceID)
+		if validateInstanceOwner(targetProjectID, instanceID, db.InstanceProjectID) != nil {
+			instanceName := common.FormatInstance(instanceID)
+			if targetProjectID != nil {
+				instanceName = common.FormatProjectInstance(*targetProjectID, instanceID)
+			}
+			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceName))
 		}
-		instance, err := getInstanceMessage(ctx, s, instanceName)
-		if err != nil {
-			return nil, err
+		// A project-scoped target names the plan's own project, so one check covers them all.
+		if targetProjectID != nil && !projectActive {
+			if err := ensureProjectIsActive(ctx, s, projectID); err != nil {
+				return nil, err
+			}
+			projectActive = true
 		}
-		if instance.Deleted {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q has been deleted", instanceName))
-		}
-
 		if db.ProjectID != projectID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database %q (project %q) does not belong to plan project %q", name, db.ProjectID, projectID))
 		}
@@ -814,17 +775,6 @@ func validateSpecs(ctx context.Context, s *store.Store, projectID string, specs 
 		}
 	}
 	return databaseGroup, nil
-}
-
-func storePlanConfigHasRelease(plan *storepb.PlanConfig) bool {
-	for _, spec := range plan.GetSpecs() {
-		if c, ok := spec.Config.(*storepb.PlanConfig_Spec_ChangeDatabaseConfig); ok {
-			if c.ChangeDatabaseConfig.Release != "" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func storePlanConfigHasCreateDatabase(plan *storepb.PlanConfig) bool {
@@ -1250,13 +1200,14 @@ func convertToPlanCheckRunResults(results []*storepb.PlanCheckRunResult_Result) 
 
 func convertToPlanCheckRunResult(result *storepb.PlanCheckRunResult_Result) *v1pb.PlanCheckRun_Result {
 	resultV1 := &v1pb.PlanCheckRun_Result{
-		Status:  convertToPlanCheckRunResultStatus(result.Status),
-		Title:   result.Title,
-		Content: result.Content,
-		Code:    result.Code,
-		Target:  result.Target,
-		Type:    convertToV1ResultType(result.Type),
-		Report:  nil,
+		Status:      convertToPlanCheckRunResultStatus(result.Status),
+		Title:       result.Title,
+		Content:     result.Content,
+		Code:        result.Code,
+		Target:      result.Target,
+		Type:        convertToV1ResultType(result.Type),
+		SheetSha256: result.SheetSha256,
+		Report:      nil,
 	}
 	switch report := result.Report.(type) {
 	case *storepb.PlanCheckRunResult_Result_SqlSummaryReport_:

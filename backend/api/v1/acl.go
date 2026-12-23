@@ -49,7 +49,7 @@ func (in *ACLInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 			// Keyed on the code because inside doACLCheck only a permission
 			// verdict answers PermissionDenied.
 			if connect.CodeOf(err) == connect.CodePermissionDenied {
-				setPermissionDenied(ctx)
+				common.SetPermissionDenied(ctx)
 			}
 			return nil, err
 		}
@@ -365,10 +365,6 @@ func findResourceResolver(route resourceRoute) (resourceRoute, resourceResolver,
 	}
 }
 
-func resolveRawResource(ctx context.Context, stores *store.Store, name string) (*common.Resource, error) {
-	return resolveRawResourceWithArchivedProject(ctx, stores, name, false)
-}
-
 func resolveRawResourceWithArchivedProject(ctx context.Context, stores *store.Store, name string, allowArchivedProject bool) (*common.Resource, error) {
 	if name == "projects/-" || strings.HasPrefix(name, "instances/-/databases/") {
 		return workspaceFallback(ctx), nil
@@ -537,11 +533,37 @@ func populateRawResources(ctx context.Context, stores *store.Store, request any,
 		return nil, err
 	}
 
+	// A batch reads its databases in one query and resolves a repeated name once.
+	// Every name that query does not settle goes through its own resolver.
+	resolved := map[string]*common.Resource{}
+	if len(rawNames) > 1 {
+		databases, err := listDatabasesByName(ctx, stores, rawNames, true)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		activeProjects := map[string]bool{}
+		for _, database := range databases {
+			projectID := database.ProjectID
+			if owner := database.InstanceProjectID; owner != nil {
+				if !activeProjects[*owner] && ensureProjectIsActive(ctx, stores, *owner) != nil {
+					continue
+				}
+				activeProjects[*owner] = true
+				projectID = *owner
+			}
+			resolved[database.ResourceName()] = &common.Resource{Type: common.ResourceTypeProject, ID: projectID}
+		}
+	}
+
 	var resources []*common.Resource
 	for _, name := range rawNames {
-		resource, err := resolveRawResourceWithArchivedProject(ctx, stores, name, allowsArchivedProjectResourceResolution(method))
-		if err != nil {
-			return nil, err
+		resource, ok := resolved[name]
+		if !ok {
+			resource, err = resolveRawResourceWithArchivedProject(ctx, stores, name, allowsArchivedProjectResourceResolution(method))
+			if err != nil {
+				return nil, err
+			}
+			resolved[name] = resource
 		}
 		if resource != nil {
 			resources = append(resources, resource)
@@ -628,6 +650,13 @@ func getResourceFromRequest(ctx context.Context, request any, method string) ([]
 			// with ordinary project instance creation.
 			return []string{""}, nil
 		}
+	default:
+	}
+	switch r := request.(type) {
+	case *v1pb.DiscoverNeonBranchesRequest:
+		return importDestinationResource(ctx, r.GetParent()), nil
+	case *v1pb.ImportInstancesRequest:
+		return importDestinationResource(ctx, r.GetParent()), nil
 	default:
 	}
 	if r, ok := request.(*v1pb.UpdateDatabaseCatalogRequest); ok {
@@ -814,4 +843,11 @@ func toSnakeCase(str string) string {
 	snake := matchFirstCap.ReplaceAllString(str, "${1}_${2}")
 	snake = matchAllCap.ReplaceAllString(snake, "${1}_${2}")
 	return strings.ToLower(snake)
+}
+
+func importDestinationResource(ctx context.Context, parent string) []string {
+	if project, err := common.GetProjectID(parent); err == nil && common.IsDefaultProject(common.GetWorkspaceIDFromContext(ctx), project) {
+		return []string{""}
+	}
+	return []string{parent}
 }

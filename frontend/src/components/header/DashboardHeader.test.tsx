@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   SQL_EDITOR_DATABASE_MODULE,
@@ -14,6 +15,7 @@ import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 const mocks = vi.hoisted(() => ({
   record: vi.fn(),
+  openAgent: vi.fn(),
   toggleAgent: vi.fn(),
   resolve: vi.fn(({ name }: { name: string }) => ({
     href: `/${name}`,
@@ -45,6 +47,7 @@ vi.mock("react-i18next", () => ({
         "common.want-help": "Want help",
         "sql-editor.self": "SQL Editor",
         "issue.my-issues": "My Issues",
+        "common.more": "More",
       })[key] ?? key,
   }),
 }));
@@ -101,6 +104,7 @@ vi.mock("@/utils/storage-keys", async (importOriginal) => {
 vi.mock("@/modules/agent/store/agent", () => ({
   useAgentStore: {
     getState: () => ({
+      open: mocks.openAgent,
       toggle: mocks.toggleAgent,
     }),
   },
@@ -150,6 +154,79 @@ beforeEach(async () => {
 });
 
 describe("DashboardHeader", () => {
+  test.each([PlanType.FREE, PlanType.ENTERPRISE])(
+    "keeps secondary commands reachable through overflow on narrow phones (%s)",
+    async (plan) => {
+      window.innerWidth = 320;
+      mocks.currentPlan = plan;
+      const { container, render, unmount } = renderIntoContainer(
+        <DashboardHeader showLogo showMobileSidebarToggle />
+      );
+      try {
+        render();
+        expect(container.querySelector('button[aria-label="Agent"]')).not.toBeNull();
+        expect(container.querySelector('a[aria-label="SQL Editor"]')).not.toBeNull();
+        expect(container.querySelector('button[aria-label="My Issues"]')).toBeNull();
+
+        await act(async () => screen.getByRole("button", { name: "More" }).click());
+        const issues = screen.getByRole("menuitem", { name: "My Issues" });
+        expect(screen.queryByRole("menuitem", { name: "Want help" }) !== null).toBe(plan === PlanType.FREE);
+        await act(async () => issues.click());
+        expect(mocks.push).toHaveBeenCalledWith({ name: WORKSPACE_ROUTE_MY_ISSUES });
+        expect(mocks.record).toHaveBeenCalledWith(`/${WORKSPACE_ROUTE_MY_ISSUES}`);
+      } finally {
+        unmount();
+      }
+    }
+  );
+
+  test("uses the shared open action for every Agent launch", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <DashboardHeader showLogo={false} />
+    );
+    try {
+      render();
+      const agent = container.querySelector(
+        'button[aria-label="Agent"]'
+      ) as HTMLButtonElement;
+      expect(agent).toHaveClass(
+        "h-7",
+        "border",
+        "border-control-border",
+        "text-control",
+        "bg-transparent"
+      );
+      expect(agent).not.toHaveClass("text-accent", "hover:bg-accent/10");
+      expect(agent.querySelector("svg")).toHaveClass("shrink-0");
+      await act(async () => agent.click());
+      await act(async () => agent.click());
+      expect(mocks.openAgent).toHaveBeenCalledTimes(2);
+      expect(mocks.toggleAgent).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
+
+  test.each([390, 768])(
+    "keeps the Agent button square and labeled at %ipx",
+    (width) => {
+      window.innerWidth = width;
+      const { container, render, unmount } = renderIntoContainer(
+        <DashboardHeader showLogo={false} />
+      );
+      try {
+        render();
+        const agent = container.querySelector('button[aria-label="Agent"]');
+        expect(agent).toHaveClass("h-7", "w-7", "px-0", "border", "text-control");
+        expect(agent).toHaveAttribute("title", "Agent");
+        expect(agent).toHaveTextContent("");
+        expect(agent?.querySelector("svg")).toHaveAttribute("width", "16");
+      } finally {
+        unmount();
+      }
+    }
+  );
+
   test("renders logo, toggle, and shared entrypoints", () => {
     const onOpenMobileSidebar = vi.fn();
     const { container, render, unmount } = renderIntoContainer(

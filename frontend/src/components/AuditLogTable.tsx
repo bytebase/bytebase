@@ -1,7 +1,6 @@
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { AnySchema } from "@bufbuild/protobuf/wkt";
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc";
 import { Download, ExternalLink, Maximize2, X } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,6 +15,7 @@ import {
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { RouterLink } from "@/components/RouterLink";
 import { TimeRangePicker } from "@/components/TimeRangePicker";
+import { formatRangeScope, quickRange } from "@/components/time-range";
 import {
   TIMESTAMP_COLUMN_MIN_WIDTH,
   TIMESTAMP_COLUMN_WIDTH,
@@ -59,6 +59,7 @@ import { getTimeForPbTimestampProtoEs } from "@/types";
 import { StatusSchema } from "@/types/proto-es/google/rpc/status_pb";
 import type {
   AuditLog,
+  FederatedIdentity,
   MCPDelegation,
 } from "@/types/proto-es/v1/audit_log_service_pb";
 import {
@@ -76,9 +77,7 @@ import { protobufJsonRegistry } from "@/types/protobufJsonRegistry";
 import { AccountType, getAccountTypeByEmail } from "@/types/v1/user";
 import { getDefaultPagination, humanizeDurationV1 } from "@/utils";
 import { isValidEmail } from "@/utils/util";
-import { celString } from "@/utils/v1/celLiteral";
-
-dayjs.extend(utc);
+import { celString, celTimestampString } from "@/utils/v1/celLiteral";
 
 // ============================================================
 // Filter helpers
@@ -147,13 +146,9 @@ function buildFilterString(filter: AuditLogFilter): string {
     );
   }
   if (filter.createdTsAfter)
-    parts.push(
-      `create_time >= ${celString(dayjs(filter.createdTsAfter).utc().format())}`
-    );
+    parts.push(`create_time >= ${celTimestampString(filter.createdTsAfter)}`);
   if (filter.createdTsBefore)
-    parts.push(
-      `create_time <= ${celString(dayjs(filter.createdTsBefore).utc().format())}`
-    );
+    parts.push(`create_time <= ${celTimestampString(filter.createdTsBefore)}`);
   return parts.join(" && ");
 }
 
@@ -261,16 +256,16 @@ function getViewLink(auditLog: AuditLog): string | null {
 }
 
 // ============================================================
-// MCP provenance
+// Actor provenance
 // ============================================================
 
-// McpProvenanceField renders one label/value pair of the delegation grant.
-// Empty values are omitted rather than shown as a placeholder: these are the
-// grant's stored values copied verbatim, so empty means the grant recorded
-// nothing — a pre-grant legacy session, or a client that omitted `scope` at
-// consent. Inventing a stand-in would misreport stored state as unknown state.
+// ProvenanceField renders one label/value pair of an actor tooltip.
+// Empty values are omitted rather than shown as a placeholder: an MCP grant's
+// values are copied verbatim, so empty means the grant recorded nothing — a
+// pre-grant legacy session, or a client that omitted `scope` at consent.
+// Inventing a stand-in would misreport stored state as unknown state.
 // See DelegatedGrant in backend/common/context.go for the empty-state map.
-function McpProvenanceField({
+function ProvenanceField({
   label,
   value,
 }: Readonly<{ label: string; value: string }>) {
@@ -290,18 +285,39 @@ function McpProvenanceDetail({
   return (
     <div className="flex flex-col gap-y-1.5 text-xs">
       <span className="font-medium">{t("audit-log.mcp.origin")}</span>
-      <McpProvenanceField
+      <ProvenanceField
         label={t("audit-log.mcp.correlation-id")}
         value={delegation.correlationId}
       />
-      <McpProvenanceField label={t("common.scope")} value={delegation.scope} />
-      <McpProvenanceField
+      <ProvenanceField label={t("common.scope")} value={delegation.scope} />
+      <ProvenanceField
         label={t("common.resource")}
         value={delegation.resource}
       />
-      <McpProvenanceField
+      <ProvenanceField
         label={t("audit-log.mcp.client-id")}
         value={delegation.clientId}
+      />
+    </div>
+  );
+}
+
+function FederatedIdentityDetail({
+  identity,
+}: Readonly<{ identity: FederatedIdentity }>) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-y-1.5 text-xs">
+      <span className="font-medium">
+        {t("audit-log.federated-identity.origin")}
+      </span>
+      <ProvenanceField
+        label={t("audit-log.federated-identity.subject")}
+        value={identity.subject}
+      />
+      <ProvenanceField
+        label={t("audit-log.federated-identity.issuer")}
+        value={identity.issuer}
       />
     </div>
   );
@@ -317,7 +333,7 @@ function McpProvenanceDetail({
 // none.
 function AuditLogActorCell({ log }: Readonly<{ log: AuditLog }>) {
   const { t } = useTranslation();
-  return (
+  const actor = (
     <div className="flex items-center gap-x-1.5">
       {log.actor ? (
         <BlockTooltip
@@ -340,6 +356,23 @@ function AuditLogActorCell({ log }: Readonly<{ log: AuditLog }>) {
           </Badge>
         </Tooltip>
       )}
+    </div>
+  );
+  if (!log.federatedIdentity) return actor;
+  // One workload identity can admit many external workloads, so on its rows
+  // the subject is what tells the callers apart.
+  return (
+    <div className="flex flex-col">
+      {actor}
+      <BlockTooltip
+        content={<FederatedIdentityDetail identity={log.federatedIdentity} />}
+        popupClassName="max-w-96"
+        render={<span className="min-w-0" />}
+      >
+        <span className="block truncate text-xs text-control-light">
+          {log.federatedIdentity.subject}
+        </span>
+      </BlockTooltip>
     </div>
   );
 }
@@ -646,15 +679,13 @@ export function AuditLogTable({
   const { widths, totalWidth, onResizeStart } = useColumnWidths(columns);
 
   const buildDefaultParams = useCallback((): SearchParams => {
-    const to = dayjs().endOf("day");
-    const from = to.add(-30, "day");
     return {
       query: "",
       scopes: [
         ...(readonlyScopes?.map((s) => ({ ...s, readonly: true })) ?? []),
         {
           id: "created",
-          value: `${from.valueOf()},${to.valueOf()}`,
+          value: formatRangeScope(quickRange("last-30-days")),
           readonly: true,
         },
       ],
@@ -921,6 +952,7 @@ export function AuditLogTable({
         <TimeRangePicker
           params={searchParams}
           onParamsChange={setSearchParams}
+          label={t("audit-log.table.created-ts")}
         />
         {canExport && (
           <ExportDropdown

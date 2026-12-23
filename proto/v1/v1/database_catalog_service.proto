@@ -25,7 +25,7 @@ service DatabaseCatalogService {
     option (bytebase.v1.mcp_method_class) = READ;
   }
 
-  // Updates catalog metadata such as classifications and labels.
+  // Updates catalog metadata such as classifications and semantic types.
   // Permissions required: bb.databaseCatalogs.update
   rpc UpdateDatabaseCatalog(UpdateDatabaseCatalogRequest) returns (DatabaseCatalog) {
     option (google.api.http) = {
@@ -98,6 +98,9 @@ message SchemaCatalog {
 
 // Table metadata within a schema.
 message TableCatalog {
+  reserved 4;
+  reserved "classification";
+
   // The table name.
   string name = 1;
 
@@ -112,9 +115,6 @@ message TableCatalog {
     // Object schema for JSON/XML columns.
     ObjectSchema object_schema = 3;
   }
-
-  // The data classification level for this table.
-  string classification = 4;
 }
 
 // Column metadata within a table.
@@ -124,9 +124,6 @@ message ColumnCatalog {
 
   // The semantic type describing the data purpose.
   string semantic_type = 2;
-
-  // User-defined labels for this column.
-  map<string, string> labels = 3;
 
   // The data classification level for this column.
   string classification = 4;

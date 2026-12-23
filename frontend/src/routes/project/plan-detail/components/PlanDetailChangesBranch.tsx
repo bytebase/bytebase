@@ -27,16 +27,10 @@ import { EnvironmentLabel } from "@/components/EnvironmentLabel";
 import { GhostFlagsButton } from "@/components/ghost/GhostFlagsButton";
 import { RouterLink } from "@/components/RouterLink";
 import { Alert } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -81,6 +75,7 @@ import { useProjectByName } from "@/hooks/useProjectByName";
 import { useSessionPageSize } from "@/hooks/useSessionPageSize";
 import { seedSheetStatement } from "@/hooks/useSheetStatement";
 import {
+  expandSpecTargets,
   planCheckRunListForSpec,
   transformReleaseCheckResultsToPlanCheckRuns,
 } from "@/lib/plan/check";
@@ -93,7 +88,7 @@ import {
   isValidReleaseName,
   unknownDatabaseGroup,
 } from "@/types";
-import { Engine, State } from "@/types/proto-es/v1/common_pb";
+import { State } from "@/types/proto-es/v1/common_pb";
 import type { DatabaseGroup } from "@/types/proto-es/v1/database_group_service_pb";
 import { DatabaseGroupView } from "@/types/proto-es/v1/database_group_service_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -111,16 +106,19 @@ import { unknownDatabase } from "@/types/v1/database";
 import {
   extractDatabaseResourceName,
   getDatabaseEnvironment,
-  getDefaultTransactionMode,
   getInstanceResource,
   hasProjectPermissionV2,
 } from "@/utils";
-import { sqlReviewV2Enabled } from "@/utils/featureGates";
 import { getStatementSize } from "@/utils/sheet";
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
+import {
+  BACKUP_AVAILABLE_ENGINES,
+  type IsolationLevel,
+} from "@/utils/v1/instance";
 import { sheetNameOfSpec } from "@/utils/v1/issue/plan";
 import { extractSheetUID, getSheetStatement } from "@/utils/v1/sheet";
 import { usePlanChangeReferenceData } from "../hooks/usePlanChangeReferenceData";
+import { useChecksInReview } from "../hooks/useSqlReviewV2";
 import { usePlanDetailStore } from "../shared/stores/usePlanDetailStore";
 import { usePlanDetailContext } from "../shell/PlanDetailContext";
 import { derivePlanChangeReference } from "../utils/changeReference";
@@ -151,9 +149,11 @@ import {
   getDatabaseGroupRouteParams,
   splitInlineDatabases,
 } from "../utils/targets";
+import { hasChangeWithoutTargets } from "./lifecycle/advanceState";
 import { PlanChangeReference } from "./PlanChangeReference";
 import { PlanDetailAggregateChecks } from "./PlanDetailAggregateChecks";
 import { PlanDetailDraftChecks } from "./PlanDetailDraftChecks";
+import { PlanDetailFieldLabel } from "./PlanDetailFieldLabel";
 import { PlanDetailStatementSection } from "./PlanDetailStatementSection";
 import { PlanDetailTabItem, PlanDetailTabStrip } from "./PlanDetailTabStrip";
 import { PlanTargetDisplay } from "./PlanTargetDisplay";
@@ -176,25 +176,10 @@ const pushSpecDetailRoute = (
     { preventScrollReset: true }
   );
 
-type IsolationLevel =
-  | "READ_UNCOMMITTED"
-  | "READ_COMMITTED"
-  | "REPEATABLE_READ"
-  | "SERIALIZABLE";
-
 type DraftCheckResultState = {
   results: CheckReleaseResponse_CheckResult[];
   content: Uint8Array | undefined;
 };
-
-const BACKUP_AVAILABLE_ENGINES = [
-  Engine.MYSQL,
-  Engine.MARIADB,
-  Engine.TIDB,
-  Engine.MSSQL,
-  Engine.ORACLE,
-  Engine.POSTGRES,
-];
 
 export function PlanDetailChangesBranch({
   selectedSpecId,
@@ -207,6 +192,7 @@ export function PlanDetailChangesBranch({
   const page = usePlanDetailContext();
   const { patchState } = page;
   const currentUser = useCurrentUser();
+  const checksInReview = useChecksInReview();
   const unresolvedThreadsBySpec = usePlacedUnresolvedThreadCounts(
     page.issue?.name,
     page.plan.specs,
@@ -221,6 +207,8 @@ export function PlanDetailChangesBranch({
   const [specPendingDelete, setSpecPendingDelete] = useState<Plan_Spec | null>(
     null
   );
+  const deleteAnchors = useRef(new Map<string, HTMLButtonElement>());
+  const [deleteLabel, setDeleteLabel] = useState("");
   // Locally-held new spec for an already-created plan. We don't persist a new
   // spec to the backend at the "pick targets" step — that would create a spec
   // with an empty SQL statement. The spec lives here until the user fills in
@@ -402,7 +390,7 @@ export function PlanDetailChangesBranch({
     const actionPageKey = page.pageKey;
     try {
       const updated = await commitSpecs(nextSpecs);
-      if (!updated || pageKeyRef.current !== actionPageKey) return;
+      if (!updated || pageKeyRef.current !== actionPageKey) return false;
       if (fallbackSpec) {
         selectSpec(fallbackSpec.id);
       }
@@ -411,18 +399,17 @@ export function PlanDetailChangesBranch({
         style: "SUCCESS",
         title: t("common.updated"),
       });
+      setSpecPendingDelete(null);
+      return true;
     } catch (error) {
-      if (pageKeyRef.current !== actionPageKey) return;
+      if (pageKeyRef.current !== actionPageKey) return false;
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("common.error"),
         description: String(error),
       });
-    } finally {
-      if (pageKeyRef.current === actionPageKey) {
-        setSpecPendingDelete(null);
-      }
+      throw error;
     }
   };
 
@@ -512,12 +499,17 @@ export function PlanDetailChangesBranch({
   ]);
 
   const selectedSpecIdForDraftChecks = selectedSpec?.id;
+  const draftCheckPageKey = page.pageKey;
   const handleDraftCheckResultsChange = useCallback(
     (
       content: Uint8Array | undefined,
       results: CheckReleaseResponse_CheckResult[] | undefined
     ) => {
-      if (!selectedSpecIdForDraftChecks) return;
+      if (
+        !selectedSpecIdForDraftChecks ||
+        pageKeyRef.current !== draftCheckPageKey
+      )
+        return;
       setDraftCheckResultsBySpecId((prev) => {
         const nextState = results ? { results, content } : undefined;
         const previousState = prev[selectedSpecIdForDraftChecks];
@@ -533,7 +525,7 @@ export function PlanDetailChangesBranch({
         };
       });
     },
-    [selectedSpecIdForDraftChecks]
+    [draftCheckPageKey, selectedSpecIdForDraftChecks]
   );
   const handleStatementPersisted = useCallback((specId: string) => {
     setStatementVersionBySpecId((prev) => ({
@@ -568,6 +560,25 @@ export function PlanDetailChangesBranch({
   const draftCheckRuns = useMemo(
     () => transformReleaseCheckResultsToPlanCheckRuns(draftCheckResults ?? []),
     [draftCheckResults]
+  );
+  // Check results name the databases a group matches, never the group.
+  const dbGroupsByName = useAppStore((s) => s.dbGroupsByName);
+  const specCheckRuns = useMemo(
+    () =>
+      selectedSpec
+        ? planCheckRunListForSpec(
+            page.planCheckRuns,
+            selectedSpec,
+            expandSpecTargets(selectedSpec, (target) =>
+              isValidDatabaseGroupName(target)
+                ? dbGroupsByName[target]?.matchedDatabases.map(
+                    (database) => database.name
+                  )
+                : undefined
+            )
+          )
+        : [],
+    [dbGroupsByName, page.planCheckRuns, selectedSpec]
   );
 
   if (!selectedSpec) {
@@ -631,21 +642,37 @@ export function PlanDetailChangesBranch({
               action={
                 canModifySpecs && visibleSpecs.length > 1 ? (
                   <DropdownMenu>
-                    <DropdownMenuTrigger className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs text-control-light outline-hidden transition-colors hover:bg-control-bg hover:text-control focus-visible:ring-2 focus-visible:ring-accent">
+                    <DropdownMenuTrigger
+                      ref={(element: HTMLButtonElement | null) => {
+                        if (element)
+                          deleteAnchors.current.set(spec.id, element);
+                        else deleteAnchors.current.delete(spec.id);
+                      }}
+                      className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs text-control-light outline-hidden transition-colors hover:bg-control-bg hover:text-control focus-visible:ring-2 focus-visible:ring-accent"
+                    >
                       <EllipsisVertical className="size-3.5" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent>
                       <DropdownMenuItem
                         className="text-error"
                         onClick={() => {
-                          if (isPending) {
+                          if (isPending || page.isCreating) {
                             // Drafts only live in local state; clear and
                             // fall back to the first real spec.
-                            setPendingNewSpec(null);
-                            setIsPendingSelected(false);
+                            if (isPending) {
+                              setPendingNewSpec(null);
+                              setIsPendingSelected(false);
+                            } else {
+                              void commitSpecs(
+                                page.plan.specs.filter(
+                                  (item) => item.id !== spec.id
+                                )
+                              );
+                            }
                             return;
                           }
                           setSpecPendingDelete(spec);
+                          setDeleteLabel(reference.fullLabel);
                         }}
                       >
                         {t("common.delete")}
@@ -695,11 +722,7 @@ export function PlanDetailChangesBranch({
             selectedSpec={selectedSpec}
           />
           <PlanDetailStatementSection
-            planCheckRuns={
-              page.isCreating
-                ? draftCheckRuns
-                : planCheckRunListForSpec(page.planCheckRuns, selectedSpec)
-            }
+            planCheckRuns={page.isCreating ? draftCheckRuns : specCheckRuns}
             spec={selectedSpec}
             statementVersion={statementVersionBySpecId[selectedSpec.id] ?? 0}
           />
@@ -707,6 +730,9 @@ export function PlanDetailChangesBranch({
             page.isCreating &&
             selectedSpec.config.case === "changeDatabaseConfig" && (
               <PlanDetailDraftChecks
+                checkedContent={
+                  draftCheckResults ? draftCheckState?.content : undefined
+                }
                 checkResults={draftCheckResults}
                 onCheckResultsChange={handleDraftCheckResultsChange}
                 selectedSpec={selectedSpec}
@@ -723,8 +749,9 @@ export function PlanDetailChangesBranch({
         </div>
       </div>
 
-      {/* Under SQL Review V2 the checks are reviewers in the Review section. */}
-      {!page.isCreating && !specHasRelease && !sqlReviewV2Enabled() && (
+      {/* The checks are reviewers in the Review section under SQL Review V2,
+          and beside the AI review on V1. */}
+      {!page.isCreating && !specHasRelease && !checksInReview && (
         <PlanDetailAggregateChecks />
       )}
 
@@ -745,35 +772,22 @@ export function PlanDetailChangesBranch({
         title={t("plan.add-spec")}
       />
 
-      <AlertDialog
+      <ConfirmationPopover
+        failureTitle={t("common.failed")}
+        anchor={
+          specPendingDelete
+            ? deleteAnchors.current.get(specPendingDelete.id)
+            : null
+        }
         open={specPendingDelete !== null}
         onOpenChange={(open) => {
           if (!open) setSpecPendingDelete(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>
-            {t("bbkit.confirm-button.sure-to-delete")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("bbkit.confirm-button.cannot-undo")}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              onClick={() => setSpecPendingDelete(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleDeleteSpec()}
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("plan.spec.delete-title", { name: deleteLabel })}
+        description={t("plan.spec.delete-description")}
+        confirmLabel={t("common.delete")}
+        onConfirm={handleDeleteSpec}
+      />
     </div>
   );
 }
@@ -858,10 +872,7 @@ function OptionsSection({
   );
   const selectedRole = parsed.role ?? "";
   const selectedIsolation = parsed.isolationLevel ?? "";
-  const transactionModeChecked =
-    parsed.transactionMode !== undefined
-      ? parsed.transactionMode === "on"
-      : getDefaultTransactionMode();
+  const transactionModeChecked = parsed.transactionMode !== "off";
   const ghostEnabled = parsed.ghostEnabled;
   const preBackupEnabled =
     selectedSpec.config?.case === "changeDatabaseConfig"
@@ -872,6 +883,7 @@ function OptionsSection({
     !selectedSpec.config.value.release;
 
   const {
+    isolationLevels,
     shouldShow,
     showGhost,
     showInstanceRole,
@@ -888,6 +900,12 @@ function OptionsSection({
       }),
     [databases, isSheetBasedDatabaseChange, selectedSpec.config?.case]
   );
+  const isolationLevelLabels: Record<IsolationLevel, string> = {
+    READ_UNCOMMITTED: t("plan.isolation-level.read-uncommitted"),
+    READ_COMMITTED: t("plan.isolation-level.read-committed"),
+    REPEATABLE_READ: t("plan.isolation-level.repeatable-read"),
+    SERIALIZABLE: t("plan.isolation-level.serializable"),
+  };
   const allowChange = useMemo(() => {
     if (page.readonly) return false;
     if (page.plan.hasRollout && !page.issue?.draft) return false;
@@ -1199,43 +1217,20 @@ function OptionsSection({
                 >
                   <SelectTrigger className="w-44" size="sm">
                     <SelectValue>
-                      {[
-                        {
-                          label: t("plan.isolation-level.read-uncommitted"),
-                          value: "READ_UNCOMMITTED",
-                        },
-                        {
-                          label: t("plan.isolation-level.read-committed"),
-                          value: "READ_COMMITTED",
-                        },
-                        {
-                          label: t("plan.isolation-level.repeatable-read"),
-                          value: "REPEATABLE_READ",
-                        },
-                        {
-                          label: t("plan.isolation-level.serializable"),
-                          value: "SERIALIZABLE",
-                        },
-                      ].find((option) => option.value === selectedIsolation)
-                        ?.label || t("plan.select-isolation-level")}
+                      {selectedIsolation
+                        ? isolationLevelLabels[selectedIsolation]
+                        : t("plan.select-isolation-level")}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={EMPTY_SELECT_VALUE}>
                       {t("plan.select-isolation-level")}
                     </SelectItem>
-                    <SelectItem value="READ_UNCOMMITTED">
-                      {t("plan.isolation-level.read-uncommitted")}
-                    </SelectItem>
-                    <SelectItem value="READ_COMMITTED">
-                      {t("plan.isolation-level.read-committed")}
-                    </SelectItem>
-                    <SelectItem value="REPEATABLE_READ">
-                      {t("plan.isolation-level.repeatable-read")}
-                    </SelectItem>
-                    <SelectItem value="SERIALIZABLE">
-                      {t("plan.isolation-level.serializable")}
-                    </SelectItem>
+                    {isolationLevels.map((level) => (
+                      <SelectItem key={level} value={level}>
+                        {isolationLevelLabels[level]}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -1337,6 +1332,7 @@ function TargetsSection({
     }
     return [];
   }, [selectedSpec]);
+  const missingTargets = hasChangeWithoutTargets([selectedSpec]);
   const [showAllTargetsDialog, setShowAllTargetsDialog] = useState(false);
   const [searchText, setSearchText] = useState("");
   const visibleTargets = useMemo(
@@ -1439,13 +1435,16 @@ function TargetsSection({
     <>
       <div className="flex flex-col gap-y-1">
         <div className="flex items-center gap-1">
-          <span className="textlabel uppercase">{t("plan.targets.title")}</span>
+          <PlanDetailFieldLabel
+            label={t("plan.targets.title")}
+            missing={missingTargets}
+          />
           {targets.length > 1 && (
             <span className="textlabel text-control-light">
               ({targets.length})
             </span>
           )}
-          {allowEdit && (
+          {allowEdit && targets.length > 0 && (
             <Tooltip content={t("common.edit")}>
               <Button
                 aria-label={t("common.edit")}
@@ -1461,7 +1460,6 @@ function TargetsSection({
         </div>
         {!isLoadingTargets && nonEnvDatabaseNames.length > 0 && (
           <Alert
-            className="px-3 py-2"
             variant="warning"
             description={
               <>
@@ -1524,9 +1522,20 @@ function TargetsSection({
               </Button>
             )}
           </div>
+        ) : allowEdit ? (
+          <div>
+            <Button
+              appearance="outline"
+              onClick={onEdit}
+              size="sm"
+              type="button"
+            >
+              {t("plan.select-targets")}
+            </Button>
+          </div>
         ) : (
           <div className="py-1 text-sm text-control-light">
-            {t("plan.targets.no-targets-found")}
+            {t("plan.targets.no-targets-selected")}
           </div>
         )}
       </div>
@@ -2097,7 +2106,7 @@ export function DatabaseGroupTarget({
               <PopoverTrigger
                 render={
                   <Button
-                    className="text-accent hover:bg-accent/10 hover:text-accent"
+                    className="text-accent hover:bg-accent/10 hover:text-main"
                     size="xs"
                     type="button"
                     appearance="secondary"
@@ -2183,28 +2192,32 @@ function parseStatement(statement: string): {
   };
 }
 
+// A target that fails to load is still listed by its name, and must not keep
+// the others from loading.
 async function fetchTargets(targets: string[]) {
-  await Promise.all(
-    targets.map(async (target) => {
-      if (isValidDatabaseName(target)) {
-        await useAppStore.getState().getOrFetchDatabaseByName(target, true);
-        return;
-      }
-      if (isValidDatabaseGroupName(target)) {
-        const dbGroup = await useAppStore
-          .getState()
-          .getOrFetchDBGroupByName(target, {
-            silent: true,
-            view: DatabaseGroupView.FULL,
-          });
-        const databaseNames =
-          dbGroup.matchedDatabases?.map((database) => database.name) ?? [];
-        if (databaseNames.length > 0) {
-          await useAppStore.getState().batchGetOrFetchDatabases(databaseNames);
-        }
-      }
-    })
+  const groups = await Promise.all(
+    targets.filter(isValidDatabaseGroupName).map((target) =>
+      useAppStore
+        .getState()
+        .getOrFetchDBGroupByName(target, {
+          silent: true,
+          view: DatabaseGroupView.FULL,
+        })
+        .catch(() => undefined)
+    )
   );
+  const databaseNames = [
+    ...targets.filter(isValidDatabaseName),
+    ...groups.flatMap((group) =>
+      (group?.matchedDatabases ?? []).map((database) => database.name)
+    ),
+  ];
+  if (databaseNames.length > 0) {
+    await useAppStore
+      .getState()
+      .batchGetOrFetchDatabases(databaseNames, true)
+      .catch(() => undefined);
+  }
 }
 
 function areTargetsCached(

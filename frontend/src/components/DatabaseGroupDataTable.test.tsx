@@ -54,6 +54,19 @@ beforeEach(async () => {
 });
 
 describe("DatabaseGroupDataTable", () => {
+  test("passes the persistent menu trigger as the delete confirmation anchor", async () => {
+    const group = makeGroup({ title: "A" });
+    const onDelete = vi.fn();
+    const { container, render, unmount } = renderIntoContainer(<DatabaseGroupDataTable databaseGroupList={[group]} showActions onDelete={onDelete} />);
+    render();
+    const trigger = container.querySelector('[aria-label="common.actions"]') as HTMLButtonElement;
+    await act(async () => { trigger.click(); });
+    const item = document.querySelector('[role="menuitem"]') as HTMLElement;
+    await act(async () => { item.click(); });
+    expect(onDelete).toHaveBeenCalledWith(group, trigger);
+    expect(trigger.isConnected).toBe(true);
+    unmount();
+  });
   test("renders a row per group with title + expression", () => {
     const groups = [
       makeGroup({

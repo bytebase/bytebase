@@ -28,8 +28,7 @@ interface UseAutoLayoutInput {
 /**
  * Drive ELK auto-layout for the diagram's currently-selected schemas.
  *
- * Returns a `runLayout()` callback that the SchemaDiagram root invokes
- * (typically wired to the `events.on("layout", ...)` channel). The
+ * Returns a `runLayout()` callback that the SchemaDiagram root invokes. The
  * callback gathers each table's measured DOM size, builds the node + edge
  * graph, awaits ELK, and resolves with `Map<tableId, Rect>` so the caller
  * can `mergeTableRects(...)` the result back into the context.

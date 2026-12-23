@@ -220,7 +220,7 @@ func TestResolveRawResourceRequiresIdentifiers(t *testing.T) {
 		"instances/",
 		"instances/instance-a/databases/",
 	} {
-		resource, err := resolveRawResource(ctx, nil, name)
+		resource, err := resolveRawResourceWithArchivedProject(ctx, nil, name, false)
 		require.Error(t, err, name)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), name)
 		require.Nil(t, resource, name)
@@ -282,6 +282,76 @@ func TestPopulateRawResourcesResolvesLifecycleProject(t *testing.T) {
 		require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), method)
 		require.Nil(t, resources, method)
 	}
+}
+
+func TestPopulateRawResourcesResolvesDatabaseBatch(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	// A database on a project instance can belong to another project. Its
+	// project-scoped name still authorizes against the project in the name.
+	_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO db (instance, name, project) VALUES ('team', 'lent', 'project-b')`)
+	require.NoError(t, err)
+	const teamLent = "projects/project-a/instances/team/databases/lent"
+
+	project := func(id string) *common.Resource {
+		return &common.Resource{Type: common.ResourceTypeProject, ID: id}
+	}
+	workspace := &common.Resource{Type: common.ResourceTypeWorkspace, ID: "default"}
+	for _, tc := range []struct {
+		name    string
+		names   []string
+		want    []*common.Resource
+		wantErr string
+	}{
+		{name: "in request order with duplicates", names: []string{prodHidden, teamApp, prodApp, prodHidden, teamLent}, want: []*common.Resource{project("project-b"), project("project-a"), project("project-a"), project("project-b"), project("project-a")}},
+		{name: "deleted database and archived instance", names: []string{prodDropped, archivedApp}, want: []*common.Resource{project("project-a"), project("project-a")}},
+		{name: "wildcard instance and unknown name", names: []string{prodApp, "instances/-/databases/app", "malformed"}, want: []*common.Resource{project("project-a"), workspace, workspace}},
+		{name: "child of a database", names: []string{prodApp, prodHidden + "/schema"}, want: []*common.Resource{project("project-a"), project("project-b")}},
+		{name: "missing database before missing instance", names: []string{prodApp, prodMissing, "instances/missing/databases/app"}, wantErr: `not_found: database "` + prodMissing + `" not found`},
+		{name: "missing instance before missing database", names: []string{prodApp, "instances/missing/databases/app", prodMissing}, wantErr: `not_found: instance "missing" not found`},
+		{name: "name exists on another instance only", names: []string{prodOrders, stagingOrders}, wantErr: `not_found: database "` + stagingOrders + `" not found`},
+		{name: "another workspace", names: []string{prodApp, foreignApp}, wantErr: `not_found: instance "foreign" not found`},
+		{name: "project instance without its project", names: []string{teamApp, teamAppBare}, wantErr: `not_found: instance "team" not found`},
+		{name: "project instance through another project", names: []string{teamApp, teamAppWrong}, wantErr: `not_found: instance "projects/project-b/instances/team" not found`},
+		{name: "workspace instance through a project", names: []string{prodApp, "projects/project-a/" + prodApp}, wantErr: `not_found: instance "projects/project-a/instances/prod" not found`},
+		{name: "project instance of an archived project", names: []string{prodApp, orphanApp}, wantErr: `not_found: project "project-archived" not found`},
+		{name: "missing database on a project instance", names: []string{teamApp, teamApp + "-missing"}, wantErr: `not_found: database "` + teamApp + `-missing" not found`},
+		{name: "no database identifier", names: []string{prodApp, "instances/prod/databases/"}, wantErr: `invalid_argument: invalid databases resource "instances/prod/databases/"`},
+	} {
+		updates := &v1pb.BatchUpdateDatabasesRequest{Parent: "-"}
+		for _, name := range tc.names {
+			updates.Requests = append(updates.Requests, &v1pb.UpdateDatabaseRequest{Database: &v1pb.Database{Name: name}})
+		}
+		for method, request := range map[string]any{
+			v1connect.DatabaseServiceBatchSyncDatabasesProcedure:   &v1pb.BatchSyncDatabasesRequest{Parent: "-", Names: tc.names},
+			v1connect.DatabaseServiceBatchUpdateDatabasesProcedure: updates,
+		} {
+			resources, err := populateRawResources(ctx, stores, request, method)
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr, tc.name)
+				require.Nil(t, resources, tc.name)
+				continue
+			}
+			require.NoError(t, err, tc.name)
+			require.Equal(t, tc.want, resources, tc.name)
+		}
+	}
+
+	transfer := func(name, project string) *v1pb.UpdateDatabaseRequest {
+		return &v1pb.UpdateDatabaseRequest{
+			Database:   &v1pb.Database{Name: name, Project: project},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"project"}},
+		}
+	}
+	resources, err := populateRawResources(ctx, stores, &v1pb.BatchUpdateDatabasesRequest{Parent: "-", Requests: []*v1pb.UpdateDatabaseRequest{
+		transfer(prodApp, "projects/project-b"), transfer(prodOrders, "projects/project-b"),
+	}}, v1connect.DatabaseServiceBatchUpdateDatabasesProcedure)
+	require.NoError(t, err)
+	require.Equal(t, []*common.Resource{project("project-b"), project("project-b"), project("project-a"), project("project-a")}, resources)
+	_, err = populateRawResources(ctx, stores, &v1pb.BatchUpdateDatabasesRequest{Parent: "-", Requests: []*v1pb.UpdateDatabaseRequest{
+		transfer(prodApp, "projects/project-b"), transfer(prodMissing, "projects/project-other"),
+	}}, v1connect.DatabaseServiceBatchUpdateDatabasesProcedure)
+	require.EqualError(t, err, `not_found: project "project-other" not found`)
 }
 
 func TestGetResourceFromRequest(t *testing.T) {
@@ -420,6 +490,13 @@ func TestGetResourceFromRequest(t *testing.T) {
 			request: &v1pb.ListReviewConfigsRequest{},
 			method:  "/bytebase.v1.ReviewConfigService/ListReviewConfigs",
 			want:    []string{""},
+		},
+		{
+			// Without a resource reference on name, the check would fall back
+			// to the workspace and refuse a project member.
+			request: &v1pb.GetIssueCommentRequest{Name: "projects/hello/issues/1/issueComments/comment-a"},
+			method:  "/bytebase.v1.IssueService/GetIssueComment",
+			want:    []string{"projects/hello/issues/1/issueComments/comment-a"},
 		},
 		{
 			request: &v1pb.BatchUpdateDatabasesRequest{

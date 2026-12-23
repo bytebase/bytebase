@@ -3,19 +3,12 @@ package reviewrun
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 	"testing"
 
-	mariadbreview "github.com/bytebase/omni/mariadb/review"
-	mssqlreview "github.com/bytebase/omni/mssql/review"
-	mysqlreview "github.com/bytebase/omni/mysql/review"
-	oceanbasereview "github.com/bytebase/omni/oceanbase/review"
-	oraclereview "github.com/bytebase/omni/oracle/review"
-	pgreview "github.com/bytebase/omni/pg/review"
 	"github.com/bytebase/omni/review"
-	snowflakereview "github.com/bytebase/omni/snowflake/review"
-	tidbreview "github.com/bytebase/omni/tidb/review"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -50,20 +43,8 @@ type catalogCode struct {
 	Title string `json:"title"`
 }
 
-// engineRules is each reviewed engine's own rule list.
-var engineRules = map[storepb.Engine][]review.Rule{
-	storepb.Engine_POSTGRES:  pgreview.Rules,
-	storepb.Engine_MYSQL:     mysqlreview.Rules,
-	storepb.Engine_OCEANBASE: oceanbasereview.Rules,
-	storepb.Engine_MARIADB:   mariadbreview.Rules,
-	storepb.Engine_TIDB:      tidbreview.Rules,
-	storepb.Engine_MSSQL:     mssqlreview.Rules,
-	storepb.Engine_ORACLE:    oraclereview.Rules,
-	storepb.Engine_SNOWFLAKE: snowflakereview.Rules,
-}
-
 // TestFrontendStandardRuleCatalogInSync fails when the frontend catalog drifts
-// from what omni and reviewFuncs define: the engines reviewed, which of them
+// from what omni defines: the engines reviewed, which of them
 // check each rule, and each rule's finding codes.
 func TestFrontendStandardRuleCatalogInSync(t *testing.T) {
 	t.Parallel()
@@ -83,19 +64,14 @@ func TestFrontendStandardRuleCatalogInSync(t *testing.T) {
 
 func buildStandardRuleCatalog(t *testing.T) standardRuleCatalog {
 	t.Helper()
-	engines := make([]storepb.Engine, 0, len(reviewFuncs))
-	for engine := range reviewFuncs {
-		require.Contains(t, engineRules, engine, "engineRules is missing a reviewed engine")
-		engines = append(engines, engine)
-	}
-	require.Len(t, engineRules, len(reviewFuncs), "engineRules lists an engine reviewFuncs does not review")
-	slices.Sort(engines)
+	byEngine := reviewers()
+	engines := slices.Sorted(maps.Keys(byEngine))
 
 	catalog := standardRuleCatalog{Rules: make(map[string]catalogRule)}
 	for _, engine := range engines {
 		catalog.Engines = append(catalog.Engines, engine.String())
 		lacking := lackingFeatureRules(t, engine)
-		for _, rule := range engineRules[engine] {
+		for _, rule := range byEngine[engine].Rules() {
 			if lacking[rule] {
 				continue
 			}
@@ -123,7 +99,7 @@ func buildStandardRuleCatalog(t *testing.T) standardRuleCatalog {
 // OM101 or PB101 whatever the SQL.
 func lackingFeatureRules(t *testing.T, engine storepb.Engine) map[review.Rule]bool {
 	t.Helper()
-	result, err := reviewFuncs[engine](context.Background(), "UPDATE t SET a = 1 WHERE id = 1;", review.Options{
+	result, err := reviewers()[engine].Review(context.Background(), "UPDATE t SET a = 1 WHERE id = 1;", review.Options{
 		Rules:  []review.Rule{review.OnlineMigration, review.PriorBackup},
 		Change: review.Change{OnlineMigration: true, PriorBackup: true},
 	}, []review.Target{{}})

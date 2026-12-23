@@ -1,8 +1,4 @@
-import type {
-  ButtonHTMLAttributes,
-  InputHTMLAttributes,
-  ReactNode,
-} from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
 import {
   act,
   Children,
@@ -10,6 +6,7 @@ import {
   createElement,
   isValidElement,
   useContext,
+  useState,
 } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -79,7 +76,6 @@ const makeDatabaseCatalog = (): DatabaseCatalog =>
                 columns: [makeColumn()],
               },
             },
-            classification: "",
           },
           {
             name: "profile",
@@ -87,7 +83,6 @@ const makeDatabaseCatalog = (): DatabaseCatalog =>
               case: "objectSchema",
               value: makeObjectSchema(),
             },
-            classification: "",
           },
         ],
       },
@@ -108,7 +103,6 @@ const makeSimpleCatalog = (): DatabaseCatalog =>
                 columns: [makeColumn()],
               },
             },
-            classification: "",
           },
         ],
       },
@@ -269,23 +263,20 @@ const mocks = vi.hoisted(() => {
     FeatureModal: vi.fn(
       ({
         open,
-        onFeatureUnlocked,
+        onOpenChange,
       }: {
         open: boolean;
-        onFeatureUnlocked?: () => void;
+        onOpenChange: (open: boolean) => void;
       }) =>
         open ? (
           <div data-testid="feature-modal">
-            <button type="button" onClick={onFeatureUnlocked}>
-              unlock-feature
+            <button type="button" onClick={() => onOpenChange(false)}>
+              close-gate
             </button>
           </div>
         ) : null
     ),
     FeatureBadge: vi.fn(() => <div data-testid="feature-badge" />),
-    Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => (
-      <button {...props} />
-    ),
     Input: (props: InputHTMLAttributes<HTMLInputElement>) => (
       <input {...props} />
     ),
@@ -457,10 +448,12 @@ vi.mock("@/stores/app", () => {
 });
 
 vi.mock("@/utils", () => ({
+  extractDatabaseResourceName: (name: string) => ({ instanceName: name.split("/")[1], databaseName: name.split("/")[3] }),
   autoDatabaseRoute: mocks.autoDatabaseRoute,
   getDatabaseProject: mocks.getDatabaseProject,
   getInstanceResource: mocks.getInstanceResource,
   hasProjectPermissionV2: mocks.hasProjectPermissionV2,
+  hasWorkspacePermissionV2: () => false,
   instanceV1MaskingForNoSQL: mocks.instanceV1MaskingForNoSQL,
 }));
 
@@ -496,8 +489,11 @@ vi.mock("@/components/ui/alert-dialog", () => ({
   AlertDialogTitle: mocks.AlertDialogTitle,
 }));
 
-vi.mock("@/components/ui/button", () => ({
-  Button: mocks.Button,
+vi.mock("@/components/ui/confirmation-popover", () => ({
+  ConfirmationPopover: ({ open, title, description, confirmLabel, onConfirm, onOpenChange, anchor }: { open: boolean; title: ReactNode; description: ReactNode; confirmLabel: string; onConfirm: () => Promise<unknown>; onOpenChange: (open: boolean) => void; anchor: HTMLElement | null }) => {
+    const [error, setError] = useState("");
+    return open ? <div role="dialog" data-anchor-tag={anchor?.tagName}><h2>{title}</h2><p>{description}</p>{error}<button onClick={() => onOpenChange(false)}>Cancel removal</button><button onClick={async () => { try { await onConfirm(); } catch (failure) { setError(String(failure)); } }}>{confirmLabel}</button></div> : null;
+  },
 }));
 
 vi.mock("@/components/ui/dialog", () => ({
@@ -717,7 +713,7 @@ describe("DatabaseCatalogPanel", () => {
     render();
     await flush();
 
-    const helpButton = getButton(container, "agent.masking.ask-agent");
+    const helpButton = getButton(container, "agent.masking.ask-agent-short");
     const searchInput = container.querySelector<HTMLInputElement>(
       'input[placeholder="common.search"]'
     );
@@ -855,33 +851,12 @@ describe("DatabaseCatalogPanel", () => {
     expect(container.querySelector('[data-testid="feature-modal"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="sheet-root"]')).toBeNull();
 
-    unmount();
-  });
 
-  test("continues to mark sensitive data after the trial unlocks masking", async () => {
-    mocks.featureToRef.mockReturnValue({ value: false });
-
-    const { container, render, unmount } = renderIntoContainer(
-      createElement(DatabaseCatalogPanel, {
-        database: makeDatabase(),
-      })
-    );
-
-    render();
-    await flush();
-    click(
-      getButton(
-        container,
-        "settings.sensitive-data.mark-sensitive-data"
-      ) as HTMLElement
-    );
-    await flush();
-
-    click(getButton(container, "unlock-feature") as HTMLElement);
+    click(getButton(container, "close-gate") as HTMLElement);
     await flush();
 
     expect(container.querySelector('[data-testid="feature-modal"]')).toBeNull();
-    expect(container.querySelector('[data-testid="sheet-root"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="sheet-root"]')).toBeNull();
     unmount();
   });
 
@@ -932,10 +907,15 @@ describe("DatabaseCatalogPanel", () => {
 
     selects = Array.from(sheet?.querySelectorAll("select") ?? []);
     await changeSelect(selects[2] as HTMLSelectElement, "email");
-    expect(
-      Array.from(selects[3]?.options ?? []).map((option) => option.value)
-    ).toEqual(expect.arrayContaining(["bb.default", "bb.default-partial"]));
-    await changeSelect(selects[3] as HTMLSelectElement, "bb.default");
+    const semanticOptions = Array.from(selects[3]?.options ?? []).map(
+      (option) => option.value
+    );
+    expect(semanticOptions).toEqual(
+      expect.arrayContaining(["bb.email", "bb.sensitive"])
+    );
+    expect(semanticOptions).not.toContain("bb.default");
+    expect(semanticOptions).not.toContain("bb.default-partial");
+    await changeSelect(selects[3] as HTMLSelectElement, "bb.email");
 
     click(
       getButton(
@@ -951,7 +931,7 @@ describe("DatabaseCatalogPanel", () => {
       table: "book",
       column: "email",
       columnCatalog: {
-        semanticType: "bb.default",
+        semanticType: "bb.email",
       },
       notification: "common.updated",
     });
@@ -990,7 +970,21 @@ describe("DatabaseCatalogPanel", () => {
       Array.from(semanticTypeSelect?.options ?? []).map(
         (option) => option.value
       )
-    ).toEqual(["__EMPTY__", "bb.default", "bb.default-partial"]);
+    ).toEqual([
+      "__EMPTY__",
+      "bb.email",
+      "bb.phone",
+      "bb.person_name",
+      "bb.address",
+      "bb.birth_date",
+      "bb.national_id",
+      "bb.credit_card",
+      "bb.bank_account",
+      "bb.ip_address",
+      "bb.secret",
+      "bb.sensitive",
+      "bb.default",
+    ]);
     expect(
       container.querySelector('[data-testid="select-value"]')?.textContent
     ).not.toBe("common.empty");
@@ -1028,7 +1022,7 @@ describe("DatabaseCatalogPanel", () => {
     unmount();
   });
 
-  test("continues to grant access after the trial unlocks masking", async () => {
+  test("does not grant access after dismissing the masking feature gate", async () => {
     mocks.featureToRef.mockReturnValue({ value: false });
 
     const { container, render, unmount } = renderIntoContainer(
@@ -1066,7 +1060,7 @@ describe("DatabaseCatalogPanel", () => {
         ?.getAttribute("data-open")
     ).toBe("false");
 
-    click(getButton(container, "unlock-feature") as HTMLElement);
+    click(getButton(container, "close-gate") as HTMLElement);
     await flush();
 
     expect(container.querySelector('[data-testid="feature-modal"]')).toBeNull();
@@ -1074,7 +1068,7 @@ describe("DatabaseCatalogPanel", () => {
       container
         .querySelector('[data-testid="grant-access-dialog"]')
         ?.getAttribute("data-open")
-    ).toBe("true");
+    ).toBe("false");
 
     unmount();
   });
@@ -1150,6 +1144,57 @@ describe("DatabaseCatalogPanel", () => {
       )?.hasAttribute("disabled")
     ).toBe(true);
 
+    unmount();
+  });
+
+  test("catalog removal preserves the established whole-entry cleanup for broad matching exemptions", async () => {
+    const broad = { members: ["user:owner@example.com"], condition: { expression: "" } };
+    const unrelated = { members: ["user:other@example.com"], condition: { expression: 'resource.database_name == "unrelated"' } };
+    mocks.getOrFetchPolicyByParentAndType.mockResolvedValue({ policy: { case: "maskingExemptionPolicy", value: { exemptions: [broad, unrelated] } } });
+    const { container, render, unmount } = renderIntoContainer(createElement(DatabaseCatalogPanel, { database: makeDatabase() }));
+    render();
+    await flush();
+    click(container.querySelector('button[aria-label="settings.sensitive-data.remove-sensitive-column-tips"]') as HTMLElement);
+    await flush();
+    click(getButton(container, "common.delete") as HTMLElement);
+    await flush();
+    expect(mocks.upsertPolicy).toHaveBeenCalledOnce();
+    const remaining = mocks.upsertPolicy.mock.calls[0][0].policy.policy.value.exemptions;
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toMatchObject(unrelated);
+    unmount();
+  });
+
+  test("retries only exemption cleanup after the catalog write has already succeeded", async () => {
+    mocks.getOrFetchPolicyByParentAndType.mockResolvedValue({ policy: { case: "maskingExemptionPolicy", value: { exemptions: [] } } });
+    mocks.upsertPolicy.mockRejectedValueOnce(new Error("Cleanup failed")).mockResolvedValue(undefined);
+    const { container, render, unmount } = renderIntoContainer(createElement(DatabaseCatalogPanel, { database: makeDatabase() }));
+    render(); await flush();
+    click(container.querySelector('button[aria-label="settings.sensitive-data.remove-sensitive-column-tips"]') as HTMLElement);
+    await flush();
+    click(getButton(container, "common.delete") as HTMLElement);
+    await flush();
+    expect(container.textContent).toContain("Cleanup failed");
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("data-anchor-tag")).toBe("INPUT");
+    mocks.useDatabaseCatalog.mockReturnValue({ schemas: [] } as unknown as DatabaseCatalog);
+    click(getButton(container, "Cancel removal") as HTMLElement);
+    await flush();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("settings.sensitive-data.catalog-cleanup-pending");
+    const retry = getButton(container, "common.retry") as HTMLElement;
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')?.classList.contains("flex-wrap")).toBe(true);
+    expect(retry.classList.contains("min-h-7")).toBe(true);
+    expect(retry.classList.contains("whitespace-normal")).toBe(true);
+    expect(retry.classList.contains("text-xs")).toBe(true);
+    expect(retry.classList.contains("border-control-border")).toBe(true);
+    click(retry);
+    await flush();
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("data-anchor-tag")).toBe("INPUT");
+    click(getButton(container, "common.retry") as HTMLElement);
+    await flush();
+    expect(mocks.updateDatabaseCatalog).toHaveBeenCalledOnce();
+    expect(mocks.upsertPolicy).toHaveBeenCalledTimes(2);
     unmount();
   });
 
@@ -1307,6 +1352,53 @@ describe("DatabaseCatalogPanel", () => {
         'button[aria-label="settings.sensitive-data.remove-sensitive-column-tips"]'
       )
     ).toBeNull();
+
+    unmount();
+  });
+
+  test("only emits rows for sensitive columns and omits untagged tables", async () => {
+    mocks.useDatabaseCatalog.mockReturnValue({
+      schemas: [
+        {
+          name: "public",
+          tables: [
+            {
+              name: "book",
+              kind: {
+                case: "columns",
+                value: {
+                  columns: [makeColumn({ name: "email", classification: "" })],
+                },
+              },
+            },
+            {
+              name: "untagged_table",
+              kind: {
+                case: "columns",
+                value: {
+                  columns: [],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    } as DatabaseCatalog);
+
+    const { container, render, unmount } = renderIntoContainer(
+      createElement(DatabaseCatalogPanel, {
+        database: makeDatabase(),
+      })
+    );
+
+    render();
+    await flush();
+
+    const bodyRows = Array.from(container.querySelectorAll("tbody tr"));
+    expect(bodyRows).toHaveLength(1);
+    expect(bodyRows[0]?.textContent).toContain("public.book");
+    expect(bodyRows[0]?.textContent).toContain("email");
+    expect(container.textContent).not.toContain("untagged_table");
 
     unmount();
   });

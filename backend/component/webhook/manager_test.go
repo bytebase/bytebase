@@ -157,7 +157,6 @@ func TestGetWebhookContext_RolloutFailed_WithData(t *testing.T) {
 	a.Equal("environments/prod", webhookCtx.Environment)
 	a.Equal("https://bb.example.com/projects/proj-1/plans/10/rollout", webhookCtx.Link)
 	a.NotNil(webhookCtx.Rollout)
-	a.Equal(10, webhookCtx.Rollout.UID)
 	a.Equal("Deploy v2", webhookCtx.Rollout.Title)
 	a.Nil(webhookCtx.Issue, "rollout events should not set issue")
 }

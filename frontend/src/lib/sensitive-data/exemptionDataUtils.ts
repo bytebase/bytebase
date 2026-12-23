@@ -7,14 +7,36 @@ import type {
 } from "./types";
 
 const classificationLevelRegex =
-  /resource\.classification_level\s*(\S+)\s*(\d+)/;
+  /resource\.classification_level\s*(<=|>=|==|!=|<|>)\s*(\d+)/g;
 
+// Distinct bounds only: generated OR branches repeat the same bound.
+function parseClassificationLevels(
+  conditionExpression: string
+): ClassificationLevel[] {
+  const levels = new Map<string, ClassificationLevel>();
+  for (const match of conditionExpression.matchAll(classificationLevelRegex)) {
+    const level = { operator: match[1], value: parseInt(match[2], 10) };
+    levels.set(`${level.operator} ${level.value}`, level);
+  }
+  return [...levels.values()];
+}
+
+/**
+ * Returns the classification bound, or undefined when there is none or the
+ * expression has several distinct bounds. A grant shows only one bound, so
+ * callers fall back to the raw CEL when hasMultipleClassificationLevels is true.
+ */
 export function parseClassificationLevel(
   conditionExpression: string
 ): ClassificationLevel | undefined {
-  const match = classificationLevelRegex.exec(conditionExpression);
-  if (!match) return undefined;
-  return { operator: match[1], value: parseInt(match[2], 10) };
+  const levels = parseClassificationLevels(conditionExpression);
+  return levels.length === 1 ? levels[0] : undefined;
+}
+
+export function hasMultipleClassificationLevels(
+  conditionExpression: string
+): boolean {
+  return parseClassificationLevels(conditionExpression).length > 1;
 }
 
 const expirationTimeRegex = /request\.time\s*<\s*timestamp\("([^"]+)"\)/;
@@ -195,8 +217,6 @@ export function generateGrantTitle(grant: ExemptionGrant): string {
 
 export function buildMemberSummary(grants: ExemptionGrant[]): {
   databaseNames: string[];
-  neverExpires: boolean;
-  nearestExpiration: number | undefined;
 } {
   const databaseNames = [
     ...new Set(
@@ -212,14 +232,8 @@ export function buildMemberSummary(grants: ExemptionGrant[]): {
   if (grants.some((grant) => grant.databaseResources?.length === 0)) {
     databaseNames.push("");
   }
-  const expiringGrants = grants.filter((g) => g.expirationTimestamp);
   return {
     databaseNames,
-    neverExpires: grants.some((g) => !g.expirationTimestamp),
-    nearestExpiration:
-      expiringGrants.length > 0
-        ? Math.min(...expiringGrants.map((g) => g.expirationTimestamp!))
-        : undefined,
   };
 }
 
@@ -248,7 +262,13 @@ export function groupByMember(accessUsers: AccessUser[]): ExemptionMember[] {
           description: u.description || "",
           expirationTimestamp: u.expirationTimestamp,
           rawExpression: u.rawExpression,
-          databaseResources: u.databaseResources,
+          // Without a resource summary the grant shows its raw CEL, which keeps
+          // every classification bound visible.
+          databaseResources: hasMultipleClassificationLevels(
+            u.conditionExpression
+          )
+            ? undefined
+            : u.databaseResources,
           conditionExpression: u.conditionExpression,
           classificationLevel: parseClassificationLevel(u.conditionExpression),
         }))

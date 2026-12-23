@@ -42,7 +42,6 @@ interface Props {
   schema: SchemaMetadata;
   table: TableMetadata;
   engine: Engine;
-  readonly: boolean;
   disableChangeTable: boolean;
   allowChangePrimaryKeys: boolean;
   searchPattern?: string;
@@ -54,7 +53,6 @@ export function TableColumnEditor({
   schema,
   table,
   engine,
-  readonly: isReadonly,
   disableChangeTable,
   allowChangePrimaryKeys,
   searchPattern,
@@ -268,19 +266,15 @@ export function TableColumnEditor({
         resizable: false,
         align: "text-center",
       },
-      ...(isReadonly
-        ? []
-        : [
-            {
-              key: "operations",
-              title: t("schema-editor.column.operations"),
-              defaultWidth: 96,
-              resizable: false,
-              align: "text-right",
-            },
-          ]),
+      {
+        key: "operations",
+        title: t("schema-editor.column.operations"),
+        defaultWidth: 96,
+        resizable: false,
+        align: "text-right",
+      },
     ],
-    [t, isReadonly]
+    [t]
   );
 
   const { widths, totalWidth, onResizeStart, setWidths } =
@@ -335,8 +329,7 @@ export function TableColumnEditor({
             const key = getColumnKey(column);
             const status = getStatus(column);
             const isPK = isColumnPrimaryKey(column);
-            const disabled =
-              isReadonly || disableChangeTable || status === "dropped";
+            const disabled = disableChangeTable || status === "dropped";
 
             return (
               <TableRow
@@ -416,30 +409,28 @@ export function TableColumnEditor({
                     }
                   />
                 </TableCell>
-                {!isReadonly && (
-                  <TableCell className={cn(cellClass, "text-right")}>
-                    {status === "dropped" ? (
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="w-7 p-0"
-                        onClick={() => handleRestoreColumn(column)}
-                      >
-                        <RotateCcw className="size-3.5" />
-                      </Button>
-                    ) : (
-                      <Button
-                        appearance="secondary"
-                        size="sm"
-                        className="w-7 p-0 text-control-light hover:bg-error/10 hover:text-error"
-                        disabled={disableChangeTable}
-                        onClick={() => handleDropColumn(column)}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    )}
-                  </TableCell>
-                )}
+                <TableCell className={cn(cellClass, "text-right")}>
+                  {status === "dropped" ? (
+                    <Button
+                      appearance="secondary"
+                      size="sm"
+                      className="w-7 p-0"
+                      onClick={() => handleRestoreColumn(column)}
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </Button>
+                  ) : (
+                    <Button
+                      appearance="secondary"
+                      size="sm"
+                      className="w-7 p-0 text-control-light hover:bg-error/10 hover:text-error"
+                      disabled={disableChangeTable}
+                      onClick={() => handleDropColumn(column)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
+                </TableCell>
               </TableRow>
             );
           })}

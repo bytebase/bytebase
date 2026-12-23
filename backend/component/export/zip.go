@@ -1,7 +1,6 @@
 package export
 
 import (
-	"io"
 	"time"
 
 	"github.com/alexmullins/zip"
@@ -32,16 +31,6 @@ func WriteZipEntry(zipw *zip.Writer, filename string, content []byte, password s
 		return errors.Wrapf(err, "failed to write zip entry for %s", filename)
 	}
 	return nil
-}
-
-// CreateZipWriter creates a zip writer for the given writer with a file header.
-func CreateZipWriter(zipw *zip.Writer, filename string, password string) (io.Writer, error) {
-	fh := CreateZipFileHeader(filename, password)
-	writer, err := zipw.CreateHeader(fh)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create zip entry for %s", filename)
-	}
-	return writer, nil
 }
 
 // timeToMsDosTime converts a time.Time to an MS-DOS date and time.

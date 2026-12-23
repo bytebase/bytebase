@@ -31,11 +31,7 @@ export const extractSQLRowValuePlain = (value: RowValue | undefined) => {
 
   // First check if there's a formatted stringValue which should take precedence
   if (value.kind?.case === "stringValue") {
-    let stringValue = value.kind.value;
-    if (stringValue.startsWith('"') && stringValue.endsWith('"')) {
-      stringValue = stringValue.replace(/^"|"$/g, "");
-    }
-    return stringValue;
+    return value.kind.value;
   }
 
   // Handle binary data with auto-format detection
@@ -107,6 +103,22 @@ const formatTimestamp = (timestamp: RowValue_Timestamp) => {
   return formattedTimestamp;
 };
 
+// formatUTCOffset prints an offset in seconds as PostgreSQL does: +08, +05:30,
+// -04:56:02.
+const formatUTCOffset = (offset: number) => {
+  const sign = offset < 0 ? "-" : "+";
+  const abs = Math.abs(offset);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  let formatted = `${sign}${pad(Math.floor(abs / 3600))}`;
+  if (abs % 3600 !== 0) {
+    formatted += `:${pad(Math.floor(abs / 60) % 60)}`;
+  }
+  if (abs % 60 !== 0) {
+    formatted += `:${pad(abs % 60)}`;
+  }
+  return formatted;
+};
+
 const formatTimestampWithTz = (timestampTzValue: RowValue_TimestampTZ) => {
   const fullDayjs = dayjs(
     getDateForPbTimestampProtoEs(timestampTzValue.googleTimestamp)
@@ -114,12 +126,7 @@ const formatTimestampWithTz = (timestampTzValue: RowValue_TimestampTZ) => {
     .utc()
     .add(timestampTzValue.offset, "seconds");
 
-  const hourOffset = Math.floor(timestampTzValue.offset / 60 / 60);
-  const timezoneOffsetPrefix = Math.abs(hourOffset) < 10 ? "0" : "";
-  const timezoneOffset =
-    hourOffset > 0
-      ? `+${timezoneOffsetPrefix}${hourOffset}`
-      : `-${timezoneOffsetPrefix}${Math.abs(hourOffset)}`;
+  const timezoneOffset = formatUTCOffset(timestampTzValue.offset);
   // Use a local rather than writing back to `timestampTzValue.accuracy`:
   // the RowValue comes from the immer-frozen Zustand result set, so an
   // in-place assignment throws "Cannot assign to read only property".

@@ -32,7 +32,7 @@ type consentAttempt struct {
 // *store.Store satisfies it; a test supplies its own, which is what lets the
 // outage arm be exercised — a real store cannot be made to fail a single read.
 type mcpCeilingReader interface {
-	GetMCPSettingsUncached(ctx context.Context, workspace string) (*storepb.MCPSetting, error)
+	GetMCPSettings(ctx context.Context, workspace string) (*storepb.MCPSetting, error)
 }
 
 // refuseConsentByCeiling holds a consent about to be granted against the
@@ -51,7 +51,7 @@ type mcpCeilingReader interface {
 // nothing would be a credential for a door that will refuse it.
 func (s *Service) refuseConsentByCeiling(c *echo.Context, attempt consentAttempt) (bool, error) {
 	ctx := c.Request().Context()
-	settings, err := s.mcpCeiling.GetMCPSettingsUncached(ctx, attempt.user.workspaceID)
+	settings, err := s.mcpCeiling.GetMCPSettings(ctx, attempt.user.workspaceID)
 	verdict := auth.ClassifyMCPCeiling(settings, err)
 	if verdict == auth.MCPCeilingServes {
 		return false, nil

@@ -183,6 +183,9 @@ describe("ReviewAIPolicyField", () => {
     expect(
       screen.getByText("sql-review.ai-review.policy.description")
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("sql-review.ai-review.policy.standard-rules-hint")
+    ).toBeInTheDocument();
   });
 
   test("keeps the policy control aligned with its section header", async () => {
@@ -463,6 +466,15 @@ describe("ReviewAIPolicyField", () => {
       "sql-review.ai-review.policy.load-failed"
     );
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    const retry = screen.getByRole("button", {
+      name: "sql-review.standard-rules.retry",
+    });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.closest('[data-slot="alert-actions"]')).not.toBeNull();
+    expect(retry).toHaveClass("min-h-7", "whitespace-normal");
+    expect(retry.lastElementChild).toHaveClass(
+      "lucide-refresh-cw", "size-3.5", "shrink-0"
+    );
 
     mocks.unreadable.clear();
     fireEvent.click(

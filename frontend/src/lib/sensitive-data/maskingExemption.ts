@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { useMemo } from "react";
+import { useSemanticTypes } from "@/hooks/useSemanticTypes";
 import type {
   ConditionExpr,
   ConditionGroupExpr,
@@ -27,6 +28,7 @@ import {
   CEL_ATTRIBUTE_RESOURCE_DATABASE_NAME,
   CEL_ATTRIBUTE_RESOURCE_INSTANCE_ID,
   CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
+  CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
   CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
 } from "@/utils/cel-attributes";
 import type { OptionConfig } from "@/utils/expr";
@@ -183,6 +185,23 @@ export const rewriteMaskingExemptionDatabaseConditions = (
   expr: ConditionGroupExpr
 ): ConditionGroupExpr => rewriteDatabaseExpr(expr) as ConditionGroupExpr;
 
+export const getMaskingExemptionSelectorConfig = (): {
+  factorList: Factor[];
+  factorOperatorOverrideMap: Map<Factor, Operator[]>;
+} => ({
+  factorList: [
+    CEL_ATTRIBUTE_RESOURCE_DATABASE,
+    CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
+    CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
+    CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
+    CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE,
+    CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
+  ],
+  factorOperatorOverrideMap: new Map<Factor, Operator[]>([
+    [CEL_ATTRIBUTE_RESOURCE_DATABASE, ["_==_", "@in"]],
+  ]),
+});
+
 export const useMaskingExemptionExprConfig = (
   projectName: string
 ): {
@@ -190,36 +209,29 @@ export const useMaskingExemptionExprConfig = (
   factorOperatorOverrideMap: Map<Factor, Operator[]>;
   factorOptionConfigMap: Map<Factor, OptionConfig>;
 } => {
-  const factorList = useMemo((): Factor[] => {
-    return [
-      CEL_ATTRIBUTE_RESOURCE_DATABASE,
-      CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
-      CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
-      CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME,
-      CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
-    ];
-  }, []);
-
-  const factorOperatorOverrideMap = useMemo(
-    () =>
-      new Map<Factor, Operator[]>([
-        [CEL_ATTRIBUTE_RESOURCE_DATABASE, ["_==_", "@in"]],
-        [CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME, ["_==_"]],
-        [CEL_ATTRIBUTE_RESOURCE_TABLE_NAME, ["_==_", "@in"]],
-        [CEL_ATTRIBUTE_RESOURCE_COLUMN_NAME, ["_==_", "@in"]],
-        [
-          CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL,
-          ["_==_", "_!=_", "_<_", "_<=_", "_>=_", "_>_"],
-        ],
-      ]),
+  const { factorList, factorOperatorOverrideMap } = useMemo(
+    getMaskingExemptionSelectorConfig,
     []
   );
 
   const settingsByName = useAppStore((store) => store.settingsByName);
+  const { selectableSemanticTypes } = useSemanticTypes();
+  const semanticTypeOptions = useMemo(
+    () =>
+      selectableSemanticTypes.map((st) => ({
+        label: st.title ? `${st.title} (${st.id})` : st.id,
+        value: st.id,
+      })),
+    [selectableSemanticTypes]
+  );
   const factorOptionConfigMap = useMemo((): Map<Factor, OptionConfig> => {
     return factorList.reduce((map, factor) => {
       if (factor === CEL_ATTRIBUTE_RESOURCE_DATABASE) {
         map.set(factor, getDatabaseNameOptionConfig(projectName));
+      } else if (factor === CEL_ATTRIBUTE_RESOURCE_SEMANTIC_TYPE) {
+        map.set(factor, {
+          options: semanticTypeOptions,
+        });
       } else if (factor === CEL_ATTRIBUTE_RESOURCE_CLASSIFICATION_LEVEL) {
         map.set(factor, {
           options: getClassificationLevelOptions(),
@@ -229,7 +241,7 @@ export const useMaskingExemptionExprConfig = (
       }
       return map;
     }, new Map<Factor, OptionConfig>());
-  }, [factorList, projectName, settingsByName]);
+  }, [factorList, projectName, semanticTypeOptions, settingsByName]);
 
   return {
     factorList,

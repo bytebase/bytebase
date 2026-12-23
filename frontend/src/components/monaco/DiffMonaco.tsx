@@ -14,13 +14,11 @@ import type {
 } from "./types";
 
 export interface DiffMonacoProps {
-  autoHeightAlignment?: "original" | "modified";
   className?: string;
   language?: Language;
   max?: number;
   min?: number;
   modified?: string;
-  onModifiedChange?: (modified: string) => void;
   onReady?: (monaco: MonacoModule, editor: IStandaloneDiffEditor) => void;
   options?: IStandaloneDiffEditorConstructionOptions;
   original?: string;
@@ -28,13 +26,11 @@ export interface DiffMonacoProps {
 }
 
 export function DiffMonaco({
-  autoHeightAlignment = "modified",
   className = "",
   language = "sql",
   max = 600,
   min = 120,
   modified = "",
-  onModifiedChange,
   onReady,
   options,
   original = "",
@@ -56,11 +52,16 @@ export function DiffMonaco({
 
   useEffect(() => {
     let disposed = false;
+    let ownedEditor: IStandaloneDiffEditor | null = null;
+    let ownedModel: ReturnType<IStandaloneDiffEditor["getModel"]> = null;
     let contentSizeSubscription: { dispose(): void } | null = null;
+    const host = document.createElement("div");
+    host.className = "h-full w-full";
+    containerRef.current?.replaceChildren(host);
     (async () => {
       if (!containerRef.current) return;
       const editor = await createMonacoDiffEditor({
-        container: containerRef.current,
+        container: host,
         options: {
           readOnly,
           domReadOnly: readOnly,
@@ -71,8 +72,10 @@ export function DiffMonaco({
         editor.dispose();
         return;
       }
+      ownedEditor = editor;
       editorRef.current = editor;
       const monaco = await loadMonacoEditor();
+      if (disposed) return;
       const originalModel = monaco.editor.createModel(
         normalizedOriginal,
         language
@@ -81,25 +84,22 @@ export function DiffMonaco({
         normalizedModified,
         language
       );
-      editor.setModel({
+      ownedModel = {
         original: originalModel,
         modified: modifiedModel,
-      });
+      };
+      editor.setModel(ownedModel);
       await setMonacoModelLanguage(originalModel, language);
+      if (disposed) return;
       await setMonacoModelLanguage(modifiedModel, language);
-      const alignedEditor =
-        autoHeightAlignment === "original"
-          ? editor.getOriginalEditor()
-          : editor.getModifiedEditor();
+      if (disposed) return;
+      const alignedEditor = editor.getModifiedEditor();
       contentSizeSubscription = alignedEditor.onDidContentSizeChange(
         (event) => {
           if (!event.contentHeightChanged) return;
           setContentHeight(event.contentHeight);
         }
       );
-      editor.onDidUpdateDiff(() => {
-        onModifiedChange?.(editor.getModel()?.modified.getValue() ?? "");
-      });
       setContentHeight(alignedEditor.getContentHeight());
       setReady(true);
       onReady?.(monaco, editor);
@@ -109,18 +109,18 @@ export function DiffMonaco({
       disposed = true;
       setReady(false);
       contentSizeSubscription?.dispose();
-      const model = editorRef.current?.getModel();
-      model?.original?.dispose();
-      model?.modified?.dispose();
-      editorRef.current?.dispose();
-      editorRef.current = null;
+      // Monaco requires the diff widget to release models before disposal.
+      ownedEditor?.setModel(null);
+      ownedModel?.original.dispose();
+      ownedModel?.modified.dispose();
+      ownedEditor?.dispose();
+      if (editorRef.current === ownedEditor) editorRef.current = null;
+      host.remove();
     };
   }, [
-    autoHeightAlignment,
     language,
     normalizedModified,
     normalizedOriginal,
-    onModifiedChange,
     onReady,
     options,
     readOnly,

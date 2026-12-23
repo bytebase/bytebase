@@ -129,6 +129,9 @@ describe("ReleaseInfoCard", () => {
     );
 
     expect(container.textContent).toContain("release.not-found");
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).toHaveClass("leading-5", "bg-error/10");
+    expect(alert?.querySelector("svg.lucide-circle-alert")).not.toBeNull();
     unmount();
   });
 

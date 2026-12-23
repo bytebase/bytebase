@@ -198,6 +198,7 @@ describe("SharePopoverBody", () => {
     ) as HTMLButtonElement;
     expect(copyBtn).not.toBeNull();
     expect(copyBtn.disabled).toBe(true);
+    expect(copyBtn).toHaveClass("disabled:bg-control-bg");
     unmount();
   });
 });

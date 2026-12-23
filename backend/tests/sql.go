@@ -56,12 +56,3 @@ func (ctl *controller) GetSQLReviewResult(ctx context.Context, plan *v1pb.Plan) 
 	}
 	return nil, nil
 }
-
-// getSchemaDiff gets the schema diff.
-func (ctl *controller) getSchemaDiff(ctx context.Context, schemaDiff *v1pb.DiffSchemaRequest) (string, error) {
-	resp, err := ctl.databaseServiceClient.DiffSchema(ctx, connect.NewRequest(schemaDiff))
-	if err != nil {
-		return "", err
-	}
-	return resp.Msg.Diff, nil
-}

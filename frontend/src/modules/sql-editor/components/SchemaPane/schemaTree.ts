@@ -154,8 +154,6 @@ export type NodeTarget<T extends NodeType = NodeType> = T extends "database"
                                     ? ErrorTarget
                                     : never;
 
-export type TreeState = "UNSET" | "LOADING" | "READY";
-
 export type NodeMeta<T extends NodeType = NodeType> = {
   type: T;
   target: NodeTarget<T>;

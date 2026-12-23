@@ -155,23 +155,13 @@ func dbTargetName(instance *v1pb.Instance, dbName string) string {
 // seedPassingSheet creates a sheet whose SQL trivially succeeds.
 func seedPassingSheet(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project) string {
 	t.Helper()
-	resp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
-	require.NoError(t, err)
-	return resp.Msg.Name
+	return createSheetWithContent(ctx, t, ctl, project, []byte("SELECT 1;"))
 }
 
 // seedFailingSheet creates a sheet whose SQL fails until unblockFailingTask runs.
 func seedFailingSheet(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project) string {
 	t.Helper()
-	resp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("INSERT INTO __force_fail_target VALUES(1);")},
-	}))
-	require.NoError(t, err)
-	return resp.Msg.Name
+	return createSheetWithContent(ctx, t, ctl, project, []byte("INSERT INTO __force_fail_target VALUES(1);"))
 }
 
 // unblockFailingTask creates the missing table inside the test database on the

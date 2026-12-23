@@ -31,12 +31,14 @@ import {
 } from "@/components/ProjectPageLayout";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form";
-import { LAYER_SURFACE_CLASS } from "@/components/ui/layer";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { SearchInput } from "@/components/ui/search-input";
 import {
   Sheet,
@@ -48,10 +50,8 @@ import {
 } from "@/components/ui/sheet";
 import { StepIndicator } from "@/components/ui/step-indicator";
 import { Table } from "@/components/ui/table";
-import { useClickOutside } from "@/hooks/useClickOutside";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { useProjectByName } from "@/hooks/useProjectByName";
-import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { saveInitialSQL } from "@/lib/plan/initialSQLStorage";
 import { applyPlanTitleToQuery } from "@/lib/plan/title";
 import { cn } from "@/lib/utils";
@@ -74,7 +74,6 @@ import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import {
   autoDatabaseChangelogRoute,
   autoDatabaseRoute,
-  engineNameV1,
   extractChangelogUID,
   extractDatabaseResourceName,
   extractProjectResourceName,
@@ -94,21 +93,11 @@ import {
 // Types
 // ============================================================
 
-enum SourceSchemaType {
-  SCHEMA_HISTORY_VERSION,
-  RAW_SQL,
-}
-
 interface ChangelogSourceSchema {
   environmentName?: string;
   databaseName?: string;
   changelogName?: string;
   targetChangelogName?: string;
-}
-
-interface RawSQLState {
-  engine: Engine;
-  statement: string;
 }
 
 interface SchemaDiffEntry {
@@ -153,34 +142,19 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
   const [currentStep, setCurrentStep] = useState<Step>(
     Step.SELECT_SOURCE_SCHEMA
   );
-  const [sourceSchemaType, setSourceSchemaType] = useState<SourceSchemaType>(
-    SourceSchemaType.SCHEMA_HISTORY_VERSION
-  );
   const [changelogSource, setChangelogSource] = useState<ChangelogSourceSchema>(
     {}
   );
-  const [rawSQLState, setRawSQLState] = useState<RawSQLState>({
-    engine: Engine.MYSQL,
-    statement: "",
-  });
-
   // Reset all state when projectId changes (e.g. navigating between projects)
   useEffect(() => {
     setIsLoading(true);
     setCurrentStep(Step.SELECT_SOURCE_SCHEMA);
-    setSourceSchemaType(SourceSchemaType.SCHEMA_HISTORY_VERSION);
     setChangelogSource({});
-    setRawSQLState({ engine: Engine.MYSQL, statement: "" });
     setSelectedDatabaseNameList([]);
     setSchemaDiffCache({});
     setSelectedDatabaseName(undefined);
     setSourceSchemaString("");
   }, [projectId]);
-
-  useUnsavedChangesGuard(
-    sourceSchemaType === SourceSchemaType.RAW_SQL &&
-      rawSQLState.statement !== ""
-  );
 
   // Target databases state (lifted up so we can access from step controls)
   const [selectedDatabaseNameList, setSelectedDatabaseNameList] = useState<
@@ -203,26 +177,22 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
     setIsSourceSchemaLoading(true);
     (async () => {
       try {
-        if (sourceSchemaType === SourceSchemaType.SCHEMA_HISTORY_VERSION) {
-          if (isValidChangelogName(changelogSource.changelogName)) {
-            const changelog = await getOrFetchChangelogByName(
-              changelogSource.changelogName || "",
-              ChangelogView.FULL
-            );
-            if (cancelled) return;
-            setSourceSchemaString(changelog?.schema ?? "");
-            return;
-          } else if (isValidDatabaseName(changelogSource.databaseName)) {
-            const databaseSchema = await useAppStore
-              .getState()
-              .fetchDatabaseSchema(changelogSource.databaseName);
-            if (!cancelled) setSourceSchemaString(databaseSchema.schema);
-            return;
-          }
-          if (!cancelled) setSourceSchemaString("");
-        } else {
-          if (!cancelled) setSourceSchemaString(rawSQLState.statement);
+        if (isValidChangelogName(changelogSource.changelogName)) {
+          const changelog = await getOrFetchChangelogByName(
+            changelogSource.changelogName || "",
+            ChangelogView.FULL
+          );
+          if (cancelled) return;
+          setSourceSchemaString(changelog?.schema ?? "");
+          return;
+        } else if (isValidDatabaseName(changelogSource.databaseName)) {
+          const databaseSchema = await useAppStore
+            .getState()
+            .fetchDatabaseSchema(changelogSource.databaseName);
+          if (!cancelled) setSourceSchemaString(databaseSchema.schema);
+          return;
         }
+        if (!cancelled) setSourceSchemaString("");
       } finally {
         if (!cancelled) setIsSourceSchemaLoading(false);
       }
@@ -231,23 +201,18 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
       cancelled = true;
     };
   }, [
-    sourceSchemaType,
     changelogSource.changelogName,
     changelogSource.databaseName,
-    rawSQLState.statement,
     getOrFetchChangelogByName,
   ]);
 
   const sourceEngine = useMemo(() => {
-    if (sourceSchemaType === SourceSchemaType.SCHEMA_HISTORY_VERSION) {
-      if (!changelogSource.databaseName) return Engine.ENGINE_UNSPECIFIED;
-      const database = useAppStore
-        .getState()
-        .getDatabaseByName(changelogSource.databaseName);
-      return getInstanceResource(database).engine;
-    }
-    return rawSQLState.engine;
-  }, [sourceSchemaType, changelogSource.databaseName, rawSQLState.engine]);
+    if (!changelogSource.databaseName) return Engine.ENGINE_UNSPECIFIED;
+    const database = useAppStore
+      .getState()
+      .getDatabaseByName(changelogSource.databaseName);
+    return getInstanceResource(database).engine;
+  }, [changelogSource.databaseName]);
 
   // On mount / projectId change: check query params for changelog
   useEffect(() => {
@@ -310,13 +275,10 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
 
   const allowNext = useMemo(() => {
     if (currentStep === Step.SELECT_SOURCE_SCHEMA) {
-      if (sourceSchemaType === SourceSchemaType.SCHEMA_HISTORY_VERSION) {
-        return (
-          isValidDatabaseName(changelogSource.databaseName) &&
-          !!changelogSource.changelogName
-        );
-      }
-      return rawSQLState.statement !== "";
+      return (
+        isValidDatabaseName(changelogSource.databaseName) &&
+        !!changelogSource.changelogName
+      );
     }
     // Step 2: at least one target database with diff
     const targetDatabaseDiffList = selectedDatabaseNameList
@@ -326,14 +288,7 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
       }))
       .filter((item) => item.diff !== "");
     return targetDatabaseDiffList.length > 0;
-  }, [
-    currentStep,
-    sourceSchemaType,
-    changelogSource,
-    rawSQLState.statement,
-    selectedDatabaseNameList,
-    schemaDiffCache,
-  ]);
+  }, [currentStep, changelogSource, selectedDatabaseNameList, schemaDiffCache]);
 
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
 
@@ -428,14 +383,10 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
           {/* Step content */}
           <div className="flex-1 overflow-y-auto">
             {currentStep === Step.SELECT_SOURCE_SCHEMA && (
-              <SourceSchemaStep
+              <DatabaseSchemaSelector
                 project={project}
-                sourceSchemaType={sourceSchemaType}
-                onSourceSchemaTypeChange={setSourceSchemaType}
-                changelogSource={changelogSource}
-                onChangelogSourceChange={setChangelogSource}
-                rawSQLState={rawSQLState}
-                onRawSQLStateChange={setRawSQLState}
+                sourceSchema={changelogSource}
+                onUpdate={setChangelogSource}
               />
             )}
             {currentStep === Step.SELECT_TARGET_DATABASE_LIST && (
@@ -444,11 +395,7 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
                 sourceSchemaString={sourceSchemaString}
                 isSourceSchemaLoading={isSourceSchemaLoading}
                 sourceEngine={sourceEngine}
-                changelogSourceSchema={
-                  sourceSchemaType === SourceSchemaType.SCHEMA_HISTORY_VERSION
-                    ? changelogSource
-                    : undefined
-                }
+                changelogSourceSchema={changelogSource}
                 selectedDatabaseNameList={selectedDatabaseNameList}
                 onSelectedDatabaseNameListChange={setSelectedDatabaseNameList}
                 schemaDiffCache={schemaDiffCache}
@@ -509,66 +456,6 @@ export function ProjectSyncSchemaPage({ projectId }: { projectId: string }) {
 }
 
 // ============================================================
-// SourceSchemaStep
-// ============================================================
-
-function SourceSchemaStep({
-  project,
-  sourceSchemaType,
-  onSourceSchemaTypeChange,
-  changelogSource,
-  onChangelogSourceChange,
-  rawSQLState,
-  onRawSQLStateChange,
-}: {
-  project: Project;
-  sourceSchemaType: SourceSchemaType;
-  onSourceSchemaTypeChange: (type: SourceSchemaType) => void;
-  changelogSource: ChangelogSourceSchema;
-  onChangelogSourceChange: (source: ChangelogSourceSchema) => void;
-  rawSQLState: RawSQLState;
-  onRawSQLStateChange: (state: RawSQLState) => void;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <>
-      <div className="mb-4">
-        <RadioGroup
-          value={String(sourceSchemaType)}
-          onValueChange={(value) =>
-            onSourceSchemaTypeChange(Number(value) as SourceSchemaType)
-          }
-        >
-          <RadioGroupItem
-            value={String(SourceSchemaType.SCHEMA_HISTORY_VERSION)}
-          >
-            {t("common.changelog")}
-          </RadioGroupItem>
-          <RadioGroupItem value={String(SourceSchemaType.RAW_SQL)}>
-            {t("database.sync-schema.copy-schema")}
-          </RadioGroupItem>
-        </RadioGroup>
-      </div>
-      {sourceSchemaType === SourceSchemaType.SCHEMA_HISTORY_VERSION && (
-        <DatabaseSchemaSelector
-          project={project}
-          sourceSchema={changelogSource}
-          onUpdate={onChangelogSourceChange}
-        />
-      )}
-      {sourceSchemaType === SourceSchemaType.RAW_SQL && (
-        <RawSQLEditor
-          engine={rawSQLState.engine}
-          statement={rawSQLState.statement}
-          onUpdate={onRawSQLStateChange}
-        />
-      )}
-    </>
-  );
-}
-
-// ============================================================
 // DatabaseSchemaSelector
 // ============================================================
 
@@ -578,15 +465,15 @@ function DatabaseSchemaSelector({
   onUpdate,
 }: {
   project: Project;
-  sourceSchema?: ChangelogSourceSchema;
+  sourceSchema: ChangelogSourceSchema;
   onUpdate: (source: ChangelogSourceSchema) => void;
 }) {
   const { t } = useTranslation();
 
   // Fully controlled — derive values from props, call onUpdate directly.
-  const environmentName = sourceSchema?.environmentName || "";
-  const databaseName = sourceSchema?.databaseName || "";
-  const changelogName = sourceSchema?.changelogName || "";
+  const environmentName = sourceSchema.environmentName || "";
+  const databaseName = sourceSchema.databaseName || "";
+  const changelogName = sourceSchema.changelogName || "";
 
   const handleEnvironmentChange = useCallback(
     (name: string) => {
@@ -687,11 +574,7 @@ function ChangelogSelector({
   const [nextPageToken, setNextPageToken] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
   const disabled = !isValidDatabaseName(database);
-
-  useClickOutside(containerRef, open, () => setOpen(false));
-  useEscapeKey(open, () => setOpen(false));
 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -771,11 +654,9 @@ function ChangelogSelector({
   const selectedEntry = entries.find((e) => e.name === value);
 
   return (
-    <div ref={containerRef} className="relative w-full">
-      <Button
-        appearance="secondary"
-        size="md"
-        type="button"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={<Button appearance="secondary" size="md" type="button" />}
         disabled={disabled}
         className={cn(
           "w-full flex items-center justify-between gap-2 border border-control-border rounded-xs text-sm bg-background text-left transition-colors",
@@ -783,7 +664,6 @@ function ChangelogSelector({
           "disabled:opacity-50 disabled:pointer-events-none",
           open && "border-accent shadow-[0_0_0_1px_var(--color-accent)]"
         )}
-        onClick={() => !disabled && setOpen(!open)}
       >
         <span
           className={cn(
@@ -803,53 +683,49 @@ function ChangelogSelector({
             open && "rotate-180"
           )}
         />
-      </Button>
-      {open && (
-        <div
-          className={cn(
-            "absolute mt-1 min-w-full w-max bg-background border border-block-border rounded-sm shadow-lg overflow-hidden",
-            LAYER_SURFACE_CLASS
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-max min-w-(--anchor-width) overflow-hidden border-block-border p-0 shadow-lg"
+      >
+        <div className="max-h-60 overflow-y-auto">
+          {entries.map((entry) => (
+            <Button
+              appearance="secondary"
+              size="md"
+              key={entry.name}
+              type="button"
+              className={cn(
+                "h-auto w-full justify-start px-3 py-2 text-left text-sm transition-colors",
+                "hover:bg-control-bg",
+                entry.name === value && "bg-accent/5"
+              )}
+              onClick={() => {
+                onChange(entry.name);
+                setOpen(false);
+              }}
+            >
+              <ChangelogLabel entry={entry} />
+            </Button>
+          ))}
+          {nextPageToken && (
+            <Button
+              appearance="secondary"
+              size="md"
+              type="button"
+              className="h-auto w-full px-3 py-2 text-center text-sm text-accent hover:bg-control-bg transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                loadMore();
+              }}
+              disabled={loadingMore}
+            >
+              {loadingMore ? t("common.loading") : t("common.load-more")}
+            </Button>
           )}
-        >
-          <div className="max-h-60 overflow-y-auto">
-            {entries.map((entry) => (
-              <Button
-                appearance="secondary"
-                size="md"
-                key={entry.name}
-                type="button"
-                className={cn(
-                  "h-auto w-full justify-start px-3 py-2 text-left text-sm transition-colors",
-                  "hover:bg-control-bg",
-                  entry.name === value && "bg-accent/5"
-                )}
-                onClick={() => {
-                  onChange(entry.name);
-                  setOpen(false);
-                }}
-              >
-                <ChangelogLabel entry={entry} />
-              </Button>
-            ))}
-            {nextPageToken && (
-              <Button
-                appearance="secondary"
-                size="md"
-                type="button"
-                className="h-auto w-full px-3 py-2 text-center text-sm text-accent hover:bg-control-bg transition-colors"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  loadMore();
-                }}
-                disabled={loadingMore}
-              >
-                {loadingMore ? t("common.loading") : t("common.load-more")}
-              </Button>
-            )}
-          </div>
         </div>
-      )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -873,133 +749,6 @@ function ChangelogLabel({ entry }: { entry: ChangelogEntry }) {
 }
 
 // ============================================================
-// RawSQLEditor
-// ============================================================
-
-function RawSQLEditor({
-  engine,
-  statement,
-  onUpdate,
-}: {
-  engine: Engine;
-  statement?: string;
-  onUpdate: (state: RawSQLState) => void;
-}) {
-  const { t } = useTranslation();
-  const [localEngine, setLocalEngine] = useState<Engine>(
-    engine || Engine.MYSQL
-  );
-  const [localStatement, setLocalStatement] = useState(statement || "");
-  const containerRef = useRef<HTMLDivElement>(null);
-  // biome-ignore lint/suspicious/noExplicitAny: Monaco editor instance type
-  const editorRef = useRef<any>(null);
-  const onUpdateRef = useRef(onUpdate);
-  onUpdateRef.current = onUpdate;
-  const localEngineRef = useRef(localEngine);
-  localEngineRef.current = localEngine;
-
-  const engineOptions: ComboboxOption[] = useMemo(
-    () =>
-      ALLOWED_ENGINES.map((e) => ({
-        value: String(e),
-        label: engineNameV1(e),
-      })),
-    []
-  );
-
-  useEffect(() => {
-    let disposed = false;
-    (async () => {
-      if (!containerRef.current) return;
-      const editor = await createMonacoEditor({
-        container: containerRef.current,
-        options: {
-          language: languageOfEngineV1(localEngine),
-          value: localStatement,
-        },
-      });
-      if (disposed) {
-        editor.dispose();
-        return;
-      }
-      editorRef.current = editor;
-      editor.onDidChangeModelContent(() => {
-        const val = editor.getValue();
-        setLocalStatement(val);
-        onUpdateRef.current({ engine: localEngineRef.current, statement: val });
-      });
-      editor.focus();
-    })();
-    return () => {
-      disposed = true;
-      editorRef.current?.dispose();
-      editorRef.current = null;
-    };
-  }, []);
-
-  // Update language when engine changes
-  useEffect(() => {
-    const model = editorRef.current?.getModel();
-    if (model) {
-      void setMonacoModelLanguage(model, languageOfEngineV1(localEngine));
-    }
-  }, [localEngine]);
-
-  const handleEngineChange = useCallback(
-    (val: string) => {
-      const eng = Number(val) as Engine;
-      setLocalEngine(eng);
-      onUpdateRef.current({ engine: eng, statement: localStatement });
-    },
-    [localStatement]
-  );
-
-  const handleFileUpload = useCallback(() => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".sql,.txt";
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const text = await file.text();
-      setLocalStatement(text);
-      editorRef.current?.setValue(text);
-      onUpdateRef.current({ engine: localEngine, statement: text });
-    };
-    input.click();
-  }, [localEngine]);
-
-  return (
-    <div className="w-full h-auto flex flex-col justify-start items-start">
-      <div className="w-full h-auto shrink-0 flex flex-row justify-between items-end">
-        <div className="flex flex-col justify-start items-start gap-y-2">
-          <div className="flex flex-row justify-start items-center">
-            <span className="mr-2 shrink-0 text-sm">
-              {t("database.engine")}
-            </span>
-            <Combobox
-              className="w-48"
-              value={String(localEngine)}
-              options={engineOptions}
-              placeholder={t("database.engine")}
-              onChange={handleEngineChange}
-            />
-          </div>
-        </div>
-        <div className="flex flex-row justify-end items-center gap-x-3">
-          <Button appearance="outline" size="sm" onClick={handleFileUpload}>
-            {t("issue.upload-sql")}
-          </Button>
-        </div>
-      </div>
-      <div className="mt-4 w-full h-96 overflow-hidden">
-        <div ref={containerRef} className="w-full h-full border" />
-      </div>
-    </div>
-  );
-}
-
-// ============================================================
 // SourceSchemaInfo
 // ============================================================
 
@@ -1008,21 +757,21 @@ function SourceSchemaInfo({
   changelogSourceSchema,
 }: {
   sourceEngine: Engine;
-  changelogSourceSchema?: ChangelogSourceSchema;
+  changelogSourceSchema: ChangelogSourceSchema;
 }) {
   const { t } = useTranslation();
 
   const databaseFromChangelog = useMemo(() => {
     return useAppStore
       .getState()
-      .getDatabaseByName(changelogSourceSchema?.databaseName || "");
-  }, [changelogSourceSchema?.databaseName]);
+      .getDatabaseByName(changelogSourceSchema.databaseName || "");
+  }, [changelogSourceSchema.databaseName]);
 
   const changelogUID = useMemo(() => {
-    const name = changelogSourceSchema?.changelogName || "";
+    const name = changelogSourceSchema.changelogName || "";
     if (!isValidChangelogName(name)) return undefined;
     return extractChangelogUID(name);
-  }, [changelogSourceSchema?.changelogName]);
+  }, [changelogSourceSchema.changelogName]);
 
   const gotoDatabase = useCallback(() => {
     if (isValidDatabaseName(databaseFromChangelog.name)) {
@@ -1033,7 +782,7 @@ function SourceSchemaInfo({
   }, [databaseFromChangelog]);
 
   const gotoChangelog = useCallback(() => {
-    if (isValidChangelogName(changelogSourceSchema?.changelogName || "")) {
+    if (isValidChangelogName(changelogSourceSchema.changelogName || "")) {
       window.open(
         router.resolve(
           autoDatabaseChangelogRoute(databaseFromChangelog, changelogUID ?? "")
@@ -1045,45 +794,27 @@ function SourceSchemaInfo({
   return (
     <div className="w-full flex flex-row justify-start items-center flex-wrap gap-2 text-sm">
       <span>{t("database.sync-schema.source-schema")}</span>
-      {changelogSourceSchema ? (
-        <>
-          <Button
-            appearance="secondary"
-            size="md"
-            className="h-auto inline-flex items-center gap-x-1 px-2.5 py-0.5 rounded-xs bg-control-bg text-sm transition-colors hover:bg-control-bg-hover"
-            onClick={gotoDatabase}
-          >
-            <span className="opacity-60">{t("common.database")}</span>
-            <EngineIcon engine={sourceEngine} className="w-4 h-4" />
-            <span>
-              {
-                extractDatabaseResourceName(databaseFromChangelog.name)
-                  .databaseName
-              }
-            </span>
-          </Button>
-          <Button
-            appearance="secondary"
-            size="md"
-            className="h-auto inline-flex items-center gap-x-1 px-2.5 py-0.5 rounded-xs bg-control-bg text-sm transition-colors hover:bg-control-bg-hover"
-            onClick={gotoChangelog}
-          >
-            <span className="opacity-60 mr-1">{t("common.changelog")}</span>
-            <span>{changelogUID ? `#${changelogUID}` : "Latest"}</span>
-          </Button>
-        </>
-      ) : (
-        <>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-xs bg-control-bg text-sm">
-            {t("schema-editor.raw-sql")}
-          </span>
-          <span className="inline-flex items-center gap-x-1 px-2.5 py-0.5 rounded-xs bg-control-bg text-sm">
-            <span className="opacity-60 mr-1">{t("database.engine")}</span>
-            <EngineIcon engine={sourceEngine} className="w-4 h-4" />
-            <span>{engineNameV1(sourceEngine)}</span>
-          </span>
-        </>
-      )}
+      <Button
+        appearance="secondary"
+        size="md"
+        className="h-auto inline-flex items-center gap-x-1 px-2.5 py-0.5 rounded-xs bg-control-bg text-sm transition-colors hover:bg-control-bg-hover"
+        onClick={gotoDatabase}
+      >
+        <span className="opacity-60">{t("common.database")}</span>
+        <EngineIcon engine={sourceEngine} className="w-4 h-4" />
+        <span>
+          {extractDatabaseResourceName(databaseFromChangelog.name).databaseName}
+        </span>
+      </Button>
+      <Button
+        appearance="secondary"
+        size="md"
+        className="h-auto inline-flex items-center gap-x-1 px-2.5 py-0.5 rounded-xs bg-control-bg text-sm transition-colors hover:bg-control-bg-hover"
+        onClick={gotoChangelog}
+      >
+        <span className="opacity-60 mr-1">{t("common.changelog")}</span>
+        <span>{changelogUID ? `#${changelogUID}` : "Latest"}</span>
+      </Button>
     </div>
   );
 }
@@ -1109,7 +840,7 @@ function SelectTargetDatabasesView({
   sourceSchemaString: string;
   isSourceSchemaLoading: boolean;
   sourceEngine: Engine;
-  changelogSourceSchema?: ChangelogSourceSchema;
+  changelogSourceSchema: ChangelogSourceSchema;
   selectedDatabaseNameList: string[];
   onSelectedDatabaseNameListChange: (list: string[]) => void;
   schemaDiffCache: Record<string, SchemaDiffEntry>;
@@ -1124,9 +855,7 @@ function SelectTargetDatabasesView({
   const environmentList = useAppStore((s) => s.environmentList);
   const [isLoadingDiff, setIsLoadingDiff] = useState(false);
 
-  // Refs for values read inside the diff-fetching effect without triggering re-runs
-  const sourceSchemaStringRef = useRef(sourceSchemaString);
-  sourceSchemaStringRef.current = sourceSchemaString;
+  // Read inside the diff-fetching effect without triggering re-runs
   const changelogSourceSchemaRef = useRef(changelogSourceSchema);
   changelogSourceSchemaRef.current = changelogSourceSchema;
   const [showDatabaseWithDiff, setShowDatabaseWithDiff] = useState(true);
@@ -1145,7 +874,7 @@ function SelectTargetDatabasesView({
 
   const sourceSchemaDisplayString = useMemo(() => {
     const isRollback = isValidChangelogName(
-      changelogSourceSchema?.targetChangelogName
+      changelogSourceSchema.targetChangelogName
     );
     if (isRollback && selectedDatabaseName) {
       return databaseSchemaCache[selectedDatabaseName] || "";
@@ -1160,7 +889,7 @@ function SelectTargetDatabasesView({
 
   const targetSchemaDisplayString = useMemo(() => {
     const isRollback = isValidChangelogName(
-      changelogSourceSchema?.targetChangelogName
+      changelogSourceSchema.targetChangelogName
     );
     if (isRollback) {
       return sourceSchemaString;
@@ -1222,19 +951,16 @@ function SelectTargetDatabasesView({
 
       try {
         const clsRef = changelogSourceSchemaRef.current;
-        const srcRef = sourceSchemaStringRef.current;
 
         for (const name of selectedDatabaseNameList) {
           if (cancelled) break;
 
           if (!newSchemaCache[name]) {
             const db = useAppStore.getState().getDatabaseByName(name);
-            const isRollback = isValidChangelogName(
-              clsRef?.targetChangelogName
-            );
+            const isRollback = isValidChangelogName(clsRef.targetChangelogName);
             if (isRollback) {
               const previousChangelog = await getOrFetchChangelogByName(
-                clsRef?.targetChangelogName ?? "",
+                clsRef.targetChangelogName ?? "",
                 ChangelogView.FULL
               );
               newSchemaCache[name] = previousChangelog?.schema ?? "";
@@ -1248,30 +974,28 @@ function SelectTargetDatabasesView({
 
           if (!newDiffCache[name]) {
             const db = useAppStore.getState().getDatabaseByName(name);
-            const isRollback = isValidChangelogName(
-              clsRef?.targetChangelogName
-            );
+            const isRollback = isValidChangelogName(clsRef.targetChangelogName);
             const diffRequest = isRollback
               ? create(DiffSchemaRequestSchema, {
-                  name: clsRef?.changelogName ?? "",
+                  name: clsRef.changelogName ?? "",
                   target: {
                     case: "changelog",
-                    value: clsRef?.targetChangelogName ?? "",
+                    value: clsRef.targetChangelogName ?? "",
                   },
                 })
-              : isValidChangelogName(clsRef?.changelogName)
+              : isValidChangelogName(clsRef.changelogName)
                 ? create(DiffSchemaRequestSchema, {
                     name: db.name,
                     target: {
                       case: "changelog",
-                      value: clsRef?.changelogName ?? "",
+                      value: clsRef.changelogName ?? "",
                     },
                   })
                 : create(DiffSchemaRequestSchema, {
                     name: db.name,
                     target: {
-                      case: "schema",
-                      value: srcRef,
+                      case: "database",
+                      value: clsRef.databaseName ?? "",
                     },
                   });
 
@@ -1617,7 +1341,11 @@ function DiffViewPanel({
             <div className="w-full flex flex-col justify-start">
               <div className="flex flex-row justify-start items-center gap-x-2">
                 <span>{t("database.sync-schema.synchronize-statements")}</span>
-                <CopyButton content={statement} size="sm" />
+                <CopyButton
+                  content={statement}
+                  size="sm"
+                  label={t("common.copy-sql")}
+                />
               </div>
               <div className="textinfolabel">
                 {t("database.sync-schema.synchronize-statements-description")}

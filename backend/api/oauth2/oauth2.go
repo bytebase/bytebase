@@ -29,13 +29,14 @@ const (
 	refreshTokenPrefix = "bb_refresh_"
 	authCodePrefix     = "bb_code_"
 
+	tokenHashPrefixLen = 8
+
 	authCodeExpiry = 10 * time.Minute
 	// accessTokenExpiry aliases the shared constant so the /mcp middleware's
 	// legacy-audience migration window (one access-token lifetime from process
 	// start) stays exactly as long as the tokens it exists for.
-	accessTokenExpiry    = auth.OAuth2AccessTokenDuration
-	refreshTokenExpiry   = 30 * 24 * time.Hour
-	clientInactiveExpiry = 30 * 24 * time.Hour
+	accessTokenExpiry  = auth.OAuth2AccessTokenDuration
+	refreshTokenExpiry = 30 * 24 * time.Hour
 
 	// maxOAuth2BodyBytes caps request bodies on the OAuth2 POST routes. Echo's
 	// default JSON deserializer buffers the whole body in memory before
@@ -144,6 +145,24 @@ func verifySecret(hash, secret string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(secret)) == nil
 }
 
+// tokenHashPrefix returns up to the first 8 characters of a SHA-256 base64url
+// hash so operators can correlate log lines without exposing credentials.
+func tokenHashPrefix(hash string) string {
+	if len(hash) <= tokenHashPrefixLen {
+		return hash
+	}
+	return hash[:tokenHashPrefixLen]
+}
+
+// hashPrefix hashes a raw credential and returns its 8-character correlation
+// prefix, or "" when raw is empty.
+func hashPrefix(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	return tokenHashPrefix(auth.HashToken(raw))
+}
+
 func verifyPKCE(codeVerifier, codeChallenge, method string) bool {
 	if method != "S256" {
 		return false
@@ -208,11 +227,11 @@ func isAllowedHostedRedirectURI(u *url.URL) bool {
 	if port := u.Port(); port != "" && port != "443" {
 		return false
 	}
-	// Reject "."/".." path segments (u.Path is already percent-decoded, so this
-	// also covers %2e%2e). Otherwise a prefix match like /connector/oauth/../evil
-	// passes here, but the browser normalizes it and delivers the code to a
-	// different path on the vendor host than the pinned callback.
-	if u.Path != path.Clean(u.Path) {
+	// The browser requests the path as written and normalizes "."/".."
+	// segments, while the checks below see the decoded path. Reject any
+	// percent-encoding (such as %2F or %2e%2e) and any dot segment, so the
+	// checked path is the one that receives the code.
+	if u.EscapedPath() != u.Path || u.Path != path.Clean(u.Path) {
 		return false
 	}
 	// Hosts are case-insensitive (RFC 3986); normalize via Hostname()+ToLower so
@@ -228,7 +247,7 @@ func isAllowedHostedRedirectURI(u *url.URL) bool {
 		// VS Code for the Web (complements the vscode:// scheme above).
 		return u.Path == "/redirect"
 	case "antigravity.google":
-		// Google Antigravity.
+		// Google Antigravity app, CLI and IDE.
 		return u.Path == "/oauth-callback"
 	case "www.cursor.com":
 		// Cursor IDE and Cursor CLI (cursor-agent) route MCP OAuth through this

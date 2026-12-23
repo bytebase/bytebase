@@ -32,7 +32,7 @@ vi.mock("react-i18next", () => ({
     t: (key: string, params?: Record<string, string>) =>
       ({
         "subscription.plan.free.title": "Free",
-        "subscription.plan.team.title": "Team",
+        "subscription.plan.legacy-team.title": "Team (legacy)",
         "subscription.plan.enterprise.title": "Enterprise",
         "remind.release.new-version-available-with-tag": `New version ${params?.tag}`,
         "common.dismiss": "Dismiss",
@@ -135,6 +135,18 @@ beforeEach(async () => {
 });
 
 describe("VersionMenuItem", () => {
+  test("links to subscription details without inventing a plan", () => {
+    mocks.subscription.plan = PlanType.PLAN_TYPE_UNSPECIFIED;
+    const { container, render, unmount } = renderIntoContainer(
+      <VersionMenuItem onCloseMenu={mocks.closeMenu} />
+    );
+    render();
+    expect(container.querySelector("a")).toHaveTextContent(
+      "settings.sidebar.subscription"
+    );
+    unmount();
+  });
+
   test("links subscription when the user can manage settings", () => {
     const { container, render, unmount } = renderIntoContainer(
       <VersionMenuItem onCloseMenu={mocks.closeMenu} />

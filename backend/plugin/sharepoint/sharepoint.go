@@ -3,7 +3,9 @@
 package sharepoint
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"sync"
 
 	"github.com/pkg/errors"
@@ -28,10 +30,32 @@ type Location struct {
 	reused bool
 }
 
-// File is one file of an export.
+// ContentSource provides random-access reads of a known-size export file so
+// upload chunks, 416 session resumes, reconciliation size checks, and stale
+// location retries never require holding the whole file in memory.
+type ContentSource interface {
+	io.ReaderAt
+	Size() int64
+}
+
+// BytesSource returns a ContentSource backed by b.
+func BytesSource(b []byte) ContentSource {
+	return bytes.NewReader(b)
+}
+
+// File is one file of an export. When Source is non-nil, Upload reads from
+// Source instead of Content.
 type File struct {
 	Name    string
 	Content []byte
+	Source  ContentSource
+}
+
+func (f File) contentSource() ContentSource {
+	if f.Source != nil {
+		return f.Source
+	}
+	return BytesSource(f.Content)
 }
 
 // Folder is the folder an export was uploaded into.
@@ -46,6 +70,10 @@ var (
 	ErrNotFoundOrNoAccess = errors.New("the SharePoint destination does not exist or Bytebase cannot access it")
 	// ErrCredential means Entra rejected the application's credentials.
 	ErrCredential = errors.New("Microsoft Entra rejected the SharePoint application credentials")
+	// ErrNotFolder means the destination URL names a file.
+	ErrNotFolder = errors.New("the SharePoint destination is a file; use a document library or folder")
+	// ErrStorageFull means the destination's site or library is out of storage.
+	ErrStorageFull = errors.New("the SharePoint destination is out of storage")
 	// ErrUnconfirmed means an upload could not be confirmed after retries and
 	// reconciliation; some files may exist in SharePoint.
 	ErrUnconfirmed = errors.New("the upload to SharePoint could not be confirmed; files may exist in the destination")

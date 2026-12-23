@@ -16,7 +16,6 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 // RevisionService implements the revision service.
@@ -73,7 +72,7 @@ func (s *RevisionService) ListRevisions(
 		revisions = revisions[:offset.limit]
 	}
 
-	converted := convertToRevisions(formatDatabaseParent(instance, database), revisions)
+	converted := convertToRevisions(formatDatabaseResourceName(instance, database), revisions)
 
 	return connect.NewResponse(&v1pb.ListRevisionsResponse{
 		Revisions:     converted,
@@ -102,7 +101,7 @@ func (s *RevisionService) GetRevision(
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get revision %v", request.Name))
 	}
-	converted := convertToRevision(formatDatabaseParent(instance, database), revision)
+	converted := convertToRevision(formatDatabaseResourceName(instance, database), revision)
 	return connect.NewResponse(converted), nil
 }
 
@@ -125,7 +124,7 @@ func (s *RevisionService) BatchCreateRevisions(
 		revisions = append(revisions, r.Revision)
 	}
 
-	createdRevisions, err := s.createRevisions(ctx, formatDatabaseParent(instance, database), revisions, database)
+	createdRevisions, err := s.createRevisions(ctx, formatDatabaseResourceName(instance, database), revisions, database)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +146,7 @@ func (s *RevisionService) createRevisions(
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("request.Revision is not set"))
 		}
 		// Validate the version format.
-		if _, err := model.NewVersion(revisionReq.Version); err != nil {
+		if _, err := parseVersion(revisionReq.Version); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse version %q", revisionReq.Version))
 		}
 
@@ -167,6 +166,8 @@ func (s *RevisionService) createRevisions(
 	}
 
 	var createdRevisions []*v1pb.Revision
+	// A release payload lists every file, so read each release once per request.
+	releases := map[string]*store.ReleaseMessage{}
 	for i, revision := range revisions {
 		if revision.TaskRun != "" {
 			projectID, planID, stageID, taskID, taskRunID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(revision.TaskRun)
@@ -213,15 +214,19 @@ func (s *RevisionService) createRevisions(
 			if projectID != database.ProjectID {
 				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
 			}
-			release, err := s.store.GetRelease(ctx, &store.FindReleaseMessage{
-				ProjectID: &projectID,
-				ReleaseID: &releaseID,
-			})
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
-			}
-			if release == nil {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
+			release, ok := releases[releaseID]
+			if !ok {
+				release, err = s.store.GetRelease(ctx, &store.FindReleaseMessage{
+					ProjectID: &projectID,
+					ReleaseID: &releaseID,
+				})
+				if err != nil {
+					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
+				}
+				if release == nil {
+					return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %q not found", revision.Release))
+				}
+				releases[releaseID] = release
 			}
 			foundFile := false
 			for _, f := range release.Payload.Files {
@@ -283,13 +288,6 @@ func getRevisionParentAndID(name string) (string, string, error) {
 		return "", "", err
 	}
 	return common.FormatDatabase(instanceID, databaseName), revisionID, nil
-}
-
-func formatDatabaseParent(instance *store.InstanceMessage, database *store.DatabaseMessage) string {
-	if instance.ProjectID != nil {
-		return common.FormatProjectDatabase(*instance.ProjectID, database.InstanceID, database.DatabaseName)
-	}
-	return common.FormatDatabase(database.InstanceID, database.DatabaseName)
 }
 
 func convertToRevisions(parent string, revisions []*store.RevisionMessage) []*v1pb.Revision {

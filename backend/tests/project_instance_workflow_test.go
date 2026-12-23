@@ -34,11 +34,7 @@ func TestProjectInstanceWorkflowTargets(t *testing.T) {
 	a.NoError(err)
 	a.Equal(databaseName, database.Msg.Name)
 
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
-	a.NoError(err)
+	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 
 	changeSpec := func(target string) *v1pb.Plan_Spec {
 		return &v1pb.Plan_Spec{
@@ -46,7 +42,7 @@ func TestProjectInstanceWorkflowTargets(t *testing.T) {
 			Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 					Targets: []string{target},
-					Sheet:   sheet.Msg.Name,
+					Sheet:   sheet,
 				},
 			},
 		}

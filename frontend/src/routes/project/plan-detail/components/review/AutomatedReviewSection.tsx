@@ -3,6 +3,7 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
+  CircleSlash,
   CircleX,
   EllipsisVertical,
   Info,
@@ -19,17 +20,13 @@ import { PROJECT_V1_ROUTE_SQL_REVIEW } from "@/app/router/handles";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { PlanCheckResultsDrawer } from "@/components/plan-check/PlanCheckSection";
 import {
+  LevelPriorityBadge,
+  levelPriority,
+} from "@/components/sql-review/LevelPriorityBadge";
+import {
   STANDARD_RULE_TYPES,
   standardRuleText,
 } from "@/components/sql-review/standardRules";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -39,46 +36,51 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { AgentDiagnosticHelpButton } from "@/modules/agent/components/AgentDiagnosticHelpButton";
+import { normalizeAgentDiagnosticCapability } from "@/modules/agent/logic/diagnosticCapability";
+import type { AgentDiagnosticContext } from "@/modules/agent/logic/diagnosticHelp";
+import { getPlanCheckDiagnosticContext } from "@/modules/agent/logic/planCheckDiagnostics";
 import { useAppStore } from "@/stores/app";
 import { getTimeForPbTimestampProtoEs } from "@/types";
 import { DatabaseGroupView } from "@/types/proto-es/v1/database_group_service_pb";
 import {
   type IssueComment,
-  IssueComment_ReviewMetadata_Priority,
-  ReviewRun_Status,
-  ReviewRun_Type,
+  ReviewRun_State,
 } from "@/types/proto-es/v1/issue_service_pb";
+import {
+  type PlanCheckRun_Result,
+  PlanCheckRun_Result_Type,
+  PlanCheckRun_Status,
+} from "@/types/proto-es/v1/plan_service_pb";
 import { ReviewRuleType } from "@/types/proto-es/v1/review_rule_pb";
+import { Advice_Level } from "@/types/proto-es/v1/sql_service_pb";
 import { extractDatabaseResourceName } from "@/utils";
 import { engineNameV1 } from "@/utils/v1/instance";
-import { useEffectiveStandardRules } from "../../hooks/useEffectiveStandardRules";
+import { useAIReviewOn } from "../../hooks/useAIReviewOn";
 import { useFocusThread } from "../../hooks/useFocusThread";
 import { usePlanCheckActions } from "../../hooks/usePlanCheckActions";
 import type { PlanReviewState } from "../../hooks/usePlanReviewState";
-import { useRuleReviewRerun } from "../../hooks/useRuleReviewRerun";
-import { useSqlReviewV2 } from "../../hooks/useSqlReviewV2";
+import { useReviewRerun } from "../../hooks/useReviewRerun";
+import { usePlanReviewRun, useSqlReviewV2 } from "../../hooks/useSqlReviewV2";
 import {
   usePlanDetailStore,
   usePlanDetailStoreApi,
 } from "../../shared/stores/usePlanDetailStore";
-import { PROJECT_NAME_PREFIX } from "../../shell/constants";
 import { usePlanDetailContext } from "../../shell/PlanDetailContext";
 import { countByName, findingsInOrder } from "../../utils/findingIndex";
 import {
-  type AutomatedReviewer,
   type AutomatedReviewRow,
   type FindingGroup,
   type FindingPriority,
   findingTitle,
-  rowNeedsAttention,
 } from "../../utils/planGates";
-import { openFindingsLabel, reviewerLabel } from "../../utils/reviewLabels";
+import { reviewerLabel, reviewerName } from "../../utils/reviewLabels";
 import { reviewScope } from "../../utils/reviewScope";
 import {
-  priorityStyle,
-  ReviewerIcon,
-  reviewerName,
-} from "../threads/ReviewResult";
+  FINDING_PRIORITIES,
+  findingPriorityStyle,
+  PriorityCount,
+} from "./PriorityCounts";
 
 // How many P0s resolved without a change a hover names before it counts the
 // rest.
@@ -87,31 +89,96 @@ const NAMED_OVERRIDES = 3;
 const NAMED_DATABASES = 3;
 const NO_COMMENTS: IssueComment[] = [];
 
-const runTypeOf = (reviewer: AutomatedReviewer): ReviewRun_Type | undefined =>
-  reviewer === "rule"
-    ? ReviewRun_Type.RULE
-    : reviewer === "ai"
-      ? ReviewRun_Type.AI
-      : undefined;
+function diagnosticPlanResource(planName: string, projectId: string) {
+  return normalizeAgentDiagnosticCapability({
+    kind: "diagnostic",
+    resource: {
+      kind: "plan",
+      name: planName,
+      project: `projects/${projectId}`,
+      label: planName,
+    },
+  })?.resource;
+}
 
-// The machine reviewers, one line each, between Approval and Activity: the
-// conclusion, the open findings by priority, what people resolved, and what
-// the reviewer covered on hover. The findings themselves live in the editor;
-// every count opens it there.
-export function AutomatedReviewSection({ state }: { state: PlanReviewState }) {
+// The review and the plan checks, one line each, between Approval and
+// Activity: the conclusion, the open findings by priority, what people
+// resolved, and what the review covered on hover. The findings themselves
+// live in the editor; every count opens it there.
+export function AutomatedReviewSection({
+  state,
+}: {
+  state: Pick<PlanReviewState, "rows">;
+}) {
   const { t } = useTranslation();
   const page = usePlanDetailContext();
   const { allowRunChecks, isRunningChecks, runChecks } = usePlanCheckActions();
-  const ruleReview = useSqlReviewV2()?.ruleReview;
+  const rerun = useReviewRerun();
   const { rows } = state;
-  const attention = rows.filter(rowNeedsAttention).length;
   const [checksDrawerOpen, setChecksDrawerOpen] = useState(false);
-  // Running the checks also starts the rule review on the server.
+  const [checksDrawerLevel, setChecksDrawerLevel] = useState<Advice_Level>();
+  const requestRerunChecks = () => void runChecks();
+  // Running the checks does not start the review, so Re-run all starts both.
+  // It leaves the review alone where its own Rerun is not offered. The review
+  // starts first: the checks can finish at once, and the server would then
+  // create the rollout on the review that was about to be replaced.
+  const reviewReruns =
+    rerun.allowed &&
+    !rerun.disabled &&
+    rows.some((row) => row.reviewer === "review" && row.conclusion !== "off");
   const rerunAll = async () => {
+    if (reviewReruns) await rerun.run();
     await runChecks();
-    await ruleReview?.reload();
   };
-  const requestRerunChecks = () => void rerunAll();
+  const requestRerunAll = () => void rerunAll();
+  const renderCheckAction = (result: PlanCheckRun_Result) => {
+    const resource = diagnosticPlanResource(page.plan.name, page.projectId);
+    if (!resource || (page.issue && page.issue.plan !== page.plan.name))
+      return null;
+    const sourceId = `${page.plan.name}/planCheckRun`;
+    const matchingRuns = page.planCheckRuns.filter((run) => {
+      if (run.name !== sourceId) return false;
+      if (run.results.includes(result)) return true;
+      const stopped =
+        run.status === PlanCheckRun_Status.FAILED ||
+        run.status === PlanCheckRun_Status.CANCELED;
+      return (
+        stopped &&
+        !run.results.some((entry) => entry.status === Advice_Level.ERROR) &&
+        result.status === Advice_Level.ERROR &&
+        result.type === PlanCheckRun_Result_Type.TYPE_UNSPECIFIED &&
+        !result.target &&
+        result.content ===
+          (run.error ||
+            t(
+              run.status === PlanCheckRun_Status.CANCELED
+                ? "common.canceled"
+                : "common.failed"
+            ))
+      );
+    });
+    if (matchingRuns.length !== 1) return null;
+    const run = matchingRuns[0];
+    const context = getPlanCheckDiagnosticContext({
+      resource,
+      result,
+      sourceId,
+      facts: [
+        { label: "Plan", value: page.plan.name },
+        { label: "Status", value: PlanCheckRun_Status[run.status] },
+        ...(page.issue ? [{ label: "Issue", value: page.issue.name }] : []),
+        ...(run.createTime
+          ? [
+              {
+                label: "Started",
+                value: `${run.createTime.seconds}.${String(run.createTime.nanos).padStart(9, "0")}`,
+              },
+            ]
+          : []),
+      ],
+    });
+    return context ? <AgentDiagnosticHelpButton context={context} /> : null;
+  };
 
   if (rows.length === 0) return null;
 
@@ -124,14 +191,6 @@ export function AutomatedReviewSection({ state }: { state: PlanReviewState }) {
         <h4 className="text-sm font-medium text-main">
           {t("plan.automated-review.self")}
         </h4>
-        <span className="text-sm text-control-light">
-          {attention > 0
-            ? t("plan.automated-review.needs-attention", {
-                count: attention,
-                total: rows.length,
-              })
-            : t("plan.automated-review.nothing-needs-attention")}
-        </span>
         <div className="flex-1" />
         <Button
           appearance="link"
@@ -162,7 +221,7 @@ export function AutomatedReviewSection({ state }: { state: PlanReviewState }) {
             <DropdownMenuContent>
               <DropdownMenuItem
                 disabled={isRunningChecks}
-                onClick={requestRerunChecks}
+                onClick={requestRerunAll}
               >
                 {t("plan.automated-review.rerun-all")}
               </DropdownMenuItem>
@@ -175,87 +234,47 @@ export function AutomatedReviewSection({ state }: { state: PlanReviewState }) {
           <ReviewerRow
             key={row.reviewer}
             onRerunChecks={requestRerunChecks}
-            onViewChecks={() => setChecksDrawerOpen(true)}
+            onViewChecks={(level) => {
+              setChecksDrawerLevel(level);
+              setChecksDrawerOpen(true);
+            }}
             row={row}
-            state={state}
           />
         ))}
       </div>
       <PlanCheckResultsDrawer
         includeRunFailure
+        initialStatus={checksDrawerLevel}
         onOpenChange={setChecksDrawerOpen}
         open={checksDrawerOpen}
         planCheckRuns={page.planCheckRuns}
+        renderResultAction={renderCheckAction}
       />
     </div>
   );
 }
 
-function RerunConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  confirmLabel,
-  onConfirm,
-  disabled = false,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  description: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <AlertDialog onOpenChange={onOpenChange} open={open}>
-      <AlertDialogContent>
-        <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-        <AlertDialogFooter>
-          <Button appearance="secondary" onClick={() => onOpenChange(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={disabled}
-            onClick={() => {
-              onOpenChange(false);
-              onConfirm();
-            }}
-          >
-            {confirmLabel}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 function ReviewerRow({
   row,
-  state,
   onRerunChecks,
   onViewChecks,
 }: {
   row: AutomatedReviewRow;
-  state: PlanReviewState;
   onRerunChecks: () => void;
-  onViewChecks: () => void;
+  // Opens the check results, at a level when one is given.
+  onViewChecks: (level?: Advice_Level) => void;
 }) {
   const { t } = useTranslation();
   const page = usePlanDetailContext();
   const storeApi = usePlanDetailStoreApi();
   const { focusInStatement } = useFocusThread();
-  const ruleReview = useSqlReviewV2()?.ruleReview;
+  const review = usePlanReviewRun();
   const { allowRunChecks, isRunningChecks } = usePlanCheckActions();
-  const rerunRule = useRuleReviewRerun();
-  const runType = runTypeOf(row.reviewer);
+  const rerun = useReviewRerun();
+  const isReview = row.reviewer === "review";
   const comments = useAppStore((s) =>
     page.issue ? s.getIssueComments(page.issue.name) : NO_COMMENTS
   );
-  const [confirmAI, setConfirmAI] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
 
   // Activity's "Show" brings this row into view.
@@ -268,37 +287,73 @@ function ReviewerRow({
   // A count opens the editor on the first finding of its group and narrows
   // the walker to that group.
   const openGroup = (group: FindingGroup) => {
-    if (runType === undefined) return;
-    const first = findingsInOrder(comments, runType, page.plan.specs, group)[0];
+    if (!isReview) return;
+    const first = findingsInOrder(comments, page.plan.specs, group)[0];
     if (!first) return;
-    storeApi.getState().setWalkerFilter({ runType, group });
+    storeApi.getState().setWalkerFilter({ group });
     focusInStatement(first);
   };
 
-  const ai = state.ai;
-  let name: ReactNode;
-  if (row.reviewer === "rule" || row.reviewer === "ai") {
-    name = (
-      <>
-        <ReviewerIcon
-          className="size-4 shrink-0 text-control-light"
-          runType={runType ?? ReviewRun_Type.RULE}
-        />
-        {reviewerName(t, runType ?? ReviewRun_Type.RULE)}
-      </>
-    );
-  } else {
-    name = reviewerLabel(t, row.reviewer);
-  }
+  const name = isReview ? reviewerName(t) : reviewerLabel(t, row.reviewer);
 
   const actions: ReactNode[] = [];
-  if (row.reviewer === "rule") {
-    if (ruleReview?.loadFailed) {
+  const reviewRun = review?.run;
+  const reviewError = reviewRun?.error;
+  const resource = diagnosticPlanResource(page.plan.name, page.projectId);
+  let diagnosticHelp: ReactNode;
+  if (
+    row.conclusion === "failed" &&
+    isReview &&
+    resource &&
+    page.issue &&
+    page.issue.plan === page.plan.name &&
+    /^projects\/[^/]+\/issues\/[1-9]\d*$/.test(page.issue.name) &&
+    page.issue.name.startsWith(`${resource.project}/issues/`) &&
+    reviewRun?.name === `${page.issue.name}/reviewRun` &&
+    reviewRun.state === ReviewRun_State.FAILED &&
+    reviewError &&
+    (reviewError.message.trim() || reviewError.code !== 0) &&
+    !review?.loadFailed
+  ) {
+    const facts: NonNullable<AgentDiagnosticContext["facts"]>[number][] = [
+      { label: "Plan", value: page.plan.name },
+      { label: "Issue", value: page.issue.name },
+      { label: "Status", value: ReviewRun_State[reviewRun.state] },
+      { label: "Error code", value: String(reviewError.code) },
+      { label: "Earlier SQL revision", value: String(reviewRun.outdated) },
+    ];
+    for (const [label, time] of [
+      ["Started", reviewRun.createTime],
+      ["Ended", reviewRun.endTime],
+    ] as const) {
+      if (time)
+        facts.push({
+          label,
+          value: `${time.seconds}.${String(time.nanos).padStart(9, "0")}`,
+        });
+    }
+    diagnosticHelp = (
+      <AgentDiagnosticHelpButton
+        context={{
+          resource,
+          kind: "review-run",
+          sourceId: reviewRun.name,
+          summary: "SQL review execution failed",
+          detail: reviewError.message.trim()
+            ? reviewError.message
+            : `Review execution failed (code ${reviewError.code})`,
+          facts,
+        }}
+      />
+    );
+  }
+  if (isReview) {
+    if (review?.loadFailed) {
       actions.push(
         <Button
           appearance="outline"
           key="retry"
-          onClick={() => void ruleReview.reload()}
+          onClick={() => void review.reload()}
           size="xs"
         >
           <RotateCw className="size-3.5" />
@@ -306,46 +361,54 @@ function ReviewerRow({
         </Button>
       );
     } else if (
-      rerunRule.allowed &&
+      rerun.allowed &&
       row.conclusion !== "running" &&
-      row.conclusion !== "loading"
+      row.conclusion !== "loading" &&
+      row.conclusion !== "off"
     ) {
       actions.push(
-        <RunButton
-          conclusion={row.conclusion}
-          disabled={rerunRule.disabled}
+        <Tooltip
+          content={
+            rerun.editing ? t("plan.automated-review.save-first") : undefined
+          }
           key="run"
-          onClick={() => void rerunRule.run()}
-        />
+        >
+          <RunButton
+            conclusion={row.conclusion}
+            disabled={rerun.disabled}
+            onClick={() => void rerun.run()}
+          />
+        </Tooltip>
       );
     }
   }
-  if (
-    row.reviewer === "ai" &&
-    ai.allowRun &&
-    row.conclusion !== "running" &&
-    row.conclusion !== "loading"
-  ) {
-    // Every finished run is paid for in model calls, so running it again
-    // asks first.
-    const settled =
-      ai.run?.status === ReviewRun_Status.DONE && !ai.run.outdated;
-    actions.push(
-      <Tooltip
-        content={ai.editing ? t("plan.ai-review.save-first") : undefined}
-        key="run"
+  // Details sits before Rerun on every row, so both line up down the rows:
+  // the review's latest run in Activity, which lists its findings, or the
+  // check results.
+  const latestRun = isReview
+    ? comments.findLast(
+        (comment) => comment.event.case === "reviewRunCompletion"
+      )
+    : undefined;
+  if (!isReview || latestRun) {
+    actions.unshift(
+      <Button
+        appearance="link"
+        className="text-control-light"
+        key="details"
+        onClick={() =>
+          latestRun
+            ? storeApi.getState().requestActivityFocus(latestRun.name)
+            : onViewChecks()
+        }
+        size="xs"
       >
-        <RunButton
-          conclusion={settled ? "passed" : row.conclusion}
-          disabled={!ai.canStart}
-          label={settled ? undefined : t("plan.ai-review.run")}
-          onClick={() => (settled ? setConfirmAI(true) : void ai.runReview())}
-        />
-      </Tooltip>
+        {t("plan.automated-review.details")}
+      </Button>
     );
   }
-  // Plan checks run together, and the run restarts the rule review too.
-  if (runType === undefined && allowRunChecks && row.conclusion !== "running") {
+  // Plan checks run together. The review has its own Rerun.
+  if (!isReview && allowRunChecks && row.conclusion !== "running") {
     actions.push(
       <RunButton
         conclusion={row.conclusion}
@@ -355,25 +418,14 @@ function ReviewerRow({
       />
     );
   }
-  if (runType === undefined) {
-    actions.push(
-      <Button
-        appearance="link"
-        className="text-control-light"
-        key="details"
-        onClick={onViewChecks}
-        size="xs"
-      >
-        {t("plan.automated-review.details")}
-      </Button>
-    );
-  }
 
-  // A reviewer without a result has covered nothing yet.
+  // A review without a result has covered nothing yet, and one that is off
+  // covers nothing at all.
   const hasResult =
     row.conclusion !== "not-run" &&
     row.conclusion !== "loading" &&
-    row.conclusion !== "running";
+    row.conclusion !== "running" &&
+    row.conclusion !== "off";
 
   return (
     <div
@@ -390,25 +442,16 @@ function ReviewerRow({
         <ConclusionText
           comments={comments}
           onOpen={openGroup}
+          onOpenChecks={onViewChecks}
           row={row}
-          runType={runType}
-        />
-        {(row.reviewer === "rule" || row.reviewer === "ai") && hasResult && (
-          <ScopeInfo reviewer={row.reviewer} />
-        )}
+        >
+          {isReview && hasResult && <ScopeInfo />}
+          {diagnosticHelp}
+        </ConclusionText>
       </span>
       {actions.length > 0 && (
         <span className="flex shrink-0 items-center gap-x-2">{actions}</span>
       )}
-      <RerunConfirmDialog
-        confirmLabel={t("plan.automated-review.rerun")}
-        description={t("plan.ai-review.run-again-description")}
-        disabled={!ai.canStart}
-        onConfirm={() => void ai.runReview()}
-        onOpenChange={setConfirmAI}
-        open={confirmAI}
-        title={t("plan.ai-review.run-again-title")}
-      />
     </div>
   );
 }
@@ -419,12 +462,10 @@ function RunButton({
   conclusion,
   disabled,
   onClick,
-  label,
 }: {
   conclusion: AutomatedReviewRow["conclusion"];
   disabled: boolean;
   onClick: () => void;
-  label?: string;
 }) {
   const { t } = useTranslation();
   const first = conclusion === "not-run" || conclusion === "outdated";
@@ -436,7 +477,6 @@ function RunButton({
   return (
     <Button
       appearance="outline"
-      aria-label={label}
       disabled={disabled}
       onClick={onClick}
       size="xs"
@@ -480,18 +520,12 @@ function ConclusionIcon({ row }: { row: AutomatedReviewRow }) {
       return (
         <Loader2 className={cn(className, "animate-spin text-control-light")} />
       );
+    case "off":
+      return <CircleSlash className={cn(className, "text-control-light")} />;
     default:
       return <CircleDashed className={cn(className, "text-control-light")} />;
   }
 }
-
-const PRIORITY: Record<FindingPriority, IssueComment_ReviewMetadata_Priority> =
-  {
-    p0: IssueComment_ReviewMetadata_Priority.P0,
-    p1: IssueComment_ReviewMetadata_Priority.P1,
-    p2: IssueComment_ReviewMetadata_Priority.P2,
-  };
-const PRIORITIES: readonly FindingPriority[] = ["p0", "p1", "p2"];
 
 // A count of findings that opens them in the statement editor, with what
 // they are and where the click goes on hover.
@@ -535,7 +569,7 @@ function FindingCount({
   );
 }
 
-// A finding's name: its rule, or for the AI review, its title.
+// A finding's name: its standard rule, or else its title.
 const findingName = (t: TFunction, comment: IssueComment): string => {
   const ruleType =
     comment.reviewMetadata?.ruleType ??
@@ -549,15 +583,15 @@ const findingName = (t: TFunction, comment: IssueComment): string => {
 // need a look, by count per rule for the rest.
 function useGroupNames(
   comments: readonly IssueComment[],
-  runType: ReviewRun_Type | undefined,
+  isReview: boolean,
   group: "overridden" | "resolved",
   count: number
 ): string {
   const { t } = useTranslation();
   const page = usePlanDetailContext();
   return useMemo(() => {
-    if (runType === undefined || count === 0) return "";
-    const findings = findingsInOrder(comments, runType, page.plan.specs, group);
+    if (!isReview || count === 0) return "";
+    const findings = findingsInOrder(comments, page.plan.specs, group);
     if (group === "overridden") {
       const named = findings.slice(0, NAMED_OVERRIDES).map((comment) => {
         const line = comment.statementAnchor?.startPosition?.line;
@@ -577,41 +611,121 @@ function useGroupNames(
         times > 1 ? t("plan.findings.name-times", { name, count: times }) : name
       )
       .join(t("plan.findings.separator"));
-  }, [comments, count, group, page.plan.specs, runType, t]);
+  }, [comments, count, group, isReview, page.plan.specs, t]);
 }
 
 function ConclusionText({
   row,
-  runType,
   comments,
   onOpen,
+  onOpenChecks,
+  children,
 }: {
   row: AutomatedReviewRow;
-  runType: ReviewRun_Type | undefined;
   comments: readonly IssueComment[];
   onOpen: (group: FindingGroup) => void;
+  onOpenChecks: (level: Advice_Level) => void;
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { findings } = row;
+  const isReview = row.reviewer === "review";
   const overriddenNames = useGroupNames(
     comments,
-    runType,
+    isReview,
     "overridden",
     findings.overridden
   );
   const resolvedNames = useGroupNames(
     comments,
-    runType,
+    isReview,
     "resolved",
     findings.resolved
   );
+  // Reviewer rows finish seconds apart, so ages in seconds would tick out of
+  // step on adjacent lines.
   const time = row.time && (
     <HumanizeTs
       className="text-control-light"
+      precision="minute"
       tsMs={getTimeForPbTimestampProtoEs(row.time)}
     />
   );
-  const isPlanCheck = runType === undefined;
+  // The review's findings: the open ones by priority, then what people
+  // resolved.
+  const findingParts = (): ReactNode[] => {
+    const counts: ReactNode[] = [];
+    if (findings.open > 0) {
+      counts.push(
+        <span className="flex items-center gap-x-3" key="open">
+          {FINDING_PRIORITIES.filter((priority) => findings[priority] > 0).map(
+            (priority) => (
+              <PriorityCountLink
+                count={findings[priority]}
+                key={priority}
+                onClick={() => onOpen(priority)}
+                priority={priority}
+              />
+            )
+          )}
+        </span>
+      );
+    }
+    if (findings.resolved > 0) {
+      counts.push(
+        <FindingCount
+          className="text-sm text-control underline decoration-control-border underline-offset-2 hover:text-main"
+          hint={resolvedNames}
+          key="resolved"
+          label={t("plan.findings.n-resolved", { count: findings.resolved })}
+          onClick={() => onOpen("resolved")}
+        >
+          {t("plan.findings.n-resolved", { count: findings.resolved })}
+        </FindingCount>
+      );
+    }
+    if (findings.overridden > 0) {
+      counts.push(
+        <FindingCount
+          className="text-sm text-main underline decoration-warning underline-offset-2"
+          hint={overriddenNames}
+          key="overridden"
+          label={t("plan.findings.n-overridden", {
+            count: findings.overridden,
+          })}
+          onClick={() => onOpen("overridden")}
+        >
+          <TriangleAlert className="size-3.5 shrink-0 text-warning" />
+          {t("plan.findings.n-overridden", { count: findings.overridden })}
+        </FindingCount>
+      );
+    }
+    return counts;
+  };
+  if (row.conclusion === "failed") {
+    // A failed run changes no finding, so the earlier ones still stand.
+    const metadata = isReview ? findingParts() : [];
+    if (time) metadata.push(time);
+    return (
+      <span className="flex min-w-0 flex-col gap-y-1">
+        <span className="wrap-anywhere whitespace-normal text-main">
+          {row.error || t("plan.automated-review.failed")}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          {metadata.map((part, index) => (
+            <span
+              className="flex items-center gap-x-1.5 whitespace-nowrap"
+              key={index}
+            >
+              {index > 0 && <span className="text-control-light">·</span>}
+              {part}
+            </span>
+          ))}
+          {children}
+        </span>
+      </span>
+    );
+  }
   const parts: ReactNode[] = [];
   switch (row.conclusion) {
     case "loading":
@@ -621,90 +735,49 @@ function ConclusionText({
       parts.push(t("plan.automated-review.not-run"));
       break;
     case "running":
-      parts.push(t("plan.automated-review.running"));
+      parts.push(
+        isReview
+          ? t("plan.automated-review.reviewing")
+          : t("plan.automated-review.running")
+      );
       break;
     case "outdated":
       parts.push(t("plan.automated-review.outdated"));
       break;
-    case "failed":
-      parts.push(
-        <span className="break-words whitespace-normal text-main" key="error">
-          {row.error || t("plan.automated-review.failed")}
-        </span>
-      );
+    case "off":
+      parts.push(t("plan.automated-review.off-for-project"));
       break;
     case "passed":
       parts.push(
-        isPlanCheck && row.targets
+        !isReview && row.targets
           ? t("plan.automated-review.passed-on", { count: row.targets })
           : t("plan.automated-review.no-findings")
       );
       if (row.warnings) {
         parts.push(
-          t("plan.automated-review.n-warnings", { count: row.warnings })
+          <AdviceCounts
+            errors={0}
+            key="advice"
+            onOpen={onOpenChecks}
+            warnings={row.warnings}
+          />
         );
       }
       break;
     case "open":
     case "resolved":
-      if (isPlanCheck) {
+      if (!isReview) {
         parts.push(
-          <span className="font-medium text-main" key="errors">
-            {openFindingsLabel(t, row)}
-          </span>
+          <AdviceCounts
+            errors={row.findings.open}
+            key="advice"
+            onOpen={onOpenChecks}
+            warnings={row.warnings ?? 0}
+          />
         );
-        if (row.warnings) {
-          parts.push(
-            t("plan.automated-review.n-warnings", { count: row.warnings })
-          );
-        }
         break;
       }
-      if (findings.open > 0) {
-        parts.push(
-          <span className="flex items-center gap-x-1.5" key="open">
-            {PRIORITIES.filter((priority) => findings[priority] > 0).map(
-              (priority) => (
-                <PriorityCount
-                  count={findings[priority]}
-                  key={priority}
-                  onClick={() => onOpen(priority)}
-                  priority={priority}
-                />
-              )
-            )}
-          </span>
-        );
-      }
-      if (findings.resolved > 0) {
-        parts.push(
-          <FindingCount
-            className="text-sm text-control underline decoration-control-border underline-offset-2 hover:text-main"
-            hint={resolvedNames}
-            key="resolved"
-            label={t("plan.findings.n-resolved", { count: findings.resolved })}
-            onClick={() => onOpen("resolved")}
-          >
-            {t("plan.findings.n-resolved", { count: findings.resolved })}
-          </FindingCount>
-        );
-      }
-      if (findings.overridden > 0) {
-        parts.push(
-          <FindingCount
-            className="text-sm text-main underline decoration-warning underline-offset-2"
-            hint={overriddenNames}
-            key="overridden"
-            label={t("plan.findings.n-overridden", {
-              count: findings.overridden,
-            })}
-            onClick={() => onOpen("overridden")}
-          >
-            <TriangleAlert className="size-3.5 shrink-0 text-warning" />
-            {t("plan.findings.n-overridden", { count: findings.overridden })}
-          </FindingCount>
-        );
-      }
+      parts.push(...findingParts());
       break;
   }
   if (time && row.conclusion !== "loading" && row.conclusion !== "not-run") {
@@ -721,12 +794,59 @@ function ConclusionText({
           {part}
         </span>
       ))}
+      {children}
     </>
   );
 }
 
-// "P0 2", colored as the priority badge on each finding.
-function PriorityCount({
+// A plan check's errors and warnings as the priorities they show as, each a
+// badge then its count, drawn as the review's findings are. Only the count
+// underlines on hover: a link's underline would run through the badge. Each
+// opens the check results at its level.
+function AdviceCounts({
+  errors,
+  warnings,
+  onOpen,
+}: {
+  errors: number;
+  warnings: number;
+  onOpen: (level: Advice_Level) => void;
+}) {
+  const { t } = useTranslation();
+  const levels = [
+    { level: Advice_Level.ERROR, reviewLevel: "error", count: errors },
+    { level: Advice_Level.WARNING, reviewLevel: "warning", count: warnings },
+  ] as const;
+  return (
+    <span className="flex items-center gap-x-3">
+      {levels
+        .filter(({ count }) => count > 0)
+        .map(({ level, reviewLevel, count }) => (
+          <Button
+            appearance="link"
+            aria-label={t("plan.findings.n-priority", {
+              count,
+              priority: levelPriority(reviewLevel),
+            })}
+            className="group h-auto p-0 font-normal hover:no-underline"
+            key={level}
+            onClick={() => onOpen(level)}
+            size="xs"
+          >
+            <span className="inline-flex items-center gap-x-1">
+              <LevelPriorityBadge level={reviewLevel} />
+              <span className="text-sm text-control-light underline-offset-2 group-hover:text-main group-hover:underline">
+                {count}
+              </span>
+            </span>
+          </Button>
+        ))}
+    </span>
+  );
+}
+
+// The priority badge each finding carries, then how many are open.
+function PriorityCountLink({
   priority,
   count,
   onClick,
@@ -736,10 +856,10 @@ function PriorityCount({
   onClick: () => void;
 }) {
   const { t } = useTranslation();
-  const style = priorityStyle(t, PRIORITY[priority]);
+  const style = findingPriorityStyle(t, priority);
   return (
     <FindingCount
-      className={badgeVariants({ variant: style?.variant })}
+      className="group hover:no-underline"
       hint={style?.description}
       label={t("plan.findings.n-priority", {
         count,
@@ -747,44 +867,52 @@ function PriorityCount({
       })}
       onClick={onClick}
     >
-      {priority.toUpperCase()}
-      <span className="font-semibold">{count}</span>
+      <PriorityCount
+        count={count}
+        countClassName="text-sm text-control-light underline-offset-2 group-hover:text-main group-hover:underline"
+        priority={priority}
+      />
     </FindingCount>
   );
 }
 
-// What the reviewer covered, on hover: the databases, and for the rule
-// review, the rules it applies. A "No findings" means little without it.
-function ScopeInfo({ reviewer }: { reviewer: "rule" | "ai" }) {
+// What the review covered, on hover: a pass over three databases says very
+// little without it. The review reads a sample when the project sets a sample
+// size, and the AI review reads engines the standard rules do not. Beside
+// V1's plan checks no standard rule runs.
+function ScopeInfo() {
   const { t } = useTranslation();
   const page = usePlanDetailContext();
+  const sqlReviewV2 = useSqlReviewV2();
+  const rules = sqlReviewV2?.standardRules;
+  const aiReviewOn = useAIReviewOn();
   const databasesByName = useAppStore((s) => s.databasesByName);
   const dbGroupsByName = useAppStore((s) => s.dbGroupsByName);
   const dbGroupViewByName = useAppStore((s) => s.dbGroupViewByName);
-  const rules = useEffectiveStandardRules(
-    `${PROJECT_NAME_PREFIX}${page.projectId}`
-  );
+  // Rules not known yet count as on.
+  const rulesOn = !!sqlReviewV2 && (!rules || rules.rules.length > 0);
   const scope = useMemo(
     () =>
       reviewScope(page.plan, {
-        reviewer,
+        reviewers: { rules: rulesOn, ai: aiReviewOn },
         sampleSize: page.project.ciSamplingSize ?? 0,
-        matchedDatabases: (group) =>
+        matchedDatabases: (group: string) =>
           dbGroupViewByName[group] === DatabaseGroupView.FULL
             ? (dbGroupsByName[group]?.matchedDatabases.map(
                 (database) => database.name
               ) ?? [])
             : undefined,
-        engineOf: (database) =>
+        engineOf: (database: string) =>
           databasesByName[database]?.instanceResource?.engine,
       }),
     [
+      aiReviewOn,
       databasesByName,
       dbGroupViewByName,
       dbGroupsByName,
       page.plan,
       page.project.ciSamplingSize,
-      reviewer,
+      rulesOn,
     ]
   );
   if (scope.databases.length === 0) return null;
@@ -813,7 +941,7 @@ function ScopeInfo({ reviewer }: { reviewer: "rule" | "ai" }) {
       })
     );
   }
-  if (reviewer === "rule" && rules) {
+  if (rules) {
     const counts = {
       on: rules.rules.length,
       total: STANDARD_RULE_TYPES.length,

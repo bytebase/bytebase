@@ -9,14 +9,13 @@ import {
 } from "@/stores/app/databaseAccess";
 import { getProjectByName } from "@/stores/app/projectAccess";
 import { isValidDatabaseName, UNKNOWN_ID, unknownDatabase } from "@/types";
-import { IssueStatus, State } from "@/types/proto-es/v1/common_pb";
+import { State } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import { InstanceResourceSchema } from "@/types/proto-es/v1/instance_service_pb";
-import { type Issue, Issue_Type } from "@/types/proto-es/v1/issue_service_pb";
+import { type Issue } from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import type { Rollout, Task } from "@/types/proto-es/v1/rollout_service_pb";
-import { Task_Status } from "@/types/proto-es/v1/rollout_service_pb";
+import type { Task } from "@/types/proto-es/v1/rollout_service_pb";
 import {
   extractDatabaseResourceName,
   extractProjectResourceName,
@@ -39,18 +38,6 @@ export const isValidIssueName = (name: string | undefined) => {
 
 export const getRolloutFromPlan = (planName: string): string => {
   return `${planName}/rollout`;
-};
-
-export const flattenTaskV1List = (rollout: Rollout | undefined) => {
-  return rollout?.stages.flatMap((stage) => stage.tasks) || [];
-};
-
-export const isRoleGrantIssue = (issue: Issue): boolean => {
-  return issue.type === Issue_Type.ROLE_GRANT;
-};
-
-export const isAccessGrantIssue = (issue: Issue): boolean => {
-  return issue.type === Issue_Type.ACCESS_GRANT;
 };
 
 /**
@@ -116,24 +103,6 @@ export const projectOfIssue = (issue: Issue): Project => {
   return getProjectByName(
     `${projectNamePrefix}${extractProjectResourceName(issue.name)}`
   );
-};
-
-export const isUnfinishedResolvedTask = (
-  issue: Issue | undefined,
-  rollout: Rollout | undefined
-) => {
-  if (!issue) {
-    return false;
-  }
-  if (!isValidIssueName(issue.name)) {
-    return false;
-  }
-  if (issue.status !== IssueStatus.DONE) {
-    return false;
-  }
-  return flattenTaskV1List(rollout).some((task) => {
-    return ![Task_Status.DONE, Task_Status.SKIPPED].includes(task.status);
-  });
 };
 
 export const mockDatabase = (

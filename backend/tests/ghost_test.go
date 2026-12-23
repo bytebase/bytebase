@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -78,7 +78,7 @@ func TestGhostSchemaUpdate(t *testing.T) {
 	instance := instanceResponse.Msg
 
 	// Create backup database for MySQL.
-	backupDBName := common.BackupDatabaseNameOfEngine(storepb.Engine_MYSQL)
+	backupDBName := engines.BackupDatabaseName(storepb.Engine_MYSQL)
 	err = ctl.createDatabaseByRollout(ctx, ctl.project, instance, nil /* environment */, backupDBName)
 	a.NoError(err)
 
@@ -91,17 +91,7 @@ func TestGhostSchemaUpdate(t *testing.T) {
 	a.NoError(err)
 	database := databaseResponse.Msg
 
-	sheet1Response, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(mysqlMigrationStatement),
-		},
-	}))
-	a.NoError(err)
-	sheet1 := sheet1Response.Msg
-
-	err = ctl.changeDatabase(ctx, ctl.project, database, sheet1, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, mysqlMigrationStatement)
 
 	dbMetadataResponse, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)}))
 	a.NoError(err)

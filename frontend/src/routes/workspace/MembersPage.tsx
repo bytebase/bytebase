@@ -38,11 +38,13 @@ import { RoleSelect } from "@/components/RoleSelect";
 import { DirectExecutionCallout } from "@/components/role-grant/DirectExecutionCallout";
 import { DirectExecutionField } from "@/components/role-grant/DirectExecutionField";
 import { RoleDescription } from "@/components/role-grant/RoleDescription";
+import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
 import { UserCell } from "@/components/UserCell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
 import { FormError, FormField } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -76,7 +78,6 @@ import {
   useEnvironmentList,
   usePlanFeature,
 } from "@/hooks/useAppState";
-import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import {
   getMemberBindings,
@@ -106,7 +107,7 @@ import {
   REQUEST_ROLE_REQUIRED_PERMISSIONS,
 } from "@/modules/access-control/requestRoleButton";
 import type { DatabaseMode } from "@/modules/access-control/types";
-import type { ConditionGroupExpr, Factor, Operator } from "@/modules/cel";
+import type { ConditionGroupExpr, Factor } from "@/modules/cel";
 import {
   buildCELExpr,
   emptySimpleExpr,
@@ -128,7 +129,10 @@ import { ExprSchema as ConditionExprSchema } from "@/types/proto-es/google/type/
 import { State } from "@/types/proto-es/v1/common_pb";
 import { type Binding, BindingSchema } from "@/types/proto-es/v1/iam_policy_pb";
 import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
-import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
+import {
+  PlanFeature,
+  PlanType,
+} from "@/types/proto-es/v1/subscription_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import type { GroupBinding, MemberBinding } from "@/types/v1/member";
 import {
@@ -148,7 +152,6 @@ import {
 } from "@/utils/cel-attributes";
 import {
   buildConditionExpr,
-  convertFromExpr,
   readableCondition,
   stringifyConditionExpression,
 } from "@/utils/issue/cel";
@@ -156,6 +159,50 @@ import { MemberBindingResourceTable } from "./MemberBindingResourceTable";
 import { getSetIamPolicyPermissionGuardConfig } from "./membersPageActions";
 
 const EMPTY_ROLE_SET = new Set<string>();
+
+function MemberActionConfirmation({
+  title,
+  description,
+  onConfirm,
+  trigger,
+  onOpenChange,
+}: {
+  title: string;
+  description: string;
+  onConfirm: () => Promise<void | boolean>;
+  trigger: React.ReactElement;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <ConfirmationPopover
+      failureTitle={t("common.failed")}
+      open={open}
+      onOpenChange={(nextOpen) => {
+        onOpenChange?.(nextOpen);
+        setOpen(nextOpen);
+      }}
+      title={title}
+      description={description}
+      confirmLabel={t("settings.members.revoke-access")}
+      onConfirm={onConfirm}
+      trigger={trigger}
+    />
+  );
+}
+
+function memberRevocationDescription(
+  binding: string,
+  t: (key: string) => string
+) {
+  return t(
+    binding === ALL_USERS_USER_EMAIL ||
+      binding === `${userBindingPrefix}${ALL_USERS_USER_EMAIL}`
+      ? "settings.members.revoke-allusers-alert"
+      : "settings.members.revoke-access-alert"
+  );
+}
 
 function RolePermissionPreview({
   permissions,
@@ -202,7 +249,7 @@ function MemberTable({
   selectedBindings: string[];
   onSelectionChange: (selected: string[]) => void;
   onUpdateBinding: (binding: MemberBinding) => void;
-  onRevokeBinding: (binding: MemberBinding) => void;
+  onRevokeBinding: (binding: MemberBinding) => Promise<void | boolean>;
   scope: "workspace" | "project";
 }) {
   const { t } = useTranslation();
@@ -539,21 +586,25 @@ function MemberTable({
                         </Button>
                       )}
                       {allowEdit && (
-                        <Button
-                          appearance="secondary"
-                          size="sm"
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                t("settings.members.revoke-access-alert")
-                              )
-                            ) {
-                              onRevokeBinding(mb);
-                            }
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        <MemberActionConfirmation
+                          title={t("settings.members.revoke-member-title", {
+                            name: mb.title,
+                          })}
+                          description={memberRevocationDescription(
+                            mb.binding,
+                            t
+                          )}
+                          onConfirm={() => onRevokeBinding(mb)}
+                          trigger={
+                            <Button
+                              appearance="secondary"
+                              size="sm"
+                              aria-label={t("settings.members.revoke-access")}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          }
+                        />
                       )}
                     </div>
                   </TableCell>
@@ -631,7 +682,7 @@ function MemberTableByRole({
   bindings: MemberBinding[];
   allowEdit: boolean;
   onUpdateBinding: (binding: MemberBinding) => void;
-  onRevokeBinding: (binding: MemberBinding) => void;
+  onRevokeBinding: (binding: MemberBinding) => Promise<void | boolean>;
   scope: "workspace" | "project";
 }) {
   const { t } = useTranslation();
@@ -812,21 +863,27 @@ function MemberTableByRole({
                             </Button>
                           )}
                           {allowEdit && (
-                            <Button
-                              appearance="secondary"
-                              size="sm"
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    t("settings.members.revoke-access-alert")
-                                  )
-                                ) {
-                                  onRevokeBinding(mb);
-                                }
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            <MemberActionConfirmation
+                              title={t("settings.members.revoke-member-title", {
+                                name: mb.title,
+                              })}
+                              description={memberRevocationDescription(
+                                mb.binding,
+                                t
+                              )}
+                              onConfirm={() => onRevokeBinding(mb)}
+                              trigger={
+                                <Button
+                                  appearance="secondary"
+                                  size="sm"
+                                  aria-label={t(
+                                    "settings.members.revoke-access"
+                                  )}
+                                >
+                                  <Trash2 className="size-4" />
+                                </Button>
+                              }
+                            />
                           )}
                         </div>
                       </TableCell>
@@ -906,14 +963,13 @@ function ExpirationChip({
 }) {
   return (
     <Button
-      appearance="secondary"
+      appearance={selected ? "selected" : "secondary"}
+      aria-pressed={selected}
       size="xs"
       type="button"
       className={cn(
-        "px-2.5 py-1 text-xs rounded-sm border transition-colors",
-        selected
-          ? "bg-accent text-accent-text border-accent hover:bg-accent-hover"
-          : "bg-background text-control border-control-border hover:bg-control-bg"
+        "px-2.5 py-1 text-xs rounded-sm border",
+        selected ? "border-accent" : "bg-background border-control-border"
       )}
       onClick={onClick}
     >
@@ -954,7 +1010,6 @@ function DatabaseResourceSection({
   onExprGroupChange,
   factorList,
   factorOptionConfigMap,
-  factorOperatorOverrideMap,
 }: {
   projectName: string;
   mode: DatabaseMode;
@@ -965,7 +1020,6 @@ function DatabaseResourceSection({
   onExprGroupChange: (expr: ConditionGroupExpr) => void;
   factorList: Factor[];
   factorOptionConfigMap: Map<Factor, OptionConfig>;
-  factorOperatorOverrideMap: Map<Factor, Operator[]>;
 }) {
   const { t } = useTranslation();
 
@@ -1001,7 +1055,6 @@ function DatabaseResourceSection({
           expr={exprGroup}
           factorList={factorList}
           optionConfigMap={factorOptionConfigMap}
-          factorOperatorOverrideMap={factorOperatorOverrideMap}
           onUpdate={onExprGroupChange}
         />
       )}
@@ -1067,15 +1120,6 @@ function ProjectRoleBindingForm({
       CEL_ATTRIBUTE_RESOURCE_TABLE_NAME,
       CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME,
     ],
-    []
-  );
-  const factorOperatorOverrideMap = useMemo(
-    () =>
-      new Map<Factor, Operator[]>([
-        [CEL_ATTRIBUTE_RESOURCE_DATABASE, ["_==_", "@in"]],
-        [CEL_ATTRIBUTE_RESOURCE_SCHEMA_NAME, ["_==_"]],
-        [CEL_ATTRIBUTE_RESOURCE_TABLE_NAME, ["_==_", "@in"]],
-      ]),
     []
   );
   const factorOptionConfigMap = useMemo(
@@ -1198,7 +1242,7 @@ function ProjectRoleBindingForm({
       >
         <Textarea
           size="sm"
-          className="w-full rounded-xs border border-control-border bg-transparent px-3 py-2 text-sm resize-none"
+          className="resize-none"
           rows={2}
           value={form.reason}
           onChange={(e) => handleReasonChange(e.target.value)}
@@ -1228,7 +1272,6 @@ function ProjectRoleBindingForm({
           }
           factorList={factorList}
           factorOptionConfigMap={factorOptionConfigMap}
-          factorOperatorOverrideMap={factorOperatorOverrideMap}
         />
       )}
 
@@ -1436,8 +1479,6 @@ function EditMemberRoleDrawer({
     directExecution: EMPTY_DIRECT_EXECUTION,
   }));
 
-  useEscapeKey(true, onClose);
-
   // Workspace-configured maximum role expiration, in days. PROJECT_OWNER
   // grants are exempt; returns undefined when no cap is set. Mirrors
   // RequestRoleSheet so direct grants and role requests behave the same.
@@ -1454,13 +1495,13 @@ function EditMemberRoleDrawer({
     (
       binding: Binding
     ): {
-      databaseResources: DatabaseResource[];
+      databaseResources?: DatabaseResource[];
       expiration?: Date;
     } => {
       if (!binding.parsedExpr) return { databaseResources: [] };
-      const conditionExpr = convertFromExpr(binding.parsedExpr) ?? {};
+      const conditionExpr = readableCondition(binding.parsedExpr);
       return {
-        databaseResources: conditionExpr.databaseResources ?? [],
+        databaseResources: conditionExpr.databaseResources,
         expiration: conditionExpr.expiredTime
           ? new Date(conditionExpr.expiredTime)
           : undefined,
@@ -1470,17 +1511,7 @@ function EditMemberRoleDrawer({
   );
 
   const handleDeleteRole = async (roleBinding: Binding) => {
-    if (!member || !projectName) return;
-    const roleName = displayRoleTitleFromList(roleBinding.role, roleList);
-    if (
-      !window.confirm(
-        t("project.members.revoke-role-from-member", {
-          role: roleName,
-          member: member.title,
-        })
-      )
-    )
-      return;
+    if (!member || !projectName) return false;
     setIsRequesting(true);
     try {
       const policy = revokeMemberFromBinding(
@@ -1501,8 +1532,6 @@ function EditMemberRoleDrawer({
       if (!remaining) {
         onClose();
       }
-    } catch {
-      // error shown by store
     } finally {
       setIsRequesting(false);
     }
@@ -1708,14 +1737,7 @@ function EditMemberRoleDrawer({
   };
 
   const handleRevoke = async () => {
-    if (!member) return;
-    const isAllUsers =
-      member.binding === ALL_USERS_USER_EMAIL ||
-      member.binding === `${userBindingPrefix}${ALL_USERS_USER_EMAIL}`;
-    const message = isAllUsers
-      ? t("settings.members.revoke-allusers-alert")
-      : t("settings.members.revoke-access-alert");
-    if (!window.confirm(message)) return;
+    if (!member) return false;
 
     setIsRequesting(true);
     try {
@@ -1735,8 +1757,6 @@ function EditMemberRoleDrawer({
         title: t("settings.members.revoked"),
       });
       onClose();
-    } catch {
-      // error shown by store
     } finally {
       setIsRequesting(false);
     }
@@ -1771,7 +1791,10 @@ function EditMemberRoleDrawer({
     const memberEmail = member.user?.email ?? member.binding;
     return (
       <>
-        <Sheet open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+        <Sheet
+          open
+          onOpenChange={(nextOpen) => !nextOpen && !isRequesting && onClose()}
+        >
           <SheetContent width="wide">
             <SheetHeader>
               <div className="flex min-w-0 items-center justify-between gap-x-2">
@@ -1860,15 +1883,33 @@ function EditMemberRoleDrawer({
                           </div>
                           {/* Delete only: the grant form adds a role, so a
                               pencil here would read as editing this one. */}
-                          <Button
-                            appearance="secondary"
-                            size="sm"
-                            title={t("common.delete")}
-                            disabled={isRequesting}
-                            onClick={() => handleDeleteRole(binding)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <MemberActionConfirmation
+                            title={t(
+                              "project.members.revoke-role-from-member",
+                              {
+                                role: displayRoleTitleFromList(
+                                  binding.role,
+                                  roleList
+                                ),
+                                member: member.title,
+                              }
+                            )}
+                            description={memberRevocationDescription(
+                              member.binding,
+                              t
+                            )}
+                            onConfirm={() => handleDeleteRole(binding)}
+                            trigger={
+                              <Button
+                                appearance="secondary"
+                                size="sm"
+                                title={t("common.delete")}
+                                disabled={isRequesting}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            }
+                          />
                         </div>
                       </div>
 
@@ -1886,9 +1927,20 @@ function EditMemberRoleDrawer({
 
                       {/* Database resources table */}
                       <div className="p-4">
-                        <MemberBindingResourceTable
-                          resources={databaseResources}
-                        />
+                        {databaseResources ? (
+                          <MemberBindingResourceTable
+                            resources={databaseResources}
+                          />
+                        ) : (
+                          <div className="flex flex-col gap-y-2">
+                            <span className="text-sm text-control-light">
+                              {t("cel.condition.self")}
+                            </span>
+                            <pre className="whitespace-pre-wrap break-all text-sm">
+                              {binding.condition?.expression}
+                            </pre>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1899,13 +1951,18 @@ function EditMemberRoleDrawer({
             {/* Footer */}
             <SheetFooter className="justify-between">
               <div>
-                <Button
-                  variant="destructive"
-                  disabled={isRequesting}
-                  onClick={handleRevoke}
-                >
-                  {t("settings.members.revoke-access")}
-                </Button>
+                <MemberActionConfirmation
+                  title={t("settings.members.revoke-member-title", {
+                    name: member.title,
+                  })}
+                  description={memberRevocationDescription(member.binding, t)}
+                  onConfirm={handleRevoke}
+                  trigger={
+                    <Button variant="destructive" disabled={isRequesting}>
+                      {t("settings.members.revoke-access")}
+                    </Button>
+                  }
+                />
               </div>
               <div className="flex items-center gap-x-2">
                 <Button appearance="outline" onClick={onClose}>
@@ -1931,20 +1988,23 @@ function EditMemberRoleDrawer({
 
   // Workspace edit mode, workspace/project create mode — original UI
   return (
-    <Sheet open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Sheet
+      open
+      onOpenChange={(nextOpen) => !nextOpen && !isRequesting && onClose()}
+    >
       <SheetContent width="medium">
         <SheetHeader>
           <SheetTitle>{t("common.members", { count: 1 })}</SheetTitle>
         </SheetHeader>
 
-        <SheetBody className="px-6 py-6">
+        <SheetBody className="gap-y-4 px-6 py-6">
+          {!isEditMode && !projectName && hasEmailSetting && (
+            <Alert
+              variant="info"
+              description={t("settings.members.invite-email-hint")}
+            />
+          )}
           <div className="flex flex-col gap-y-6">
-            {!isEditMode && !projectName && hasEmailSetting && (
-              <Alert
-                variant="info"
-                description={t("settings.members.invite-email-hint")}
-              />
-            )}
             {/* Member input */}
             <FormField
               title={<>{t("settings.members.select-account", { count: 1 })}</>}
@@ -1974,7 +2034,7 @@ function EditMemberRoleDrawer({
                 />
               </div>
             ) : (
-              <>
+              <div className="flex flex-col gap-y-6 has-[>[role=alert]]:gap-y-4">
                 <FormField
                   title={<>{t("settings.members.select-role", { count: 2 })}</>}
                 >
@@ -1983,22 +2043,22 @@ function EditMemberRoleDrawer({
                     onChange={setSelectedRoles}
                     scope={projectName ? "project" : undefined}
                   />
-                  {unscopedDirectExecutionKind && (
-                    <DirectExecutionCallout
-                      kind={unscopedDirectExecutionKind}
-                      lead="binding"
-                      scope={{ type: "all" }}
-                      environmentList={environmentList}
-                      hasEnvTierFeature={hasEnvTierFeature}
-                    />
-                  )}
                 </FormField>
+                {unscopedDirectExecutionKind && (
+                  <DirectExecutionCallout
+                    kind={unscopedDirectExecutionKind}
+                    lead="binding"
+                    scope={{ type: "all" }}
+                    environmentList={environmentList}
+                    hasEnvTierFeature={hasEnvTierFeature}
+                  />
+                )}
                 {!projectName && (
                   <RolePermissionPreview
                     permissions={selectedRolePermissions}
                   />
                 )}
-              </>
+              </div>
             )}
           </div>
         </SheetBody>
@@ -2006,13 +2066,18 @@ function EditMemberRoleDrawer({
         <SheetFooter className="justify-between">
           <div>
             {isEditMode && (
-              <Button
-                variant="destructive"
-                disabled={isRequesting}
-                onClick={handleRevoke}
-              >
-                {t("settings.members.revoke-access")}
-              </Button>
+              <MemberActionConfirmation
+                title={t("settings.members.revoke-member-title", {
+                  name: member.title,
+                })}
+                description={memberRevocationDescription(member.binding, t)}
+                onConfirm={handleRevoke}
+                trigger={
+                  <Button variant="destructive" disabled={isRequesting}>
+                    {t("settings.members.revoke-access")}
+                  </Button>
+                }
+              />
             )}
           </div>
           <div className="flex items-center gap-x-2">
@@ -2036,13 +2101,20 @@ function EditMemberRoleDrawer({
 // MembersPage
 // ============================================================
 
+type BulkMemberRevocationReview = {
+  members: string[];
+  projectName?: string;
+  workspaceName: string;
+  userName: string;
+  userEmail: string;
+};
+
 export function MembersPage({ projectId }: { projectId?: string }) {
   const { t } = useTranslation();
   const workspacePolicy = useAppStore((state) => state.workspacePolicy);
   const patchWorkspaceIamPolicy = useAppStore(
     (state) => state.patchWorkspaceIamPolicy
   );
-  const currentUser = useCurrentUser();
   const projectsByName = useAppStore((s) => s.projectsByName);
   const updateProjectIamPolicy = useAppStore(
     (state) => state.updateProjectIamPolicy
@@ -2051,7 +2123,11 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   void projectsByName;
 
   const userCountInIam = useAppStore((s) => s.userCountInIam());
+  const subscriptionUnavailable = useAppStore((s) =>
+    s.subscriptionUnavailable()
+  );
   const userCountLimit = useAppStore((s) => s.userCountLimit());
+  const isCloud = useAppStore((s) => s.subscription?.plan === PlanType.CLOUD);
   const remainingUserCount = useMemo(
     () => Math.max(0, userCountLimit - userCountInIam),
     [userCountLimit, userCountInIam]
@@ -2060,6 +2136,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   const projectName = projectId
     ? `${projectNamePrefix}${projectId}`
     : undefined;
+  const projectNameRef = useRef(projectName);
+  projectNameRef.current = projectName;
   const projectFromName = useProjectByName(projectName ?? "");
   const project = projectName ? projectFromName : undefined;
 
@@ -2068,6 +2146,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
     "MEMBERS"
   );
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
+  const [revokeReview, setRevokeReview] =
+    useState<BulkMemberRevocationReview>();
   const [showEditMemberDrawer, setShowEditMemberDrawer] = useState(false);
   const [editingMember, setEditingMember] = useState<
     MemberBinding | undefined
@@ -2159,10 +2239,45 @@ export function MembersPage({ projectId }: { projectId?: string }) {
       hasProjectPermissionV2(project, permission as Permission)
     );
 
+  const isRevocationReviewCurrent = (review: BulkMemberRevocationReview) => {
+    const app = useAppStore.getState();
+    return (
+      projectNameRef.current === review.projectName &&
+      app.workspaceResourceName() === review.workspaceName &&
+      app.currentUser?.name === review.userName &&
+      app.currentUser?.email === review.userEmail
+    );
+  };
+
+  const handleRevocationReviewChange = (open: boolean) => {
+    if (!open) {
+      setRevokeReview(undefined);
+      return;
+    }
+    const app = useAppStore.getState();
+    if (!app.currentUser) return;
+    setRevokeReview({
+      members: [...selectedMembers],
+      projectName,
+      workspaceName: app.workspaceResourceName(),
+      userName: app.currentUser.name,
+      userEmail: app.currentUser.email,
+    });
+  };
+
+  const reviewedMembers = revokeReview?.members ?? selectedMembers;
+
   const handleRevokeSelected = async () => {
+    const review = revokeReview;
     if (
-      selectedMembers.some(
-        (m) => m === `${userBindingPrefix}${currentUser.email}`
+      !review ||
+      review.members.length === 0 ||
+      !isRevocationReviewCurrent(review)
+    )
+      return false;
+    if (
+      review.members.some(
+        (m) => m === `${userBindingPrefix}${review.userEmail}`
       )
     ) {
       pushNotification({
@@ -2170,34 +2285,43 @@ export function MembersPage({ projectId }: { projectId?: string }) {
         style: "WARN",
         title: t("settings.members.cannot-revoke-self"),
       });
-      return;
+      throw new Error(t("settings.members.cannot-revoke-self"));
     }
-    if (window.confirm(t("settings.members.revoke-access-alert"))) {
-      try {
-        if (projectName && projectIamPolicy) {
-          const policy = structuredClone(projectIamPolicy);
-          for (const binding of policy.bindings) {
-            binding.members = binding.members.filter(
-              (member) => !selectedMembers.includes(member)
-            );
-          }
-          policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-          await updateProjectIamPolicy(projectName, policy);
-        } else {
-          await patchWorkspaceIamPolicy(
-            selectedMembers.map((m) => ({ member: m, roles: [] }))
-          );
-        }
-        pushNotification({
-          module: "bytebase",
-          style: "INFO",
-          title: t("settings.members.revoked"),
-        });
-        setSelectedMembers([]);
-      } catch {
-        // error already shown by store
+    const app = useAppStore.getState();
+    if (review.projectName) {
+      const currentProject = app.getProjectByName(review.projectName);
+      const currentPolicy = app.projectPoliciesByName[review.projectName];
+      if (
+        currentProject.name !== review.projectName ||
+        isDefaultProject(currentProject.name) ||
+        currentProject.state === State.DELETED ||
+        !hasProjectPermissionV2(currentProject, "bb.projects.setIamPolicy") ||
+        !currentPolicy
+      )
+        return false;
+      const policy = structuredClone(currentPolicy);
+      for (const binding of policy.bindings) {
+        binding.members = binding.members.filter(
+          (member) => !review.members.includes(member)
+        );
       }
+      policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
+      await app.updateProjectIamPolicy(review.projectName, policy);
+    } else {
+      if (!hasWorkspacePermissionV2("bb.workspaces.setIamPolicy")) return false;
+      await app.patchWorkspaceIamPolicy(
+        review.members.map((m) => ({ member: m, roles: [] }))
+      );
     }
+    if (!isRevocationReviewCurrent(review)) return;
+    pushNotification({
+      module: "bytebase",
+      style: "INFO",
+      title: t("settings.members.revoked"),
+    });
+    setSelectedMembers((current) =>
+      current.filter((member) => !review.members.includes(member))
+    );
   };
 
   const handleMemberUpdateBinding = (binding: MemberBinding) => {
@@ -2206,25 +2330,21 @@ export function MembersPage({ projectId }: { projectId?: string }) {
   };
 
   const handleMemberRevokeBinding = async (binding: MemberBinding) => {
-    try {
-      if (projectName && projectIamPolicy) {
-        const policy = structuredClone(projectIamPolicy);
-        for (const b of policy.bindings) {
-          b.members = b.members.filter((member) => member !== binding.binding);
-        }
-        policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
-        await updateProjectIamPolicy(projectName, policy);
-      } else {
-        await patchWorkspaceIamPolicy([{ member: binding.binding, roles: [] }]);
+    if (projectName && projectIamPolicy) {
+      const policy = structuredClone(projectIamPolicy);
+      for (const b of policy.bindings) {
+        b.members = b.members.filter((member) => member !== binding.binding);
       }
-      pushNotification({
-        module: "bytebase",
-        style: "INFO",
-        title: t("settings.members.revoked"),
-      });
-    } catch {
-      // error already shown by store
+      policy.bindings = policy.bindings.filter((b) => b.members.length > 0);
+      await updateProjectIamPolicy(projectName, policy);
+    } else {
+      await patchWorkspaceIamPolicy([{ member: binding.binding, roles: [] }]);
     }
+    pushNotification({
+      module: "bytebase",
+      style: "INFO",
+      title: t("settings.members.revoked"),
+    });
   };
 
   const scope = projectName ? "project" : "workspace";
@@ -2254,7 +2374,8 @@ export function MembersPage({ projectId }: { projectId?: string }) {
 
   return (
     <PageLayout>
-      {!projectName && remainingUserCount <= 3 && (
+      {!projectName && subscriptionUnavailable && <SubscriptionLoadError />}
+      {!projectName && !subscriptionUnavailable && remainingUserCount <= 3 && (
         <Alert
           variant="warning"
           title={t("subscription.usage.user-count.title")}
@@ -2268,7 +2389,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                 : t("subscription.usage.user-count.runoutof", {
                     total: userCountLimit,
                   })}{" "}
-              {t("subscription.usage.user-count.upgrade")}
+              {!isCloud && t("subscription.usage.user-count.upgrade")}
             </>
           }
         />
@@ -2295,17 +2416,35 @@ export function MembersPage({ projectId }: { projectId?: string }) {
             {({ disabled }) => (
               <div className="flex items-center gap-x-2">
                 {memberViewTab === "MEMBERS" && (
-                  <Button
-                    appearance="outline"
-                    disabled={
-                      disabled ||
-                      !canSetIamPolicy ||
-                      selectedMembers.length === 0
+                  <MemberActionConfirmation
+                    title={t("settings.members.revoke-selected-title", {
+                      count: reviewedMembers.length,
+                    })}
+                    description={
+                      reviewedMembers.some(
+                        (member) =>
+                          member === ALL_USERS_USER_EMAIL ||
+                          member ===
+                            `${userBindingPrefix}${ALL_USERS_USER_EMAIL}`
+                      )
+                        ? t("settings.members.revoke-allusers-alert")
+                        : t("settings.members.revoke-access-alert")
                     }
-                    onClick={handleRevokeSelected}
-                  >
-                    {t("settings.members.revoke-access")}
-                  </Button>
+                    onConfirm={handleRevokeSelected}
+                    onOpenChange={handleRevocationReviewChange}
+                    trigger={
+                      <Button
+                        appearance="outline"
+                        disabled={
+                          disabled ||
+                          !canSetIamPolicy ||
+                          selectedMembers.length === 0
+                        }
+                      >
+                        {t("settings.members.revoke-access")}
+                      </Button>
+                    }
+                  />
                 )}
                 <Button
                   data-product-intro-target={GRANT_ACCESS_PRODUCT_INTRO}

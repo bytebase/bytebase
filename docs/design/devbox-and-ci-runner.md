@@ -17,8 +17,8 @@ it hosts two self-hosted GitHub Actions runners for the whole org.
    can be discarded: caches, Docker, temp files, swap. The boot disk holds repos and
    uncommitted work. It can be lost too, so push your branches.
 5. **Cache cleanup that will not break a running job.** Leaked temp files are swept
-   always. Caches are evicted only under disk pressure, and only while the box is
-   idle. The one exception is a disk about to fill, which would fail every job anyway.
+   always. Caches are evicted only under disk pressure, and only for accounts that are
+   not working.
 6. **Guest memory and swap visible in Cloud Monitoring.** The hypervisor reports only
    CPU and disk. The Ops Agent reports the rest, so RAM is sized from measurement
    instead of a guess.
@@ -35,7 +35,7 @@ it hosts two self-hosted GitHub Actions runners for the whole org.
 | Machine type | `n2-custom-20-32768` — 20 vCPU, 32 GB |
 | Provisioning | `SPOT`, `instanceTerminationAction=STOP` |
 | Image | `ubuntu-2404-lts-amd64` |
-| Boot disk | 100 GB pd-balanced, `--no-boot-disk-auto-delete` |
+| Boot disk | 150 GB pd-balanced, `--no-boot-disk-auto-delete` |
 | Scratch | 2 x 375 GB Local SSD (NVMe), striped into one 750 GB `/scratch` |
 | External IP | reserved; carries all egress, and inbound SSH |
 | Inbound | SSH only, via the VPC default rule; no tag, no custom rules |
@@ -47,9 +47,9 @@ it hosts two self-hosted GitHub Actions runners for the whole org.
 | 20 vCPU (N2) | $0.003290 / vCPU-hr | $48.03 |
 | 32 GiB RAM (N2) | $0.000441 / GiB-hr | $10.30 |
 | 750 GB Local SSD | $0.052800 / GB-mo | $39.60 |
-| 100 GB pd-balanced | $0.110 / GB-mo | $11.00 |
+| 150 GB pd-balanced | $0.110 / GB-mo | $16.50 |
 | Reserved external IP | $0.0025 / hr | $1.82 |
-| **Total** | | **$110.76** |
+| **Total** | | **$116.26** |
 
 Catalog prices, re-verified 2026-09-03. vCPU and RAM are changeable on a stopped
 instance with `set-machine-type`; Local SSD capacity is fixed at creation.
@@ -300,14 +300,25 @@ The Go build cache dominates. On a comparable box it was 59% of all disk used. G
 evicts by age with no size cap, so five days of CI output is about 55 GB per account,
 and it regrows after any cleanup.
 
-Eviction fires at 85% and deletes the lot: every cache, every home and work tree, and
-everything Docker holds. No tiers and no filters. Deciding what to spare would mean
-ranking rebuild costs against each other, and re-pulling an image or a module cache
-costs minutes where a full disk fails every job on the box.
+Eviction fires at 85% and works account by account. An idle runner loses its cache,
+home, work tree and temp files. An interactive account with no build running loses its
+cache. No tiers and no filters: re-pulling a module cache costs minutes, where a full
+disk fails every job on the box. A busy account is skipped until a later run, even if
+the disk is about to fill.
 
-It waits for an idle box, except above 95% where a failing disk is worse than a failed
-job. The idle check is a sample, not a lock, so a job starting mid-sweep can still lose
-what it was using. Accepted on the same grounds.
+A runner is stopped while its files are deleted. A sweep takes minutes, so checking
+for a job beforehand is not enough: one could start partway through. Jobs queue until
+the runner is back. A job that starts in the moment between the check and the stop is
+cancelled.
+
+Interactive accounts cannot be held this way, so for them the check is a sample: a
+build that starts mid-sweep can lose what it was using. It matches Go compiles,
+golangci-lint, and JavaScript install, build, lint and test commands. Language
+servers, editors and Node daemons do not count, because they run for days.
+
+An open SSH session does not count as work, because desktop agents hold sessions open
+for days. Docker is pruned only when no account is busy, and running containers are
+never removed.
 
 It runs on a schedule, not at boot. A boot-time check cannot fire on a box that stays
 up for days, and Local SSD survives a guest *reboot*. It is discarded only on stop or

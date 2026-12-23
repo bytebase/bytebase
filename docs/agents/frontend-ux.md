@@ -4,11 +4,10 @@ This is the canonical design and composition contract for Bytebase product UI.
 It applies to React code under `frontend/src/` and complements the code-style
 and ownership rules in `AGENTS.md` and `frontend/AGENTS.md`.
 
-The guideline is an incremental ratchet. New shared UI and every UI element
-modified by a change must follow it. Unrelated legacy violations may remain,
-but they are not examples to copy and must not increase. A checked-in scanner
-baseline records that debt; it is an allowance for untouched code, not a design
-alternative.
+New shared UI and every UI element modified by a change must follow this
+guideline. Existing code is not a design alternative to copy. Automated scanner
+rules apply to all scanned product UI without a legacy baseline; passing the
+scanner does not replace review of the workflow and rendered layout.
 
 ## Requirement Language
 
@@ -28,8 +27,21 @@ composition.
 - Make primary and destructive actions unambiguous.
 - Avoid decorative cards, oversized page headings, and visual effects that do
   not communicate state or hierarchy.
-- Do not put cards inside cards. A page section is an unframed layout region;
-  cards are for repeated items or genuinely framed tools.
+- Do not put cards inside cards, with one exception. A **group frame** MAY
+  hold the cards that belong to one parent entry in a list or timeline when
+  all of the following hold:
+  - The frame's first line names the parent and carries the control that
+    shows or hides the group.
+  - The frame is a border only: `border-block-border`, with the corners of the
+    cards it holds and with no shadow, no fill and no title bar. The cards
+    inside keep their own.
+  - Nesting stops there. A card inside a group frame MUST NOT contain another
+    framed box.
+  - Only a parent that has cards gets a frame. Hiding them folds the frame to
+    its first line. A parent with no cards is a plain line.
+
+  A page section is an unframed layout region; cards are for repeated items or
+  genuinely framed tools.
 
 ## Implementation Ownership
 
@@ -91,6 +103,9 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
 | `md` | 36px | 12px | 14/20px | 16px | 8px |
 | `lg` | 40px | 16px | 14/20px | 20px | 8px |
 
+- Agent owners select the labeled or icon-only variant documented in
+  [Agent Controls](#agent-controls). Consumers MUST NOT resize those icons
+  independently to imitate another button group.
 - `md` is the default for ordinary forms and commands.
 - `sm` is for dense toolbars, table controls, and repeated row actions.
 - `xs` is for exceptional compact surfaces, not a way to fit too many actions.
@@ -121,14 +136,25 @@ Use semantic utilities backed by CSS custom properties:
 
 | Meaning | Examples |
 | --- | --- |
-| Primary action and selected state | `accent`, `accent-hover`, `accent-text` |
 | Primary text | `main`, `main-hover`, `main-text` |
+| Primary action | `primary`, `primary-hover`, `primary-pressed`, `primary-disabled` and corresponding text tokens |
+| Selected controls | `selected`, `selected-hover`, `selected-text` |
+| Focus and checks | `ring-accent`, `indicator`, `indicator-text` |
+| Links | `text-accent`, `hover:text-main` |
 | Controls and secondary text | `control`, `control-light`, `control-placeholder` |
 | Surfaces | `background`, `control-bg`, `control-bg-hover` |
-| Borders | `block-border`, `control-border` |
+| Borders | `block-border`, `control-border`, `control-outline` |
 | Status | `info`, `warning`, `error`, `success` and their hover tokens |
 | Scrims | `overlay` with an opacity modifier |
 
+- Use `solid` for a primary action and the quieter `selected` tint to
+  indicate an active mode. A default `ghost` button is neutral.
+- Use `text-accent` for links. It resolves to a higher-contrast foreground
+  than the selection fill on the default theme. Use `hover:text-main` for a
+  color change; `hover:text-accent-hover` can match the resting color.
+- Pair filled controls with their own foreground, including icons and split
+  dividers. In SQL Editor, the primary, selected and destructive fills can
+  require different foregrounds.
 - MUST NOT use raw palette utilities such as `text-gray-600`, `bg-blue-50`, or
   `text-white` in new or modified product UI.
 - MUST NOT use literal hex, RGB, or HSL values for product UI when a semantic
@@ -144,13 +170,296 @@ Use semantic utilities backed by CSS custom properties:
   badges, tags, and selected tokens. Use `rounded-sm` for ordinary framed
   surfaces, and `rounded-full` only for circular controls, avatars, and
   lifecycle status stamps that must remain distinct from adjacent actions.
-- Use `border-control-border` for controls and `border-block-border` for region
-  boundaries.
+  A comment card, and a group frame that holds comment cards, use
+  `rounded-lg`, so the card reads as laid on the statement rather than as a
+  panel of it. The scanner allows `rounded-lg` only in the files that draw
+  them; every other surface keeps the scale.
+- Use `border-control-outline` when the boundary identifies a field, checkbox
+  or radio. Essential boundaries and focus indicators need at least 3:1
+  contrast on their surrounding surfaces. Keep keyboard focus visible on
+  invalid and selected controls without hiding the error or selection.
+- Use `border-control-border` for decorative control edges and `border-block-border` for region
+  boundaries. The frame of a comment card is the one region boundary that
+  takes `border-control-border`, in the Changes section and in Activity, so
+  its edge shows on the gray statement without a shadow. A group frame keeps
+  `border-block-border`.
 - Interactive elements MUST have a visible keyboard focus state. Prefer the
   focus behavior owned by the shared primitive.
 - Use the `overlay`, `agent`, and `critical` semantic layer families described
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
+
+## SQL Editor Entry
+
+- Project Home's Query database command MUST create and select a fresh,
+  disconnected local worksheet before opening the project-scoped database
+  drawer. Selecting a database connects that same worksheet without executing
+  SQL. Dismissing the drawer preserves the worksheet and returns editor focus.
+- Starting another query MUST preserve parked worksheets and their SQL,
+  connections, and batch targets. Blank worksheets MUST NOT create remote
+  saved queries until normal autosave has SQL content to save.
+
+## Copy Controls
+
+Determine the owning interaction group first: inline hint, toolbar, field, or
+dialog. The same Copy action does not imply the same geometry. Match the
+group's density, height, and sibling roles, preserve meaningful state and
+hierarchy, and apply the complete contextual recipe rather than a blanket
+default.
+
+Geometry and emphasis are independent. Size and alignment normalization MUST
+preserve the workflow's primary, secondary, link, destructive, and disabled
+treatments unless its action hierarchy is intentionally being redesigned.
+Do not add outlines to quiet links or demote a primary Copy action merely to
+match another Copy utility.
+
+Group Copy commands by purpose. Use [CopyButton](../../frontend/src/components/ui/copy-button.tsx)
+for ordinary text copying; icon-only CopyButton delegates its square geometry
+and managed icon to [IconButton](../../frontend/src/components/ui/icon-button.tsx).
+Choose a complete size contract rather than overriding padding, width, height,
+or icon size at the caller.
+
+The owning surface selects density; the presence of a Copy label does not.
+For example, Data Explorer keeps a regular `md` Copy split command beside its
+36px search field, while the SQL result view uses a compact `sm` action group.
+Measure the entire group, including borders and wrappers, against neighboring
+controls. Its local bordered view selector has a 28px outer minimum while
+retaining compact segment content; this is not a global segmented-control size
+change. Metadata Copy remains muted, not promoted to toolbar emphasis.
+Cell-detail Format and Copy tools share the `sm` square contract and an 8px
+sibling gap; binary-format controls inside the table keep their compact inline
+contract. Keep square tool dimensions stable when their emphasis changes.
+
+| Purpose | Contract |
+| --- | --- |
+| Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
+| Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
+| Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
+| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 36px height, 12px padding, 14/20px text, a 16px icon, and an 8px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
+| Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The Copy/caret split retains primary `solid` emphasis, with a subtle contrasting divider; Cancel remains neutral `secondary`. Both commands and the keyboard hint MUST share the 24px height. Keep 16px menu icons; standalone Copy all follows its owning toolbar's density instead. |
+| Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
+| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
+| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 36px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
+| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 14/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
+| Diagram image capture | Keep the canvas-owned toolbar contract. Image capture/download is not an ordinary text-copy utility; do not replace its role or geometry with the text-copy default. |
+
+- Icon-only Copy commands MUST have a localized, contextual accessible name
+  and matching tooltip identifying the copied object or format. The tooltip
+  MUST be discoverable on hover and keyboard focus and remain in the owning
+  semantic layer; Agent Copy tooltips belong to `agent`.
+- Preserve complete control geometry across copied, disabled, and loading
+  states, including existing coarse-pointer hit-area minimums. Do not size
+  Copy differently from equivalent adjacent commands.
+- Nested Copy actions MUST retain distinct hover feedback against the owning
+  row's hover surface; matching geometry must not make the action blend into
+  its clickable parent.
+- Visual normalization MUST preserve handlers, copied payloads and formats,
+  selection scope, masking, permission and policy guards, disabled/loading
+  behavior, clipboard outcomes, toasts, and feedback timers. Copying MUST NOT
+  introduce SQL execution, saving, export, or another side effect.
+- Secret-copy controls retain their existing reveal, retry, redaction, and
+  one-time-secret lifecycle. Styling changes MUST NOT create, reset, rotate,
+  reveal, or revoke a credential or change those lifecycle callbacks.
+
+## Agent Controls
+
+Group Agent controls by purpose, not by the presence of a Bot icon. Controls
+serving the same role MUST use their owning component's base sizing, padding,
+icon sizing, and interaction contract. Use the same semantic color and hover
+variants for equivalent intent and state; preserve the contextual variants and
+hierarchy below.
+
+Agent icons follow the visible label, not a single size for every control:
+compact commands with 12px text use 14px icons; standard `md` commands with 14px
+text use 16px icons. Icon-only utilities keep 16px icons in their 28px square
+controls. The minimized launcher keeps its distinct 20px icon. Measurements
+belong to `agentControlIconSize` in the shared StyleX module; Agent owners
+apply the role, including responsive label changes. Changing icon size MUST
+NOT shrink button height, padding, focus indicators, or pointer hit-area minimums.
+Do not resize status or resource icons owned by embedded composite content
+solely because that content appears inside a button.
+
+| Purpose | Owner | Contract |
+| --- | --- | --- |
+| Workspace/project dashboard header entry | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in `DashboardHeader` | `sm`, neutral `outline`, 14px Bot icon beside the 12px label; use a 16px icon in the narrow icon-only state. Keep the visible control border in both states. |
+| SQL Editor toolbar and fallback entry | [OpenAIButton](../../frontend/src/modules/sql-editor/components/OpenAIButton.tsx) | Shared `IconButton`, normally `sm`/28px square, neutral `secondary`, 16px Bot icon. Preserve the selected accent treatment and fallback/configuration states; do not copy the dashboard header border into this group. |
+| SQL execution-plan toolbar | [QueryPlanToolbar](../../frontend/src/apps/explain-visualizer/QueryPlanToolbar.tsx) with `AgentHelpButton` | Align plan status with the view labels' text baseline, not the padded tab buttons, and keep commands in a separate trailing group outside the tablist. Analyze uses neutral `outline`/`sm` with a 14px Bot icon and an 8px gap above the bottom divider. Keep both groups visible across views and let commands wrap on narrow screens without shrinking controls. |
+| Contextual page, form, expression, and diagnostic help | [AgentHelpButton](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) | Normally `ghost`/`md` with a 16px icon for page/form help; compact 12px labels use 14px icons. Icon-only expression help remains `sm` square with a 16px icon. Preserve explicit outlined approval controls and the neutral bordered `AlertActions` treatment described below. |
+| Window chrome, navigation rail, queued-message utilities, message utilities, and SQL-block tools | [IconButton](../../frontend/src/components/ui/icon-button.tsx), or icon-only [CopyButton](../../frontend/src/components/ui/copy-button.tsx) | Use the `sm` base contract: 28px square, zero inline padding, and managed 16px icons. Preserve existing 44px coarse-pointer minimum hit areas. Use neutral `secondary` appearance; preserve copied, disabled, loading, and selected feedback. Keep selected rail destinations accented and queue Remove's destructive hover/focus feedback. Rail and sidebar New Chat controls share this contract. Do not size Copy differently from its adjacent tools. |
+| Composer commands and metadata triggers | [AgentComposerAction](../../frontend/src/modules/agent/components/AgentComposerAction.tsx), `AgentContextPicker`, and `AgentTokenUsage` | Fixed 28px height in one aligned footer. Labeled controls use 14px icons; composer commands use 16px icons when their labels are hidden. Use the compact composer recipe below. |
+| Landing-page suggested prompts | [LandingStarterSelector](../../frontend/src/modules/agent/components/LandingStarterSelector.tsx) | Borderless neutral `secondary`/`sm`, with a 28px minimum height, wrapping 12px labels, and neutral hover feedback. The overflow uses the matching `sm` IconButton. Keep the composer frame and the dashboard header Agent entry outlined; do not copy those borders onto suggested prompts. |
+| Response and recovery commands | [AgentPrimaryAction](../../frontend/src/modules/agent/components/AgentPrimaryAction.tsx) and `AgentPrimaryActionLink` | Use the wrapping compact command contract in [Alerts And Recovery Messages](#alerts-and-recovery-messages), not the fixed-height composer contract. Retry is neutral outline with a trailing 14px `RefreshCw` icon. |
+| Error disclosure in responses and continuation notices | [AgentErrorDetailsTrigger](../../frontend/src/modules/agent/components/AgentErrorDetails.tsx) | Neutral `secondary`, `sm` with a 28px minimum height, 8px inline padding, 6px internal gap, and a leading 14px chevron that rotates when expanded. Labels may wrap. Do not create a second style for the same disclosure above the composer. |
+| Minimized Agent launcher | [AgentMinimizedLauncher](../../frontend/src/modules/agent/components/AgentMinimizedLauncher.tsx) | Keep the distinct circular 40px primary launcher and 20px Bot icon. Waiting-conversation preview rows retain their full-width, content-sized row contract. |
+
+- Native form, permission, dialog, and popover decisions retain their existing
+  shared control contract. Do not shrink every Agent-related control to 28px or
+  make every Agent entry outlined.
+- Icon-only controls MUST have an accessible name and a tooltip or native title
+  naming the command. Use Agent-owned tooltip/popover wrappers inside Agent
+  surfaces so they remain in the owning layer family.
+- Visual changes MUST preserve command handlers, open versus toggle behavior,
+  permission and AI-configuration gates, confirmations, and state feedback.
+- SQL execution help MUST attach the selected execution's SQL and displayed
+  plan or error, not the current editor buffer. Evidence analysis is review-only:
+  no query, retry, export, or write tools. SQL proposals use the shared native
+  Review dialog before Apply, disclose normal autosave, and revalidate the
+  original editor and connection. Apply MUST NOT execute the query.
+- Review actions for execution-evidence SQL proposals belong in the response's
+  bottom action bar, not the SQL-block toolbar. Keep Copy in the SQL header.
+  Multiple proposals MUST have matching SQL numbers in their headers and review
+  actions, with each action bound to its own proposal. The SQL fix review action
+  is text-only; other response actions retain their existing icons.
+- Agent availability MUST use public `ActuatorInfo.ai_enabled`, not private
+  `settings/AI` reads or permission to read settings. Availability checks MUST NOT
+  fetch private AI configuration; configuration editing retains its own permissions.
+- Approval-rule draft saves MUST report the verified, member-edited saved rule
+  in the originating chat without resuming the Agent. The saved receipt is
+  historical evidence, not a fresh check of current configuration.
+- Agent responses containing code blocks, tables, or structured draft previews
+  MUST use the available response width. Keep horizontal scrolling inside code
+  blocks. Plain prose and member messages SHOULD remain content-sized.
+- Execution evidence sharing MUST stay blocked until applicable copy policies
+  are known and allow it, including during a pending refresh. Recheck before
+  every AI request, including retries and recovered runs. Check captured targets
+  and retained evidence history, never the active editor's replacement target.
+- Queue header and per-message actions MUST align in one trailing control column.
+- Adjacent actions in one command or form-decision group MUST use the same
+  base control height and typography. Content-sized commands MAY grow for
+  wrapped labels. Outline, primary, and destructive emphasis MUST NOT select
+  different base sizes within the same group.
+
+### Compact Composer
+
+- Active-chat inputs prefer a 96px resting height at 768px or more of composer
+  content width; narrower inputs retain the 36px minimum. Keep placeholders
+  top-aligned with input text. Drafts may grow, but available parent height,
+  sibling content, and footer chrome MUST cap growth even in wide, short windows.
+  Use `agentComposerSize` for the expanded input measurements.
+- `AgentComposer` MUST keep metadata and commands in a single non-wrapping row
+  with 8px sibling gaps. Context selection, token usage, Send, Stop, and Queue
+  have the same 28px height and aligned bottom edges. This is an explicit
+  exception to the ordinary wrapping button-group recipe.
+- Use `AgentComposerAction` for composer commands, including landing-page Send.
+  It owns 12/16px text, 14px labeled icons, and a 6px icon/label gap. Below 512px of
+  composer content width, commands are 28px square with zero inline padding and
+  hidden visible labels; their icons remain 16px. At or above that width, use
+  14px icons, 8px inline padding, and
+  single-line labels, with each command bounded to 128px and truncated as
+  needed. Keep the full accessible name and tooltip in both modes. Do not use a
+  long label to create a full-width or multi-line Queue button.
+- Metadata triggers use `secondary`/`sm`, 8px inline padding, a 6px internal gap,
+  and managed 14px chevrons. Context-picker popup options keep 16px icons beside
+  their 14px labels. The context trigger fits its content rather than expanding
+  across unused footer space; its title may shrink and truncate. Token usage and
+  commands do not shrink. At 512px or more of available metadata width, show
+  localized `Context:` and `Token usage:` prefixes. Below that width, hide the
+  prefixes while retaining the context title and compact count. Measure the
+  metadata area after commands take their space, not the viewport. Preserve full
+  accessible names and titles in both modes.
+- Show localized compact token usage in the footer. Use the selected application
+  language consistently for compact and exact counts. Keep the unabridged count
+  in the accessible name, title, and usage popover. Preserve the partial-usage
+  lower-bound indicator; compact rounding MUST NOT overstate that lower bound.
+  Feature-detect downward-rounding support rather than assuming an option is
+  honored. When it is unavailable, show the localized exact count instead.
+- Send and Queue retain primary emphasis. Stop is neutral outline when paired
+  with Queue and destructive solid when shown alone. Shared geometry does not
+  mean flattening primary, secondary, and destructive semantics.
+- Verify long context names and localized command labels at narrow and wide
+  composer widths. Text MUST NOT overlap another control, wrap the footer onto
+  a second row, or push commands outside the composer.
+
+## Alerts And Recovery Messages
+
+- Use one severity rule for the same condition across response, editor, and
+  dialog surfaces. Ordinary progress is informational; blocked local drafts
+  and recovery that needs verification are warnings; confirmed operation
+  failures are errors. When an outcome is unknown, show the verification
+  warning without also claiming that the operation failed.
+- Use the shared alert and its semantic icon rather than nested alerts or
+  custom colored callouts. All alert titles and messages, including captions,
+  MUST inherit neutral `text-main`. Use the icon, border, and background to
+  convey severity. Inherit the alert's typography and wrapping so long
+  identifiers stay inside the frame.
+- Retry commands in response and recovery rows use the neutral `outline`
+  appearance. Use `AlertRetryButton` for standard Retry and Refresh commands
+  in alert footers. Agent response commands retain `AgentPrimaryAction`.
+  This does not change primary decisions in dialogs or forms.
+- Known stale or incompatible draft suggestions MUST disable their apply
+  action and explain that a new suggestion is needed. Temporary failures MAY
+  offer an enabled Retry command with matching recovery guidance; do not label
+  that command as a normal Apply action. Block only the rejected mode when a
+  suggestion has another valid application mode.
+- Keep recovery feedback scoped to its proposal across response remounts. A
+  freshly prepared proposal must not inherit an older proposal's failure.
+- Actions belonging to an alert or diagnostic result MUST appear below its
+  message and evidence, aligned with the leading edge of the copy. Use
+  `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
+  When there is a primary action, put it last, after secondary actions, in
+  both visual and keyboard order.
+- The parent owns spacing around an alert. In SQL results, put the export
+  error on its own full-width row below the query tabs, with 8px above and
+  below. When both batch and individual export checks fail, show one alert
+  with one Retry command for both checks. In dialogs, leave 16px between
+  the description, alert, and footer. In edit sheets, separate alerts from
+  the next alert or form group by 16px. In consent cards, group related
+  sections 16px apart and reserve 24px for the header and footer.
+- Framed alerts MUST keep their own actions inside the alert. Pass an
+  `AlertActions` row through the shared `Alert`'s `actions` prop for a
+  footer aligned with the title and body copy, not the severity icon.
+  This includes recovery commands supplied by a parent and draft actions
+  that become Retry. Keep unrelated form decisions and unaffected draft
+  modes outside the alert.
+- Standalone notices and operation failures MUST use a framed alert, including
+  in dialogs, popovers, and Agent responses. This covers stopped or interrupted
+  runs, recovery blockers, and token-limit warnings. Keep the shared icon beside
+  the entire content column, including expandable details and commands. Do not
+  hide or replace the icon, indent the footer manually, or wrap a caption in a
+  custom status panel. An action failure belongs outside the action row.
+  Use `FormError` for field validation, not standalone operation failures.
+  A `ConfirmationPopover` can display a safe error detail under
+  `failureTitle`. If the caller renders its own alert instead, return
+  `"keep-open"` to avoid a second inline failure.
+  Preserve existing error notifications when changing inline alerts. Dismissing
+  a notification must not also dismiss a failed confirmation.
+- Let alerts grow with expanded details. Do not cap the message height or
+  pin actions over the text. Keep the alert and its actions reachable
+  without resizing the surrounding window.
+- Reserve captions for inline feedback within a field, tool result, or
+  permission preview. If the message owns a command (Retry, Refresh, Verify),
+  use a framed alert even in a picker. Give the alert enough width for
+  recovery labels without changing the picker's normal column layout.
+  Ordinary empty states are not alerts.
+- Approval-reducing warnings, such as a draft that requires no approval, MUST
+  use the full warning alert with a clear title and description, not a caption.
+- An embedded warning does not own the surrounding response's draft, open, or
+  apply commands. Keep those commands in the response action row.
+- Use `AgentPrimaryAction` or `AgentPrimaryActionLink` for response commands.
+  They own the persistent accent-soft surface, wrapping labels, and trailing
+  icons. Response, alert, and recovery actions use the compact `sm` command
+  contract: 12/16px text, 14px icons, 8px inline padding, a 6px internal gap,
+  and a 28px minimum height that grows for wrapped labels.
+  Each Agent command row MUST have at most one filled or soft-background action.
+  Secondary response commands use the shared neutral `outline` appearance with
+  a transparent resting background, including inside alerts. Use
+  `emphasis="secondary"` on `AgentPrimaryAction` or `AgentPrimaryActionLink`;
+  the same compact sizing and wrapping rules apply to both priorities.
+  Native form, input, permission, dialog, and popover decisions retain their
+  established sizing. Compact icon toolbars, menus, and repeated table-row
+  help retain their contextual size contract.
+  Do not compensate for button padding with negative margins.
+- Contextual help and configuration actions in that row use a neutral surface
+  and subtle control border so their padded bounds read as aligned without
+  competing with the alert's severity color. Opt in through
+  `useAlertActionClassName` inside `AlertActions` or
+  `alertActionLinkClassName()` for links. Other commands keep their existing
+  appearances.
+- Custom warning previews also use `text-main` for body copy.
+- This layout applies to contextual help and recovery controls, not dialog,
+  popover, approval, or form decision footers. Preserve those workflows' action
+  ordering and alignment. Table, comment, and section-header actions keep their
+  contextual placement.
 
 ## Choosing A Workflow Surface
 
@@ -158,7 +467,10 @@ Use semantic utilities backed by CSS custom properties:
 | --- | --- |
 | Resource creation or editing with multiple fields while retaining list context | `Sheet` |
 | Multi-section settings or editing with a durable route | Full page form |
-| Confirmation, destructive acknowledgment, single-field prompt, or read-only result | `Dialog` or `AlertDialog` |
+| Routine delete, revoke, or archive requiring an explicit second click | Anchored confirmation `Popover`, subject to the requirements below |
+| Organization, discard, recovery, or other short choice requiring review | Inline UI or ordinary `Dialog`; use `Sheet` when the workflow needs it |
+| Exceptional serious consequence requiring the user to stop and assess it now | `AlertDialog` with the specific consequence |
+| Additive command, restore, or reversible unsaved-row removal without a consequential choice | Direct action with pending/result feedback; no confirmation |
 | Long or route-worthy multi-step workflow | Full page wizard |
 | Short multi-step workflow that benefits from parent context | Wide sheet wizard |
 
@@ -229,6 +541,15 @@ behavior:
   the enabled behavior or state, such as "Use SSH tunnel", "Production
   environment", or "Sync all databases". The off state MUST have a clear,
   meaningful result.
+- Put a switch's label before the switch, because text after a switch reads as
+  its current state. The label stays the same in both states, and no "On" or
+  "Off" text accompanies the switch. When the result of a state is not obvious,
+  say it in a line below the label; that line MAY change with the state.
+  Reference: [NN/g toggle-switch guidelines](https://www.nngroup.com/articles/toggle-switch-guidelines/),
+  which warn that a lone state word can be mistaken for the label.
+- The switch directly follows its label; do not align it to the far end of the
+  row. In a `FormField`, the field title is the label and the switch is the
+  field's control; do not repeat the label beside it.
 - Use `Checkbox` for selection or acknowledgement: selecting one or more
   items, including an optional item in a submission, accepting terms, or
   confirming a destructive action. A grouped set of independent requirements,
@@ -426,13 +747,62 @@ needs a new reusable size.
 ### Dialogs And Destructive Actions
 
 - Use `Dialog` for short blocking work, not multi-section resource forms.
-- Use `AlertDialog` for destructive confirmation that requires explicit
-  acknowledgment.
+- Reserve `AlertDialog` for big, urgent blockers. State the specific serious
+  consequence that warrants interrupting the user, such as deleting a workspace,
+  purging operational history, or resetting migration tracking that may allow
+  previously applied SQL to execute again.
+- Persistence, irreversibility, selected count, credential involvement, or
+  content size alone MUST NOT select `AlertDialog`. Ordinary review can use a
+  `Dialog` or `Sheet` without alert semantics. Do not replace every alert with
+  another modal when contextual confirmation or no prompt is sufficient.
+- Additive commands such as duplicating a saved query, restoring an item, and
+  removing a reversible draft selection MUST NOT ask for confirmation unless
+  an additional consequential choice is required.
+- Prevent known unsafe transitions, such as removing the last usable sign-in
+  path. An alert MUST NOT grant permission to bypass a prerequisite or an
+  authorization check. Do not stack another confirmation over an existing
+  workflow that already reviews and acknowledges the same action.
 - Dialog content has 24px padding by default. Do not add an inner padding shell.
 - The primary action is last in reading order. A destructive action uses the
   destructive variant and names the operation precisely.
 - Dialog and alert-dialog content MUST have an accessible title and a concise
   description when consequences are not obvious.
+- Keep confirmations focused on the decision: summarize impact, use short bullets
+  for distinct consequences, and show only applicable exceptions. Do not repeat
+  resource inventories or internal IDs that do not help the user decide.
+
+### Contextual Confirmation Popovers
+
+- Routine delete, revoke, and archive actions SHOULD use a non-modal shared
+  `Popover`, including saved resources and explicit multi-item selections.
+  Global masking's Delete rule flow is the contextual reference. Whether an
+  action is reversible does not decide its surface.
+- The popover MUST name the action and its consequence, offer Cancel and an
+  explicitly named confirmation action, and use the destructive variant when
+  appropriate. It MUST have an accessible title; add a concise description when
+  the consequence is not obvious from the action.
+- Anchor to a persistent row control. When opened from a dropdown, close the
+  menu, transfer focus to the popover without returning it to the menu trigger,
+  and return focus to the persistent control when the popover closes. Use the
+  shared semantic overlay family so table clipping does not hide the popover.
+- Do not dim or block the page. Escape and clicking outside MUST cancel before
+  submission; dismissing a pending confirmation MUST NOT imply cancellation of
+  an operation already submitted.
+- Prevent duplicate submissions, show the pending state, and keep failures in
+  the popover with a retry path rather than silently closing it.
+- Pending guards MUST also cover an enclosing Sheet or Dialog.
+- Await actual mutation success before closing or removing the target. Snapshot
+  target IDs and scope, revalidate eligibility before submission, and reconcile
+  partial results instead of retrying successful writes. An unknown write
+  outcome requires verification; a failed refresh after a successful write
+  requires read recovery, not another mutation.
+- Use the shared `ConfirmationPopover` for matching two-action confirmations.
+  A complex merge, discard, or recovery decision keeps its domain-owned review
+  UI. Preserve credential proof, dependency checks, and Agent request binding.
+- Changing a confirmation surface MUST preserve the existing trigger's button
+  dimensions, padding, and icon size unless a separate visual change is approved.
+  This includes legacy content-sized affordances promoted to semantic buttons:
+  retain their original footprint instead of enlarging them to a shared size tier.
 
 ### Wizards
 
@@ -546,7 +916,8 @@ A resource table is composed in this order:
 Before considering a UI workflow complete, verify:
 
 - The longest localized label fits or wraps without overlapping adjacent UI.
-- Button groups wrap with both horizontal and vertical 8px gaps.
+- Ordinary button groups wrap with both horizontal and vertical 8px gaps;
+  [compact Agent composer footers](#compact-composer) remain a single row.
 - Fixed-format controls, boards, toolbars, and rows have stable dimensions.
 - A sheet remains usable on a phone and never exceeds the viewport width.
 - Page and sheet actions remain reachable while content scrolls.
@@ -555,6 +926,10 @@ Before considering a UI workflow complete, verify:
 - Keyboard focus order follows the visual task order.
 - Permission-disabled actions are hidden or explained consistently with the
   product's authorization pattern.
+- Icon-size comparisons vary only the icon recipe; check adjacent action
+  heights, text sizes, and alignment as well as equality across variants.
+  Clearly label synthetic component previews as mockups, not live-product
+  screenshots or evidence that a scenario exists in the product.
 
 ## Enforcement And Exceptions
 
@@ -564,7 +939,7 @@ Run the full frontend check after UI changes:
 pnpm --dir frontend test
 ```
 
-The UX ratchet can be run directly:
+The static UX check can be run directly:
 
 ```bash
 node frontend/scripts/check-ui-guideline.mjs
@@ -573,22 +948,34 @@ node frontend/scripts/check-ui-guideline.mjs
 The scanner enforces raw and literal colors, manual dark variants, `space-*`,
 arbitrary and off-scale gaps, unsupported radii, native feature controls, raw
 feature tables, fixed shared `Button` height/size overrides, arbitrary
-typography, and ad hoc sheet widths. The committed
-`frontend/scripts/ui-guideline-legacy-debt.json` file records each temporary
-legacy exception by file, rule, token, and occurrence count.
+typography, and ad hoc sheet widths. It checks inline JSX for nested alerts,
+buttons in alert copy, and action rows missing `AlertActions`. Check forwarded
+content separately. Every reported violation fails the check;
+there is no legacy-debt baseline or baseline-update workflow.
 
-When a change removes legacy violations, shrink the baseline with:
+For diagnostic output without a failing exit status, use:
 
 ```bash
-node frontend/scripts/check-ui-guideline.mjs --write-baseline
+node frontend/scripts/check-ui-guideline.mjs --report-only
 ```
 
-The command refuses to record a new fingerprint or an increased count for an
-already enforced rule. When the scanner introduces a named rule, it may record
-that rule's existing feature debt once; shared primitives must still be fixed.
-Never edit the baseline to authorize new debt. Fix the UI or, if the rule itself
-is wrong, change the canonical guideline, scanner, and tests together with an
-explicit design rationale.
+Report-only output is not a passing verification gate. Fix violations or, if a
+rule itself is wrong, change the canonical guideline, scanner, and checks
+together with an explicit design rationale.
+
+The frontend gate runs static checks and Vitest; it does not interpret this
+Markdown contract. Use component tests to exercise control variants, managed
+icon sizes, accessible names, and state behavior. Rules about source structure
+belong in Biome or the existing `scripts/check-*.mjs` checks, not tests that read
+source files as text. Avoid blanket rules such as requiring a border on every
+Agent button: the purpose groups above intentionally differ.
+
+Use browser checks for computed geometry: square hit areas, composer alignment,
+overflow, responsive labels, and long localized content. Class assertions alone
+do not prove rendered layout. The Agent toolbar geometry assertions live in
+[chat-layout.spec.ts](../../frontend/tests/e2e/agent/chat-layout.spec.ts); this
+separate [E2E suite](../../frontend/tests/e2e/README.md) is not part of the normal
+PR CI gate. Do not claim browser-layout coverage from `pnpm test` alone.
 
 The scanner cannot judge whether a sheet is the right surface, whether a table
 has good column priority, or whether a sticky footer is warranted. Reviewers and

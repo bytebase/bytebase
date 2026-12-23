@@ -52,8 +52,8 @@ type PersistentTab = Pick<
 > & { worksheet?: string };
 
 const LEGACY_POUCH_DATABASES = [
-  "_pouch_bb.plugin.ai.conversations",
-  "_pouch_bb.plugin.ai.messages",
+  // Origin-wide AI transcripts lack account ownership. Retain them for explicit
+  // recovery instead of deleting them or importing them into the current account.
   "_pouch_bb.sql-editor.extended-tab",
   "_pouch_bb.storage",
 ];
@@ -79,7 +79,11 @@ export const cleanupLegacyPouchDatabases = async () => {
   );
 };
 
-export const migrateDraftsFromCache = async (project: string) => {
+export const migrateDraftsFromCache = async (
+  project: string,
+  isCurrent: () => boolean = () => true
+) => {
+  if (!isCurrent()) return;
   const userUID = extractUserEmail(getCurrentUserV1().name);
 
   const viewStateByTab = readLegacyStorage<
@@ -102,6 +106,7 @@ export const migrateDraftsFromCache = async (project: string) => {
 
   const drafts = [...draftTabList];
   for (const draft of drafts) {
+    if (!isCurrent()) return;
     const tab = {
       ...defaultSQLEditorTab(),
       ...omitBy(draft, isUndefined),
@@ -113,6 +118,7 @@ export const migrateDraftsFromCache = async (project: string) => {
         const connection = await extractSavedQueryConnection({
           database: tab.connection.database,
         });
+        if (!isCurrent()) return;
         await useAppStore.getState().createSavedQuery(
           create(SavedQuerySchema, {
             title: tab.title,
@@ -121,6 +127,7 @@ export const migrateDraftsFromCache = async (project: string) => {
             project,
           })
         );
+        // Settle this saved source even if the view changed to avoid duplicate retries.
       } catch {
         // The draft in legacy storage is the only copy, so it survives a
         // failed migration: a denied create, a network blip, a server error.

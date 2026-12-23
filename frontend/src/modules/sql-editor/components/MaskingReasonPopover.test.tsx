@@ -59,21 +59,26 @@ vi.mock("@/components/ui/popover", () => ({
     <div data-testid="popover-root">{children}</div>
   ),
   PopoverTrigger: ({
-    render: renderProp,
+    children,
     openOnHover,
     delay,
-  }: {
-    render?: React.ReactElement;
+    nativeButton,
+    ...props
+  }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
     openOnHover?: boolean;
     delay?: number;
+    nativeButton?: boolean;
   }) => (
-    <div
+    <button
+      type="button"
       data-testid="popover-trigger"
       data-open-on-hover={String(openOnHover ?? false)}
       data-delay={delay}
+      data-native-button={nativeButton === undefined ? "default" : String(nativeButton)}
+      {...props}
     >
-      {renderProp}
-    </div>
+      {children}
+    </button>
   ),
   PopoverContent: ({
     children,
@@ -165,16 +170,34 @@ afterEach(() => {
 });
 
 describe("MaskingReasonPopover", () => {
-  test("renders popover trigger with eye-off icon", () => {
+  test("renders keyboard-accessible native button trigger with aria-label, expanded hit area, and stops click bubbling", () => {
+    const onTableClick = vi.fn();
+    const onTriggerClick = vi.fn();
     const { container, render, unmount } = renderIntoContainer(
-      <MaskingReasonPopover reason={makeReason()} />
+      <div onClick={onTableClick}>
+        <MaskingReasonPopover
+          reason={makeReason()}
+          onClick={onTriggerClick}
+        />
+      </div>
     );
     render();
 
-    // Trigger should be present
-    expect(
-      container.querySelector("[data-testid='popover-trigger']")
-    ).not.toBeNull();
+    const trigger = container.querySelector<HTMLButtonElement>(
+      "button[data-testid='popover-trigger']"
+    );
+    expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute("type")).toBe("button");
+    expect(trigger?.getAttribute("aria-label")).toBe("masking.reason.title");
+    expect(trigger?.getAttribute("data-native-button")).toBe("default");
+    expect(trigger?.className).toContain("after:-inset-2");
+
+    act(() => {
+      trigger?.click();
+    });
+
+    expect(onTriggerClick).toHaveBeenCalledTimes(1);
+    expect(onTableClick).not.toHaveBeenCalled();
     unmount();
   });
 
@@ -237,6 +260,18 @@ describe("MaskingReasonPopover", () => {
     unmount();
   });
 
+  test("translates Hash (SHA-256) algorithm label", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <MaskingReasonPopover
+        reason={makeReason({ algorithm: "Hash (SHA-256)" })}
+      />
+    );
+    render();
+
+    expect(container.textContent).toContain("masking.algorithms.hash-sha256");
+    unmount();
+  });
+
   test("wraps a long masking context within the popover", () => {
     const context = "Column-level semantic type: sample-" + "x".repeat(500);
     const { container, render, unmount } = renderIntoContainer(
@@ -296,6 +331,38 @@ describe("MaskingReasonPopover", () => {
     );
     expect(drawer).not.toBeNull();
     expect(drawer?.getAttribute("data-unmask")).toBe("true");
+    unmount();
+  });
+
+  test.each([
+    {
+      name: "global masking rule without a semantic type",
+      context: "Global masking rule: Mask phone numbers",
+    },
+    { name: "multi-source column", context: "Multiple source columns" },
+  ])("renders the $name reason with its algorithm, context, and unmask action", ({
+    context,
+  }) => {
+    setupDefaultMocks(true);
+    const { container, render, unmount } = renderIntoContainer(
+      <MaskingReasonPopover
+        reason={makeReason({ algorithm: "Full mask", context })}
+        statement="SELECT * FROM t"
+        database="instances/inst1/databases/db1"
+      />
+    );
+    render();
+
+    const trigger = container.querySelector("[data-testid='popover-trigger']");
+    expect(trigger).not.toBeNull();
+    expect(trigger?.querySelector("img")).toBeNull();
+    const content = container.querySelector("[data-testid='popover-content']");
+    expect(content?.textContent).toContain("masking.algorithms.full-mask");
+    expect(content?.textContent).toContain(context);
+    expect(content?.textContent).not.toContain("masking.reason.semantic-type");
+    expect(
+      container.querySelector("[data-testid='jit-button']")?.textContent
+    ).toContain("sql-editor.request-unmask");
     unmount();
   });
 });

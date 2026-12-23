@@ -37,6 +37,7 @@
   
 - [store/audit_log.proto](#store_audit_log-proto)
     - [AuditLog](#bytebase-store-AuditLog)
+    - [FederatedIdentity](#bytebase-store-FederatedIdentity)
     - [MCPDelegation](#bytebase-store-MCPDelegation)
     - [RequestMetadata](#bytebase-store-RequestMetadata)
   
@@ -51,7 +52,6 @@
   
 - [store/database.proto](#store_database-proto)
     - [ColumnCatalog](#bytebase-store-ColumnCatalog)
-    - [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry)
     - [DatabaseConfig](#bytebase-store-DatabaseConfig)
     - [DatabaseMetadata](#bytebase-store-DatabaseMetadata)
     - [DatabaseMetadata.LabelsEntry](#bytebase-store-DatabaseMetadata-LabelsEntry)
@@ -108,6 +108,7 @@
     - [DataSourceExternalSecret.SecretType](#bytebase-store-DataSourceExternalSecret-SecretType)
     - [DataSourceExternalSecret.TokenType](#bytebase-store-DataSourceExternalSecret-TokenType)
     - [DataSourceType](#bytebase-store-DataSourceType)
+    - [Vendor](#bytebase-store-Vendor)
   
 - [store/issue.proto](#store_issue-proto)
     - [Issue](#bytebase-store-Issue)
@@ -124,13 +125,6 @@
   
 - [store/review_rule.proto](#store_review_rule-proto)
     - [ReviewRuleType](#bytebase-store-ReviewRuleType)
-  
-- [store/review_run.proto](#store_review_run-proto)
-    - [ReviewRun](#bytebase-store-ReviewRun)
-    - [ReviewRunPayload](#bytebase-store-ReviewRunPayload)
-  
-    - [ReviewRun.Status](#bytebase-store-ReviewRun-Status)
-    - [ReviewRun.Type](#bytebase-store-ReviewRun-Type)
   
 - [store/issue_comment.proto](#store_issue_comment-proto)
     - [IssueCommentPayload](#bytebase-store-IssueCommentPayload)
@@ -160,6 +154,59 @@
     - [PlanCheckRunResult.Result.SqlSummaryReport](#bytebase-store-PlanCheckRunResult-Result-SqlSummaryReport)
   
     - [PlanCheckType](#bytebase-store-PlanCheckType)
+  
+- [store/setting.proto](#store_setting-proto)
+    - [AISetting](#bytebase-store-AISetting)
+    - [Algorithm](#bytebase-store-Algorithm)
+    - [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask)
+    - [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask)
+    - [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask)
+    - [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask)
+    - [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice)
+    - [Algorithm.SHA256Mask](#bytebase-store-Algorithm-SHA256Mask)
+    - [AppIMSetting](#bytebase-store-AppIMSetting)
+    - [AppIMSetting.DingTalk](#bytebase-store-AppIMSetting-DingTalk)
+    - [AppIMSetting.Feishu](#bytebase-store-AppIMSetting-Feishu)
+    - [AppIMSetting.IMSetting](#bytebase-store-AppIMSetting-IMSetting)
+    - [AppIMSetting.Lark](#bytebase-store-AppIMSetting-Lark)
+    - [AppIMSetting.Slack](#bytebase-store-AppIMSetting-Slack)
+    - [AppIMSetting.Teams](#bytebase-store-AppIMSetting-Teams)
+    - [AppIMSetting.Wecom](#bytebase-store-AppIMSetting-Wecom)
+    - [DataClassificationSetting](#bytebase-store-DataClassificationSetting)
+    - [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig)
+    - [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry)
+    - [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification)
+    - [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level)
+    - [EmailSetting](#bytebase-store-EmailSetting)
+    - [EmailSetting.SMTPConfig](#bytebase-store-EmailSetting-SMTPConfig)
+    - [EnvironmentSetting](#bytebase-store-EnvironmentSetting)
+    - [EnvironmentSetting.Environment](#bytebase-store-EnvironmentSetting-Environment)
+    - [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry)
+    - [ExportSetting](#bytebase-store-ExportSetting)
+    - [MCPSetting](#bytebase-store-MCPSetting)
+    - [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit)
+    - [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting)
+    - [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry)
+    - [SemanticTypeSetting](#bytebase-store-SemanticTypeSetting)
+    - [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType)
+    - [SharePointSetting](#bytebase-store-SharePointSetting)
+    - [SystemSetting](#bytebase-store-SystemSetting)
+    - [WorkspaceApprovalSetting](#bytebase-store-WorkspaceApprovalSetting)
+    - [WorkspaceApprovalSetting.Rule](#bytebase-store-WorkspaceApprovalSetting-Rule)
+    - [WorkspaceProfileSetting](#bytebase-store-WorkspaceProfileSetting)
+    - [WorkspaceProfileSetting.Announcement](#bytebase-store-WorkspaceProfileSetting-Announcement)
+    - [WorkspaceProfileSetting.Announcement.AnnouncementTheme](#bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme)
+    - [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction)
+  
+    - [AISetting.Provider](#bytebase-store-AISetting-Provider)
+    - [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType)
+    - [EmailSetting.SMTPConfig.Authentication](#bytebase-store-EmailSetting-SMTPConfig-Authentication)
+    - [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption)
+    - [EmailSetting.Type](#bytebase-store-EmailSetting-Type)
+    - [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability)
+    - [SettingName](#bytebase-store-SettingName)
+    - [WorkspaceApprovalSetting.Rule.Source](#bytebase-store-WorkspaceApprovalSetting-Rule-Source)
+    - [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode)
   
 - [store/policy.proto](#store_policy-proto)
     - [Binding](#bytebase-store-Binding)
@@ -200,6 +247,7 @@
     - [ReleasePayload](#bytebase-store-ReleasePayload)
     - [ReleasePayload.File](#bytebase-store-ReleasePayload-File)
     - [ReleasePayload.VCSSource](#bytebase-store-ReleasePayload-VCSSource)
+    - [ReleasePayload.VCSSource.PullRequest](#bytebase-store-ReleasePayload-VCSSource-PullRequest)
   
 - [store/review_config.proto](#store_review_config-proto)
     - [ReviewConfigPayload](#bytebase-store-ReviewConfigPayload)
@@ -213,6 +261,12 @@
   
     - [SQLReviewRule.Level](#bytebase-store-SQLReviewRule-Level)
     - [SQLReviewRule.Type](#bytebase-store-SQLReviewRule-Type)
+  
+- [store/review_run.proto](#store_review_run-proto)
+    - [ReviewRun](#bytebase-store-ReviewRun)
+    - [ReviewRunPayload](#bytebase-store-ReviewRunPayload)
+  
+    - [ReviewRun.Status](#bytebase-store-ReviewRun-Status)
   
 - [store/revision.proto](#store_revision-proto)
     - [RevisionPayload](#bytebase-store-RevisionPayload)
@@ -234,57 +288,6 @@
 - [store/server_config.proto](#store_server_config-proto)
     - [ServerConfigPayload](#bytebase-store-ServerConfigPayload)
   
-- [store/setting.proto](#store_setting-proto)
-    - [AISetting](#bytebase-store-AISetting)
-    - [Algorithm](#bytebase-store-Algorithm)
-    - [Algorithm.FullMask](#bytebase-store-Algorithm-FullMask)
-    - [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask)
-    - [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask)
-    - [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask)
-    - [Algorithm.RangeMask.Slice](#bytebase-store-Algorithm-RangeMask-Slice)
-    - [AppIMSetting](#bytebase-store-AppIMSetting)
-    - [AppIMSetting.DingTalk](#bytebase-store-AppIMSetting-DingTalk)
-    - [AppIMSetting.Feishu](#bytebase-store-AppIMSetting-Feishu)
-    - [AppIMSetting.IMSetting](#bytebase-store-AppIMSetting-IMSetting)
-    - [AppIMSetting.Lark](#bytebase-store-AppIMSetting-Lark)
-    - [AppIMSetting.Slack](#bytebase-store-AppIMSetting-Slack)
-    - [AppIMSetting.Teams](#bytebase-store-AppIMSetting-Teams)
-    - [AppIMSetting.Wecom](#bytebase-store-AppIMSetting-Wecom)
-    - [DataClassificationSetting](#bytebase-store-DataClassificationSetting)
-    - [DataClassificationSetting.DataClassificationConfig](#bytebase-store-DataClassificationSetting-DataClassificationConfig)
-    - [DataClassificationSetting.DataClassificationConfig.ClassificationEntry](#bytebase-store-DataClassificationSetting-DataClassificationConfig-ClassificationEntry)
-    - [DataClassificationSetting.DataClassificationConfig.DataClassification](#bytebase-store-DataClassificationSetting-DataClassificationConfig-DataClassification)
-    - [DataClassificationSetting.DataClassificationConfig.Level](#bytebase-store-DataClassificationSetting-DataClassificationConfig-Level)
-    - [EmailSetting](#bytebase-store-EmailSetting)
-    - [EmailSetting.SMTPConfig](#bytebase-store-EmailSetting-SMTPConfig)
-    - [EnvironmentSetting](#bytebase-store-EnvironmentSetting)
-    - [EnvironmentSetting.Environment](#bytebase-store-EnvironmentSetting-Environment)
-    - [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry)
-    - [ExportSetting](#bytebase-store-ExportSetting)
-    - [MCPSetting](#bytebase-store-MCPSetting)
-    - [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting)
-    - [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry)
-    - [SemanticTypeSetting](#bytebase-store-SemanticTypeSetting)
-    - [SemanticTypeSetting.SemanticType](#bytebase-store-SemanticTypeSetting-SemanticType)
-    - [SharePointSetting](#bytebase-store-SharePointSetting)
-    - [SystemSetting](#bytebase-store-SystemSetting)
-    - [WorkspaceApprovalSetting](#bytebase-store-WorkspaceApprovalSetting)
-    - [WorkspaceApprovalSetting.Rule](#bytebase-store-WorkspaceApprovalSetting-Rule)
-    - [WorkspaceProfileSetting](#bytebase-store-WorkspaceProfileSetting)
-    - [WorkspaceProfileSetting.Announcement](#bytebase-store-WorkspaceProfileSetting-Announcement)
-    - [WorkspaceProfileSetting.Announcement.AnnouncementTheme](#bytebase-store-WorkspaceProfileSetting-Announcement-AnnouncementTheme)
-    - [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction)
-  
-    - [AISetting.Provider](#bytebase-store-AISetting-Provider)
-    - [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType)
-    - [EmailSetting.SMTPConfig.Authentication](#bytebase-store-EmailSetting-SMTPConfig-Authentication)
-    - [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption)
-    - [EmailSetting.Type](#bytebase-store-EmailSetting-Type)
-    - [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability)
-    - [SettingName](#bytebase-store-SettingName)
-    - [WorkspaceApprovalSetting.Rule.Source](#bytebase-store-WorkspaceApprovalSetting-Rule-Source)
-    - [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode)
-  
 - [store/signal.proto](#store_signal-proto)
     - [Signal](#bytebase-store-Signal)
   
@@ -292,6 +295,7 @@
   
 - [store/subscription.proto](#store_subscription-proto)
     - [SubscriptionPayload](#bytebase-store-SubscriptionPayload)
+    - [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder)
   
     - [SubscriptionPayload.BillingInterval](#bytebase-store-SubscriptionPayload-BillingInterval)
     - [SubscriptionPayload.Plan](#bytebase-store-SubscriptionPayload-Plan)
@@ -299,6 +303,9 @@
   
 - [store/task.proto](#store_task-proto)
     - [Task](#bytebase-store-Task)
+    - [Task.ReleaseState](#bytebase-store-Task-ReleaseState)
+    - [Task.ReleaseState.DeletedRevision](#bytebase-store-Task-ReleaseState-DeletedRevision)
+    - [Task.ReleaseState.Range](#bytebase-store-Task-ReleaseState-Range)
   
     - [Task.Type](#bytebase-store-Task-Type)
   
@@ -348,6 +355,8 @@
   
 - [store/workspace.proto](#store_workspace-proto)
     - [WorkspacePayload](#bytebase-store-WorkspacePayload)
+  
+    - [WorkspacePayload.PricingVersion](#bytebase-store-WorkspacePayload-PricingVersion)
   
 - [Scalar Value Types](#scalar-value-types)
 
@@ -617,6 +626,7 @@ StatementType represents the type of SQL statement.
 | UPDATE | 61 |  |
 | DELETE | 62 |  |
 | MERGE | 63 |  |
+| EXECUTE | 70 | A statement that runs procedural or dynamic code: a procedure call (CALL, T-SQL EXEC), a prepared or dynamic statement (EXECUTE, EXECUTE IMMEDIATE, EXEC of a SQL string), or an anonymous block (PostgreSQL DO, Oracle BEGIN ... END). |
 
 
 
@@ -834,6 +844,24 @@ Status represents the approver&#39;s decision state.
 | service_data | [google.protobuf.Any](#google-protobuf-Any) |  | The service-specific data about the request, response, and other activities. |
 | request_metadata | [RequestMetadata](#bytebase-store-RequestMetadata) |  | Metadata about the operation. |
 | mcp_delegation | [MCPDelegation](#bytebase-store-MCPDelegation) |  | MCP delegation provenance. Present exactly when the entry belongs to MCP: the audited call arrived through the MCP server&#39;s delegated credential, or it is one of the two MCP doors that sit outside the API — the /mcp connection gate and the OAuth2 consent that mints the credential it checks. Never set for public API calls. Presence of this message is the MCP-origin marker. |
+| federated_identity | [FederatedIdentity](#bytebase-store-FederatedIdentity) |  | The external workload behind a workload identity. Set on a successful token exchange and on every call made with the token it issued. |
+
+
+
+
+
+
+<a name="bytebase-store-FederatedIdentity"></a>
+
+### FederatedIdentity
+The verified OIDC identity a workload identity token was exchanged for.
+Recorded for audit and never read for authorization.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| issuer | [string](#string) |  | The token&#39;s &#34;iss&#34; claim, e.g. &#34;https://token.actions.githubusercontent.com&#34;. |
+| subject | [string](#string) |  | The token&#39;s &#34;sub&#34; claim, e.g. &#34;repo:my-org/app:ref:refs/heads/main&#34;. |
 
 
 
@@ -1008,25 +1036,8 @@ It also reads last_attempt_at differently: for this kind the column is the windo
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the column. |
 | semantic_type | [string](#string) |  |  |
-| labels | [ColumnCatalog.LabelsEntry](#bytebase-store-ColumnCatalog-LabelsEntry) | repeated | The user labels for a column. |
 | classification | [string](#string) |  |  |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
-
-
-
-
-
-
-<a name="bytebase-store-ColumnCatalog-LabelsEntry"></a>
-
-### ColumnCatalog.LabelsEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [string](#string) |  |  |
 
 
 
@@ -1193,7 +1204,6 @@ InstanceRoleMetadata is the message for instance role.
 | name | [string](#string) |  | The name of the table. |
 | columns | [ColumnCatalog](#bytebase-store-ColumnCatalog) | repeated | The column_configs is the ordered list of configs for columns in a table. |
 | object_schema | [ObjectSchema](#bytebase-store-ObjectSchema) | optional |  |
-| classification | [string](#string) |  |  |
 
 
 
@@ -1714,6 +1724,9 @@ Instance is the proto for instances.
 | last_sync_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | roles | [InstanceRole](#bytebase-store-InstanceRole) | repeated |  |
 | labels | [Instance.LabelsEntry](#bytebase-store-Instance-LabelsEntry) | repeated | Labels are key-value pairs that can be attached to the instance. For example, { &#34;org_group&#34;: &#34;infrastructure&#34;, &#34;environment&#34;: &#34;production&#34; } |
+| vendor | [Vendor](#bytebase-store-Vendor) |  |  |
+| case_sensitive_database_names | [bool](#bool) |  | Whether the server compares database names as written, as SQL Server does under a case-sensitive server collation. |
+| mysql_foreign_key_checks | [bool](#bool) | optional | The MySQL family&#39;s foreign_key_checks as the admin data source&#39;s connection reads it at sync. Unset for other engines and before the instance&#39;s next sync. |
 
 
 
@@ -1915,6 +1928,18 @@ CloudSQLIPType selects which Cloud SQL IP to dial for Google Cloud SQL IAM conne
 | DATA_SOURCE_UNSPECIFIED | 0 |  |
 | ADMIN | 1 |  |
 | READ_ONLY | 2 |  |
+
+
+
+<a name="bytebase-store-Vendor"></a>
+
+### Vendor
+Database service variant, independent of engine and registration method.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| VENDOR_UNSPECIFIED | 0 |  |
+| NEON | 1 |  |
 
 
  
@@ -2141,79 +2166,6 @@ on every stored comment that used it.
 
 
 
-<a name="store_review_run-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/review_run.proto
-
-
-
-<a name="bytebase-store-ReviewRun"></a>
-
-### ReviewRun
-ReviewRun is the status slot of one reviewer (rule engine or AI) on one
-issue. Results live in issue comments; the run carries none.
-
-
-
-
-
-
-<a name="bytebase-store-ReviewRunPayload"></a>
-
-### ReviewRunPayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| error | [string](#string) |  | Fatal execution error for the FAILED status, e.g. &#34;metadata not synced: instances/prod/databases/db1, db2, db3 (&#43;497 more)&#34;. Written by the executor or by the reaper. |
-| approval_input_version | [int64](#int64) |  | The plan&#39;s PlanConfig.approval_input_version when the slot was reset: the version of the plan&#39;s SQL this run reviews. Completion keeps it. |
-
-
-
-
-
- 
-
-
-<a name="bytebase-store-ReviewRun-Status"></a>
-
-### ReviewRun.Status
-Strictly 1:1 with the status CHECK constraint — no unpersisted values.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| STATUS_UNSPECIFIED | 0 |  |
-| AVAILABLE | 1 |  |
-| RUNNING | 2 |  |
-| DONE | 3 |  |
-| FAILED | 4 |  |
-
-
-
-<a name="bytebase-store-ReviewRun-Type"></a>
-
-### ReviewRun.Type
-The reviewer. Stored by name in review_run.type, which has no CHECK:
-like Issue.Type and Task.Type, the enum is the source of truth and a
-new reviewer is a new value, not a migration.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| TYPE_UNSPECIFIED | 0 |  |
-| RULE | 1 | Review against the standard rules. |
-| AI | 2 | Review against the natural-language AI review policy, performed by a model. |
-
-
- 
-
- 
-
- 
-
-
-
 <a name="store_issue_comment-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -2303,24 +2255,24 @@ add/remove/update from the snapshot pair.
 
 ### IssueCommentPayload.ReviewMetadata
 ReviewMetadata is what a review result carries beyond its text: which
-reviewer posted it, what it was judged against, its priority, and the
-databases it applies to. When a run completes, an earlier result of its
-type whose fingerprint the run reports again keeps its thread, and the
-run posts no new result for it; every other earlier root of its type is
-resolved and marked superseded, in the transaction that posts the new
-results.
+reviewer found it, what it was judged against, its priority, the
+databases it applies to, and for an AI result, its title. When a run
+completes, an earlier result whose fingerprint the run reports again
+keeps its thread, and the run posts no new result for it; every other
+earlier result on the issue is resolved and marked superseded, in the
+transaction that posts the new results.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| run_type | [ReviewRun.Type](#bytebase-store-ReviewRun-Type) |  | The reviewer slot that posted the result; review_run.type stores the same enum by name. |
-| rule_type | [ReviewRuleType](#bytebase-store-ReviewRuleType) |  | The rule judged against. Set if and only if run_type is RULE. |
+| rule_type | [ReviewRuleType](#bytebase-store-ReviewRuleType) |  | The rule judged against. Set on a result of a standard rule, and on no result that the AI review posts on its own. |
 | priority | [IssueCommentPayload.ReviewMetadata.Priority](#bytebase-store-IssueCommentPayload-ReviewMetadata-Priority) |  | A result merged across databases carries the highest priority among them. |
 | targets | [string](#string) | repeated | Every database the result applies to, sorted. Always complete; the renderer collapses it when it equals the spec&#39;s target set. Format: instances/{instance}/databases/{database} |
-| superseded | [bool](#bool) |  | A later run of the same reviewer has completed without reporting the result again, so the latest review does not hold it. Set by that run whatever the thread state, and never cleared. |
+| superseded | [bool](#bool) |  | A later run has completed without reporting the result again, so the latest review does not hold it. Set by that run whatever the thread state, and never cleared. |
 | fingerprint | [string](#string) |  | Identifies the finding across runs: equal fingerprints are the same finding on the same SQL. The rule review derives it from what it judged. The AI review starts it with a hash of its statement and ends it at random, and a later run carries it over to the finding its merge matches to the result. Unique among the results of one run. Empty on a result that predates it, and an empty fingerprint matches nothing. |
 | attempt | [int64](#int64) |  | The review_run.attempt of the run that posted the result. A result a later run reports again keeps its attempt. |
 | codes | [string](#string) | repeated | The conditions a RULE result reports, as omni finding codes such as &#34;WT101&#34;, one per reason. Empty for other reviewers. |
+| title | [string](#string) |  | The name of the problem an AI result reports, on one line; the comment holds the rest. Empty for a RULE result, which rule_type names. |
 
 
 
@@ -2331,13 +2283,12 @@ results.
 
 ### IssueCommentPayload.ReviewRunCompletion
 ReviewRunCompletion records that a review run completed DONE, and what
-it did to the results of its reviewer. Posted with no creator, in the
+it did to the earlier results. Posted with no creator, in the
 transaction that posts the run&#39;s results.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| run_type | [ReviewRun.Type](#bytebase-store-ReviewRun-Type) |  |  |
 | attempt | [int64](#int64) |  | The run&#39;s review_run.attempt; its new results carry the same ReviewMetadata.attempt. |
 | posted_count | [int32](#int32) |  | Results the run posted as new threads. |
 | kept_count | [int32](#int32) |  | Earlier results the run reported again, which kept their threads. |
@@ -2641,1063 +2592,6 @@ grant can gain fields without a schema migration.
 
 
 
-<a name="store_policy-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/policy.proto
-
-
-
-<a name="bytebase-store-Binding"></a>
-
-### Binding
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| role | [string](#string) |  | The role that is assigned to the members. Format: roles/{role} |
-| members | [string](#string) | repeated | Specifies the principals requesting access for a Bytebase resource. For users, the member should be: users/{email} For groups, the member should be: groups/{email} |
-| condition | [google.type.Expr](#google-type-Expr) |  | The condition that is associated with this binding. If the condition evaluates to true, then this binding applies to the current request. If the condition evaluates to false, then this binding does not apply to the current request. However, a different role binding might grant the same role to one or more of the principals in this binding. |
-
-
-
-
-
-
-<a name="bytebase-store-IamPolicy"></a>
-
-### IamPolicy
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| bindings | [Binding](#bytebase-store-Binding) | repeated | Collection of binding. A binding binds one or more members or groups to a single role. |
-
-
-
-
-
-
-<a name="bytebase-store-MaskingExemptionPolicy"></a>
-
-### MaskingExemptionPolicy
-MaskingExemptionPolicy is the allowlist of users who can access sensitive data.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| exemptions | [MaskingExemptionPolicy.Exemption](#bytebase-store-MaskingExemptionPolicy-Exemption) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-MaskingExemptionPolicy-Exemption"></a>
-
-### MaskingExemptionPolicy.Exemption
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| members | [string](#string) | repeated | Members who bind to this exemption.
-
-Format: users/{email} or groups/{group email} |
-| condition | [google.type.Expr](#google-type-Expr) |  | The condition that is associated with this exception policy instance. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec If the condition is empty, means the user can access all databases without expiration.
-
-Support variables: resource.instance_id: the instance resource id. Only support &#34;==&#34; operation. resource.database_name: the database name. Only support &#34;==&#34; operation. resource.schema_name: the schema name. Only support &#34;==&#34; operation. resource.table_name: the table name. Only support &#34;==&#34; operation. resource.column_name: the column name. Only support &#34;==&#34; operation. request.time: the expiration. Only support &#34;&lt;&#34; operation in `request.time &lt; timestamp(&#34;{ISO datetime string format}&#34;)` All variables should join with &#34;&amp;&amp;&#34; condition.
-
-For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; |
-
-
-
-
-
-
-<a name="bytebase-store-MaskingRulePolicy"></a>
-
-### MaskingRulePolicy
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| rules | [MaskingRulePolicy.MaskingRule](#bytebase-store-MaskingRulePolicy-MaskingRule) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-MaskingRulePolicy-MaskingRule"></a>
-
-### MaskingRulePolicy.MaskingRule
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| id | [string](#string) |  | A unique identifier for a node in UUID format. |
-| condition | [google.type.Expr](#google-type-Expr) |  |  |
-| semantic_type | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-Policy"></a>
-
-### Policy
-
-
-
-
-
-
-
-<a name="bytebase-store-QueryDataPolicy"></a>
-
-### QueryDataPolicy
-QueryDataPolicy is the policy configuration for querying data in the SQL Editor.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| maximum_result_rows | [int32](#int32) |  | Support both project-level and workspace-level. The maximum number of rows to return in the SQL editor. The default value &lt;= 0, means no limit. |
-| disable_copy_data | [bool](#bool) |  | workspace-level policy Disable copying data. |
-| allow_admin_data_source | [bool](#bool) |  | workspace-level policy Allow using the admin data source to query in the SQL editor. |
-| disable_download | [bool](#bool) |  | workspace-level policy Hide the Download export destination in the SQL Editor. Exports can still go to a configured storage destination such as SharePoint. The Export API does not check this setting. |
-| disallow_ddl | [bool](#bool) |  | ================ Deprecate following fields. Disallow running DDL statements in the SQL editor. |
-| disallow_dml | [bool](#bool) |  | Disallow running DML statements in the SQL editor. |
-
-
-
-
-
-
-<a name="bytebase-store-ReviewAIPolicy"></a>
-
-### ReviewAIPolicy
-ReviewAIPolicy holds the natural-language policy the AI review judges a
-change against. Both levels apply: the workspace policy and the project
-policy both reach the reviewer, and the project policy wins where they
-conflict.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| content | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-ReviewRulePolicy"></a>
-
-### ReviewRulePolicy
-ReviewRulePolicy is the standard review rule switch. The nearest policy
-wins: the project&#39;s if it has one, else the workspace&#39;s, else every rule.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| rules | [ReviewRuleType](#bytebase-store-ReviewRuleType) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-RolloutPolicy"></a>
-
-### RolloutPolicy
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| automatic | [bool](#bool) |  |  |
-| roles | [string](#string) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-TagPolicy"></a>
-
-### TagPolicy
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| tags | [TagPolicy.TagsEntry](#bytebase-store-TagPolicy-TagsEntry) | repeated | tags is the key-value map for resources. For example, the environment resource can have the SQL review config tag, such as &#34;bb.tag.review_config&#34;: &#34;reviewConfigs/{review config resource id}&#34;. |
-
-
-
-
-
-
-<a name="bytebase-store-TagPolicy-TagsEntry"></a>
-
-### TagPolicy.TagsEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [string](#string) |  |  |
-
-
-
-
-
- 
-
-
-<a name="bytebase-store-Policy-Resource"></a>
-
-### Policy.Resource
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| RESOURCE_UNSPECIFIED | 0 |  |
-| WORKSPACE | 1 |  |
-| ENVIRONMENT | 2 |  |
-| PROJECT | 3 |  |
-
-
-
-<a name="bytebase-store-Policy-Type"></a>
-
-### Policy.Type
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| TYPE_UNSPECIFIED | 0 |  |
-| ROLLOUT | 1 |  |
-| MASKING_EXEMPTION | 2 |  |
-| QUERY_DATA | 3 |  |
-| MASKING_RULE | 4 |  |
-| IAM | 5 |  |
-| TAG | 6 |  |
-| REVIEW_RULE | 7 |  |
-| REVIEW_AI | 8 |  |
-
-
- 
-
- 
-
- 
-
-
-
-<a name="store_project-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/project.proto
-
-
-
-<a name="bytebase-store-Label"></a>
-
-### Label
-Label represents a categorization tag that can be applied to issues.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| value | [string](#string) |  | The display text of the label. |
-| color | [google.type.Color](#google-type-Color) |  | The color for the label. |
-| group | [string](#string) |  | Optional group name for organizing related labels. |
-
-
-
-
-
-
-<a name="bytebase-store-Project"></a>
-
-### Project
-Project contains settings and configuration for a Bytebase project.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| issue_labels | [Label](#bytebase-store-Label) | repeated | Available labels that can be applied to issues in this project. |
-| force_issue_labels | [bool](#bool) |  | Force issue labels to be used when creating an issue. |
-| enforce_issue_title | [bool](#bool) |  | Enforce issue title created by user instead of generated by Bytebase. |
-| postgres_database_tenant_mode | [bool](#bool) |  | Whether to enable the database tenant mode for PostgreSQL. If enabled, the issue will be created with the prepend &#34;set role &lt;db_owner&gt;&#34; statement. |
-| allow_self_approval | [bool](#bool) |  | Whether to allow the issue creator to self-approve the issue. |
-| execution_retry_policy | [Project.ExecutionRetryPolicy](#bytebase-store-Project-ExecutionRetryPolicy) |  | Configuration for automatic retry on task execution failures. |
-| ci_sampling_size | [int32](#int32) |  | The maximum number of databases to sample during CI data validation and AI review. If not specified, sampling is disabled, resulting in a full validation. |
-| parallel_tasks_per_rollout | [int32](#int32) |  | The maximum number of parallel tasks to run during the rollout. |
-| labels | [Project.LabelsEntry](#bytebase-store-Project-LabelsEntry) | repeated | Labels are key-value pairs that can be attached to the project. For example, { &#34;environment&#34;: &#34;production&#34;, &#34;team&#34;: &#34;backend&#34; } |
-| enforce_sql_review | [bool](#bool) |  | Whether to enforce SQL review checks to pass before issue creation. If enabled, issues cannot be created when SQL review finds errors. |
-| require_issue_approval | [bool](#bool) |  | Whether issue approval is required before proceeding with rollout. |
-| require_plan_check_no_error | [bool](#bool) |  | Whether to block rollout when plan check finds errors. |
-| allow_request_role | [bool](#bool) |  |  |
-| data_classification_config_id | [string](#string) |  | The data classification configuration ID for the project. |
-| allow_just_in_time_access | [bool](#bool) |  | Once enabled, users can request and use the just-in-time access in the SQL Editor. |
-| allow_last_plan_editor_approval | [bool](#bool) |  | Whether to allow the last Plan editor to approve a database change issue. |
-| export_setting | [Project.ExportSetting](#bytebase-store-Project-ExportSetting) |  | Destinations offered for this project&#39;s exports. |
-
-
-
-
-
-
-<a name="bytebase-store-Project-ExecutionRetryPolicy"></a>
-
-### Project.ExecutionRetryPolicy
-ExecutionRetryPolicy defines retry behavior for failed task executions.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| maximum_retries | [int32](#int32) |  | The maximum number of retry attempts for lock timeout errors. |
-
-
-
-
-
-
-<a name="bytebase-store-Project-ExportSetting"></a>
-
-### Project.ExportSetting
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| sharepoint | [Project.SharePointDestination](#bytebase-store-Project-SharePointDestination) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-Project-LabelsEntry"></a>
-
-### Project.LabelsEntry
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| key | [string](#string) |  |  |
-| value | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-Project-SharePointDestination"></a>
-
-### Project.SharePointDestination
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| url | [string](#string) |  | The canonical URL of a SharePoint document library root or folder. |
-
-
-
-
-
- 
-
- 
-
- 
-
- 
-
-
-
-<a name="store_project_webhook-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/project_webhook.proto
-
-
-
-<a name="bytebase-store-Activity"></a>
-
-### Activity
-Activity types for webhook notifications.
-
-
-
-
-
-
-<a name="bytebase-store-ProjectWebhook"></a>
-
-### ProjectWebhook
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| type | [WebhookType](#bytebase-store-WebhookType) |  | Webhook type. |
-| title | [string](#string) |  | Webhook title. |
-| url | [string](#string) |  | Webhook URL. |
-| activities | [Activity.Type](#bytebase-store-Activity-Type) | repeated | List of activities that trigger this webhook. |
-| direct_message | [bool](#bool) |  | If direct_message is set, the notification is sent directly to the persons and url will be ignored. IM integration setting should be set for this function to work. |
-
-
-
-
-
- 
-
-
-<a name="bytebase-store-Activity-Type"></a>
-
-### Activity.Type
-Activity type enumeration.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| TYPE_UNSPECIFIED | 0 | Unspecified type. |
-| ISSUE_CREATED | 10 | ISSUE_CREATED represents a new issue creation event. |
-| ISSUE_APPROVAL_REQUESTED | 11 | ISSUE_APPROVAL_REQUESTED represents an approval request event. |
-| ISSUE_SENT_BACK | 12 | ISSUE_SENT_BACK represents an issue being sent back by an approver. |
-| PIPELINE_FAILED | 13 | PIPELINE_FAILED represents a pipeline failure event. |
-| PIPELINE_COMPLETED | 14 | PIPELINE_COMPLETED represents a pipeline completion event. |
-| ISSUE_APPROVED | 15 | ISSUE_APPROVED represents an issue being fully approved. |
-
-
- 
-
- 
-
- 
-
-
-
-<a name="store_query_history-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/query_history.proto
-
-
-
-<a name="bytebase-store-QueryHistoryPayload"></a>
-
-### QueryHistoryPayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| error | [string](#string) | optional |  |
-| duration | [google.protobuf.Duration](#google-protobuf-Duration) |  |  |
-
-
-
-
-
- 
-
- 
-
- 
-
- 
-
-
-
-<a name="store_release-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/release.proto
-
-
-
-<a name="bytebase-store-ReleasePayload"></a>
-
-### ReleasePayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| files | [ReleasePayload.File](#bytebase-store-ReleasePayload-File) | repeated |  |
-| vcs_source | [ReleasePayload.VCSSource](#bytebase-store-ReleasePayload-VCSSource) |  |  |
-| type | [SchemaChangeType](#bytebase-store-SchemaChangeType) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-ReleasePayload-File"></a>
-
-### ReleasePayload.File
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| path | [string](#string) |  | The path of the file, e.g., `2.2/V0001_create_table.sql`. |
-| sheet_sha256 | [string](#string) |  | The SHA256 hash of the sheet content (hex-encoded). |
-| version | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-ReleasePayload-VCSSource"></a>
-
-### ReleasePayload.VCSSource
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| vcs_type | [VCSType](#bytebase-store-VCSType) |  |  |
-| url | [string](#string) |  |  |
-
-
-
-
-
- 
-
- 
-
- 
-
- 
-
-
-
-<a name="store_review_config-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/review_config.proto
-
-
-
-<a name="bytebase-store-ReviewConfigPayload"></a>
-
-### ReviewConfigPayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| sql_review_rules | [SQLReviewRule](#bytebase-store-SQLReviewRule) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-SQLReviewRule"></a>
-
-### SQLReviewRule
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| type | [SQLReviewRule.Type](#bytebase-store-SQLReviewRule-Type) |  |  |
-| level | [SQLReviewRule.Level](#bytebase-store-SQLReviewRule-Level) |  |  |
-| naming_payload | [SQLReviewRule.NamingRulePayload](#bytebase-store-SQLReviewRule-NamingRulePayload) |  |  |
-| number_payload | [SQLReviewRule.NumberRulePayload](#bytebase-store-SQLReviewRule-NumberRulePayload) |  |  |
-| string_array_payload | [SQLReviewRule.StringArrayRulePayload](#bytebase-store-SQLReviewRule-StringArrayRulePayload) |  |  |
-| comment_convention_payload | [SQLReviewRule.CommentConventionRulePayload](#bytebase-store-SQLReviewRule-CommentConventionRulePayload) |  |  |
-| string_payload | [SQLReviewRule.StringRulePayload](#bytebase-store-SQLReviewRule-StringRulePayload) |  |  |
-| naming_case_payload | [SQLReviewRule.NamingCaseRulePayload](#bytebase-store-SQLReviewRule-NamingCaseRulePayload) |  |  |
-| engine | [Engine](#bytebase-store-Engine) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SQLReviewRule-CommentConventionRulePayload"></a>
-
-### SQLReviewRule.CommentConventionRulePayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| required | [bool](#bool) |  |  |
-| max_length | [int32](#int32) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SQLReviewRule-NamingCaseRulePayload"></a>
-
-### SQLReviewRule.NamingCaseRulePayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| upper | [bool](#bool) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SQLReviewRule-NamingRulePayload"></a>
-
-### SQLReviewRule.NamingRulePayload
-Payload message types for SQL review rules
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| max_length | [int32](#int32) |  |  |
-| format | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SQLReviewRule-NumberRulePayload"></a>
-
-### SQLReviewRule.NumberRulePayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| number | [int32](#int32) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SQLReviewRule-StringArrayRulePayload"></a>
-
-### SQLReviewRule.StringArrayRulePayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| list | [string](#string) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-SQLReviewRule-StringRulePayload"></a>
-
-### SQLReviewRule.StringRulePayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| value | [string](#string) |  |  |
-
-
-
-
-
- 
-
-
-<a name="bytebase-store-SQLReviewRule-Level"></a>
-
-### SQLReviewRule.Level
-The severity level for SQL review rules.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| LEVEL_UNSPECIFIED | 0 | Unspecified level. |
-| ERROR | 1 | Rule violation is an error. |
-| WARNING | 2 | Rule violation is a warning. |
-
-
-
-<a name="bytebase-store-SQLReviewRule-Type"></a>
-
-### SQLReviewRule.Type
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| TYPE_UNSPECIFIED | 0 |  |
-| ENGINE_MYSQL_USE_INNODB | 1 |  |
-| NAMING_FULLY_QUALIFIED | 2 |  |
-| NAMING_TABLE | 3 |  |
-| NAMING_COLUMN | 4 |  |
-| NAMING_INDEX_PK | 5 |  |
-| NAMING_INDEX_UK | 6 |  |
-| NAMING_INDEX_FK | 7 |  |
-| NAMING_INDEX_IDX | 8 |  |
-| NAMING_COLUMN_AUTO_INCREMENT | 9 |  |
-| NAMING_TABLE_NO_KEYWORD | 10 |  |
-| NAMING_IDENTIFIER_NO_KEYWORD | 11 |  |
-| NAMING_IDENTIFIER_CASE | 12 |  |
-| STATEMENT_SELECT_NO_SELECT_ALL | 13 |  |
-| STATEMENT_WHERE_REQUIRE_SELECT | 14 |  |
-| STATEMENT_WHERE_REQUIRE_UPDATE_DELETE | 15 |  |
-| STATEMENT_WHERE_NO_LEADING_WILDCARD_LIKE | 16 |  |
-| STATEMENT_DISALLOW_ON_DEL_CASCADE | 17 |  |
-| STATEMENT_DISALLOW_RM_TBL_CASCADE | 18 |  |
-| STATEMENT_DISALLOW_COMMIT | 19 |  |
-| STATEMENT_DISALLOW_LIMIT | 20 |  |
-| STATEMENT_DISALLOW_ORDER_BY | 21 |  |
-| STATEMENT_MERGE_ALTER_TABLE | 22 |  |
-| STATEMENT_INSERT_ROW_LIMIT | 23 |  |
-| STATEMENT_INSERT_MUST_SPECIFY_COLUMN | 24 |  |
-| STATEMENT_INSERT_DISALLOW_ORDER_BY_RAND | 25 |  |
-| STATEMENT_AFFECTED_ROW_LIMIT | 26 |  |
-| STATEMENT_DML_DRY_RUN | 27 |  |
-| STATEMENT_DISALLOW_ADD_COLUMN_WITH_DEFAULT | 28 |  |
-| STATEMENT_ADD_CHECK_NOT_VALID | 29 |  |
-| STATEMENT_ADD_FOREIGN_KEY_NOT_VALID | 30 |  |
-| STATEMENT_DISALLOW_ADD_NOT_NULL | 31 |  |
-| STATEMENT_CREATE_SPECIFY_SCHEMA | 33 |  |
-| STATEMENT_CHECK_SET_ROLE_VARIABLE | 34 |  |
-| STATEMENT_WHERE_NO_EQUAL_NULL | 37 |  |
-| STATEMENT_WHERE_DISALLOW_FUNCTIONS_AND_CALCULATIONS | 38 |  |
-| STATEMENT_WHERE_MAXIMUM_LOGICAL_OPERATOR_COUNT | 40 |  |
-| STATEMENT_MAXIMUM_STATEMENTS_IN_TRANSACTION | 43 |  |
-| STATEMENT_NON_TRANSACTIONAL | 45 |  |
-| STATEMENT_ADD_COLUMN_WITHOUT_POSITION | 46 |  |
-| STATEMENT_DISALLOW_OFFLINE_DDL | 47 |  |
-| STATEMENT_DISALLOW_CROSS_DB_QUERIES | 48 |  |
-| STATEMENT_MAX_EXECUTION_TIME | 49 |  |
-| STATEMENT_REQUIRE_ALGORITHM_OPTION | 50 |  |
-| STATEMENT_REQUIRE_LOCK_OPTION | 51 |  |
-| STATEMENT_OBJECT_OWNER_CHECK | 52 |  |
-| TABLE_REQUIRE_PK | 53 |  |
-| TABLE_NO_FOREIGN_KEY | 54 |  |
-| TABLE_DROP_NAMING_CONVENTION | 55 |  |
-| TABLE_COMMENT | 56 |  |
-| TABLE_DISALLOW_PARTITION | 57 |  |
-| TABLE_DISALLOW_TRIGGER | 58 |  |
-| TABLE_NO_DUPLICATE_INDEX | 59 |  |
-| TABLE_TEXT_FIELDS_TOTAL_LENGTH | 60 |  |
-| TABLE_DISALLOW_SET_CHARSET | 61 |  |
-| TABLE_DISALLOW_DDL | 62 |  |
-| TABLE_DISALLOW_DML | 63 |  |
-| TABLE_LIMIT_SIZE | 64 |  |
-| TABLE_REQUIRE_CHARSET | 65 |  |
-| TABLE_REQUIRE_COLLATION | 66 |  |
-| COLUMN_REQUIRED | 67 |  |
-| COLUMN_NO_NULL | 68 |  |
-| COLUMN_DISALLOW_CHANGE_TYPE | 69 |  |
-| COLUMN_SET_DEFAULT_FOR_NOT_NULL | 70 |  |
-| COLUMN_DISALLOW_CHANGE | 71 |  |
-| COLUMN_DISALLOW_CHANGING_ORDER | 72 |  |
-| COLUMN_DISALLOW_DROP | 73 |  |
-| COLUMN_DISALLOW_DROP_IN_INDEX | 74 |  |
-| COLUMN_COMMENT | 75 |  |
-| COLUMN_AUTO_INCREMENT_MUST_INTEGER | 76 |  |
-| COLUMN_TYPE_DISALLOW_LIST | 77 |  |
-| COLUMN_DISALLOW_SET_CHARSET | 78 |  |
-| COLUMN_MAXIMUM_CHARACTER_LENGTH | 79 |  |
-| COLUMN_MAXIMUM_VARCHAR_LENGTH | 80 |  |
-| COLUMN_AUTO_INCREMENT_INITIAL_VALUE | 81 |  |
-| COLUMN_AUTO_INCREMENT_MUST_UNSIGNED | 82 |  |
-| COLUMN_CURRENT_TIME_COUNT_LIMIT | 83 |  |
-| COLUMN_REQUIRE_DEFAULT | 84 |  |
-| COLUMN_DEFAULT_DISALLOW_VOLATILE | 85 |  |
-| COLUMN_ADD_NOT_NULL_REQUIRE_DEFAULT | 86 |  |
-| COLUMN_REQUIRE_CHARSET | 87 |  |
-| COLUMN_REQUIRE_COLLATION | 88 |  |
-| SCHEMA_BACKWARD_COMPATIBILITY | 89 |  |
-| DATABASE_DROP_EMPTY_DATABASE | 90 |  |
-| INDEX_NO_DUPLICATE_COLUMN | 91 |  |
-| INDEX_KEY_NUMBER_LIMIT | 92 |  |
-| INDEX_PK_TYPE_LIMIT | 93 |  |
-| INDEX_TYPE_NO_BLOB | 94 |  |
-| INDEX_TOTAL_NUMBER_LIMIT | 95 |  |
-| INDEX_PRIMARY_KEY_TYPE_ALLOWLIST | 96 |  |
-| INDEX_CREATE_CONCURRENTLY | 97 |  |
-| INDEX_TYPE_ALLOW_LIST | 98 |  |
-| INDEX_NOT_REDUNDANT | 99 |  |
-| SYSTEM_CHARSET_ALLOWLIST | 100 |  |
-| SYSTEM_COLLATION_ALLOWLIST | 101 |  |
-| SYSTEM_COMMENT_LENGTH | 102 |  |
-| SYSTEM_PROCEDURE_DISALLOW_CREATE | 103 |  |
-| SYSTEM_EVENT_DISALLOW_CREATE | 104 |  |
-| SYSTEM_VIEW_DISALLOW_CREATE | 105 |  |
-| SYSTEM_FUNCTION_DISALLOW_CREATE | 106 |  |
-| SYSTEM_FUNCTION_DISALLOWED_LIST | 107 |  |
-| ADVICE_ONLINE_MIGRATION | 108 |  |
-| BUILTIN_PRIOR_BACKUP_CHECK | 109 |  |
-| BUILTIN_WALK_THROUGH_CHECK | 110 |  |
-| STATEMENT_DISALLOW_TRUNCATE | 111 |  |
-| BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE | 112 |  |
-
-
- 
-
- 
-
- 
-
-
-
-<a name="store_revision-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/revision.proto
-
-
-
-<a name="bytebase-store-RevisionPayload"></a>
-
-### RevisionPayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| release | [string](#string) |  | Format: projects/{project}/releases/{release} Can be empty. |
-| file | [string](#string) |  | The file filepath. Can be empty. |
-| sheet_sha256 | [string](#string) |  | The SHA256 hash of the sheet content (hex-encoded). |
-| task_run | [string](#string) |  | The task run associated with the revision. Can be empty. Format: projects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun} |
-| type | [SchemaChangeType](#bytebase-store-SchemaChangeType) |  | The type of the revision. |
-| project | [string](#string) |  | The project that authored this revision&#39;s change — where the plan or release that produced it ran. Stamped by the server at creation from the database&#39;s then-current project; rows predating the field are backfilled from corroborated provenance (migration 3.22.5). Not a scope: revisions stay keyed by (instance, db_name) and follow the database across project transfers, while the statement&#39;s sheet stays readable under this project. Can be empty when no owner could be corroborated; such statements are unreadable and the revision carries no sheet name. |
-
-
-
-
-
- 
-
- 
-
- 
-
- 
-
-
-
-<a name="store_role-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/role.proto
-
-
-
-<a name="bytebase-store-RolePermissions"></a>
-
-### RolePermissions
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| permissions | [string](#string) | repeated |  |
-
-
-
-
-
- 
-
- 
-
- 
-
- 
-
-
-
-<a name="store_sample_instance-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/sample_instance.proto
-
-
-
-<a name="bytebase-store-SaaSSampleInstanceSetupPayload"></a>
-
-### SaaSSampleInstanceSetupPayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| project_id | [string](#string) |  |  |
-| instance_id | [string](#string) |  |  |
-| title | [string](#string) |  |  |
-| environment_id | [string](#string) | optional |  |
-| database_name | [string](#string) |  |  |
-| role_name | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="bytebase-store-SelfHostSampleInstanceSetupPayload"></a>
-
-### SelfHostSampleInstanceSetupPayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| instances | [SelfHostSampleInstanceSetupPayload.Instance](#bytebase-store-SelfHostSampleInstanceSetupPayload-Instance) | repeated |  |
-
-
-
-
-
-
-<a name="bytebase-store-SelfHostSampleInstanceSetupPayload-Instance"></a>
-
-### SelfHostSampleInstanceSetupPayload.Instance
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| instance_id | [string](#string) |  |  |
-| title | [string](#string) |  |  |
-| environment_id | [string](#string) | optional |  |
-| port_offset | [int32](#int32) |  |  |
-| database_name | [string](#string) |  |  |
-| role_name | [string](#string) |  |  |
-| project_id | [string](#string) | optional |  |
-
-
-
-
-
- 
-
- 
-
- 
-
- 
-
-
-
-<a name="store_saved_query-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/saved_query.proto
-
-
-
-<a name="bytebase-store-SavedQueryBinding"></a>
-
-### SavedQueryBinding
-One grant on a saved query. Stored in saved_query.bindings, which holds a
-protojson array of these messages at the jsonb root rather than a wrapper
-object, so the `@&gt;` containment probes the access queries run hit the GIN
-index directly.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| level | [SavedQueryBinding.Level](#bytebase-store-SavedQueryBinding-Level) |  |  |
-| members | [string](#string) | repeated | Principals in the same resource-name form the IAM policy payloads use: &#34;users/{email}&#34; and &#34;groups/{email}&#34;. The v1 API takes the binding form (&#34;user:&#34;, &#34;group:&#34;) and converts once on write, as the project policy does. Groups are named by reference and never expanded. |
-
-
-
-
-
-
-<a name="bytebase-store-SavedQueryPayload"></a>
-
-### SavedQueryPayload
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| database | [string](#string) |  | The connected database, stored as its canonical resource name: instances/{instance}/databases/{database} for a workspace instance, projects/{project}/instances/{instance}/databases/{database} for a project instance. Validated against the saved query&#39;s own project at write time; the reference is soft and may dangle after the database is deleted or transferred, degrading to &#34;no database&#34; in the UI. |
-
-
-
-
-
- 
-
-
-<a name="bytebase-store-SavedQueryBinding-Level"></a>
-
-### SavedQueryBinding.Level
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| LEVEL_UNSPECIFIED | 0 |  |
-| VIEWER | 1 |  |
-| EDITOR | 2 |  |
-
-
- 
-
- 
-
- 
-
-
-
-<a name="store_server_config-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## store/server_config.proto
-
-
-
-<a name="bytebase-store-ServerConfigPayload"></a>
-
-### ServerConfigPayload
-ServerConfigPayload stores global server-level infrastructure configuration.
-Only contains settings that are truly cross-workspace and cannot be derived
-from any workspace context (e.g., JWT signing secret).
-All other settings live in per-workspace WORKSPACE_PROFILE.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| auth_secret | [string](#string) |  | Authentication secret for token signing (32-character random string). |
-
-
-
-
-
- 
-
- 
-
- 
-
- 
-
-
-
 <a name="store_setting-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -3738,6 +2632,7 @@ All other settings live in per-workspace WORKSPACE_PROFILE.
 | range_mask | [Algorithm.RangeMask](#bytebase-store-Algorithm-RangeMask) |  |  |
 | md5_mask | [Algorithm.MD5Mask](#bytebase-store-Algorithm-MD5Mask) |  |  |
 | inner_outer_mask | [Algorithm.InnerOuterMask](#bytebase-store-Algorithm-InnerOuterMask) |  |  |
+| sha256_mask | [Algorithm.SHA256Mask](#bytebase-store-Algorithm-SHA256Mask) |  |  |
 
 
 
@@ -3770,7 +2665,7 @@ All other settings live in per-workspace WORKSPACE_PROFILE.
 | prefix_len | [int32](#int32) |  |  |
 | suffix_len | [int32](#int32) |  |  |
 | type | [Algorithm.InnerOuterMask.MaskType](#bytebase-store-Algorithm-InnerOuterMask-MaskType) |  |  |
-| substitution | [string](#string) |  |  |
+| substitution | [string](#string) |  | substitution is the string used to replace the masked portion, the max length of the string is 16 bytes. |
 
 
 
@@ -3780,7 +2675,7 @@ All other settings live in per-workspace WORKSPACE_PROFILE.
 <a name="bytebase-store-Algorithm-MD5Mask"></a>
 
 ### Algorithm.MD5Mask
-
+Deprecated for new rules; retained for backward compatibility.
 
 
 | Field | Type | Label | Description |
@@ -3818,6 +2713,17 @@ All other settings live in per-workspace WORKSPACE_PROFILE.
 | start | [int32](#int32) |  | start is the start character index (0-based) of the original value, should be less than end. Uses character indices (not byte offsets) for display-oriented masking. Example: For &#34;你好world&#34;, character index 2 refers to &#39;w&#39; (the 3rd character). |
 | end | [int32](#int32) |  | end is the end character index (exclusive) of the original value. Uses character indices (not byte offsets) for display-oriented masking. |
 | substitution | [string](#string) |  | OriginalValue[start:end) would be replaced with substitution. |
+
+
+
+
+
+
+<a name="bytebase-store-Algorithm-SHA256Mask"></a>
+
+### Algorithm.SHA256Mask
+Replaces values with their lowercase hex-encoded SHA-256 digest using a
+cryptographically random salt generated once per query execution.
 
 
 
@@ -4155,7 +3061,24 @@ sign-in configuration.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. |
+| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. Read the mode through store.MCPMode, never directly. |
+| project_limit | [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit) |  | Present exactly when capability is PROJECT_LIMITED: MCP may reach only the listed projects. |
+
+
+
+
+
+
+<a name="bytebase-store-MCPSetting-ProjectLimit"></a>
+
+### MCPSetting.ProjectLimit
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The mode: DISABLED, READ_ONLY or READ_WRITE. |
+| projects | [string](#string) | repeated | Project resource IDs. |
 
 
 
@@ -4222,7 +3145,7 @@ sign-in configuration.
 | id | [string](#string) |  | id is the uuid for semantic type. |
 | title | [string](#string) |  | the title of the semantic type, it should not be empty. |
 | description | [string](#string) |  | the description of the semantic type, it can be empty. |
-| algorithm | [Algorithm](#bytebase-store-Algorithm) |  |  |
+| algorithm | [Algorithm](#bytebase-store-Algorithm) |  | Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead. Retained as an optional fallback for backward compatibility. |
 | icon | [string](#string) |  | icon is the icon for semantic type, it can be emoji or base64 encoded image. |
 
 
@@ -4318,7 +3241,6 @@ SharePoint.
 | enable_audit_log_stdout | [bool](#bool) |  | Whether to enable audit logging to stdout in structured JSON format. Requires TEAM or ENTERPRISE license. |
 | watermark | [bool](#bool) |  | Whether to display watermark on pages. Requires ENTERPRISE license. |
 | password_restriction | [WorkspaceProfileSetting.PasswordRestriction](#bytebase-store-WorkspaceProfileSetting-PasswordRestriction) |  | Password restriction settings. |
-| access_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | The duration for access token. Default is 1 hour. |
 | enable_debug | [bool](#bool) |  | Whether debug mode is enabled. |
 | sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. |
 | query_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The query timeout duration for query and export, works for the SQL Editor and Export Center. |
@@ -4469,6 +3391,7 @@ Capability is the ceiling: a session runs at this level or lower.
 | DISABLED | 1 | MCP connections are rejected. |
 | READ_ONLY | 3 | MCP may inspect metadata and run read-only queries. (Enforced from P1b.) |
 | READ_WRITE | 4 | MCP may perform mutations, still bounded by the user&#39;s RBAC. |
+| PROJECT_LIMITED | 5 | Stored in place of the mode when project_limit is set, which then holds the mode. Releases before the limit do not know this value and refuse MCP instead of serving every project. Never a mode the API accepts. |
 
 
 
@@ -4521,6 +3444,1150 @@ Capability is the ceiling: a session runs at this level or lower.
 | PIPELINE | 1 | A more advanced database change process, including custom approval workflows and other advanced features. Default to this mode. |
 | EDITOR | 2 | A simple database change process in SQL editor. Users can execute SQL directly. |
 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_policy-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/policy.proto
+
+
+
+<a name="bytebase-store-Binding"></a>
+
+### Binding
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| role | [string](#string) |  | The role that is assigned to the members. Format: roles/{role} |
+| members | [string](#string) | repeated | Specifies the principals requesting access for a Bytebase resource. For users, the member should be: users/{email} For groups, the member should be: groups/{email} |
+| condition | [google.type.Expr](#google-type-Expr) |  | The condition that is associated with this binding. If the condition evaluates to true, then this binding applies to the current request. If the condition evaluates to false, then this binding does not apply to the current request. However, a different role binding might grant the same role to one or more of the principals in this binding. |
+
+
+
+
+
+
+<a name="bytebase-store-IamPolicy"></a>
+
+### IamPolicy
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| bindings | [Binding](#bytebase-store-Binding) | repeated | Collection of binding. A binding binds one or more members or groups to a single role. |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingExemptionPolicy"></a>
+
+### MaskingExemptionPolicy
+MaskingExemptionPolicy is the allowlist of users who can access sensitive data.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| exemptions | [MaskingExemptionPolicy.Exemption](#bytebase-store-MaskingExemptionPolicy-Exemption) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingExemptionPolicy-Exemption"></a>
+
+### MaskingExemptionPolicy.Exemption
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| members | [string](#string) | repeated | Members who bind to this exemption.
+
+Format: users/{email} or groups/{group email} |
+| condition | [google.type.Expr](#google-type-Expr) |  | The condition that is associated with this exception policy instance. The syntax and semantics of CEL are documented at https://github.com/google/cel-spec If the condition is empty, means the user can access all databases without expiration.
+
+The condition must evaluate to a bool.
+
+Support variables: resource.instance_id: the instance resource id. resource.database_name: the database name. resource.schema_name: the schema name. resource.table_name: the table name. resource.column_name: the column name. resource.semantic_type: the column semantic type id. resource.classification_level: the classification level (integer). request.time: the request time, compared against a timestamp to set an expiration.
+
+Supported operations: ==, !=: the value equals or not equals the target. in: the value matches one of the targets. &lt;, &lt;=, &gt;, &gt;=: numeric or timestamp comparison (classification_level and request.time). &amp;&amp;, ||, !: combine conditions. String helpers such as startsWith, endsWith, contains, matches, and the CEL strings extension.
+
+For example: resource.instance_id == &#34;local&#34; &amp;&amp; resource.database_name == &#34;employee&#34; &amp;&amp; request.time &lt; timestamp(&#34;2025-04-30T11:10:39.000Z&#34;) resource.semantic_type in [&#34;bb.email&#34;, &#34;bb.phone&#34;] &amp;&amp; resource.classification_level &gt;= 3 resource.instance_id == &#34;local&#34; &amp;&amp; resource.table_name.startsWith(&#34;user_&#34;) |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingRulePolicy"></a>
+
+### MaskingRulePolicy
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| rules | [MaskingRulePolicy.MaskingRule](#bytebase-store-MaskingRulePolicy-MaskingRule) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-MaskingRulePolicy-MaskingRule"></a>
+
+### MaskingRulePolicy.MaskingRule
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | A unique identifier for a node in UUID format. |
+| condition | [google.type.Expr](#google-type-Expr) |  |  |
+| semantic_type | [string](#string) |  | **Deprecated.** Deprecated: use algorithm instead. Retained for backward compatibility. |
+| algorithm | [Algorithm](#bytebase-store-Algorithm) |  | The algorithm applied when condition matches. |
+
+
+
+
+
+
+<a name="bytebase-store-Policy"></a>
+
+### Policy
+
+
+
+
+
+
+
+<a name="bytebase-store-QueryDataPolicy"></a>
+
+### QueryDataPolicy
+QueryDataPolicy is the policy configuration for querying data in the SQL Editor.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| maximum_result_rows | [int32](#int32) |  | Support both project-level and workspace-level. The maximum number of rows to return in the SQL editor. The default value &lt;= 0, means no limit. |
+| disable_copy_data | [bool](#bool) |  | workspace-level policy Disable copying data. |
+| allow_admin_data_source | [bool](#bool) |  | workspace-level policy Allow using the admin data source to query in the SQL editor. |
+| disable_download | [bool](#bool) |  | workspace-level policy Hide the Download export destination in the SQL Editor. Exports can still go to a configured storage destination such as SharePoint. The Export API does not check this setting. |
+| disallow_ddl | [bool](#bool) |  | ================ Deprecate following fields. Disallow running DDL statements in the SQL editor. |
+| disallow_dml | [bool](#bool) |  | Disallow running DML statements in the SQL editor. |
+
+
+
+
+
+
+<a name="bytebase-store-ReviewAIPolicy"></a>
+
+### ReviewAIPolicy
+ReviewAIPolicy holds the natural-language policy the AI review judges a
+change against. Both levels apply: the workspace policy and the project
+policy both reach the reviewer, and the project policy wins where they
+conflict.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| content | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-ReviewRulePolicy"></a>
+
+### ReviewRulePolicy
+ReviewRulePolicy is the standard review rule switch. The nearest policy
+wins: the project&#39;s if it has one, else the workspace&#39;s, else every rule.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| rules | [ReviewRuleType](#bytebase-store-ReviewRuleType) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-RolloutPolicy"></a>
+
+### RolloutPolicy
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| automatic | [bool](#bool) |  |  |
+| roles | [string](#string) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-TagPolicy"></a>
+
+### TagPolicy
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| tags | [TagPolicy.TagsEntry](#bytebase-store-TagPolicy-TagsEntry) | repeated | tags is the key-value map for resources. For example, the environment resource can have the SQL review config tag, such as &#34;bb.tag.review_config&#34;: &#34;reviewConfigs/{review config resource id}&#34;. |
+
+
+
+
+
+
+<a name="bytebase-store-TagPolicy-TagsEntry"></a>
+
+### TagPolicy.TagsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [string](#string) |  |  |
+
+
+
+
+
+ 
+
+
+<a name="bytebase-store-Policy-Resource"></a>
+
+### Policy.Resource
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| RESOURCE_UNSPECIFIED | 0 |  |
+| WORKSPACE | 1 |  |
+| ENVIRONMENT | 2 |  |
+| PROJECT | 3 |  |
+
+
+
+<a name="bytebase-store-Policy-Type"></a>
+
+### Policy.Type
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| TYPE_UNSPECIFIED | 0 |  |
+| ROLLOUT | 1 |  |
+| MASKING_EXEMPTION | 2 |  |
+| QUERY_DATA | 3 |  |
+| MASKING_RULE | 4 |  |
+| IAM | 5 |  |
+| TAG | 6 |  |
+| REVIEW_RULE | 7 |  |
+| REVIEW_AI | 8 |  |
+
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_project-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/project.proto
+
+
+
+<a name="bytebase-store-Label"></a>
+
+### Label
+Label represents a categorization tag that can be applied to issues.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| value | [string](#string) |  | The display text of the label. |
+| color | [google.type.Color](#google-type-Color) |  | The color for the label. |
+| group | [string](#string) |  | Optional group name for organizing related labels. |
+
+
+
+
+
+
+<a name="bytebase-store-Project"></a>
+
+### Project
+Project contains settings and configuration for a Bytebase project.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| issue_labels | [Label](#bytebase-store-Label) | repeated | Available labels that can be applied to issues in this project. |
+| force_issue_labels | [bool](#bool) |  | Force issue labels to be used when creating an issue. |
+| enforce_issue_title | [bool](#bool) |  | Enforce issue title created by user instead of generated by Bytebase. |
+| postgres_database_tenant_mode | [bool](#bool) |  | Whether to enable the database tenant mode for PostgreSQL. If enabled, the issue will be created with the prepend &#34;set role &lt;db_owner&gt;&#34; statement. |
+| allow_self_approval | [bool](#bool) |  | Whether to allow the issue creator to self-approve the issue. |
+| execution_retry_policy | [Project.ExecutionRetryPolicy](#bytebase-store-Project-ExecutionRetryPolicy) |  | Configuration for automatic retry on task execution failures. |
+| ci_sampling_size | [int32](#int32) |  | The maximum number of databases to sample during CI data validation and SQL review. If not specified, sampling is disabled, resulting in a full validation. |
+| parallel_tasks_per_rollout | [int32](#int32) |  | The maximum number of parallel tasks to run during the rollout. |
+| labels | [Project.LabelsEntry](#bytebase-store-Project-LabelsEntry) | repeated | Labels are key-value pairs that can be attached to the project. For example, { &#34;environment&#34;: &#34;production&#34;, &#34;team&#34;: &#34;backend&#34; } |
+| enforce_sql_review | [bool](#bool) |  | Whether to enforce SQL review checks to pass before issue creation. If enabled, issues cannot be created when SQL review finds errors. |
+| require_issue_approval | [bool](#bool) |  | Whether issue approval is required before proceeding with rollout. |
+| require_plan_check_no_error | [bool](#bool) |  | Whether to block rollout when plan check finds errors. |
+| allow_request_role | [bool](#bool) |  |  |
+| data_classification_config_id | [string](#string) |  | The data classification configuration ID for the project. |
+| allow_just_in_time_access | [bool](#bool) |  | Once enabled, users can request and use the just-in-time access in the SQL Editor. |
+| allow_last_plan_editor_approval | [bool](#bool) |  | Whether to allow the last Plan editor to approve a database change issue. |
+| export_setting | [Project.ExportSetting](#bytebase-store-Project-ExportSetting) |  | Destinations offered for this project&#39;s exports. |
+
+
+
+
+
+
+<a name="bytebase-store-Project-ExecutionRetryPolicy"></a>
+
+### Project.ExecutionRetryPolicy
+ExecutionRetryPolicy defines retry behavior for failed task executions.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| maximum_retries | [int32](#int32) |  | The maximum number of retry attempts for lock timeout errors. |
+
+
+
+
+
+
+<a name="bytebase-store-Project-ExportSetting"></a>
+
+### Project.ExportSetting
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| sharepoint | [Project.SharePointDestination](#bytebase-store-Project-SharePointDestination) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-Project-LabelsEntry"></a>
+
+### Project.LabelsEntry
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| key | [string](#string) |  |  |
+| value | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-Project-SharePointDestination"></a>
+
+### Project.SharePointDestination
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| url | [string](#string) |  | The canonical URL of a SharePoint document library root or folder. |
+
+
+
+
+
+ 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_project_webhook-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/project_webhook.proto
+
+
+
+<a name="bytebase-store-Activity"></a>
+
+### Activity
+Activity types for webhook notifications.
+
+
+
+
+
+
+<a name="bytebase-store-ProjectWebhook"></a>
+
+### ProjectWebhook
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| type | [WebhookType](#bytebase-store-WebhookType) |  | Webhook type. |
+| title | [string](#string) |  | Webhook title. |
+| url | [string](#string) |  | Webhook URL. |
+| activities | [Activity.Type](#bytebase-store-Activity-Type) | repeated | List of activities that trigger this webhook. |
+| direct_message | [bool](#bool) |  | If direct_message is set, the notification is sent directly to the persons and url will be ignored. IM integration setting should be set for this function to work. |
+
+
+
+
+
+ 
+
+
+<a name="bytebase-store-Activity-Type"></a>
+
+### Activity.Type
+Activity type enumeration.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| TYPE_UNSPECIFIED | 0 | Unspecified type. |
+| ISSUE_CREATED | 10 | ISSUE_CREATED represents a new issue creation event. |
+| ISSUE_APPROVAL_REQUESTED | 11 | ISSUE_APPROVAL_REQUESTED represents an approval request event. |
+| ISSUE_SENT_BACK | 12 | ISSUE_SENT_BACK represents an issue being sent back by an approver. |
+| PIPELINE_FAILED | 13 | PIPELINE_FAILED represents a pipeline failure event. |
+| PIPELINE_COMPLETED | 14 | PIPELINE_COMPLETED represents a pipeline completion event. |
+| ISSUE_APPROVED | 15 | ISSUE_APPROVED represents an issue being fully approved. |
+
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_query_history-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/query_history.proto
+
+
+
+<a name="bytebase-store-QueryHistoryPayload"></a>
+
+### QueryHistoryPayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| error | [string](#string) | optional |  |
+| duration | [google.protobuf.Duration](#google-protobuf-Duration) |  |  |
+
+
+
+
+
+ 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_release-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/release.proto
+
+
+
+<a name="bytebase-store-ReleasePayload"></a>
+
+### ReleasePayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| files | [ReleasePayload.File](#bytebase-store-ReleasePayload-File) | repeated |  |
+| vcs_source | [ReleasePayload.VCSSource](#bytebase-store-ReleasePayload-VCSSource) |  |  |
+| type | [SchemaChangeType](#bytebase-store-SchemaChangeType) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-ReleasePayload-File"></a>
+
+### ReleasePayload.File
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| path | [string](#string) |  | The path of the file, e.g., `2.2/V0001_create_table.sql`. |
+| sheet_sha256 | [string](#string) |  | The SHA256 hash of the sheet content (hex-encoded). |
+| version | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-ReleasePayload-VCSSource"></a>
+
+### ReleasePayload.VCSSource
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| vcs_type | [VCSType](#bytebase-store-VCSType) |  |  |
+| url | [string](#string) |  |  |
+| commit_sha | [string](#string) |  |  |
+| branch | [string](#string) |  |  |
+| commit_title | [string](#string) |  |  |
+| author_name | [string](#string) |  |  |
+| author_login | [string](#string) |  |  |
+| pull_request | [ReleasePayload.VCSSource.PullRequest](#bytebase-store-ReleasePayload-VCSSource-PullRequest) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-ReleasePayload-VCSSource-PullRequest"></a>
+
+### ReleasePayload.VCSSource.PullRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| url | [string](#string) |  |  |
+| number | [int64](#int64) |  |  |
+| title | [string](#string) |  |  |
+
+
+
+
+
+ 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_review_config-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/review_config.proto
+
+
+
+<a name="bytebase-store-ReviewConfigPayload"></a>
+
+### ReviewConfigPayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| sql_review_rules | [SQLReviewRule](#bytebase-store-SQLReviewRule) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-SQLReviewRule"></a>
+
+### SQLReviewRule
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| type | [SQLReviewRule.Type](#bytebase-store-SQLReviewRule-Type) |  |  |
+| level | [SQLReviewRule.Level](#bytebase-store-SQLReviewRule-Level) |  |  |
+| naming_payload | [SQLReviewRule.NamingRulePayload](#bytebase-store-SQLReviewRule-NamingRulePayload) |  |  |
+| number_payload | [SQLReviewRule.NumberRulePayload](#bytebase-store-SQLReviewRule-NumberRulePayload) |  |  |
+| string_array_payload | [SQLReviewRule.StringArrayRulePayload](#bytebase-store-SQLReviewRule-StringArrayRulePayload) |  |  |
+| comment_convention_payload | [SQLReviewRule.CommentConventionRulePayload](#bytebase-store-SQLReviewRule-CommentConventionRulePayload) |  |  |
+| string_payload | [SQLReviewRule.StringRulePayload](#bytebase-store-SQLReviewRule-StringRulePayload) |  |  |
+| naming_case_payload | [SQLReviewRule.NamingCaseRulePayload](#bytebase-store-SQLReviewRule-NamingCaseRulePayload) |  |  |
+| engine | [Engine](#bytebase-store-Engine) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SQLReviewRule-CommentConventionRulePayload"></a>
+
+### SQLReviewRule.CommentConventionRulePayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| required | [bool](#bool) |  |  |
+| max_length | [int32](#int32) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SQLReviewRule-NamingCaseRulePayload"></a>
+
+### SQLReviewRule.NamingCaseRulePayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| upper | [bool](#bool) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SQLReviewRule-NamingRulePayload"></a>
+
+### SQLReviewRule.NamingRulePayload
+Payload message types for SQL review rules
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| max_length | [int32](#int32) |  |  |
+| format | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SQLReviewRule-NumberRulePayload"></a>
+
+### SQLReviewRule.NumberRulePayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| number | [int32](#int32) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SQLReviewRule-StringArrayRulePayload"></a>
+
+### SQLReviewRule.StringArrayRulePayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| list | [string](#string) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-SQLReviewRule-StringRulePayload"></a>
+
+### SQLReviewRule.StringRulePayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| value | [string](#string) |  |  |
+
+
+
+
+
+ 
+
+
+<a name="bytebase-store-SQLReviewRule-Level"></a>
+
+### SQLReviewRule.Level
+The severity level for SQL review rules.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| LEVEL_UNSPECIFIED | 0 | Unspecified level. |
+| ERROR | 1 | Rule violation is an error. |
+| WARNING | 2 | Rule violation is a warning. |
+
+
+
+<a name="bytebase-store-SQLReviewRule-Type"></a>
+
+### SQLReviewRule.Type
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| TYPE_UNSPECIFIED | 0 |  |
+| ENGINE_MYSQL_USE_INNODB | 1 |  |
+| NAMING_FULLY_QUALIFIED | 2 |  |
+| NAMING_TABLE | 3 |  |
+| NAMING_COLUMN | 4 |  |
+| NAMING_INDEX_PK | 5 |  |
+| NAMING_INDEX_UK | 6 |  |
+| NAMING_INDEX_FK | 7 |  |
+| NAMING_INDEX_IDX | 8 |  |
+| NAMING_COLUMN_AUTO_INCREMENT | 9 |  |
+| NAMING_TABLE_NO_KEYWORD | 10 |  |
+| NAMING_IDENTIFIER_NO_KEYWORD | 11 |  |
+| NAMING_IDENTIFIER_CASE | 12 |  |
+| STATEMENT_SELECT_NO_SELECT_ALL | 13 |  |
+| STATEMENT_WHERE_REQUIRE_SELECT | 14 |  |
+| STATEMENT_WHERE_REQUIRE_UPDATE_DELETE | 15 |  |
+| STATEMENT_WHERE_NO_LEADING_WILDCARD_LIKE | 16 |  |
+| STATEMENT_DISALLOW_ON_DEL_CASCADE | 17 |  |
+| STATEMENT_DISALLOW_RM_TBL_CASCADE | 18 |  |
+| STATEMENT_DISALLOW_COMMIT | 19 |  |
+| STATEMENT_DISALLOW_LIMIT | 20 |  |
+| STATEMENT_DISALLOW_ORDER_BY | 21 |  |
+| STATEMENT_MERGE_ALTER_TABLE | 22 |  |
+| STATEMENT_INSERT_ROW_LIMIT | 23 |  |
+| STATEMENT_INSERT_MUST_SPECIFY_COLUMN | 24 |  |
+| STATEMENT_INSERT_DISALLOW_ORDER_BY_RAND | 25 |  |
+| STATEMENT_AFFECTED_ROW_LIMIT | 26 |  |
+| STATEMENT_DML_DRY_RUN | 27 |  |
+| STATEMENT_DISALLOW_ADD_COLUMN_WITH_DEFAULT | 28 |  |
+| STATEMENT_ADD_CHECK_NOT_VALID | 29 |  |
+| STATEMENT_ADD_FOREIGN_KEY_NOT_VALID | 30 |  |
+| STATEMENT_DISALLOW_ADD_NOT_NULL | 31 |  |
+| STATEMENT_CREATE_SPECIFY_SCHEMA | 33 |  |
+| STATEMENT_CHECK_SET_ROLE_VARIABLE | 34 |  |
+| STATEMENT_WHERE_NO_EQUAL_NULL | 37 |  |
+| STATEMENT_WHERE_DISALLOW_FUNCTIONS_AND_CALCULATIONS | 38 |  |
+| STATEMENT_WHERE_MAXIMUM_LOGICAL_OPERATOR_COUNT | 40 |  |
+| STATEMENT_MAXIMUM_STATEMENTS_IN_TRANSACTION | 43 |  |
+| STATEMENT_NON_TRANSACTIONAL | 45 |  |
+| STATEMENT_ADD_COLUMN_WITHOUT_POSITION | 46 |  |
+| STATEMENT_DISALLOW_OFFLINE_DDL | 47 |  |
+| STATEMENT_DISALLOW_CROSS_DB_QUERIES | 48 |  |
+| STATEMENT_MAX_EXECUTION_TIME | 49 |  |
+| STATEMENT_REQUIRE_ALGORITHM_OPTION | 50 |  |
+| STATEMENT_REQUIRE_LOCK_OPTION | 51 |  |
+| STATEMENT_OBJECT_OWNER_CHECK | 52 |  |
+| TABLE_REQUIRE_PK | 53 |  |
+| TABLE_NO_FOREIGN_KEY | 54 |  |
+| TABLE_DROP_NAMING_CONVENTION | 55 |  |
+| TABLE_COMMENT | 56 |  |
+| TABLE_DISALLOW_PARTITION | 57 |  |
+| TABLE_DISALLOW_TRIGGER | 58 |  |
+| TABLE_NO_DUPLICATE_INDEX | 59 |  |
+| TABLE_TEXT_FIELDS_TOTAL_LENGTH | 60 |  |
+| TABLE_DISALLOW_SET_CHARSET | 61 |  |
+| TABLE_DISALLOW_DDL | 62 |  |
+| TABLE_DISALLOW_DML | 63 |  |
+| TABLE_LIMIT_SIZE | 64 |  |
+| TABLE_REQUIRE_CHARSET | 65 |  |
+| TABLE_REQUIRE_COLLATION | 66 |  |
+| COLUMN_REQUIRED | 67 |  |
+| COLUMN_NO_NULL | 68 |  |
+| COLUMN_DISALLOW_CHANGE_TYPE | 69 |  |
+| COLUMN_SET_DEFAULT_FOR_NOT_NULL | 70 |  |
+| COLUMN_DISALLOW_CHANGE | 71 |  |
+| COLUMN_DISALLOW_CHANGING_ORDER | 72 |  |
+| COLUMN_DISALLOW_DROP | 73 |  |
+| COLUMN_DISALLOW_DROP_IN_INDEX | 74 |  |
+| COLUMN_COMMENT | 75 |  |
+| COLUMN_AUTO_INCREMENT_MUST_INTEGER | 76 |  |
+| COLUMN_TYPE_DISALLOW_LIST | 77 |  |
+| COLUMN_DISALLOW_SET_CHARSET | 78 |  |
+| COLUMN_MAXIMUM_CHARACTER_LENGTH | 79 |  |
+| COLUMN_MAXIMUM_VARCHAR_LENGTH | 80 |  |
+| COLUMN_AUTO_INCREMENT_INITIAL_VALUE | 81 |  |
+| COLUMN_AUTO_INCREMENT_MUST_UNSIGNED | 82 |  |
+| COLUMN_CURRENT_TIME_COUNT_LIMIT | 83 |  |
+| COLUMN_REQUIRE_DEFAULT | 84 |  |
+| COLUMN_DEFAULT_DISALLOW_VOLATILE | 85 |  |
+| COLUMN_ADD_NOT_NULL_REQUIRE_DEFAULT | 86 |  |
+| COLUMN_REQUIRE_CHARSET | 87 |  |
+| COLUMN_REQUIRE_COLLATION | 88 |  |
+| SCHEMA_BACKWARD_COMPATIBILITY | 89 |  |
+| DATABASE_DROP_EMPTY_DATABASE | 90 |  |
+| INDEX_NO_DUPLICATE_COLUMN | 91 |  |
+| INDEX_KEY_NUMBER_LIMIT | 92 |  |
+| INDEX_PK_TYPE_LIMIT | 93 |  |
+| INDEX_TYPE_NO_BLOB | 94 |  |
+| INDEX_TOTAL_NUMBER_LIMIT | 95 |  |
+| INDEX_PRIMARY_KEY_TYPE_ALLOWLIST | 96 |  |
+| INDEX_CREATE_CONCURRENTLY | 97 |  |
+| INDEX_TYPE_ALLOW_LIST | 98 |  |
+| INDEX_NOT_REDUNDANT | 99 |  |
+| SYSTEM_CHARSET_ALLOWLIST | 100 |  |
+| SYSTEM_COLLATION_ALLOWLIST | 101 |  |
+| SYSTEM_COMMENT_LENGTH | 102 |  |
+| SYSTEM_PROCEDURE_DISALLOW_CREATE | 103 |  |
+| SYSTEM_EVENT_DISALLOW_CREATE | 104 |  |
+| SYSTEM_VIEW_DISALLOW_CREATE | 105 |  |
+| SYSTEM_FUNCTION_DISALLOW_CREATE | 106 |  |
+| SYSTEM_FUNCTION_DISALLOWED_LIST | 107 |  |
+| ADVICE_ONLINE_MIGRATION | 108 |  |
+| BUILTIN_PRIOR_BACKUP_CHECK | 109 |  |
+| BUILTIN_WALK_THROUGH_CHECK | 110 |  |
+| STATEMENT_DISALLOW_TRUNCATE | 111 |  |
+| BUILTIN_STATEMENT_MAXIMUM_SQL_SIZE | 112 |  |
+
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_review_run-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/review_run.proto
+
+
+
+<a name="bytebase-store-ReviewRun"></a>
+
+### ReviewRun
+ReviewRun is the status slot of the review on one issue. Results live in
+issue comments; the run carries none.
+
+
+
+
+
+
+<a name="bytebase-store-ReviewRunPayload"></a>
+
+### ReviewRunPayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| error | [string](#string) |  | Fatal execution error for the FAILED status, e.g. &#34;metadata not synced: instances/prod/databases/db1, db2, db3 (&#43;497 more)&#34;. Written by the executor or by the reaper. |
+| approval_input_version | [int64](#int64) |  | The plan&#39;s PlanConfig.approval_input_version when the slot was reset: the version of the plan&#39;s SQL this run reviews. Completion keeps it. |
+| code | [google.rpc.Code](#google-rpc-Code) |  | The kind of failure behind `error`, for the FAILED status. Unset when the failure fits no more specific code. |
+
+
+
+
+
+ 
+
+
+<a name="bytebase-store-ReviewRun-Status"></a>
+
+### ReviewRun.Status
+Strictly 1:1 with the status CHECK constraint — no unpersisted values.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| STATUS_UNSPECIFIED | 0 |  |
+| AVAILABLE | 1 |  |
+| RUNNING | 2 |  |
+| DONE | 3 |  |
+| FAILED | 4 |  |
+
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_revision-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/revision.proto
+
+
+
+<a name="bytebase-store-RevisionPayload"></a>
+
+### RevisionPayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| release | [string](#string) |  | Format: projects/{project}/releases/{release} Can be empty. |
+| file | [string](#string) |  | The file filepath. Can be empty. |
+| sheet_sha256 | [string](#string) |  | The SHA256 hash of the sheet content (hex-encoded). |
+| task_run | [string](#string) |  | The task run associated with the revision. Can be empty. Format: projects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun} |
+| type | [SchemaChangeType](#bytebase-store-SchemaChangeType) |  | The type of the revision. |
+| project | [string](#string) |  | The project that authored this revision&#39;s change — where the plan or release that produced it ran. Stamped by the server at creation from the database&#39;s then-current project; rows predating the field are backfilled from corroborated provenance (migration 3.22.5). Not a scope: revisions stay keyed by (instance, db_name) and follow the database across project transfers, while the statement&#39;s sheet stays readable under this project. Can be empty when no owner could be corroborated; such statements are unreadable and the revision carries no sheet name. |
+
+
+
+
+
+ 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_role-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/role.proto
+
+
+
+<a name="bytebase-store-RolePermissions"></a>
+
+### RolePermissions
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| permissions | [string](#string) | repeated |  |
+
+
+
+
+
+ 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_sample_instance-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/sample_instance.proto
+
+
+
+<a name="bytebase-store-SaaSSampleInstanceSetupPayload"></a>
+
+### SaaSSampleInstanceSetupPayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| project_id | [string](#string) |  |  |
+| instance_id | [string](#string) |  |  |
+| title | [string](#string) |  |  |
+| environment_id | [string](#string) | optional |  |
+| database_name | [string](#string) |  |  |
+| role_name | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-SelfHostSampleInstanceSetupPayload"></a>
+
+### SelfHostSampleInstanceSetupPayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| instances | [SelfHostSampleInstanceSetupPayload.Instance](#bytebase-store-SelfHostSampleInstanceSetupPayload-Instance) | repeated |  |
+
+
+
+
+
+
+<a name="bytebase-store-SelfHostSampleInstanceSetupPayload-Instance"></a>
+
+### SelfHostSampleInstanceSetupPayload.Instance
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| instance_id | [string](#string) |  |  |
+| title | [string](#string) |  |  |
+| environment_id | [string](#string) | optional |  |
+| port_offset | [int32](#int32) |  |  |
+| database_name | [string](#string) |  |  |
+| role_name | [string](#string) |  |  |
+| project_id | [string](#string) | optional |  |
+
+
+
+
+
+ 
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_saved_query-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/saved_query.proto
+
+
+
+<a name="bytebase-store-SavedQueryBinding"></a>
+
+### SavedQueryBinding
+One grant on a saved query. Stored in saved_query.bindings, which holds a
+protojson array of these messages at the jsonb root rather than a wrapper
+object, so the `@&gt;` containment probes the access queries run hit the GIN
+index directly.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| level | [SavedQueryBinding.Level](#bytebase-store-SavedQueryBinding-Level) |  |  |
+| members | [string](#string) | repeated | Principals in the same resource-name form the IAM policy payloads use: &#34;users/{email}&#34; and &#34;groups/{email}&#34;. The v1 API takes the binding form (&#34;user:&#34;, &#34;group:&#34;) and converts once on write, as the project policy does. Groups are named by reference and never expanded. |
+
+
+
+
+
+
+<a name="bytebase-store-SavedQueryPayload"></a>
+
+### SavedQueryPayload
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| database | [string](#string) |  | The connected database, stored as its canonical resource name: instances/{instance}/databases/{database} for a workspace instance, projects/{project}/instances/{instance}/databases/{database} for a project instance. Validated against the saved query&#39;s own project at write time; the reference is soft and may dangle after the database is deleted or transferred, degrading to &#34;no database&#34; in the UI. |
+
+
+
+
+
+ 
+
+
+<a name="bytebase-store-SavedQueryBinding-Level"></a>
+
+### SavedQueryBinding.Level
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| LEVEL_UNSPECIFIED | 0 |  |
+| VIEWER | 1 |  |
+| EDITOR | 2 |  |
+
+
+ 
+
+ 
+
+ 
+
+
+
+<a name="store_server_config-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/server_config.proto
+
+
+
+<a name="bytebase-store-ServerConfigPayload"></a>
+
+### ServerConfigPayload
+ServerConfigPayload stores global server-level infrastructure configuration.
+Only contains settings that are truly cross-workspace and cannot be derived
+from any workspace context (e.g., JWT signing secret).
+All other settings live in per-workspace WORKSPACE_PROFILE.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| auth_secret | [string](#string) |  | Authentication secret for token signing (32-character random string). |
+
+
+
+
+
+ 
 
  
 
@@ -4602,6 +4669,32 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | instance_count | [int32](#int32) |  |  |
 | stripe_subscription_id | [string](#string) |  | Stripe integration |
 | stripe_customer_id | [string](#string) |  |  |
+| cloud_checkout_id | [string](#string) |  | A Cloud checkout reserves the row before contacting Stripe. Its ID binds retries and payment events to a single checkout, even across replicas. |
+| stripe_checkout_session_id | [string](#string) |  | Only present during checkout. While pending, status is unspecified, seat is the requested total and expires_at is the session deadline. |
+| pending_seat | [int32](#int32) |  | Requested total for an edit, including the allowance. The confirmed seat count stays in seat until payment, or the end of the paid term for a reduction. |
+| cloud_order | [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder) |  |  |
+| previous_cloud_order | [SubscriptionPayload.CloudOrder](#bytebase-store-SubscriptionPayload-CloudOrder) |  | Keep the confirmed order intact until the provider settles a seat edit. |
+| cloud_seat_price | [int64](#int64) |  | Price per additional seat in USD cents per month at the time of purchase. |
+| cloud_cancel_pending | [bool](#bool) |  | Blocks competing edits while cancellation is awaiting a provider response. |
+| cloud_cancel_at_period_end | [bool](#bool) |  | Scheduling cancellation must not erase a seat change if cancellation is reversed. |
+
+
+
+
+
+
+<a name="bytebase-store-SubscriptionPayload-CloudOrder"></a>
+
+### SubscriptionPayload.CloudOrder
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| id | [string](#string) |  | Retry key linking an invoice to the checkout or a particular seat edit. |
+| buyer | [string](#string) |  |  |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| effective_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | A pending reduction has no effective time until Stripe accepts the change. |
 
 
 
@@ -4633,6 +4726,7 @@ Serialized as JSONB in the subscription table&#39;s payload column.
 | PLAN_UNSPECIFIED | 0 |  |
 | TEAM | 1 |  |
 | ENTERPRISE | 2 |  |
+| CLOUD | 3 | Paid seat capacity, not a license or a change of feature tier. |
 
 
 
@@ -4678,6 +4772,60 @@ Task is the metadata for database operation tasks.
 | sheet_sha256 | [string](#string) |  | The SHA256 hash of a single sheet content (hex-encoded). Used for non-release tasks. |
 | release | [string](#string) |  | The release resource name: projects/{project}/releases/{release}. Used for GitOps release-based tasks that execute multiple files. |
 | enable_prior_backup | [bool](#bool) |  | Whether to create an automatic backup before applying changes. |
+| skipper | [string](#string) |  | The email of the user who skipped the task. |
+| skip_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the task was skipped. |
+| release_state | [Task.ReleaseState](#bytebase-store-Task-ReleaseState) |  | The release&#39;s file state on the task&#39;s database when the task was created. Set only for tasks of a versioned release. |
+
+
+
+
+
+
+<a name="bytebase-store-Task-ReleaseState"></a>
+
+### Task.ReleaseState
+A preview: the run reads the database&#39;s revisions again when it starts.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| pending_ranges | [Task.ReleaseState.Range](#bytebase-store-Task-ReleaseState-Range) | repeated | The release&#39;s files the task will apply, as half-open ranges of positions in the release&#39;s file list, ascending. Every other file&#39;s version was applied: the database had a live VERSIONED revision with it. |
+| applied_count | [int32](#int32) |  | The number of the release&#39;s versions already applied. |
+| compute_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the state was computed. |
+| deleted_revisions | [Task.ReleaseState.DeletedRevision](#bytebase-store-Task-ReleaseState-DeletedRevision) | repeated | The versions to apply that had a deleted revision, in release order. |
+
+
+
+
+
+
+<a name="bytebase-store-Task-ReleaseState-DeletedRevision"></a>
+
+### Task.ReleaseState.DeletedRevision
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| version | [string](#string) |  |  |
+| delete_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The newest deletion&#39;s time and the deleter&#39;s email. |
+| deleter | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="bytebase-store-Task-ReleaseState-Range"></a>
+
+### Task.ReleaseState.Range
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| start | [int32](#int32) |  |  |
+| end | [int32](#int32) |  |  |
 
 
 
@@ -5310,12 +5458,26 @@ WorkspacePayload stores workspace-level metadata.
 | ----- | ---- | ----- | ----------- |
 | title | [string](#string) |  |  |
 | logo | [string](#string) |  |  |
+| pricing_version | [WorkspacePayload.PricingVersion](#bytebase-store-WorkspacePayload-PricingVersion) |  |  |
 
 
 
 
 
  
+
+
+<a name="bytebase-store-WorkspacePayload-PricingVersion"></a>
+
+### WorkspacePayload.PricingVersion
+CLOUD pins the Cloud model. Without a marker, SaaS honors an existing
+signed paid or trial license until it expires.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| PRICING_VERSION_UNSPECIFIED | 0 |  |
+| CLOUD | 1 |  |
+
 
  
 

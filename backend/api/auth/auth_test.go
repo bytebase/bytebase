@@ -61,10 +61,10 @@ func TestCheckTokenAudience(t *testing.T) {
 	})
 }
 
-// TestMCPMethodClassOfProcedure pins that the classification the gate enforces
+// TestMCPAnnotationsOfProcedure pins that the classification the gate enforces
 // is read from the annotation on the RPC, and that an unresolvable procedure
 // is an error rather than a quiet "unclassified".
-func TestMCPMethodClassOfProcedure(t *testing.T) {
+func TestMCPAnnotationsOfProcedure(t *testing.T) {
 	for _, tc := range []struct {
 		procedure string
 		want      v1pb.MCPMethodClass
@@ -84,7 +84,7 @@ func TestMCPMethodClassOfProcedure(t *testing.T) {
 		// that cannot list projects cannot reach a database at all.
 		{"/bytebase.v1.ProjectService/ListProjects", v1pb.MCPMethodClass_READ},
 	} {
-		got, err := MCPMethodClassOfProcedure(tc.procedure)
+		got, _, err := MCPAnnotationsOfProcedure(tc.procedure)
 		require.NoError(t, err, tc.procedure)
 		require.Equal(t, tc.want, got, tc.procedure)
 	}
@@ -94,7 +94,7 @@ func TestMCPMethodClassOfProcedure(t *testing.T) {
 		"/bytebase.v1.NoSuchService/Login",
 		"/bytebase.v1.AuthService/NoSuchMethod",
 	} {
-		_, err := MCPMethodClassOfProcedure(procedure)
+		_, _, err := MCPAnnotationsOfProcedure(procedure)
 		require.Error(t, err, "%q must not resolve to a classification", procedure)
 	}
 }

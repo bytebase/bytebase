@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -50,8 +51,9 @@ const (
 	// instead of the audience.
 	TokenUseMCP      = "mcp"
 	apiTokenDuration = 1 * time.Hour
-	// DefaultAccessTokenDuration is the default access token expiration duration.
-	DefaultAccessTokenDuration = 1 * time.Hour
+	// AccessTokenDuration is the lifetime of web access tokens, and the longest
+	// any access token is accepted for after it was issued.
+	AccessTokenDuration = 1 * time.Hour
 	// OAuth2AccessTokenDuration is the lifetime of OAuth2 (MCP) access tokens,
 	// minted by the oauth2 token endpoint. It also bounds how long legacy
 	// bb.oauth2.access acceptance at /mcp outlives an upgrade: nothing mints
@@ -107,7 +109,7 @@ func (in *APIAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFun
 		}
 		ctx = context.WithValue(ctx, common.AuthContextKey, authContext)
 
-		user, workspaceID, err := in.getUserConnect(ctx, accessTokenStr)
+		user, claims, err := in.getUserConnect(ctx, accessTokenStr)
 		if err != nil {
 			if IsAuthenticationSkipped(req.Spec().Procedure, authContext) {
 				return next(ctx, req)
@@ -115,8 +117,9 @@ func (in *APIAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFun
 			return nil, err
 		}
 
+		authContext.FederatedIdentity = claims.federatedIdentity()
 		ctx = context.WithValue(ctx, common.UserContextKey, user)
-		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, workspaceID)
+		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, claims.WorkspaceID)
 		return next(ctx, req)
 	}
 }
@@ -151,6 +154,7 @@ func (in *APIAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandler
 		}
 
 		in.profile.LastActiveTS.Store(time.Now().Unix())
+		authContext.FederatedIdentity = claims.federatedIdentity()
 		ctx = context.WithValue(ctx, common.UserContextKey, user)
 		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, claims.WorkspaceID)
 
@@ -162,21 +166,34 @@ func (in *APIAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandler
 		return next(ctx, &authStreamingConn{
 			StreamingHandlerConn: conn,
 			tokenExpiry:          tokenExpiry,
+			checkUser: func() error {
+				return in.CheckUser(ctx, claims.Subject, claims.WorkspaceID)
+			},
 		})
 	}
 }
 
-// authStreamingConn wraps a streaming connection to check token expiry on every received message.
+// authStreamingConn wraps a streaming connection to check the token expiry and
+// the user on every received message.
 type authStreamingConn struct {
 	connect.StreamingHandlerConn
 	tokenExpiry time.Time
+	checkUser   func() error
 }
 
 func (c *authStreamingConn) Receive(msg any) error {
-	if !c.tokenExpiry.IsZero() && time.Now().After(c.tokenExpiry) {
-		return connect.NewError(connect.CodeUnauthenticated, errs.New("access token expired"))
+	if err := c.StreamingHandlerConn.Receive(msg); err != nil {
+		return err
 	}
-	return c.StreamingHandlerConn.Receive(msg)
+	// Receive can wait for hours, so only a check made after it returns covers
+	// the message.
+	if !c.tokenExpiry.IsZero() && time.Now().After(c.tokenExpiry) {
+		return connect.NewError(connect.CodeUnauthenticated, errs.New("access token expired, please retry"))
+	}
+	if err := c.checkUser(); err != nil {
+		return connect.NewError(connect.CodeUnauthenticated, err)
+	}
+	return nil
 }
 
 // isMCPProvenance reports whether parsed claims identify a token minted by
@@ -251,12 +268,25 @@ func (in *APIAuthInterceptor) authenticate(ctx context.Context, accessTokenStr s
 	if err := checkTokenAudience(claims); err != nil {
 		return nil, nil, err
 	}
+	expiry, err := AccessTokenExpiry(claims)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Open streams end at claims.ExpiresAt.
+	claims.ExpiresAt = jwt.NewNumericDate(expiry)
 
 	user, err := resolvePrincipal(ctx, in.store, in.profile, claims.Subject, claims.WorkspaceID)
 	if err != nil {
 		return nil, nil, err
 	}
 	return user, claims, nil
+}
+
+// CheckUser reports an error when the user behind an open connection has been
+// deactivated or is no longer a member of the workspace.
+func (in *APIAuthInterceptor) CheckUser(ctx context.Context, email, workspaceID string) error {
+	_, err := resolvePrincipal(ctx, in.store, in.profile, email, workspaceID)
+	return err
 }
 
 // resolvePrincipal turns a verified token's identity claims into a live user:
@@ -285,15 +315,7 @@ func resolvePrincipal(ctx context.Context, stores *store.Store, profile *config.
 		return nil, err
 	}
 
-	// Convert to UserMessage for context storage.
-	user, err := stores.ResolvePrincipalAsUser(ctx, account)
-	if err != nil {
-		return nil, err
-	}
-	if user == nil {
-		return nil, errs.Errorf("user %q not found", account.Email)
-	}
-	return user, nil
+	return account.AsUser(), nil
 }
 
 // verifyWorkspaceMembership checks that the account is a member of the workspace.
@@ -314,6 +336,10 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 			return errs.Wrap(err, "failed to get workspace IAM policy")
 		}
 		userMember := common.FormatUserEmail(account.Email)
+		getUserGroups := sync.OnceValue(func() map[string]bool {
+			groupNames, _ := stores.GetMemberGroupNames(ctx, workspaceID, userMember)
+			return groupNames
+		})
 		for _, binding := range iamPolicy.Policy.Bindings {
 			for _, member := range binding.Members {
 				if member == userMember {
@@ -323,11 +349,8 @@ func verifyWorkspaceMembership(ctx context.Context, stores *store.Store, profile
 					return nil
 				}
 				// Check group membership.
-				if strings.HasPrefix(member, common.GroupPrefix) {
-					groupMembers, _ := stores.GetGroupMembersSnapshot(ctx, workspaceID, member)
-					if groupMembers != nil && groupMembers[userMember] {
-						return nil
-					}
+				if strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member] {
+					return nil
 				}
 			}
 		}
@@ -348,16 +371,16 @@ func (in *APIAuthInterceptor) authenticateConnect(ctx context.Context, accessTok
 }
 
 // getUserConnect is a ConnectRPC-specific version that returns ConnectRPC errors.
-// Returns the user and workspace ID from the token claims.
-func (in *APIAuthInterceptor) getUserConnect(ctx context.Context, accessTokenStr string) (*store.UserMessage, string, error) {
+// Returns the user and the token claims.
+func (in *APIAuthInterceptor) getUserConnect(ctx context.Context, accessTokenStr string) (*store.UserMessage, *claimsMessage, error) {
 	user, claims, err := in.authenticateConnect(ctx, accessTokenStr)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 
 	// Only update for authorized request.
 	in.profile.LastActiveTS.Store(time.Now().Unix())
-	return user, claims.WorkspaceID, nil
+	return user, claims, nil
 }
 
 // GetUserEmailFromMFATempToken returns the user email from the MFA temp token.
@@ -512,9 +535,8 @@ func getAuthContext(fullMethod string) (*common.AuthContext, error) {
 // and the MCP OpenAPI index declines to advertise on it — and they must not
 // disagree about which methods an agent is offered.
 //
-// It is a predicate rather than a copy of the serving table: the table lives in
-// backend/api/v1 with the code that evaluates it, and
-// TestLintRefusedClassesMatchTheServingTable holds this function against it, so
+// It is a predicate rather than a copy of the serving table, mcpServingClasses,
+// and TestLintRefusedClassesMatchTheServingTable holds it against that table, so
 // adding a ceiling mode that serves a class cannot leave this stale.
 //
 // UNSPECIFIED counts as refused. The gate refuses an unclassified method, and
@@ -528,19 +550,12 @@ func MCPClassIsRefused(class v1pb.MCPMethodClass) bool {
 	}
 }
 
-// MCPMethodClassOfProcedure resolves the MCP classification for a connect
-// procedure path such as "/bytebase.v1.AuthService/Login". Callers that only
-// decide what to ADVERTISE may treat an error as "not classified"; the
-// enforcement path must not — it reads the class off the AuthContext, which
-// fails the request outright when the annotation cannot be resolved.
-func MCPMethodClassOfProcedure(procedure string) (v1pb.MCPMethodClass, error) {
-	class, _, err := MCPAnnotationsOfProcedure(procedure)
-	return class, err
-}
-
-// MCPAnnotationsOfProcedure resolves both MCP annotations of a procedure, its
-// class and its recorded denial reason, under the same caveat as
-// MCPMethodClassOfProcedure.
+// MCPAnnotationsOfProcedure resolves both MCP annotations of a connect
+// procedure path such as "/bytebase.v1.AuthService/Login": its class and its
+// recorded denial reason. Callers that only decide what to ADVERTISE may treat
+// an error as "not classified"; the enforcement path must not — it reads the
+// class off the AuthContext, which fails the request outright when the
+// annotation cannot be resolved.
 func MCPAnnotationsOfProcedure(procedure string) (v1pb.MCPMethodClass, v1pb.MCPDenialReason, error) {
 	unresolved := func(err error) (v1pb.MCPMethodClass, v1pb.MCPDenialReason, error) {
 		return v1pb.MCPMethodClass_MCP_METHOD_CLASS_UNSPECIFIED, v1pb.MCPDenialReason_MCP_DENIAL_REASON_UNSPECIFIED, err

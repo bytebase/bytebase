@@ -110,9 +110,7 @@ func TestMCPCapabilitySettingRoundTrip(t *testing.T) {
 	a.NoError(err)
 	a.Equal(v1pb.MCPSetting_READ_WRITE, got)
 
-	// A validate-only update must not leak into served state: the store caches
-	// the setting object, so an in-place mutation would flip the live /mcp gate
-	// without persisting anything.
+	// A validate-only update must not leak into served state.
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_DISABLED))
 	a.NoError(ctl.updateMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE, true))
 	got, err = ctl.getMCPCapability(ctx)
@@ -274,9 +272,9 @@ func TestMCPMissingCapabilityRefusesPartialUpdate(t *testing.T) {
 	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name:  "settings/" + v1pb.Setting_MCP.String(),
-			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{}}},
+			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{ProjectScope: v1pb.MCPSetting_ALL_PROJECTS}}},
 		},
-		UpdateMask: &fieldmaskpb.FieldMask{},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.project_scope"}},
 	}))
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -295,14 +293,9 @@ func TestMCPMissingCapabilityRefusesPartialUpdate(t *testing.T) {
 // request, so a changed ceiling binds the next request of a session that is
 // already open: no re-consent, no reconnect, no restart.
 //
-// The writes are direct SQL. An in-process UpdateSetting refreshes the setting
-// cache, so a cached read would pass too; an out-of-band edit is the state only
-// an uncached read answers correctly. READ_ONLY rather than DISABLED: the /mcp
-// connection gate refuses DISABLED on a read of its own before the ceiling gate
-// runs.
-//
-// The RED state: point the gate at the cached Store.GetSetting instead of
-// GetMCPSettingsUncached and the out-of-band READ_ONLY stops biting.
+// The writes are direct SQL, standing in for another replica's. READ_ONLY rather
+// than DISABLED: the /mcp connection gate refuses DISABLED on a read of its own
+// before the ceiling gate runs.
 func TestMCPCapabilityBitesTheNextRequest(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)

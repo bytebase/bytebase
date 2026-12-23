@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -248,20 +247,15 @@ func (s *IssueService) setNextApproverRoles(ctx context.Context, issueFind *stor
 	if err != nil {
 		return errors.Wrapf(err, "failed to list project iam policies")
 	}
-	// Resolved once rather than per project. GetUserRolesInIamPolicy unions the
-	// policies it is handed, so roles(workspace ∪ project) is roles(workspace)
-	// ∪ roles(project) and splitting the two changes nothing — but expanding
-	// the workspace policy inside the loop re-runs its group lookups for every
-	// project, and HA runs with the store cache off (server.go passes
-	// !profile.HA), so each of those is a real query.
-	workspaceRoles := utils.GetUserFormattedRolesMap(ctx, s.store, workspaceID, approver, workspacePolicy.Policy)
+	// The approver's groups are looked up once, not once per project.
+	userBindings := utils.NewUserBindingsGetter(ctx, s.store, workspaceID, approver)
+	workspaceBindings := userBindings(workspacePolicy.Policy)
 
 	projectRoles := []store.ProjectRole{}
 	for _, projectID := range issueFind.ProjectIDs {
 		roles := map[string]bool{}
-		maps.Copy(roles, workspaceRoles)
-		if projectPolicy, ok := projectPolicies[projectID]; ok {
-			maps.Copy(roles, utils.GetUserFormattedRolesMap(ctx, s.store, workspaceID, approver, projectPolicy))
+		for _, binding := range slices.Concat(workspaceBindings, userBindings(projectPolicies[projectID])) {
+			roles[binding.Role] = true
 		}
 		for role := range roles {
 			projectRoles = append(projectRoles, store.ProjectRole{ProjectID: projectID, Role: role})
@@ -525,11 +519,10 @@ func (s *IssueService) CreateIssue(ctx context.Context, req *connect.Request[v1p
 		}
 	}
 
-	// The reviews start before the workflow, whose approval check can create
-	// the rollout: a rule slot already in place holds it until that review is
-	// done.
+	// The review starts before the workflow, whose approval check can create
+	// the rollout: a slot already in place holds it until the review is done.
 	if created {
-		startReviews(ctx, s.profile, s.store, s.bus, issue, store.ReviewRunTypeRule, store.ReviewRunTypeAI)
+		startReview(ctx, s.profile, s.store, s.bus, issue)
 	}
 	if created && !issue.Payload.GetDraft() {
 		issue, err = startIssueWorkflow(ctx, s.store, s.webhookManager, s.licenseService, s.bus, project, user.Name, user.Email, issue)
@@ -634,8 +627,7 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 
 		// Check if role grant workflow feature is enabled.
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_REQUEST_ROLE_WORKFLOW); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied,
-				errors.Errorf("role request requires approval workflow feature (available in Enterprise plan)"))
+			return nil, featureAccessError(err)
 		}
 
 		// Validate role grant fields.
@@ -1256,6 +1248,35 @@ func (s *IssueService) ListIssueComments(ctx context.Context, req *connect.Reque
 	}), nil
 }
 
+// GetIssueComment gets an event, a root comment, or a reply by name.
+func (s *IssueService) GetIssueComment(ctx context.Context, req *connect.Request[v1pb.GetIssueCommentRequest]) (*connect.Response[v1pb.IssueComment], error) {
+	projectID, issueUID, issueCommentID, err := common.GetProjectIDIssueUIDIssueCommentID(req.Msg.Name)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid comment name %q: %v", req.Msg.Name, err))
+	}
+	issueName := common.FormatIssue(projectID, issueUID)
+	issue, err := s.getIssueMessage(ctx, issueName)
+	if err != nil {
+		return nil, err
+	}
+
+	// The comment ID is unique on its own, so the project and issue scope is
+	// what makes a name under another issue not found.
+	issueComment, err := s.store.GetIssueComment(ctx, &store.FindIssueCommentMessage{
+		ProjectID:  issue.ProjectID,
+		IssueUID:   &issue.UID,
+		ResourceID: &issueCommentID,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get issue comment"))
+	}
+	if issueComment == nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("issue comment %q not found", req.Msg.Name))
+	}
+
+	return connect.NewResponse(convertToIssueComment(issueName, issueComment)), nil
+}
+
 // CreateIssueComment creates the issue comment.
 func (s *IssueService) CreateIssueComment(ctx context.Context, req *connect.Request[v1pb.CreateIssueCommentRequest]) (*connect.Response[v1pb.IssueComment], error) {
 	if req.Msg.IssueComment.GetComment() == "" {
@@ -1418,7 +1439,7 @@ func (s *IssueService) UpdateIssueComment(ctx context.Context, req *connect.Requ
 	if err := s.store.UpdateIssueComment(ctx, update); err != nil {
 		return nil, issueCommentError(err)
 	}
-	if s.profile.SQLReviewV2 && update.ThreadState != nil && *update.ThreadState == store.ThreadStateResolved {
+	if update.ThreadState != nil && *update.ThreadState == store.ThreadStateResolved {
 		requestRolloutCheck(ctx, s.store, s.bus, parentProjectID, parentIssueUID)
 	}
 	issueComment, err = s.store.GetIssueComment(ctx, &store.FindIssueCommentMessage{ProjectID: parentProjectID, ResourceID: &issueCommentID})

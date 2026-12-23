@@ -15,7 +15,6 @@ export interface DeployTaskActionState {
   canCancel: boolean;
   canRun: boolean;
   canSkip: boolean;
-  hasActions: boolean;
 }
 
 export const getDeployTaskActionState = ({
@@ -34,7 +33,6 @@ export const getDeployTaskActionState = ({
     canCancel,
     canRun,
     canSkip,
-    hasActions: canRun || canSkip || canCancel,
   };
 };
 

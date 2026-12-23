@@ -3,9 +3,10 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { SQL_EDITOR_SAVED_QUERY_MODULE } from "@/app/router/handles";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { Tooltip } from "@/components/ui/tooltip";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { useAppStore } from "@/stores/app";
 import type { SavedQuery } from "@/types/proto-es/v1/saved_query_service_pb";
@@ -63,6 +64,19 @@ export function SharePopoverBody({ savedQuery }: Props) {
     }
   };
 
+  const copyButton = (
+    <IconButton
+      type="button"
+      icon={Copy}
+      size="sm"
+      data-copy-btn
+      disabled={!sharedTabLink}
+      onClick={handleCopyLink}
+      aria-label={t("common.copy-link")}
+      className="rounded-none border-l border-control-border disabled:bg-control-bg focus-visible:ring-inset focus-visible:ring-offset-0"
+    />
+  );
+
   return (
     <div className="w-96 flex flex-col gap-y-3">
       {/* One compact header row: the action plus what it acts on. A popover
@@ -105,22 +119,12 @@ export function SharePopoverBody({ savedQuery }: Props) {
           value={sharedTabLink}
           className="flex-1 min-w-0 h-full px-2 bg-background text-control text-sm cursor-text appearance-none border-0 shadow-none outline-hidden focus:outline-hidden focus:ring-0 focus:border-0 focus:shadow-none"
         />
-        {/* Copy button — enabled whenever the shared savedQuery has a link.
-            Gated on the shared savedQuery (sharedTabLink), NOT the current tab's
-            status: the popover can be opened for any savedQuery from the tree,
-            so the current tab's dirty state is irrelevant. Only an unsaved draft
-            (no savedQuery → no link) disables it. */}
-        <Button
-          type="button"
-          appearance="secondary"
-          size="sm"
-          data-copy-btn
-          disabled={!sharedTabLink}
-          onClick={handleCopyLink}
-          className="self-stretch rounded-none border-l border-control-border bg-background enabled:hover:bg-control-bg-hover enabled:hover:text-main disabled:bg-control-bg focus-visible:ring-inset focus-visible:ring-offset-0"
+        <Tooltip
+          content={t("common.copy-link")}
+          render={sharedTabLink ? copyButton : undefined}
         >
-          <Copy className="size-4" />
-        </Button>
+          {sharedTabLink ? null : copyButton}
+        </Tooltip>
       </div>
     </div>
   );

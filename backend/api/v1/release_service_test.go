@@ -1,10 +1,14 @@
 package v1
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
 func TestRenderTrain(t *testing.T) {
@@ -267,5 +271,55 @@ func TestValidateTemplate(t *testing.T) {
 				require.NoError(t, err)
 			}
 		})
+	}
+}
+
+func TestReleaseVcsSourceRoundTrip(t *testing.T) {
+	in := &v1pb.Release_VCSSource{
+		VcsType:     v1pb.VCSType_GITHUB,
+		Url:         "https://github.com/example/app/commit/0a1b2c3d",
+		CommitSha:   "0a1b2c3d",
+		Branch:      "feature/orders",
+		CommitTitle: "Add the orders table",
+		AuthorName:  "Alex Doe",
+		AuthorLogin: "alexdoe",
+		PullRequest: &v1pb.Release_VCSSource_PullRequest{
+			Url:    "https://github.com/example/app/pull/42",
+			Number: 42,
+			Title:  "Add the orders table",
+		},
+	}
+	stored := convertReleaseVcsSource(in)
+	require.Equal(t, "feature/orders", stored.GetBranch())
+	require.Equal(t, int64(42), stored.GetPullRequest().GetNumber())
+	require.True(t, proto.Equal(in, convertToReleaseVcsSource(stored)))
+
+	// A release from an old action carries only the commit URL.
+	urlOnly := &v1pb.Release_VCSSource{VcsType: v1pb.VCSType_GITLAB, Url: "https://gitlab.example.com/g/app/-/commit/9f8e"}
+	require.True(t, proto.Equal(urlOnly, convertToReleaseVcsSource(convertReleaseVcsSource(urlOnly))))
+}
+
+func TestParseVersion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"1.0", "2.0", -1},
+		{"1.0", "1.1", -1},
+		{"1.0", "1.0.1", -1},
+		{"1.9", "1.10", -1},
+		{"1.0.0", "1.0.0", 0},
+	} {
+		a, err := parseVersion(tc.a)
+		require.NoError(t, err)
+		b, err := parseVersion(tc.b)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, slices.Compare(a, b), "%s and %s", tc.a, tc.b)
+		require.Equal(t, -tc.want, slices.Compare(b, a), "%s and %s", tc.b, tc.a)
+	}
+	for _, version := range []string{"", "1.", "v1", "1.0-rc1"} {
+		_, err := parseVersion(version)
+		require.Error(t, err, version)
 	}
 }

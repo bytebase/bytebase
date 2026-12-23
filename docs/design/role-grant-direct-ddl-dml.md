@@ -69,8 +69,8 @@ so a member holding only that role sees a bare error with no path forward. Any c
 "goes through a change plan" is therefore true for Project Developer and above and false for the
 role the field most often appears on.
 
-**The gate is engine-conditional.** Only engines in `EngineSupportQueryNewACL`
-(`backend/common/engine.go:87-101`) route DDL/DML to `bb.sql.ddl` / `bb.sql.dml`; on the others the
+**The gate is engine-conditional.** Only engines with `engines.QueryNewACL`
+(`backend/common/engines/engines.go`) route DDL/DML to `bb.sql.ddl` / `bb.sql.dml`; on the others the
 statement is checked as `bb.sql.select` (`sql_service.go:1634-1657`) and the clause is stripped. On those engines the read-only gate refuses writes before any permission check (`sql_service.go:318-322`), so off is already true there and *on* overpromises: the callout says the member can run DDL/DML in the picked environments, and the engine refuses it. This doc does not change that; the form does not know the engine and should not pretend to.
 
 **The role hides the power.** SQL Editor User is described as *"Permissions for querying database

@@ -44,7 +44,9 @@ import {
 } from "@/app/router";
 import { MobileSidebarSwitchers } from "@/components/header/HeaderBreadcrumb";
 import { RouterLink } from "@/components/RouterLink";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useIsSaaSMode } from "@/hooks/useAppState";
+import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -280,12 +282,17 @@ function filterSidebarList(items: SidebarItem[]): SidebarItem[] {
 // Component
 // ---------------------------------------------------------------------------
 
-const parentRouteClass =
-  "group flex w-full items-center px-4 py-1.5 leading-normal font-medium rounded-xs text-main outline-item whitespace-nowrap text-sm!";
+const parentRouteClass = buttonVariants({
+  appearance: "secondary",
+  size: "lg",
+  className:
+    "group w-full shrink-0 justify-start text-left text-main hover:bg-link-hover",
+});
 const childRouteClass =
-  "group flex w-full items-center pl-11 pr-4 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap";
+  "group flex w-full items-center pl-11 pr-4 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap font-normal text-control";
 
 export function DashboardSidebar() {
+  const { t } = useTranslation();
   const rawItems = useSidebarItems();
   const filteredItems = useMemo(() => filterSidebarList(rawItems), [rawItems]);
   const currentRoute = useCurrentRoute();
@@ -380,7 +387,8 @@ export function DashboardSidebar() {
                 to={{
                   name: child.name,
                 }}
-                className={`${childRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+                className={cn(childRouteClass, "no-underline", classes)}
+                aria-current={classes.length > 0 ? "page" : undefined}
               >
                 {child.title}
               </RouterLink>
@@ -424,9 +432,15 @@ export function DashboardSidebar() {
           to={{
             name: item.name,
           }}
-          className={`${parentRouteClass} cursor-pointer no-underline text-inherit ${classes.join(" ")}`}
+          className={cn(parentRouteClass, "no-underline", classes)}
+          aria-current={classes.length > 0 ? "page" : undefined}
         >
-          {Icon && <Icon className="mr-2 w-5 h-5 text-control-light" />}
+          {Icon && (
+            <Icon
+              className="size-5 shrink-0 text-control-light"
+              aria-hidden="true"
+            />
+          )}
           {item.title}
         </RouterLink>
       );
@@ -439,22 +453,32 @@ export function DashboardSidebar() {
       const isExpanded = expandedSet.has(key);
       return (
         <div key={index}>
-          <div
-            className={`${parentRouteClass} cursor-pointer ${classes.join(" ")}`}
+          <Button
+            type="button"
+            size="lg"
+            appearance="secondary"
+            className={cn(parentRouteClass, classes)}
+            title={item.title}
+            aria-expanded={isExpanded}
             onClick={() => onGroupClick(item, key)}
           >
-            {Icon && <Icon className="mr-2 w-5 h-5 text-control-light" />}
-            {item.title}
+            {Icon && (
+              <Icon
+                className="size-5 shrink-0 text-control-light"
+                aria-hidden="true"
+              />
+            )}
+            <span className="min-w-0 flex-1 truncate">{item.title}</span>
             {hasChildren && (
-              <div className="ml-auto text-control-light">
+              <span className="shrink-0 text-control-light">
                 {isExpanded ? (
                   <ChevronDown className="w-4 h-4" />
                 ) : (
                   <ChevronRight className="w-4 h-4" />
                 )}
-              </div>
+              </span>
             )}
-          </div>
+          </Button>
           {hasChildren && isExpanded && renderChildren(item.children!, index)}
         </div>
       );
@@ -464,7 +488,10 @@ export function DashboardSidebar() {
   };
 
   return (
-    <nav className="flex-1 flex flex-col overflow-y-hidden border-r border-block-border">
+    <nav
+      aria-label={t("common.navigation")}
+      className="flex-1 flex flex-col overflow-y-hidden border-r border-block-border"
+    >
       <MobileSidebarSwitchers />
       <div className="flex flex-1 flex-col gap-y-1 overflow-y-auto pt-3 pb-4">
         {filteredItems.map((item, i) => renderItem(item, i))}

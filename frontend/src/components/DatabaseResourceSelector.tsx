@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   ChevronDown,
   ChevronRight,
@@ -6,7 +7,14 @@ import {
   Table2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   AdvancedSearch,
@@ -16,6 +24,7 @@ import {
   type ValueOption,
 } from "@/components/AdvancedSearch";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { normalizeInstanceName } from "@/lib/resourceName";
@@ -112,6 +121,10 @@ export function DatabaseResourceSelector({
   const [databases, setDatabases] = useState<Database[]>([]);
   const [nextPageToken, setNextPageToken] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const selectorRef = useRef<HTMLDivElement>(null);
+  const [fullWidthError, setFullWidthError] = useState(false);
+  const [refreshToken, setRefreshToken] = useState(0);
   const [searchParams, setSearchParams] = useState<SearchParams>({
     query: "",
     scopes: [],
@@ -131,6 +144,11 @@ export function DatabaseResourceSelector({
   );
   const environments = useAppStore((s) => s.environmentList);
   const project = useAppStore((s) => s.projectsByName[projectName]);
+  const canListDatabases = useAppStore(
+    (s) =>
+      s.hasWorkspacePermission("bb.databases.list") ||
+      Boolean(project && s.hasProjectPermission(project, "bb.databases.list"))
+  );
 
   const searchInstances = useCallback(
     async (keyword: string): Promise<ValueOption[]> => {
@@ -270,22 +288,34 @@ export function DatabaseResourceSelector({
     // first page below.
     setLoadingMore(false);
     setNextPageToken("");
+    setLoadError(false);
+    if (!canListDatabases) {
+      setDatabases([]);
+      return;
+    }
     const fetchFirstPage = async () => {
       const result = await useAppStore.getState().fetchDatabases({
         parent: projectName,
         pageSize: DATABASE_PAGE_SIZE,
         pageToken: "",
         filter: databaseFilter,
+        silent: true,
       });
       if (generation !== requestGenerationRef.current) return;
       setDatabases(result.databases);
       setNextPageToken(result.nextPageToken);
     };
-    fetchFirstPage();
-  }, [projectName, databaseFilter]);
+    void fetchFirstPage().catch((error) => {
+      if (generation !== requestGenerationRef.current) return;
+      setDatabases([]);
+      setLoadError(
+        !(error instanceof ConnectError && error.code === Code.PermissionDenied)
+      );
+    });
+  }, [projectName, databaseFilter, canListDatabases, refreshToken]);
 
   const loadMore = useCallback(async () => {
-    if (!nextPageToken || loadingMore) return;
+    if (!canListDatabases || !nextPageToken || loadingMore) return;
     const generation = requestGenerationRef.current;
     setLoadingMore(true);
     try {
@@ -294,16 +324,33 @@ export function DatabaseResourceSelector({
         pageSize: DATABASE_PAGE_SIZE,
         pageToken: nextPageToken,
         filter: databaseFilter,
+        silent: true,
       });
       if (generation !== requestGenerationRef.current) return;
+      setLoadError(false);
       setDatabases((prev) => [...prev, ...result.databases]);
       setNextPageToken(result.nextPageToken);
+    } catch (error) {
+      if (generation === requestGenerationRef.current) {
+        setLoadError(
+          !(
+            error instanceof ConnectError &&
+            error.code === Code.PermissionDenied
+          )
+        );
+      }
     } finally {
       if (generation === requestGenerationRef.current) {
         setLoadingMore(false);
       }
     }
-  }, [projectName, databaseFilter, nextPageToken, loadingMore]);
+  }, [
+    projectName,
+    databaseFilter,
+    nextPageToken,
+    loadingMore,
+    canListDatabases,
+  ]);
 
   const selectedResourceMap = useMemo(() => {
     const map = new Map<string, DatabaseSelection>();
@@ -875,8 +922,49 @@ export function DatabaseResourceSelector({
     );
   };
 
+  // Below 192px per column the alert icon and padding squeeze the retry label.
+  useLayoutEffect(() => {
+    const selector = selectorRef.current;
+    if (!loadError || !selector) return;
+    const update = () => setFullWidthError(selector.clientWidth < 384);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(selector);
+    return () => observer.disconnect();
+  }, [loadError]);
+
+  const loadFailure = loadError && (
+    <div className="px-3 py-2">
+      <Alert
+        variant="error"
+        aria-busy={loadingMore}
+        actions={
+          <AlertActions>
+            {nextPageToken ? (
+              <AlertRetryButton onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? `${t("common.loading")}...` : t("common.retry")}
+              </AlertRetryButton>
+            ) : (
+              <AlertRetryButton
+                onClick={() => setRefreshToken((token) => token + 1)}
+              >
+                {t("common.refresh")}
+              </AlertRetryButton>
+            )}
+          </AlertActions>
+        }
+      >
+        {t("database-group.load-database-failed")}
+      </Alert>
+    </div>
+  );
+
   return (
-    <div className="border border-control-border rounded-sm overflow-hidden">
+    <div
+      ref={selectorRef}
+      className="border border-control-border rounded-sm overflow-hidden"
+    >
       <div className="bg-control-bg border-b border-control-border px-2 py-1.5">
         <AdvancedSearch
           placeholder={t("common.filter")}
@@ -885,6 +973,7 @@ export function DatabaseResourceSelector({
           scopeOptions={scopeOptions}
         />
       </div>
+      {fullWidthError && loadFailure}
       <div className="flex" style={{ height: "min(24rem, 60vh)" }}>
         <div className="flex-1 flex flex-col border-r border-control-border min-w-0">
           <div className="flex items-center justify-between px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
@@ -1034,7 +1123,8 @@ export function DatabaseResourceSelector({
                 </div>
               );
             })}
-            {nextPageToken && (
+            {!fullWidthError && loadFailure}
+            {!loadError && nextPageToken && (
               <Button
                 appearance="secondary"
                 size="md"

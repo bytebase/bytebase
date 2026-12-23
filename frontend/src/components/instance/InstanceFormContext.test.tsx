@@ -25,6 +25,7 @@ import {
   InstanceFormProvider,
   useInstanceFormContext,
 } from "./InstanceFormContext";
+import { ScanIntervalInput } from "./ScanIntervalInput";
 
 const mocks = vi.hoisted(() => ({
   translate: (key: string) => key,
@@ -114,8 +115,15 @@ vi.mock("@/stores/app", () => {
     listInstanceDatabases: mocks.listInstanceDatabases,
     updateDataSource: vi.fn(),
     hasUnifiedInstanceLicense: () => false,
+    hasFeature: () => true,
+    getMinimumRequiredPlan: () => 0,
     getEnvironmentByName: (name: string) => ({ name }),
-    hasInstanceFeature: () => false,
+    hasInstanceFeature: (
+      feature: PlanFeature,
+      instance?: { activation: boolean }
+    ) =>
+      feature === PlanFeature.FEATURE_CUSTOM_INSTANCE_SYNC_TIME &&
+      !!instance?.activation,
     instanceLicenseCount: () => 1,
     activatedInstanceCount: () => 0,
     currentPlan: () => 1,
@@ -272,6 +280,101 @@ describe("InstanceFormProvider", () => {
     mocks.createInstance.mockResolvedValue(create(InstanceSchema, {}));
     mockEnvironmentList = [];
     vi.useRealTimers();
+  });
+
+  test("keeps unsaved edits when license activation changes", async () => {
+    const { render, container, unmount } = renderIntoContainer();
+    const Edit = () => {
+      const { basicInfo, setBasicInfo } = useInstanceFormContext();
+      return (
+        <button
+          type="button"
+          onClick={() => setBasicInfo({ ...basicInfo, title: "Draft" })}
+        >
+          {basicInfo.title}:{String(basicInfo.activation)}
+        </button>
+      );
+    };
+    const form = (activation: boolean) => (
+      <InstanceFormProvider
+        instance={create(InstanceSchema, {
+          name: "instances/prod",
+          title: "Original",
+          engine: Engine.POSTGRES,
+          activation,
+        })}
+      >
+        <Edit />
+      </InstanceFormProvider>
+    );
+    try {
+      await render(form(false));
+      act(() => container.querySelector("button")!.click());
+      await render(form(true));
+      expect(container.textContent).toContain("Draft:true");
+      await render(form(false));
+      expect(container.textContent).toContain("Draft:false");
+    } finally {
+      unmount();
+    }
+  });
+
+  test("shows and submits the persisted scan interval until activation returns", async () => {
+    const { render, container, unmount } = renderIntoContainer();
+    const saved = create(InstanceSchema, {
+      name: "instances/prod",
+      title: "Original",
+      engine: Engine.POSTGRES,
+      state: State.ACTIVE,
+      syncInterval: { seconds: 3600n },
+    });
+    const Edit = () => {
+      const { instance, basicInfo, setBasicInfo, allowEdit } =
+        useInstanceFormContext();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => setBasicInfo({ ...basicInfo, title: "Draft" })}
+          >
+            {basicInfo.title}:{String(basicInfo.syncInterval?.seconds)}
+          </button>
+          <ScanIntervalInput
+            instance={instance!}
+            scanInterval={basicInfo.syncInterval}
+            allowEdit={allowEdit}
+            onScanIntervalChange={(syncInterval) =>
+              setBasicInfo({ ...basicInfo, syncInterval })
+            }
+          />
+        </>
+      );
+    };
+    const form = (activation: boolean) => (
+      <InstanceFormProvider instance={{ ...saved, activation }}>
+        <Edit />
+      </InstanceFormProvider>
+    );
+    const minutes = () =>
+      container.querySelector<HTMLInputElement>('input[type="number"]')!;
+    try {
+      await render(form(true));
+      act(() => container.querySelector("button")!.click());
+      fireEvent.change(minutes(), { target: { value: "120" } });
+      expect(container.textContent).toContain("Draft:7200");
+
+      await render(form(false));
+      expect(minutes()).toBeDisabled();
+      expect(minutes()).toHaveValue(60);
+      expect(container.textContent).toContain("Draft:3600");
+
+      await render(form(true));
+      expect(minutes()).toBeEnabled();
+      expect(minutes()).toHaveValue(120);
+      expect(container.textContent).toContain("Draft:7200");
+    } finally {
+      unmount();
+    }
   });
 
   test.each([0, 1])(

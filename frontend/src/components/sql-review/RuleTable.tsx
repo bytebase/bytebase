@@ -5,7 +5,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -253,16 +253,11 @@ export function RuleFilter({
 interface RuleTableProps {
   ruleList: RuleListWithCategory[];
   editable: boolean;
-  supportSelect?: boolean;
-  hideLevel?: boolean;
-  selectedRuleKeys?: string[];
-  size?: "small" | "medium";
   onRuleUpsert?: (
     rule: RuleTemplateV2,
     update: Partial<RuleTemplateV2>
   ) => void;
   onRuleRemove?: (rule: RuleTemplateV2) => void;
-  onSelectedRuleKeysChange?: (keys: string[]) => void;
   focusRuleKey?: string;
   focusRuleSignal?: number;
 }
@@ -270,13 +265,8 @@ interface RuleTableProps {
 export function RuleTable({
   ruleList,
   editable,
-  supportSelect = false,
-  hideLevel = false,
-  selectedRuleKeys = [],
-  size: _size = "medium",
   onRuleUpsert,
   onRuleRemove,
-  onSelectedRuleKeysChange,
   focusRuleKey,
   focusRuleSignal,
 }: RuleTableProps) {
@@ -305,19 +295,6 @@ export function RuleTable({
     return () => window.clearTimeout(timer);
   }, [focusRuleKey, focusRuleSignal]);
 
-  const toggleRule = (rule: RuleTemplateV2) => {
-    const key = getRuleKey(rule);
-    const index = selectedRuleKeys.indexOf(key);
-    if (index < 0) {
-      onSelectedRuleKeysChange?.([...selectedRuleKeys, key]);
-    } else {
-      onSelectedRuleKeysChange?.([
-        ...selectedRuleKeys.slice(0, index),
-        ...selectedRuleKeys.slice(index + 1),
-      ]);
-    }
-  };
-
   return (
     <div>
       {ruleList.map((category) => (
@@ -337,20 +314,15 @@ export function RuleTable({
               <TableHeader>
                 <TableRow className="bg-control-bg">
                   <TableHead className="w-8" />
-                  {supportSelect && <TableHead className="w-8" />}
                   <TableHead className="whitespace-nowrap">
                     {t("common.name")}
                   </TableHead>
-                  {!hideLevel && (
-                    <TableHead className="whitespace-nowrap w-[12rem]">
-                      {t("sql-review.level.name")}
-                    </TableHead>
-                  )}
-                  {!supportSelect && (
-                    <TableHead className="text-right whitespace-nowrap w-48">
-                      {t("common.operations")}
-                    </TableHead>
-                  )}
+                  <TableHead className="whitespace-nowrap w-[12rem]">
+                    {t("sql-review.level.name")}
+                  </TableHead>
+                  <TableHead className="text-right whitespace-nowrap w-48">
+                    {t("common.operations")}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -367,11 +339,7 @@ export function RuleTable({
                       focusRuleSignal={
                         focusRuleKey === key ? focusRuleSignal : undefined
                       }
-                      supportSelect={supportSelect}
-                      hideLevel={hideLevel}
                       editable={editable}
-                      isSelected={selectedRuleKeys.includes(key)}
-                      onToggleRule={() => toggleRule(rule)}
                       onRuleUpsert={onRuleUpsert}
                       onRuleRemove={onRuleRemove}
                     />
@@ -392,11 +360,7 @@ export function RuleTable({
                   ruleKey={key}
                   rule={rule}
                   highlighted={highlighted}
-                  supportSelect={supportSelect}
-                  hideLevel={hideLevel}
                   editable={editable}
-                  isSelected={selectedRuleKeys.includes(key)}
-                  onToggleRule={() => toggleRule(rule)}
                   onRuleUpsert={onRuleUpsert}
                   onRuleRemove={onRuleRemove}
                 />
@@ -416,11 +380,7 @@ interface RuleTableRowProps {
   rule: RuleTemplateV2;
   highlighted: boolean;
   focusRuleSignal?: number;
-  supportSelect: boolean;
-  hideLevel: boolean;
   editable: boolean;
-  isSelected: boolean;
-  onToggleRule: () => void;
   onRuleUpsert?: (
     rule: RuleTemplateV2,
     update: Partial<RuleTemplateV2>
@@ -433,11 +393,7 @@ function RuleTableRow({
   rule,
   highlighted,
   focusRuleSignal,
-  supportSelect,
-  hideLevel,
   editable,
-  isSelected,
-  onToggleRule,
   onRuleUpsert,
   onRuleRemove,
 }: RuleTableRowProps) {
@@ -449,11 +405,6 @@ function RuleTableRow({
     [rule.engine, rule.type]
   );
   const expandable = rule.componentList.length > 0;
-
-  const colSpan =
-    2 + (supportSelect ? 1 : 0) + (hideLevel ? 0 : 1) + (supportSelect ? 0 : 1);
-  const leadingCellCount = 1 + (supportSelect ? 1 : 0);
-  const detailColSpan = colSpan - leadingCellCount;
 
   const updateLevel = (level: SQLReviewRule_Level) => {
     onRuleUpsert?.(rule, { level });
@@ -476,11 +427,9 @@ function RuleTableRow({
         data-sql-review-rule-key={ruleKey}
         data-sql-review-rule-view="desktop"
         className={cn(
-          supportSelect ? "cursor-pointer" : "",
           highlighted &&
             "outline outline-1 outline-error outline-offset-[-1px] bg-error/5!"
         )}
-        onClick={supportSelect ? onToggleRule : undefined}
       >
         <TableCell
           className="w-8 align-top pt-4"
@@ -502,17 +451,6 @@ function RuleTableRow({
             </Button>
           )}
         </TableCell>
-        {supportSelect && (
-          <TableCell
-            className="w-8 align-top pt-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Checkbox
-              checked={isSelected}
-              onCheckedChange={() => onToggleRule()}
-            />
-          </TableCell>
-        )}
         <TableCell className="align-top">
           <div className="flex flex-col gap-y-1">
             <div className="flex items-center gap-x-2">
@@ -535,60 +473,55 @@ function RuleTableRow({
             )}
           </div>
         </TableCell>
-        {!hideLevel && (
-          <TableCell
-            className="align-top pt-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <RuleLevelSwitch
-              level={rule.level}
-              disabled={!editable}
-              onLevelChange={updateLevel}
-            />
-          </TableCell>
-        )}
-        {!supportSelect && (
-          <TableCell
-            className="align-top pt-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-end gap-x-1">
-              <Tooltip content={editable ? t("common.edit") : t("common.view")}>
+        <TableCell
+          className="align-top pt-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <RuleLevelSwitch
+            level={rule.level}
+            disabled={!editable}
+            onLevelChange={updateLevel}
+          />
+        </TableCell>
+        <TableCell
+          className="align-top pt-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-end gap-x-1">
+            <Tooltip content={editable ? t("common.edit") : t("common.view")}>
+              <Button
+                appearance="secondary"
+                size="sm"
+                className="text-control hover:text-accent"
+                aria-label={editable ? t("common.edit") : t("common.view")}
+                onClick={() => setEditing(true)}
+              >
+                <Pencil className="size-4" />
+              </Button>
+            </Tooltip>
+            {editable && !isBuiltinRule(rule) && (
+              <Tooltip content={t("common.delete")}>
                 <Button
+                  variant="destructive"
                   appearance="secondary"
                   size="sm"
-                  className="text-control hover:text-accent"
-                  aria-label={editable ? t("common.edit") : t("common.view")}
-                  onClick={() => setEditing(true)}
+                  className="text-error hover:bg-error/10 hover:text-error"
+                  aria-label={t("common.delete")}
+                  onClick={() => onRuleRemove?.(rule)}
                 >
-                  <Pencil className="size-4" />
+                  <Trash2 className="size-4" />
                 </Button>
               </Tooltip>
-              {editable && !isBuiltinRule(rule) && (
-                <Tooltip content={t("common.delete")}>
-                  <Button
-                    variant="destructive"
-                    appearance="secondary"
-                    size="sm"
-                    className="text-error hover:bg-error/10 hover:text-error"
-                    aria-label={t("common.delete")}
-                    onClick={() => onRuleRemove?.(rule)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </Tooltip>
-              )}
-            </div>
-          </TableCell>
-        )}
+            )}
+          </div>
+        </TableCell>
       </TableRow>
       {expanded && expandable && (
         <TableRow
           className={cn("bg-control-bg/20", highlighted && "bg-error/5")}
         >
           <TableCell />
-          {supportSelect && <TableCell />}
-          <TableCell colSpan={detailColSpan} className="px-4 py-4 pr-10">
+          <TableCell colSpan={3} className="px-4 py-4 pr-10">
             <RuleConfig rule={rule} disabled />
           </TableCell>
         </TableRow>
@@ -612,11 +545,7 @@ interface MobileRuleTableRowProps {
   ruleKey: string;
   rule: RuleTemplateV2;
   highlighted: boolean;
-  supportSelect: boolean;
-  hideLevel: boolean;
   editable: boolean;
-  isSelected: boolean;
-  onToggleRule: () => void;
   onRuleUpsert?: (
     rule: RuleTemplateV2,
     update: Partial<RuleTemplateV2>
@@ -628,11 +557,7 @@ const MobileRuleTableRow = memo(function MobileRuleTableRow({
   ruleKey,
   rule,
   highlighted,
-  supportSelect,
-  hideLevel,
   editable,
-  isSelected,
-  onToggleRule,
   onRuleUpsert,
   onRuleRemove,
 }: MobileRuleTableRowProps) {
@@ -661,13 +586,7 @@ const MobileRuleTableRow = memo(function MobileRuleTableRow({
           "rounded-sm outline outline-1 outline-error outline-offset-[-1px] bg-error/5"
       )}
     >
-      <div
-        data-testid="mobile-rule-title-row"
-        className={cn(
-          "min-w-0 pr-20",
-          supportSelect ? "flex items-start justify-between gap-x-3 pr-0" : ""
-        )}
-      >
+      <div data-testid="mobile-rule-title-row" className="min-w-0 pr-20">
         <div className="min-w-0 flex-1">
           <span className="break-words">
             {loc.title}
@@ -681,46 +600,40 @@ const MobileRuleTableRow = memo(function MobileRuleTableRow({
             </a>
           </span>
         </div>
-        {supportSelect ? (
-          <Checkbox checked={isSelected} onCheckedChange={onToggleRule} />
-        ) : (
-          <div
-            data-testid="mobile-rule-action-list"
-            className="absolute right-0 top-4 flex shrink-0 items-center gap-x-1"
-          >
-            {editable && (
-              <Button
-                type="button"
-                appearance="secondary"
-                size="sm"
-                className="text-control hover:text-accent"
-                aria-label={t("common.edit")}
-                onClick={() => setEditing(true)}
-              >
-                <Pencil className="size-4" />
-              </Button>
-            )}
-            {editable && !isBuiltinRule(rule) && (
-              <Button
-                appearance="secondary"
-                size="sm"
-                className="text-error hover:bg-error/10 hover:text-error"
-                aria-label={t("common.delete")}
-                onClick={() => onRuleRemove?.(rule)}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            )}
-          </div>
-        )}
+        <div
+          data-testid="mobile-rule-action-list"
+          className="absolute right-0 top-4 flex shrink-0 items-center gap-x-1"
+        >
+          {editable && (
+            <Button
+              type="button"
+              appearance="secondary"
+              size="sm"
+              className="text-control hover:text-accent"
+              aria-label={t("common.edit")}
+              onClick={() => setEditing(true)}
+            >
+              <Pencil className="size-4" />
+            </Button>
+          )}
+          {editable && !isBuiltinRule(rule) && (
+            <Button
+              appearance="secondary"
+              size="sm"
+              className="text-error hover:bg-error/10 hover:text-error"
+              aria-label={t("common.delete")}
+              onClick={() => onRuleRemove?.(rule)}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          )}
+        </div>
       </div>
-      {!hideLevel && (
-        <RuleLevelSwitch
-          level={rule.level}
-          disabled={!editable}
-          onLevelChange={updateLevel}
-        />
-      )}
+      <RuleLevelSwitch
+        level={rule.level}
+        disabled={!editable}
+        onLevelChange={updateLevel}
+      />
       <p className="text-sm text-control-placeholder">{loc.description}</p>
       {editing && (
         <RuleEditDialog
@@ -741,16 +654,11 @@ interface RuleTableWithFilterProps {
   engine: Engine;
   ruleList: RuleTemplateV2[];
   editable: boolean;
-  hideLevel?: boolean;
-  supportSelect?: boolean;
-  selectedRuleKeys?: string[];
-  size?: "small" | "medium";
   onRuleUpsert?: (
     rule: RuleTemplateV2,
     update: Partial<RuleTemplateV2>
   ) => void;
   onRuleRemove?: (rule: RuleTemplateV2) => void;
-  onSelectedRuleKeysChange?: (keys: string[]) => void;
   focusRuleKey?: string;
   focusRuleSignal?: number;
 }
@@ -759,13 +667,8 @@ export function RuleTableWithFilter({
   engine,
   ruleList,
   editable,
-  hideLevel = false,
-  supportSelect = false,
-  selectedRuleKeys = [],
-  size = "medium",
   onRuleUpsert,
   onRuleRemove,
-  onSelectedRuleKeysChange,
   focusRuleKey,
   focusRuleSignal,
 }: RuleTableWithFilterProps) {
@@ -782,25 +685,10 @@ export function RuleTableWithFilter({
     }
   }, [focusRuleKey, focusRuleSignal, events]);
 
-  const toggleSelectAll = useCallback(
-    (select: boolean) => {
-      if (!select) {
-        onSelectedRuleKeysChange?.([]);
-      } else {
-        onSelectedRuleKeysChange?.(ruleList.map(getRuleKey));
-      }
-    },
-    [ruleList, onSelectedRuleKeysChange]
-  );
-
   return (
     <RuleFilter
       ruleList={ruleList}
       params={params}
-      hideLevelFilter={hideLevel}
-      supportSelect={supportSelect}
-      selectedRuleCount={selectedRuleKeys.length}
-      onToggleSelectAll={toggleSelectAll}
       onToggleCheckedLevel={events.toggleCheckedLevel}
       onChangeCategory={events.changeCategory}
       onChangeSearchText={events.changeSearchText}
@@ -810,13 +698,8 @@ export function RuleTableWithFilter({
           <RuleTable
             ruleList={filteredRuleList}
             editable={editable}
-            hideLevel={hideLevel}
-            supportSelect={supportSelect}
-            selectedRuleKeys={selectedRuleKeys}
-            size={size}
             onRuleUpsert={onRuleUpsert}
             onRuleRemove={onRuleRemove}
-            onSelectedRuleKeysChange={onSelectedRuleKeysChange}
             focusRuleKey={focusRuleKey}
             focusRuleSignal={focusRuleSignal}
           />

@@ -51,6 +51,35 @@ export const controlSize = {
 
 export type ControlSize = keyof typeof controlSize;
 
+export const copyControlIconSize = {
+  compactLabel: controlSize.xs.iconSize,
+  menu: controlSize.sm.iconSize,
+} as const;
+
+export const agentControlIconSize = {
+  compactLabel: 14,
+  standardLabel: controlSize.md.iconSize,
+  utility: controlSize.sm.iconSize,
+  launcher: controlSize.lg.iconSize,
+} as const;
+
+export const agentComposerSize = {
+  expandedMinWidth: 768,
+  expandedInputHeight: 96,
+} as const;
+
+const iconButtonStyles = stylex.create({
+  base: { paddingInline: 0, flexShrink: 0 },
+  xs: { width: 24 },
+  sm: { width: 28 },
+  md: { width: 36 },
+  lg: { width: 40 },
+});
+
+export function iconButtonSizeStyle(size: ControlSize) {
+  return [iconButtonStyles.base, iconButtonStyles[size]];
+}
+
 interface ControlSizeOptions {
   gap?: boolean;
   paddingInline?: boolean;
@@ -135,21 +164,6 @@ const controlGapStyles = stylex.create({
   },
 });
 
-const buttonGapStyles = stylex.create({
-  xs: {
-    columnGap: 4,
-  },
-  sm: {
-    columnGap: 4,
-  },
-  md: {
-    columnGap: 6,
-  },
-  lg: {
-    columnGap: 6,
-  },
-});
-
 const controlMultilinePaddingStyles = stylex.create({
   xs: {
     paddingBlock: 4,
@@ -179,10 +193,6 @@ export function controlSizeStyle(
     controlTextStyles[size],
     gap && controlGapStyles[size],
   ];
-}
-
-export function buttonGapStyle(size: ControlSize) {
-  return buttonGapStyles[size];
 }
 
 export function controlMinHeightStyle(
@@ -557,53 +567,10 @@ const rowSizeStyles = stylex.create({
   },
 });
 
-const listRowStyles = stylex.create({
-  base: {
-    textAlign: "start",
-    width: "100%",
-  },
-  icon: {
-    color: "rgb(var(--color-control-light))",
-    flexShrink: 0,
-    height: 16,
-    width: 16,
-  },
-  primaryText: {
-    color: "rgb(var(--color-control))",
-    minWidth: 0,
-  },
-  secondaryText: {
-    color: "rgb(var(--color-control-light))",
-    fontSize: 12,
-    lineHeight: "16px",
-    minWidth: 0,
-  },
-});
-
 export type RowSize = keyof typeof rowSizeStyles;
 
 export function menuRowStyle(size: RowSize = "sm") {
   return [rowBaseStyles.base, rowSizeStyles[size]];
-}
-
-export function listRowStyle(size: RowSize = "sm") {
-  return [rowBaseStyles.base, rowSizeStyles[size], listRowStyles.base];
-}
-
-export function listRowIconStyle() {
-  return listRowStyles.icon;
-}
-
-export function listRowPrimaryTextStyle() {
-  return listRowStyles.primaryText;
-}
-
-export function listRowSecondaryTextStyle() {
-  return listRowStyles.secondaryText;
-}
-
-export function interactiveRowStyle(size: RowSize = "sm") {
-  return listRowStyle(size);
 }
 
 const denseFormStyles = stylex.create({
@@ -616,6 +583,14 @@ const denseFormStyles = stylex.create({
   header: {
     display: "flex",
     flexDirection: "column",
+    rowGap: 8,
+    width: "100%",
+  },
+  headingRowHorizontal: {
+    alignItems: "center",
+    columnGap: 16,
+    display: "grid",
+    gridTemplateColumns: "224px minmax(0, 1fr)",
     rowGap: 8,
     width: "100%",
   },
@@ -632,6 +607,9 @@ export function denseFormSectionStyle() {
 }
 export function denseFormHeaderStyle() {
   return denseFormStyles.header;
+}
+export function denseFormHeadingRowHorizontalStyle() {
+  return denseFormStyles.headingRowHorizontal;
 }
 export function denseFormContentStyle() {
   return denseFormStyles.content;

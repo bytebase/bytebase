@@ -10,13 +10,17 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { minmax } from "@/utils";
+import { minmax } from "@/utils/math";
+
+const INT32_MAX = 2_147_483_647;
 
 type MaxRowCountSelectProps = {
   readonly value: number;
   readonly onChange: (value: number) => void;
   readonly maximum: number;
+  readonly allowUnlimited?: boolean;
   readonly quaternary?: boolean;
+  readonly size?: "sm" | "md";
   readonly className?: string;
 };
 
@@ -24,11 +28,14 @@ export function MaxRowCountSelect({
   value,
   onChange,
   maximum,
+  allowUnlimited = false,
   quaternary = false,
+  size = "sm",
   className,
 }: MaxRowCountSelectProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [draftValue, setDraftValue] = useState<string | null>(null);
 
   const rowCountOptions = useMemo(() => {
     const list = [1, 100, 500, 1000, 5000, 10000, 100000].filter(
@@ -40,34 +47,61 @@ export function MaxRowCountSelect({
     return list;
   }, [maximum]);
 
+  const minLimit = Math.max(1, first(rowCountOptions) ?? 1);
+  const maxLimit = allowUnlimited
+    ? INT32_MAX
+    : Math.max(minLimit, Math.min(last(rowCountOptions) ?? 100000, INT32_MAX));
+  const isUnlimited = allowUnlimited && value === 0;
+  const inputValue = draftValue ?? (isUnlimited ? "" : String(value));
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    setDraftValue(null);
+  };
+
   const handlePresetClick = (n: number) => {
+    setDraftValue(null);
     onChange(n);
     setOpen(false);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const rawValue = Number(e.target.value);
-    const clamped = minmax(
-      Number.isNaN(rawValue) ? 0 : rawValue,
-      first(rowCountOptions) ?? 1,
-      last(rowCountOptions) ?? 100000
-    );
+    if (e.target.validity?.badInput) {
+      return;
+    }
+    const rawText = e.target.value;
+    if (rawText === "") {
+      setDraftValue("");
+      return;
+    }
+    const rawValue = Number(rawText);
+    if (!Number.isFinite(rawValue)) {
+      return;
+    }
+    const clamped = minmax(Math.trunc(rawValue), minLimit, maxLimit);
+    setDraftValue(null);
     onChange(clamped);
   };
 
+  const handleInputBlur = () => {
+    setDraftValue(null);
+  };
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
           <Button
             appearance={quaternary ? "secondary" : "outline"}
-            size="sm"
+            size={size}
             className={cn("justify-start", className)}
           />
         }
       >
         {t("sql-editor.result-limit.self")}{" "}
-        {t("common.rows.n-rows", { n: value })}
+        {isUnlimited
+          ? t("export-data.all-rows")
+          : t("common.rows.n-rows", { n: value })}
         <ChevronRight className="size-4 ml-1" />
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" className="p-1 min-w-32">
@@ -88,15 +122,32 @@ export function MaxRowCountSelect({
               {t("common.rows.n-rows", { n })}
             </Button>
           ))}
-          <div className="flex items-center gap-1 px-3 py-1.5 border-t mt-1">
+          {allowUnlimited && (
+            <Button
+              type="button"
+              appearance="secondary"
+              size="md"
+              className={cn(
+                "h-auto justify-start px-3 py-1.5 text-left text-sm",
+                "hover:bg-control-bg",
+                isUnlimited && "bg-control-bg font-medium"
+              )}
+              onClick={() => handlePresetClick(0)}
+            >
+              {t("export-data.all-rows")}
+            </Button>
+          )}
+          <div className="flex items-center gap-1 px-3 py-1.5 border-t border-block-border mt-1">
             <Input
               size="xs"
               type="number"
-              className="w-20 border border-control-border rounded-xs px-2 py-0.5 text-sm"
-              value={value}
-              min={first(rowCountOptions) ?? 1}
-              max={last(rowCountOptions) ?? 100000}
+              aria-label={t("sql-editor.result-limit.self")}
+              className={maxLimit > 100_000 ? "w-28" : "w-20"}
+              value={inputValue}
+              min={minLimit}
+              max={maxLimit}
               onChange={handleInputChange}
+              onBlur={handleInputBlur}
             />
             <span className="text-sm">{t("common.rows.self")}</span>
           </div>

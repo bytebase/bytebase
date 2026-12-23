@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   hasFeature: vi.fn(() => true),
   loadSubscription: vi.fn(),
   hasInstanceFeature: vi.fn(() => true),
-  appHasFeature: vi.fn(() => true),
+  appHasFeature: vi.fn((_feature: number) => true),
   parseStringToResource: vi.fn((s: string) => ({
     databaseFullName: s,
     databaseName: s,
@@ -271,6 +272,22 @@ describe("RequestQueryButton", () => {
     unmount();
   });
 
+  test("keeps connection tree requests on one line", () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <RequestQueryButton
+        size="sm"
+        text
+        permissionDeniedDetail={makePermissionDeniedDetail()}
+      />
+    );
+    render();
+    expect(container.querySelector("button")).not.toHaveClass(
+      "whitespace-normal"
+    );
+    expect(container.querySelector("svg")).toHaveClass("size-4");
+    unmount();
+  });
+
   test("bb.sql.info-only denial also takes the JIT path", () => {
     setupDefaultMocks(true, true);
     const { container, render, unmount } = renderIntoContainer(
@@ -286,11 +303,66 @@ describe("RequestQueryButton", () => {
     unmount();
   });
 
+  test.each([
+    ["data write", ["bb.sql.dml"]],
+    ["schema write", ["bb.sql.ddl"]],
+    ["mixed read and data write", ["bb.sql.select", "bb.sql.dml"]],
+  ])(
+    "%s uses Request Role when both workflows are enabled",
+    (_, requiredPermissions) => {
+      setupDefaultMocks(true, true);
+      const { container, render, unmount } = renderIntoContainer(
+        <RequestQueryButton
+          permissionDeniedDetail={makePermissionDeniedDetail({
+            requiredPermissions,
+          })}
+        />
+      );
+      render();
+      expect(container.textContent).toContain("issue.title.request-role");
+      expect(container.textContent).not.toContain("sql-editor.request-query");
+      unmount();
+    }
+  );
+
+  test("does not offer a write request when only JIT is enabled", () => {
+    setupDefaultMocks(true, false);
+    const { container, render, unmount } = renderIntoContainer(
+      <RequestQueryButton
+        permissionDeniedDetail={makePermissionDeniedDetail({
+          requiredPermissions: ["bb.sql.dml"],
+        })}
+      />
+    );
+    render();
+    expect(container.querySelector("button")).toBeNull();
+    unmount();
+  });
+
+  test("does not switch to Request Role when the JIT feature is unavailable", () => {
+    setupDefaultMocks(true, true);
+    mocks.appHasFeature.mockImplementation(
+      (feature) => feature !== PlanFeature.FEATURE_JIT
+    );
+    const { container, render, unmount } = renderIntoContainer(
+      <RequestQueryButton
+        permissionDeniedDetail={makePermissionDeniedDetail()}
+      />
+    );
+    render();
+    expect(container.textContent).toContain("sql-editor.request-query");
+    expect(container.querySelector("button")?.disabled).toBe(true);
+    expect(
+      container.querySelector("[data-testid='feature-badge']")
+    ).not.toBeNull();
+    unmount();
+  });
+
   test("click in non-JIT mode opens RequestRoleSheet", async () => {
     setupDefaultMocks(false, true);
     const { container, render, unmount } = renderIntoContainer(
       <RequestQueryButton
-        text={false}
+        size="sm"
         permissionDeniedDetail={makePermissionDeniedDetail({
           requiredPermissions: ["bb.issues.create"],
         })}
@@ -303,6 +375,8 @@ describe("RequestQueryButton", () => {
     ).toBeNull();
 
     const btn = container.querySelector("button") as HTMLButtonElement;
+    expect(btn).toHaveClass("min-h-7", "whitespace-normal", "wrap-anywhere");
+    expect(btn.querySelector("svg")).toHaveClass("size-3.5");
     await act(async () => {
       btn.click();
     });
@@ -458,7 +532,7 @@ describe("RequestQueryButton", () => {
     setupDefaultMocks(true, true);
     const { container, render, unmount } = renderIntoContainer(
       <RequestQueryButton
-        text={false}
+        size="sm"
         statement="SELECT 1"
         permissionDeniedDetail={makePermissionDeniedDetail({
           requiredPermissions: ["bb.sql.select"],
@@ -472,6 +546,8 @@ describe("RequestQueryButton", () => {
     ).toBeNull();
 
     const btn = container.querySelector("button") as HTMLButtonElement;
+    expect(btn).toHaveClass("min-h-7", "whitespace-normal", "wrap-anywhere");
+    expect(btn.querySelector("svg")).toHaveClass("size-3.5");
     await act(async () => {
       btn.click();
     });

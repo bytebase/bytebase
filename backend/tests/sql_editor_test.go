@@ -2,10 +2,8 @@ package tests
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -15,146 +13,45 @@ import (
 )
 
 func TestAdminQueryAffectedRows(t *testing.T) {
-	tests := []struct {
-		databaseName      string
-		prepareStatements string
-		query             string
-		want              bool
-		affectedRows      []*v1pb.QueryResult
-	}{
-		{
-			databaseName:      "Test3",
-			prepareStatements: "CREATE TABLE public.tbl(id INT PRIMARY KEY);",
-			query:             "INSERT INTO tbl VALUES(1),(2);",
-			affectedRows: []*v1pb.QueryResult{
-				{
-					ColumnNames:     []string{"Affected Rows"},
-					ColumnTypeNames: []string{"INT"},
-					Rows: []*v1pb.QueryRow{
-						{
-							Values: []*v1pb.RowValue{
-								{Kind: &v1pb.RowValue_Int64Value{Int64Value: 2}},
-							},
-						},
-					},
-					Statement: "INSERT INTO tbl VALUES(1),(2);",
-					RowsCount: 1,
-				},
-			},
-		},
-		{
-			// Ported from the MySQL arm when it was dropped: the only case proving a
-			// successful multi-statement AdminExecute streams one affected-row result
-			// per statement, each carrying its own statement text.
-			databaseName:      "Test2",
-			prepareStatements: "CREATE TABLE public.tbl(id INT PRIMARY KEY);",
-			query:             "INSERT INTO tbl VALUES(1); DELETE FROM tbl WHERE id = 1;",
-			affectedRows: []*v1pb.QueryResult{
-				{
-					ColumnNames:     []string{"Affected Rows"},
-					ColumnTypeNames: []string{"INT"},
-					Rows: []*v1pb.QueryRow{
-						{
-							Values: []*v1pb.RowValue{
-								{Kind: &v1pb.RowValue_Int64Value{Int64Value: 1}},
-							},
-						},
-					},
-					Statement: "INSERT INTO tbl VALUES(1);",
-					RowsCount: 1,
-				},
-				{
-					ColumnNames:     []string{"Affected Rows"},
-					ColumnTypeNames: []string{"INT"},
-					Rows: []*v1pb.QueryRow{
-						{
-							Values: []*v1pb.RowValue{
-								{Kind: &v1pb.RowValue_Int64Value{Int64Value: 1}},
-							},
-						},
-					},
-					Statement: " DELETE FROM tbl WHERE id = 1;",
-					RowsCount: 1,
-				},
-			},
-		},
-		{
-			databaseName:      "Test4",
-			prepareStatements: "CREATE TABLE tbl(id INT PRIMARY KEY);",
-			query:             "ALTER TABLE tbl ADD COLUMN name VARCHAR(255);",
-			affectedRows: []*v1pb.QueryResult{
-				{
-					ColumnNames:     []string{"Affected Rows"},
-					ColumnTypeNames: []string{"INT"},
-					Rows: []*v1pb.QueryRow{
-						{
-							Values: []*v1pb.RowValue{
-								{Kind: &v1pb.RowValue_Int64Value{Int64Value: 0}},
-							},
-						},
-					},
-					Statement: "ALTER TABLE tbl ADD COLUMN name VARCHAR(255);",
-					RowsCount: 1,
-				},
-			},
-		},
-	}
-
 	t.Parallel()
 	a := require.New(t)
-	ctx := context.Background()
-	ctl, ctx := startProject(ctx, t)
+	ctl, ctx := startProject(context.Background(), t)
+	database := ctl.createTestDatabase(ctx, t)
+	ctl.changeDatabase(ctx, t, ctl.project, database, "CREATE TABLE public.tbl(id INT PRIMARY KEY);")
 
-	pgContainer := sharedPgTarget(t)
-
-	pgInstanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
+	affected := func(statement string, rows int64) *v1pb.QueryResult {
+		return &v1pb.QueryResult{
+			ColumnNames:     []string{"Affected Rows"},
+			ColumnTypeNames: []string{"INT"},
+			Rows:            []*v1pb.QueryRow{{Values: []*v1pb.RowValue{{Kind: &v1pb.RowValue_Int64Value{Int64Value: rows}}}}},
+			Statement:       statement,
+			RowsCount:       1,
+		}
+	}
+	for _, tt := range []struct {
+		query string
+		want  []*v1pb.QueryResult
+	}{
+		{
+			query: "INSERT INTO tbl VALUES(1),(2);",
+			want:  []*v1pb.QueryResult{affected("INSERT INTO tbl VALUES(1),(2);", 2)},
 		},
-	}))
-	a.NoError(err)
-	pgInstance := pgInstanceResp.Msg
-
-	for _, tt := range tests {
-		instance := pgInstance
-		databaseOwner := "postgres"
-		tt.databaseName = uniqueDB(tt.databaseName)
-		err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, tt.databaseName, databaseOwner)
-		a.NoError(err)
-
-		databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-			Name: fmt.Sprintf("%s/databases/%s", instance.Name, tt.databaseName),
-		}))
-		a.NoError(err)
-		database := databaseResp.Msg
-
-		sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: ctl.project.Name,
-			Sheet: &v1pb.Sheet{
-				Content: []byte(tt.prepareStatements),
+		{
+			// A successful multi-statement AdminExecute streams one affected-row
+			// result per statement, each carrying its own statement text.
+			query: "INSERT INTO tbl VALUES(3); DELETE FROM tbl WHERE id = 3;",
+			want: []*v1pb.QueryResult{
+				affected("INSERT INTO tbl VALUES(3);", 1),
+				affected(" DELETE FROM tbl WHERE id = 3;", 1),
 			},
-		}))
-		a.NoError(err)
-		sheet := sheetResp.Msg
-
-		err = ctl.changeDatabase(ctx, ctl.project, database, sheet, false)
-		a.NoError(err)
-
+		},
+		{
+			query: "ALTER TABLE tbl ADD COLUMN name VARCHAR(255);",
+			want:  []*v1pb.QueryResult{affected("ALTER TABLE tbl ADD COLUMN name VARCHAR(255);", 0)},
+		},
+	} {
 		results, err := ctl.adminQuery(ctx, database, tt.query)
 		a.NoError(err)
-
-		a.Equal(len(tt.affectedRows), len(results))
-		for idx, result := range results {
-			a.Equal("", result.Error)
-			result.Latency = nil
-			diff := cmp.Diff(tt.affectedRows[idx], result, protocmp.Transform(), protocmp.IgnoreMessages(&durationpb.Duration{}))
-			a.Empty(diff)
-		}
+		a.Empty(cmp.Diff(tt.want, results, protocmp.Transform(), protocmp.IgnoreMessages(&durationpb.Duration{})), tt.query)
 	}
 }

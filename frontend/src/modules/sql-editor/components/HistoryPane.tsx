@@ -13,9 +13,14 @@ import { SQL_EDITOR_QUERY_HISTORY_MODULE } from "@/app/router/handles";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { writeTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
-import { sqlEditorEvents } from "@/modules/sql-editor/model/events";
+import {
+  type SQLEditorEvents,
+  sqlEditorEvents,
+} from "@/modules/sql-editor/model/events";
 import type { QueryHistoryFilter } from "@/modules/sql-editor/store";
 import {
   selectQueryHistoryEntry,
@@ -27,8 +32,9 @@ import {
   useSQLEditorTabState,
 } from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
-import { DEBOUNCE_SEARCH_DELAY, getTimeForPbTimestampProtoEs } from "@/types";
+import { getTimeForPbTimestampProtoEs } from "@/types";
 import type { QueryHistory } from "@/types/proto-es/v1/query_history_service_pb";
+import { isValidDatabaseName } from "@/types/v1/database";
 import { extractProjectResourceName, extractQueryHistoryUID } from "@/utils";
 import { queryHistoryTabTitle } from "@/utils/v1/queryHistory";
 import { HistorySearchInput } from "./HistorySearchInput";
@@ -43,6 +49,7 @@ export function HistoryPane() {
     (s) => s.fetchQueryHistoryList
   );
   const resetPageToken = useSQLEditorStore((s) => s.resetPageToken);
+  const mergeLatest = useSQLEditorStore((s) => s.mergeLatest);
   const workspaceExternalURL = useAppStore((s) => s.serverInfo?.externalUrl);
   const linkedQueryHistory = useSQLEditorStore((s) => s.linkedQueryHistory);
   const linkedQueryHistoryTabId = useSQLEditorStore(
@@ -54,12 +61,9 @@ export function HistoryPane() {
   const currentTabId = useSQLEditorTabState((s) => s.currentTabId);
 
   const [searchText, setSearchText] = useState("");
-  const [loading, setLoading] = useState(false);
-  // Bumped when `query-executed` fires; forces React to re-read the
-  // store cache (which `useExecuteSQL` / `webTerminal` have already
-  // refreshed via `mergeLatest` by the time we get the event).
+  const [loadingQuery, setLoadingQuery] = useState<QueryHistoryFilter>();
+  const latestRequestRef = useRef(0);
   const [, bumpRefresh] = useReducer((c: number) => c + 1, 0);
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const currentTabDatabase = useSQLEditorTabState(
     (s) => s.tabsById.get(s.currentTabId)?.connection.database
@@ -76,46 +80,65 @@ export function HistoryPane() {
   );
 
   const historyData = useSQLEditorStore(selectQueryHistoryEntry(historyQuery));
+  const loading = loadingQuery === historyQuery;
 
   const fetchHistory = useCallback(async () => {
-    setLoading(true);
+    const requestId = ++latestRequestRef.current;
+    setLoadingQuery(historyQuery);
     try {
       await fetchQueryHistoryList(historyQuery);
     } finally {
-      setLoading(false);
+      if (latestRequestRef.current === requestId) setLoadingQuery(undefined);
     }
   }, [fetchQueryHistoryList, historyQuery]);
 
-  // Debounced fetch on query change — only when list is empty (initial load / filter change)
+  useEffect(
+    () => () => {
+      latestRequestRef.current++;
+    },
+    []
+  );
+
+  // SearchInput already debounces statement updates; scope changes load immediately.
   useEffect(() => {
     if (historyData.queryHistories.length === 0) {
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-      searchTimerRef.current = setTimeout(fetchHistory, DEBOUNCE_SEARCH_DELAY);
+      void fetchHistory();
     }
-    return () => {
-      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    };
-  }, [historyQuery]);
+  }, [fetchHistory, historyData.queryHistories.length]);
 
-  // Force a re-render on every post-execute event. The store cache is
-  // already up-to-date by the time the event fires (`useExecuteSQL` /
-  // `webTerminal` chain the emit in `.finally` after `mergeLatest`
-  // resolves). The bumped reducer state triggers a render, which
-  // re-runs the `selectQueryHistoryEntry` selector and reads the merged
-  // list — preserving any pages the user had already loaded.
+  // Executors refresh only the unfiltered cache. Refresh the active search
+  // separately so its matches stay current without discarding loaded pages.
   useEffect(() => {
-    sqlEditorEvents.on("query-executed", bumpRefresh);
-    return () => {
-      sqlEditorEvents.off("query-executed", bumpRefresh);
+    const refreshHistory = async ({
+      data: { database, project },
+    }: {
+      data: SQLEditorEvents["query-executed"];
+    }) => {
+      if (
+        project !== historyQuery.project ||
+        (isValidDatabaseName(historyQuery.database) &&
+          database !== historyQuery.database)
+      ) {
+        return;
+      }
+      if (historyQuery.statement) {
+        await mergeLatest(historyQuery).catch(() => undefined);
+      }
+      bumpRefresh();
     };
-  }, []);
+    sqlEditorEvents.on("query-executed", refreshHistory);
+    return () => {
+      sqlEditorEvents.off("query-executed", refreshHistory);
+    };
+  }, [historyQuery, mergeLatest]);
 
   const onSearchUpdate = useCallback(
     (next: string) => {
+      if (next === searchText) return;
       resetPageToken({ ...historyQuery, statement: next });
       setSearchText(next);
     },
-    [resetPageToken, historyQuery]
+    [resetPageToken, historyQuery, searchText]
   );
 
   const handleHistoryClick = async (history: QueryHistory) => {
@@ -204,35 +227,45 @@ export function HistoryPane() {
           />
         </div>
         <div className="flex items-center gap-x-1">
-          <Button
-            appearance="secondary"
-            size="xs"
-            className="w-6 p-0 hover:bg-control-bg-hover"
-            data-copy-link-btn
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleCopy(
-                buildHistoryLink(history),
-                t("sql-editor.url-copied-to-clipboard")
-              );
-            }}
-            aria-label={t("sql-editor.copy-history-link")}
+          <Tooltip
+            content={t("sql-editor.copy-history-link")}
+            render={
+              <IconButton
+                icon={Link2}
+                size="xs"
+                className="hover:bg-control-bg-hover"
+                data-copy-link-btn
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCopy(
+                    buildHistoryLink(history),
+                    t("sql-editor.url-copied-to-clipboard")
+                  );
+                }}
+                aria-label={t("sql-editor.copy-history-link")}
+              />
+            }
           >
-            <Link2 className="size-3.5" />
-          </Button>
-          <Button
-            appearance="secondary"
-            size="xs"
-            className="w-6 p-0 hover:bg-control-bg-hover"
-            data-copy-btn
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleCopy(history.statement, t("common.copied"));
-            }}
-            aria-label={t("common.copy")}
+            {null}
+          </Tooltip>
+          <Tooltip
+            content={t("common.copy-sql")}
+            render={
+              <IconButton
+                icon={Copy}
+                size="xs"
+                className="hover:bg-control-bg-hover"
+                data-copy-btn
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCopy(history.statement, t("common.copied"));
+                }}
+                aria-label={t("common.copy-sql")}
+              />
+            }
           >
-            <Copy className="size-3.5" />
-          </Button>
+            {null}
+          </Tooltip>
         </div>
       </div>
       <HighlightLabelText
@@ -266,7 +299,7 @@ export function HistoryPane() {
               <Button
                 appearance="secondary"
                 size="xs"
-                className="w-6 p-0 text-accent hover:bg-accent/10 hover:text-accent"
+                className="w-6 p-0 text-accent hover:bg-accent/10 hover:text-main"
                 data-dismiss-linked-history
                 onClick={() => setLinkedQueryHistory(undefined)}
                 aria-label={t("common.close")}

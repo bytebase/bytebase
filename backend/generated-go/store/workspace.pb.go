@@ -21,13 +21,62 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// CLOUD pins the Cloud model. Without a marker, SaaS honors an existing
+// signed paid or trial license until it expires.
+type WorkspacePayload_PricingVersion int32
+
+const (
+	WorkspacePayload_PRICING_VERSION_UNSPECIFIED WorkspacePayload_PricingVersion = 0
+	WorkspacePayload_CLOUD                       WorkspacePayload_PricingVersion = 1
+)
+
+// Enum value maps for WorkspacePayload_PricingVersion.
+var (
+	WorkspacePayload_PricingVersion_name = map[int32]string{
+		0: "PRICING_VERSION_UNSPECIFIED",
+		1: "CLOUD",
+	}
+	WorkspacePayload_PricingVersion_value = map[string]int32{
+		"PRICING_VERSION_UNSPECIFIED": 0,
+		"CLOUD":                       1,
+	}
+)
+
+func (x WorkspacePayload_PricingVersion) Enum() *WorkspacePayload_PricingVersion {
+	p := new(WorkspacePayload_PricingVersion)
+	*p = x
+	return p
+}
+
+func (x WorkspacePayload_PricingVersion) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WorkspacePayload_PricingVersion) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_workspace_proto_enumTypes[0].Descriptor()
+}
+
+func (WorkspacePayload_PricingVersion) Type() protoreflect.EnumType {
+	return &file_store_workspace_proto_enumTypes[0]
+}
+
+func (x WorkspacePayload_PricingVersion) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WorkspacePayload_PricingVersion.Descriptor instead.
+func (WorkspacePayload_PricingVersion) EnumDescriptor() ([]byte, []int) {
+	return file_store_workspace_proto_rawDescGZIP(), []int{0, 0}
+}
+
 // WorkspacePayload stores workspace-level metadata.
 type WorkspacePayload struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
-	Logo          string                 `protobuf:"bytes,2,opt,name=logo,proto3" json:"logo,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState          `protogen:"open.v1"`
+	Title          string                          `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Logo           string                          `protobuf:"bytes,2,opt,name=logo,proto3" json:"logo,omitempty"`
+	PricingVersion WorkspacePayload_PricingVersion `protobuf:"varint,3,opt,name=pricing_version,json=pricingVersion,proto3,enum=bytebase.store.WorkspacePayload_PricingVersion" json:"pricing_version,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *WorkspacePayload) Reset() {
@@ -74,14 +123,25 @@ func (x *WorkspacePayload) GetLogo() string {
 	return ""
 }
 
+func (x *WorkspacePayload) GetPricingVersion() WorkspacePayload_PricingVersion {
+	if x != nil {
+		return x.PricingVersion
+	}
+	return WorkspacePayload_PRICING_VERSION_UNSPECIFIED
+}
+
 var File_store_workspace_proto protoreflect.FileDescriptor
 
 const file_store_workspace_proto_rawDesc = "" +
 	"\n" +
-	"\x15store/workspace.proto\x12\x0ebytebase.store\"<\n" +
+	"\x15store/workspace.proto\x12\x0ebytebase.store\"\xd4\x01\n" +
 	"\x10WorkspacePayload\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
-	"\x04logo\x18\x02 \x01(\tR\x04logoB\x91\x01\n" +
+	"\x04logo\x18\x02 \x01(\tR\x04logo\x12X\n" +
+	"\x0fpricing_version\x18\x03 \x01(\x0e2/.bytebase.store.WorkspacePayload.PricingVersionR\x0epricingVersion\"<\n" +
+	"\x0ePricingVersion\x12\x1f\n" +
+	"\x1bPRICING_VERSION_UNSPECIFIED\x10\x00\x12\t\n" +
+	"\x05CLOUD\x10\x01B\x91\x01\n" +
 	"\x12com.bytebase.storeB\x0eWorkspaceProtoP\x01Z\x12generated-go/store\xa2\x02\x03BSX\xaa\x02\x0eBytebase.Store\xca\x02\x0eBytebase\\Store\xe2\x02\x1aBytebase\\Store\\GPBMetadata\xea\x02\x0fBytebase::Storeb\x06proto3"
 
 var (
@@ -96,16 +156,19 @@ func file_store_workspace_proto_rawDescGZIP() []byte {
 	return file_store_workspace_proto_rawDescData
 }
 
+var file_store_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_store_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_store_workspace_proto_goTypes = []any{
-	(*WorkspacePayload)(nil), // 0: bytebase.store.WorkspacePayload
+	(WorkspacePayload_PricingVersion)(0), // 0: bytebase.store.WorkspacePayload.PricingVersion
+	(*WorkspacePayload)(nil),             // 1: bytebase.store.WorkspacePayload
 }
 var file_store_workspace_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0, // 0: bytebase.store.WorkspacePayload.pricing_version:type_name -> bytebase.store.WorkspacePayload.PricingVersion
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_store_workspace_proto_init() }
@@ -118,13 +181,14 @@ func file_store_workspace_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_workspace_proto_rawDesc), len(file_store_workspace_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   1,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_store_workspace_proto_goTypes,
 		DependencyIndexes: file_store_workspace_proto_depIdxs,
+		EnumInfos:         file_store_workspace_proto_enumTypes,
 		MessageInfos:      file_store_workspace_proto_msgTypes,
 	}.Build()
 	File_store_workspace_proto = out.File

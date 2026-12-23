@@ -3,7 +3,6 @@ import { accessGrantServiceClientConnect } from "@/api";
 import type { AccessGrant } from "@/types/proto-es/v1/access_grant_service_pb";
 import {
   ActivateAccessGrantRequestSchema,
-  CreateAccessGrantRequestSchema,
   GetAccessGrantRequestSchema,
   ListAccessGrantsRequestSchema,
   RevokeAccessGrantRequestSchema,
@@ -15,8 +14,6 @@ import type {
   AccessGrantSlice,
   AppSliceCreator,
 } from "./types";
-
-export const MAX_CEL_FILTER_CODE_POINTS = 100_000;
 
 export const buildAccessGrantFilter = (
   filter: AccessGrantFilter | undefined
@@ -74,12 +71,6 @@ export const buildAccessGrantFilter = (
   }
   return parts.join(" && ");
 };
-
-export const isAccessGrantFilterWithinCELLimit = (
-  filter: AccessGrantFilter
-): boolean =>
-  Array.from(buildAccessGrantFilter(filter)).length <=
-  MAX_CEL_FILTER_CODE_POINTS;
 
 const upsertAccessGrants = (
   set: Parameters<AppSliceCreator<AccessGrantSlice>>[0],
@@ -168,14 +159,6 @@ export const createAccessGrantSlice: AppSliceCreator<AccessGrantSlice> = (
       accessGrants: response.accessGrants,
       nextPageToken: response.nextPageToken,
     };
-  },
-
-  createAccessGrant: async (parent, accessGrant) => {
-    const grant = await accessGrantServiceClientConnect.createAccessGrant(
-      createProto(CreateAccessGrantRequestSchema, { parent, accessGrant })
-    );
-    upsertAccessGrants(set, [grant]);
-    return grant;
   },
 
   activateAccessGrant: async (name) => {

@@ -39,7 +39,7 @@ func TestDataSource(t *testing.T) {
 		DataSource:   pgContainer.dataSource(v1pb.DataSourceType_READ_ONLY, "readonly-validate-only"),
 		ValidateOnly: true,
 	}))
-	a.ErrorContains(err, "TEAM feature, please upgrade to access it")
+	a.ErrorContains(err, "ENTERPRISE feature, please upgrade to access it")
 
 	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
 		Name: instance.Name,
@@ -53,7 +53,7 @@ func TestDataSource(t *testing.T) {
 			SslKey:   "",
 		},
 	}))
-	a.ErrorContains(err, "TEAM feature, please upgrade to access it")
+	a.ErrorContains(err, "ENTERPRISE feature, please upgrade to access it")
 
 	err = ctl.setLicense(ctx)
 	a.NoError(err)
@@ -89,7 +89,7 @@ func TestDataSource(t *testing.T) {
 			Paths: []string{"host", "port"},
 		},
 	}))
-	a.ErrorContains(err, "TEAM feature, please upgrade to access it")
+	a.ErrorContains(err, "ENTERPRISE feature, please upgrade to access it")
 
 	err = ctl.setLicense(ctx)
 	a.NoError(err)

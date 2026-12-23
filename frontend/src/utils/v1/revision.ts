@@ -5,12 +5,6 @@ import type { Revision } from "@/types/proto-es/v1/revision_service_pb";
 import { Revision_Type } from "@/types/proto-es/v1/revision_service_pb";
 import { autoDatabaseRevisionRoute } from "../auto-route";
 
-export const extractRevisionUID = (name: string): string => {
-  const pattern = /(?:^|\/)revisions\/([^/]+)(?:$|\/)/;
-  const matches = name.match(pattern);
-  return matches?.[1] ?? "";
-};
-
 export const revisionLink = (revision: Revision): string => {
   const parts = revision.name.split("/revisions/");
   if (parts.length !== 2) {

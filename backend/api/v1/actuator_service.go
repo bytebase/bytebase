@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -20,7 +21,6 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
-	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -30,7 +30,6 @@ type ActuatorService struct {
 	store          *store.Store
 	profile        *config.Profile
 	licenseService *enterprise.LicenseService
-	schemaSyncer   *schemasync.Syncer
 	sampleManager  sample.Manager
 
 	activeVCSUserCountSnapshot *expirable.LRU[string, int]
@@ -42,7 +41,6 @@ const activeVCSUserCountSnapshotTTL = time.Minute
 func NewActuatorService(
 	store *store.Store,
 	profile *config.Profile,
-	schemaSyncer *schemasync.Syncer,
 	licenseService *enterprise.LicenseService,
 	sampleManager sample.Manager,
 ) *ActuatorService {
@@ -50,7 +48,6 @@ func NewActuatorService(
 		store:                      store,
 		profile:                    profile,
 		licenseService:             licenseService,
-		schemaSyncer:               schemaSyncer,
 		sampleManager:              sampleManager,
 		activeVCSUserCountSnapshot: expirable.NewLRU[string, int](1024, nil, activeVCSUserCountSnapshotTTL),
 	}
@@ -93,7 +90,11 @@ func actuatorMCPSetting(ctx context.Context, reader mcpSettingsReader, workspace
 		slog.Error("failed to read the MCP setting", slog.String("workspace", workspaceID), log.BBError(err))
 		return nil
 	}
-	return convertToMCPSetting(mcpSetting)
+	setting := convertToMCPSetting(mcpSetting)
+	// Every signed-in member reads actuator info; the list names projects
+	// they may not see.
+	setting.AllowedProjects = nil
+	return setting
 }
 
 func actuatorAIEnabled(setting *storepb.AISetting, err error) bool {
@@ -119,9 +120,7 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 	if workspaceID != "" {
 		serverInfo.Workspace = common.FormatWorkspace(workspaceID)
 		serverInfo.McpSetting = actuatorMCPSetting(ctx, s.store, workspaceID)
-		// Read past the setting cache like the review gates, so the switch shown
-		// to users without bb.settings.get matches what the review enforces.
-		aiSetting, err := s.store.GetAISettingUncached(ctx, workspaceID)
+		aiSetting, err := s.store.GetAISetting(ctx, workspaceID)
 		if err != nil {
 			slog.Error("failed to read the AI setting", slog.String("workspace", workspaceID), log.BBError(err))
 		}
@@ -150,6 +149,9 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 		serverInfo.DefaultProject = common.FormatProject(defaultProjectID)
 
 		usedFeatures, err := s.getUsedFeatures(ctx, workspaceID)
+		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return nil, featureAccessError(err)
+		}
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get used features"))
 		}
@@ -160,11 +162,7 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 		}
 		serverInfo.UnlicensedFeatures = unlicensedFeaturesString
 
-		iamPolicy, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
-		userCountInIam, err := countUsersInIamPolicy(ctx, s.store, workspaceID, iamPolicy.Policy, s.profile.SaaS)
+		userCountInIam, err := s.store.CountSeatOccupyingUsers(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in IAM policy"))
 		}
@@ -223,14 +221,15 @@ func (s *ActuatorService) getActiveVCSUserCount(ctx context.Context, workspaceID
 func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID string) ([]v1pb.PlanFeature, error) {
 	var features []v1pb.PlanFeature
 
-	// idp
-	idps, err := s.store.ListIdentityProviders(ctx, &store.FindIdentityProviderMessage{Workspace: &workspaceID})
+	idps, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to list identity providers")
 	}
-	// TODO(d): use fine-grained feature control for SSO.
-	if len(idps) > 0 {
-		features = append(features, v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO)
+	for _, idp := range idps {
+		feature := identityProviderFeature(idp.Type, idp.Domain)
+		if !slices.Contains(features, feature) {
+			features = append(features, feature)
+		}
 	}
 
 	setting, err := s.store.GetWorkspaceProfileSetting(ctx, workspaceID)
@@ -253,7 +252,7 @@ func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID strin
 		features = append(features, v1pb.PlanFeature_FEATURE_WATERMARK)
 	}
 	ws, err := s.store.GetWorkspaceByID(ctx, workspaceID)
-	if err == nil && ws != nil && ws.Payload.GetLogo() != "" {
+	if err == nil && ws != nil && workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService) != "" {
 		features = append(features, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO)
 	}
 
@@ -297,13 +296,11 @@ func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID strin
 }
 
 func (s *ActuatorService) getUnlicensedFeatures(ctx context.Context, workspaceID string, features []v1pb.PlanFeature) []v1pb.PlanFeature {
-	var unlicensedFeatures []v1pb.PlanFeature
-	for _, feature := range features {
-		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, feature); err != nil {
-			unlicensedFeatures = append(unlicensedFeatures, feature)
-		}
+	policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
+	if err != nil {
+		return nil
 	}
-	return unlicensedFeatures
+	return slices.DeleteFunc(slices.Clone(features), policy.HasFeature)
 }
 
 // convertToV1PasswordRestriction converts store PasswordRestriction to v1 PasswordRestriction.

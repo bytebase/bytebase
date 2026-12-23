@@ -1,14 +1,10 @@
-import { create } from "@bufbuild/protobuf";
-import { v4 as uuidv4 } from "uuid";
 import i18n from "@/lib/i18n";
 import { displayRoleTitleFromList } from "@/lib/role";
 import type { ConditionGroupExpr } from "@/modules/cel";
 import { ExprType, type Factor, SQLTypeList, wrapAsGroup } from "@/modules/cel";
 import { useAppStore } from "@/stores/app";
-import type { LocalApprovalRule } from "@/types";
 import { PRESET_WORKSPACE_ROLES, PresetRoleType } from "@/types";
-import { Engine, RiskLevel } from "@/types/proto-es/v1/common_pb";
-import { ApprovalFlowSchema } from "@/types/proto-es/v1/issue_service_pb";
+import { Engine } from "@/types/proto-es/v1/common_pb";
 import { WorkspaceApprovalSetting_Rule_Source } from "@/types/proto-es/v1/setting_service_pb";
 import type { ResourceSelectOption } from "@/types/v2-shared";
 import {
@@ -42,21 +38,6 @@ import { type OptionConfig } from "@/utils/expr";
 export { formatApprovalFlow } from "@/utils/workspaceApprovalSetting";
 
 // ─── levelText ───────────────────────────────────────────────────────────────
-
-export const levelText = (level: RiskLevel) => {
-  switch (level) {
-    case RiskLevel.RISK_LEVEL_UNSPECIFIED:
-      return i18n.t("custom-approval.risk-rule.risk.risk-level.default");
-    case RiskLevel.LOW:
-      return i18n.t("custom-approval.risk-rule.risk.risk-level.low");
-    case RiskLevel.MODERATE:
-      return i18n.t("custom-approval.risk-rule.risk.risk-level.moderate");
-    case RiskLevel.HIGH:
-      return i18n.t("custom-approval.risk-rule.risk.risk-level.high");
-    default:
-      return String(level);
-  }
-};
 
 // ─── approvalSourceText ───────────────────────────────────────────────────────
 
@@ -353,14 +334,3 @@ export const filterTemplatesBySource = (
 };
 
 // ─── emptyLocalApprovalRule ───────────────────────────────────────────────────
-
-export const emptyLocalApprovalRule = (): LocalApprovalRule => {
-  return {
-    uid: uuidv4(),
-    source: WorkspaceApprovalSetting_Rule_Source.SOURCE_UNSPECIFIED,
-    title: "",
-    description: "",
-    condition: "",
-    flow: create(ApprovalFlowSchema, { roles: [] }),
-  };
-};

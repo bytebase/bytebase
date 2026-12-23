@@ -1,4 +1,4 @@
-import { createContextValues } from "@connectrpc/connect";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import {
   ArrowRightLeft,
   ChevronRight,
@@ -8,7 +8,7 @@ import {
   UsersRound,
   Workflow,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
@@ -25,12 +25,12 @@ import { HumanizeTs } from "@/components/HumanizeTs";
 import { IssueStatusIcon } from "@/components/IssueStatusIcon";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { RouterLink } from "@/components/RouterLink";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { usePlanFeature } from "@/hooks/useAppState";
 import { projectSetupTarget } from "@/lib/projectSetupTarget";
 import { LandingAgentComposer } from "@/modules/agent/components/LandingAgentComposer";
 import { getLandingStarterIds } from "@/modules/agent/logic/landingStarters";
-import { readSelectedGuideScenarioId } from "@/modules/workspace-setup-guide/selection";
 import { useAppStore } from "@/stores/app";
 import type { Permission } from "@/types/iam";
 import {
@@ -39,11 +39,12 @@ import {
   State,
 } from "@/types/proto-es/v1/common_pb";
 import type { Database as DatabaseResource } from "@/types/proto-es/v1/database_service_pb";
-import { Issue_Type } from "@/types/proto-es/v1/issue_service_pb";
+import { type Issue, Issue_Type } from "@/types/proto-es/v1/issue_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { getUserEmailInBinding } from "@/types/v1/user";
 import { autoDatabaseRoute } from "@/utils/auto-route";
 import { isSaaSOrDev } from "@/utils/featureGates";
+import { extractDatabaseResourceName } from "@/utils/v1/database";
 import { isBindingPolicyExpired } from "@/utils/v1/iam";
 import { getIssueRoute } from "@/utils/v1/issue/issue";
 import {
@@ -88,13 +89,6 @@ function nextStepTarget(step: ProjectHomeNextStep, projectId: string) {
     case "transferDatabases":
     case "createDatabase":
       return projectSetupTarget(step, projectId);
-    case "changeDatabase":
-      return buildPlanCreateRoute(projectId, {});
-    case "queryDatabase":
-      return {
-        name: SQL_EDITOR_PROJECT_MODULE,
-        params: { project: projectId },
-      };
     case "members":
       return { name: PROJECT_V1_ROUTE_MEMBERS, params };
   }
@@ -118,9 +112,6 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   const fetchDatabases = useAppStore((state) => state.fetchDatabases);
   const fetchInstanceList = useAppStore((state) => state.fetchInstanceList);
   const listIssues = useAppStore((state) => state.listIssues);
-  const canListWorkspaceInstances = useAppStore((state) =>
-    state.hasWorkspacePermission("bb.instances.list")
-  );
   const canListWorkspaceDatabases = useAppStore((state) =>
     state.hasWorkspacePermission("bb.databases.list")
   );
@@ -139,7 +130,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   });
   const canListDatabases = !missedPermissions.includes("bb.databases.list");
   const canGetDatabases = !missedPermissions.includes("bb.databases.get");
-  const canPreviewDatabases = canGetDatabases;
+  const canPreviewDatabases = canGetDatabases && canListDatabases;
   const canGetPlanDetail = PLAN_DETAIL_PERMISSIONS.every(
     (permission) => !missedPermissions.includes(permission)
   );
@@ -205,25 +196,40 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     projectName: string;
     availability: ResourceAvailability;
   }>({ projectName, availability: "loading" });
-  const instanceAvailability =
-    instanceState.projectName === projectName
+  const instanceAvailability = !canListProjectInstances
+    ? "unknown"
+    : instanceState.projectName === projectName
       ? instanceState.availability
       : "loading";
   const [transferState, setTransferState] = useState<{
     projectName: string;
     availability: ResourceAvailability;
-  }>({ projectName, availability: "loading" });
+    databases: DatabaseResource[];
+  }>({ projectName, availability: "loading", databases: [] });
   const transferableDatabaseAvailability = !canTransferDatabases
     ? "empty"
     : transferState.projectName === projectName
       ? transferState.availability
       : "loading";
+  const transferableDatabases =
+    canTransferDatabases && transferState.projectName === projectName
+      ? transferState.databases
+      : [];
   const activeIssueKey = `${projectName}:${memberName}:${canReadIssues}`;
   const [activeIssueState, setActiveIssueState] = useState<{
     key: string;
-    status: "loading" | "ready" | "unavailable";
+    status: "loading" | "ready" | "unavailable" | "error" | "partial";
     issues: ActiveProjectIssue[];
-  }>({ key: activeIssueKey, status: "loading", issues: [] });
+    pending: boolean;
+    canRetry: boolean;
+  }>({
+    key: activeIssueKey,
+    status: "loading",
+    issues: [],
+    pending: true,
+    canRetry: false,
+  });
+  const retryActiveIssues = useRef<() => void>(() => {});
   const activeIssues =
     activeIssueState.key === activeIssueKey ? activeIssueState.issues : [];
   const activeIssueStatus =
@@ -274,45 +280,38 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (isArchived || availability !== "empty") return;
     let active = true;
-    if (!canListProjectInstances && !canListWorkspaceInstances) {
+    if (!canListProjectInstances) {
       setInstanceState({ projectName, availability: "unknown" });
       return;
     }
-    const inspectInstances = async (parent?: string) => {
-      const { instances } = await fetchInstanceList({
-        parent,
-        pageSize: 1,
-        filter: { state: State.ACTIVE },
-        silent: true,
-      });
-      return instances.length > 0 ? ("present" as const) : ("empty" as const);
-    };
-    const requests = [
-      ...(canListProjectInstances ? [inspectInstances(projectName)] : []),
-      ...(canListWorkspaceInstances ? [inspectInstances()] : []),
-    ];
     setInstanceState({ projectName, availability: "loading" });
-    void Promise.allSettled(requests).then((results) => {
-      if (!active) return;
-      const states = results.map((result) =>
-        result.status === "fulfilled" ? result.value : "unknown"
-      );
-      setInstanceState({
-        projectName,
-        availability: states.includes("present")
-          ? "present"
-          : states.includes("unknown")
-            ? "unknown"
-            : "empty",
+    void fetchInstanceList({
+      parent: projectName,
+      pageSize: 1,
+      filter: { state: State.ACTIVE },
+      silent: true,
+    })
+      .then(({ instances, nextPageToken }) => {
+        if (active) {
+          setInstanceState({
+            projectName,
+            availability: instances.length
+              ? "present"
+              : nextPageToken
+                ? "unknown"
+                : "empty",
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setInstanceState({ projectName, availability: "unknown" });
       });
-    });
     return () => {
       active = false;
     };
   }, [
     availability,
     canListProjectInstances,
-    canListWorkspaceInstances,
     fetchInstanceList,
     isArchived,
     projectName,
@@ -322,14 +321,14 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (isArchived || availability !== "empty") return;
     if (!canTransferDatabases) {
-      setTransferState({ projectName, availability: "empty" });
+      setTransferState({ projectName, availability: "empty", databases: [] });
       return;
     }
     let active = true;
-    setTransferState({ projectName, availability: "loading" });
+    setTransferState({ projectName, availability: "loading", databases: [] });
     void fetchDatabases({
       parent: workspaceName,
-      pageSize: 1,
+      pageSize: 3,
       filter: { project: defaultProject },
       silent: true,
     })
@@ -338,11 +337,18 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
           setTransferState({
             projectName,
             availability: databases.length ? "present" : "empty",
+            databases: databases.slice(0, 3),
           });
         }
       })
       .catch(() => {
-        if (active) setTransferState({ projectName, availability: "unknown" });
+        if (active) {
+          setTransferState({
+            projectName,
+            availability: "unknown",
+            databases: [],
+          });
+        }
       });
     return () => {
       active = false;
@@ -421,6 +427,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   ]);
 
   useEffect(() => {
+    retryActiveIssues.current = () => {};
     if (isArchived) return;
     let active = true;
     if (!memberName || !canReadIssues) {
@@ -428,65 +435,101 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
         key: activeIssueKey,
         status: "unavailable",
         issues: [],
+        pending: false,
+        canRetry: false,
       });
       return;
     }
-    setActiveIssueState({ key: activeIssueKey, status: "loading", issues: [] });
-    const requests = [
-      listIssues({
-        find: {
-          project: projectName,
-          query: "",
-          currentApprover: memberName,
-          statusList: [IssueStatus.OPEN],
-          approvalStatus: ApprovalStatus.PENDING,
-          orderBy: "update_time desc",
-        },
-        pageSize: 5,
-      }).then(({ issues }) => ({ kind: "review" as const, issues })),
-      listIssues({
-        find: {
-          project: projectName,
-          query: "",
-          creator: memberName,
-          statusList: [IssueStatus.OPEN],
-          orderBy: "update_time desc",
-        },
-        pageSize: 5,
-      }).then(({ issues }) => ({ kind: "issues" as const, issues })),
-    ];
-    void Promise.allSettled(requests).then((results) => {
-      if (!active) return;
-      const fulfilled = results.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : []
-      );
-      if (!fulfilled.length) {
-        setActiveIssueState({
-          key: activeIssueKey,
-          status: "unavailable",
-          issues: [],
-        });
-        return;
+    type RequestKind = "review" | "created";
+    const sources: Record<
+      RequestKind,
+      {
+        status: "loading" | "ready" | "error" | "denied";
+        issues: Issue[];
       }
-      const issues = selectActiveProjectIssues({
-        projectName,
-        memberName,
-        awaitingReview: fulfilled.flatMap((result) =>
-          result.kind === "review" ? result.issues : []
-        ),
-        createdIssues: fulfilled.flatMap((result) =>
-          result.kind === "issues" ? result.issues : []
-        ),
-      }).slice(0, 3);
+    > = {
+      review: { status: "loading", issues: [] },
+      created: { status: "loading", issues: [] },
+    };
+    let pending = false;
+    setActiveIssueState({
+      key: activeIssueKey,
+      status: "loading",
+      issues: [],
+      pending: true,
+      canRetry: false,
+    });
+    const load = async (kinds: RequestKind[]) => {
+      if (!active || pending || !kinds.length) return;
+      pending = true;
+      setActiveIssueState((previous) => ({ ...previous, pending: true }));
+      const results = await Promise.allSettled(
+        kinds.map((kind) =>
+          listIssues({
+            find: {
+              project: projectName,
+              query: "",
+              ...(kind === "review"
+                ? {
+                    currentApprover: memberName,
+                    approvalStatus: ApprovalStatus.PENDING,
+                  }
+                : { creator: memberName }),
+              statusList: [IssueStatus.OPEN],
+              orderBy: "update_time desc",
+            },
+            pageSize: 5,
+          })
+        )
+      );
+      if (!active) return;
+      for (const [index, result] of results.entries()) {
+        sources[kinds[index]] =
+          result.status === "fulfilled"
+            ? { status: "ready", issues: result.value.issues }
+            : {
+                status:
+                  ConnectError.from(result.reason).code ===
+                  Code.PermissionDenied
+                    ? "denied"
+                    : "error",
+                issues: [],
+              };
+      }
+      const completed = Object.values(sources);
+      const readyCount = completed.filter(
+        (source) => source.status === "ready"
+      ).length;
+      const canRetry = completed.some((source) => source.status === "error");
+      pending = false;
       setActiveIssueState({
         key: activeIssueKey,
         status:
-          !issues.length && fulfilled.length !== results.length
-            ? "unavailable"
-            : "ready",
-        issues,
+          readyCount === completed.length
+            ? "ready"
+            : readyCount
+              ? "partial"
+              : canRetry
+                ? "error"
+                : "unavailable",
+        issues: selectActiveProjectIssues({
+          projectName,
+          memberName,
+          awaitingReview: sources.review.issues,
+          createdIssues: sources.created.issues,
+        }).slice(0, 3),
+        pending: false,
+        canRetry,
       });
-    });
+    };
+    retryActiveIssues.current = () => {
+      void load(
+        (Object.keys(sources) as RequestKind[]).filter(
+          (kind) => sources[kind].status === "error"
+        )
+      );
+    };
+    void load(["review", "created"]);
     return () => {
       active = false;
     };
@@ -502,6 +545,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   const nextSteps = getProjectHomeNextSteps({
     database: availability,
     instance: instanceAvailability,
+    projectInstance: instanceAvailability,
     transferableDatabase: transferableDatabaseAvailability,
     change: changeStatus,
     membership,
@@ -509,15 +553,33 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     canConnectInstance,
     canTransferDatabases,
     canCreateDatabase,
-    canCreateChange,
-    canQueryDatabase,
     canManageMembers,
-    goal: readSelectedGuideScenarioId(),
   });
+  let databaseSetupDescription: string | undefined;
+  if (nextSteps.includes("transferDatabases")) {
+    databaseSetupDescription = nextSteps.includes("connect")
+      ? t("project.home.no-databases-transfer-connect-description")
+      : nextSteps.includes("createDatabase")
+        ? t("project.home.no-databases-transfer-description")
+        : t("project.home.transfer-databases-description");
+  } else if (nextSteps.includes("connect")) {
+    databaseSetupDescription = t("project.home.no-databases-description");
+  } else if (nextSteps.includes("createDatabase")) {
+    databaseSetupDescription = t(
+      "project.home.no-databases-create-description"
+    );
+  } else if (
+    instanceAvailability === "empty" &&
+    transferableDatabaseAvailability !== "loading" &&
+    !canConnectInstance
+  ) {
+    databaseSetupDescription = t("project.home.no-databases-prerequisite");
+  }
   const landingStarterIds = getLandingStarterIds({
     scope: "project",
     activeWork:
-      activeIssueStatus === "ready"
+      activeIssueStatus === "ready" ||
+      (activeIssueStatus === "partial" && activeIssues.length > 0)
         ? activeIssues.length
           ? "present"
           : "empty"
@@ -549,16 +611,6 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
           t("project.home.create-database"),
           t("project.home.create-database-description"),
         ];
-      case "changeDatabase":
-        return [
-          t("project.home.change-database"),
-          t("project.home.change-database-description"),
-        ];
-      case "queryDatabase":
-        return [
-          t("project.home.query-database"),
-          t("project.home.query-database-description"),
-        ];
       case "members":
         return [
           t("project.home.members"),
@@ -575,10 +627,6 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
         return ArrowRightLeft;
       case "createDatabase":
         return Database;
-      case "changeDatabase":
-        return Workflow;
-      case "queryDatabase":
-        return SquareTerminal;
       case "members":
         return UsersRound;
     }
@@ -606,13 +654,38 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
 
   return (
     <ProjectPageLayout>
-      <header className="min-w-0">
-        <h1 className="max-w-full break-words text-2xl font-bold text-main">
-          {project.title}
-        </h1>
-        <p className="mt-1 break-all text-sm text-control-light">
-          {project.name}
-        </p>
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0 flex-1 basis-full lg:basis-0">
+          <h1 className="max-w-full break-words text-2xl font-bold text-main">
+            {project.title}
+          </h1>
+          <p className="mt-1 break-all text-sm text-control-light">
+            {project.name}
+          </p>
+        </div>
+        <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+          {canQueryDatabase && (
+            <RouterLink
+              to={{
+                name: SQL_EDITOR_PROJECT_MODULE,
+                params: { project: projectId },
+              }}
+              className={buttonVariants({ appearance: "outline" })}
+            >
+              <SquareTerminal />
+              {t("project.home.query-database")}
+            </RouterLink>
+          )}
+          {canCreateChange && projectName !== defaultProject && (
+            <RouterLink
+              to={buildPlanCreateRoute(projectId, {})}
+              className={buttonVariants()}
+            >
+              <Workflow />
+              {t("project.home.change-database")}
+            </RouterLink>
+          )}
+        </div>
       </header>
 
       {showAgentChat && (
@@ -623,50 +696,11 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
           workspaceName={workspaceName}
           placeholder={t("project.home.ai-placeholder")}
           starterIds={landingStarterIds}
+          compact
         />
       )}
 
-      {nextSteps.length > 0 && (
-        <section className="min-w-0" aria-labelledby="project-home-next-step">
-          <h2
-            id="project-home-next-step"
-            className="border-b border-block-border pb-3 text-base font-semibold text-main"
-          >
-            {t("project.home.next-step")}
-          </h2>
-          {nextSteps.map((step, index) => {
-            const Icon = nextStepIcon(step);
-            const [title, description] = nextStepCopy(step);
-            return (
-              <div
-                key={step}
-                className="flex min-w-0 flex-wrap items-center gap-3 border-b border-block-border py-4"
-              >
-                <Icon
-                  className="size-4 shrink-0 text-control"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-medium text-main">{title}</h3>
-                  <p className="text-xs text-control-light">{description}</p>
-                </div>
-                <RouterLink
-                  to={nextStepTarget(step, projectId)}
-                  className={buttonVariants({
-                    size: "sm",
-                    appearance:
-                      index === 0 && step !== "members" ? "solid" : "outline",
-                  })}
-                >
-                  {title}
-                </RouterLink>
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      <div className="mt-4 grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-5">
+      <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-5">
         <section
           className="min-w-0 lg:col-span-3"
           aria-labelledby="project-home-active-issues"
@@ -679,7 +713,8 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
               {t("project.home.active-issues")}
             </h2>
             {canListIssues &&
-              activeIssueStatus === "ready" &&
+              (activeIssueStatus === "ready" ||
+                activeIssueStatus === "partial") &&
               activeIssues.length > 0 && (
                 <RouterLink
                   to={{ name: PROJECT_V1_ROUTE_ISSUES, params: { projectId } }}
@@ -689,7 +724,34 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                 </RouterLink>
               )}
           </div>
-          {activeIssueStatus === "ready" && activeIssues.length ? (
+          {(activeIssueStatus === "error" ||
+            activeIssueStatus === "partial") && (
+            <Alert
+              variant={activeIssueStatus === "partial" ? "warning" : "error"}
+              className="mb-3"
+              description={
+                activeIssueStatus === "partial"
+                  ? t("project.home.active-issues-partial")
+                  : t("project.home.active-issues-load-error")
+              }
+              actions={
+                activeIssueState.canRetry ? (
+                  <AlertActions>
+                    <AlertRetryButton
+                      disabled={activeIssueState.pending}
+                      onClick={() => retryActiveIssues.current()}
+                    >
+                      {t("common.retry")}
+                    </AlertRetryButton>
+                    {activeIssueState.pending && (
+                      <span role="status">{t("common.loading")}</span>
+                    )}
+                  </AlertActions>
+                ) : undefined
+              }
+            />
+          )}
+          {activeIssues.length ? (
             <div className="border-t border-block-border">
               {activeIssues.map((item) => {
                 const title = item.issue.title || item.name.split("/").at(-1);
@@ -748,15 +810,19 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                 );
               })}
             </div>
-          ) : (
-            <p className="border-t border-block-border py-4 text-sm text-control-light">
+          ) : activeIssueStatus !== "error" &&
+            activeIssueStatus !== "partial" ? (
+            <p
+              role={activeIssueStatus === "loading" ? "status" : undefined}
+              className="border-t border-block-border py-4 text-sm text-control-light"
+            >
               {activeIssueStatus === "loading"
                 ? t("common.loading")
                 : activeIssueStatus === "unavailable"
                   ? t("project.home.active-issues-unavailable")
                   : t("project.home.no-active-issues")}
             </p>
-          )}
+          ) : null}
         </section>
 
         <section
@@ -799,6 +865,22 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                 </RouterLink>
               ))}
             </div>
+          ) : availability === "unknown" && canPreviewDatabases ? (
+            <Alert
+              variant="error"
+              description={t("project.home.databases-load-error")}
+              actions={
+                <AlertActions>
+                  <AlertRetryButton
+                    onClick={() =>
+                      setDiscoveryRefreshToken((value) => value + 1)
+                    }
+                  >
+                    {t("common.refresh")}
+                  </AlertRetryButton>
+                </AlertActions>
+              }
+            />
           ) : (
             <div className="border-t border-block-border py-4 text-sm text-control-light">
               <p>
@@ -806,49 +888,71 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                   ? t("common.loading")
                   : availability === "empty"
                     ? t("project.home.no-databases")
-                    : canPreviewDatabases
-                      ? t("project.home.databases-load-error")
-                      : t("project.home.databases-unavailable")}
+                    : t("project.home.databases-unavailable")}
               </p>
-              {availability === "empty" && (
-                <>
-                  {transferableDatabaseAvailability === "present" &&
-                    canTransferDatabases && (
-                      <p className="mt-1">
-                        {t("project.home.no-databases-transfer-description")}
-                      </p>
-                    )}
-                  {transferableDatabaseAvailability !== "present" &&
-                    instanceAvailability === "empty" && (
-                      <p className="mt-1">
-                        {canConnectInstance
-                          ? t("project.home.no-databases-description")
-                          : t("project.home.no-databases-prerequisite")}
-                      </p>
-                    )}
-                  {transferableDatabaseAvailability !== "present" &&
-                    instanceAvailability === "present" && (
-                      <p className="mt-1">
-                        {t("project.home.no-databases-create-description")}
-                      </p>
-                    )}
-                </>
-              )}
-              {availability === "unknown" && canPreviewDatabases && (
-                <Button
-                  type="button"
-                  size="sm"
-                  appearance="outline"
-                  className="mt-2"
-                  onClick={() => setDiscoveryRefreshToken((value) => value + 1)}
-                >
-                  {t("common.refresh")}
-                </Button>
+              {availability === "empty" && databaseSetupDescription && (
+                <p className="mt-1">{databaseSetupDescription}</p>
               )}
             </div>
           )}
         </section>
       </div>
+
+      {nextSteps.length > 0 && (
+        <section className="min-w-0" aria-labelledby="project-home-next-step">
+          <h2
+            id="project-home-next-step"
+            className="border-b border-block-border pb-3 text-base font-semibold text-main"
+          >
+            {t("project.home.next-step")}
+          </h2>
+          {nextSteps.map((step, index) => {
+            const Icon = nextStepIcon(step);
+            const [title, description] = nextStepCopy(step);
+            return (
+              <div
+                key={step}
+                className="flex min-w-0 flex-wrap items-center gap-3 border-b border-block-border py-4"
+              >
+                <Icon
+                  className="size-4 shrink-0 text-control"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-medium text-main">{title}</h3>
+                  <p className="text-xs text-control-light">{description}</p>
+                  {step === "transferDatabases" &&
+                    transferableDatabases.length > 0 && (
+                      <ul className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-control-light">
+                        {transferableDatabases.map((database) => (
+                          <li
+                            key={database.name}
+                            className="min-w-0 max-w-full break-all"
+                          >
+                            {
+                              extractDatabaseResourceName(database.name)
+                                .databaseName
+                            }
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                </div>
+                <RouterLink
+                  to={nextStepTarget(step, projectId)}
+                  className={buttonVariants({
+                    size: "sm",
+                    appearance:
+                      index === 0 && step !== "members" ? "solid" : "outline",
+                  })}
+                >
+                  {title}
+                </RouterLink>
+              </div>
+            );
+          })}
+        </section>
+      )}
     </ProjectPageLayout>
   );
 }

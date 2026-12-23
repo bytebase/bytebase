@@ -67,7 +67,7 @@ export function StandardRuleSwitches({
           "flex items-center gap-x-2 border-b px-4 py-2 text-sm",
           reviewOn
             ? "border-block-border bg-control-bg text-control-light"
-            : "border-warning/40 bg-warning/10 text-warning"
+            : "border-warning/40 bg-warning/10 text-main"
         )}
       >
         <span

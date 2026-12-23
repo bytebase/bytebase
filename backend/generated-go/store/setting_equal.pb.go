@@ -181,9 +181,6 @@ func (x *WorkspaceProfileSetting) Equal(y *WorkspaceProfileSetting) bool {
 	if !x.PasswordRestriction.Equal(y.PasswordRestriction) {
 		return false
 	}
-	if p, q := x.AccessTokenDuration, y.AccessTokenDuration; (p == nil && q != nil) || (p != nil && (q == nil || p.Seconds != q.Seconds || p.Nanos != q.Nanos)) {
-		return false
-	}
 	if x.EnableDebug != y.EnableDebug {
 		return false
 	}
@@ -211,6 +208,27 @@ func (x *WorkspaceProfileSetting) Equal(y *WorkspaceProfileSetting) bool {
 	return true
 }
 
+func (x *MCPSetting_ProjectLimit) Equal(y *MCPSetting_ProjectLimit) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	if x.Capability != y.Capability {
+		return false
+	}
+	if len(x.Projects) != len(y.Projects) {
+		return false
+	}
+	for i := 0; i < len(x.Projects); i++ {
+		if x.Projects[i] != y.Projects[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func (x *MCPSetting) Equal(y *MCPSetting) bool {
 	if x == y {
 		return true
@@ -219,6 +237,9 @@ func (x *MCPSetting) Equal(y *MCPSetting) bool {
 		return x == nil && y == nil
 	}
 	if x.Capability != y.Capability {
+		return false
+	}
+	if !x.ProjectLimit.Equal(y.ProjectLimit) {
 		return false
 	}
 	return true
@@ -470,6 +491,16 @@ func (x *Algorithm_InnerOuterMask) Equal(y *Algorithm_InnerOuterMask) bool {
 	return true
 }
 
+func (x *Algorithm_SHA256Mask) Equal(y *Algorithm_SHA256Mask) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	return true
+}
+
 func (x *Algorithm) Equal(y *Algorithm) bool {
 	if x == y {
 		return true
@@ -487,6 +518,9 @@ func (x *Algorithm) Equal(y *Algorithm) bool {
 		return false
 	}
 	if !x.GetInnerOuterMask().Equal(y.GetInnerOuterMask()) {
+		return false
+	}
+	if !x.GetSha256Mask().Equal(y.GetSha256Mask()) {
 		return false
 	}
 	return true

@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
@@ -39,6 +39,7 @@ import {
   readSelectedGuideScenarioId,
 } from "@/modules/workspace-setup-guide/selection";
 import { useAppStore } from "@/stores/app";
+import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { isDev } from "@/utils/util";
 import { HEADER_LANGUAGE_OPTIONS, setAppLocale } from "./common";
@@ -47,15 +48,17 @@ import { VersionMenuItem } from "./VersionMenuItem";
 export interface ProfileMenuProps {
   size?: "small" | "medium";
   link?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function ProfileMenuTrigger({
   size = "medium",
   link = true,
+  onOpenChange,
 }: ProfileMenuProps) {
   const { t, i18n } = useTranslation();
   const currentUser = useOptionalCurrentUser();
-  const { subscription, uploadLicense } = useSubscription();
+  const { subscription, uploadLicense, isSaaSMode } = useSubscription();
   const workspace = useWorkspace();
   const route = useCurrentRoute();
   const navigate = useNavigate();
@@ -74,12 +77,12 @@ export function ProfileMenuTrigger({
   const currentPlan = subscription?.plan ?? PlanType.FREE;
   const devLicenseOptions = [
     {
-      label: t("subscription.plan.free.title"),
+      label: t(planTitleKey(PlanType.FREE, isSaaSMode) ?? "common.unknown"),
       value: "",
       plan: PlanType.FREE,
     },
     {
-      label: t("subscription.plan.team.title"),
+      label: t(planTitleKey(PlanType.TEAM, isSaaSMode) ?? "common.unknown"),
       value: import.meta.env.BB_DEV_TEAM_LICENSE as string,
       plan: PlanType.TEAM,
     },
@@ -90,7 +93,12 @@ export function ProfileMenuTrigger({
     },
   ];
   const customLogo = workspace?.logo ?? "";
-  const [open, setOpen] = useState(false);
+  const profileLinesRef = useRef<HTMLDivElement>(null);
+  const [open, setMenuOpen] = useState(false);
+  const setOpen = (next: boolean) => {
+    setMenuOpen(next);
+    onOpenChange?.(next);
+  };
 
   const wrapperClass = useMemo(() => {
     if (!customLogo) {
@@ -157,13 +165,21 @@ export function ProfileMenuTrigger({
 
         <DropdownMenuContent className="w-56 max-w-[calc(100vw-1rem)] max-h-none overflow-visible p-0">
           <BlockTooltip
+            side="left"
+            onOpenChange={(nextOpen, details) => {
+              if (!nextOpen) return;
+              const lines = Array.from(profileLinesRef.current?.children ?? []);
+              if (lines.every((line) => line.scrollWidth <= line.clientWidth)) {
+                details.cancel();
+              }
+            }}
             content={
               <>
                 <div>{currentUser?.title}</div>
                 <div>{currentUser?.email}</div>
               </>
             }
-            popupClassName="whitespace-normal [overflow-wrap:anywhere]"
+            popupClassName="whitespace-normal wrap-anywhere"
             render={
               <DropdownMenuItem
                 className="w-full px-4 py-3"
@@ -171,11 +187,14 @@ export function ProfileMenuTrigger({
               />
             }
           >
-            <div className="min-w-0 flex-1 text-left">
-              <p className="truncate text-sm font-medium text-main">
+            <div
+              ref={profileLinesRef}
+              className="min-w-0 flex-1 text-left whitespace-normal wrap-anywhere"
+            >
+              <p className="text-sm font-medium text-main sm:truncate">
                 {currentUser?.title}
               </p>
-              <p className="truncate text-sm text-control">
+              <p className="text-sm text-control sm:truncate">
                 {currentUser?.email}
               </p>
             </div>

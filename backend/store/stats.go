@@ -58,63 +58,55 @@ func (s *Store) CountActivePrincipals(ctx context.Context) (int, error) {
 // in a workspace: direct workspace IAM members (users/{email}) plus members of
 // IAM groups (groups/{email} or groups/{id}), deduplicated. Pending invites
 // (emails without a principal yet) count; soft-deleted principals, service
-// accounts, and workload identities do not. When the workspace IAM policy
-// includes allUsers, every active principal occupies a seat.
+// accounts, and workload identities do not. With allUsers on self-hosted,
+// count active principals instead, so invitations count only on signup.
 //
 // The query reads the shared metadata tables directly and bypasses every
 // per-replica cache so replicas derive equivalent values from the same state.
 func (s *Store) CountSeatOccupyingUsers(ctx context.Context, workspaceID string) (int, error) {
+	return countSeatOccupyingUsers(ctx, s.GetDB(), workspaceID, s.capacitySaaS)
+}
+
+func countSeatOccupyingUsers(ctx context.Context, db rowQuerier, workspaceID string, saas bool) (int, error) {
 	const query = `
-WITH seat_emails AS (
-	SELECT DISTINCT lower(substring(member FROM char_length('users/') + 1)) AS email
+WITH workspace_members AS (
+	SELECT p.workspace, member
 	FROM policy p,
 		jsonb_array_elements(p.payload->'bindings') AS binding,
 		jsonb_array_elements_text(binding->'members') AS member
 	WHERE p.workspace = $1
 		AND p.resource_type = 'WORKSPACE'
-		AND p.resource = 'workspaces/' || $1
+		AND p.resource = 'workspaces/' || p.workspace
 		AND p.type = 'IAM'
-		AND member LIKE 'users/%'
-	UNION
-	SELECT DISTINCT lower(substring(gm->>'member' FROM char_length('users/') + 1)) AS email
-	FROM policy p,
-		jsonb_array_elements(p.payload->'bindings') AS binding,
-		jsonb_array_elements_text(binding->'members') AS member,
-		user_group ug,
-		jsonb_array_elements(ug.payload->'members') AS gm
-	WHERE p.workspace = $1
-		AND p.resource_type = 'WORKSPACE'
-		AND p.resource = 'workspaces/' || $1
-		AND p.type = 'IAM'
-		AND member LIKE 'groups/%'
-		AND ug.workspace = $1
-		AND ('groups/' || ug.email = member OR 'groups/' || ug.id = member)
-		AND gm->>'member' LIKE 'users/%'
+), group_refs AS (
+	SELECT workspace, substring(member FROM char_length('groups/') + 1) AS identifier
+	FROM workspace_members
+	WHERE member LIKE 'groups/%'
+), seat_emails AS (
+	SELECT lower(substring(member FROM char_length('users/') + 1)) AS email
+	FROM workspace_members
+	WHERE member LIKE 'users/%'
+	UNION ALL
+	SELECT lower(substring(gm->>'member' FROM char_length('users/') + 1)) AS email
+	FROM group_refs g
+		-- Match GetGroupByName: a current email takes precedence over a legacy SCIM ID.
+		LEFT JOIN user_group by_email ON by_email.workspace = g.workspace
+			AND g.identifier LIKE '%@%' AND by_email.email = g.identifier
+		LEFT JOIN user_group by_id ON by_id.workspace = g.workspace
+			AND by_email.id IS NULL AND by_id.id = g.identifier
+		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(by_email.payload, by_id.payload)->'members') AS gm
+	WHERE gm->>'member' LIKE 'users/%'
 )
-SELECT
-	CASE
-		WHEN EXISTS (
-			SELECT 1
-			FROM policy p,
-				jsonb_array_elements(p.payload->'bindings') AS binding,
-				jsonb_array_elements_text(binding->'members') AS member
-			WHERE p.workspace = $1
-				AND p.resource_type = 'WORKSPACE'
-				AND p.resource = 'workspaces/' || $1
-				AND p.type = 'IAM'
-				AND member = 'allUsers'
-		)
-		THEN (SELECT count(*) FROM principal WHERE deleted = FALSE)
-		ELSE (
-			SELECT count(*)
-			FROM seat_emails s
-			WHERE NOT EXISTS (
-					SELECT 1 FROM principal p WHERE p.email = s.email AND p.deleted
-				)
-		)
-	END`
+SELECT CASE
+	WHEN NOT $2 AND EXISTS (SELECT 1 FROM workspace_members WHERE member = 'allUsers')
+	THEN (SELECT count(*) FROM principal WHERE NOT deleted)
+	ELSE (
+		SELECT count(DISTINCT email) FROM seat_emails s
+		WHERE NOT EXISTS (SELECT 1 FROM principal p WHERE p.email = s.email AND p.deleted)
+	)
+END`
 	var count int
-	if err := s.GetDB().QueryRowContext(ctx, query, workspaceID).Scan(&count); err != nil {
+	if err := db.QueryRowContext(ctx, query, workspaceID, saas).Scan(&count); err != nil {
 		return 0, errors.Wrapf(err, "failed to count seat-occupying users for workspace %q", workspaceID)
 	}
 	return count, nil

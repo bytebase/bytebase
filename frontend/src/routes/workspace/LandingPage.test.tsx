@@ -1,4 +1,11 @@
 import {
+  type CallOptions,
+  Code,
+  ConnectError,
+  createContextValues,
+} from "@connectrpc/connect";
+import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,17 +15,27 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
+import { silentContextKey } from "@/api/context-key";
+import { authInterceptor } from "@/api/middlewares/authInterceptorMiddleware";
+import {
+  INSTANCE_ROUTE_DASHBOARD,
+  PROJECT_V1_ROUTE_DASHBOARD,
+  SETTING_ROUTE_WORKSPACE_GENERAL,
+  WORKSPACE_ROUTE_SQL_REVIEW,
+} from "@/app/router/handles";
 import {
   AI_ASSISTANT_PRODUCT_INTRO,
   PRODUCT_INTRO_QUERY_KEY,
 } from "@/lib/productIntro";
+import { storageKeyQuickAccess } from "@/utils/storage-keys";
 import { LandingPage } from "./LandingPage";
 
 const mocks = vi.hoisted(() => ({
   aiEnabled: true as boolean | undefined,
   canConfigureAI: true,
   canSearchAuditLogs: true,
+  canListWorkspaceInstances: true,
+  canListWorkspaceDatabases: true,
   hasAuditLogFeature: true,
   chatRunning: false,
   queuedUserMessage: null as { chatId: string } | null,
@@ -37,10 +54,24 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => undefined },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { name?: string }) =>
+      options?.name ? `${key}: ${options.name}` : key,
+  }),
 }));
 
-vi.mock("@/app/router", () => ({ router: { push: mocks.push } }));
+vi.mock("@/app/router", () => ({
+  router: {
+    push: mocks.push,
+    currentRoute: {
+      value: {
+        name: "workspace.home",
+        fullPath: "/",
+        requiredPermissions: [],
+      },
+    },
+  },
+}));
 
 vi.mock("@/utils/featureGates", () => ({
   isSaaSOrDev: (isSaaSMode: boolean) => isSaaSMode || mocks.dev,
@@ -53,8 +84,8 @@ vi.mock("@/api", () => ({
 }));
 
 vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({ children, to }: { children: ReactNode; to: unknown }) => (
-    <a href="#" data-route={JSON.stringify(to)}>{children}</a>
+  RouterLink: ({ children, to, className }: { children: ReactNode; to: unknown; className?: string }) => (
+    <a href="#" className={className} data-route={JSON.stringify(to)}>{children}</a>
   ),
 }));
 
@@ -67,14 +98,6 @@ vi.mock("@/components/ui/quick-link", () => ({
   ),
 }));
 
-vi.mock("@/components/ui/sheet", () => ({
-  Sheet: () => null,
-  SheetBody: () => null,
-  SheetContent: () => null,
-  SheetHeader: () => null,
-  SheetTitle: () => null,
-}));
-
 vi.mock("@/hooks/useAppState", () => ({
   useOptionalCurrentUser: () => ({
     name: "users/creator",
@@ -82,10 +105,12 @@ vi.mock("@/hooks/useAppState", () => ({
   }),
   useServerState: () => ({ isSaaSMode: mocks.isSaaSMode, version: "", changelogURL: "" }),
   usePlanFeature: () => mocks.hasAuditLogFeature,
-  useWorkspacePermission: (permission: string) =>
-    permission === "bb.auditLogs.search"
-      ? mocks.canSearchAuditLogs
-      : mocks.canConfigureAI,
+  useWorkspacePermission: (permission: string) => {
+    if (permission === "bb.auditLogs.search") return mocks.canSearchAuditLogs;
+    if (permission === "bb.instances.list") return mocks.canListWorkspaceInstances;
+    if (permission === "bb.databases.list") return mocks.canListWorkspaceDatabases;
+    return mocks.canConfigureAI;
+  },
   useWorkspace: () => mocks.workspace,
 }));
 
@@ -97,13 +122,14 @@ vi.mock("@/modules/agent/store/agent", () => ({
   selectHasRunningChat: () => mocks.chatRunning,
   useAgentStore: Object.assign(
     (selector: (state: object) => unknown) =>
-      selector({ queuedUserMessage: mocks.queuedUserMessage }),
+      selector({ queuedUserMessage: mocks.queuedUserMessage, preferences: { sendWithEnter: true, tokenLimitPerRun: 60000, openingBehavior: "landing" } }),
     {
       getState: () => ({
         selectOrCreateChatForContext: mocks.selectOrCreateChatForContext,
         open: mocks.openAgent,
         queueUserMessage: mocks.queueUserMessage,
         queuedUserMessage: mocks.queuedUserMessage,
+        preferences: { sendWithEnter: true, tokenLimitPerRun: 60000, openingBehavior: "landing" },
       }),
     }
   ),
@@ -212,6 +238,8 @@ beforeEach(() => {
   mocks.aiEnabled = true;
   mocks.canConfigureAI = true;
   mocks.canSearchAuditLogs = true;
+  mocks.canListWorkspaceInstances = true;
+  mocks.canListWorkspaceDatabases = true;
   mocks.hasAuditLogFeature = true;
   mocks.chatRunning = false;
   mocks.dev = true;
@@ -222,6 +250,7 @@ beforeEach(() => {
   mocks.selectOrCreateChatForContext.mockClear();
   mocks.openAgent.mockClear();
   mocks.queueUserMessage.mockClear();
+  mocks.push.mockClear();
   mocks.searchProjects.mockReset();
   mocks.listInstances.mockReset();
   mocks.listDatabases.mockReset();
@@ -234,6 +263,143 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("LandingPage", () => {
+  describe("quick-link customization", () => {
+    const storageKey = storageKeyQuickAccess("creator@example.com");
+
+    const openCustomization = async (config: string[]) => {
+      localStorage.setItem(storageKey, JSON.stringify(config));
+      render(<LandingPage />);
+      fireEvent.click(screen.getByRole("button", { name: "project.home.customize" }));
+      return screen.findByRole("dialog", { name: "landing.quick-link.manage" });
+    };
+
+    test("names selected and available checkboxes and persists keyboard selection changes", async () => {
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+      ]);
+      const projects = within(sheet).getByRole("checkbox", { name: "common.projects" });
+      const instances = within(sheet).getByRole("checkbox", { name: "common.instances" });
+      expect(projects).toHaveAttribute("aria-checked", "true");
+      expect(instances).toHaveAttribute("aria-checked", "false");
+      for (const checkbox of within(sheet).getAllByRole("checkbox")) {
+        expect(checkbox).toHaveAccessibleName();
+      }
+
+      instances.focus();
+      fireEvent.keyDown(instances, { key: " ", code: "Space" });
+      fireEvent.keyUp(instances, { key: " ", code: "Space" });
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+
+      const selectedProjects = within(sheet).getByRole("checkbox", { name: "common.projects" });
+      selectedProjects.focus();
+      fireEvent.keyDown(selectedProjects, { key: " ", code: "Space" });
+      fireEvent.keyUp(selectedProjects, { key: " ", code: "Space" });
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+    });
+
+    test("keeps the final quick link selected when its label is activated", async () => {
+      const sheet = await openCustomization([PROJECT_V1_ROUTE_DASHBOARD]);
+      const projects = within(sheet).getByRole("checkbox", { name: "common.projects" });
+      expect(projects).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(within(sheet).getByText("common.projects"));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        PROJECT_V1_ROUTE_DASHBOARD,
+      ]);
+    });
+
+    test("toggles selection through the associated item labels without duplicating links", async () => {
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+      ]);
+      fireEvent.click(within(sheet).getByText("common.instances"));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+      fireEvent.click(within(sheet).getByText("common.projects"));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        INSTANCE_ROUTE_DASHBOARD,
+      ]);
+    });
+
+    test("moves selected links in either direction without changing selection and restores their order", async () => {
+      const config = [
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        SETTING_ROUTE_WORKSPACE_GENERAL,
+      ];
+      const sheet = await openCustomization(config);
+      const projectsUp = within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-up: common.projects",
+      });
+      expect(projectsUp).toBeDisabled();
+      expect(within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-down: settings.sidebar.general",
+      })).toBeDisabled();
+
+      fireEvent.click(within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-down: common.projects",
+      }));
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        PROJECT_V1_ROUTE_DASHBOARD,
+        SETTING_ROUTE_WORKSPACE_GENERAL,
+      ]);
+      fireEvent.click(within(sheet).getByRole("button", {
+        name: "landing.quick-link.move-up: settings.sidebar.general",
+      }));
+      const reordered = [
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        SETTING_ROUTE_WORKSPACE_GENERAL,
+        PROJECT_V1_ROUTE_DASHBOARD,
+      ];
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual(reordered);
+      expect(within(sheet).getAllByRole("checkbox", { checked: true })
+        .map((checkbox) => checkbox.getAttribute("aria-label"))).toEqual([
+        "sql-review.title",
+        "settings.sidebar.general",
+        "common.projects",
+      ]);
+
+      cleanup();
+      render(<LandingPage />);
+      fireEvent.click(screen.getByRole("button", { name: "project.home.customize" }));
+      const reopened = await screen.findByRole("dialog", { name: "landing.quick-link.manage" });
+      expect(within(reopened).getAllByRole("checkbox", { checked: true })
+        .map((checkbox) => checkbox.getAttribute("aria-label"))).toEqual([
+        "sql-review.title",
+        "settings.sidebar.general",
+        "common.projects",
+      ]);
+    });
+
+    test("preserves drag reordering for selected links", async () => {
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_SQL_REVIEW,
+      ]);
+      const rows = sheet.querySelectorAll("[draggable='true']");
+      fireEvent.dragStart(rows[0]);
+      fireEvent.dragEnter(rows[1]);
+      fireEvent.dragEnd(rows[0]);
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([
+        WORKSPACE_ROUTE_SQL_REVIEW,
+        PROJECT_V1_ROUTE_DASHBOARD,
+      ]);
+    });
+  });
+
   test("hides the Agent chatbox in self-hosted release builds", () => {
     mocks.dev = false;
     render(<LandingPage />);
@@ -317,20 +483,89 @@ describe("LandingPage", () => {
         expect.objectContaining({
           filter: 'exclude_default == true && state == "ACTIVE"',
           pageSize: 1,
-        })
+        }),
+        expect.any(Object)
       )
     );
     expect(mocks.listInstances).toHaveBeenCalledWith(
-      expect.objectContaining({ pageSize: 1, showDeleted: false })
+      expect.objectContaining({ pageSize: 1, showDeleted: false }),
+      expect.any(Object)
     );
     expect(mocks.listDatabases).toHaveBeenCalledWith(
       expect.objectContaining({
         parent: "workspaces/acme",
         pageSize: 1,
         showDeleted: false,
-      })
+      }),
+      expect.any(Object)
     );
+    for (const probe of [
+      mocks.searchProjects,
+      mocks.listInstances,
+      mocks.listDatabases,
+    ]) {
+      expect(probe.mock.calls[0][1].contextValues.get(silentContextKey)).toBe(true);
+    }
   });
+
+  test.each([
+    { instances: false, databases: true },
+    { instances: true, databases: false },
+    { instances: false, databases: false },
+  ])(
+    "skips unauthorized workspace probes without assuming setup is empty (%j)",
+    async ({ instances, databases }) => {
+      mocks.canListWorkspaceInstances = instances;
+      mocks.canListWorkspaceDatabases = databases;
+
+      await act(async () => {
+        render(<LandingPage />);
+      });
+
+      expect(mocks.searchProjects).toHaveBeenCalledOnce();
+      expect(mocks.listInstances).toHaveBeenCalledTimes(Number(instances));
+      expect(mocks.listDatabases).toHaveBeenCalledTimes(Number(databases));
+      expect(screen.getByTestId("landing-starter-primary")).toHaveAttribute(
+        "data-starter-ids",
+        "workspace-attention,workspace-recent"
+      );
+    }
+  );
+
+  test.each([
+    {
+      probe: "searchProjects",
+      method: "SearchProjects",
+      service: "ProjectService",
+    },
+    { probe: "listInstances", method: "ListInstances", service: "InstanceService" },
+    { probe: "listDatabases", method: "ListDatabases", service: "DatabaseService" },
+  ] as const)(
+    "keeps a rejected optional $probe probe on the landing page",
+    async ({ probe, method, service }) => {
+      const denied = authInterceptor(async () => {
+        throw new ConnectError("permission denied", Code.PermissionDenied);
+      });
+      mocks[probe].mockImplementation((_request, options?: CallOptions) =>
+        denied({
+          contextValues: options?.contextValues ?? createContextValues(),
+          method: { name: method },
+          service: { typeName: `bytebase.v1.${service}` },
+        } as never)
+      );
+
+      await act(async () => {
+        render(<LandingPage />);
+      });
+
+      expect(mocks[probe]).toHaveBeenCalledOnce();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(screen.getByTestId("landing-starter-primary")).toHaveAttribute(
+        "data-starter-ids",
+        "workspace-attention,workspace-recent"
+      );
+    }
+  );
 
   test("does not assume a workspace needs setup when resource discovery is incomplete", async () => {
     mocks.searchProjects.mockRejectedValue(new Error("permission denied"));
@@ -363,11 +598,11 @@ describe("LandingPage", () => {
     render(<LandingPage />);
 
     expect(
-      screen.getByRole("heading", { name: "Acme workspace" })
-    ).toBeVisible();
+      screen.queryByRole("heading", { name: "Acme workspace" })
+    ).not.toBeInTheDocument();
     expect(screen.getByText("landing.quick-link.yours")).toBeVisible();
     expect(screen.getByText("settings.sidebar.general")).toBeVisible();
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "project.home.ask-ai" })
     ).not.toBeInTheDocument();
@@ -407,7 +642,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@Orders"
     );
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(screen.queryByTestId("agent-project-reference")).toBeNull();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
@@ -450,7 +685,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toHaveTextContent(
       "@orders (primary)"
     );
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(mocks.queueUserMessage).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -485,7 +720,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
 
-    expect(screen.getByText("agent.context: Acme workspace")).toBeVisible();
+    expect(screen.getByTitle("Acme workspace")).toBeVisible();
     expect(screen.getByTestId("landing-starter-primary")).toBeVisible();
     expect(mocks.queueUserMessage).toHaveBeenLastCalledWith({
       chatId: "workspace-chat",
@@ -559,7 +794,7 @@ describe("LandingPage", () => {
     expect(document.querySelector("[data-agent-inline-mention]")).toBeNull();
     expect(screen.queryByRole("button", { name: "Select Orders project" })).toBeNull();
     expect(screen.getByRole("button", { name: "agent.send" })).toBeDisabled();
-    expect(screen.getByText("agent.context: Other workspace")).toBeVisible();
+    expect(screen.getByTitle("Other workspace")).toBeVisible();
 
     fireEvent.change(newPrompt, { target: { value: "Show workspace status" } });
     fireEvent.click(screen.getByRole("button", { name: "agent.send" }));
@@ -708,8 +943,8 @@ describe("LandingPage", () => {
     );
     expect(screen.queryByText("agent.input-keyboard-hint")).not.toBeInTheDocument();
     expect(
-      screen.getByText("agent.context: Acme workspace").parentElement?.parentElement
-    ).toHaveClass("items-end");
+      screen.getByTitle("Acme workspace").closest("[data-agent-composer-footer]")
+    ).toHaveClass("flex-nowrap", "items-center");
     fireEvent.change(prompt, { target: { value: "Workspace\nprojects" } });
 
     expect(fireEvent.keyDown(prompt, { key: "Enter", shiftKey: true })).toBe(true);
@@ -730,6 +965,12 @@ describe("LandingPage", () => {
     expect(screen.queryByRole("button", { name: "agent.send" })).not.toBeInTheDocument();
     expect(screen.getByText("landing.ai-setup.description")).toBeVisible();
     const configure = screen.getByRole("link", { name: "landing.ai-setup.action" });
+    const notice = screen.getByRole("region", { name: "landing.ai-setup.title" });
+    expect(notice).toHaveClass("bg-info/10", "border-info/40");
+    expect(notice.querySelector(":scope > svg")).toHaveClass("size-5", "lucide-info");
+    expect(notice.querySelector('[data-slot="alert-footer"]')).toContainElement(configure);
+    expect(configure).toHaveClass("border-control-border", "bg-background", "min-h-7", "whitespace-normal");
+    expect(configure).not.toHaveClass("bg-primary");
     expect(JSON.parse(configure.getAttribute("data-route")!)).toEqual({
       name: SETTING_ROUTE_WORKSPACE_GENERAL,
       hash: "#ai-assistant",

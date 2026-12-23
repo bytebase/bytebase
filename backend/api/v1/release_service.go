@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,35 +18,26 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
-	"github.com/bytebase/bytebase/backend/component/sheet"
-	"github.com/bytebase/bytebase/backend/enterprise"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 type ReleaseService struct {
 	v1connect.UnimplementedReleaseServiceHandler
-	store        *store.Store
-	sheetManager *sheet.Manager
-	dbFactory    *dbfactory.DBFactory
-	license      *enterprise.LicenseService
+	store     *store.Store
+	dbFactory *dbfactory.DBFactory
 }
 
 func NewReleaseService(
 	store *store.Store,
-	sheetManager *sheet.Manager,
 	dbFactory *dbfactory.DBFactory,
-	licenseService *enterprise.LicenseService,
 ) *ReleaseService {
 	return &ReleaseService{
-		store:        store,
-		sheetManager: sheetManager,
-		dbFactory:    dbFactory,
-		license:      licenseService,
+		store:     store,
+		dbFactory: dbFactory,
 	}
 }
 
@@ -334,20 +326,38 @@ func convertToReleaseVcsSource(vs *storepb.ReleasePayload_VCSSource) *v1pb.Relea
 	if vs == nil {
 		return nil
 	}
-	return &v1pb.Release_VCSSource{
-		VcsType: v1pb.VCSType(vs.VcsType),
-		Url:     vs.Url,
+	r := &v1pb.Release_VCSSource{
+		VcsType:     v1pb.VCSType(vs.VcsType),
+		Url:         vs.Url,
+		CommitSha:   vs.CommitSha,
+		Branch:      vs.Branch,
+		CommitTitle: vs.CommitTitle,
+		AuthorName:  vs.AuthorName,
+		AuthorLogin: vs.AuthorLogin,
 	}
+	if pr := vs.PullRequest; pr != nil {
+		r.PullRequest = &v1pb.Release_VCSSource_PullRequest{Url: pr.Url, Number: pr.Number, Title: pr.Title}
+	}
+	return r
 }
 
 func convertReleaseVcsSource(vs *v1pb.Release_VCSSource) *storepb.ReleasePayload_VCSSource {
 	if vs == nil {
 		return nil
 	}
-	return &storepb.ReleasePayload_VCSSource{
-		VcsType: storepb.VCSType(vs.VcsType),
-		Url:     vs.Url,
+	r := &storepb.ReleasePayload_VCSSource{
+		VcsType:     storepb.VCSType(vs.VcsType),
+		Url:         vs.Url,
+		CommitSha:   vs.CommitSha,
+		Branch:      vs.Branch,
+		CommitTitle: vs.CommitTitle,
+		AuthorName:  vs.AuthorName,
+		AuthorLogin: vs.AuthorLogin,
 	}
+	if pr := vs.PullRequest; pr != nil {
+		r.PullRequest = &storepb.ReleasePayload_VCSSource_PullRequest{Url: pr.Url, Number: pr.Number, Title: pr.Title}
+	}
+	return r
 }
 
 // validateAndSanitizeReleaseFiles validates and sanitizes the release files
@@ -405,11 +415,11 @@ func validateAndSanitizeReleaseFiles(files []*v1pb.Release_File, releaseType v1p
 	// Create files with additional parsed version data for sorting.
 	type fileWithVersion struct {
 		file    *v1pb.Release_File
-		version *model.Version
+		version []uint64
 	}
 	var filesWithVersions []fileWithVersion
 	for _, f := range files {
-		version, err := model.NewVersion(f.Version)
+		version, err := parseVersion(f.Version)
 		if err != nil {
 			return nil, err
 		}
@@ -418,11 +428,8 @@ func validateAndSanitizeReleaseFiles(files []*v1pb.Release_File, releaseType v1p
 			version: version,
 		})
 	}
-	slices.SortFunc(filesWithVersions, func(a, b fileWithVersion) int {
-		if a.version.LessThan(b.version) {
-			return -1
-		}
-		return 1
+	slices.SortStableFunc(filesWithVersions, func(a, b fileWithVersion) int {
+		return slices.Compare(a.version, b.version)
 	})
 
 	return slices.Collect(func(yield func(*v1pb.Release_File) bool) {
@@ -432,6 +439,20 @@ func validateAndSanitizeReleaseFiles(files []*v1pb.Release_File, releaseType v1p
 			}
 		}
 	}), nil
+}
+
+// parseVersion returns the dot-separated numbers of a release file or revision
+// version, which slices.Compare orders.
+func parseVersion(version string) ([]uint64, error) {
+	var numbers []uint64
+	for part := range strings.SplitSeq(version, ".") {
+		n, err := strconv.ParseUint(part, 10, 64)
+		if err != nil {
+			return nil, errors.Errorf("invalid version %q", version)
+		}
+		numbers = append(numbers, n)
+	}
+	return numbers, nil
 }
 
 func (s *ReleaseService) ListReleaseCategories(ctx context.Context, req *connect.Request[v1pb.ListReleaseCategoriesRequest]) (*connect.Response[v1pb.ListReleaseCategoriesResponse], error) {

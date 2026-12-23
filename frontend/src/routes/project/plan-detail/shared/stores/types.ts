@@ -1,36 +1,10 @@
 import type { StateCreator } from "zustand";
-import type {
-  Issue,
-  IssueComment,
-  ReviewRun_Type,
-} from "@/types/proto-es/v1/issue_service_pb";
-import type {
-  Plan,
-  Plan_Spec,
-  PlanCheckRun,
-} from "@/types/proto-es/v1/plan_service_pb";
-import type { Rollout, TaskRun } from "@/types/proto-es/v1/rollout_service_pb";
+import type { IssueComment } from "@/types/proto-es/v1/issue_service_pb";
+import type { Plan_Spec } from "@/types/proto-es/v1/plan_service_pb";
 import type { Placement } from "../../components/threads/placement/place";
 import type { AutomatedReviewer, FindingGroup } from "../../utils/planGates";
 
 export type PlanDetailPhase = "changes" | "review" | "deploy";
-
-export interface PlanDetailPageSnapshot {
-  plan?: Plan;
-  issue?: Issue;
-  rollout?: Rollout;
-  taskRuns: TaskRun[];
-  planCheckRuns: PlanCheckRun[];
-  isInitializing: boolean;
-  isNotFound: boolean;
-  isPermissionDenied: boolean;
-}
-
-export type SnapshotSlice = {
-  snapshot: PlanDetailPageSnapshot;
-  setSnapshot: (snapshot: PlanDetailPageSnapshot) => void;
-  patchSnapshot: (patch: Partial<PlanDetailPageSnapshot>) => void;
-};
 
 export type PhaseSlice = {
   activePhases: Set<PlanDetailPhase>;
@@ -47,31 +21,15 @@ export type EditingSlice = {
   pendingLeaveTarget: string | null;
   setPendingLeaveTarget: (target: string | null) => void;
   pendingLeaveConfirm: boolean;
-  setPendingLeaveConfirm: (open: boolean) => void;
+  pendingLeaveConfirmLayer: "overlay" | "agent";
+  setPendingLeaveConfirm: (open: boolean, layer?: "overlay" | "agent") => void;
 };
 
 export type SelectionSlice = {
-  routePhase: PlanDetailPhase | undefined;
-  selectedStageId: string | undefined;
-  selectedTaskName: string | undefined;
-  setRouteSelection: (selection: {
-    phase?: PlanDetailPhase;
-    stageId?: string;
-    taskName?: string;
-  }) => void;
   // The spec the Changes phase shows, which a URL without a spec still
   // resolves to one. Undefined while the Changes phase is not rendered.
   displayedSpecId: string | undefined;
   setDisplayedSpecId: (specId: string | undefined) => void;
-};
-
-export type PollingSlice = {
-  isRefreshing: boolean;
-  isRunningChecks: boolean;
-  pollTimerId: number | undefined;
-  setRefreshing: (v: boolean) => void;
-  setRunningChecks: (v: boolean) => void;
-  setPollTimerId: (id: number | undefined) => void;
 };
 
 export interface ThreadFocusRequest {
@@ -84,10 +42,9 @@ export interface ThreadFocusRequest {
   nonce: number;
 }
 
-// Narrows the statement editor's walker to one group of one reviewer's
+// Narrows the statement editor's walker to one group of the review's
 // findings, as a click on a finding count asks for.
 export interface WalkerFilter {
-  runType: ReviewRun_Type;
   group: FindingGroup;
 }
 
@@ -141,11 +98,9 @@ export type PlacementSlice = {
   }) => Promise<void>;
 };
 
-export type PlanDetailStore = SnapshotSlice &
-  PhaseSlice &
+export type PlanDetailStore = PhaseSlice &
   EditingSlice &
   SelectionSlice &
-  PollingSlice &
   ThreadFocusSlice &
   PlacementSlice;
 

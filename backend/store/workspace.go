@@ -15,6 +15,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
@@ -26,6 +27,11 @@ type WorkspaceMessage struct {
 	// AdditionalSettings are extra settings to inject during workspace creation.
 	// These are applied after the default settings.
 	AdditionalSettings []AdditionalSetting
+}
+
+func (w *WorkspaceMessage) decodePayload(data []byte) error {
+	w.Payload = &storepb.WorkspacePayload{}
+	return common.ProtojsonUnmarshaler.Unmarshal(data, w.Payload)
 }
 
 // AdditionalSetting is an extra setting to inject during workspace creation.
@@ -46,11 +52,9 @@ func (s *Store) getWorkspace(ctx context.Context) (*WorkspaceMessage, error) {
 		}
 		return nil, errors.Wrap(err, "failed to get workspace")
 	}
-	payload := &storepb.WorkspacePayload{}
-	if err := common.ProtojsonUnmarshaler.Unmarshal(payloadBytes, payload); err != nil {
-		return nil, errors.Wrap(err, "failed to unmarshal workspace payload")
+	if err := workspace.decodePayload(payloadBytes); err != nil {
+		return nil, err
 	}
-	workspace.Payload = payload
 	return &workspace, nil
 }
 
@@ -68,12 +72,67 @@ func (s *Store) GetWorkspaceByID(ctx context.Context, resourceID string) (*Works
 		}
 		return nil, errors.Wrap(err, "failed to get workspace")
 	}
-	payload := &storepb.WorkspacePayload{}
-	if err := common.ProtojsonUnmarshaler.Unmarshal(payloadBytes, payload); err != nil {
-		return nil, errors.Wrap(err, "failed to unmarshal workspace payload")
+	if err := workspace.decodePayload(payloadBytes); err != nil {
+		return nil, err
 	}
-	workspace.Payload = payload
 	return &workspace, nil
+}
+
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func decodePricingVersion(data []byte) (storepb.WorkspacePayload_PricingVersion, error) {
+	var payload storepb.WorkspacePayload
+	//nolint:forbidigo // Unknown versions must not select a default policy.
+	if err := protojson.Unmarshal(data, &payload); err != nil {
+		return 0, err
+	}
+	switch payload.PricingVersion {
+	case storepb.WorkspacePayload_CLOUD, storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED:
+		return payload.PricingVersion, nil
+	default:
+		return 0, errors.Errorf("unknown workspace pricing version %d", payload.PricingVersion)
+	}
+}
+
+type CloudLicenseProvider interface {
+	ResolveSaaSLicense(workspace, license string, explicitCloud bool) *CapacityTerms
+	SignCloudSubscription(workspace string, payload *storepb.SubscriptionPayload, previous *CapacityTerms) (string, error)
+}
+
+func (s *Store) SetCloudLicenseProvider(provider CloudLicenseProvider) {
+	s.cloudLicenses = provider
+}
+
+func (s *Store) GetSaaSTerms(ctx context.Context, workspace string) (*CapacityTerms, error) {
+	return s.readSaaSTerms(ctx, s.GetDB(), workspace)
+}
+
+func (s *Store) readSaaSTerms(ctx context.Context, db rowQuerier, workspace string) (*CapacityTerms, error) {
+	var marker, billing []byte
+	var license sql.NullString
+	if err := db.QueryRowContext(ctx, `
+		SELECT jsonb_build_object('pricingVersion', w.payload->'pricingVersion'), s.value->>'license', b.payload
+		FROM workspace w
+		LEFT JOIN setting s ON s.workspace = w.resource_id AND s.name = $2
+		LEFT JOIN subscription b ON b.workspace = w.resource_id
+		WHERE w.resource_id = $1 AND NOT w.deleted`, workspace, storepb.SettingName_SYSTEM.String()).Scan(&marker, &license, &billing); err != nil {
+		return nil, err
+	}
+	version, err := decodePricingVersion(marker)
+	if err != nil {
+		return nil, err
+	}
+	explicitCloud := version == storepb.WorkspacePayload_CLOUD
+	if s.cloudLicenses == nil {
+		return &CapacityTerms{Cloud: explicitCloud || license.String == "", License: license.String}, nil
+	}
+	terms := s.cloudLicenses.ResolveSaaSLicense(workspace, license.String, explicitCloud)
+	if terms.Cloud && !terms.Manual {
+		terms.billing = billing
+	}
+	return terms, nil
 }
 
 // GetWorkspaceID returns the workspace resource ID.
@@ -170,39 +229,27 @@ func (s *Store) CreateWorkspace(ctx context.Context, create *WorkspaceMessage, a
 			return nil, errors.Wrapf(err, "failed to create setting %s", s.name)
 		}
 	}
-	// Initialize workspace IAM policy — add the creator as workspace admin.
-	iamPolicy := &storepb.IamPolicy{
-		Bindings: []*storepb.Binding{
-			{
-				Role:    "roles/workspaceAdmin",
-				Members: []string{fmt.Sprintf("users/%s", adminEmail)},
-			},
-		},
-	}
-	iamPayload, err := protojson.Marshal(iamPolicy)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal IAM policy")
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
-		 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, 'IAM', $2, FALSE, TRUE)`,
-		create.ResourceID, string(iamPayload),
-	); err != nil {
-		return nil, errors.Wrap(err, "failed to create workspace IAM policy")
-	}
-
-	// Every standard SQL review rule starts on. The workspace SQL Review page
-	// updates this row, so it exists from the start.
-	reviewRulePayload, err := protojson.Marshal(GetDefaultReviewRulePolicy())
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal review rule policy")
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
-		 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, 'REVIEW_RULE', $2, FALSE, TRUE)`,
-		create.ResourceID, string(reviewRulePayload),
-	); err != nil {
-		return nil, errors.Wrap(err, "failed to create workspace review rule policy")
+	for _, p := range []struct {
+		typ     storepb.Policy_Type
+		payload proto.Message
+	}{
+		{storepb.Policy_IAM, &storepb.IamPolicy{Bindings: []*storepb.Binding{{
+			Role: "roles/workspaceAdmin", Members: []string{fmt.Sprintf("users/%s", adminEmail)},
+		}}}},
+		{storepb.Policy_REVIEW_RULE, GetDefaultReviewRulePolicy()},
+		{storepb.Policy_MASKING_RULE, &storepb.MaskingRulePolicy{Rules: masker.DefaultMaskingRules()}},
+	} {
+		raw, err := protojson.Marshal(p.payload)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to marshal workspace %s policy", p.typ)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO policy (workspace, resource_type, resource, type, payload, inherit_from_parent, enforce)
+			 VALUES ($1, 'WORKSPACE', 'workspaces/' || $1, $2, $3, FALSE, TRUE)`,
+			create.ResourceID, p.typ.String(), string(raw),
+		); err != nil {
+			return nil, errors.Wrapf(err, "failed to create workspace %s policy", p.typ)
+		}
 	}
 
 	// Create default project — used by schema sync to hold unassigned databases.
@@ -250,6 +297,53 @@ func (s *Store) UpdateWorkspace(ctx context.Context, patch *UpdateWorkspaceMessa
 		return errors.Wrapf(err, "failed to update workspace")
 	}
 	return nil
+}
+
+// Checkout and deletion serialize on the workspace even before a subscription
+// row exists. Recheck eligibility after waiting for any concurrent changes.
+func (s *Store) lockBillingWorkspace(ctx context.Context, tx *sql.Tx, workspace string) (*CapacityTerms, error) {
+	if err := lockSeatQuota(ctx, tx, workspace); err != nil {
+		return nil, err
+	}
+	var id string
+	if err := tx.QueryRowContext(ctx, `SELECT resource_id FROM workspace WHERE resource_id = $1 AND NOT deleted FOR UPDATE`, workspace).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return s.readSaaSTerms(ctx, tx, id)
+}
+
+// ErrCloudBillingUnresolved prevents deleting a workspace with outstanding billing.
+var ErrCloudBillingUnresolved = errors.New("workspace billing has not been canceled")
+
+// DeleteCloudWorkspace soft-deletes a SaaS workspace only after billing is settled.
+func (s *Store) DeleteCloudWorkspace(ctx context.Context, resourceID string) error {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	terms, err := s.lockBillingWorkspace(ctx, tx, resourceID)
+	if err != nil {
+		return errors.Wrap(err, "failed to lock workspace for deletion")
+	}
+	if terms == nil {
+		return ErrCloudBillingUnresolved
+	}
+
+	sub, err := getSubscriptionByWorkspace(ctx, tx, resourceID)
+	if err != nil {
+		return errors.Wrap(err, "failed to check workspace subscription")
+	}
+	if sub != nil && !sub.IsSettled() {
+		return ErrCloudBillingUnresolved
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE workspace SET deleted = TRUE WHERE resource_id = $1`, resourceID); err != nil {
+		return errors.Wrap(err, "failed to delete workspace")
+	}
+	return tx.Commit()
 }
 
 // DeleteWorkspace soft-deletes a workspace by setting deleted = TRUE.
@@ -300,6 +394,14 @@ func (s *Store) FindWorkspace(ctx context.Context, find *FindWorkspaceMessage) (
 // in a currently valid workspace IAM policy binding, directly or via a group.
 // Returns workspaces sorted by name.
 func (s *Store) ListWorkspacesByEmail(ctx context.Context, find *FindWorkspaceMessage) ([]*WorkspaceMessage, error) {
+	return listWorkspacesByEmail(ctx, s.GetDB(), find)
+}
+
+type workspaceQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func listWorkspacesByEmail(ctx context.Context, db workspaceQuerier, find *FindWorkspaceMessage) ([]*WorkspaceMessage, error) {
 	memberName := common.FormatUserEmail(find.Email)
 
 	// Check direct membership OR group membership:
@@ -344,7 +446,7 @@ func (s *Store) ListWorkspacesByEmail(ctx context.Context, find *FindWorkspaceMe
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
 
-	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to find workspaces by member")
 	}
@@ -373,11 +475,9 @@ func (s *Store) ListWorkspacesByEmail(ctx context.Context, find *FindWorkspaceMe
 		if !valid || seen[ws.ResourceID] {
 			continue
 		}
-		payload := &storepb.WorkspacePayload{}
-		if err := common.ProtojsonUnmarshaler.Unmarshal(payloadBytes, payload); err != nil {
-			return nil, errors.Wrap(err, "failed to unmarshal workspace payload")
+		if err := ws.decodePayload(payloadBytes); err != nil {
+			return nil, err
 		}
-		ws.Payload = payload
 		seen[ws.ResourceID] = true
 		workspaces = append(workspaces, &ws)
 	}

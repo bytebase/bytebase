@@ -3,6 +3,22 @@
     "sensitive-data": {
       "semantic-types": {
         "template": {
+          "bb-address": {
+            "description": "Dirección postal o física",
+            "title": "Dirección"
+          },
+          "bb-bank_account": {
+            "description": "Número de cuenta bancaria o IBAN",
+            "title": "Cuenta bancaria"
+          },
+          "bb-birth_date": {
+            "description": "Fecha de nacimiento personal",
+            "title": "Fecha de nacimiento"
+          },
+          "bb-credit_card": {
+            "description": "Número de tarjeta de pago",
+            "title": "Tarjeta de crédito"
+          },
           "bb-default": {
             "algorithm": {
               "description": "Todos los valores se enmascararán como \"******\"",
@@ -18,6 +34,34 @@
             },
             "description": "Tipo parcial predeterminado con enmascaramiento parcial",
             "title": "Predeterminado Parcial"
+          },
+          "bb-email": {
+            "description": "Dirección de correo electrónico",
+            "title": "Correo electrónico"
+          },
+          "bb-ip_address": {
+            "description": "Dirección de red IPv4 o IPv6",
+            "title": "Dirección IP"
+          },
+          "bb-national_id": {
+            "description": "Identificación nacional o número de Seguridad Social",
+            "title": "Identificación nacional"
+          },
+          "bb-person_name": {
+            "description": "Nombre personal",
+            "title": "Nombre de persona"
+          },
+          "bb-phone": {
+            "description": "Número de teléfono fijo o móvil",
+            "title": "Teléfono"
+          },
+          "bb-secret": {
+            "description": "Contraseña, clave API, token o credencial privada",
+            "title": "Secreto"
+          },
+          "bb-sensitive": {
+            "description": "Datos sensibles generales",
+            "title": "Sensible"
           }
         }
       }
@@ -215,7 +259,7 @@
       },
       "FEATURE_PRE_DEPLOYMENT_SQL_REVIEW": {
         "desc": "Aplique las mejores prácticas de SQL con más de 100 reglas de lint y verificaciones de coherencia de esquema.",
-        "title": "Revisión de SQL"
+        "title": "Revisión de SQL basada en reglas"
       },
       "FEATURE_PROGRESSIVE_ENVIRONMENT_DEPLOYMENT": {
         "desc": "Despliegue cambios progresivamente a través de diferentes entornos.",
@@ -313,42 +357,15 @@
     "purchase": {
       "features": {
         "enterprise": {
-          "2fa": "2FA y políticas de autenticación avanzadas",
           "approval": "Evaluación de riesgos y flujos de aprobación",
           "audit-log": "Registro de auditoría completo",
-          "branding": "Marca personalizada y marca de agua",
-          "custom-limits": "Límites personalizados de usuarios e instancias",
-          "everything": "Todo en Pro, más:",
-          "limits": "Límites personalizados según necesidades",
-          "masking": "Enmascaramiento y clasificación de datos",
-          "roles": "Roles personalizados y flujos de solicitud de roles",
-          "scim": "Aprovisionamiento de usuarios SCIM y sincronización de directorio",
-          "secret": "Integración con gestor de secretos externo",
-          "sso": "SSO empresarial (OAuth2, OIDC, LDAP personalizados)",
           "support": "Soporte dedicado con SLA"
         },
         "free": {
           "backup": "Copias de seguridad automáticas y reversión con un clic",
           "dcm": "Gestión completa de cambios de base de datos",
           "git": "Control de versiones y migración de esquema basado en Git",
-          "iam": "Funciones básicas de IAM y seguridad",
-          "limits": "Hasta 20 usuarios y 10 instancias",
-          "schema": "Diagramas de esquema y exportación de datos",
-          "sql-editor": "Editor SQL web con asistencia de IA",
-          "sql-review": "Revisión SQL con más de 200 reglas",
           "support": "Soporte comunitario"
-        },
-        "pro": {
-          "audit-log": "Registro de auditoría limitado",
-          "batch-query": "Capacidades de consulta por lotes",
-          "db-groups": "Grupos de bases de datos",
-          "everything": "Todo en Gratis, más:",
-          "groups": "Gestión de grupos de usuarios",
-          "limits": "Usuarios ilimitados a $20/usuario/mes, 10 instancias",
-          "query-policy": "Políticas de consulta para gobernanza",
-          "read-only": "Conexiones de solo lectura de instancias",
-          "sso": "SSO de Google y GitHub",
-          "support": "Soporte por correo electrónico"
         }
       }
     }

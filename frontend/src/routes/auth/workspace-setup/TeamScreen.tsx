@@ -2,28 +2,25 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  FormField,
-  FormFieldGroup,
-  FormLabel,
-  FormTitle,
-} from "@/components/ui/form";
+import { FormField, FormFieldGroup, FormLabel } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { useSubscriptionState } from "@/hooks/useAppState";
 import { isGuideTeamSize } from "@/modules/workspace-setup-guide/selection";
 import {
   GUIDE_TEAM_SIZES,
   type GuideTeamSize,
 } from "@/modules/workspace-setup-guide/types";
+import { useAppStore } from "@/stores/app";
+import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import type { SetupSource } from "./draft";
-import type { SetupFinishStage } from "./finish";
+import { FinishStatus, type SetupFinishFailure } from "./FinishStatus";
 import { InviteEmailsInput } from "./InviteEmailsInput";
-import { describeInviteAddresses, validInviteAddresses } from "./inviteEmails";
+import {
+  describeInviteAddresses,
+  inviteSeats,
+  validInviteAddresses,
+} from "./inviteEmails";
 import { SetupNote, SetupScreenFrame } from "./SetupScreenFrame";
-
-export type SetupFinishFailure = {
-  stage: SetupFinishStage;
-  detail?: string;
-};
 
 export function TeamScreen({
   teamSize,
@@ -38,6 +35,7 @@ export function TeamScreen({
   onAddressesChange,
   onBack,
   onFinish,
+  onFinishWithoutInvites,
   onFinishWithoutSample,
 }: {
   readonly teamSize: GuideTeamSize | undefined;
@@ -54,6 +52,7 @@ export function TeamScreen({
   readonly onAddressesChange: (addresses: string[]) => void;
   readonly onBack: () => void;
   readonly onFinish: () => void;
+  readonly onFinishWithoutInvites: () => void;
   readonly onFinishWithoutSample: () => void;
 }) {
   const { t } = useTranslation();
@@ -73,9 +72,21 @@ export function TeamScreen({
     ).some(({ problem }) => problem === "invalid");
   };
   const invites = isSaaS && !!teamSize && teamSize !== "just-me";
-  const inviteeCount = invites
-    ? validInviteAddresses(addresses, ownerEmail).length
-    : 0;
+  const invitees = invites ? validInviteAddresses(addresses, ownerEmail) : [];
+  const inviteeCount = invitees.length;
+  const { subscription, userCountLimit } = useSubscriptionState();
+  const used = useAppStore((state) => state.serverInfo?.userCountInIam);
+  const seats =
+    failure?.seats ??
+    (subscription?.plan === PlanType.CLOUD && used !== undefined && inviteeCount
+      ? inviteSeats(
+          invitees,
+          useAppStore.getState().workspaceUserMapToRoles(),
+          used,
+          userCountLimit
+        )
+      : undefined);
+  const short = seats && seats.needed > seats.available;
 
   const sizeLabel = (size: GuideTeamSize) => {
     switch (size) {
@@ -91,20 +102,6 @@ export function TeamScreen({
         return t("workspace-setup.team.sizes.200-plus");
     }
   };
-  const failureTitle = (stage: SetupFinishStage) => {
-    switch (stage) {
-      case "names":
-        return t("workspace-setup.team.failed.names");
-      case "project":
-        return t("workspace-setup.team.failed.project", {
-          project: projectTitle,
-        });
-      case "sample":
-        return t("workspace-setup.team.failed.sample");
-      case "invitees":
-        return t("workspace-setup.team.failed.invitees");
-    }
-  };
   const finishLabel = finishing
     ? t("workspace-setup.team.finishing")
     : failure
@@ -116,8 +113,7 @@ export function TeamScreen({
   return (
     <SetupScreenFrame
       screen="team"
-      title={t("workspace-setup.team.title")}
-      description={t("workspace-setup.team.description")}
+      title={t("workspace-setup.team.size")}
       onSubmit={() => {
         if (enteredNonAddress()) return;
         if (teamSize && !finishing) onFinish();
@@ -133,6 +129,16 @@ export function TeamScreen({
             {t("common.back")}
           </Button>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {short && (
+              <Button
+                type="button"
+                appearance="secondary"
+                disabled={finishing}
+                onClick={onFinishWithoutInvites}
+              >
+                {t("workspace-setup.team.finish-without-invites")}
+              </Button>
+            )}
             {failure?.stage === "sample" && (
               <Button
                 type="button"
@@ -158,12 +164,8 @@ export function TeamScreen({
     >
       <FormFieldGroup>
         <FormField>
-          <FormTitle>{t("workspace-setup.team.size")}</FormTitle>
           <RadioGroup
             aria-label={t("workspace-setup.team.size")}
-            aria-describedby={
-              teamSize ? undefined : "workspace-setup-team-size-note"
-            }
             value={teamSize ?? ""}
             disabled={finishing}
             onValueChange={(value) => {
@@ -177,11 +179,6 @@ export function TeamScreen({
               </RadioGroupItem>
             ))}
           </RadioGroup>
-          {!teamSize && (
-            <SetupNote id="workspace-setup-team-size-note">
-              {t("workspace-setup.team.size-required")}
-            </SetupNote>
-          )}
         </FormField>
         {invites && (
           <FormField>
@@ -195,7 +192,11 @@ export function TeamScreen({
               id="workspace-setup-invitees"
               addresses={addresses}
               ownerEmail={ownerEmail}
-              describedBy="workspace-setup-invitees-note"
+              describedBy={
+                seats
+                  ? "workspace-setup-invitees-note workspace-setup-seats"
+                  : "workspace-setup-invitees-note"
+              }
               disabled={finishing}
               onChange={onAddressesChange}
             />
@@ -211,25 +212,30 @@ export function TeamScreen({
                 .filter(Boolean)
                 .join(" ")}
             </SetupNote>
+            {seats && (
+              <div id="workspace-setup-seats" aria-live="polite">
+                {short ? (
+                  <Alert
+                    variant={failure?.seats ? "error" : "warning"}
+                    title={t("workspace-setup.team.seats", seats)}
+                    description={t("workspace-setup.team.seats-short")}
+                  />
+                ) : (
+                  <SetupNote>
+                    {t("workspace-setup.team.seats", seats)}
+                  </SetupNote>
+                )}
+              </div>
+            )}
           </FormField>
         )}
       </FormFieldGroup>
-      {failure && (
-        <Alert
-          variant="error"
-          title={failureTitle(failure.stage)}
-          description={failure.detail}
-        />
-      )}
-      {finishing && (
-        <p role="status" className="text-sm text-control-light">
-          {source === "sample"
-            ? t("workspace-setup.team.progress-sample", {
-                project: projectTitle,
-              })
-            : t("workspace-setup.team.progress", { project: projectTitle })}
-        </p>
-      )}
+      <FinishStatus
+        finishing={finishing}
+        failure={failure?.seats ? undefined : failure}
+        projectTitle={projectTitle}
+        source={source}
+      />
     </SetupScreenFrame>
   );
 }

@@ -13,13 +13,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
-	spb "google.golang.org/genproto/googleapis/rpc/status"
-	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/audit"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -92,6 +91,13 @@ func (d *issueDecision) confirmedProcedure() string { return d.procedure }
 
 func (d *issueDecision) confirmedResource() string { return d.issue }
 
+func (d *issueDecision) confirmedRequest() proto.Message {
+	if d.procedure == v1connect.IssueServiceApproveIssueProcedure {
+		return &v1pb.ApproveIssueRequest{Name: d.issue}
+	}
+	return &v1pb.RejectIssueRequest{Name: d.issue}
+}
+
 func (d *issueDecision) pastTense() string {
 	if d.procedure == v1connect.IssueServiceApproveIssueProcedure {
 		return "approved"
@@ -106,13 +112,13 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	}
 	link := s.issueLink(ctx, decision.issue)
 
-	if !canShowConfirmation(req) {
-		return formatToolError(&toolError{
-			Code: "CONFIRMATION_UNAVAILABLE",
-			Message: fmt.Sprintf("this MCP client cannot show the confirmation form decide_issue needs, so %s was not %s and nothing changed",
-				decision.issue, decision.pastTense()),
-			Suggestion: "decide the issue signed in to the Bytebase console: " + link,
-		}), nil, nil
+	unasked := unaskedWrite{
+		tool:      "decide_issue",
+		notDone:   fmt.Sprintf("%s was not %s and nothing changed", decision.issue, decision.pastTense()),
+		inConsole: "decide the issue signed in to the Bytebase console: " + link,
+	}
+	if refused := s.refuseWithoutForm(ctx, req, decision, unasked); refused != nil {
+		return refused, nil, nil
 	}
 
 	// Read on both rounds, so a type this tool does not decide is refused before
@@ -144,10 +150,12 @@ func (s *Server) handleDecideIssue(ctx context.Context, req *mcp.CallToolRequest
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
-	return s.askToConfirm(ctx, decision, digest, message,
-		fmt.Sprintf("%s this issue", capitalize(decision.verb())),
-		fmt.Sprintf("Check to %s the issue described above. Leaving it unchecked, declining or cancelling changes nothing.", decision.verb()),
-	), nil, nil
+	action := capitalize(decision.verb())
+	choice := confirmChoice{action: action}
+	if view.Comment != "" {
+		choice.description = fmt.Sprintf("Comment: %q", view.Comment)
+	}
+	return s.askToConfirm(ctx, decision, digest, message, choice, unasked), nil, nil
 }
 
 func parseIssueDecision(input DecideIssueInput) (*issueDecision, error) {
@@ -185,7 +193,7 @@ func refuseIssueType(issue issueView, decision *issueDecision, link string) *too
 	case "ROLE_GRANT":
 		return &toolError{
 			Code: "ROLE_GRANT_NOT_SUPPORTED",
-			Message: fmt.Sprintf("approving a role request grants a project role, which MCP does not do yet, so %s was not %s and nothing changed",
+			Message: fmt.Sprintf("approving a role request grants a project role, which decide_issue does not do, so %s was not %s and nothing changed",
 				decision.issue, decision.pastTense()),
 			Suggestion: "decide it signed in to the Bytebase console: " + link,
 		}
@@ -203,33 +211,24 @@ func refuseIssueType(issue issueView, decision *issueDecision, link string) *too
 // itself. The refusal comes before any decision request, so no connect
 // interceptor sees it.
 func (s *Server) recordRefusedDecision(ctx context.Context, decision *issueDecision, reason string) {
-	delegated, _ := getDelegatedIdentity(ctx)
-	row := &storepb.AuditLog{
-		Parent:          common.FormatProject(decision.project),
-		Method:          decision.procedure,
-		Resource:        decision.issue,
-		User:            common.FormatUserEmail(getUserEmail(ctx)),
-		Status:          &spb.Status{Code: int32(codes.PermissionDenied), Message: reason},
-		RequestMetadata: &storepb.RequestMetadata{CallerIp: getCallerIP(ctx)},
-		McpDelegation: &storepb.MCPDelegation{
-			Scope:         delegated.Scope,
-			Resource:      delegated.Resource,
-			ClientId:      delegated.ClientID,
-			CorrelationId: delegated.CorrelationID,
-		},
-	}
+	row := s.refusedWriteRow(ctx, decision, reason)
+	row.Parent = common.FormatProject(decision.project)
 	audit.RecordOutOfBandAudit(ctx, s.store, s.profile.RuntimeEnableAuditLogStdout.Load(), getWorkspaceID(ctx), row)
 }
 
-// decideOnAnswer acts on the answer to a form this server sent. Only an
-// accepted form with the box checked decides, and only while what the user
-// was asked about still matches the issue. A decline is reported before a
-// change, so a user who said no is not asked again.
+// decideOnAnswer acts on the answer to a form this server sent. Only the
+// form's action decides, and only while what the user was asked about still
+// matches the issue. A decline is reported before staleness is checked, so a
+// user who said no is not asked again.
 func (s *Server) decideOnAnswer(ctx context.Context, decision *issueDecision, reply *confirmationReply, issueUpdateTime, link string) (*mcp.CallToolResult, any) {
-	if confirmed, why := confirmationOutcome(reply.response); !confirmed {
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
-			"Not %s: %s, so nothing changed. Do not retry unless the user asks.\nIssue: %s",
-			decision.pastTense(), why, link)}}}, nil
+	switch choice, why := confirmationOutcome(reply.response); choice {
+	case confirmChoiceApply:
+	case confirmChoiceChange:
+		return textResult(fmt.Sprintf("Not %s: %s. Ask them what to change, such as the decision or its comment, then call decide_issue again.\nIssue: %s",
+			decision.pastTense(), why, link)), nil
+	default:
+		return textResult(fmt.Sprintf("Not %s: %s, so nothing changed. Do not retry unless the user asks.\nIssue: %s",
+			decision.pastTense(), why, link)), nil
 	}
 	if why := reply.staleReason(fmt.Sprintf("what the user confirmed no longer matches %s as it is now", decision.issue)); why != "" {
 		return formatToolError(&toolError{
@@ -421,17 +420,16 @@ func (v *confirmationView) digest() ([]byte, error) {
 }
 
 // describeIssueDecision builds the confirmation message: the decision, the
-// issue, what approving it would let happen, the step it decides, and the
-// comment it records. Every value taken from the issue or from the agent enters
-// through %q, which escapes line breaks, so no value can pose as a line of the
-// message. The message carries no link: the MCP specification asks servers not
-// to put clickable URLs in a form.
+// issue, what approving it would let happen, and the step it decides. Every
+// value taken from the issue enters through %q, which escapes line breaks, so
+// no value can pose as a line of the message. The message carries no link: the
+// MCP specification asks servers not to put clickable URLs in a form.
 //
 // Claude Code 2.1.302 shows four lines of a message, or three and "… (+N more
 // lines)", and cuts each line six columns short of the terminal width. So each
 // line does one job, its bounded part first: the decision; the targets, counted
-// before they are named; the statement; then the approval step, requester and
-// comment. A plan with several changes shows its first change and the total.
+// before they are named; the statement; then the approval step and requester.
+// A plan with several changes shows its first change and the total.
 //
 // It fails closed: if any part cannot be read, nothing is asked.
 func (s *Server) describeIssueDecision(ctx context.Context, decision *issueDecision, view *confirmationView) (string, error) {
@@ -454,9 +452,6 @@ func (s *Server) describeIssueDecision(ctx context.Context, decision *issueDecis
 			return "", err
 		}
 	default:
-	}
-	if view.Comment != "" {
-		last += fmt.Sprintf(" Comment: %q", view.Comment)
 	}
 	lines := append([]string{question + "?"}, details...)
 	return strings.Join(append(lines, last), "\n"), nil

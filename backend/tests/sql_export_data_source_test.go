@@ -51,25 +51,12 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	instance := instanceResp.Msg
 
 	const databaseName = "ExportDataSourceResolution"
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, "postgres")
-	a.NoError(err)
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
-
-	setupSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{Content: []byte(`
+	ctl.changeDatabase(ctx, t, ctl.project, database, `
 			CREATE TABLE books(id INT PRIMARY KEY, name VARCHAR(64));
 			INSERT INTO books VALUES (1, 'Bytebase');
-		`)},
-	}))
-	a.NoError(err)
-	err = ctl.changeDatabase(ctx, ctl.project, database, setupSheetResp.Msg, false)
-	a.NoError(err)
+		`)
 
 	grantDB, err := sql.Open("pgx", fmt.Sprintf("postgresql://postgres:root-password@%s:%s/%s?sslmode=disable", pgContainer.GetHost(), pgContainer.GetPort(), databaseName))
 	a.NoError(err)
@@ -113,7 +100,9 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	instanceID, err := common.GetInstanceID(instance.Name)
 	a.NoError(err)
 	stores := getStore(t, ctl.server)
-	instanceMessage, err := stores.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &instanceID})
+	workspaceID, err := stores.GetWorkspaceID(ctx)
+	a.NoError(err)
+	instanceMessage, err := stores.GetInstance(ctx, &store.FindInstanceMessage{Workspace: workspaceID, ResourceID: &instanceID})
 	a.NoError(err)
 	metadata := proto.CloneOf(instanceMessage.Metadata)
 	var readOnly *storepb.DataSource
@@ -130,7 +119,7 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	metadata.DataSources = append(metadata.DataSources, readOnly)
 	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instanceID,
-		Workspace:  common.GetWorkspaceIDFromContext(ctx),
+		Workspace:  workspaceID,
 		Metadata:   metadata,
 	})
 	a.NoError(err)

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	omnianalysis "github.com/bytebase/omni/analysis"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
 	celoverloads "github.com/google/cel-go/common/overloads"
@@ -15,10 +16,74 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
+
+// InstanceLimits bounds non-deleted instances in a workspace. Nil limits are unlimited.
+type InstanceLimits struct {
+	Count     *int
+	Activated *int
+}
+
+type instanceQuotaUsage struct{ count, activated int }
+
+func instanceQuotaCount(ctx context.Context, tx *sql.Tx, workspace string) (instanceQuotaUsage, error) {
+	var usage instanceQuotaUsage
+	err := tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE COALESCE((metadata->>'activation')::boolean, FALSE)) FROM instance WHERE workspace = $1 AND deleted = FALSE`, workspace).Scan(&usage.count, &usage.activated)
+	return usage, err
+}
+
+// Every writer participates even without limits, so licensed and unlimited paths
+// cannot race a quota check in another request. Locks precede all row locks.
+func lockInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string) (instanceQuotaUsage, error) {
+	if err := AcquireAdvisoryXactLockWithStringKey(ctx, tx, AdvisoryLockKeyInstanceQuota, workspace); err != nil {
+		return instanceQuotaUsage{}, err
+	}
+	return instanceQuotaCount(ctx, tx, workspace)
+}
+
+// CheckInstanceCapacity preflights one new inactive instance before provisioning.
+// It reserves nothing; CreateInstance checks again when registering the instance.
+func (s *Store) CheckInstanceCapacity(ctx context.Context, workspace string) error {
+	if s.capacityResolver == nil {
+		return errors.New("instance capacity resolver is not configured")
+	}
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	before, err := lockInstanceQuota(ctx, tx, workspace)
+	if err != nil {
+		return err
+	}
+	after := before
+	after.count++
+	return s.checkInstanceQuota(ctx, tx, workspace, before, after)
+}
+
+func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before, after instanceQuotaUsage) error {
+	if s.capacityResolver == nil || (after.count <= before.count && after.activated <= before.activated) {
+		return nil
+	}
+	resolved, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
+	if err != nil {
+		return err
+	}
+	limits := resolved.Instances
+	if limits.Count != nil {
+		if err := checkCapacity(CapacityInstances, before.count, after.count, *limits.Count); err != nil {
+			return err
+		}
+	}
+	if limits.Activated != nil {
+		return checkCapacity(CapacityActivatedInstances, before.activated, after.activated, *limits.Activated)
+	}
+	return nil
+}
 
 // InstanceMessage is the message for instance.
 type InstanceMessage struct {
@@ -40,6 +105,10 @@ type UpdateInstanceMessage struct {
 	Deleted       *bool
 	EnvironmentID *string
 	Metadata      *storepb.Instance
+	// SyncMetadata replaces only server-observed fields, preserving concurrent
+	// connection and governance changes. It is mutually exclusive with Metadata.
+	SyncMetadata *storepb.Instance
+
 	// MoveDatabasesToProjectID atomically transfers all databases while changing
 	// the instance lifecycle. It is only valid when archiving a resource-scoped
 	// workspace instance.
@@ -68,16 +137,6 @@ func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*In
 		return nil, errors.New("project ID and workspace-only scope cannot both be set")
 	}
 
-	if find.ResourceID != nil {
-		if v, ok := s.instanceCache.Get(getInstanceCacheKey(*find.ResourceID)); ok && s.enableCache {
-			if (find.ProjectID == nil && !find.WorkspaceOnly) ||
-				(find.WorkspaceOnly && v.ProjectID == nil) ||
-				(find.ProjectID != nil && v.ProjectID != nil && *find.ProjectID == *v.ProjectID) {
-				return v, nil
-			}
-		}
-	}
-
 	// We will always return the resource regardless of its deleted state.
 	find.ShowDeleted = true
 
@@ -92,9 +151,7 @@ func (s *Store) GetInstance(ctx context.Context, find *FindInstanceMessage) (*In
 		return nil, errors.Errorf("find %d instances with find instance message %+v, expected 1", len(instances), find)
 	}
 
-	instance := instances[0]
-	s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), instance)
-	return instance, nil
+	return instances[0], nil
 }
 
 // ListInstances lists all instance.
@@ -198,15 +255,18 @@ func (s *Store) ListInstances(ctx context.Context, find *FindInstanceMessage) ([
 	if err := s.deobfuscateInstances(ctx, instanceMessages); err != nil {
 		return nil, err
 	}
-	for _, instance := range instanceMessages {
-		s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), instance)
-	}
 	return instanceMessages, nil
 }
 
-// CreateInstance creates an instance.
+// InstanceCommitError means the caller cannot assume the insert rolled back.
+type InstanceCommitError struct{ Err error }
+
+func (e *InstanceCommitError) Error() string { return e.Err.Error() }
+func (e *InstanceCommitError) Unwrap() error { return e.Err }
+
+// CreateInstance registers an instance under the workspace quota lock.
 func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMessage) (*InstanceMessage, error) {
-	if err := validateInstanceDataSources(instanceCreate.Metadata); err != nil {
+	if err := ValidateDataSources(instanceCreate.Metadata.GetDataSources()); err != nil {
 		return nil, err
 	}
 
@@ -228,6 +288,10 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 		return nil, err
 	}
 	defer tx.Rollback()
+	before, err := lockInstanceQuota(ctx, tx, instanceCreate.Workspace)
+	if err != nil {
+		return nil, err
+	}
 	if instanceCreate.ProjectID != nil {
 		if common.IsDefaultProject(instanceCreate.Workspace, *instanceCreate.ProjectID) {
 			return nil, errors.Errorf("default project %s cannot own an instance", *instanceCreate.ProjectID)
@@ -264,19 +328,25 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	after := before
+	after.count++
+	if instanceCreate.Metadata.GetActivation() {
+		after.activated++
+	}
+	if err := s.checkInstanceQuota(ctx, tx, instanceCreate.Workspace, before, after); err != nil {
 		return nil, err
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, &InstanceCommitError{Err: err}
+	}
 
-	instance := &InstanceMessage{
+	return &InstanceMessage{
 		EnvironmentID: instanceCreate.EnvironmentID,
 		ProjectID:     instanceCreate.ProjectID,
 		ResourceID:    instanceCreate.ResourceID,
 		Workspace:     instanceCreate.Workspace,
 		Metadata:      instanceCreate.Metadata,
-	}
-	s.instanceCache.Add(getInstanceCacheKey(instance.ResourceID), instance)
-	return instance, nil
+	}, nil
 }
 
 // UpdateInstance updates an instance.
@@ -284,6 +354,10 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	if patch.MoveDatabasesToProjectID != nil && (patch.ResourceID == nil || patch.Deleted == nil || !*patch.Deleted) {
 		return nil, errors.New("moving instance databases is only supported while archiving a resource-scoped instance")
 	}
+	if patch.Metadata != nil && patch.SyncMetadata != nil {
+		return nil, errors.New("metadata and sync metadata cannot both be specified")
+	}
+
 	set := qb.Q()
 
 	if v := patch.EnvironmentID; v != nil {
@@ -309,6 +383,21 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		set.Comma("metadata = ?", metadata)
 	}
 
+	if v := patch.SyncMetadata; v != nil {
+		metadata, err := protojson.Marshal(&storepb.Instance{
+			Version:                    v.Version,
+			LastSyncTime:               v.LastSyncTime,
+			MysqlLowerCaseTableNames:   v.MysqlLowerCaseTableNames,
+			CaseSensitiveDatabaseNames: v.CaseSensitiveDatabaseNames,
+			MysqlForeignKeyChecks:      v.MysqlForeignKeyChecks,
+			Roles:                      v.Roles,
+		})
+		if err != nil {
+			return nil, err
+		}
+		set.Comma("metadata = (metadata - 'version' - 'lastSyncTime' - 'mysqlLowerCaseTableNames' - 'caseSensitiveDatabaseNames' - 'mysqlForeignKeyChecks' - 'roles') || ?::jsonb", metadata)
+	}
+
 	if set.Len() == 0 {
 		return nil, errors.New("no update field specified")
 	}
@@ -328,12 +417,66 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		return nil, errors.Errorf("empty where")
 	}
 
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	scopeQuery, scopeArgs, err := qb.Q().Space("SELECT DISTINCT workspace FROM instance WHERE ? ORDER BY workspace", where).ToSQL()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, scopeQuery, scopeArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var workspaces []string
+	for rows.Next() {
+		var workspace string
+		if err := rows.Scan(&workspace); err != nil {
+			return nil, err
+		}
+		workspaces = append(workspaces, workspace)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	// A new matching instance in another workspace must not enter the update
+	// while we wait for the locks of the discovered workspaces.
+	where.And("workspace = ANY(?)", workspaces)
+	before := make(map[string]instanceQuotaUsage)
+	for _, workspace := range workspaces {
+		usage, err := lockInstanceQuota(ctx, tx, workspace)
+		if err != nil {
+			return nil, err
+		}
+		before[workspace] = usage
+	}
+	commit := func() error {
+		if s.capacityResolver != nil && ((patch.Deleted != nil && !*patch.Deleted) || patch.Metadata.GetActivation()) {
+			for _, workspace := range workspaces {
+				after, err := instanceQuotaCount(ctx, tx, workspace)
+				if err != nil {
+					return err
+				}
+				if err := s.checkInstanceQuota(ctx, tx, workspace, before[workspace], after); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Commit()
+	}
+
 	q := qb.Q().Space("UPDATE instance SET ?", set).
 		Space("WHERE ?", where)
 
 	if v := patch.ResourceID; v != nil {
 		if patch.Deleted != nil {
-			return s.updateInstanceLifecycle(ctx, patch, q)
+			return s.updateInstanceLifecycle(ctx, tx, commit, patch, q)
 		}
 		q.Space("RETURNING workspace, project")
 		query, args, err := q.ToSQL()
@@ -342,10 +485,12 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		}
 		var workspace string
 		var project sql.NullString
-		if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(&workspace, &project); err != nil {
+		if err := tx.QueryRowContext(ctx, query, args...).Scan(&workspace, &project); err != nil {
 			return nil, err
 		}
-		s.instanceCache.Remove(getInstanceCacheKey(*v))
+		if err := commit(); err != nil {
+			return nil, err
+		}
 		find := &FindInstanceMessage{Workspace: workspace, ResourceID: v}
 		if project.Valid {
 			find.ProjectID = &project.String
@@ -359,20 +504,15 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to build sql")
 	}
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 		return nil, err
 	}
 
-	return nil, nil
+	return nil, commit()
 }
 
-func (s *Store) updateInstanceLifecycle(ctx context.Context, patch *UpdateInstanceMessage, q *qb.Query) (*InstanceMessage, error) {
+func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit func() error, patch *UpdateInstanceMessage, q *qb.Query) (*InstanceMessage, error) {
 	resourceID := *patch.ResourceID
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to begin instance lifecycle transaction")
-	}
-	defer tx.Rollback()
 	activeTaskRunCount, err := lockActiveTaskRunsForInstance(ctx, tx, resourceID)
 	if err != nil {
 		return nil, err
@@ -385,9 +525,8 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, patch *UpdateInstan
 		return nil, common.Errorf(common.Conflict, "instance %s has %d active task run(s); cancel them or wait for them to finish before %s", resourceID, activeTaskRunCount, operation)
 	}
 
-	var movedDatabases []instanceDatabaseTarget
 	if destinationProjectID := patch.MoveDatabasesToProjectID; destinationProjectID != nil {
-		movedDatabases, err = lockInstanceDatabases(ctx, tx, resourceID)
+		projectIDs, err := lockInstanceDatabases(ctx, tx, resourceID)
 		if err != nil {
 			return nil, err
 		}
@@ -404,10 +543,7 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, patch *UpdateInstan
 			return nil, common.Errorf(common.Invalid, "cannot transfer databases while archiving project instance %s", resourceID)
 		}
 
-		projectIDs := append([]string(nil), *destinationProjectID)
-		for _, database := range movedDatabases {
-			projectIDs = append(projectIDs, database.projectID)
-		}
+		projectIDs = append(projectIDs, *destinationProjectID)
 		slices.Sort(projectIDs)
 		projectIDs = slices.Compact(projectIDs)
 		for _, projectID := range projectIDs {
@@ -434,14 +570,10 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, patch *UpdateInstan
 	if err := tx.QueryRowContext(ctx, query, args...).Scan(&workspace, &project); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit instance lifecycle transaction")
 	}
 
-	s.instanceCache.Remove(getInstanceCacheKey(resourceID))
-	for _, database := range movedDatabases {
-		s.removeDatabaseCache(ctx, resourceID, database.name)
-	}
 	find := &FindInstanceMessage{Workspace: workspace, ResourceID: patch.ResourceID}
 	if project.Valid {
 		find.ProjectID = &project.String
@@ -451,14 +583,10 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, patch *UpdateInstan
 	return s.GetInstance(ctx, find)
 }
 
-type instanceDatabaseTarget struct {
-	name      string
-	projectID string
-}
-
-func lockInstanceDatabases(ctx context.Context, tx *sql.Tx, resourceID string) ([]instanceDatabaseTarget, error) {
+// lockInstanceDatabases locks the instance's databases and returns the project of each.
+func lockInstanceDatabases(ctx context.Context, tx *sql.Tx, resourceID string) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT name, project
+		SELECT project
 		FROM db
 		WHERE instance = $1
 		ORDER BY instance, name
@@ -468,18 +596,18 @@ func lockInstanceDatabases(ctx context.Context, tx *sql.Tx, resourceID string) (
 		return nil, errors.Wrapf(err, "failed to lock databases for instance %s", resourceID)
 	}
 	defer rows.Close()
-	var databases []instanceDatabaseTarget
+	var projectIDs []string
 	for rows.Next() {
-		var database instanceDatabaseTarget
-		if err := rows.Scan(&database.name, &database.projectID); err != nil {
+		var projectID string
+		if err := rows.Scan(&projectID); err != nil {
 			return nil, errors.Wrap(err, "failed to scan instance database")
 		}
-		databases = append(databases, database)
+		projectIDs = append(projectIDs, projectID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, errors.Wrap(err, "failed to read instance databases")
 	}
-	return databases, nil
+	return projectIDs, nil
 }
 
 // GetActiveTaskRunCountForInstance returns the number of task runs that would
@@ -571,25 +699,16 @@ func ValidateDataSources(dataSources []*storepb.DataSource) error {
 	return nil
 }
 
-func validateInstanceDataSources(metadata *storepb.Instance) error {
-	return ValidateDataSources(metadata.GetDataSources())
+// IsObjectCaseSensitive returns whether the instance compares database, schema,
+// table and view names as written.
+func IsObjectCaseSensitive(instance *InstanceMessage) bool {
+	return omnianalysis.ObjectNamesCaseSensitive(engines.Kind(instance.Metadata.GetEngine()), instance.Metadata.GetMysqlLowerCaseTableNames())
 }
 
-// IsObjectCaseSensitive returns true if the engine ignores database and table case sensitive.
-func IsObjectCaseSensitive(instance *InstanceMessage) bool {
-	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_TIDB:
-		return false
-	case storepb.Engine_MYSQL, storepb.Engine_MARIADB, storepb.Engine_OCEANBASE:
-		return instance.Metadata == nil || instance.Metadata.MysqlLowerCaseTableNames == 0
-	case storepb.Engine_MSSQL:
-		// In fact, SQL Server is possible to create a case-sensitive database and case-insensitive database on one instance.
-		// https://www.webucator.com/article/how-to-check-case-sensitivity-in-sql-server/
-		// But by default, SQL Server is case-insensitive.
-		return false
-	default:
-		return true
-	}
+// IsDatabaseNameCaseSensitive returns whether the instance compares database
+// names as written.
+func IsDatabaseNameCaseSensitive(instance *InstanceMessage) bool {
+	return IsObjectCaseSensitive(instance) || instance.Metadata.GetCaseSensitiveDatabaseNames()
 }
 
 func (s *Store) obfuscateInstance(ctx context.Context, instance *storepb.Instance) (*storepb.Instance, error) {
@@ -964,24 +1083,6 @@ func (s *Store) DeleteInstance(ctx context.Context, workspace string, resourceID
 
 	if err := tx.Commit(); err != nil {
 		return errors.Wrap(err, "failed to commit transaction")
-	}
-
-	// Publish cache invalidation only after the purge commits. Descendant cache
-	// keys carry the instance ID, so invalidation does not need to read every
-	// database row before deleting it.
-	s.instanceCache.Remove(getInstanceCacheKey(resourceID))
-	unscopedDatabaseCachePrefix := getDatabaseCacheKey("", resourceID, "")
-	workspaceDatabaseCachePrefix := getDatabaseCacheKey(workspace, resourceID, "")
-	for _, key := range s.databaseCache.Keys() {
-		if strings.HasPrefix(key, unscopedDatabaseCachePrefix) || strings.HasPrefix(key, workspaceDatabaseCachePrefix) {
-			s.databaseCache.Remove(key)
-		}
-	}
-	dbSchemaCachePrefix := getDBSchemaCacheKey(resourceID, "")
-	for _, key := range s.dbSchemaCache.Keys() {
-		if strings.HasPrefix(key, dbSchemaCachePrefix) {
-			s.dbSchemaCache.Remove(key)
-		}
 	}
 
 	return nil

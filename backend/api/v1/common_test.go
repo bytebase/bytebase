@@ -5,40 +5,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
-func TestIsValidResourceID(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		resourceID string
-		want       bool
-	}{
-		{
-			resourceID: "hello123",
-			want:       true,
-		},
-		{
-			resourceID: "hello-123",
-			want:       true,
-		},
-		{
-			resourceID: "你好",
-			want:       false,
-		},
-		{
-			resourceID: "123abc",
-			want:       false,
-		},
-		{
-			resourceID: "a1234567890123456789012345678901234567890123456789012345678901234567890",
-			want:       false,
-		},
-	}
-
-	for _, test := range tests {
-		got := isValidResourceID(test.resourceID)
-		require.Equal(t, test.want, got, test.resourceID)
+func TestEngineEnumsShareNames(t *testing.T) {
+	require.Len(t, v1pb.Engine_name, len(storepb.Engine_name))
+	for value, name := range storepb.Engine_name {
+		engine := storepb.Engine(value)
+		require.Equal(t, name, convertToEngine(engine).String())
+		require.Equal(t, engine, convertEngine(convertToEngine(engine)))
 	}
 }
 

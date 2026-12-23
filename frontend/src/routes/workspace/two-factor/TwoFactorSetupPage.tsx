@@ -14,7 +14,7 @@ import {
   useCredentialProofMode,
 } from "@/components/CredentialProofInput";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { OtpInput } from "@/components/ui/otp-input";
 import { StepIndicator } from "@/components/ui/step-indicator";
@@ -330,24 +330,26 @@ export function TwoFactorSetupPage({ cancelAction }: TwoFactorSetupPageProps) {
           <p>{t("two-factor.setup-steps.setup-auth-app.description")}</p>
           <Alert
             variant={isExpired || isExpiringSoon ? "error" : "warning"}
-            showIcon={false}
             role="none"
-            className="w-full p-3"
+            actions={
+              isExpired ? (
+                <AlertActions>
+                  <Button
+                    size="sm"
+                    className="h-auto min-h-7 min-w-0 max-w-full justify-start gap-1.5 py-1 text-left whitespace-normal wrap-anywhere"
+                    onClick={handleRegenerateSecret}
+                  >
+                    {t("two-factor.setup-steps.setup-auth-app.regenerate")}
+                  </Button>
+                </AlertActions>
+              ) : undefined
+            }
           >
-            <div className="flex items-center justify-between">
-              <p className="text-sm">
-                {isExpired
-                  ? t("two-factor.setup-steps.setup-auth-app.expired-notice")
-                  : t("two-factor.setup-steps.setup-auth-app.time-remaining", {
-                      time: timeRemaining,
-                    })}
-              </p>
-              {isExpired && (
-                <Button size="sm" onClick={handleRegenerateSecret}>
-                  {t("two-factor.setup-steps.setup-auth-app.regenerate")}
-                </Button>
-              )}
-            </div>
+            {isExpired
+              ? t("two-factor.setup-steps.setup-auth-app.expired-notice")
+              : t("two-factor.setup-steps.setup-auth-app.time-remaining", {
+                  time: timeRemaining,
+                })}
           </Alert>
           <p className="text-2xl">
             {t("two-factor.setup-steps.setup-auth-app.scan-qr-code.self")}

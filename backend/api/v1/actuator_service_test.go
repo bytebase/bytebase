@@ -17,7 +17,7 @@ type mcpSettingRead struct {
 	err     error
 }
 
-func (r mcpSettingRead) GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error) {
+func (r mcpSettingRead) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	return r.setting, r.err
 }
 

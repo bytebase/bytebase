@@ -1,4 +1,4 @@
-import { FileText, Loader2, MessagesSquare, Pencil } from "lucide-react";
+import { FileText, Loader2, MessagesSquare } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -27,6 +27,7 @@ import {
   collectPlanUpdateSpecs,
   diffPlanSpecsForEvent,
 } from "@/lib/plan/diffPlanSpecs";
+import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -37,27 +38,32 @@ import {
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import { getTimeForPbTimestampProtoEs } from "@/types";
 import type { Issue, IssueComment } from "@/types/proto-es/v1/issue_service_pb";
-import { IssueComment_ThreadState } from "@/types/proto-es/v1/issue_service_pb";
 import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
 import { hasProjectPermissionV2 } from "@/utils/iam/permission";
+import { useActivityLanding } from "../../hooks/useActivityLanding";
 import { useFocusThread } from "../../hooks/useFocusThread";
 import { usePlanChangeReferenceData } from "../../hooks/usePlanChangeReferenceData";
+import { usePlanReviewRun } from "../../hooks/useSqlReviewV2";
 import { placementOf } from "../../shared/stores/placementSlice";
 import { usePlanDetailStore } from "../../shared/stores/usePlanDetailStore";
+import {
+  ActivityScope,
+  useCommentTimestampLink,
+} from "../../shell/CommentLinkContext";
 import { usePlanDetailContext } from "../../shell/PlanDetailContext";
+import type { PlanChangeReferenceResources } from "../../utils/changeReference";
+import { reviewerName } from "../../utils/reviewLabels";
 import { PlanSpecChangeReference } from "../PlanChangeReference";
+import { CommentActionsMenu } from "../threads/CommentActionsMenu";
 import { CommentThreadCard } from "../threads/CommentThreadCard";
-import { ReviewerIcon, reviewerName } from "../threads/ReviewResult";
+import { ReviewerIcon, useCommentAuthor } from "../threads/ReviewResult";
 import { StatementAnchorContext } from "../threads/StatementAnchorContext";
 import {
   type CommentThread,
   groupThreads,
-  isShownInEditor,
-  needsActivityCard,
   targetSha256OfSpec,
 } from "../threads/threadModel";
-import { usePreviewEndLines } from "../threads/useUnresolvedThreadCounts";
 import { consolidateConsecutive } from "./consolidateTimeline";
 import { foldTimeline } from "./foldTimeline";
 import { ReviewCommentComposer } from "./ReviewCommentComposer";
@@ -79,6 +85,10 @@ export function ReviewActivityTimeline({
   const { t } = useTranslation();
   const page = usePlanDetailContext();
   const project = useProjectByName(`${projectNamePrefix}${page.projectId}`);
+  // Beside V1's plan checks the page shows the AI review's runs only where
+  // it reads them.
+  const reviewRun = usePlanReviewRun();
+  const groupReviewRuns = sqlReviewV2Enabled() || reviewRun !== undefined;
   const [expanded, setExpanded] = useState(false);
   const [runToggles, setRunToggles] = useState<ReadonlyMap<string, boolean>>(
     new Map()
@@ -123,36 +133,6 @@ export function ReviewActivityTimeline({
     if (activityFocus) setExpanded(true);
   }, [activityFocus]);
 
-  // Under SQL Review V2, Activity records each run as one line.
-  const placements = usePlanDetailStore((s) => s.placements);
-  const placementTargets = usePlanDetailStore((s) => s.placementTargets);
-  const previewEndLines = usePreviewEndLines(
-    plan.specs,
-    `${projectNamePrefix}${page.projectId}`
-  );
-  const keepFindingCard = useMemo(() => {
-    if (!sqlReviewV2Enabled()) return undefined;
-    return (root: IssueComment) => {
-      const thread = threads.find((candidate) => candidate.root === root);
-      if (!thread) return true;
-      return needsActivityCard(
-        thread,
-        isShownInEditor(
-          root,
-          plan.specs,
-          (commentName, specId, sheetSha256) =>
-            placementOf(
-              { placements, placementTargets },
-              commentName,
-              specId,
-              sheetSha256
-            ),
-          (specId) => previewEndLines.get(specId)
-        )
-      );
-    };
-  }, [placementTargets, placements, plan.specs, previewEndLines, threads]);
-
   const entries = useMemo(
     () =>
       buildTimelineEntries({
@@ -162,32 +142,97 @@ export function ReviewActivityTimeline({
         issueCreateTime: issue.createTime,
         issueDraft: issue.draft,
         comments,
-        keepFindingCard,
+        groupReviewRuns,
         runToggles,
       }),
     [
       comments,
+      groupReviewRuns,
       issue.createTime,
       issue.creator,
       issue.draft,
-      keepFindingCard,
       plan.createTime,
       plan.creator,
       runToggles,
     ]
   );
+  const findingNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const entry of entries) {
+      if (entry.source.type !== "review-run") continue;
+      for (const finding of entry.source.findings) names.add(finding.name);
+    }
+    return names;
+  }, [entries]);
   const items = useMemo(() => {
     const renderable = entries.filter(isRenderableEntry);
     const consolidated = consolidateConsecutive(renderable);
     return foldTimeline(consolidated, expanded);
   }, [entries, expanded]);
+  // A card asked for from elsewhere may be a finding of a hidden run, which
+  // shows no cards, so its run opens first and the scroll waits for it.
+  const focusedThread = useMemo(
+    () =>
+      activityFocus
+        ? threads.find(
+            (thread) =>
+              thread.root.name === activityFocus.commentName ||
+              thread.replies.some(
+                (reply) => reply.name === activityFocus.commentName
+              )
+          )
+        : undefined,
+    [activityFocus, threads]
+  );
+  const hiddenRunOfFocus = useMemo(
+    () =>
+      focusedThread
+        ? entries.find(
+            (entry) =>
+              entry.source.type === "review-run" &&
+              !entry.source.open &&
+              entry.source.findings.some(
+                (finding) => finding.name === focusedThread.root.name
+              )
+          )
+        : undefined,
+    [entries, focusedThread]
+  );
   useEffect(() => {
-    if (!activityFocus || !expanded) return;
-    document
-      .getElementById(activityFocus.commentName)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    clearActivityFocus(activityFocus.nonce);
-  }, [activityFocus, clearActivityFocus, expanded, items]);
+    if (hiddenRunOfFocus) toggleRun(hiddenRunOfFocus.id, true);
+  }, [hiddenRunOfFocus, toggleRun]);
+  // The entry asked for takes the landing itself once it is drawn. A request
+  // for something the timeline never draws is dropped here, or it would wait
+  // and fire on a later one.
+  const drawnNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const entry of consolidateConsecutive(
+      entries.filter(isRenderableEntry)
+    )) {
+      if (entry.source.type === "review-run") {
+        names.add(entry.source.completionName);
+      } else if (entry.source.type === "plan-created") {
+        continue;
+      } else {
+        names.add(entry.id);
+      }
+      for (const name of entry.standsFor ?? []) names.add(name);
+    }
+    for (const thread of threads) {
+      if (!names.has(thread.root.name) && !findingNames.has(thread.root.name)) {
+        continue;
+      }
+      names.add(thread.root.name);
+      for (const reply of thread.replies) names.add(reply.name);
+    }
+    return names;
+  }, [entries, findingNames, threads]);
+  useEffect(() => {
+    if (!activityFocus || comments.length === 0) return;
+    if (!drawnNames.has(activityFocus.commentName)) {
+      clearActivityFocus(activityFocus.nonce);
+    }
+  }, [activityFocus, clearActivityFocus, comments.length, drawnNames]);
   // Permission-gated only — comments are allowed regardless of issue status
   // (the backend and the issue-detail list allow commenting on done issues).
   const allowComment = Boolean(
@@ -199,34 +244,37 @@ export function ReviewActivityTimeline({
       <h4 className="text-sm font-medium text-main">
         {t("plan.review.activity.self")}
       </h4>
-      <ul className="flex flex-col">
-        {items.map((item, i) => {
-          if (item.type === "fold") {
+      <ActivityScope focus={activityFocus} onLanded={clearActivityFocus}>
+        <ul className="flex flex-col">
+          {items.map((item, i) => {
+            if (item.type === "fold") {
+              return (
+                <TornSeparator
+                  count={item.count}
+                  key={`fold-${i}`}
+                  onShowAll={() => setExpanded(true)}
+                />
+              );
+            }
+            const isLast = !items
+              .slice(i + 1)
+              .some((next) => next.type !== "fold");
             return (
-              <TornSeparator
-                count={item.count}
-                key={`fold-${i}`}
-                onShowAll={() => setExpanded(true)}
+              <ActivityRow
+                changeReferenceResources={changeReferenceResources}
+                entry={item.entry}
+                issue={issue}
+                isLast={isLast}
+                key={item.entry.id}
+                onToggleRun={toggleRun}
+                plan={plan}
+                renderPlanChangeReference={renderPlanChangeReference}
+                threads={threads}
               />
             );
-          }
-          const isLast = !items
-            .slice(i + 1)
-            .some((next) => next.type !== "fold");
-          return (
-            <ActivityRow
-              entry={item.entry}
-              issue={issue}
-              isLast={isLast}
-              key={item.entry.id}
-              onToggleRun={toggleRun}
-              plan={plan}
-              renderPlanChangeReference={renderPlanChangeReference}
-              threads={threads}
-            />
-          );
-        })}
-      </ul>
+          })}
+        </ul>
+      </ActivityScope>
       {allowComment && <ReviewCommentComposer issueName={issue.name} />}
     </div>
   );
@@ -276,7 +324,7 @@ function TornSeparator({
       >
         {t("plan.review.activity.n-hidden-events", { count })}
         <span className="mx-1 text-control-placeholder">·</span>
-        <span className="text-accent group-hover:text-accent-hover">
+        <span className="text-accent group-hover:text-main">
           {t("plan.review.activity.show-all")}
         </span>
       </Button>
@@ -286,6 +334,7 @@ function TornSeparator({
 }
 
 function ActivityRow({
+  changeReferenceResources,
   entry,
   issue,
   isLast,
@@ -294,6 +343,7 @@ function ActivityRow({
   renderPlanChangeReference,
   threads,
 }: {
+  changeReferenceResources: PlanChangeReferenceResources;
   entry: TimelineEntry;
   issue: Issue;
   isLast: boolean;
@@ -304,8 +354,30 @@ function ActivityRow({
 }) {
   const source = entry.source;
   if (source.type === "review-run") {
+    const cards = (entry.children ?? []).flatMap((child) => {
+      const thread =
+        child.source.type === "comment"
+          ? threads.find(
+              (candidate) =>
+                child.source.type === "comment" &&
+                candidate.root.name === child.source.comment.name
+            )
+          : undefined;
+      return thread
+        ? [
+            <ThreadActivityCard
+              changeReferenceResources={changeReferenceResources}
+              issue={issue}
+              key={thread.root.name}
+              plan={plan}
+              thread={thread}
+            />,
+          ]
+        : [];
+    });
     return (
       <ReviewRunActivityRow
+        cards={cards}
         isLast={isLast}
         onToggle={() => onToggleRun(entry.id, !source.open)}
         source={source}
@@ -319,10 +391,10 @@ function ActivityRow({
     if (thread) {
       return (
         <ThreadActivityRow
+          changeReferenceResources={changeReferenceResources}
           isLast={isLast}
           issue={issue}
           plan={plan}
-          renderPlanChangeReference={renderPlanChangeReference}
           thread={thread}
         />
       );
@@ -337,100 +409,146 @@ function ActivityRow({
         plan={plan}
         renderPlanChangeReference={renderPlanChangeReference}
         similarCount={entry.similarCount}
+        standsFor={entry.standsFor}
       />
     );
   }
-  // Synthetic, review-only events (plan created / marked ready) have no backing
-  // issue comment, so render the shared row shell with a local icon + header.
   return (
-    <ActivityRowShell
-      header={<SyntheticHeader source={source} />}
-      icon={<SyntheticIcon type={source.type} />}
+    <SyntheticRow
+      // "Marked ready" has a comment behind it once the review submission is
+      // recorded as one; "created this plan" never has.
+      commentName={
+        source.type === "ready-for-review" && entry.id !== source.type
+          ? entry.id
+          : undefined
+      }
       isLast={isLast}
+      source={source}
     />
   );
 }
 
-// One line per completed run: what it found. "Show" opens the cards of the
-// findings it posted below it.
+// Review-only events (plan created / marked ready) render the shared row
+// shell with a local icon and header.
+function SyntheticRow({
+  commentName,
+  isLast,
+  source,
+}: {
+  commentName: string | undefined;
+  isLast: boolean;
+  source: Extract<
+    TimelineSource,
+    { type: "plan-created" | "ready-for-review" }
+  >;
+}) {
+  const names = useMemo(
+    () => (commentName ? [commentName] : []),
+    [commentName]
+  );
+  const { linked, ref } = useActivityLanding<HTMLDivElement>(names);
+  return (
+    <ActivityRowShell
+      header={<SyntheticHeader commentName={commentName} source={source} />}
+      icon={<SyntheticIcon type={source.type} />}
+      isLast={isLast}
+      linked={linked}
+      rowRef={ref}
+    />
+  );
+}
+
+// One line per completed run: how many findings it posted. A finding it
+// reports again keeps its earlier thread and is not counted. A run with
+// findings is a group, a border holding the line and, while open, the card of
+// every finding it posted; Show and Hide fold it to the line. A run with none
+// is a plain line.
 function ReviewRunActivityRow({
+  cards,
   isLast,
   onToggle,
   source,
 }: {
+  cards: ReactNode[];
   isLast: boolean;
   onToggle: () => void;
   source: Extract<TimelineSource, { type: "review-run" }>;
 }) {
   const { t } = useTranslation();
-  const { runType, postedCount, keptCount, supersededCount } =
-    source.completion;
-  // A run with nothing earlier to compare reads as a first review, with how
-  // many of its findings are still open. A later one says only what changed:
-  // an open count beside "still found" would read as covering those too.
-  const firstReview = keptCount === 0 && supersededCount === 0;
-  const open = firstReview
-    ? source.findings.filter(
-        (finding) => finding.threadState === IssueComment_ThreadState.OPEN
-      ).length
-    : 0;
-  const summary = firstReview
-    ? [
-        postedCount === 0
-          ? t("plan.review.activity.no-findings")
-          : t("plan.review.activity.n-findings", { count: postedCount }),
-      ]
-    : [
-        postedCount > 0 &&
-          t("plan.review.activity.n-new", { count: postedCount }),
-        keptCount > 0 &&
-          t("plan.review.activity.n-still-found", { count: keptCount }),
-        supersededCount > 0 &&
-          t("plan.review.activity.n-no-longer-found", {
-            count: supersededCount,
-          }),
-      ].filter((part) => part !== false);
-  if (open > 0)
-    summary.push(t("plan.automated-review.n-open", { count: open }));
-  return (
-    <ActivityRowShell
-      header={
-        <>
-          <span className="font-medium text-main">
-            {reviewerName(t, runType)}
-          </span>
-          <span className="wrap-break-word min-w-0 text-control-light">
-            {t("plan.review.activity.reviewed-the-sql")}
-          </span>
-          <span className="text-control-light">·</span>
-          <span className="text-control">
-            {summary.join(t("plan.findings.separator"))}
-          </span>
-          <HumanizeTs
-            className="text-xs text-control-light"
-            tsMs={getTimeForPbTimestampProtoEs(source.time)}
-          />
-          {source.findings.length > 0 && (
-            <Button
-              aria-expanded={source.open}
-              appearance="link"
-              className="text-control-light"
-              onClick={onToggle}
-              size="xs"
-            >
-              {source.open ? t("common.hide") : t("common.show")}
-            </Button>
-          )}
-        </>
-      }
-      icon={
-        <CommentIconBadge
-          className="bg-control-bg text-control"
-          icon={<ReviewerIcon className="size-4" runType={runType} />}
-        />
-      }
-      isLast={isLast}
+  const names = useMemo(() => [source.completionName], [source.completionName]);
+  const { linked, ref } = useActivityLanding<HTMLDivElement>(names);
+  const timestampLink = useCommentTimestampLink(source.completionName);
+  const { postedCount } = source.completion;
+  const summary =
+    postedCount > 0
+      ? t("plan.review.activity.n-new-findings", { count: postedCount })
+      : t("plan.review.activity.no-new-findings");
+  const header = (
+    <>
+      <span className="font-medium text-main">{reviewerName(t)}</span>
+      <span className="wrap-break-word min-w-0 text-control-light">
+        {t("plan.review.activity.reviewed-the-sql")}
+      </span>
+      <span className="text-control-light">·</span>
+      <span className="text-control">{summary}</span>
+      <HumanizeTs
+        className="text-xs text-control-light"
+        link={timestampLink}
+        tsMs={getTimeForPbTimestampProtoEs(source.time)}
+      />
+      {source.findings.length > 0 && (
+        <Button
+          aria-expanded={source.open}
+          appearance="link"
+          onClick={onToggle}
+          size="xs"
+        >
+          {source.open ? t("common.hide") : t("common.show")}
+        </Button>
+      )}
+    </>
+  );
+  const icon = (
+    <CommentIconBadge
+      className="bg-control-bg text-control"
+      icon={<ReviewerIcon className="size-4" />}
     />
+  );
+  if (source.findings.length === 0) {
+    return (
+      <ActivityRowShell
+        header={header}
+        icon={icon}
+        id={source.completionName}
+        isLast={isLast}
+        linked={linked}
+        rowRef={ref}
+      />
+    );
+  }
+  return (
+    <ActivityRowFrame icon={icon} id={source.completionName} isLast={isLast}>
+      <div
+        className="ml-3 rounded-lg border border-block-border"
+        data-testid="review-group"
+      >
+        <div
+          aria-current={linked || undefined}
+          className={cn(
+            "relative flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 px-3 py-2 text-sm outline-hidden",
+            linked &&
+              "before:pointer-events-none before:absolute before:inset-1 before:rounded-sm before:border-2 before:border-accent"
+          )}
+          data-linked={linked || undefined}
+          ref={ref}
+        >
+          {header}
+        </div>
+        {cards.length > 0 && (
+          <div className="flex flex-col gap-y-2 px-3 pb-3">{cards}</div>
+        )}
+      </div>
+    </ActivityRowFrame>
   );
 }
 
@@ -451,14 +569,17 @@ function SyntheticIcon({
 }
 
 function SyntheticHeader({
+  commentName,
   source,
 }: {
+  commentName: string | undefined;
   source: Extract<
     TimelineSource,
     { type: "plan-created" | "ready-for-review" }
   >;
 }) {
   const { t } = useTranslation();
+  const timestampLink = useCommentTimestampLink(commentName);
   return (
     <>
       <CommentCreator creator={source.creator} />
@@ -471,6 +592,7 @@ function SyntheticHeader({
       )}
       <HumanizeTs
         className="text-xs text-control-light"
+        link={timestampLink}
         tsMs={getTimeForPbTimestampProtoEs(source.time)}
       />
     </>
@@ -486,6 +608,7 @@ function ReviewCommentRow({
   plan,
   renderPlanChangeReference,
   similarCount,
+  standsFor,
 }: {
   comment: IssueComment;
   isLast: boolean;
@@ -493,8 +616,17 @@ function ReviewCommentRow({
   plan: Plan;
   renderPlanChangeReference: PlanChangeReferenceRenderer;
   similarCount?: number;
+  // The comments a merged row stands in for; their addresses land on it.
+  standsFor?: string[];
 }) {
   const { t } = useTranslation();
+  const names = useMemo(
+    () => standsFor ?? [comment.name],
+    [comment.name, standsFor]
+  );
+  const { linked, ref } = useActivityLanding<HTMLDivElement>(names);
+  const timestampLink = useCommentTimestampLink(comment.name);
+  const author = useCommentAuthor(comment);
   const page = usePlanDetailContext();
   const project = useProjectByName(`${projectNamePrefix}${page.projectId}`);
   const [isEditing, setIsEditing] = useState(false);
@@ -598,18 +730,22 @@ function ReviewCommentRow({
     );
   }
 
+  // A row with text is a comment and has the comment's menu; an event row has
+  // no actions, and its timestamp is its link.
   const subjectSuffix =
-    allowEdit && !isEditing ? (
-      <Button
-        onClick={() => {
-          setEditContent(comment.comment);
-          setIsEditing(true);
-        }}
-        size="xs"
-        appearance="secondary"
-      >
-        <Pencil className="size-3.5" />
-      </Button>
+    body !== undefined && !isEditing ? (
+      <CommentActionsMenu
+        authorName={author.name}
+        commentName={comment.name}
+        onEdit={
+          allowEdit
+            ? () => {
+                setEditContent(comment.comment);
+                setIsEditing(true);
+              }
+            : undefined
+        }
+      />
     ) : undefined;
 
   return (
@@ -618,11 +754,14 @@ function ReviewCommentRow({
       comment={comment}
       isLast={isLast}
       issue={issue}
+      linked={linked}
       linkless
       plan={plan}
       renderPlanChangeReference={renderPlanChangeReference}
+      rowRef={ref}
       similarCount={similarCount}
       subjectSuffix={subjectSuffix}
+      timestampLink={timestampLink}
     />
   );
 }
@@ -630,16 +769,52 @@ function ReviewCommentRow({
 // A thread occupies one timeline entry at its root's position: the root with
 // its statement anchor, the replies, and the thread footer, in one card.
 function ThreadActivityRow({
+  changeReferenceResources,
   isLast,
   issue,
   plan,
-  renderPlanChangeReference,
   thread,
 }: {
+  changeReferenceResources: PlanChangeReferenceResources;
   isLast: boolean;
   issue: Issue;
   plan: Plan;
-  renderPlanChangeReference: PlanChangeReferenceRenderer;
+  thread: CommentThread;
+}) {
+  return (
+    <ActivityRowFrame
+      icon={
+        <CommentIconBadge
+          className="bg-control-bg text-control"
+          icon={<MessagesSquare className="size-4" />}
+        />
+      }
+      id={thread.root.name}
+      isLast={isLast}
+    >
+      <ThreadActivityCard
+        changeReferenceResources={changeReferenceResources}
+        className="ml-3"
+        issue={issue}
+        plan={plan}
+        thread={thread}
+      />
+    </ActivityRowFrame>
+  );
+}
+
+// A thread's card in Activity, as its own entry or inside its review's group.
+function ThreadActivityCard({
+  changeReferenceResources,
+  className,
+  issue,
+  plan,
+  thread,
+}: {
+  changeReferenceResources: PlanChangeReferenceResources;
+  className?: string;
+  issue: Issue;
+  plan: Plan;
   thread: CommentThread;
 }) {
   const page = usePlanDetailContext();
@@ -664,38 +839,25 @@ function ThreadActivityRow({
     );
 
   return (
-    <ActivityRowFrame
-      icon={
-        <CommentIconBadge
-          className="bg-control-bg text-control"
-          icon={<MessagesSquare className="size-4" />}
-        />
-      }
-      id={thread.root.name}
-      isLast={isLast}
+    <StatementAnchorContext
+      anchor={anchor}
+      changeReferenceResources={changeReferenceResources}
+      onViewInStatement={viewInStatement}
+      placement={placement}
+      plan={plan}
+      project={project}
     >
-      <CommentThreadCard
-        className="ml-3"
-        renderContext={
-          anchor
-            ? (onCollapse) => (
-                <StatementAnchorContext
-                  anchor={anchor}
-                  onCollapse={onCollapse}
-                  onViewInStatement={viewInStatement}
-                  placement={placement}
-                  plan={plan}
-                  renderPlanChangeReference={renderPlanChangeReference}
-                  project={project}
-                />
-              )
-            : undefined
-        }
-        issue={issue}
-        project={project}
-        spec={spec}
-        thread={thread}
-      />
-    </ActivityRowFrame>
+      {({ bar, excerpt }) => (
+        <CommentThreadCard
+          bar={bar}
+          className={className}
+          excerpt={excerpt}
+          issue={issue}
+          project={project}
+          spec={spec}
+          thread={thread}
+        />
+      )}
+    </StatementAnchorContext>
   );
 }

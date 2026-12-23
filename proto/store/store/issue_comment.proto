@@ -7,7 +7,6 @@ import "store/common.proto";
 import "store/issue.proto";
 import "store/plan.proto";
 import "store/review_rule.proto";
-import "store/review_run.proto";
 
 option go_package = "generated-go/store";
 
@@ -54,10 +53,13 @@ message IssueCommentPayload {
   message ReviewSubmission {}
 
   // ReviewRunCompletion records that a review run completed DONE, and what
-  // it did to the results of its reviewer. Posted with no creator, in the
+  // it did to the earlier results. Posted with no creator, in the
   // transaction that posts the run's results.
   message ReviewRunCompletion {
-    ReviewRun.Type run_type = 1;
+    // Rows written before the field was removed still hold the key.
+    reserved 1;
+    reserved "run_type";
+
     // The run's review_run.attempt; its new results carry the same
     // ReviewMetadata.attempt.
     int64 attempt = 2;
@@ -79,12 +81,12 @@ message IssueCommentPayload {
   }
 
   // ReviewMetadata is what a review result carries beyond its text: which
-  // reviewer posted it, what it was judged against, its priority, and the
-  // databases it applies to. When a run completes, an earlier result of its
-  // type whose fingerprint the run reports again keeps its thread, and the
-  // run posts no new result for it; every other earlier root of its type is
-  // resolved and marked superseded, in the transaction that posts the new
-  // results.
+  // reviewer found it, what it was judged against, its priority, the
+  // databases it applies to, and for an AI result, its title. When a run
+  // completes, an earlier result whose fingerprint the run reports again
+  // keeps its thread, and the run posts no new result for it; every other
+  // earlier result on the issue is resolved and marked superseded, in the
+  // transaction that posts the new results.
   message ReviewMetadata {
     // Priority says what resolving the thread means. It has no bearing on
     // blocking: an OPEN root thread blocks whatever its priority, and a
@@ -100,10 +102,12 @@ message IssueCommentPayload {
       P2 = 3;
     }
 
-    // The reviewer slot that posted the result; review_run.type stores the
-    // same enum by name.
-    ReviewRun.Type run_type = 1;
-    // The rule judged against. Set if and only if run_type is RULE.
+    // Rows written before the field was removed still hold the key.
+    reserved 1;
+    reserved "run_type";
+
+    // The rule judged against. Set on a result of a standard rule, and on no
+    // result that the AI review posts on its own.
     ReviewRuleType rule_type = 2;
     // A result merged across databases carries the highest priority among
     // them.
@@ -112,9 +116,9 @@ message IssueCommentPayload {
     // renderer collapses it when it equals the spec's target set.
     // Format: instances/{instance}/databases/{database}
     repeated string targets = 4;
-    // A later run of the same reviewer has completed without reporting the
-    // result again, so the latest review does not hold it. Set by that run
-    // whatever the thread state, and never cleared.
+    // A later run has completed without reporting the result again, so the
+    // latest review does not hold it. Set by that run whatever the thread
+    // state, and never cleared.
     bool superseded = 5;
     // Identifies the finding across runs: equal fingerprints are the same
     // finding on the same SQL. The rule review derives it from what it
@@ -129,6 +133,9 @@ message IssueCommentPayload {
     // The conditions a RULE result reports, as omni finding codes such as
     // "WT101", one per reason. Empty for other reviewers.
     repeated string codes = 8;
+    // The name of the problem an AI result reports, on one line; the comment
+    // holds the rest. Empty for a RULE result, which rule_type names.
+    string title = 9;
   }
 
   // StatementAnchor records the anchored statement revision and range.

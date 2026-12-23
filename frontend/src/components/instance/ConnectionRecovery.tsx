@@ -1,6 +1,11 @@
 import { ExternalLink } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "@/components/ui/alert";
+import {
+  Alert,
+  AlertActions,
+  alertActionLinkClassName,
+} from "@/components/ui/alert";
 import { useAppStore } from "@/stores/app";
 
 export type ConnectionFailureCategory =
@@ -38,9 +43,13 @@ export const normalizeConnectionFailureCategory = (
 export function ConnectionRecovery({
   category,
   className,
+  evidence,
+  actions,
 }: Readonly<{
   category: ConnectionFailureCategory;
   className?: string;
+  evidence?: ReactNode;
+  actions?: ReactNode;
 }>) {
   const { t } = useTranslation();
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
@@ -126,25 +135,31 @@ export function ConnectionRecovery({
       title={recovery.title}
       description={recovery.description}
       className={className}
+      actions={
+        <AlertActions>
+          <a
+            className={alertActionLinkClassName()}
+            href={
+              isSaaSMode
+                ? "https://docs.bytebase.com/get-started/cloud#prerequisites"
+                : "https://docs.bytebase.com/get-started/connect/overview?source=console"
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t("instance.connection-recovery.docs")}
+            <ExternalLink className="size-3.5 shrink-0" />
+          </a>
+          {actions}
+        </AlertActions>
+      }
     >
-      <ul className="mt-2 list-disc pl-5 text-sm leading-6 opacity-90">
+      <ul className="mt-2 list-disc pl-5 text-sm leading-5">
         {recovery.steps.map((step) => (
           <li key={step}>{step}</li>
         ))}
       </ul>
-      <a
-        className="mt-3 inline-flex items-center gap-x-1 text-sm font-medium underline underline-offset-2"
-        href={
-          isSaaSMode
-            ? "https://docs.bytebase.com/get-started/cloud#prerequisites"
-            : "https://docs.bytebase.com/get-started/connect/overview?source=console"
-        }
-        target="_blank"
-        rel="noreferrer"
-      >
-        {t("instance.connection-recovery.docs")}
-        <ExternalLink className="size-3.5" />
-      </a>
+      {evidence}
     </Alert>
   );
 }

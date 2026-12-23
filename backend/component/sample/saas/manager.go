@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"sync"
 	"time"
 
@@ -47,7 +46,6 @@ type Manager struct {
 	syncer    *schemasync.Syncer
 	clock     func() time.Time
 	random    io.Reader
-	logger    *slog.Logger
 	replicaID string
 
 	availabilityMu        sync.Mutex
@@ -67,16 +65,12 @@ func NewManager(stores *store.Store, targetURL string, syncer *schemasync.Syncer
 	if options.Random == nil {
 		options.Random = rand.Reader
 	}
-	if options.Logger == nil {
-		options.Logger = slog.Default()
-	}
 	return &Manager{
 		store:     stores,
 		target:    target,
 		syncer:    syncer,
 		clock:     options.Clock,
 		random:    options.Random,
-		logger:    options.Logger,
 		replicaID: options.ReplicaID,
 	}, nil
 }

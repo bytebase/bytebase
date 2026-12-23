@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bytebase/bytebase/backend/common/testcontainer"
-
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func TestTryAdvisoryXactLockWithStringKeyScopesByKey(t *testing.T) {
+func TestAcquireAdvisoryXactLockWithStringKeyScopesByKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db, _, _ := testcontainer.NewMetadataDB(t)
@@ -24,16 +24,17 @@ func TestTryAdvisoryXactLockWithStringKeyScopesByKey(t *testing.T) {
 	tx3, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx3.Rollback()
-
-	acquired, err := store.TryAdvisoryXactLockWithStringKey(ctx, tx1, store.AdvisoryLockKeyVCSProviderUser, "workspace-a")
+	_, err = tx2.ExecContext(ctx, "SET LOCAL lock_timeout = '200ms'")
 	require.NoError(t, err)
-	require.True(t, acquired)
-
-	acquired, err = store.TryAdvisoryXactLockWithStringKey(ctx, tx2, store.AdvisoryLockKeyVCSProviderUser, "workspace-a")
+	_, err = tx3.ExecContext(ctx, "SET LOCAL lock_timeout = '200ms'")
 	require.NoError(t, err)
-	require.False(t, acquired)
 
-	acquired, err = store.TryAdvisoryXactLockWithStringKey(ctx, tx3, store.AdvisoryLockKeyVCSProviderUser, "workspace-b")
-	require.NoError(t, err)
-	require.True(t, acquired)
+	require.NoError(t, store.AcquireAdvisoryXactLockWithStringKey(ctx, tx1, store.AdvisoryLockKeyVCSProviderUser, "workspace-a"))
+
+	err = store.AcquireAdvisoryXactLockWithStringKey(ctx, tx2, store.AdvisoryLockKeyVCSProviderUser, "workspace-a")
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "55P03", pgErr.Code)
+
+	require.NoError(t, store.AcquireAdvisoryXactLockWithStringKey(ctx, tx3, store.AdvisoryLockKeyVCSProviderUser, "workspace-b"))
 }

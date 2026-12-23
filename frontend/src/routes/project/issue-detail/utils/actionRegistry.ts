@@ -31,12 +31,6 @@ export type IssueAction =
   | "ISSUE_CREATE";
 export type RolloutAction = "ROLLOUT_START" | "ROLLOUT_CANCEL";
 export type UnifiedAction = IssueAction | RolloutAction;
-export type ExecuteType =
-  | "immediate"
-  | "popover:labels"
-  | "popover:review"
-  | "panel:issue-status"
-  | "panel:rollout";
 export type ActionCategory = "primary" | "secondary";
 
 export interface ActionPermissions {
@@ -68,7 +62,6 @@ export interface ActionContext {
   isReleasePlan: boolean;
   hasDeferredRollout: boolean;
   issueApproved: boolean;
-  allTasksFinished: boolean;
   hasStartableTasks: boolean;
   hasRunningTasks: boolean;
   permissions: ActionPermissions;
@@ -84,7 +77,6 @@ export interface ActionDefinition {
   isVisible: (ctx: ActionContext) => boolean;
   isDisabled: (ctx: ActionContext) => boolean;
   disabledReason: (ctx: ActionContext) => string | undefined;
-  executeType: ExecuteType;
 }
 
 export interface ContextBuilderInput {
@@ -189,9 +181,6 @@ export const buildIssueDetailActionContext = (
   };
 
   const allTasks = rollout?.stages.flatMap((stage) => stage.tasks) ?? [];
-  const allTasksFinished = allTasks.every((task) =>
-    [Task_Status.DONE, Task_Status.SKIPPED].includes(task.status)
-  );
   const hasStartableTasks = allTasks.some((task) =>
     [
       Task_Status.NOT_STARTED,
@@ -216,7 +205,6 @@ export const buildIssueDetailActionContext = (
     isReleasePlan,
     hasDeferredRollout,
     issueApproved: isApprovalCompleted(issue),
-    allTasksFinished,
     hasStartableTasks,
     hasRunningTasks,
     permissions,
@@ -264,7 +252,6 @@ export const createIssueDetailActions = (t: TFunction): ActionDefinition[] => {
         }
         return undefined;
       },
-      executeType: "popover:labels",
     },
     {
       id: "ISSUE_REVIEW",
@@ -279,7 +266,6 @@ export const createIssueDetailActions = (t: TFunction): ActionDefinition[] => {
         ctx.permissions.isReviewCandidate,
       isDisabled: () => false,
       disabledReason: () => undefined,
-      executeType: "popover:review",
     },
     {
       id: "ISSUE_STATUS_CLOSE",
@@ -298,7 +284,6 @@ export const createIssueDetailActions = (t: TFunction): ActionDefinition[] => {
         }
         return undefined;
       },
-      executeType: "panel:issue-status",
     },
     {
       id: "ISSUE_STATUS_REOPEN",
@@ -316,7 +301,6 @@ export const createIssueDetailActions = (t: TFunction): ActionDefinition[] => {
         }
         return undefined;
       },
-      executeType: "panel:issue-status",
     },
   ];
 
@@ -342,7 +326,6 @@ export const createIssueDetailActions = (t: TFunction): ActionDefinition[] => {
         }
         return undefined;
       },
-      executeType: "panel:rollout",
     },
     {
       id: "ROLLOUT_CANCEL",
@@ -366,7 +349,6 @@ export const createIssueDetailActions = (t: TFunction): ActionDefinition[] => {
         }
         return undefined;
       },
-      executeType: "panel:rollout",
     },
   ];
 

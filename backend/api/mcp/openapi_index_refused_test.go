@@ -8,7 +8,7 @@ import (
 
 // TestRefusedEndpointsAreNotAdvertised pins the two halves of how the index
 // treats an RPC no MCP ceiling serves: never offered (absent from the served
-// listings and the keyword index, never shown with a schema; discovery names it
+// listings, never shown with a schema; discovery names it
 // as unavailable instead), and still resolvable by operation ID so a call that
 // arrives anyway meets the gate's actionable denial rather than "unknown
 // operation, use search_api".
@@ -56,11 +56,12 @@ func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
 
 	t.Run("a service keeps only the methods a ceiling serves", func(t *testing.T) {
 		// ProjectService is the mixed case. Its reads are served. UpdateProject
-		// is WRITE, served only through set_just_in_time_access; it stays
-		// advertised, like ApproveIssue, so an agent that calls it meets the
-		// gate's denial naming that tool. Its other writes administer the
-		// workspace and TestWebhook posts to a third party, so those stay
-		// refused and unadvertised.
+		// is WRITE, served only through set_just_in_time_access, and
+		// SetIamPolicy only through administer_workspace; both stay advertised,
+		// like ApproveIssue, so an agent that calls one meets the gate's denial
+		// naming the tool. Its other writes administer the workspace and
+		// TestWebhook posts to a third party, so those stay refused and
+		// unadvertised.
 		var served []string
 		for _, ep := range idx.GetServiceEndpoints("ProjectService") {
 			served = append(served, ep.OperationID)
@@ -71,25 +72,16 @@ func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
 			"bytebase.v1.ProjectService.BatchGetProjects",
 			"bytebase.v1.ProjectService.SearchProjects",
 			"bytebase.v1.ProjectService.GetIamPolicy",
+			"bytebase.v1.ProjectService.SetIamPolicy",
 			"bytebase.v1.ProjectService.UpdateProject",
 		}, served)
 		require.Contains(t, idx.Services(), "ProjectService")
-	})
-
-	t.Run("absent from search", func(t *testing.T) {
-		for _, query := range []string{"login", "password", "workspace", "project", "user", "instance"} {
-			for _, hit := range idx.Search(query) {
-				require.False(t, refused(hit.Path),
-					"search %q offered %s, which an MCP session can never call", query, hit.Path)
-			}
-		}
 	})
 
 	t.Run("served endpoints are unaffected", func(t *testing.T) {
 		_, ok := idx.GetEndpoint("bytebase.v1.DatabaseService.ListDatabases")
 		require.True(t, ok)
 		require.Contains(t, idx.Services(), "DatabaseService")
-		require.NotEmpty(t, idx.Search("database"))
 	})
 }
 

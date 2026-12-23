@@ -4,7 +4,6 @@ import { MonacoEditor } from "./MonacoEditor";
 import type {
   AdviceOption,
   IStandaloneEditorConstructionOptions,
-  LineHighlightOption,
   MonacoModule,
 } from "./types";
 
@@ -13,9 +12,7 @@ export interface ReadonlyMonacoProps {
   autoHeight?: boolean;
   content: string;
   className?: string;
-  filename?: string;
   language?: Language;
-  lineHighlights?: LineHighlightOption[];
   max?: number;
   min?: number;
   options?: IStandaloneEditorConstructionOptions;
@@ -30,9 +27,7 @@ export function ReadonlyMonaco({
   autoHeight = true,
   content,
   className = "",
-  filename,
   language = "sql",
-  lineHighlights = [],
   max = 600,
   min = 120,
   options,
@@ -44,9 +39,7 @@ export function ReadonlyMonaco({
       autoHeight={autoHeight}
       className={className}
       content={content}
-      filename={filename}
       language={language}
-      lineHighlights={lineHighlights}
       max={max}
       min={min}
       options={options}

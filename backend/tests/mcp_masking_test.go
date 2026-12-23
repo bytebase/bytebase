@@ -3,9 +3,10 @@ package tests
 // An MCP session applies the caller's own masking provisioning exactly as the
 // console does. Two mechanisms let a user see a real value, and they reach
 // masking through different doors: a masking exemption is filtered per caller
-// inside the masking pass (QueryResultMasker.exemptionsForPrincipal), while an
-// access grant's unmask turns the pass off at the query context
-// (db.QueryContext.SkipMasking), which Query and Export each set on their own.
+// inside the masking pass (resultMasker.exemptionsForPrincipal in
+// backend/component/query), while an access grant's unmask turns the pass off
+// at the query context (db.QueryContext.SkipMasking), which Query and Export
+// each set on their own.
 // Every read below asserts both transports on one fixture, so an agent that
 // reads something other than what the console reads fails in either direction.
 
@@ -120,27 +121,18 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 	a.NoError(err)
 
 	databaseName := generateRandomString("maskdb")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, databaseName, ""))
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName),
-	}))
-	a.NoError(err)
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instanceResp.Msg, databaseName)
 
-	setup, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{Content: fmt.Appendf(nil,
-			`CREATE TABLE employee(id INT PRIMARY KEY, name TEXT, secret TEXT); INSERT INTO employee VALUES (1, 'Bytebase', '%s');`,
-			maskedSecret)},
-	}))
-	a.NoError(err)
-	a.NoError(ctl.changeDatabase(ctx, ctl.project, databaseResp.Msg, setup.Msg, false))
+	ctl.changeDatabase(ctx, t, ctl.project, database, fmt.Sprintf(
+		`CREATE TABLE employee(id INT PRIMARY KEY, name TEXT, secret TEXT); INSERT INTO employee VALUES (1, 'Bytebase', '%s');`,
+		maskedSecret))
 
 	// Postgres puts the table in `public`; the catalog is keyed by the schema
 	// the query span resolves, so an empty schema name here would attach the
 	// semantic type to nothing and every mask assertion below would be vacuous.
 	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
 		Catalog: &v1pb.DatabaseCatalog{
-			Name: fmt.Sprintf("%s/catalog", databaseResp.Msg.Name),
+			Name: fmt.Sprintf("%s/catalog", database.Name),
 			Schemas: []*v1pb.SchemaCatalog{
 				{
 					Name: "public",
@@ -173,7 +165,7 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 	f := &mcpMaskingFixture{
 		ctl:         ctl,
 		ctx:         ctx,
-		database:    databaseResp.Msg.Name,
+		database:    database.Name,
 		name:        databaseName,
 		workspaceID: strings.TrimPrefix(workspace.Msg.Name, "workspaces/"),
 		session:     session,

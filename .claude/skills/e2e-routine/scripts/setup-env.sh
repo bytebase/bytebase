@@ -20,9 +20,9 @@
 set -u
 export DEBIAN_FRONTEND=noninteractive
 
-NODE_VERSION=24.18.1          # .github/workflows/ci.yml
-PNPM_VERSION=11.17.0          # frontend/package.json packageManager
-GO_VERSION=1.27.1             # go.mod
+NODE_VERSION=26.13.0          # .github/workflows/ci.yml
+PNPM_VERSION=12.29.0          # frontend/package.json packageManager
+GO_VERSION=1.27.5             # go.mod
 PLAYWRIGHT_VERSION=1.59.1     # frontend/package.json @playwright/test; the harness re-syncs the exact build on first run
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -41,15 +41,15 @@ if ! id bytebase >/dev/null 2>&1; then
 fi
 id bytebase || echo "WARNING: no bytebase user; Bytebase will refuse to start as root"
 
-step "Node ${NODE_VERSION} under /opt/node24 (the image ships 20-22)"
-if [ ! -x /opt/node24/bin/node ]; then
-  curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o /tmp/node24.tar.xz \
-    && mkdir -p /opt/node24 \
-    && tar -xJf /tmp/node24.tar.xz -C /opt/node24 --strip-components=1 \
-    && rm -f /tmp/node24.tar.xz || true
+step "Node ${NODE_VERSION} under /opt/node26 (the image ships 20-22)"
+if [ ! -x /opt/node26/bin/node ]; then
+  curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o /tmp/node26.tar.xz \
+    && mkdir -p /opt/node26 \
+    && tar -xJf /tmp/node26.tar.xz -C /opt/node26 --strip-components=1 \
+    && rm -f /tmp/node26.tar.xz || true
 fi
-export PATH=/opt/node24/bin:$PATH
-/opt/node24/bin/npm i -g "pnpm@${PNPM_VERSION}" >/dev/null 2>&1 || true
+export PATH=/opt/node26/bin:$PATH
+/opt/node26/bin/npm i -g "pnpm@${PNPM_VERSION}" >/dev/null 2>&1 || true
 
 step "Go ${GO_VERSION} toolchain (downloaded through proxy.golang.org into the module cache)"
 ( GOTOOLCHAIN="go${GO_VERSION}" go version || true ) &
@@ -62,7 +62,7 @@ wait $GO_PID || true
 
 step "Login-shell defaults (scripts also set these themselves)"
 cat >/etc/profile.d/bytebase-e2e.sh <<'EOF'
-export PATH=/opt/node24/bin:$PATH
+export PATH=/opt/node26/bin:$PATH
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 EOF
 

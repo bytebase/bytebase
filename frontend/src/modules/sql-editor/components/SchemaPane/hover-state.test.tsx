@@ -113,4 +113,137 @@ describe("HoverStateProvider", () => {
     expect(actions!.isActive()).toBe(true);
     expect(actionRenders).toBe(1);
   });
+
+  test("opening a menu cancels a pending hover", () => {
+    act(() => {
+      actions!.update(
+        { database: "instances/i/databases/db", table: "users" },
+        "before"
+      );
+      vi.advanceTimersByTime(500);
+      actions!.setMenuOpen(true);
+    });
+
+    expect(handle.current!.state).toBeUndefined();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(handle.current!.state).toBeUndefined();
+  });
+
+  test("opening a menu clears an active hover immediately", () => {
+    act(() => {
+      actions!.update(
+        { database: "instances/i/databases/db", table: "users" },
+        "before",
+        0
+      );
+    });
+    expect(actions!.isActive()).toBe(true);
+
+    act(() => {
+      actions!.setMenuOpen(true);
+    });
+
+    expect(handle.current!.state).toBeUndefined();
+    expect(actions!.isActive()).toBe(false);
+  });
+
+  test("an open menu suppresses hover updates from tree and flat rows", () => {
+    act(() => {
+      actions!.setMenuOpen(true);
+      actions!.update(
+        { database: "instances/i/databases/db", table: "users" },
+        "before",
+        0
+      );
+    });
+    expect(handle.current!.state).toBeUndefined();
+
+    act(() => {
+      handle.current!.update(
+        { database: "instances/i/databases/db", table: "events" },
+        "before"
+      );
+      vi.advanceTimersByTime(1000);
+    });
+    expect(handle.current!.state).toBeUndefined();
+
+    act(() => {
+      handle.current!.update(
+        { database: "instances/i/databases/db", table: "events" },
+        "after",
+        0
+      );
+    });
+    expect(handle.current!.state).toBeUndefined();
+  });
+
+  test("closing a menu requires a fresh hover with the normal open delay", () => {
+    act(() => {
+      actions!.update(
+        { database: "instances/i/databases/db", table: "users" },
+        "before",
+        0
+      );
+      actions!.setMenuOpen(true);
+      actions!.update(
+        { database: "instances/i/databases/db", table: "events" },
+        "before"
+      );
+      actions!.setMenuOpen(false);
+      vi.advanceTimersByTime(1000);
+    });
+    expect(handle.current!.state).toBeUndefined();
+
+    act(() => {
+      actions!.update(
+        { database: "instances/i/databases/db", table: "events" },
+        "before"
+      );
+      vi.advanceTimersByTime(999);
+    });
+    expect(handle.current!.state).toBeUndefined();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(handle.current!.state).toEqual({
+      database: "instances/i/databases/db",
+      table: "events",
+    });
+  });
+
+  test("menu transitions do not re-render action-only consumers", () => {
+    const initialActions = actions;
+    act(() => {
+      actions!.update(
+        { database: "instances/i/databases/db", table: "users" },
+        "before",
+        0
+      );
+    });
+
+    act(() => {
+      actions!.setMenuOpen(true);
+    });
+    expect(handle.current!.state).toBeUndefined();
+    expect(actions).toBe(initialActions);
+    expect(actionRenders).toBe(1);
+
+    act(() => {
+      actions!.setMenuOpen(false);
+      actions!.update(
+        { database: "instances/i/databases/db", table: "events" },
+        "before"
+      );
+      vi.advanceTimersByTime(1000);
+    });
+    expect(handle.current!.state).toEqual({
+      database: "instances/i/databases/db",
+      table: "events",
+    });
+    expect(actions).toBe(initialActions);
+    expect(actionRenders).toBe(1);
+  });
 });

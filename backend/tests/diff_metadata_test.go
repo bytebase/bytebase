@@ -25,31 +25,7 @@ func TestDiffMetadata(t *testing.T) {
 
 	ownerToken := ctl.authInterceptor.token
 
-	pgContainer := sharedPgTarget(t)
-
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			SyncDatabases: &v1pb.SyncDatabases{},
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
-
-	databaseName := uniqueDB("diff_metadata_db")
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil, databaseName, "postgres")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
+	database := ctl.createTestDatabase(ctx, t)
 
 	// Fetch the synced current metadata as the baseline for the target.
 	metadataResp, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{

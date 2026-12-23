@@ -3,9 +3,8 @@ import { describe, expect, test } from "vitest";
 import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 import {
   isRowServed,
+  MCP_CAPABILITY_CATEGORIES,
   MCP_CAPABILITY_ROWS,
-  MCP_CAPABILITY_TIERS,
-  rowsInTier,
   servedRows,
 } from "./mcpCapabilityRows";
 import { isServingMode, MCP_CAPABILITY_CHOICES } from "./mcpPolicy";
@@ -28,10 +27,53 @@ describe("mcpCapabilityRows", () => {
     expect(servedRows(MCPSetting_Capability.DISABLED)).toHaveLength(0);
     expect(
       servedRows(MCPSetting_Capability.READ_ONLY).map((row) => row.id)
-    ).toEqual(["read-schemas", "read-data", "read-workflow", "read-access"]);
-    expect(servedRows(MCPSetting_Capability.READ_WRITE)).toHaveLength(
-      MCP_CAPABILITY_ROWS.length
-    );
+    ).toEqual([
+      "read-databases",
+      "read-changes",
+      "read-workspace",
+      "read-policies",
+    ]);
+    expect(
+      servedRows(MCPSetting_Capability.READ_WRITE).map((row) => row.id)
+    ).toEqual([
+      "read-databases",
+      "read-changes",
+      "read-workspace",
+      "read-policies",
+      "run-statements",
+      "export",
+      "saved-queries",
+      "propose",
+      "approve",
+      "data-access",
+      "instances",
+      "workload-identities",
+      "policies",
+    ]);
+  });
+
+  test("rows run reads first, then by category in the design's order", () => {
+    const rank = (row: (typeof MCP_CAPABILITY_ROWS)[number]) => [
+      row.tier === "read" ? 0 : 1,
+      MCP_CAPABILITY_CATEGORIES.indexOf(row.category),
+    ];
+    const ranks = MCP_CAPABILITY_ROWS.map(rank);
+    const sorted = [...ranks].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    expect(ranks).toEqual(sorted);
+    expect(MCP_CAPABILITY_CATEGORIES).toEqual([
+      "databases",
+      "changes",
+      "workspace",
+      "policies",
+    ]);
+  });
+
+  test("the read rows follow the categories one to one, in order", () => {
+    expect(
+      MCP_CAPABILITY_ROWS.filter((row) => row.tier === "read").map(
+        (row) => row.category
+      )
+    ).toEqual([...MCP_CAPABILITY_CATEGORIES]);
   });
 
   // isServingMode gates the ladder and the consent routing, and is the one mode
@@ -53,20 +95,6 @@ describe("mcpCapabilityRows", () => {
       );
       expect(isRowServed(MCPSetting_Capability.DISABLED, row)).toBe(false);
       expect(isRowServed(MCPSetting_Capability.READ_WRITE, row)).toBe(true);
-    }
-  });
-
-  // The ladder renders one list per tier, in MCP_CAPABILITY_TIERS order. This
-  // pins that doing so reproduces the ordered list exactly — which is both the
-  // contiguity of each tier and the position of its "stops here" divider.
-  test("rendering tier by tier reproduces the one ordered list", () => {
-    expect(
-      MCP_CAPABILITY_TIERS.flatMap((tier) => [...rowsInTier(tier)])
-    ).toEqual([...MCP_CAPABILITY_ROWS]);
-    expect(MCP_CAPABILITY_TIERS).toEqual(["read", "write"]);
-    // Every tier carries rows, so no divider is emitted for an empty list.
-    for (const tier of MCP_CAPABILITY_TIERS) {
-      expect(rowsInTier(tier).length).toBeGreaterThan(0);
     }
   });
 

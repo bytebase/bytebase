@@ -17,9 +17,11 @@ import {
   isCompareOperator,
   isEqualityOperator,
   isListMembershipOperator,
+  isPresenceOperator,
   isStringOperator,
   type ListMembershipOperator,
   type LogicalOperator,
+  type PresenceOperator,
   type StringOperator,
 } from "./operator";
 
@@ -61,12 +63,18 @@ export interface ListMembershipExpr extends BaseConditionExpr {
   args: [ListFactor, string];
 }
 
+export interface PresenceExpr extends BaseConditionExpr {
+  operator: PresenceOperator;
+  args: [StringFactor];
+}
+
 export type ConditionExpr =
   | EqualityExpr
   | CompareExpr
   | CollectionExpr
   | StringExpr
-  | ListMembershipExpr;
+  | ListMembershipExpr
+  | PresenceExpr;
 
 // RawStringExpr is used to represent a string that is unable to be parsed as a condition.
 export type RawStringExpr = {
@@ -121,6 +129,14 @@ export const isListMembershipExpr = (
     isConditionExpr(expr) &&
     isListMembershipOperator(expr.operator) &&
     isListFactor(expr.args[0])
+  );
+};
+
+export const isPresenceExpr = (expr: SimpleExpr): expr is PresenceExpr => {
+  return (
+    isConditionExpr(expr) &&
+    isPresenceOperator(expr.operator) &&
+    isStringFactor(expr.args[0])
   );
 };
 

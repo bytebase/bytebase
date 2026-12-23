@@ -7,6 +7,40 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestIsValidResourceID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		resourceID string
+		want       bool
+	}{
+		{
+			resourceID: "hello123",
+			want:       true,
+		},
+		{
+			resourceID: "hello-123",
+			want:       true,
+		},
+		{
+			resourceID: "你好",
+			want:       false,
+		},
+		{
+			resourceID: "123abc",
+			want:       false,
+		},
+		{
+			resourceID: "a1234567890123456789012345678901234567890123456789012345678901234567890",
+			want:       false,
+		},
+	}
+
+	for _, test := range tests {
+		got := IsValidResourceID(test.resourceID)
+		require.Equal(t, test.want, got, test.resourceID)
+	}
+}
+
 func TestGetInstanceDatabaseID(t *testing.T) {
 	instanceID, err := GetInstanceID("instances/i2")
 	require.NoError(t, err)
@@ -270,8 +304,7 @@ func TestWorkspaceInstanceResourceNames(t *testing.T) {
 	require.Equal(t, "instance-1", instanceID)
 	require.Equal(t, "database-1", databaseID)
 
-	revision := FormatRevision("instance-1", "database-1", "revision-1")
-	require.Equal(t, "instances/instance-1/databases/database-1/revisions/revision-1", revision)
+	revision := "instances/instance-1/databases/database-1/revisions/revision-1"
 	instanceID, databaseID, revisionID, err := GetInstanceDatabaseRevisionID(revision)
 	require.NoError(t, err)
 	require.Equal(t, "instance-1", instanceID)
@@ -303,8 +336,7 @@ func TestProjectInstanceResourceNames(t *testing.T) {
 	require.Equal(t, "instance-1", instanceID)
 	require.Equal(t, "database-1", databaseID)
 
-	revision := FormatProjectRevision("project-1", "instance-1", "database-1", "revision-1")
-	require.Equal(t, "projects/project-1/instances/instance-1/databases/database-1/revisions/revision-1", revision)
+	revision := "projects/project-1/instances/instance-1/databases/database-1/revisions/revision-1"
 	projectID, instanceID, databaseID, revisionID, err := GetProjectIDInstanceDatabaseRevisionID(revision)
 	require.NoError(t, err)
 	require.Equal(t, "project-1", projectID)

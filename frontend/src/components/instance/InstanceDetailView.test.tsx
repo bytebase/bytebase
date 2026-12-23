@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   syncInstance: vi.fn(),
   batchSyncDatabases: vi.fn(),
   batchUpdateDatabases: vi.fn(),
+  transferDatabasesToProject: vi.fn(),
   pushNotification: vi.fn(),
   routerPush: vi.fn(),
   actionProps: undefined as Record<string, unknown> | undefined,
@@ -70,6 +71,8 @@ vi.mock("@/app/router", () => ({
     push: mocks.routerPush,
   },
 }));
+
+vi.mock("@/components/database/transferDatabases", () => ({ transferDatabasesToProject: mocks.transferDatabasesToProject }));
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
@@ -213,17 +216,19 @@ vi.mock("@/components/database", () => ({
   LabelEditorSheet: () => null,
   TransferProjectSheet: ({
     open,
+    databases,
     onTransfer,
   }: {
     open: boolean;
-    onTransfer: (projectName: string) => Promise<void>;
+    databases: Database[];
+    onTransfer: (projectName: string, databases: Database[]) => Promise<void>;
   }) =>
     open ? (
       <button
         type="button"
         data-testid="transfer-project-sheet"
         onClick={() => {
-          void onTransfer("projects/app");
+          void onTransfer("projects/app", databases).catch(() => {});
         }}
       >
         transfer
@@ -383,6 +388,51 @@ describe("InstanceDetailView", () => {
     expect(container.textContent).toContain(
       "db.instance-databases-synced-title"
     );
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "db.instance-databases-synced-action"
+    );
+    expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(button).toHaveClass(
+      "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(button).toHaveClass("bg-primary");
+  });
+
+  it("places the syncing refresh action below the explanation", async () => {
+    mocks.databases = [];
+    await render(<InstanceDetailView instanceName="instances/prod" />);
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.refresh"
+    );
+    expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+    expect(button).toHaveClass(
+      "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+    );
+    expect(button).toHaveClass("border-control-border");
+    expect(button?.lastElementChild).toHaveClass(
+      "lucide-refresh-cw", "size-3.5", "shrink-0"
+    );
+  });
+
+  it("places create database below the exhausted-sync explanation", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.databases = [];
+      await render(<InstanceDetailView instanceName="instances/prod" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      const button = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent === "db.instance-no-databases-action"
+      );
+      expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
+      expect(button).toHaveClass(
+        "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
+      );
+      expect(button).toHaveClass("border-control-border");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("highlights the database selection column for the post-sync transfer guide", async () => {

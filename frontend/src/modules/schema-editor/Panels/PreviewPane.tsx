@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { databaseServiceClientConnect } from "@/api";
 import { ReadonlyMonaco } from "@/components/monaco/ReadonlyMonaco";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type {
   Database,
@@ -37,7 +38,7 @@ const PREVIEW_DEFAULT_HEIGHT = 160;
 
 export function PreviewPane({ db, database, schema, table }: Props) {
   const { t } = useTranslation();
-  const { hidePreview, editStatus } = useSchemaEditorContext();
+  const { editStatus } = useSchemaEditorContext();
   const engine = getDatabaseEngine(db);
   const language = languageOfEngineV1(engine);
 
@@ -101,7 +102,7 @@ export function PreviewPane({ db, database, schema, table }: Props) {
   }, [table, db, schema, database, getColumnStatus, editStatusVersion]);
 
   useEffect(() => {
-    if (!expanded || hidePreview) return;
+    if (!expanded) return;
     const id = ++fetchIdRef.current;
     setPending(true);
     setError("");
@@ -124,9 +125,7 @@ export function PreviewPane({ db, database, schema, table }: Props) {
         }
       }
     })();
-  }, [expanded, hidePreview, db, mockedMetadata]);
-
-  if (hidePreview) return null;
+  }, [expanded, db, mockedMetadata]);
 
   return (
     <div className="flex flex-col border-t border-control-border">
@@ -163,9 +162,9 @@ export function PreviewPane({ db, database, schema, table }: Props) {
             </div>
           )}
           {error ? (
-            <pre className="m-2 overflow-auto rounded-xs bg-error/5 p-3 text-xs whitespace-pre-wrap text-error">
-              {error}
-            </pre>
+            <Alert variant="error" className="m-2 w-auto">
+              <pre className="whitespace-pre-wrap">{error}</pre>
+            </Alert>
           ) : (
             <ReadonlyMonaco
               content={ddl}

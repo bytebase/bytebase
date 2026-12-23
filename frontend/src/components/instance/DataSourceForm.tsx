@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   FormControlGroup,
@@ -30,6 +31,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
+import { planTitleKey } from "@/types/plan";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import {
   DataSource_AuthenticationType,
@@ -41,8 +43,9 @@ import {
   DataSourceExternalSecretSchema,
   KerberosConfigSchema,
   SASLConfigSchema,
+  Vendor,
 } from "@/types/proto-es/v1/instance_service_pb";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { onlyAllowNumber } from "@/utils";
 import { CredentialSourceForm } from "./CredentialSourceForm";
 import {
@@ -189,7 +192,14 @@ export function DataSourceForm({
 }: Readonly<DataSourceFormProps>) {
   const { t } = useTranslation();
   const [showExtraParameters, setShowExtraParameters] = useState(false);
-  const currentPlan = useAppStore((s) => s.currentPlan());
+  const hasExternalSecrets = useAppStore((s) =>
+    s.hasFeature(PlanFeature.FEATURE_EXTERNAL_SECRET_MANAGER)
+  );
+  const externalSecretPlan = useAppStore((s) =>
+    planTitleKey(
+      s.getMinimumRequiredPlan(PlanFeature.FEATURE_EXTERNAL_SECRET_MANAGER)
+    )
+  );
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const ctx = useInstanceFormContext();
   const {
@@ -202,6 +212,9 @@ export function DataSourceForm({
     needsKeytabResupply,
     dataSourceResetEvent,
   } = ctx;
+
+  const isNeon =
+    basicInfo.engine === Engine.POSTGRES && basicInfo.vendor === Vendor.NEON;
 
   const {
     showDatabase,
@@ -654,13 +667,15 @@ export function DataSourceForm({
 
   const onLocalTlsPostureChange = useCallback(
     (posture: LocalTlsPosture) => {
-      setLocalTlsPosture(posture);
       if (posture === LOCAL_TLS_POSTURE_DISABLED) {
+        if (isNeon) return;
+        setLocalTlsPosture(posture);
         setLocalTlsCaSource("SYSTEM_TRUST");
         setLocalTlsClientCertSource(LOCAL_TLS_CLIENT_CERT_SOURCE_NONE);
         update({ ...disableLocalTls(dataSource), updateSsl: true });
         return;
       }
+      setLocalTlsPosture(posture);
 
       const next = applyLocalTlsPosture(dataSource, posture);
       const enablingTls = !dataSource.useSsl;
@@ -685,7 +700,7 @@ export function DataSourceForm({
         }),
       });
     },
-    [dataSource, localTlsClientCertSource, update]
+    [dataSource, isNeon, localTlsClientCertSource, update]
   );
 
   const passwordSourceOptions = [
@@ -711,24 +726,30 @@ export function DataSourceForm({
     },
   ];
 
-  const secretOptions = passwordSourceOptions.map((item) => ({
-    value: `secret:${item.value}`,
-    label: (
-      <span className="flex items-center gap-x-1.5">
-        {item.value ===
-        DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED
-          ? t("common.password")
-          : item.label}
-        {item.value !==
-          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED &&
-          currentPlan === PlanType.FREE && (
-            <span className="rounded-xs border border-current px-1.5 py-0.5 text-xs">
-              Pro
-            </span>
-          )}
-      </span>
-    ),
-  }));
+  const secretOptions = passwordSourceOptions
+    .filter(
+      (item) =>
+        item.value ===
+          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED ||
+        item.value === passwordType ||
+        hasExternalSecrets ||
+        externalSecretPlan
+    )
+    .map((item) => ({
+      value: `secret:${item.value}`,
+      label: (
+        <span className="flex items-center gap-x-1.5">
+          {item.value ===
+          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED
+            ? t("common.password")
+            : item.label}
+          {item.value !==
+            DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED &&
+            !hasExternalSecrets &&
+            externalSecretPlan && <Badge>{t(externalSecretPlan)}</Badge>}
+        </span>
+      ),
+    }));
 
   const authenticationOptions = supportedAuthenticationTypes.flatMap((item) =>
     item.value === DataSource_AuthenticationType.PASSWORD
@@ -1169,7 +1190,10 @@ export function DataSourceForm({
                                   : undefined
                               }
                             >
-                              <div className="flex flex-col gap-2">
+                              <div
+                                className="flex flex-col gap-2"
+                                data-connection-primary-secret
+                              >
                                 <SecretInput
                                   resetKey={dataSource.id}
                                   aria-label={t("common.password")}
@@ -1910,10 +1934,7 @@ export function DataSourceForm({
                 {/* Snowflake keypair */}
                 {basicInfo.engine === Engine.SNOWFLAKE && (
                   <>
-                    <FormField
-                      validationField="authenticationPrivateKey"
-                      title={<>{t("data-source.ssh.private-key")}</>}
-                    >
+                    <FormField title={<>{t("data-source.ssh.private-key")}</>}>
                       <SecretInput
                         resetKey={dataSource.id}
                         aria-label={t("data-source.ssh.private-key")}
@@ -1924,7 +1945,6 @@ export function DataSourceForm({
                         isCreating={isCreating || dataSource.pendingCreate}
                         disabled={!allowEdit}
                         multiline
-                        allowEmpty={false}
                         onValueChange={(value) =>
                           onDataSourceChange(
                             updateDataSourceSecret(
@@ -1992,6 +2012,7 @@ export function DataSourceForm({
                     </FormField>
                     <FormField
                       validationField="updatedToken"
+                      data-connection-primary-secret
                       title={
                         <>
                           {t("common.token")}{" "}
@@ -2186,6 +2207,7 @@ export function DataSourceForm({
                     })
                   }
                   engineType={basicInfo.engine}
+                  requireTls={isNeon}
                   disabled={!allowEdit}
                 />
               </FormField>

@@ -213,6 +213,59 @@ func (MCPSetting_Capability) EnumDescriptor() ([]byte, []int) {
 	return file_v1_setting_service_proto_rawDescGZIP(), []int{11, 0}
 }
 
+// Which projects MCP may reach.
+type MCPSetting_ProjectScope int32
+
+const (
+	MCPSetting_PROJECT_SCOPE_UNSPECIFIED MCPSetting_ProjectScope = 0
+	// Every project, including projects created later.
+	MCPSetting_ALL_PROJECTS MCPSetting_ProjectScope = 1
+	// Only the projects in allowed_projects. A project created later is
+	// excluded until an admin adds it.
+	MCPSetting_SELECTED_PROJECTS MCPSetting_ProjectScope = 2
+)
+
+// Enum value maps for MCPSetting_ProjectScope.
+var (
+	MCPSetting_ProjectScope_name = map[int32]string{
+		0: "PROJECT_SCOPE_UNSPECIFIED",
+		1: "ALL_PROJECTS",
+		2: "SELECTED_PROJECTS",
+	}
+	MCPSetting_ProjectScope_value = map[string]int32{
+		"PROJECT_SCOPE_UNSPECIFIED": 0,
+		"ALL_PROJECTS":              1,
+		"SELECTED_PROJECTS":         2,
+	}
+)
+
+func (x MCPSetting_ProjectScope) Enum() *MCPSetting_ProjectScope {
+	p := new(MCPSetting_ProjectScope)
+	*p = x
+	return p
+}
+
+func (x MCPSetting_ProjectScope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MCPSetting_ProjectScope) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_setting_service_proto_enumTypes[3].Descriptor()
+}
+
+func (MCPSetting_ProjectScope) Type() protoreflect.EnumType {
+	return &file_v1_setting_service_proto_enumTypes[3]
+}
+
+func (x MCPSetting_ProjectScope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MCPSetting_ProjectScope.Descriptor instead.
+func (MCPSetting_ProjectScope) EnumDescriptor() ([]byte, []int) {
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{11, 1}
+}
+
 type WorkspaceApprovalSetting_Rule_Source int32
 
 const (
@@ -252,11 +305,11 @@ func (x WorkspaceApprovalSetting_Rule_Source) String() string {
 }
 
 func (WorkspaceApprovalSetting_Rule_Source) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[3].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[4].Descriptor()
 }
 
 func (WorkspaceApprovalSetting_Rule_Source) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[3]
+	return &file_v1_setting_service_proto_enumTypes[4]
 }
 
 func (x WorkspaceApprovalSetting_Rule_Source) Number() protoreflect.EnumNumber {
@@ -301,11 +354,11 @@ func (x Algorithm_InnerOuterMask_MaskType) String() string {
 }
 
 func (Algorithm_InnerOuterMask_MaskType) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[4].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[5].Descriptor()
 }
 
 func (Algorithm_InnerOuterMask_MaskType) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[4]
+	return &file_v1_setting_service_proto_enumTypes[5]
 }
 
 func (x Algorithm_InnerOuterMask_MaskType) Number() protoreflect.EnumNumber {
@@ -356,11 +409,11 @@ func (x AISetting_Provider) String() string {
 }
 
 func (AISetting_Provider) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[5].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[6].Descriptor()
 }
 
 func (AISetting_Provider) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[5]
+	return &file_v1_setting_service_proto_enumTypes[6]
 }
 
 func (x AISetting_Provider) Number() protoreflect.EnumNumber {
@@ -402,11 +455,11 @@ func (x EmailSetting_Type) String() string {
 }
 
 func (EmailSetting_Type) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[6].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[7].Descriptor()
 }
 
 func (EmailSetting_Type) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[6]
+	return &file_v1_setting_service_proto_enumTypes[7]
 }
 
 func (x EmailSetting_Type) Number() protoreflect.EnumNumber {
@@ -454,11 +507,11 @@ func (x EmailSetting_SMTPConfig_Encryption) String() string {
 }
 
 func (EmailSetting_SMTPConfig_Encryption) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[7].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[8].Descriptor()
 }
 
 func (EmailSetting_SMTPConfig_Encryption) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[7]
+	return &file_v1_setting_service_proto_enumTypes[8]
 }
 
 func (x EmailSetting_SMTPConfig_Encryption) Number() protoreflect.EnumNumber {
@@ -509,11 +562,11 @@ func (x EmailSetting_SMTPConfig_Authentication) String() string {
 }
 
 func (EmailSetting_SMTPConfig_Authentication) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_setting_service_proto_enumTypes[8].Descriptor()
+	return file_v1_setting_service_proto_enumTypes[9].Descriptor()
 }
 
 func (EmailSetting_SMTPConfig_Authentication) Type() protoreflect.EnumType {
-	return &file_v1_setting_service_proto_enumTypes[8]
+	return &file_v1_setting_service_proto_enumTypes[9]
 }
 
 func (x EmailSetting_SMTPConfig_Authentication) Number() protoreflect.EnumNumber {
@@ -1236,7 +1289,9 @@ type WorkspaceProfileSetting struct {
 	Watermark bool `protobuf:"varint,14,opt,name=watermark,proto3" json:"watermark,omitempty"`
 	// Password restriction settings.
 	PasswordRestriction *WorkspaceProfileSetting_PasswordRestriction `protobuf:"bytes,17,opt,name=password_restriction,json=passwordRestriction,proto3" json:"password_restriction,omitempty"`
-	// The duration for access token. Default is 1 hour.
+	// Deprecated: access tokens always last 1 hour, and the server ignores this field.
+	//
+	// Deprecated: Marked as deprecated in v1/setting_service.proto.
 	AccessTokenDuration *durationpb.Duration `protobuf:"bytes,18,opt,name=access_token_duration,json=accessTokenDuration,proto3" json:"access_token_duration,omitempty"`
 	// Whether debug mode is enabled.
 	EnableDebug bool `protobuf:"varint,19,opt,name=enable_debug,json=enableDebug,proto3" json:"enable_debug,omitempty"`
@@ -1400,6 +1455,7 @@ func (x *WorkspaceProfileSetting) GetPasswordRestriction() *WorkspaceProfileSett
 	return nil
 }
 
+// Deprecated: Marked as deprecated in v1/setting_service.proto.
 func (x *WorkspaceProfileSetting) GetAccessTokenDuration() *durationpb.Duration {
 	if x != nil {
 		return x.AccessTokenDuration
@@ -1473,9 +1529,17 @@ type MCPSetting struct {
 	// on the internal MCP chain decides, per request, which method classes are
 	// served, and under READ_ONLY the SQL clamp decides, per statement, whether
 	// it only reads.
-	Capability    MCPSetting_Capability `protobuf:"varint,1,opt,name=capability,proto3,enum=bytebase.v1.MCPSetting_Capability" json:"capability,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Capability MCPSetting_Capability `protobuf:"varint,1,opt,name=capability,proto3,enum=bytebase.v1.MCPSetting_Capability" json:"capability,omitempty"`
+	// Read as ALL_PROJECTS or SELECTED_PROJECTS, never PROJECT_SCOPE_UNSPECIFIED.
+	// Writing PROJECT_SCOPE_UNSPECIFIED is rejected.
+	ProjectScope MCPSetting_ProjectScope `protobuf:"varint,2,opt,name=project_scope,json=projectScope,proto3,enum=bytebase.v1.MCPSetting_ProjectScope" json:"project_scope,omitempty"`
+	// The projects MCP may reach under SELECTED_PROJECTS.
+	// Format: projects/{project}
+	// Saving SELECTED_PROJECTS needs at least one, and every project added must
+	// be active. Must be empty under ALL_PROJECTS. Actuator info leaves it out.
+	AllowedProjects []string `protobuf:"bytes,3,rep,name=allowed_projects,json=allowedProjects,proto3" json:"allowed_projects,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MCPSetting) Reset() {
@@ -1513,6 +1577,20 @@ func (x *MCPSetting) GetCapability() MCPSetting_Capability {
 		return x.Capability
 	}
 	return MCPSetting_CAPABILITY_UNSPECIFIED
+}
+
+func (x *MCPSetting) GetProjectScope() MCPSetting_ProjectScope {
+	if x != nil {
+		return x.ProjectScope
+	}
+	return MCPSetting_PROJECT_SCOPE_UNSPECIFIED
+}
+
+func (x *MCPSetting) GetAllowedProjects() []string {
+	if x != nil {
+		return x.AllowedProjects
+	}
+	return nil
 }
 
 type SQLEditorThemeSetting struct {
@@ -1788,6 +1866,7 @@ type Algorithm struct {
 	//	*Algorithm_RangeMask_
 	//	*Algorithm_Md5Mask
 	//	*Algorithm_InnerOuterMask_
+	//	*Algorithm_Sha256Mask
 	Mask          isAlgorithm_Mask `protobuf_oneof:"mask"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1866,6 +1945,15 @@ func (x *Algorithm) GetInnerOuterMask() *Algorithm_InnerOuterMask {
 	return nil
 }
 
+func (x *Algorithm) GetSha256Mask() *Algorithm_SHA256Mask {
+	if x != nil {
+		if x, ok := x.Mask.(*Algorithm_Sha256Mask); ok {
+			return x.Sha256Mask
+		}
+	}
+	return nil
+}
+
 type isAlgorithm_Mask interface {
 	isAlgorithm_Mask()
 }
@@ -1886,6 +1974,10 @@ type Algorithm_InnerOuterMask_ struct {
 	InnerOuterMask *Algorithm_InnerOuterMask `protobuf:"bytes,4,opt,name=inner_outer_mask,json=innerOuterMask,proto3,oneof"`
 }
 
+type Algorithm_Sha256Mask struct {
+	Sha256Mask *Algorithm_SHA256Mask `protobuf:"bytes,5,opt,name=sha256_mask,json=sha256Mask,proto3,oneof"`
+}
+
 func (*Algorithm_FullMask_) isAlgorithm_Mask() {}
 
 func (*Algorithm_RangeMask_) isAlgorithm_Mask() {}
@@ -1893,6 +1985,8 @@ func (*Algorithm_RangeMask_) isAlgorithm_Mask() {}
 func (*Algorithm_Md5Mask) isAlgorithm_Mask() {}
 
 func (*Algorithm_InnerOuterMask_) isAlgorithm_Mask() {}
+
+func (*Algorithm_Sha256Mask) isAlgorithm_Mask() {}
 
 type AISetting struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -3153,8 +3247,10 @@ type SemanticTypeSetting_SemanticType struct {
 	// the title of the semantic type, it should not be empty.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// the description of the semantic type, it can be empty.
-	Description string     `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Algorithm   *Algorithm `protobuf:"bytes,6,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// Deprecated for new semantic types: configure masking algorithms on MaskingRulePolicy instead.
+	// Retained as an optional fallback for backward compatibility.
+	Algorithm *Algorithm `protobuf:"bytes,6,opt,name=algorithm,proto3" json:"algorithm,omitempty"`
 	// icon is the icon for semantic type, it can be emoji or base64 encoded image.
 	Icon          string `protobuf:"bytes,7,opt,name=icon,proto3" json:"icon,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3318,6 +3414,7 @@ func (x *Algorithm_RangeMask) GetSlices() []*Algorithm_RangeMask_Slice {
 	return nil
 }
 
+// Deprecated for new rules; retained for backward compatibility.
 type Algorithm_MD5Mask struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// salt is the salt value to generate a different hash that with the word alone.
@@ -3364,11 +3461,13 @@ func (x *Algorithm_MD5Mask) GetSalt() string {
 }
 
 type Algorithm_InnerOuterMask struct {
-	state         protoimpl.MessageState            `protogen:"open.v1"`
-	PrefixLen     int32                             `protobuf:"varint,1,opt,name=prefix_len,json=prefixLen,proto3" json:"prefix_len,omitempty"`
-	SuffixLen     int32                             `protobuf:"varint,2,opt,name=suffix_len,json=suffixLen,proto3" json:"suffix_len,omitempty"`
-	Type          Algorithm_InnerOuterMask_MaskType `protobuf:"varint,3,opt,name=type,proto3,enum=bytebase.v1.Algorithm_InnerOuterMask_MaskType" json:"type,omitempty"`
-	Substitution  string                            `protobuf:"bytes,4,opt,name=substitution,proto3" json:"substitution,omitempty"`
+	state     protoimpl.MessageState            `protogen:"open.v1"`
+	PrefixLen int32                             `protobuf:"varint,1,opt,name=prefix_len,json=prefixLen,proto3" json:"prefix_len,omitempty"`
+	SuffixLen int32                             `protobuf:"varint,2,opt,name=suffix_len,json=suffixLen,proto3" json:"suffix_len,omitempty"`
+	Type      Algorithm_InnerOuterMask_MaskType `protobuf:"varint,3,opt,name=type,proto3,enum=bytebase.v1.Algorithm_InnerOuterMask_MaskType" json:"type,omitempty"`
+	// substitution is the string used to replace the masked portion, the
+	// max length of the string is 16 bytes.
+	Substitution  string `protobuf:"bytes,4,opt,name=substitution,proto3" json:"substitution,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3431,6 +3530,44 @@ func (x *Algorithm_InnerOuterMask) GetSubstitution() string {
 	return ""
 }
 
+// Replaces values with their lowercase hex-encoded SHA-256 digest using a
+// cryptographically random salt generated once per query execution.
+type Algorithm_SHA256Mask struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Algorithm_SHA256Mask) Reset() {
+	*x = Algorithm_SHA256Mask{}
+	mi := &file_v1_setting_service_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Algorithm_SHA256Mask) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Algorithm_SHA256Mask) ProtoMessage() {}
+
+func (x *Algorithm_SHA256Mask) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_setting_service_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Algorithm_SHA256Mask.ProtoReflect.Descriptor instead.
+func (*Algorithm_SHA256Mask) Descriptor() ([]byte, []int) {
+	return file_v1_setting_service_proto_rawDescGZIP(), []int{17, 4}
+}
+
 type Algorithm_RangeMask_Slice struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// start is the start character index (0-based) of the original value, should be less than end.
@@ -3448,7 +3585,7 @@ type Algorithm_RangeMask_Slice struct {
 
 func (x *Algorithm_RangeMask_Slice) Reset() {
 	*x = Algorithm_RangeMask_Slice{}
-	mi := &file_v1_setting_service_proto_msgTypes[43]
+	mi := &file_v1_setting_service_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3460,7 +3597,7 @@ func (x *Algorithm_RangeMask_Slice) String() string {
 func (*Algorithm_RangeMask_Slice) ProtoMessage() {}
 
 func (x *Algorithm_RangeMask_Slice) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[43]
+	mi := &file_v1_setting_service_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3517,7 +3654,7 @@ type EnvironmentSetting_Environment struct {
 
 func (x *EnvironmentSetting_Environment) Reset() {
 	*x = EnvironmentSetting_Environment{}
-	mi := &file_v1_setting_service_proto_msgTypes[44]
+	mi := &file_v1_setting_service_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3529,7 +3666,7 @@ func (x *EnvironmentSetting_Environment) String() string {
 func (*EnvironmentSetting_Environment) ProtoMessage() {}
 
 func (x *EnvironmentSetting_Environment) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[44]
+	mi := &file_v1_setting_service_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3594,7 +3731,7 @@ type EmailSetting_SMTPConfig struct {
 
 func (x *EmailSetting_SMTPConfig) Reset() {
 	*x = EmailSetting_SMTPConfig{}
-	mi := &file_v1_setting_service_proto_msgTypes[46]
+	mi := &file_v1_setting_service_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3606,7 +3743,7 @@ func (x *EmailSetting_SMTPConfig) String() string {
 func (*EmailSetting_SMTPConfig) ProtoMessage() {}
 
 func (x *EmailSetting_SMTPConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_setting_service_proto_msgTypes[46]
+	mi := &file_v1_setting_service_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3671,21 +3808,21 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x18v1/setting_service.proto\x12\vbytebase.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x17google/type/color.proto\x1a\x16google/type/expr.proto\x1a\x13v1/annotation.proto\x1a\x0fv1/common.proto\x1a\x16v1/issue_service.proto\"\x15\n" +
 	"\x13ListSettingsRequest\"H\n" +
 	"\x14ListSettingsResponse\x120\n" +
-	"\bsettings\x18\x01 \x03(\v2\x14.bytebase.v1.SettingR\bsettings\"E\n" +
-	"\x11GetSettingRequest\x120\n" +
-	"\x04name\x18\x01 \x01(\tB\x1c\xe0A\x02\xfaA\x16\n" +
+	"\bsettings\x18\x01 \x03(\v2\x14.bytebase.v1.SettingR\bsettings\"F\n" +
+	"\x11GetSettingRequest\x121\n" +
+	"\x04name\x18\x01 \x01(\tB\x1d\xe2A\x01\x02\xfaA\x16\n" +
 	"\x14bytebase.com/SettingR\x04name\"D\n" +
 	"\x12GetSettingResponse\x12.\n" +
-	"\asetting\x18\x01 \x01(\v2\x14.bytebase.v1.SettingR\asetting\"\xd2\x01\n" +
-	"\x14UpdateSettingRequest\x123\n" +
-	"\asetting\x18\x01 \x01(\v2\x14.bytebase.v1.SettingB\x03\xe0A\x02R\asetting\x12#\n" +
+	"\asetting\x18\x01 \x01(\v2\x14.bytebase.v1.SettingR\asetting\"\xd3\x01\n" +
+	"\x14UpdateSettingRequest\x124\n" +
+	"\asetting\x18\x01 \x01(\v2\x14.bytebase.v1.SettingB\x04\xe2A\x01\x02R\asetting\x12#\n" +
 	"\rvalidate_only\x18\x02 \x01(\bR\fvalidateOnly\x12#\n" +
 	"\rallow_missing\x18\x03 \x01(\bR\fallowMissing\x12;\n" +
 	"\vupdate_mask\x18\x04 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"\xd6\x02\n" +
-	"\aSetting\x12\x17\n" +
-	"\x04name\x18\x01 \x01(\tB\x03\xe0A\bR\x04name\x124\n" +
-	"\x05value\x18\x02 \x01(\v2\x19.bytebase.v1.SettingValueB\x03\xe0A\x02R\x05value\"\xcc\x01\n" +
+	"updateMask\"\xd8\x02\n" +
+	"\aSetting\x12\x18\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x125\n" +
+	"\x05value\x18\x02 \x01(\v2\x19.bytebase.v1.SettingValueB\x04\xe2A\x01\x02R\x05value\"\xcc\x01\n" +
 	"\vSettingName\x12\x1c\n" +
 	"\x18SETTING_NAME_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11WORKSPACE_PROFILE\x10\x01\x12\x16\n" +
@@ -3718,37 +3855,37 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\rExportSetting\x12>\n" +
 	"\n" +
 	"sharepoint\x18\x01 \x01(\v2\x1e.bytebase.v1.SharePointSettingR\n" +
-	"sharepoint\"\xac\x01\n" +
+	"sharepoint\"\xae\x01\n" +
 	"\x11SharePointSetting\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
-	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12,\n" +
-	"\rclient_secret\x18\x03 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\fclientSecret\x12/\n" +
-	"\x11client_secret_set\x18\x04 \x01(\bB\x03\xe0A\x03R\x0fclientSecretSet\"\x9a\b\n" +
+	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12-\n" +
+	"\rclient_secret\x18\x03 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\fclientSecret\x120\n" +
+	"\x11client_secret_set\x18\x04 \x01(\bB\x04\xe2A\x01\x03R\x0fclientSecretSet\"\xa9\b\n" +
 	"\fAppIMSetting\x12?\n" +
-	"\bsettings\x18\x01 \x03(\v2#.bytebase.v1.AppIMSetting.IMSettingR\bsettings\x1a&\n" +
-	"\x05Slack\x12\x1d\n" +
-	"\x05token\x18\x01 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\x05token\x1aL\n" +
-	"\x06Feishu\x12\x1a\n" +
-	"\x06app_id\x18\x01 \x01(\tB\x03\xe0A\x04R\x05appId\x12&\n" +
+	"\bsettings\x18\x01 \x03(\v2#.bytebase.v1.AppIMSetting.IMSettingR\bsettings\x1a'\n" +
+	"\x05Slack\x12\x1e\n" +
+	"\x05token\x18\x01 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\x05token\x1aN\n" +
+	"\x06Feishu\x12\x1b\n" +
+	"\x06app_id\x18\x01 \x01(\tB\x04\xe2A\x01\x04R\x05appId\x12'\n" +
 	"\n" +
-	"app_secret\x18\x02 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\tappSecret\x1af\n" +
-	"\x05Wecom\x12\x1c\n" +
-	"\acorp_id\x18\x01 \x01(\tB\x03\xe0A\x04R\x06corpId\x12\x1e\n" +
-	"\bagent_id\x18\x02 \x01(\tB\x03\xe0A\x04R\aagentId\x12\x1f\n" +
-	"\x06secret\x18\x03 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\x06secret\x1aJ\n" +
-	"\x04Lark\x12\x1a\n" +
-	"\x06app_id\x18\x01 \x01(\tB\x03\xe0A\x04R\x05appId\x12&\n" +
+	"app_secret\x18\x02 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\tappSecret\x1ai\n" +
+	"\x05Wecom\x12\x1d\n" +
+	"\acorp_id\x18\x01 \x01(\tB\x04\xe2A\x01\x04R\x06corpId\x12\x1f\n" +
+	"\bagent_id\x18\x02 \x01(\tB\x04\xe2A\x01\x04R\aagentId\x12 \n" +
+	"\x06secret\x18\x03 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\x06secret\x1aL\n" +
+	"\x04Lark\x12\x1b\n" +
+	"\x06app_id\x18\x01 \x01(\tB\x04\xe2A\x01\x04R\x05appId\x12'\n" +
 	"\n" +
-	"app_secret\x18\x02 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\tappSecret\x1a~\n" +
-	"\bDingTalk\x12 \n" +
-	"\tclient_id\x18\x01 \x01(\tB\x03\xe0A\x04R\bclientId\x12,\n" +
-	"\rclient_secret\x18\x02 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\fclientSecret\x12\"\n" +
+	"app_secret\x18\x02 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\tappSecret\x1a\x81\x01\n" +
+	"\bDingTalk\x12!\n" +
+	"\tclient_id\x18\x01 \x01(\tB\x04\xe2A\x01\x04R\bclientId\x12-\n" +
+	"\rclient_secret\x18\x02 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\fclientSecret\x12#\n" +
 	"\n" +
-	"robot_code\x18\x03 \x01(\tB\x03\xe0A\x04R\trobotCode\x1ay\n" +
-	"\x05Teams\x12 \n" +
-	"\ttenant_id\x18\x01 \x01(\tB\x03\xe0A\x04R\btenantId\x12 \n" +
-	"\tclient_id\x18\x02 \x01(\tB\x03\xe0A\x04R\bclientId\x12,\n" +
-	"\rclient_secret\x18\x03 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\fclientSecret\x1a\xa3\x03\n" +
+	"robot_code\x18\x03 \x01(\tB\x04\xe2A\x01\x04R\trobotCode\x1a|\n" +
+	"\x05Teams\x12!\n" +
+	"\ttenant_id\x18\x01 \x01(\tB\x04\xe2A\x01\x04R\btenantId\x12!\n" +
+	"\tclient_id\x18\x02 \x01(\tB\x04\xe2A\x01\x04R\bclientId\x12-\n" +
+	"\rclient_secret\x18\x03 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\fclientSecret\x1a\xa3\x03\n" +
 	"\tIMSetting\x12,\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x18.bytebase.v1.WebhookTypeR\x04type\x127\n" +
 	"\x05slack\x18\x02 \x01(\v2\x1f.bytebase.v1.AppIMSetting.SlackH\x00R\x05slack\x12:\n" +
@@ -3757,7 +3894,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x04lark\x18\x05 \x01(\v2\x1e.bytebase.v1.AppIMSetting.LarkH\x00R\x04lark\x12@\n" +
 	"\bdingtalk\x18\x06 \x01(\v2\".bytebase.v1.AppIMSetting.DingTalkH\x00R\bdingtalk\x127\n" +
 	"\x05teams\x18\a \x01(\v2\x1f.bytebase.v1.AppIMSetting.TeamsH\x00R\x05teamsB\t\n" +
-	"\apayload\"\x91\x0f\n" +
+	"\apayload\"\x96\x0f\n" +
 	"\x17WorkspaceProfileSetting\x12!\n" +
 	"\fexternal_url\x18\x01 \x01(\tR\vexternalUrl\x12'\n" +
 	"\x0fdisallow_signup\x18\x02 \x01(\bR\x0edisallowSignup\x12\x1f\n" +
@@ -3775,16 +3912,16 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x18inactive_session_timeout\x18\f \x01(\v2\x19.google.protobuf.DurationR\x16inactiveSessionTimeout\x125\n" +
 	"\x17enable_audit_log_stdout\x18\r \x01(\bR\x14enableAuditLogStdout\x12\x1c\n" +
 	"\twatermark\x18\x0e \x01(\bR\twatermark\x12k\n" +
-	"\x14password_restriction\x18\x11 \x01(\v28.bytebase.v1.WorkspaceProfileSetting.PasswordRestrictionR\x13passwordRestriction\x12M\n" +
-	"\x15access_token_duration\x18\x12 \x01(\v2\x19.google.protobuf.DurationR\x13accessTokenDuration\x12!\n" +
+	"\x14password_restriction\x18\x11 \x01(\v28.bytebase.v1.WorkspaceProfileSetting.PasswordRestrictionR\x13passwordRestriction\x12Q\n" +
+	"\x15access_token_duration\x18\x12 \x01(\v2\x19.google.protobuf.DurationB\x02\x18\x01R\x13accessTokenDuration\x12!\n" +
 	"\fenable_debug\x18\x13 \x01(\bR\venableDebug\x12&\n" +
 	"\x0fsql_result_size\x18\x14 \x01(\x03R\rsqlResultSize\x12>\n" +
 	"\rquery_timeout\x18\x15 \x01(\v2\x19.google.protobuf.DurationR\fqueryTimeout\x125\n" +
 	"\x17allow_email_code_signin\x18\x16 \x01(\bR\x14allowEmailCodeSignin\x12-\n" +
 	"\x13sql_editor_theme_id\x18\x17 \x01(\tR\x10sqlEditorThemeId\x12Y\n" +
 	"\x17sql_editor_custom_theme\x18\x18 \x01(\v2\".bytebase.v1.SQLEditorThemeSettingR\x14sqlEditorCustomTheme\x12Q\n" +
-	"\x17maximum_role_expiration\x18\x19 \x01(\v2\x19.google.protobuf.DurationR\x15maximumRoleExpiration\x12J\n" +
-	"\x1fdirectory_sync_token_configured\x18\x1b \x01(\bB\x03\xe0A\x03R\x1cdirectorySyncTokenConfigured\x1a\x93\x03\n" +
+	"\x17maximum_role_expiration\x18\x19 \x01(\v2\x19.google.protobuf.DurationR\x15maximumRoleExpiration\x12K\n" +
+	"\x1fdirectory_sync_token_configured\x18\x1b \x01(\bB\x04\xe2A\x01\x03R\x1cdirectorySyncTokenConfigured\x1a\x93\x03\n" +
 	"\x13PasswordRestriction\x12\x1d\n" +
 	"\n" +
 	"min_length\x18\x01 \x01(\x05R\tminLength\x12%\n" +
@@ -3793,19 +3930,25 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x18require_uppercase_letter\x18\x04 \x01(\bR\x16requireUppercaseLetter\x12:\n" +
 	"\x19require_special_character\x18\x05 \x01(\bR\x17requireSpecialCharacter\x12Q\n" +
 	"&require_reset_password_for_first_login\x18\x06 \x01(\bR!requireResetPasswordForFirstLogin\x12F\n" +
-	"\x11password_rotation\x18\a \x01(\v2\x19.google.protobuf.DurationR\x10passwordRotationJ\x04\b\x0f\x10\x10J\x04\b\x1a\x10\x1bJ\x04\b\x10\x10\x11R\x0emcp_capability\"\xad\x01\n" +
+	"\x11password_rotation\x18\a \x01(\v2\x19.google.protobuf.DurationR\x10passwordRotationJ\x04\b\x0f\x10\x10J\x04\b\x1a\x10\x1bJ\x04\b\x10\x10\x11R\x0emcp_capability\"\xfb\x02\n" +
 	"\n" +
 	"MCPSetting\x12B\n" +
 	"\n" +
 	"capability\x18\x01 \x01(\x0e2\".bytebase.v1.MCPSetting.CapabilityR\n" +
-	"capability\"[\n" +
+	"capability\x12I\n" +
+	"\rproject_scope\x18\x02 \x01(\x0e2$.bytebase.v1.MCPSetting.ProjectScopeR\fprojectScope\x12)\n" +
+	"\x10allowed_projects\x18\x03 \x03(\tR\x0fallowedProjects\"[\n" +
 	"\n" +
 	"Capability\x12\x1a\n" +
 	"\x16CAPABILITY_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bDISABLED\x10\x01\x12\r\n" +
 	"\tREAD_ONLY\x10\x03\x12\x0e\n" +
 	"\n" +
-	"READ_WRITE\x10\x04\"\x04\b\x02\x10\x02\"\xf3\x01\n" +
+	"READ_WRITE\x10\x04\"\x04\b\x02\x10\x02\"V\n" +
+	"\fProjectScope\x12\x1d\n" +
+	"\x19PROJECT_SCOPE_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fALL_PROJECTS\x10\x01\x12\x15\n" +
+	"\x11SELECTED_PROJECTS\x10\x02\"\xf3\x01\n" +
 	"\x15SQLEditorThemeSetting\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -3861,13 +4004,15 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x124\n" +
 	"\talgorithm\x18\x06 \x01(\v2\x16.bytebase.v1.AlgorithmR\talgorithm\x12\x12\n" +
-	"\x04icon\x18\a \x01(\tR\x04iconJ\x04\b\x04\x10\x06\"\x8e\x06\n" +
+	"\x04icon\x18\a \x01(\tR\x04iconJ\x04\b\x04\x10\x06\"\xe8\x06\n" +
 	"\tAlgorithm\x12>\n" +
 	"\tfull_mask\x18\x01 \x01(\v2\x1f.bytebase.v1.Algorithm.FullMaskH\x00R\bfullMask\x12A\n" +
 	"\n" +
 	"range_mask\x18\x02 \x01(\v2 .bytebase.v1.Algorithm.RangeMaskH\x00R\trangeMask\x12;\n" +
 	"\bmd5_mask\x18\x03 \x01(\v2\x1e.bytebase.v1.Algorithm.MD5MaskH\x00R\amd5Mask\x12Q\n" +
-	"\x10inner_outer_mask\x18\x04 \x01(\v2%.bytebase.v1.Algorithm.InnerOuterMaskH\x00R\x0einnerOuterMask\x1a.\n" +
+	"\x10inner_outer_mask\x18\x04 \x01(\v2%.bytebase.v1.Algorithm.InnerOuterMaskH\x00R\x0einnerOuterMask\x12D\n" +
+	"\vsha256_mask\x18\x05 \x01(\v2!.bytebase.v1.Algorithm.SHA256MaskH\x00R\n" +
+	"sha256Mask\x1a.\n" +
 	"\bFullMask\x12\"\n" +
 	"\fsubstitution\x18\x01 \x01(\tR\fsubstitution\x1a\xa0\x01\n" +
 	"\tRangeMask\x12>\n" +
@@ -3875,9 +4020,9 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x05Slice\x12\x14\n" +
 	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x10\n" +
 	"\x03end\x18\x02 \x01(\x05R\x03end\x12\"\n" +
-	"\fsubstitution\x18\x03 \x01(\tR\fsubstitution\x1a\x1d\n" +
-	"\aMD5Mask\x12\x12\n" +
-	"\x04salt\x18\x01 \x01(\tR\x04salt\x1a\xf3\x01\n" +
+	"\fsubstitution\x18\x03 \x01(\tR\fsubstitution\x1a#\n" +
+	"\aMD5Mask\x12\x18\n" +
+	"\x04salt\x18\x01 \x01(\tB\x04\xd0\xea0\x01R\x04salt\x1a\xf3\x01\n" +
 	"\x0eInnerOuterMask\x12\x1d\n" +
 	"\n" +
 	"prefix_len\x18\x01 \x01(\x05R\tprefixLen\x12\x1d\n" +
@@ -3888,7 +4033,9 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\bMaskType\x12\x19\n" +
 	"\x15MASK_TYPE_UNSPECIFIED\x10\x00\x12\t\n" +
 	"\x05INNER\x10\x01\x12\t\n" +
-	"\x05OUTER\x10\x02B\x06\n" +
+	"\x05OUTER\x10\x02\x1a\f\n" +
+	"\n" +
+	"SHA256MaskB\x06\n" +
 	"\x04mask\"\xd8\x02\n" +
 	"\tAISetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12;\n" +
@@ -3905,29 +4052,29 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x06CLAUDE\x10\x02\x12\n" +
 	"\n" +
 	"\x06GEMINI\x10\x03\x12\x10\n" +
-	"\fAZURE_OPENAI\x10\x04\"\xe2\x02\n" +
+	"\fAZURE_OPENAI\x10\x04\"\xe3\x02\n" +
 	"\x12EnvironmentSetting\x12O\n" +
-	"\fenvironments\x18\x01 \x03(\v2+.bytebase.v1.EnvironmentSetting.EnvironmentR\fenvironments\x1a\xfa\x01\n" +
-	"\vEnvironment\x12\x17\n" +
-	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x03R\x04name\x12\x0e\n" +
+	"\fenvironments\x18\x01 \x03(\v2+.bytebase.v1.EnvironmentSetting.EnvironmentR\fenvironments\x1a\xfb\x01\n" +
+	"\vEnvironment\x12\x18\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\x03R\x04name\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12I\n" +
 	"\x04tags\x18\x04 \x03(\v25.bytebase.v1.EnvironmentSetting.Environment.TagsEntryR\x04tags\x12(\n" +
 	"\x05color\x18\x05 \x01(\v2\x12.google.type.ColorR\x05color\x1a7\n" +
 	"\tTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd0\x05\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd1\x05\n" +
 	"\fEmailSetting\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\tR\x04from\x12\x1b\n" +
 	"\tfrom_name\x18\x02 \x01(\tR\bfromName\x122\n" +
 	"\x04type\x18\x03 \x01(\x0e2\x1e.bytebase.v1.EmailSetting.TypeR\x04type\x12:\n" +
-	"\x04smtp\x18\x04 \x01(\v2$.bytebase.v1.EmailSetting.SMTPConfigH\x00R\x04smtp\x1a\xec\x03\n" +
+	"\x04smtp\x18\x04 \x01(\v2$.bytebase.v1.EmailSetting.SMTPConfigH\x00R\x04smtp\x1a\xed\x03\n" +
 	"\n" +
 	"SMTPConfig\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\x05R\x04port\x12\x1a\n" +
-	"\busername\x18\x03 \x01(\tR\busername\x12#\n" +
-	"\bpassword\x18\x04 \x01(\tB\a\xe0A\x04\xd0\xea0\x01R\bpassword\x12O\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12$\n" +
+	"\bpassword\x18\x04 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\bpassword\x12O\n" +
 	"\n" +
 	"encryption\x18\x05 \x01(\x0e2/.bytebase.v1.EmailSetting.SMTPConfig.EncryptionR\n" +
 	"encryption\x12[\n" +
@@ -3947,11 +4094,11 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04SMTP\x10\x01B\b\n" +
-	"\x06config\"\x90\x01\n" +
-	"\x17TestEmailSettingRequest\x12\x1b\n" +
-	"\x06parent\x18\x01 \x01(\tB\x03\xe0A\x02R\x06parent\x12C\n" +
-	"\remail_setting\x18\x02 \x01(\v2\x19.bytebase.v1.EmailSettingB\x03\xe0A\x02R\femailSetting\x12\x13\n" +
-	"\x02to\x18\x03 \x01(\tB\x03\xe0A\x02R\x02to\"J\n" +
+	"\x06config\"\x93\x01\n" +
+	"\x17TestEmailSettingRequest\x12\x1c\n" +
+	"\x06parent\x18\x01 \x01(\tB\x04\xe2A\x01\x02R\x06parent\x12D\n" +
+	"\remail_setting\x18\x02 \x01(\v2\x19.bytebase.v1.EmailSettingB\x04\xe2A\x01\x02R\femailSetting\x12\x14\n" +
+	"\x02to\x18\x03 \x01(\tB\x04\xe2A\x01\x02R\x02to\"J\n" +
 	"\x18TestEmailSettingResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error*T\n" +
@@ -3980,152 +4127,156 @@ func file_v1_setting_service_proto_rawDescGZIP() []byte {
 	return file_v1_setting_service_proto_rawDescData
 }
 
-var file_v1_setting_service_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_v1_setting_service_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_v1_setting_service_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_v1_setting_service_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_v1_setting_service_proto_goTypes = []any{
 	(DatabaseChangeMode)(0),                             // 0: bytebase.v1.DatabaseChangeMode
 	(Setting_SettingName)(0),                            // 1: bytebase.v1.Setting.SettingName
 	(MCPSetting_Capability)(0),                          // 2: bytebase.v1.MCPSetting.Capability
-	(WorkspaceApprovalSetting_Rule_Source)(0),           // 3: bytebase.v1.WorkspaceApprovalSetting.Rule.Source
-	(Algorithm_InnerOuterMask_MaskType)(0),              // 4: bytebase.v1.Algorithm.InnerOuterMask.MaskType
-	(AISetting_Provider)(0),                             // 5: bytebase.v1.AISetting.Provider
-	(EmailSetting_Type)(0),                              // 6: bytebase.v1.EmailSetting.Type
-	(EmailSetting_SMTPConfig_Encryption)(0),             // 7: bytebase.v1.EmailSetting.SMTPConfig.Encryption
-	(EmailSetting_SMTPConfig_Authentication)(0),         // 8: bytebase.v1.EmailSetting.SMTPConfig.Authentication
-	(*ListSettingsRequest)(nil),                         // 9: bytebase.v1.ListSettingsRequest
-	(*ListSettingsResponse)(nil),                        // 10: bytebase.v1.ListSettingsResponse
-	(*GetSettingRequest)(nil),                           // 11: bytebase.v1.GetSettingRequest
-	(*GetSettingResponse)(nil),                          // 12: bytebase.v1.GetSettingResponse
-	(*UpdateSettingRequest)(nil),                        // 13: bytebase.v1.UpdateSettingRequest
-	(*Setting)(nil),                                     // 14: bytebase.v1.Setting
-	(*SettingValue)(nil),                                // 15: bytebase.v1.SettingValue
-	(*ExportSetting)(nil),                               // 16: bytebase.v1.ExportSetting
-	(*SharePointSetting)(nil),                           // 17: bytebase.v1.SharePointSetting
-	(*AppIMSetting)(nil),                                // 18: bytebase.v1.AppIMSetting
-	(*WorkspaceProfileSetting)(nil),                     // 19: bytebase.v1.WorkspaceProfileSetting
-	(*MCPSetting)(nil),                                  // 20: bytebase.v1.MCPSetting
-	(*SQLEditorThemeSetting)(nil),                       // 21: bytebase.v1.SQLEditorThemeSetting
-	(*Announcement)(nil),                                // 22: bytebase.v1.Announcement
-	(*WorkspaceApprovalSetting)(nil),                    // 23: bytebase.v1.WorkspaceApprovalSetting
-	(*DataClassificationSetting)(nil),                   // 24: bytebase.v1.DataClassificationSetting
-	(*SemanticTypeSetting)(nil),                         // 25: bytebase.v1.SemanticTypeSetting
-	(*Algorithm)(nil),                                   // 26: bytebase.v1.Algorithm
-	(*AISetting)(nil),                                   // 27: bytebase.v1.AISetting
-	(*EnvironmentSetting)(nil),                          // 28: bytebase.v1.EnvironmentSetting
-	(*EmailSetting)(nil),                                // 29: bytebase.v1.EmailSetting
-	(*TestEmailSettingRequest)(nil),                     // 30: bytebase.v1.TestEmailSettingRequest
-	(*TestEmailSettingResponse)(nil),                    // 31: bytebase.v1.TestEmailSettingResponse
-	(*AppIMSetting_Slack)(nil),                          // 32: bytebase.v1.AppIMSetting.Slack
-	(*AppIMSetting_Feishu)(nil),                         // 33: bytebase.v1.AppIMSetting.Feishu
-	(*AppIMSetting_Wecom)(nil),                          // 34: bytebase.v1.AppIMSetting.Wecom
-	(*AppIMSetting_Lark)(nil),                           // 35: bytebase.v1.AppIMSetting.Lark
-	(*AppIMSetting_DingTalk)(nil),                       // 36: bytebase.v1.AppIMSetting.DingTalk
-	(*AppIMSetting_Teams)(nil),                          // 37: bytebase.v1.AppIMSetting.Teams
-	(*AppIMSetting_IMSetting)(nil),                      // 38: bytebase.v1.AppIMSetting.IMSetting
-	(*WorkspaceProfileSetting_PasswordRestriction)(nil), // 39: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
-	nil,                                    // 40: bytebase.v1.SQLEditorThemeSetting.TokensEntry
-	(*Announcement_AnnouncementTheme)(nil), // 41: bytebase.v1.Announcement.AnnouncementTheme
-	(*WorkspaceApprovalSetting_Rule)(nil),  // 42: bytebase.v1.WorkspaceApprovalSetting.Rule
-	(*DataClassificationSetting_DataClassificationConfig)(nil),                    // 43: bytebase.v1.DataClassificationSetting.DataClassificationConfig
-	(*DataClassificationSetting_DataClassificationConfig_Level)(nil),              // 44: bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level
-	(*DataClassificationSetting_DataClassificationConfig_DataClassification)(nil), // 45: bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification
-	nil,                                      // 46: bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-	(*SemanticTypeSetting_SemanticType)(nil), // 47: bytebase.v1.SemanticTypeSetting.SemanticType
-	(*Algorithm_FullMask)(nil),               // 48: bytebase.v1.Algorithm.FullMask
-	(*Algorithm_RangeMask)(nil),              // 49: bytebase.v1.Algorithm.RangeMask
-	(*Algorithm_MD5Mask)(nil),                // 50: bytebase.v1.Algorithm.MD5Mask
-	(*Algorithm_InnerOuterMask)(nil),         // 51: bytebase.v1.Algorithm.InnerOuterMask
-	(*Algorithm_RangeMask_Slice)(nil),        // 52: bytebase.v1.Algorithm.RangeMask.Slice
-	(*EnvironmentSetting_Environment)(nil),   // 53: bytebase.v1.EnvironmentSetting.Environment
-	nil,                                      // 54: bytebase.v1.EnvironmentSetting.Environment.TagsEntry
-	(*EmailSetting_SMTPConfig)(nil),          // 55: bytebase.v1.EmailSetting.SMTPConfig
-	(*fieldmaskpb.FieldMask)(nil),            // 56: google.protobuf.FieldMask
-	(*durationpb.Duration)(nil),              // 57: google.protobuf.Duration
-	(WebhookType)(0),                         // 58: bytebase.v1.WebhookType
-	(*color.Color)(nil),                      // 59: google.type.Color
-	(*ApprovalTemplate)(nil),                 // 60: bytebase.v1.ApprovalTemplate
-	(*expr.Expr)(nil),                        // 61: google.type.Expr
+	(MCPSetting_ProjectScope)(0),                        // 3: bytebase.v1.MCPSetting.ProjectScope
+	(WorkspaceApprovalSetting_Rule_Source)(0),           // 4: bytebase.v1.WorkspaceApprovalSetting.Rule.Source
+	(Algorithm_InnerOuterMask_MaskType)(0),              // 5: bytebase.v1.Algorithm.InnerOuterMask.MaskType
+	(AISetting_Provider)(0),                             // 6: bytebase.v1.AISetting.Provider
+	(EmailSetting_Type)(0),                              // 7: bytebase.v1.EmailSetting.Type
+	(EmailSetting_SMTPConfig_Encryption)(0),             // 8: bytebase.v1.EmailSetting.SMTPConfig.Encryption
+	(EmailSetting_SMTPConfig_Authentication)(0),         // 9: bytebase.v1.EmailSetting.SMTPConfig.Authentication
+	(*ListSettingsRequest)(nil),                         // 10: bytebase.v1.ListSettingsRequest
+	(*ListSettingsResponse)(nil),                        // 11: bytebase.v1.ListSettingsResponse
+	(*GetSettingRequest)(nil),                           // 12: bytebase.v1.GetSettingRequest
+	(*GetSettingResponse)(nil),                          // 13: bytebase.v1.GetSettingResponse
+	(*UpdateSettingRequest)(nil),                        // 14: bytebase.v1.UpdateSettingRequest
+	(*Setting)(nil),                                     // 15: bytebase.v1.Setting
+	(*SettingValue)(nil),                                // 16: bytebase.v1.SettingValue
+	(*ExportSetting)(nil),                               // 17: bytebase.v1.ExportSetting
+	(*SharePointSetting)(nil),                           // 18: bytebase.v1.SharePointSetting
+	(*AppIMSetting)(nil),                                // 19: bytebase.v1.AppIMSetting
+	(*WorkspaceProfileSetting)(nil),                     // 20: bytebase.v1.WorkspaceProfileSetting
+	(*MCPSetting)(nil),                                  // 21: bytebase.v1.MCPSetting
+	(*SQLEditorThemeSetting)(nil),                       // 22: bytebase.v1.SQLEditorThemeSetting
+	(*Announcement)(nil),                                // 23: bytebase.v1.Announcement
+	(*WorkspaceApprovalSetting)(nil),                    // 24: bytebase.v1.WorkspaceApprovalSetting
+	(*DataClassificationSetting)(nil),                   // 25: bytebase.v1.DataClassificationSetting
+	(*SemanticTypeSetting)(nil),                         // 26: bytebase.v1.SemanticTypeSetting
+	(*Algorithm)(nil),                                   // 27: bytebase.v1.Algorithm
+	(*AISetting)(nil),                                   // 28: bytebase.v1.AISetting
+	(*EnvironmentSetting)(nil),                          // 29: bytebase.v1.EnvironmentSetting
+	(*EmailSetting)(nil),                                // 30: bytebase.v1.EmailSetting
+	(*TestEmailSettingRequest)(nil),                     // 31: bytebase.v1.TestEmailSettingRequest
+	(*TestEmailSettingResponse)(nil),                    // 32: bytebase.v1.TestEmailSettingResponse
+	(*AppIMSetting_Slack)(nil),                          // 33: bytebase.v1.AppIMSetting.Slack
+	(*AppIMSetting_Feishu)(nil),                         // 34: bytebase.v1.AppIMSetting.Feishu
+	(*AppIMSetting_Wecom)(nil),                          // 35: bytebase.v1.AppIMSetting.Wecom
+	(*AppIMSetting_Lark)(nil),                           // 36: bytebase.v1.AppIMSetting.Lark
+	(*AppIMSetting_DingTalk)(nil),                       // 37: bytebase.v1.AppIMSetting.DingTalk
+	(*AppIMSetting_Teams)(nil),                          // 38: bytebase.v1.AppIMSetting.Teams
+	(*AppIMSetting_IMSetting)(nil),                      // 39: bytebase.v1.AppIMSetting.IMSetting
+	(*WorkspaceProfileSetting_PasswordRestriction)(nil), // 40: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
+	nil,                                    // 41: bytebase.v1.SQLEditorThemeSetting.TokensEntry
+	(*Announcement_AnnouncementTheme)(nil), // 42: bytebase.v1.Announcement.AnnouncementTheme
+	(*WorkspaceApprovalSetting_Rule)(nil),  // 43: bytebase.v1.WorkspaceApprovalSetting.Rule
+	(*DataClassificationSetting_DataClassificationConfig)(nil),                    // 44: bytebase.v1.DataClassificationSetting.DataClassificationConfig
+	(*DataClassificationSetting_DataClassificationConfig_Level)(nil),              // 45: bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level
+	(*DataClassificationSetting_DataClassificationConfig_DataClassification)(nil), // 46: bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification
+	nil,                                      // 47: bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
+	(*SemanticTypeSetting_SemanticType)(nil), // 48: bytebase.v1.SemanticTypeSetting.SemanticType
+	(*Algorithm_FullMask)(nil),               // 49: bytebase.v1.Algorithm.FullMask
+	(*Algorithm_RangeMask)(nil),              // 50: bytebase.v1.Algorithm.RangeMask
+	(*Algorithm_MD5Mask)(nil),                // 51: bytebase.v1.Algorithm.MD5Mask
+	(*Algorithm_InnerOuterMask)(nil),         // 52: bytebase.v1.Algorithm.InnerOuterMask
+	(*Algorithm_SHA256Mask)(nil),             // 53: bytebase.v1.Algorithm.SHA256Mask
+	(*Algorithm_RangeMask_Slice)(nil),        // 54: bytebase.v1.Algorithm.RangeMask.Slice
+	(*EnvironmentSetting_Environment)(nil),   // 55: bytebase.v1.EnvironmentSetting.Environment
+	nil,                                      // 56: bytebase.v1.EnvironmentSetting.Environment.TagsEntry
+	(*EmailSetting_SMTPConfig)(nil),          // 57: bytebase.v1.EmailSetting.SMTPConfig
+	(*fieldmaskpb.FieldMask)(nil),            // 58: google.protobuf.FieldMask
+	(*durationpb.Duration)(nil),              // 59: google.protobuf.Duration
+	(WebhookType)(0),                         // 60: bytebase.v1.WebhookType
+	(*color.Color)(nil),                      // 61: google.type.Color
+	(*ApprovalTemplate)(nil),                 // 62: bytebase.v1.ApprovalTemplate
+	(*expr.Expr)(nil),                        // 63: google.type.Expr
 }
 var file_v1_setting_service_proto_depIdxs = []int32{
-	14, // 0: bytebase.v1.ListSettingsResponse.settings:type_name -> bytebase.v1.Setting
-	14, // 1: bytebase.v1.GetSettingResponse.setting:type_name -> bytebase.v1.Setting
-	14, // 2: bytebase.v1.UpdateSettingRequest.setting:type_name -> bytebase.v1.Setting
-	56, // 3: bytebase.v1.UpdateSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
-	15, // 4: bytebase.v1.Setting.value:type_name -> bytebase.v1.SettingValue
-	18, // 5: bytebase.v1.SettingValue.app_im:type_name -> bytebase.v1.AppIMSetting
-	19, // 6: bytebase.v1.SettingValue.workspace_profile:type_name -> bytebase.v1.WorkspaceProfileSetting
-	23, // 7: bytebase.v1.SettingValue.workspace_approval:type_name -> bytebase.v1.WorkspaceApprovalSetting
-	24, // 8: bytebase.v1.SettingValue.data_classification:type_name -> bytebase.v1.DataClassificationSetting
-	25, // 9: bytebase.v1.SettingValue.semantic_type:type_name -> bytebase.v1.SemanticTypeSetting
-	27, // 10: bytebase.v1.SettingValue.ai:type_name -> bytebase.v1.AISetting
-	28, // 11: bytebase.v1.SettingValue.environment:type_name -> bytebase.v1.EnvironmentSetting
-	29, // 12: bytebase.v1.SettingValue.email:type_name -> bytebase.v1.EmailSetting
-	20, // 13: bytebase.v1.SettingValue.mcp:type_name -> bytebase.v1.MCPSetting
-	16, // 14: bytebase.v1.SettingValue.export:type_name -> bytebase.v1.ExportSetting
-	17, // 15: bytebase.v1.ExportSetting.sharepoint:type_name -> bytebase.v1.SharePointSetting
-	38, // 16: bytebase.v1.AppIMSetting.settings:type_name -> bytebase.v1.AppIMSetting.IMSetting
-	57, // 17: bytebase.v1.WorkspaceProfileSetting.refresh_token_duration:type_name -> google.protobuf.Duration
-	22, // 18: bytebase.v1.WorkspaceProfileSetting.announcement:type_name -> bytebase.v1.Announcement
-	57, // 19: bytebase.v1.WorkspaceProfileSetting.maximum_request_expiration:type_name -> google.protobuf.Duration
+	15, // 0: bytebase.v1.ListSettingsResponse.settings:type_name -> bytebase.v1.Setting
+	15, // 1: bytebase.v1.GetSettingResponse.setting:type_name -> bytebase.v1.Setting
+	15, // 2: bytebase.v1.UpdateSettingRequest.setting:type_name -> bytebase.v1.Setting
+	58, // 3: bytebase.v1.UpdateSettingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	16, // 4: bytebase.v1.Setting.value:type_name -> bytebase.v1.SettingValue
+	19, // 5: bytebase.v1.SettingValue.app_im:type_name -> bytebase.v1.AppIMSetting
+	20, // 6: bytebase.v1.SettingValue.workspace_profile:type_name -> bytebase.v1.WorkspaceProfileSetting
+	24, // 7: bytebase.v1.SettingValue.workspace_approval:type_name -> bytebase.v1.WorkspaceApprovalSetting
+	25, // 8: bytebase.v1.SettingValue.data_classification:type_name -> bytebase.v1.DataClassificationSetting
+	26, // 9: bytebase.v1.SettingValue.semantic_type:type_name -> bytebase.v1.SemanticTypeSetting
+	28, // 10: bytebase.v1.SettingValue.ai:type_name -> bytebase.v1.AISetting
+	29, // 11: bytebase.v1.SettingValue.environment:type_name -> bytebase.v1.EnvironmentSetting
+	30, // 12: bytebase.v1.SettingValue.email:type_name -> bytebase.v1.EmailSetting
+	21, // 13: bytebase.v1.SettingValue.mcp:type_name -> bytebase.v1.MCPSetting
+	17, // 14: bytebase.v1.SettingValue.export:type_name -> bytebase.v1.ExportSetting
+	18, // 15: bytebase.v1.ExportSetting.sharepoint:type_name -> bytebase.v1.SharePointSetting
+	39, // 16: bytebase.v1.AppIMSetting.settings:type_name -> bytebase.v1.AppIMSetting.IMSetting
+	59, // 17: bytebase.v1.WorkspaceProfileSetting.refresh_token_duration:type_name -> google.protobuf.Duration
+	23, // 18: bytebase.v1.WorkspaceProfileSetting.announcement:type_name -> bytebase.v1.Announcement
+	59, // 19: bytebase.v1.WorkspaceProfileSetting.maximum_request_expiration:type_name -> google.protobuf.Duration
 	0,  // 20: bytebase.v1.WorkspaceProfileSetting.database_change_mode:type_name -> bytebase.v1.DatabaseChangeMode
-	57, // 21: bytebase.v1.WorkspaceProfileSetting.inactive_session_timeout:type_name -> google.protobuf.Duration
-	39, // 22: bytebase.v1.WorkspaceProfileSetting.password_restriction:type_name -> bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
-	57, // 23: bytebase.v1.WorkspaceProfileSetting.access_token_duration:type_name -> google.protobuf.Duration
-	57, // 24: bytebase.v1.WorkspaceProfileSetting.query_timeout:type_name -> google.protobuf.Duration
-	21, // 25: bytebase.v1.WorkspaceProfileSetting.sql_editor_custom_theme:type_name -> bytebase.v1.SQLEditorThemeSetting
-	57, // 26: bytebase.v1.WorkspaceProfileSetting.maximum_role_expiration:type_name -> google.protobuf.Duration
+	59, // 21: bytebase.v1.WorkspaceProfileSetting.inactive_session_timeout:type_name -> google.protobuf.Duration
+	40, // 22: bytebase.v1.WorkspaceProfileSetting.password_restriction:type_name -> bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
+	59, // 23: bytebase.v1.WorkspaceProfileSetting.access_token_duration:type_name -> google.protobuf.Duration
+	59, // 24: bytebase.v1.WorkspaceProfileSetting.query_timeout:type_name -> google.protobuf.Duration
+	22, // 25: bytebase.v1.WorkspaceProfileSetting.sql_editor_custom_theme:type_name -> bytebase.v1.SQLEditorThemeSetting
+	59, // 26: bytebase.v1.WorkspaceProfileSetting.maximum_role_expiration:type_name -> google.protobuf.Duration
 	2,  // 27: bytebase.v1.MCPSetting.capability:type_name -> bytebase.v1.MCPSetting.Capability
-	40, // 28: bytebase.v1.SQLEditorThemeSetting.tokens:type_name -> bytebase.v1.SQLEditorThemeSetting.TokensEntry
-	41, // 29: bytebase.v1.Announcement.theme:type_name -> bytebase.v1.Announcement.AnnouncementTheme
-	42, // 30: bytebase.v1.WorkspaceApprovalSetting.rules:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule
-	43, // 31: bytebase.v1.DataClassificationSetting.configs:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig
-	47, // 32: bytebase.v1.SemanticTypeSetting.types:type_name -> bytebase.v1.SemanticTypeSetting.SemanticType
-	48, // 33: bytebase.v1.Algorithm.full_mask:type_name -> bytebase.v1.Algorithm.FullMask
-	49, // 34: bytebase.v1.Algorithm.range_mask:type_name -> bytebase.v1.Algorithm.RangeMask
-	50, // 35: bytebase.v1.Algorithm.md5_mask:type_name -> bytebase.v1.Algorithm.MD5Mask
-	51, // 36: bytebase.v1.Algorithm.inner_outer_mask:type_name -> bytebase.v1.Algorithm.InnerOuterMask
-	5,  // 37: bytebase.v1.AISetting.provider:type_name -> bytebase.v1.AISetting.Provider
-	53, // 38: bytebase.v1.EnvironmentSetting.environments:type_name -> bytebase.v1.EnvironmentSetting.Environment
-	6,  // 39: bytebase.v1.EmailSetting.type:type_name -> bytebase.v1.EmailSetting.Type
-	55, // 40: bytebase.v1.EmailSetting.smtp:type_name -> bytebase.v1.EmailSetting.SMTPConfig
-	29, // 41: bytebase.v1.TestEmailSettingRequest.email_setting:type_name -> bytebase.v1.EmailSetting
-	58, // 42: bytebase.v1.AppIMSetting.IMSetting.type:type_name -> bytebase.v1.WebhookType
-	32, // 43: bytebase.v1.AppIMSetting.IMSetting.slack:type_name -> bytebase.v1.AppIMSetting.Slack
-	33, // 44: bytebase.v1.AppIMSetting.IMSetting.feishu:type_name -> bytebase.v1.AppIMSetting.Feishu
-	34, // 45: bytebase.v1.AppIMSetting.IMSetting.wecom:type_name -> bytebase.v1.AppIMSetting.Wecom
-	35, // 46: bytebase.v1.AppIMSetting.IMSetting.lark:type_name -> bytebase.v1.AppIMSetting.Lark
-	36, // 47: bytebase.v1.AppIMSetting.IMSetting.dingtalk:type_name -> bytebase.v1.AppIMSetting.DingTalk
-	37, // 48: bytebase.v1.AppIMSetting.IMSetting.teams:type_name -> bytebase.v1.AppIMSetting.Teams
-	57, // 49: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction.password_rotation:type_name -> google.protobuf.Duration
-	59, // 50: bytebase.v1.SQLEditorThemeSetting.TokensEntry.value:type_name -> google.type.Color
-	59, // 51: bytebase.v1.Announcement.AnnouncementTheme.background:type_name -> google.type.Color
-	59, // 52: bytebase.v1.Announcement.AnnouncementTheme.text:type_name -> google.type.Color
-	60, // 53: bytebase.v1.WorkspaceApprovalSetting.Rule.template:type_name -> bytebase.v1.ApprovalTemplate
-	61, // 54: bytebase.v1.WorkspaceApprovalSetting.Rule.condition:type_name -> google.type.Expr
-	3,  // 55: bytebase.v1.WorkspaceApprovalSetting.Rule.source:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule.Source
-	44, // 56: bytebase.v1.DataClassificationSetting.DataClassificationConfig.levels:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level
-	46, // 57: bytebase.v1.DataClassificationSetting.DataClassificationConfig.classification:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-	45, // 58: bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry.value:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification
-	26, // 59: bytebase.v1.SemanticTypeSetting.SemanticType.algorithm:type_name -> bytebase.v1.Algorithm
-	52, // 60: bytebase.v1.Algorithm.RangeMask.slices:type_name -> bytebase.v1.Algorithm.RangeMask.Slice
-	4,  // 61: bytebase.v1.Algorithm.InnerOuterMask.type:type_name -> bytebase.v1.Algorithm.InnerOuterMask.MaskType
-	54, // 62: bytebase.v1.EnvironmentSetting.Environment.tags:type_name -> bytebase.v1.EnvironmentSetting.Environment.TagsEntry
-	59, // 63: bytebase.v1.EnvironmentSetting.Environment.color:type_name -> google.type.Color
-	7,  // 64: bytebase.v1.EmailSetting.SMTPConfig.encryption:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Encryption
-	8,  // 65: bytebase.v1.EmailSetting.SMTPConfig.authentication:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Authentication
-	9,  // 66: bytebase.v1.SettingService.ListSettings:input_type -> bytebase.v1.ListSettingsRequest
-	11, // 67: bytebase.v1.SettingService.GetSetting:input_type -> bytebase.v1.GetSettingRequest
-	13, // 68: bytebase.v1.SettingService.UpdateSetting:input_type -> bytebase.v1.UpdateSettingRequest
-	30, // 69: bytebase.v1.SettingService.TestEmailSetting:input_type -> bytebase.v1.TestEmailSettingRequest
-	10, // 70: bytebase.v1.SettingService.ListSettings:output_type -> bytebase.v1.ListSettingsResponse
-	14, // 71: bytebase.v1.SettingService.GetSetting:output_type -> bytebase.v1.Setting
-	14, // 72: bytebase.v1.SettingService.UpdateSetting:output_type -> bytebase.v1.Setting
-	31, // 73: bytebase.v1.SettingService.TestEmailSetting:output_type -> bytebase.v1.TestEmailSettingResponse
-	70, // [70:74] is the sub-list for method output_type
-	66, // [66:70] is the sub-list for method input_type
-	66, // [66:66] is the sub-list for extension type_name
-	66, // [66:66] is the sub-list for extension extendee
-	0,  // [0:66] is the sub-list for field type_name
+	3,  // 28: bytebase.v1.MCPSetting.project_scope:type_name -> bytebase.v1.MCPSetting.ProjectScope
+	41, // 29: bytebase.v1.SQLEditorThemeSetting.tokens:type_name -> bytebase.v1.SQLEditorThemeSetting.TokensEntry
+	42, // 30: bytebase.v1.Announcement.theme:type_name -> bytebase.v1.Announcement.AnnouncementTheme
+	43, // 31: bytebase.v1.WorkspaceApprovalSetting.rules:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule
+	44, // 32: bytebase.v1.DataClassificationSetting.configs:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig
+	48, // 33: bytebase.v1.SemanticTypeSetting.types:type_name -> bytebase.v1.SemanticTypeSetting.SemanticType
+	49, // 34: bytebase.v1.Algorithm.full_mask:type_name -> bytebase.v1.Algorithm.FullMask
+	50, // 35: bytebase.v1.Algorithm.range_mask:type_name -> bytebase.v1.Algorithm.RangeMask
+	51, // 36: bytebase.v1.Algorithm.md5_mask:type_name -> bytebase.v1.Algorithm.MD5Mask
+	52, // 37: bytebase.v1.Algorithm.inner_outer_mask:type_name -> bytebase.v1.Algorithm.InnerOuterMask
+	53, // 38: bytebase.v1.Algorithm.sha256_mask:type_name -> bytebase.v1.Algorithm.SHA256Mask
+	6,  // 39: bytebase.v1.AISetting.provider:type_name -> bytebase.v1.AISetting.Provider
+	55, // 40: bytebase.v1.EnvironmentSetting.environments:type_name -> bytebase.v1.EnvironmentSetting.Environment
+	7,  // 41: bytebase.v1.EmailSetting.type:type_name -> bytebase.v1.EmailSetting.Type
+	57, // 42: bytebase.v1.EmailSetting.smtp:type_name -> bytebase.v1.EmailSetting.SMTPConfig
+	30, // 43: bytebase.v1.TestEmailSettingRequest.email_setting:type_name -> bytebase.v1.EmailSetting
+	60, // 44: bytebase.v1.AppIMSetting.IMSetting.type:type_name -> bytebase.v1.WebhookType
+	33, // 45: bytebase.v1.AppIMSetting.IMSetting.slack:type_name -> bytebase.v1.AppIMSetting.Slack
+	34, // 46: bytebase.v1.AppIMSetting.IMSetting.feishu:type_name -> bytebase.v1.AppIMSetting.Feishu
+	35, // 47: bytebase.v1.AppIMSetting.IMSetting.wecom:type_name -> bytebase.v1.AppIMSetting.Wecom
+	36, // 48: bytebase.v1.AppIMSetting.IMSetting.lark:type_name -> bytebase.v1.AppIMSetting.Lark
+	37, // 49: bytebase.v1.AppIMSetting.IMSetting.dingtalk:type_name -> bytebase.v1.AppIMSetting.DingTalk
+	38, // 50: bytebase.v1.AppIMSetting.IMSetting.teams:type_name -> bytebase.v1.AppIMSetting.Teams
+	59, // 51: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction.password_rotation:type_name -> google.protobuf.Duration
+	61, // 52: bytebase.v1.SQLEditorThemeSetting.TokensEntry.value:type_name -> google.type.Color
+	61, // 53: bytebase.v1.Announcement.AnnouncementTheme.background:type_name -> google.type.Color
+	61, // 54: bytebase.v1.Announcement.AnnouncementTheme.text:type_name -> google.type.Color
+	62, // 55: bytebase.v1.WorkspaceApprovalSetting.Rule.template:type_name -> bytebase.v1.ApprovalTemplate
+	63, // 56: bytebase.v1.WorkspaceApprovalSetting.Rule.condition:type_name -> google.type.Expr
+	4,  // 57: bytebase.v1.WorkspaceApprovalSetting.Rule.source:type_name -> bytebase.v1.WorkspaceApprovalSetting.Rule.Source
+	45, // 58: bytebase.v1.DataClassificationSetting.DataClassificationConfig.levels:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.Level
+	47, // 59: bytebase.v1.DataClassificationSetting.DataClassificationConfig.classification:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
+	46, // 60: bytebase.v1.DataClassificationSetting.DataClassificationConfig.ClassificationEntry.value:type_name -> bytebase.v1.DataClassificationSetting.DataClassificationConfig.DataClassification
+	27, // 61: bytebase.v1.SemanticTypeSetting.SemanticType.algorithm:type_name -> bytebase.v1.Algorithm
+	54, // 62: bytebase.v1.Algorithm.RangeMask.slices:type_name -> bytebase.v1.Algorithm.RangeMask.Slice
+	5,  // 63: bytebase.v1.Algorithm.InnerOuterMask.type:type_name -> bytebase.v1.Algorithm.InnerOuterMask.MaskType
+	56, // 64: bytebase.v1.EnvironmentSetting.Environment.tags:type_name -> bytebase.v1.EnvironmentSetting.Environment.TagsEntry
+	61, // 65: bytebase.v1.EnvironmentSetting.Environment.color:type_name -> google.type.Color
+	8,  // 66: bytebase.v1.EmailSetting.SMTPConfig.encryption:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Encryption
+	9,  // 67: bytebase.v1.EmailSetting.SMTPConfig.authentication:type_name -> bytebase.v1.EmailSetting.SMTPConfig.Authentication
+	10, // 68: bytebase.v1.SettingService.ListSettings:input_type -> bytebase.v1.ListSettingsRequest
+	12, // 69: bytebase.v1.SettingService.GetSetting:input_type -> bytebase.v1.GetSettingRequest
+	14, // 70: bytebase.v1.SettingService.UpdateSetting:input_type -> bytebase.v1.UpdateSettingRequest
+	31, // 71: bytebase.v1.SettingService.TestEmailSetting:input_type -> bytebase.v1.TestEmailSettingRequest
+	11, // 72: bytebase.v1.SettingService.ListSettings:output_type -> bytebase.v1.ListSettingsResponse
+	15, // 73: bytebase.v1.SettingService.GetSetting:output_type -> bytebase.v1.Setting
+	15, // 74: bytebase.v1.SettingService.UpdateSetting:output_type -> bytebase.v1.Setting
+	32, // 75: bytebase.v1.SettingService.TestEmailSetting:output_type -> bytebase.v1.TestEmailSettingResponse
+	72, // [72:76] is the sub-list for method output_type
+	68, // [68:72] is the sub-list for method input_type
+	68, // [68:68] is the sub-list for extension type_name
+	68, // [68:68] is the sub-list for extension extendee
+	0,  // [0:68] is the sub-list for field type_name
 }
 
 func init() { file_v1_setting_service_proto_init() }
@@ -4153,6 +4304,7 @@ func file_v1_setting_service_proto_init() {
 		(*Algorithm_RangeMask_)(nil),
 		(*Algorithm_Md5Mask)(nil),
 		(*Algorithm_InnerOuterMask_)(nil),
+		(*Algorithm_Sha256Mask)(nil),
 	}
 	file_v1_setting_service_proto_msgTypes[20].OneofWrappers = []any{
 		(*EmailSetting_Smtp)(nil),
@@ -4171,8 +4323,8 @@ func file_v1_setting_service_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_setting_service_proto_rawDesc), len(file_v1_setting_service_proto_rawDesc)),
-			NumEnums:      9,
-			NumMessages:   47,
+			NumEnums:      10,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

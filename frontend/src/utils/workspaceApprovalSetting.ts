@@ -17,7 +17,8 @@ import { displayRoleTitle } from "./role";
 
 // Convert proto WorkspaceApprovalSetting to local format
 export const resolveLocalApprovalConfig = async (
-  config: WorkspaceApprovalSetting
+  config: WorkspaceApprovalSetting,
+  parse = batchConvertCELStringToParsedExpr
 ): Promise<LocalApprovalConfig> => {
   const rules: LocalApprovalRule[] = [];
   const expressions: string[] = [];
@@ -48,7 +49,7 @@ export const resolveLocalApprovalConfig = async (
 
   // Parse CEL expressions in batch
   if (expressions.length > 0) {
-    const parsedExprs = await batchConvertCELStringToParsedExpr(expressions);
+    const parsedExprs = await parse(expressions);
     for (let i = 0; i < parsedExprs.length; i++) {
       const ruleIndex = ruleIndices[i];
       const parsed = parsedExprs[i];
@@ -85,14 +86,6 @@ export const buildWorkspaceApprovalSetting = async (
   return create(WorkspaceApprovalSettingSchema, {
     rules: protoRules,
   });
-};
-
-// Helper: Get rules filtered by source
-export const getRulesBySource = (
-  config: LocalApprovalConfig,
-  source: WorkspaceApprovalSetting_Rule_Source
-): LocalApprovalRule[] => {
-  return config.rules.filter((r) => r.source === source);
 };
 
 // Helper: Format approval flow for display

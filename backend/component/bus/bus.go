@@ -34,6 +34,7 @@ type PlanCheckRunRef struct {
 type Bus struct {
 	// ApprovalCheckChan signals when an issue needs approval template finding.
 	// Triggered by plan check completion, issue creation (if checks already done).
+	// The approval runner sweeps the store for issues whose signal was lost.
 	ApprovalCheckChan chan IssueRef
 
 	// RunningTaskRunsCancelFunc is the cancelFunc of running taskruns.
@@ -48,7 +49,7 @@ type Bus struct {
 	// scheduler: a task run was created and needs scheduling.
 	TaskRunPendingTickleChan chan int
 	// TaskRunRunningTickleChan is the tickler for the running task run
-	// scheduler: a task run became available and needs to be picked up.
+	// scheduler: a task run became available, or room to run one freed up.
 	//
 	// The two task run schedulers must not share one channel. A channel value is
 	// delivered to exactly one receiver, so a shared channel hands each wake-up

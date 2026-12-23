@@ -121,7 +121,6 @@ const mocks = vi.hoisted(() => {
       engine: 0,
     })),
     instanceV1SupportsTransactionMode: vi.fn(() => false),
-    getDefaultTransactionMode: vi.fn(() => false),
     getStatementSize: vi.fn(() => 0),
     getLocalSheetByName: vi.fn(() => ({
       contentSize: 0,
@@ -151,7 +150,8 @@ type IssueDetailDatabaseChangeViewComponent =
   typeof import("./IssueDetailDatabaseChangeView").IssueDetailDatabaseChangeView;
 let IssueDetailDatabaseChangeView: IssueDetailDatabaseChangeViewComponent;
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("lucide-react")>()),
   ChevronRight: mocks.ChevronRight,
   ExternalLink: mocks.ExternalLink,
   FolderTree: mocks.FolderTree,
@@ -271,7 +271,6 @@ vi.mock("@/utils", () => ({
   extractInstanceResourceName: mocks.extractInstanceResourceName,
   extractPlanUID: mocks.extractPlanUID,
   extractProjectResourceName: mocks.extractProjectResourceName,
-  getDefaultTransactionMode: mocks.getDefaultTransactionMode,
   getInstanceResource: mocks.getInstanceResource,
 }));
 
@@ -284,7 +283,10 @@ vi.mock("@/utils/v1/databaseGroup", () => ({
 }));
 
 vi.mock("@/utils/v1/instance", () => ({
+  BACKUP_AVAILABLE_ENGINES: [],
+  ISOLATION_LEVELS: [],
   instanceV1SupportsTransactionMode: mocks.instanceV1SupportsTransactionMode,
+  isolationLevelsForEngines: () => [],
 }));
 
 vi.mock("@/utils/v1/issue/plan", () => ({
@@ -306,7 +308,6 @@ vi.mock("../hooks/useIssueDetailSpecValidation", () => ({
 
 vi.mock("../utils/databaseChange", () => ({
   allowGhostForDatabase: mocks.allowGhostForDatabase,
-  BACKUP_AVAILABLE_ENGINES: [],
   getGhostConfig: mocks.getGhostConfig,
   isDatabaseChangeSpec: () => true,
   parseStatement: mocks.parseStatement,
@@ -400,6 +401,25 @@ beforeEach(async () => {
 });
 
 describe("IssueDetailDatabaseChangeView", () => {
+  test("uses a neutral shared warning for databases without an environment", async () => {
+    const { container, render, unmount } = renderIntoContainer(
+      <IssueDetailDatabaseChangeView onSelectedSpecIdChange={mocks.onSelectedSpecIdChange} selectedSpecId="spec-1" />
+    );
+    render();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const warning = container.querySelector('[role="alert"]');
+    expect(warning?.textContent).toContain("plan.targets.non-env-warning.one");
+    expect(warning?.classList.contains("text-main")).toBe(true);
+    expect(warning?.classList.contains("text-warning")).toBe(false);
+    expect(warning?.classList.contains("px-4")).toBe(true);
+    expect(warning?.classList.contains("py-3")).toBe(true);
+    expect(warning?.querySelectorAll("svg")).toHaveLength(1);
+    unmount();
+  });
+
   test("renders a database change issue without entering an update loop", () => {
     const { render, unmount } = renderIntoContainer(
       <IssueDetailDatabaseChangeView

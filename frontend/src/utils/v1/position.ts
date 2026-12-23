@@ -57,10 +57,3 @@ export function batchConvertPositionToMonacoPosition(
 
   return result;
 }
-
-export function convertPositionLineToMonacoLine(line: number) {
-  if (line < 1) {
-    return 1;
-  }
-  return line;
-}

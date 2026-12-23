@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -7,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   sqlReviewV2: { value: true },
   fetchReviewPolicyList: vi.fn(),
   standardRules: {
-    rules: [],
+    rules: undefined,
+    readFailed: false,
+    reload: vi.fn(),
+    canEdit: true,
     setRules: vi.fn(),
     isDirty: false,
     saving: false,
@@ -29,39 +39,64 @@ const mocks = vi.hoisted(() => ({
     revert: vi.fn(),
     save: vi.fn(),
   },
-  aiReviewPolicyEnabled: vi.fn(),
   pushNotification: vi.fn(),
   useUnsavedChangesGuard: vi.fn(),
+  policies: [] as {
+    id: string;
+    name: string;
+    resources: string[];
+    ruleList: unknown[];
+    enforce: boolean;
+  }[],
+  removeReviewPolicy: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  initReactI18next: { type: "3rdParty", init: () => {} },
+  useTranslation: () => ({
+    t: (key: string, params?: { name?: string }) =>
+      key === "sql-review.delete-policy-title"
+        ? `${key}: ${params?.name}`
+        : key,
+  }),
 }));
 
 vi.mock("@/utils/featureGates", () => ({
   sqlReviewV2Enabled: () => mocks.sqlReviewV2.value,
+  devSqlReviewVersion: () => (mocks.sqlReviewV2.value ? "v2" : "v1"),
+  setDevSqlReviewVersion: vi.fn(),
 }));
 
-vi.mock("./SQLReviewStandardRulesSection", () => ({
-  SQLReviewStandardRulesSection: () => <div>standard-rules-section</div>,
+vi.mock("./SQLReviewStandardRulesSection", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./SQLReviewStandardRulesSection")>()),
   useWorkspaceStandardRules: () => mocks.standardRules,
 }));
 
-vi.mock("./SQLReviewVersionSwitch", () => ({
-  SQLReviewVersionSwitch: () => <div>version-switch</div>,
+vi.mock("@/hooks/useAppState", () => ({
+  useWorkspaceResourceName: () => "workspaces/ws",
+}));
+
+vi.mock("@/stores/app", () => ({
+  useAppStore: { getState: () => ({ upsertPolicy: vi.fn() }) },
 }));
 
 vi.mock("./SQLReviewAIReviewSection", () => ({
-  SQLReviewAIReviewSection: () => <div>ai-review-section</div>,
+  SQLReviewAIReviewSection: ({
+    standardRules = true,
+  }: {
+    standardRules?: boolean;
+  }) => (
+    <div data-standard-rules={String(standardRules)}>ai-review-section</div>
+  ),
   useWorkspaceAIReview: () => mocks.aiReview,
-  useWorkspaceReviewAIPolicy: (enabled: boolean) => {
-    mocks.aiReviewPolicyEnabled(enabled);
-    return mocks.aiReviewPolicy;
-  },
+  useWorkspaceReviewAIPolicy: () => mocks.aiReviewPolicy,
 }));
 
 vi.mock("@/stores/sqlReview", () => {
-  const useSQLReviewStore = () => ({ reviewPolicyList: [] });
+  const useSQLReviewStore = () => ({
+    reviewPolicyList: mocks.policies,
+    removeReviewPolicy: mocks.removeReviewPolicy,
+  });
   useSQLReviewStore.getState = () => ({
     fetchReviewPolicyList: mocks.fetchReviewPolicyList,
   });
@@ -111,16 +146,131 @@ describe("SQLReviewPage", () => {
     mocks.aiReviewPolicy.error = undefined;
     mocks.aiReview.aiEnabled = true;
     mocks.aiReview.enabled = true;
-    mocks.aiReviewPolicyEnabled.mockReset();
     mocks.pushNotification.mockReset();
     mocks.useUnsavedChangesGuard.mockReset();
+    mocks.policies = [];
+    mocks.removeReviewPolicy.mockReset().mockResolvedValue(undefined);
+  });
+
+  describe("deleting a review policy", () => {
+    beforeEach(() => {
+      mocks.sqlReviewV2.value = false;
+      mocks.policies = [
+        {
+          id: "reviewConfigs/prod",
+          name: "Prod policy",
+          resources: [],
+          ruleList: [],
+          enforce: true,
+        },
+      ];
+    });
+
+    // The table and the narrow-screen cards each have a delete button.
+    const askToDelete = () =>
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "common.delete" })[0]
+      );
+
+    test("asks in a contextual confirmation naming the policy, then deletes it", async () => {
+      render(<SQLReviewPage />);
+
+      askToDelete();
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("sql-review.delete-policy-title");
+      expect(dialog).toHaveTextContent("sql-review.delete-description");
+      expect(mocks.removeReviewPolicy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "common.delete" })
+        );
+      });
+
+      expect(mocks.removeReviewPolicy).toHaveBeenCalledExactlyOnceWith(
+        "reviewConfigs/prod"
+      );
+      expect(mocks.pushNotification).toHaveBeenCalledOnce();
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      );
+    });
+
+    test("deletes nothing when the dialog is canceled", async () => {
+      render(<SQLReviewPage />);
+
+      askToDelete();
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "common.cancel" })
+      );
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      );
+      expect(mocks.removeReviewPolicy).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["desktop", 0, 1],
+      ["mobile", 2, 3],
+    ] as const)("keeps the reviewed policy through a pending %s failure and retry", async (_, firstIndex, secondIndex) => {
+      mocks.policies.push({
+        ...mocks.policies[0],
+        id: "reviewConfigs/other",
+        name: "Other policy",
+      });
+      let rejectDelete!: (error: Error) => void;
+      mocks.removeReviewPolicy.mockImplementationOnce(() => new Promise<void>((_, reject) => {
+        rejectDelete = reject;
+      }));
+      render(<SQLReviewPage />);
+      const triggers = screen.getAllByRole("button", { name: "common.delete" });
+      const first = triggers[firstIndex];
+      const second = triggers[secondIndex];
+      fireEvent.click(first);
+      const dialog = await screen.findByRole("dialog", { name: "sql-review.delete-policy-title: Prod policy" });
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
+      });
+      expect(dialog).toHaveAttribute("aria-busy", "true");
+
+      await act(async () => {
+        fireEvent.pointerDown(second);
+        fireEvent.pointerUp(second);
+        fireEvent.click(second);
+        rejectDelete(new Error("Delete failed"));
+      });
+
+      expect(dialog).toHaveAccessibleName("sql-review.delete-policy-title: Prod policy");
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("common.failed");
+      expect(mocks.removeReviewPolicy).toHaveBeenCalledExactlyOnceWith("reviewConfigs/prod");
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "common.delete" }));
+      });
+      expect(mocks.removeReviewPolicy.mock.calls.map(([id]) => id)).toEqual([
+        "reviewConfigs/prod", "reviewConfigs/prod",
+      ]);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      fireEvent.click(second);
+      const next = await screen.findByRole("dialog", { name: "sql-review.delete-policy-title: Other policy" });
+      await act(async () => {
+        fireEvent.click(within(next).getByRole("button", { name: "common.delete" }));
+      });
+      expect(mocks.removeReviewPolicy).toHaveBeenLastCalledWith("reviewConfigs/other");
+    });
   });
 
   test("shows the standard rules and the AI review under SQL Review V2", () => {
     mocks.sqlReviewV2.value = true;
     render(<SQLReviewPage />);
 
-    expect(screen.getByText("standard-rules-section")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        name: /^sql-review\.standard-rules\.self/,
+      })
+    ).toBeInTheDocument();
     expect(screen.getByText("ai-review-section")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "common.update" })
@@ -128,7 +278,10 @@ describe("SQLReviewPage", () => {
     expect(screen.queryByText("sql-review.description")).not.toBeInTheDocument();
     expect(screen.queryByText("common.create")).not.toBeInTheDocument();
     expect(mocks.fetchReviewPolicyList).not.toHaveBeenCalled();
-    expect(mocks.aiReviewPolicyEnabled).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText("ai-review-section")).toHaveAttribute(
+      "data-standard-rules",
+      "true"
+    );
   });
 
   test("uses the normal workspace page width for SQL Review V2", () => {
@@ -136,51 +289,117 @@ describe("SQLReviewPage", () => {
     const { container } = render(<SQLReviewPage />);
 
     expect(
-      screen.getByText("standard-rules-section").parentElement
+      screen.getByRole("heading", {
+        name: /^sql-review\.standard-rules\.self/,
+      }).parentElement
     ).not.toHaveClass("mx-auto", "max-w-3xl");
     expect(
       container.querySelector('[data-slot="workspace-page-layout"]')
-    ).toContainElement(screen.getByText("standard-rules-section"));
+    ).toContainElement(
+      screen.getByRole("heading", {
+        name: /^sql-review\.standard-rules\.self/,
+      })
+    );
   });
 
-  test("keeps the v1 review policies without SQL Review V2", () => {
+  test("keeps the v1 review policies without SQL Review V2, with the AI review beside them", () => {
     mocks.sqlReviewV2.value = false;
     render(<SQLReviewPage />);
 
     expect(
-      screen.queryByText("standard-rules-section")
+      screen.queryByRole("heading", {
+        name: /^sql-review\.standard-rules\.self/,
+      })
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("ai-review-section")).not.toBeInTheDocument();
+    expect(screen.getByText("sql-review.policies")).toBeInTheDocument();
     expect(screen.getByText("sql-review.description")).toBeInTheDocument();
     expect(screen.getAllByText("common.create").length).toBeGreaterThan(0);
     expect(mocks.fetchReviewPolicyList).toHaveBeenCalledTimes(1);
-    expect(mocks.aiReviewPolicyEnabled).toHaveBeenLastCalledWith(false);
+    expect(screen.getByText("ai-review-section")).toHaveAttribute(
+      "data-standard-rules",
+      "false"
+    );
+  });
+
+  test("uses the workspace page width for the V1 policies, AI review, and footer", () => {
+    mocks.sqlReviewV2.value = false;
+    mocks.aiReview.isDirty = true;
+    const { container } = render(<SQLReviewPage />);
+    const page = container.querySelector(
+      '[data-slot="workspace-page-layout"]'
+    );
+    const policies = screen
+      .getByRole("heading", { name: /^sql-review\.policies/ })
+      .closest('[data-slot="form-section"]');
+    const content = policies?.parentElement ?? null;
+    const footer = container.querySelector(
+      '[data-slot="sticky-action-footer-content"]'
+    );
+
+    expect(page).toContainElement(content);
+    expect(content).toContainElement(screen.getByText("ai-review-section"));
+    expect(content).toHaveClass("w-full");
+    expect(content).not.toHaveClass("mx-auto");
+    expect(content).not.toHaveClass("max-w-6xl");
+    expect(footer).not.toHaveClass("mx-auto");
+    expect(footer).not.toHaveClass("max-w-6xl");
+  });
+
+  test("the footer saves the AI review beside the v1 review policies", async () => {
+    mocks.sqlReviewV2.value = false;
+    mocks.aiReview.isDirty = true;
+    render(<SQLReviewPage />);
+
+    await update();
+
+    expect(mocks.aiReview.save).toHaveBeenCalledTimes(1);
+    expect(mocks.pushNotification).toHaveBeenCalledTimes(1);
   });
 
   test.each([
     true,
     false,
-  ])("offers the SQL Review version switch on a dev build (V2: %s)", (v2) => {
+  ])("keeps dev-only version controls in the section heading (V2: %s)", (v2) => {
     mocks.sqlReviewV2.value = v2;
     render(<SQLReviewPage />);
 
-    expect(screen.getByText("version-switch")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", {
+      name: v2 ? /^sql-review\.standard-rules\.self/ : /^sql-review\.policies/,
+    });
+    expect(heading).toHaveAccessibleName(
+      v2
+        ? "sql-review.standard-rules.self sql-review.version-switch.v2"
+        : "sql-review.policies sql-review.version-switch.v1"
+    );
+    const action = screen.getByRole("button", {
+      name: v2
+        ? "sql-review.version-switch.to-v1.confirm"
+        : "sql-review.version-switch.to-v2.confirm",
+    });
+    expect(
+      within(heading).getByText(
+        v2 ? "sql-review.version-switch.v2" : "sql-review.version-switch.v1"
+      )
+    ).toBeInTheDocument();
+    expect(heading).not.toContainElement(action);
+    expect(
+      heading.closest('[data-slot="form-section-heading-row"]')
+    ).toContainElement(action);
+    expect(
+      screen.queryByRole("region", {
+        name: "sql-review.version-switch.self",
+      })
+    ).not.toBeInTheDocument();
   });
 
-  test("leaves the SQL Review version switch out of a release build", () => {
+  test.each([true, false])("leaves version controls out of a release build (V2: %s)", (v2) => {
     mocks.dev.value = false;
-    mocks.sqlReviewV2.value = false;
+    mocks.sqlReviewV2.value = v2;
     render(<SQLReviewPage />);
 
-    expect(screen.queryByText("version-switch")).not.toBeInTheDocument();
-  });
-
-  test("keeps the review policy draft mounted while AI is unavailable", () => {
-    mocks.sqlReviewV2.value = true;
-    mocks.aiReview.aiEnabled = false;
-    render(<SQLReviewPage />);
-
-    expect(mocks.aiReviewPolicyEnabled).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByText("sql-review.version-switch.v1")).not.toBeInTheDocument();
+    expect(screen.queryByText("sql-review.version-switch.v2")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /sql-review\.version-switch\.to-v[12]\.confirm/ })).not.toBeInTheDocument();
   });
 
   test("the footer saves the AI review policy when only it changed", async () => {

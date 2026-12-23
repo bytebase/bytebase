@@ -245,7 +245,7 @@ func openRecoveryBackend(ctx context.Context) (*recoveryBackend, error) {
 		return nil, err
 	}
 	if !profile.UseEmbedDB() {
-		stores, err := store.New(ctx, profile.PgURL, false)
+		stores, err := store.New(ctx, profile.PgURL)
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to connect to external metadata database")
 		}
@@ -253,7 +253,7 @@ func openRecoveryBackend(ctx context.Context) (*recoveryBackend, error) {
 	}
 
 	pgURL := fmt.Sprintf("host=%s port=%d user=bb database=bb", postgres.GetPostgresSocketDir(), profile.DatastorePort)
-	stores, connectErr := store.New(ctx, pgURL, false)
+	stores, connectErr := store.New(ctx, pgURL)
 	if connectErr == nil {
 		return newRecoveryBackend(stores, nil), nil
 	}
@@ -272,7 +272,7 @@ func openRecoveryBackend(ctx context.Context) (*recoveryBackend, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to start embedded metadata database")
 	}
-	stores, err = store.New(ctx, pgURL, false)
+	stores, err = store.New(ctx, pgURL)
 	if err != nil {
 		stopEmbeddedPostgres()
 		return nil, errors.Wrap(err, "failed to connect to embedded metadata database")
@@ -545,7 +545,7 @@ func resetUserPassword(
 	if addResult.Changed {
 		granted = "was added as"
 	}
-	fmt.Fprintf(output, "User %s %s %s (%s). Live within one minute.\n", result.Email, granted, role.Title, role.Name)
+	fmt.Fprintf(output, "User %s %s %s (%s). Live now.\n", result.Email, granted, role.Title, role.Name)
 	if addErr != nil {
 		fmt.Fprintf(output, "Warning: %v\n", addErr)
 	}
@@ -606,11 +606,11 @@ func selectRecoveryRole(ctx context.Context, reader *bufio.Reader, output io.Wri
 }
 
 func printPasswordSigninEnabled(output io.Writer) {
-	fmt.Fprintln(output, "Password sign-in is enabled. Live within one minute.")
+	fmt.Fprintln(output, "Password sign-in is enabled. Live now.")
 }
 
 func printPasswordResetSuccess(output io.Writer, email string) {
-	fmt.Fprintf(output, "Password updated for user %s. Live within one minute.\n", email)
+	fmt.Fprintf(output, "Password updated for user %s. Live now.\n", email)
 }
 
 func isRecoveryConfirmed(value string) bool {

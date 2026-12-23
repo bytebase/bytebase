@@ -18,9 +18,12 @@ import {
   GetProjectRequestSchema,
   type Project,
 } from "@/types/proto-es/v1/project_service_pb";
+import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { UpdateUserRequestSchema } from "@/types/proto-es/v1/user_service_pb";
 import { WorkspaceSchema } from "@/types/proto-es/v1/workspace_service_pb";
 import { getUserEmailInBinding } from "@/types/v1/user";
+import { capacityFromError } from "@/utils/capacity";
+import { type InviteSeats, inviteSeats } from "./inviteEmails";
 
 export type SetupFinishStage = "names" | "project" | "sample" | "invitees";
 
@@ -53,9 +56,6 @@ type Superseded = () => boolean;
 
 type SetupFinishInput = SetupNames & {
   ownerEmail: string;
-  // Self-hosted may leave the project for later (D12): nothing past the names
-  // is written then.
-  withoutProject: boolean;
   projectTitle: string;
   projectId: string;
   // The project an earlier attempt created.
@@ -70,12 +70,13 @@ type SetupFinishInput = SetupNames & {
 };
 
 type SetupFinishResult =
-  | { ok: true; project: string | undefined }
+  | { ok: true; project: string }
   | {
       ok: false;
       stage: SetupFinishStage;
-      error: unknown;
+      error?: unknown;
       refusal?: ProjectIdRefusal;
+      seats?: InviteSeats;
     }
   // The attempt stopped because this tab no longer holds setup.
   | { ok: false; superseded: true };
@@ -93,8 +94,8 @@ const INVITEE_PROJECT_ROLES: string[] = [
   PresetRoleType.SQL_EDITOR_EXPORTER,
 ];
 
-// Screen 1's two names. The name is optional, and an empty one is not saved
-// over the account's.
+// Screen 1's names. An empty one is not saved: the person's when the wizard
+// does not ask it, the workspace's when a skip leaves the field emptied.
 export const saveSetupNames = async (
   names: SetupNames,
   superseded: Superseded
@@ -109,7 +110,9 @@ export const saveSetupNames = async (
       REPORT
     );
   }
-  if (names.workspaceName && !superseded()) {
+  // The server refuses an empty title; a skip with the field emptied keeps the
+  // name the workspace has.
+  if (names.workspaceName && names.workspaceTitle && !superseded()) {
     await store.updateWorkspace(
       create(WorkspaceSchema, {
         name: names.workspaceName,
@@ -328,12 +331,43 @@ const commitSetup = async (
 ): Promise<SetupFinishResult> => {
   const store = useAppStore.getState();
 
+  // Project grants precede workspace invitations. Recheck before either write;
+  // only the workspace IAM transaction can reserve seats against concurrent edits.
+  if (
+    input.invitees.length &&
+    (!store.subscription || store.subscription.plan === PlanType.CLOUD)
+  ) {
+    try {
+      const subscription = await store.refreshSubscription();
+      if (!subscription) return { ok: false, stage: "invitees" };
+      if (subscription.plan === PlanType.CLOUD) {
+        const [info] = await Promise.all([
+          store.refreshServerInfo(),
+          store.fetchWorkspaceIamPolicy(false, REPORT),
+        ]);
+        if (!info) return { ok: false, stage: "invitees" };
+        const current = useAppStore.getState();
+        const seats = inviteSeats(
+          input.invitees,
+          current.workspaceUserMapToRoles(),
+          info.userCountInIam,
+          current.userCountLimit()
+        );
+        if (seats.needed > seats.available) {
+          return { ok: false, stage: "invitees", seats };
+        }
+      }
+    } catch (error) {
+      return { ok: false, stage: "invitees", error };
+    }
+    if (input.superseded()) return SUPERSEDED;
+  }
+
   try {
     await saveSetupNames(input, input.superseded);
   } catch (error) {
     return { ok: false, stage: "names", error };
   }
-  if (input.withoutProject) return { ok: true, project: undefined };
 
   let project = input.createdProject;
   if (!project) {
@@ -389,6 +423,21 @@ const commitSetup = async (
       await addWorkspaceMembers(input.invitees);
     }
   } catch (error) {
+    const capacity = capacityFromError(error);
+    if (
+      capacity?.resource === "seats" &&
+      useAppStore.getState().subscription?.plan === PlanType.CLOUD
+    ) {
+      return {
+        ok: false,
+        stage: "invitees",
+        error,
+        seats: {
+          needed: capacity.increase,
+          available: Math.max(0, capacity.limit - capacity.count),
+        },
+      };
+    }
     return { ok: false, stage: "invitees", error };
   }
 

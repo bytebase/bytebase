@@ -33,8 +33,7 @@ service WorkloadIdentityService {
     option (bytebase.v1.permission) = "bb.workloadIdentities.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = MINTS_CREDENTIAL_FOR_OTHERS;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Gets a workload identity by name.
@@ -44,8 +43,7 @@ service WorkloadIdentityService {
     option (google.api.method_signature) = "name";
     option (bytebase.v1.permission) = "bb.workloadIdentities.get";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Lists workload identities.
@@ -59,8 +57,7 @@ service WorkloadIdentityService {
     option (google.api.method_signature) = "parent";
     option (bytebase.v1.permission) = "bb.workloadIdentities.list";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Updates a workload identity.
@@ -215,7 +212,7 @@ message ListWorkloadIdentitiesRequest {
   //
   // Supported filter:
   // - name: the workload identity name, support "==" and ".contains()" operator.
-  // - email: the workload identity email, support "==" and ".contains()" operator.
+  // - email: the workload identity email, support "==", "in [xx]" and ".contains()" operator.
   // - state: check State enum for values, support "==" operator.
   //
   // For example:
@@ -223,6 +220,7 @@ message ListWorkloadIdentitiesRequest {
   // name.contains("ed")
   // state == "DELETED"
   // email == "ed@workload.bytebase.com"
+  // email in ["ed@workload.bytebase.com"]
   // email.contains("ed")
   string filter = 5;
 }

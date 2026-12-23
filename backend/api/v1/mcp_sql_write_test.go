@@ -31,7 +31,9 @@ func TestMCPStatementIsRead(t *testing.T) {
 		{name: "a MongoDB write", engine: storepb.Engine_MONGODB, statement: unclassifiedEngineWrites[storepb.Engine_MONGODB]},
 		{name: "an Elasticsearch read", engine: storepb.Engine_ELASTICSEARCH, statement: "GET /employee/_search\n{\"query\":{\"match_all\":{}}}", read: true},
 		{name: "an Elasticsearch write", engine: storepb.Engine_ELASTICSEARCH, statement: unclassifiedEngineWrites[storepb.Engine_ELASTICSEARCH]},
-		{name: "a Databricks read", engine: storepb.Engine_DATABRICKS, statement: "SELECT 1"},
+		{name: "a Databricks read", engine: storepb.Engine_DATABRICKS, statement: "SELECT 1", read: true},
+		{name: "a Databricks write", engine: storepb.Engine_DATABRICKS, statement: "DROP TABLE employee"},
+		{name: "an engine Bytebase cannot classify", engine: storepb.Engine_ENGINE_UNSPECIFIED, statement: "SELECT 1"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			require.Equal(t, row.read, mcpStatementIsRead(context.Background(), row.engine, row.statement))

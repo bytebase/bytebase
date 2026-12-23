@@ -1,5 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { renderHook } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import {
   PROJECT_V1_ROUTE_PLAN_DETAIL,
@@ -9,13 +8,7 @@ import {
   PROJECT_V1_ROUTE_PLAN_ROLLOUT_STAGE,
   PROJECT_V1_ROUTE_PLAN_ROLLOUT_TASK,
 } from "@/app/router/handles";
-import { PlanDetailStoreProvider } from "../../shared/stores/PlanDetailStoreProvider";
-import { usePlanDetailStore } from "../../shared/stores/usePlanDetailStore";
 import { useRouteSelection } from "./useRouteSelection";
-
-const wrapper = ({ children }: { children: ReactNode }) => (
-  <PlanDetailStoreProvider>{children}</PlanDetailStoreProvider>
-);
 
 type RouteSelectionParams = Parameters<typeof useRouteSelection>[0];
 
@@ -23,23 +16,9 @@ const renderSelection = (initialProps: RouteSelectionParams) =>
   renderHook(
     (params: RouteSelectionParams) => {
       const route = useRouteSelection(params);
-      const routePhase = usePlanDetailStore((state) => state.routePhase);
-      const selectedStageId = usePlanDetailStore(
-        (state) => state.selectedStageId
-      );
-      const selectedTaskName = usePlanDetailStore(
-        (state) => state.selectedTaskName
-      );
-      return {
-        route,
-        store: {
-          routePhase,
-          selectedStageId,
-          selectedTaskName,
-        },
-      };
+      return { route };
     },
-    { initialProps, wrapper }
+    { initialProps }
   );
 
 describe("useRouteSelection", () => {
@@ -120,23 +99,16 @@ describe("useRouteSelection", () => {
     },
   ] as const)(
     "derives the owning phase and identity for $name",
-    async ({ expected, params }) => {
+    ({ expected, params }) => {
       const { result } = renderSelection(params);
 
       expect(result.current.route).toEqual(expected);
-      await waitFor(() =>
-        expect(result.current.store).toEqual({
-          routePhase: expected.phase,
-          selectedStageId: expected.stageId,
-          selectedTaskName: expected.taskId,
-        })
-      );
     }
   );
 
   test.each(["changes", "review", "deploy"] as const)(
     "accepts the legacy %s phase only on the plan root",
-    async (phase) => {
+    (phase) => {
       const { result } = renderSelection({
         routeName: PROJECT_V1_ROUTE_PLAN_DETAIL,
         routeQuery: { phase },
@@ -149,13 +121,10 @@ describe("useRouteSelection", () => {
         stageId: undefined,
         taskId: undefined,
       });
-      await waitFor(() =>
-        expect(result.current.store.routePhase).toBe(phase)
-      );
     }
   );
 
-  test("ignores contradictory legacy selectors on a resource path", async () => {
+  test("ignores contradictory legacy selectors on a resource path", () => {
     const { result } = renderSelection({
       routeName: PROJECT_V1_ROUTE_PLAN_DETAIL_SPEC_DETAIL,
       routeQuery: {
@@ -176,13 +145,6 @@ describe("useRouteSelection", () => {
       stageId: undefined,
       taskId: undefined,
     });
-    await waitFor(() =>
-      expect(result.current.store).toEqual({
-        routePhase: "changes",
-        selectedStageId: undefined,
-        selectedTaskName: undefined,
-      })
-    );
   });
 
   test.each([
@@ -241,24 +203,17 @@ describe("useRouteSelection", () => {
     },
   ] as const)(
     "applies legacy selector precedence when $name",
-    async ({ expected, routeQuery }) => {
+    ({ expected, routeQuery }) => {
       const { result } = renderSelection({
         routeName: PROJECT_V1_ROUTE_PLAN_DETAIL,
         routeQuery,
       });
 
       expect(result.current.route).toEqual(expected);
-      await waitFor(() =>
-        expect(result.current.store).toEqual({
-          routePhase: expected.phase,
-          selectedStageId: expected.stageId,
-          selectedTaskName: expected.taskId,
-        })
-      );
     }
   );
 
-  test("uses the task identity while canonicalizing its owning stage", async () => {
+  test("uses the task identity while canonicalizing its owning stage", () => {
     const { result, rerender } = renderSelection({
       routeName: PROJECT_V1_ROUTE_PLAN_ROLLOUT_TASK,
       routeQuery: {},
@@ -276,25 +231,15 @@ describe("useRouteSelection", () => {
     });
 
     expect(result.current.route.selectionKey).toBe("task:42");
-    await waitFor(() =>
-      expect(result.current.store).toEqual({
-        routePhase: "deploy",
-        selectedStageId: "prod",
-        selectedTaskName: "42",
-      })
-    );
   });
 
-  test("clears resource selection when returning to the plain plan root", async () => {
+  test("clears resource selection when returning to the plain plan root", () => {
     const { result, rerender } = renderSelection({
       routeName: PROJECT_V1_ROUTE_PLAN_ROLLOUT_TASK,
       routeQuery: {},
       stageId: "prod",
       taskId: "42",
     });
-    await waitFor(() =>
-      expect(result.current.store.selectedTaskName).toBe("42")
-    );
 
     rerender({
       routeName: PROJECT_V1_ROUTE_PLAN_DETAIL,
@@ -308,12 +253,5 @@ describe("useRouteSelection", () => {
       stageId: undefined,
       taskId: undefined,
     });
-    await waitFor(() =>
-      expect(result.current.store).toEqual({
-        routePhase: undefined,
-        selectedStageId: undefined,
-        selectedTaskName: undefined,
-      })
-    );
   });
 });

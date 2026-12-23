@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import enUS from "@/locales/en-US.json";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import {
@@ -31,7 +32,15 @@ vi.mock("react-i18next", () => ({
     init: vi.fn(),
     type: "3rdParty",
   },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => {
+      if (key === "common.copy-row") return enUS.common["copy-row"];
+      if (key === "sql-editor.result-detail.copy-row") {
+        return enUS["sql-editor"]["result-detail"]["copy-row"];
+      }
+      return key;
+    },
+  }),
 }));
 
 vi.mock("@/stores/app", () => {
@@ -47,7 +56,7 @@ vi.mock("@/stores/app", () => {
 });
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, render }: { children: React.ReactNode; render?: React.ReactNode }) => <>{children ?? render}</>,
 }));
 
 vi.mock("@/modules/sql-editor/components/MaskingReasonPopover", () => ({
@@ -197,21 +206,11 @@ const flushAsyncRender = async () => {
   });
 };
 
-const waitForAssertion = async (assertion: () => void) => {
-  let lastError: unknown;
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
+const waitForAssertion = (assertion: () => void) =>
+  vi.waitFor(async () => {
     await flushAsyncRender();
-    try {
-      assertion();
-      return;
-    } catch (err) {
-      lastError = err;
-      await new Promise((resolve) => window.setTimeout(resolve, 10));
-    }
-  }
-  throw lastError;
-};
+    assertion();
+  });
 
 const getDetailSearchControl = (input: HTMLInputElement) => {
   const searchControl = input.parentElement;
@@ -245,6 +244,55 @@ afterEach(() => {
 });
 
 describe("DetailPanel", () => {
+  test("keeps JSON Format and Copy in a stable square toolbar group", () => {
+    const { render, unmount } = renderIntoContainer(<TestDetailPanel />);
+    render();
+
+    const formatButton = document.body.querySelector(".lucide-braces")?.closest("button");
+    const copyButton = document.body.querySelector('button[aria-label="common.copy-value"]');
+    expect(formatButton).toHaveClass("h-7", "rounded-xs");
+    expect(formatButton).toHaveAttribute("aria-pressed", "false");
+    expect(formatButton).not.toHaveClass("px-1.5");
+    expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(formatButton?.parentElement).toBe(copyButton?.parentElement);
+    expect(copyButton?.parentElement).toHaveClass("gap-2");
+
+    act(() => {
+      formatButton?.click();
+    });
+    expect(formatButton).toHaveAttribute("aria-pressed", "true");
+    expect(formatButton).toHaveClass("h-7", "bg-selected", "text-selected-text");
+    expect(formatButton).not.toHaveClass("px-1.5");
+    expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
+
+    unmount();
+  });
+
+  test("gives Binary Format the same toolbar density as its Copy sibling", () => {
+    const binaryRows: ResultTableRow[] = [{
+      key: 0,
+      item: create(QueryRowSchema, {
+        values: [create(RowValueSchema, {
+          kind: { case: "bytesValue", value: new Uint8Array([1, 2, 3]) },
+        })],
+      }),
+    }];
+    const { render, unmount } = renderIntoContainer(
+      <TestDetailPanel panelRows={binaryRows} panelColumns={[{ id: "payload", name: "payload", columnType: "bytea" }]} />
+    );
+    render();
+
+    const formatButton = document.body.querySelector(".lucide-code")?.closest("button");
+    const copyButton = document.body.querySelector('button[aria-label="common.copy-value"]');
+    expect(formatButton).toHaveClass("h-7", "rounded-xs");
+    expect(formatButton).not.toHaveClass("ml-1", "rounded-full");
+    expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
+    expect(formatButton?.parentElement).toBe(copyButton?.parentElement);
+    expect(copyButton?.parentElement).toHaveClass("gap-2");
+
+    unmount();
+  });
+
   test("keeps allowed drawer text selectable", () => {
     const { render, unmount } = renderIntoContainer(<TestDetailPanel />);
     render();
@@ -254,6 +302,11 @@ describe("DetailPanel", () => {
     );
     expect(document.body.textContent).toContain("common.column:payload");
     expect(getDetailContentRegion().className).toContain("select-text");
+    const copyButton = document.body.querySelector(
+      'button[aria-label="common.copy-value"]'
+    );
+    expect(copyButton).toHaveClass("h-7");
+    expect(copyButton?.querySelector("svg")).toHaveAttribute("width", "16");
 
     unmount();
   });
@@ -265,6 +318,9 @@ describe("DetailPanel", () => {
     render();
 
     expect(getDetailContentRegion().className).toContain("select-none");
+    expect(
+      document.body.querySelector('button[aria-label="common.copy-value"]')
+    ).toBeNull();
 
     unmount();
   });
@@ -519,6 +575,9 @@ describe("DetailPanel", () => {
       expect(contentRegion.textContent).toContain("dark");
     });
     expect(document.body.querySelector(".lucide-braces")).toBeNull();
+    expect(
+      document.body.querySelector('button[aria-label="common.copy-document"]')
+    ).not.toBeNull();
 
     unmount();
   });
@@ -557,13 +616,16 @@ describe("DetailPanel", () => {
     unmount();
   });
 
-  test("shows every column and value for a relational table row", () => {
+  test("shows and copies relational row details without promising JSON", async () => {
+    const expressionColumnName =
+      "JSON_SET(document, '$.name', 'sample_value_with_a_long_expression_derived_column_label_that_must_not_obscure_the_result')";
     const rowColumns: ResultTableColumn[] = [
       { id: "id", name: "id", columnType: "TEXT" },
       { id: "name-1", name: "name", columnType: "TEXT" },
       { id: "name-2", name: "name", columnType: "TEXT" },
       { id: "environment", name: "environment", columnType: "TEXT" },
       { id: "optional", name: "optional", columnType: "TEXT" },
+      { id: "expression", name: expressionColumnName, columnType: "JSON" },
     ];
     const rowRows: ResultTableRow[] = [
       {
@@ -577,6 +639,7 @@ describe("DetailPanel", () => {
               kind: { case: "nullValue", value: NullValue.NULL_VALUE },
             }),
             create(RowValueSchema),
+            textValue('{"name":"sample"}'),
           ],
         }),
       },
@@ -591,6 +654,14 @@ describe("DetailPanel", () => {
     render();
 
     const contentRegion = getDetailContentRegion("id: 1");
+    const copyButton = document.body.querySelector('button[aria-label="Copy row"]');
+    expect(copyButton).not.toBeNull();
+    await act(async () => {
+      (copyButton as HTMLButtonElement).click();
+    });
+    expect(navigator.clipboard.writeText).toHaveBeenCalledExactlyOnceWith(
+      `id: 1\nname: Ada\nname: Lovelace\nenvironment: NULL\noptional: UNSET\n${expressionColumnName}: {"name":"sample"}`
+    );
     expect(
       contentRegion.querySelector('[data-testid="row-data-block"]')
     ).toBeInstanceOf(HTMLDivElement);
@@ -598,6 +669,8 @@ describe("DetailPanel", () => {
     expect(contentRegion.textContent).toContain("name: Lovelace");
     expect(contentRegion.textContent).toContain("environment: NULL");
     expect(contentRegion.textContent).toContain("optional: UNSET");
+    expect(contentRegion.querySelectorAll("dt")[5]).toHaveTextContent(expressionColumnName);
+    expect(contentRegion.querySelectorAll("dd")[5]).toHaveTextContent('{"name":"sample"}');
     const placeholders = Array.from(contentRegion.querySelectorAll("span"))
       .filter((element) => ["NULL", "UNSET"].includes(element.textContent ?? ""));
     expect(placeholders).toHaveLength(2);
@@ -613,8 +686,8 @@ describe("DetailPanel", () => {
     });
 
     let marks = Array.from(contentRegion.querySelectorAll("mark"));
-    expect(marks.map((mark) => mark.textContent)).toEqual(["name", "name"]);
-    expect(getDetailSearchControl(input).textContent).toContain("1 / 2");
+    expect(marks.map((mark) => mark.textContent)).toEqual(["name", "name", "name", "name"]);
+    expect(getDetailSearchControl(input).textContent).toContain("1 / 4");
 
     act(() => {
       input.dispatchEvent(

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"time"
 
 	"github.com/bytebase/bytebase/backend/store"
@@ -42,7 +41,6 @@ type Manager interface {
 type ManagerOptions struct {
 	Clock     func() time.Time
 	Random    io.Reader
-	Logger    *slog.Logger
 	ReplicaID string
 }
 

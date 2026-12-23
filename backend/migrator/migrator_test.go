@@ -10,8 +10,8 @@ import (
 func TestLatestVersion(t *testing.T) {
 	files, err := getSortedVersionedFiles()
 	require.NoError(t, err)
-	require.Equal(t, semver.MustParse("3.25.1"), *files[len(files)-1].version)
-	require.Equal(t, "migration/3.25/0001##db_schema_synced_at.sql", files[len(files)-1].path)
+	require.Equal(t, semver.MustParse("3.27.1"), *files[len(files)-1].version)
+	require.Equal(t, "migration/3.27/0001##index_user_group_payload.sql", files[len(files)-1].path)
 }
 
 func TestVersionUnique(t *testing.T) {

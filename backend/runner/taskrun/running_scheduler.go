@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -68,24 +69,27 @@ func (s *Scheduler) scheduleRunningTaskRuns(ctx context.Context) (retErr error) 
 			s.productMetrics.RecordRunnerRun(productmetrics.RunnerTaskDispatch, result, time.Since(startedAt))
 		}
 	}()
-	// Atomically claim all AVAILABLE task runs
-	claimed, err := s.store.ClaimAvailableTaskRuns(ctx, s.profile.ReplicaID)
+	// Only this goroutine adds to inFlight, so the room can only grow until the claim.
+	room := maxInFlightTaskRuns - int(s.inFlight.Load())
+	if room <= 0 {
+		result = productmetrics.ResultSkipped
+		return nil
+	}
+	claimed, err := s.store.ClaimAvailableTaskRuns(ctx, s.profile.ReplicaID, room)
 	if err != nil {
 		return errors.Wrapf(err, "failed to claim available task runs")
 	}
 
-	var processingErr error
 	for _, c := range claimed {
-		taskRunCtx := taskRunLogContext(ctx, c.ProjectID, c.TaskRunUID)
-		if err := s.executeTaskRun(taskRunCtx, c.ProjectID, c.TaskRunUID, c.TaskUID); err != nil {
-			if processingErr == nil {
-				processingErr = err
-			}
-			slog.ErrorContext(taskRunCtx, "failed to execute task run", log.BBError(err))
-		}
-	}
-	if processingErr != nil {
-		return errors.Wrap(processingErr, "failed to process one or more available task runs")
+		s.inFlight.Add(1)
+		s.runs.Go(func() {
+			defer func() {
+				s.inFlight.Add(-1)
+				// Refill the freed room now rather than on the next tick.
+				bus.Tickle(s.bus.TaskRunRunningTickleChan)
+			}()
+			s.executeTaskRun(ctx, c.ProjectID, c.TaskRunUID, c.TaskUID)
+		})
 	}
 
 	result = productmetrics.ResultSuccess
@@ -93,65 +97,44 @@ func (s *Scheduler) scheduleRunningTaskRuns(ctx context.Context) (retErr error) 
 }
 
 // executeTaskRun executes a task run that is already in RUNNING status.
-func (s *Scheduler) executeTaskRun(ctx context.Context, projectID string, taskRunUID, taskUID int64) error {
-	task, err := s.store.GetTaskByID(ctx, projectID, taskUID)
-	if err != nil {
-		return errors.Wrapf(err, "failed to get task")
-	}
-	if task == nil {
-		return errors.Errorf("task %v not found", taskUID)
-	}
-
-	// Validate task freshness before execution.
-	if err := s.validateTaskFreshness(ctx, task); err != nil {
-		slog.WarnContext(ctx, "task run blocked by drift validation", log.BBError(err))
-		taskRunStatusPatch := &store.TaskRunStatusPatch{
-			ID:        taskRunUID,
-			ProjectID: task.ProjectID,
-			Updater:   "",
-			Status:    storepb.TaskRun_FAILED,
-			AllowedStatuses: []storepb.TaskRun_Status{
-				storepb.TaskRun_RUNNING,
-			},
-			ResultProto: &storepb.TaskRunResult{
-				Detail: err.Error(),
-			},
-		}
-		if _, patchErr := s.store.UpdateTaskRunStatus(ctx, taskRunStatusPatch); patchErr != nil {
-			if common.ErrorCode(patchErr) == common.Conflict {
-				return nil
-			}
-			return errors.Wrapf(patchErr, "failed to mark task run as failed after drift detection")
-		}
-		return nil
-	}
-
-	executor, ok := s.executorMap[task.Type]
-	if !ok {
-		return errors.Errorf("executor not found for task type: %v", task.Type)
-	}
-
-	// Update started_at
-	if err := s.store.UpdateTaskRunStartAt(ctx, task.ProjectID, taskRunUID); err != nil {
-		return errors.Wrapf(err, "failed to update task run start at")
-	}
-
-	s.runs.Go(func() { s.runTaskRunOnce(ctx, taskRunUID, task, executor) })
-	return nil
-}
-
-func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *store.TaskMessage, executor Executor) {
-	ctx = taskRunLogContext(ctx, task.ProjectID, taskRunUID)
-
+func (s *Scheduler) executeTaskRun(ctx context.Context, projectID string, taskRunUID, taskUID int64) {
+	ctx = taskRunLogContext(ctx, projectID, taskRunUID)
 	defer func() {
 		if r := recover(); r != nil {
 			err, ok := r.(error)
 			if !ok {
 				err = errors.Errorf("%v", r)
 			}
-			slog.ErrorContext(ctx, "Task scheduler V2 runTaskRunOnce PANIC RECOVER", log.BBError(err), log.BBStack("panic-stack"))
+			slog.ErrorContext(ctx, "Task scheduler V2 executeTaskRun PANIC RECOVER", log.BBError(err), log.BBStack("panic-stack"))
+			s.failTaskRun(ctx, projectID, taskRunUID, errors.Wrap(err, "task run panicked"))
 		}
 	}()
+
+	task, err := s.store.GetTaskByID(ctx, projectID, taskUID)
+	if err != nil {
+		s.failTaskRun(ctx, projectID, taskRunUID, errors.Wrap(err, "failed to get task"))
+		return
+	}
+	if task == nil {
+		s.failTaskRun(ctx, projectID, taskRunUID, errors.Errorf("task %d not found", taskUID))
+		return
+	}
+
+	// Validate task freshness before execution.
+	if err := s.validateTaskFreshness(ctx, task); err != nil {
+		s.failTaskRun(ctx, projectID, taskRunUID, err)
+		return
+	}
+
+	executor, ok := s.executorMap[task.Type]
+	if !ok {
+		s.failTaskRun(ctx, projectID, taskRunUID, errors.Errorf("executor not found for task type %s", task.Type))
+		return
+	}
+	s.runTaskRunOnce(ctx, taskRunUID, task, executor)
+}
+
+func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *store.TaskMessage, executor Executor) {
 	taskRunRef := bus.TaskRunRef{ProjectID: task.ProjectID, ID: taskRunUID}
 	defer func() {
 		s.bus.RunningTaskRunsCancelFunc.Delete(taskRunRef)
@@ -161,49 +144,26 @@ func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *
 	defer cancel()
 	s.bus.RunningTaskRunsCancelFunc.Store(taskRunRef, cancel)
 
+	// Set started_at only after registering the cancel function: BatchCancelTaskRuns
+	// relies on a started task run having one to signal.
+	if err := s.store.UpdateTaskRunStartAt(ctx, task.ProjectID, taskRunUID); err != nil {
+		if common.ErrorCode(err) == common.Conflict {
+			return
+		}
+		s.failTaskRun(ctx, task.ProjectID, taskRunUID, errors.Wrap(err, "failed to start task run"))
+		return
+	}
+
 	result, err := RunExecutorOnce(ctx, driverCtx, executor, task, taskRunUID)
 
 	if err != nil && errors.Is(err, context.Canceled) {
 		slog.WarnContext(ctx, "task run is canceled", log.BBError(err))
-		taskRunStatusPatch := &store.TaskRunStatusPatch{
-			ID:        taskRunUID,
-			ProjectID: task.ProjectID,
-			Updater:   "",
-			Status:    storepb.TaskRun_CANCELED,
-			AllowedStatuses: []storepb.TaskRun_Status{
-				storepb.TaskRun_RUNNING,
-			},
-			ResultProto: &storepb.TaskRunResult{},
-		}
-		if _, err := s.store.UpdateTaskRunStatus(ctx, taskRunStatusPatch); err != nil {
-			if common.ErrorCode(err) == common.Conflict {
-				return
-			}
-			slog.ErrorContext(ctx, "Failed to mark task as CANCELED", log.BBError(err))
-			return
-		}
+		s.finishTaskRun(ctx, task.ProjectID, taskRunUID, storepb.TaskRun_CANCELED, &storepb.TaskRunResult{})
 		return
 	}
 
 	if err != nil {
-		slog.WarnContext(ctx, "task run failed", log.BBError(err))
-		taskRunStatusPatch := &store.TaskRunStatusPatch{
-			ID:        taskRunUID,
-			ProjectID: task.ProjectID,
-			Updater:   "",
-			Status:    storepb.TaskRun_FAILED,
-			AllowedStatuses: []storepb.TaskRun_Status{
-				storepb.TaskRun_RUNNING,
-			},
-			ResultProto: &storepb.TaskRunResult{
-				Detail: err.Error(),
-			},
-		}
-		if _, err := s.store.UpdateTaskRunStatus(ctx, taskRunStatusPatch); err != nil {
-			if common.ErrorCode(err) == common.Conflict {
-				return
-			}
-			slog.ErrorContext(ctx, "Failed to mark task as FAILED", log.BBError(err))
+		if !s.failTaskRun(ctx, task.ProjectID, taskRunUID, err) {
 			return
 		}
 
@@ -240,21 +200,7 @@ func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *
 	}
 
 	// Success case
-	taskRunStatusPatch := &store.TaskRunStatusPatch{
-		ID:        taskRunUID,
-		ProjectID: task.ProjectID,
-		Updater:   "",
-		Status:    storepb.TaskRun_DONE,
-		AllowedStatuses: []storepb.TaskRun_Status{
-			storepb.TaskRun_RUNNING,
-		},
-		ResultProto: result,
-	}
-	if _, err := s.store.UpdateTaskRunStatus(ctx, taskRunStatusPatch); err != nil {
-		if common.ErrorCode(err) == common.Conflict {
-			return
-		}
-		slog.ErrorContext(ctx, "Failed to mark task as DONE", log.BBError(err))
+	if !s.finishTaskRun(ctx, task.ProjectID, taskRunUID, storepb.TaskRun_DONE, result) {
 		return
 	}
 
@@ -263,6 +209,40 @@ func (s *Scheduler) runTaskRunOnce(ctx context.Context, taskRunUID int64, task *
 	select {
 	case s.bus.PlanCompletionCheckChan <- bus.PlanRef{ProjectID: task.ProjectID, PlanID: task.PlanID}:
 	case <-ctx.Done():
+	}
+}
+
+func (s *Scheduler) failTaskRun(ctx context.Context, projectID string, taskRunUID int64, err error) bool {
+	slog.WarnContext(ctx, "task run failed", log.BBError(err))
+	// Driver errors can carry invalid UTF-8 or NUL, which JSONB rejects on every attempt.
+	detail := strings.ReplaceAll(common.SanitizeUTF8String(err.Error()), "\x00", "")
+	return s.finishTaskRun(ctx, projectID, taskRunUID, storepb.TaskRun_FAILED, &storepb.TaskRunResult{Detail: detail})
+}
+
+// finishTaskRun saves a task run's final status, retrying until it is saved because
+// nothing else finishes a task run whose replica is alive. It returns false if the
+// task run is no longer RUNNING or the server is shutting down.
+func (s *Scheduler) finishTaskRun(ctx context.Context, projectID string, taskRunUID int64, status storepb.TaskRun_Status, result *storepb.TaskRunResult) bool {
+	for {
+		// Without a limit, a hung call would stop the retries silently.
+		attemptCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		_, err := s.store.UpdateTaskRunStatus(attemptCtx, &store.TaskRunStatusPatch{
+			ID:              taskRunUID,
+			ProjectID:       projectID,
+			Status:          status,
+			AllowedStatuses: []storepb.TaskRun_Status{storepb.TaskRun_RUNNING},
+			ResultProto:     result,
+		})
+		cancel()
+		if err == nil || common.ErrorCode(err) == common.Conflict {
+			return err == nil
+		}
+		slog.ErrorContext(ctx, "failed to save task run status", slog.String("status", status.String()), log.BBError(err))
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Second):
+		}
 	}
 }
 
@@ -300,23 +280,15 @@ func (s *Scheduler) validateTaskFreshness(ctx context.Context, task *store.TaskM
 		return errors.Errorf("target database %q on instance %q has been deleted", task.GetDatabaseName(), task.InstanceID)
 	}
 
-	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{ProjectID: task.ProjectID, UID: &task.PlanID})
-	if err != nil {
-		return errors.Wrapf(err, "failed to get plan for drift validation")
-	}
-	if plan == nil {
-		return errors.Errorf("plan %d not found", task.PlanID)
-	}
-
-	return checkTaskDrift(task, database, plan)
+	return checkTaskDrift(task, database)
 }
 
 // checkTaskDrift performs the actual drift comparison logic.
 // Returns nil if no drift, or an error describing the drift.
-func checkTaskDrift(task *store.TaskMessage, database *store.DatabaseMessage, plan *store.PlanMessage) error {
+func checkTaskDrift(task *store.TaskMessage, database *store.DatabaseMessage) error {
 	// Check project drift.
-	if database.ProjectID != plan.ProjectID {
-		return errors.Errorf("target database belongs to project %q, but plan belongs to project %q", database.ProjectID, plan.ProjectID)
+	if database.ProjectID != task.ProjectID {
+		return errors.Errorf("target database belongs to project %q, but plan belongs to project %q", database.ProjectID, task.ProjectID)
 	}
 
 	// Check environment drift.
@@ -325,21 +297,4 @@ func checkTaskDrift(task *store.TaskMessage, database *store.DatabaseMessage, pl
 	}
 
 	return nil
-}
-
-// isSequentialTask returns whether the task should be executed sequentially.
-// Only release-based DATABASE_MIGRATE tasks are sequential to ensure ordered
-// schema changes. Non-release migrations can run concurrently on the same database.
-func isSequentialTask(task *store.TaskMessage) bool {
-	//exhaustive:enforce
-	switch task.Type {
-	case storepb.Task_DATABASE_MIGRATE:
-		return task.Payload.GetRelease() != ""
-	case storepb.Task_DATABASE_CREATE:
-		return false
-	case storepb.Task_TASK_TYPE_UNSPECIFIED:
-		return false
-	default:
-		return false
-	}
 }

@@ -1,3 +1,5 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { within } from "@testing-library/react";
 import { act, type ReactElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -11,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   fetchDatabases: vi.fn(),
   fetchInstanceList: vi.fn(),
   getOrFetchDatabaseMetadata: vi.fn(),
+  canListWorkspaceDatabases: false,
+  canListProjectDatabases: true,
   instanceStore: undefined as
     | { fetchInstanceList: ReturnType<typeof vi.fn> }
     | undefined,
@@ -104,6 +108,9 @@ vi.mock("@/stores/app", () => {
       "projects/project": { name: "projects/project" },
       "projects/default": { name: "projects/default" },
     },
+    hasProjectPermission: () =>
+      mocks.canListWorkspaceDatabases || mocks.canListProjectDatabases,
+    hasWorkspacePermission: () => mocks.canListWorkspaceDatabases,
   });
   return {
     useAppStore: Object.assign(
@@ -216,6 +223,11 @@ const renderIntoContainer = (element: ReactElement) => {
   });
   return {
     container,
+    rerender: (element: ReactElement) => {
+      act(() => {
+        root.render(element);
+      });
+    },
     unmount: () => {
       act(() => {
         root.unmount();
@@ -278,17 +290,16 @@ const expandDatabase = async (container: HTMLElement) => {
 };
 
 const waitForText = async (container: HTMLElement, text: string) => {
-  for (let i = 0; i < 10; i++) {
-    if (container.textContent?.includes(text)) {
-      return;
-    }
+  await vi.waitFor(async () => {
     await flushPromises();
-  }
-  throw new Error(`text not found: ${text}`);
+    expect(container.textContent).toContain(text);
+  });
 };
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.canListWorkspaceDatabases = false;
+  mocks.canListProjectDatabases = true;
   mocks.fetchDatabases.mockResolvedValue({
     databases: [
       {
@@ -309,6 +320,320 @@ beforeEach(async () => {
 });
 
 describe("DatabaseResourceSelector", () => {
+  test("does not list databases without permission and preserves selected resources", async () => {
+    mocks.canListProjectDatabases = false;
+    const { container, unmount } = renderIntoContainer(
+      <Harness initialValue={[{ databaseFullName: databaseName }]} />
+    );
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("hr");
+    unmount();
+  });
+
+  test.each(["project", "workspace"])(
+    "lists databases silently with a %s permission grant",
+    async (scope) => {
+      mocks.canListProjectDatabases = scope === "project";
+      mocks.canListWorkspaceDatabases = scope === "workspace";
+      const { container, unmount } = renderIntoContainer(<Harness />);
+      await flushPromises();
+
+      expect(mocks.fetchDatabases).toHaveBeenCalledWith(
+        expect.objectContaining({ parent: "projects/project", silent: true })
+      );
+      expect(container.textContent).toContain("hr");
+      unmount();
+    }
+  );
+
+  test("does not list databases before the project is known", async () => {
+    const { unmount } = renderIntoContainer(
+      <Harness projectName="projects/unknown" />
+    );
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("allows a workspace grant before the project is cached", async () => {
+    mocks.canListWorkspaceDatabases = true;
+    const { unmount } = renderIntoContainer(
+      <Harness projectName="projects/unknown" />
+    );
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).toHaveBeenCalledWith(
+      expect.objectContaining({ parent: "projects/unknown", silent: true })
+    );
+    unmount();
+  });
+
+  test("starts discovery when permission becomes available", async () => {
+    mocks.canListProjectDatabases = false;
+    const { container, rerender, unmount } = renderIntoContainer(<Harness />);
+    await flushPromises();
+    expect(mocks.fetchDatabases).not.toHaveBeenCalled();
+
+    mocks.canListProjectDatabases = true;
+    rerender(<Harness />);
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("hr");
+    unmount();
+  });
+
+  test("clears discovered databases and pagination when permission is lost", async () => {
+    mocks.fetchDatabases.mockResolvedValue({
+      databases: [{ name: "instances/prod/databases/db1" }],
+      nextPageToken: "page-2",
+    });
+    const { container, rerender, unmount } = renderIntoContainer(<Harness />);
+    await flushPromises();
+    expect(container.textContent).toContain("db1");
+    const loadMore = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("load-more")
+    );
+    expect(loadMore).toBeTruthy();
+
+    mocks.canListProjectDatabases = false;
+    rerender(<Harness />);
+    await flushPromises();
+
+    expect(container.textContent).not.toContain("db1");
+    expect(container.textContent).not.toContain("load-more");
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  test.each(["first page", "next page"])(
+    "discards a pending %s when permission is lost",
+    async (page) => {
+      let resolvePage: (value: unknown) => void = () => {};
+      mocks.fetchDatabases.mockReset();
+      if (page === "next page") {
+        mocks.fetchDatabases.mockResolvedValueOnce({
+          databases: [{ name: "instances/prod/databases/db1" }],
+          nextPageToken: "page-2",
+        });
+      }
+      mocks.fetchDatabases.mockImplementationOnce(
+        () => new Promise((resolve) => { resolvePage = resolve; })
+      );
+      const { container, rerender, unmount } = renderIntoContainer(<Harness />);
+      await flushPromises();
+      if (page === "next page") {
+        const loadMore = Array.from(container.querySelectorAll("button")).find(
+          (button) => button.textContent?.includes("load-more")
+        );
+        act(() => { loadMore?.click(); });
+        await flushPromises();
+      }
+
+      mocks.canListProjectDatabases = false;
+      rerender(<Harness />);
+      await flushPromises();
+      resolvePage({
+        databases: [{ name: "instances/prod/databases/stale" }],
+        nextPageToken: "stale-page",
+      });
+      await flushPromises();
+
+      expect(container.textContent).not.toContain("stale");
+      expect(container.textContent).not.toContain("db1");
+      expect(container.textContent).not.toContain("load-more");
+      unmount();
+    }
+  );
+
+  test.each([
+    ["unavailable", new ConnectError("unavailable", Code.Unavailable)],
+    ["network", new TypeError("Failed to fetch")],
+  ])("shows a first-page %s error and retries discovery", async (_kind, error) => {
+    mocks.fetchDatabases.mockRejectedValueOnce(error);
+    const { container, unmount } = renderIntoContainer(<Harness />);
+    await flushPromises();
+
+    expect(within(container).getByRole("alert")).toHaveTextContent(
+      "database-group.load-database-failed"
+    );
+    const refresh = within(container).getByRole("button", {
+      name: "common.refresh",
+    });
+    expect(refresh).toHaveClass(
+      "border-control-border", "min-h-7", "whitespace-normal"
+    );
+    expect(refresh.closest('[data-slot="alert-actions"]')).toHaveClass(
+      "gap-2", "mt-3"
+    );
+    expect(refresh.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(refresh.closest('[role="alert"]')).toHaveClass("bg-error/10", "border-error/40", "text-sm");
+    expect(refresh.lastElementChild).toHaveClass("lucide-refresh-cw");
+    expect(refresh.lastElementChild).toHaveClass("size-3.5", "shrink-0");
+    act(() => within(container).getByRole("button", { name: "common.refresh" }).click());
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(2);
+    expect(mocks.fetchDatabases).toHaveBeenLastCalledWith(
+      expect.objectContaining({ parent: "projects/project", pageToken: "", silent: true })
+    );
+    expect(within(container).queryByRole("alert")).toBeNull();
+    expect(container.textContent).toContain("hr");
+    unmount();
+  });
+
+  test("moves only the load failure across both columns in narrow selectors", async () => {
+    let resize!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    mocks.fetchDatabases.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { container, unmount } = renderIntoContainer(<Harness />);
+    try {
+      const picker = container.firstElementChild!;
+      const columns = picker.lastElementChild!;
+      const width = vi.spyOn(picker, "clientWidth", "get").mockReturnValue(600);
+      await flushPromises();
+      const error = () => within(container).getByRole("alert");
+      expect(columns.firstElementChild).toContainElement(error());
+      width.mockReturnValue(300);
+      act(() => resize());
+      expect(columns.previousElementSibling).toContainElement(error());
+      expect(columns.childElementCount).toBe(2);
+      width.mockReturnValue(600);
+      act(() => resize());
+      expect(columns.firstElementChild).toContainElement(error());
+      expect(mocks.fetchDatabases).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("keeps a first-page permission denial local without an unhandled rejection", async () => {
+    mocks.fetchDatabases.mockRejectedValueOnce(
+      new ConnectError("permission denied", Code.PermissionDenied)
+    );
+    const { container, unmount } = renderIntoContainer(<Harness />);
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).toHaveBeenCalledWith(
+      expect.objectContaining({ silent: true })
+    );
+    expect(container.textContent).not.toContain("hr");
+    expect(within(container).queryByRole("alert")).toBeNull();
+    unmount();
+  });
+
+  test("handles a failed optional next page and permits retry", async () => {
+    mocks.fetchDatabases
+      .mockResolvedValueOnce({
+        databases: [{ name: "instances/prod/databases/db1" }],
+        nextPageToken: "page-2",
+      })
+      .mockRejectedValueOnce(new ConnectError("permission denied", Code.PermissionDenied));
+    const { container, unmount } = renderIntoContainer(<Harness />);
+    await flushPromises();
+    const loadMore = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("load-more")
+    );
+    act(() => { loadMore?.click(); });
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pageToken: "page-2", silent: true })
+    );
+    expect(container.textContent).toContain("db1");
+    expect(loadMore?.disabled).toBe(false);
+    expect(within(container).queryByRole("alert")).toBeNull();
+    unmount();
+  });
+
+  test("shows a next-page error while preserving rows and allowing retry", async () => {
+    let finishRetry!: () => void;
+    mocks.fetchDatabases
+      .mockResolvedValueOnce({
+        databases: [{ name: "instances/prod/databases/db1" }],
+        nextPageToken: "page-2",
+      })
+      .mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable))
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        finishRetry = () => resolve({
+          databases: [{ name: "instances/prod/databases/db2" }],
+          nextPageToken: "",
+        });
+      }));
+    const { container, unmount } = renderIntoContainer(<Harness />);
+    await flushPromises();
+    act(() => within(container).getByRole("button", { name: "common.load-more" }).click());
+    await flushPromises();
+
+    const alert = within(container).getByRole("alert");
+    expect(alert).toHaveTextContent("database-group.load-database-failed");
+    expect(within(container).queryByRole("button", { name: "common.load-more" })).toBeNull();
+    const retry = within(alert).getByRole("button", { name: "common.retry" });
+    expect(retry.closest('[data-slot="alert-footer"]')).not.toBeNull();
+    expect(retry.lastElementChild).toHaveClass("lucide-refresh-cw");
+    expect(container.textContent).toContain("db1");
+    act(() => retry.click());
+    expect(alert).toHaveAttribute("aria-busy", "true");
+    expect(retry).toHaveAccessibleName("common.loading...");
+    expect(retry).toBeDisabled();
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(3);
+    expect(mocks.fetchDatabases.mock.calls[2]).toEqual(mocks.fetchDatabases.mock.calls[1]);
+    finishRetry();
+    await flushPromises();
+
+    expect(mocks.fetchDatabases).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pageToken: "page-2", silent: true })
+    );
+    expect(within(container).queryByRole("alert")).toBeNull();
+    expect(container.textContent).toContain("db1");
+    expect(container.textContent).toContain("db2");
+    unmount();
+  });
+
+  test.each(["first page", "next page"])(
+    "ignores a stale %s failure after the project changes",
+    async (page) => {
+      let rejectPage: (error: unknown) => void = () => {};
+      mocks.fetchDatabases.mockReset();
+      if (page === "next page") {
+        mocks.fetchDatabases.mockResolvedValueOnce({
+          databases: [{ name: "instances/prod/databases/db1" }],
+          nextPageToken: "page-2",
+        });
+      }
+      mocks.fetchDatabases
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectPage = reject; }))
+        .mockResolvedValue({
+          databases: [{ name: "instances/prod/databases/fresh" }],
+          nextPageToken: "",
+        });
+      const { container, rerender, unmount } = renderIntoContainer(<Harness />);
+      await flushPromises();
+      if (page === "next page") {
+        act(() => within(container).getByRole("button", { name: "common.load-more" }).click());
+        await flushPromises();
+      }
+
+      rerender(<Harness projectName="projects/default" />);
+      await flushPromises();
+      rejectPage(new ConnectError("unavailable", Code.Unavailable));
+      await flushPromises();
+
+      expect(within(container).queryByRole("alert")).toBeNull();
+      expect(container.textContent).toContain("fresh");
+      expect(container.textContent).not.toContain("db1");
+      unmount();
+    }
+  );
+
   test("only searches workspace instances for the default project", async () => {
     mocks.fetchInstanceList.mockImplementation(async (params) => {
       if (params?.parent) {

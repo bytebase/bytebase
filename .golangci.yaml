@@ -95,6 +95,9 @@ linters:
           disabled: true
         - name: identical-ifelseif-branches
           disabled: true
+        # errcheck owns unchecked errors; this rule repeats it without its exclusions.
+        - name: unhandled-error
+          disabled: true
         - name: comment-spacings
           arguments:
             - exhaustive

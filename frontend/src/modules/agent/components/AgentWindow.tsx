@@ -1,28 +1,40 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { create } from "@bufbuild/protobuf";
 import { createContextValues } from "@connectrpc/connect";
+import { isEqual } from "lodash-es";
 import {
   Archive,
-  Bot,
+  Check,
   ChevronLeft,
+  CircleAlert,
+  Ellipsis,
   EllipsisVertical,
   Folder,
   FolderOpen,
+  Info,
   LoaderCircle,
+  Menu,
   MessageSquare,
+  Minus,
+  Pencil,
   Plus,
+  Settings,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
 import {
+  lazy,
   type ReactNode,
   type RefObject,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -34,17 +46,21 @@ import {
 } from "react-resizable-panels";
 import { issueServiceClientConnect, planServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
   getLayerRoot,
   usePreserveHigherLayerAccess,
 } from "@/components/ui/layer";
+import { agentControlIconSize } from "@/components/ui/styles.stylex";
 import {
   getProjectName,
   projectNamePrefix,
@@ -56,14 +72,22 @@ import { State } from "@/types/proto-es/v1/common_pb";
 import { GetIssueRequestSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { GetPlanRequestSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
-import { Setting_SettingName } from "@/types/proto-es/v1/setting_service_pb";
 import { extractDatabaseResourceName } from "@/utils/v1/database";
-import { getAgentAIConfigurationEnabled } from "../logic/aiConfiguration";
+import { captureAgentPageSnapshot } from "../logic/capturePage";
+import { chatNeedsAttention } from "../logic/chatAttention";
 import {
   type AgentPageResource,
   getCurrentAgentPageResource,
   getCurrentChatContext,
 } from "../logic/chatContext";
+import {
+  type AgentPageHelpRequest,
+  canStartAgentPageHelp,
+  isAgentPageHelpRequestCurrent,
+  subscribeAgentPageHelp,
+} from "../logic/contextualHelp";
+import type { AccessGrantDraft } from "../logic/deniedQueryAccess";
+import { withDefaultAccessGrantReason } from "../logic/justInTime";
 import {
   getLandingStarterIdForText,
   type LandingStarterId,
@@ -71,16 +95,32 @@ import {
 import {
   formatResourceMention,
   getDatabaseMentionLabel,
+  getDraftResourceMentions,
   getPlanMentionLabel,
   normalizeAgentResourceReference,
   normalizeAgentResourceReferences,
 } from "../logic/resourceMention";
 import { normalizeAgentResponseActions } from "../logic/responseActions";
+import { supportsAgentRunRecovery } from "../logic/runOwnership";
+import {
+  getAgentSourceSqlEditorContext,
+  normalizeAgentChatSnapshot,
+} from "../logic/sqlEditorContext";
+import {
+  type AgentSqlSelectionCapture,
+  getCurrentAgentSqlEditorContext,
+  getRegisteredAgentSqlEditorHost,
+} from "../logic/sqlEditorHost";
+import type { AgentSqlActionSource } from "../logic/sqlResponse";
 import type {
   AgentChat as AgentChatRecord,
+  AgentChatSnapshot,
+  AgentDraft,
   AgentResourceReference,
+  AgentRunMode,
 } from "../logic/types";
 import {
+  selectContinueChatForContext,
   selectCurrentChat,
   selectHasRunningChat,
   selectOrderedChats,
@@ -92,9 +132,19 @@ import {
   MIN_WIDTH,
   WINDOW_MARGIN,
 } from "../window";
+import { AgentActionGroup } from "./AgentActionGroup";
 import { AgentChat } from "./AgentChat";
-import { AgentContextualStart } from "./AgentContextualStart";
+import {
+  AgentContextualStart,
+  type AgentSqlStarterId,
+} from "./AgentContextualStart";
 import { AgentInput } from "./AgentInput";
+import {
+  type AgentLauncherPosition,
+  AgentMinimizedLauncher,
+} from "./AgentMinimizedLauncher";
+import { AgentPreferences } from "./AgentPreferences";
+import { AgentSurface, useAgentDockBounds } from "./AgentSurface";
 import {
   RESIZE_POINTER_MEDIA_QUERY,
   supportsWindowBorderResize,
@@ -105,7 +155,6 @@ import {
   AgentDialogContent,
   AgentDialogDescription,
   AgentDialogTitle,
-  AgentDialogTrigger,
 } from "./ui/AgentDialog";
 import {
   AgentDropdownMenu,
@@ -113,7 +162,17 @@ import {
   AgentDropdownMenuItem,
   AgentDropdownMenuTrigger,
 } from "./ui/AgentDropdownMenu";
+import {
+  AgentPopover,
+  AgentPopoverContent,
+  AgentPopoverTitle,
+  AgentPopoverTrigger,
+} from "./ui/AgentPopover";
 import { AgentTooltip } from "./ui/AgentTooltip";
+import {
+  type AgentSqlSuggestionSource,
+  isAgentSqlSuggestionSourceCurrent,
+} from "./useSqlEditorSuggestions";
 import {
   type ResizeBounds,
   type ResizeDirection,
@@ -121,6 +180,13 @@ import {
 } from "./window-resize";
 
 type AnchoredResizeDirection = Extract<ResizeDirection, "n" | "w" | "nw">;
+
+// Keep SQL Editor stores out of the app shell's initialization path.
+const AgentAccessGrantRequestDrawer = lazy(() =>
+  import("./AgentAccessGrantRequestDrawer").then((module) => ({
+    default: module.AgentAccessGrantRequestDrawer,
+  }))
+);
 
 const resizeZoneClasses: Record<AnchoredResizeDirection, string> = {
   n: "left-[12px] top-[-6px] h-[6px] w-[calc(100%-24px)] cursor-n-resize",
@@ -182,20 +248,60 @@ export function AgentWindow() {
 
   const visible = useAgentStore((s) => s.visible);
   const minimized = useAgentStore((s) => s.minimized);
+  const sqlEditorHost = useAgentStore((s) => s.sqlEditorHost?.());
+  const sqlEditorContext = sqlEditorHost
+    ? getCurrentAgentSqlEditorContext()
+    : undefined;
   const size = useAgentStore((s) => s.size);
   const sidebarWidth = useAgentStore((s) => s.sidebarWidth);
   const orderedChats = useAgentStore(selectOrderedChats);
+  const messagesByChatId = useAgentStore((s) => s.messagesByChatId);
+  const pendingAskByChatId = useAgentStore((s) => s.pendingAskByChatId);
   const currentChat = useAgentStore(selectCurrentChat);
+  const canStartSqlRun = useAgentStore((s) => {
+    const chat = selectCurrentChat(s);
+    return (
+      !!chat &&
+      !chat.legacySqlImport &&
+      supportsAgentRunRecovery() &&
+      s.canUseAgentExecution() &&
+      !s.storagePressure &&
+      chat.status === "idle" &&
+      !chat.interrupted &&
+      !chat.runId &&
+      !chat.runCheckpoint &&
+      !s.followUpDrainChatIds[chat.id] &&
+      !s.getPendingAsk(chat.id)
+    );
+  });
   const currentChatId = useAgentStore((s) => s.currentChatId);
-  const queuedChatId = useAgentStore((s) =>
-    s.currentChatId && s.queuedUserMessagesByChatId[s.currentChatId]
-      ? s.currentChatId
-      : null
+  const landingDraft = useAgentStore((s) => s.landingDraft);
+  const landingContext = useAgentStore((s) => s.landingContext);
+  const chatProtectionReady = useAgentStore(
+    (s) => s.chatProtectionReady !== false
   );
   const hasRunningChat = useAgentStore(selectHasRunningChat);
   const storedWorkspaceName = useAgentStore((s) => s.workspaceName);
   const storedUserEmail = useAgentStore((s) => s.userEmail);
-  const getOrFetchSettingByName = useAppStore((s) => s.getOrFetchSettingByName);
+  const conversationIdentity = JSON.stringify([
+    storedWorkspaceName,
+    storedUserEmail,
+    currentChatId,
+  ]);
+  const protectedConversationRef = useRef<string | null>(null);
+  const waitingForChatProtection = Boolean(currentChat && !chatProtectionReady);
+  // Reclamation releases protection without discarding pending answers or recovery callbacks.
+  const keepConversationMounted =
+    !waitingForChatProtection ||
+    protectedConversationRef.current === conversationIdentity;
+  useLayoutEffect(() => {
+    if (chatProtectionReady) {
+      protectedConversationRef.current = conversationIdentity;
+    } else if (protectedConversationRef.current !== conversationIdentity) {
+      protectedConversationRef.current = null;
+    }
+  }, [chatProtectionReady, conversationIdentity]);
+  const openingBehavior = useAgentStore((s) => s.preferences.openingBehavior);
   const aiEnabled = useAppStore((s) => s.serverInfo?.aiEnabled);
   const batchFetchProjects = useAppStore((s) => s.batchFetchProjects);
   const projectsByName = useAppStore((s) => s.projectsByName);
@@ -207,15 +313,119 @@ export function AgentWindow() {
     currentUser && workspace && currentUser.workspace === workspace.name
       ? currentUser.email
       : "";
+  const currentOwnerIdentity =
+    workspace?.name && userEmail
+      ? JSON.stringify([workspace.name, userEmail])
+      : null;
+  const initializationFailure = useAgentStore(
+    (state) => state.initializationFailureIdentity
+  );
+  const [initializationAttempt, setInitializationAttempt] = useState(0);
+  const accessGrantDraftSequence = useRef(0);
+  const [accessGrantDraft, setAccessGrantDraft] = useState<{
+    id: number;
+    draft: AccessGrantDraft;
+    workspace: string;
+    userEmail: string;
+    source: { chatId: string; messageId: string; draft: AccessGrantDraft };
+  }>();
+  useLayoutEffect(() => {
+    if (
+      !visible ||
+      accessGrantDraft?.workspace !== workspace?.name ||
+      accessGrantDraft?.userEmail !== userEmail
+    ) {
+      setAccessGrantDraft(undefined);
+    }
+  }, [visible, workspace?.name, userEmail, accessGrantDraft]);
+  const openAccessGrantDraft = useCallback(
+    (
+      draft: AccessGrantDraft,
+      source: { chatId: string; messageId: string }
+    ) => {
+      const owner = useAppStore.getState();
+      const state = useAgentStore.getState();
+      const chat = state.getChat(source.chatId);
+      const message = state
+        .getMessages(source.chatId)
+        .find((item) => item.id === source.messageId);
+      const sourceDraft = message?.metadata?.accessRequestDraft;
+      if (
+        !state.visible ||
+        state.currentChatId !== source.chatId ||
+        !chat ||
+        chat.archived ||
+        message?.role !== "assistant" ||
+        !sourceDraft ||
+        sourceDraft.kind === "requestRole" ||
+        message.metadata?.actionReceipts?.some(
+          (receipt) => receipt.kind === "access-grant"
+        ) ||
+        message.metadata?.submittedAccessGrants?.length ||
+        !isEqual(withDefaultAccessGrantReason(sourceDraft), draft) ||
+        !owner.workspace?.name ||
+        !owner.currentUser?.email ||
+        owner.currentUser.workspace !== owner.workspace.name ||
+        state.workspaceName !== owner.workspace.name ||
+        state.userEmail !== owner.currentUser.email ||
+        chat.workspaceName !== owner.workspace.name ||
+        owner.workspace.name !== workspace?.name ||
+        owner.currentUser.email !== userEmail
+      )
+        return false;
+      setAccessGrantDraft({
+        id: ++accessGrantDraftSequence.current,
+        draft,
+        workspace: owner.workspace.name,
+        userEmail,
+        source: { ...source, draft: structuredClone(sourceDraft) },
+      });
+      return true;
+    },
+    [workspace?.name, userEmail]
+  );
 
   useLayoutEffect(() => {
-    useAgentStore.getState().setWorkspaceName(workspace?.name, userEmail);
-  }, [hasRunningChat, userEmail, workspace?.name]);
+    const initialized = useAgentStore
+      .getState()
+      .setWorkspaceName(workspace?.name, userEmail);
+    const failureIdentity = initialized
+      ? undefined
+      : (currentOwnerIdentity ?? undefined);
+    if (
+      useAgentStore.getState().initializationFailureIdentity !== failureIdentity
+    ) {
+      useAgentStore.setState({
+        initializationFailureIdentity: failureIdentity,
+      });
+    }
+  }, [
+    currentOwnerIdentity,
+    hasRunningChat,
+    initializationAttempt,
+    userEmail,
+    workspace?.name,
+  ]);
 
   const windowRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const launcherPositionRef = useRef<AgentLauncherPosition | undefined>(
+    undefined
+  );
+  const continuedChatIdRef = useRef<string | null>(null);
   const compactPanelTriggerRef = useRef<HTMLElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameFocusChatIdRef = useRef<string | null>(null);
+  const preferencesTriggerRef = useRef<HTMLButtonElement>(null);
+  const preferencesReturnFocusRef = useRef(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!preferencesOpen && preferencesReturnFocusRef.current) {
+      preferencesTriggerRef.current?.focus();
+      preferencesReturnFocusRef.current = false;
+    }
+  }, [preferencesOpen]);
 
   const [viewportSize, setViewportSize] = useState({
     width: window.innerWidth,
@@ -230,6 +440,38 @@ export function AgentWindow() {
   const [showArchivedOnly, setShowArchivedOnly] = useState(false);
   const [contextualStart, setContextualStart] =
     useState<AgentPageResource | null>(null);
+  const [contextualDraft, setContextualDraft] = useState<AgentDraft>({
+    text: "",
+  });
+  const contextualPageHelpRef = useRef<AgentPageHelpRequest | null>(null);
+  const [contextualPageHelp, setContextualPageHelp] =
+    useState<AgentPageHelpRequest | null>(null);
+  const canStartPageHelp = useSyncExternalStore(
+    useCallback(
+      (listener) =>
+        contextualPageHelp?.subscribeCanStart?.(listener) ?? (() => {}),
+      [contextualPageHelp]
+    ),
+    useCallback(
+      () => !contextualPageHelp || canStartAgentPageHelp(contextualPageHelp),
+      [contextualPageHelp]
+    )
+  );
+  const [contextualChatScope, setContextualChatScope] = useState<{
+    context: string;
+    workspaceName: string;
+  } | null>(null);
+  const continuableChat = useAgentStore((state) =>
+    contextualStart &&
+    contextualChatScope?.workspaceName === workspace?.name &&
+    state.userEmail === userEmail
+      ? selectContinueChatForContext(
+          state,
+          contextualChatScope?.context,
+          contextualChatScope?.workspaceName
+        )
+      : null
+  );
   const [contextualReference, setContextualReference] = useState<
     AgentResourceReference | undefined
   >();
@@ -287,50 +529,297 @@ export function AgentWindow() {
         ))
     );
   });
-  const openingRef = useRef(false);
+  const openedOwnerRef = useRef<{
+    workspaceName: string | null;
+    userEmail: string | null;
+    openingBehavior: "landing" | "continue";
+  } | null>(null);
+  const wasVisibleRef = useRef(false);
+  const resetContextualStart = useCallback(
+    (context?: string) => {
+      contextualPageHelpRef.current = null;
+      setContextualPageHelp(null);
+      setContextualDraft({ text: "" });
+      let pageResource = getCurrentAgentPageResource();
+      const pageContext = pageResource
+        ? ("project" in pageResource && pageResource.project) || workspace?.name
+        : undefined;
+      if (context && context !== pageContext) {
+        pageResource = context.startsWith(projectNamePrefix)
+          ? { kind: "project", name: context, project: context }
+          : undefined;
+      }
+      setContextualStart(pageResource ?? null);
+      setContextualChatScope(
+        pageResource && workspace?.name && userEmail
+          ? {
+              context:
+                ("project" in pageResource && pageResource.project) ||
+                workspace.name,
+              workspaceName: workspace.name,
+            }
+          : null
+      );
+      setContextualReference(undefined);
+      setContextualLoading(false);
+      return pageResource;
+    },
+    [userEmail, workspace?.name]
+  );
+  const previousSqlScopeRef = useRef<
+    { owner: string; context: string } | undefined
+  >(undefined);
+  const sqlLandingDraftsRef = useRef(new Map<string, AgentDraft>());
+  const sqlScope =
+    sqlEditorContext?.kind === "ready"
+      ? (sqlEditorContext.snapshot.project ?? workspace?.name)
+      : undefined;
+  const requestedChatId = useAgentStore((s) => {
+    const id = s.currentChatId;
+    if (!id || s.queuedUserMessagesByChatId[id]) return id;
+    const source = s.draftsByChatId[id]?.queuedSqlPage?.sqlEditor;
+    const chat = s.getChat(id);
+    return sqlScope &&
+      source?.attachment?.kind === "selection" &&
+      (source.project ?? s.workspaceName) === sqlScope &&
+      chat?.context === sqlScope &&
+      chat.workspaceName === s.workspaceName
+      ? id
+      : null;
+  });
+  useEffect(() => {
+    if (!sqlEditorHost) {
+      previousSqlScopeRef.current = undefined;
+      return;
+    }
+    if (
+      !visible ||
+      !sqlScope ||
+      !workspace?.name ||
+      !userEmail ||
+      contextualPageHelp ||
+      storedWorkspaceName !== workspace.name ||
+      storedUserEmail !== userEmail
+    )
+      return;
+    const owner = `${workspace.name}:${userEmail}`;
+    const previous = previousSqlScopeRef.current;
+    if (previous?.owner === owner && previous.context === sqlScope) return;
+    if (
+      previous?.owner === owner &&
+      contextualStart &&
+      contextualChatScope?.context === previous.context
+    ) {
+      sqlLandingDraftsRef.current.set(
+        JSON.stringify([owner, previous.context]),
+        contextualDraft
+      );
+    }
+    previousSqlScopeRef.current = { owner, context: sqlScope };
+    const store = useAgentStore.getState();
+    if (
+      store.getChat(store.currentChatId)?.context === sqlScope &&
+      !contextualStart
+    )
+      return;
+    const page = resetContextualStart(sqlScope);
+    if (page) {
+      setContextualDraft(
+        sqlLandingDraftsRef.current.get(JSON.stringify([owner, sqlScope])) ?? {
+          text: "",
+        }
+      );
+    }
+    if (!page) store.clearCurrentChat();
+    setShowArchivedOnly(false);
+  }, [
+    sqlEditorHost,
+    sqlScope,
+    visible,
+    workspace?.name,
+    userEmail,
+    storedWorkspaceName,
+    storedUserEmail,
+    contextualStart,
+    contextualDraft,
+    contextualChatScope,
+    contextualPageHelp,
+    resetContextualStart,
+  ]);
   const [compactPanel, setCompactPanel] = useState<"chats" | "archived" | null>(
     null
   );
   const [mobileScreen, setMobileScreen] = useState<
     "chats" | "conversation" | "archived"
-  >("chats");
+  >("conversation");
   const [collapsedChatGroups, setCollapsedChatGroups] = useState<Set<string>>(
     () => new Set()
   );
-  const [isRenamingCurrentChat, setIsRenamingCurrentChat] = useState(false);
+  const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [pendingDeleteChatId, setPendingDeleteChatId] = useState<string | null>(
     null
   );
-  const [
-    isDeleteAllArchivedChatsDialogOpen,
-    setIsDeleteAllArchivedChatsDialogOpen,
-  ] = useState(false);
+  const deleteChatAnchorRef = useRef<HTMLElement | null>(null);
   const [renamingTitle, setRenamingTitle] = useState("");
 
   useEffect(() => {
+    setPreferencesOpen(false);
+    sqlLandingDraftsRef.current.clear();
+  }, [storedWorkspaceName, storedUserEmail]);
+
+  useEffect(() => {
     const isOpen = visible && !minimized;
-    const hasQueuedChat = Boolean(
-      queuedChatId && queuedChatId === currentChatId
+    const store = useAgentStore.getState();
+    const selected = store.currentChatId
+      ? store.getChat(store.currentChatId)
+      : undefined;
+    const hasRequestedChat = Boolean(
+      selected && selected.id === requestedChatId && !selected.archived
     );
-    if (isOpen && !openingRef.current) {
-      const pageResource = hasQueuedChat
+    const { workspaceName, userEmail: ownerEmail } = store;
+    if (workspaceName !== workspace?.name || ownerEmail !== userEmail) return;
+    const hasOpenedForOwner =
+      openedOwnerRef.current?.workspaceName === workspaceName &&
+      openedOwnerRef.current?.userEmail === ownerEmail;
+    const openingPreferenceChanged =
+      !wasVisibleRef.current &&
+      openedOwnerRef.current?.openingBehavior !==
+        store.preferences.openingBehavior;
+    if (
+      isOpen &&
+      contextualPageHelpRef.current &&
+      isAgentPageHelpRequestCurrent(contextualPageHelpRef.current)
+    ) {
+      if (!wasVisibleRef.current) {
+        setPreferencesOpen(false);
+      }
+      setShowArchivedOnly(false);
+      setRenamingChatId(null);
+      setMobileScreen("conversation");
+    } else if (isOpen && (!hasOpenedForOwner || openingPreferenceChanged)) {
+      setPreferencesOpen(false);
+      const pageResource = hasRequestedChat
         ? undefined
-        : getCurrentAgentPageResource();
-      setContextualStart(pageResource ?? null);
-      setContextualReference(undefined);
-      setContextualLoading(false);
-      if (pageResource || hasQueuedChat) {
+        : resetContextualStart();
+      if (hasRequestedChat) setContextualStart(null);
+      const context = pageResource
+        ? ("project" in pageResource && pageResource.project) || workspaceName
+        : getCurrentChatContext() || workspaceName;
+      const lastChat =
+        !hasRequestedChat && store.preferences.openingBehavior === "continue"
+          ? selectContinueChatForContext(
+              store,
+              context ?? undefined,
+              workspaceName ?? undefined
+            )
+          : null;
+      if (lastChat) {
+        continuedChatIdRef.current = lastChat.id;
+        store.setCurrentChat(lastChat.id);
+        if (useAgentStore.getState().currentChatId === lastChat.id) {
+          setContextualStart(null);
+        } else {
+          continuedChatIdRef.current = null;
+        }
+      }
+      if (
+        !pageResource &&
+        !hasRequestedChat &&
+        !lastChat &&
+        !getCurrentAgentSqlEditorContext()
+      ) {
+        const selected = store.currentChatId
+          ? store.getChat(store.currentChatId)
+          : undefined;
+        const draft = store.getDraft();
+        if (
+          selected &&
+          !selected.archived &&
+          !store.isChatRunning(selected.id) &&
+          selected.status !== "awaiting_user" &&
+          !draft.text &&
+          !draft.mentions?.length &&
+          !draft.project &&
+          !draft.resource &&
+          store.getMessages(selected.id).length > 0
+        ) {
+          store.createChat({
+            context: context ?? undefined,
+            workspaceName: workspaceName ?? undefined,
+            page: {
+              path: `${window.location.pathname}${window.location.search}${window.location.hash}`,
+              title: document.title,
+            },
+          });
+        }
+      }
+      if (pageResource || hasRequestedChat || lastChat) {
         setShowArchivedOnly(false);
-        setIsRenamingCurrentChat(false);
+        setRenamingChatId(null);
         setMobileScreen("conversation");
       }
-    } else if (isOpen && hasQueuedChat) {
+    } else if (isOpen && hasRequestedChat) {
+      setPreferencesOpen(false);
       setContextualStart(null);
+      setCompactPanel(null);
       setShowArchivedOnly(false);
       setMobileScreen("conversation");
     }
-    openingRef.current = isOpen;
-  }, [currentChatId, minimized, queuedChatId, visible]);
+    if (isOpen && (!hasOpenedForOwner || !wasVisibleRef.current)) {
+      openedOwnerRef.current = {
+        workspaceName,
+        userEmail: ownerEmail,
+        openingBehavior: store.preferences.openingBehavior,
+      };
+    }
+    wasVisibleRef.current = visible;
+  }, [
+    contextualPageHelp,
+    currentChat?.archived,
+    currentChatId,
+    minimized,
+    openingBehavior,
+    requestedChatId,
+    resetContextualStart,
+    userEmail,
+    visible,
+    workspace?.name,
+  ]);
+
+  useEffect(() => {
+    const receiveRequest = (request: AgentPageHelpRequest) => {
+      if (!isAgentPageHelpRequestCurrent(request)) {
+        if (contextualPageHelpRef.current === request) {
+          contextualPageHelpRef.current = null;
+          setContextualPageHelp(null);
+          setContextualStart(null);
+        }
+        return;
+      }
+      contextualPageHelpRef.current = request;
+      setPreferencesOpen(false);
+      setContextualPageHelp(request);
+      setContextualStart(request.page);
+      setContextualDraft({ text: "" });
+      setContextualChatScope({
+        context:
+          ("project" in request.page && request.page.project) ||
+          request.workspaceName,
+        workspaceName: request.workspaceName,
+      });
+      setContextualReference(undefined);
+      setContextualLoading(false);
+      setShowArchivedOnly(false);
+      setRenamingChatId(null);
+      setMobileScreen("conversation");
+      setCompactPanel(null);
+    };
+    const activeRequest = contextualPageHelpRef.current;
+    if (activeRequest && !isAgentPageHelpRequestCurrent(activeRequest)) {
+      receiveRequest(activeRequest);
+    }
+    return subscribeAgentPageHelp(receiveRequest);
+  }, [storedUserEmail, storedWorkspaceName]);
 
   useEffect(() => {
     if (
@@ -482,10 +971,24 @@ export function AgentWindow() {
     [clampWidth, clampHeight]
   );
 
-  const displaySize = useMemo(
+  const ownerReady = Boolean(
+    userEmail &&
+      storedWorkspaceName === workspace?.name &&
+      storedUserEmail === userEmail
+  );
+  const dockBounds = useAgentDockBounds(
+    visible && !minimized && ownerReady ? sqlEditorHost : undefined
+  );
+  const presentation = dockBounds
+    ? "sql-editor-docked"
+    : sqlEditorHost
+      ? "sql-editor-overlay"
+      : "floating";
+  const floatingSize = useMemo(
     () => getDisplaySize(size.width, size.height),
     [getDisplaySize, size.height, size.width]
   );
+  const displaySize = dockBounds ?? floatingSize;
 
   const clampSidebarWidth = useCallback(
     (width: number, windowWidth = displaySize.width) => {
@@ -507,7 +1010,7 @@ export function AgentWindow() {
     [clampSidebarWidth, sidebarWidth]
   );
 
-  const windowStyle: React.CSSProperties = {
+  const windowStyle: React.CSSProperties = dockBounds ?? {
     right: `${WINDOW_MARGIN}px`,
     bottom: `${WINDOW_MARGIN}px`,
     width: `${displaySize.width}px`,
@@ -536,12 +1039,23 @@ export function AgentWindow() {
   const isCompactWindow =
     displaySize.width <= COMPACT_WINDOW_MAX_WIDTH && !isMobileWindow;
   const isCompactDrawerOpen = isCompactWindow && compactPanel !== null;
+  const showPersistentSidebar = !isMobileWindow && !isCompactWindow;
 
   // --- Derived chat data ---
 
+  const matchesHistoryScope = useCallback(
+    (chat: AgentChatRecord | null | undefined): chat is AgentChatRecord =>
+      !!chat &&
+      (!sqlEditorHost || (sqlScope !== undefined && chat.context === sqlScope)),
+    [sqlEditorHost, sqlScope]
+  );
+  const scopedChats = useMemo(
+    () => orderedChats.filter(matchesHistoryScope),
+    [orderedChats, matchesHistoryScope]
+  );
   const displayedChats = useMemo(
-    () => orderedChats.filter((chat) => chat.archived === showArchivedOnly),
-    [orderedChats, showArchivedOnly]
+    () => scopedChats.filter((chat) => chat.archived === showArchivedOnly),
+    [scopedChats, showArchivedOnly]
   );
   const displayedChatGroups = useMemo(
     () => groupChatsByContext(displayedChats),
@@ -561,25 +1075,98 @@ export function AgentWindow() {
     [displayedChatGroups, projectErrorsByName, projectsByName]
   );
   const activeChats = useMemo(
-    () => orderedChats.filter((chat) => !chat.archived),
-    [orderedChats]
+    () => scopedChats.filter((chat) => !chat.archived),
+    [scopedChats]
   );
-  const canContinueCurrentChat =
-    !!currentChat &&
-    !currentChat.archived &&
-    useAgentStore.getState().canSelectChat(currentChat.id);
   const archivedChats = useMemo(
-    () => orderedChats.filter((chat) => chat.archived),
-    [orderedChats]
+    () => scopedChats.filter((chat) => chat.archived),
+    [scopedChats]
   );
+  const hasRunningHistoryChat = scopedChats.some(
+    (chat) => chat.status === "running"
+  );
+  const attentionChatIds = useMemo(() => {
+    if (
+      !visible ||
+      !chatProtectionReady ||
+      storedWorkspaceName !== workspace?.name ||
+      storedUserEmail !== userEmail
+    )
+      return new Set<string>();
+    return new Set(
+      activeChats
+        .filter((chat) =>
+          chatNeedsAttention(
+            chat,
+            messagesByChatId[chat.id] ?? [],
+            pendingAskByChatId[chat.id]
+          )
+        )
+        .map((chat) => chat.id)
+    );
+  }, [
+    visible,
+    chatProtectionReady,
+    storedWorkspaceName,
+    workspace?.name,
+    storedUserEmail,
+    userEmail,
+    activeChats,
+    messagesByChatId,
+    pendingAskByChatId,
+  ]);
+
+  useEffect(() => {
+    if (
+      pendingDeleteChatId &&
+      !matchesHistoryScope(
+        useAgentStore.getState().getChat(pendingDeleteChatId)
+      )
+    )
+      setPendingDeleteChatId(null);
+  }, [pendingDeleteChatId, matchesHistoryScope]);
+
+  useEffect(() => {
+    if (
+      !visible ||
+      minimized ||
+      showArchivedOnly ||
+      currentChat ||
+      activeChats.length > 0 ||
+      storedWorkspaceName !== workspace?.name ||
+      storedUserEmail !== userEmail
+    )
+      return;
+    if (
+      !contextualStart &&
+      !landingDraft.text.trim() &&
+      getDraftResourceMentions(landingDraft).length === 0
+    )
+      resetContextualStart();
+    setCompactPanel(null);
+    setMobileScreen("conversation");
+  }, [
+    activeChats.length,
+    contextualStart,
+    currentChat,
+    landingDraft,
+    minimized,
+    resetContextualStart,
+    showArchivedOnly,
+    storedUserEmail,
+    storedWorkspaceName,
+    userEmail,
+    visible,
+    workspace?.name,
+  ]);
 
   const isArchiveAllDisabled =
-    hasRunningChat || showArchivedOnly || activeChats.length === 0;
+    hasRunningHistoryChat || showArchivedOnly || activeChats.length === 0;
   const isUnarchiveAllDisabled =
-    hasRunningChat || !showArchivedOnly || archivedChats.length === 0;
+    hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
   const isDeleteAllDisabled =
-    hasRunningChat || !showArchivedOnly || archivedChats.length === 0;
-  const canResizeWindow = supportsFinePointer;
+    hasRunningHistoryChat || !showArchivedOnly || archivedChats.length === 0;
+  const canResizeWindow = supportsFinePointer && presentation === "floating";
 
   useEffect(() => {
     if (!visible || missingProjectContexts.length === 0) return;
@@ -607,15 +1194,21 @@ export function AgentWindow() {
     (chat: AgentChatRecord) => chat.title || t("agent.chat-default-title"),
     [t]
   );
-
-  const getChatLabel = useCallback(
-    (chat: AgentChatRecord) => {
-      const baseLabel = getEditableChatTitle(chat);
-      return chat.archived
-        ? `${baseLabel} (${t("agent.chat-archived-label")})`
-        : baseLabel;
-    },
-    [getEditableChatTitle, t]
+  const attentionChats = useMemo(
+    () =>
+      activeChats
+        .filter((chat) => attentionChatIds.has(chat.id))
+        .map((chat) => {
+          const ask = pendingAskByChatId[chat.id];
+          return {
+            chatId: chat.id,
+            title: getEditableChatTitle(chat),
+            prompt: ask?.apiPermission
+              ? t("agent.attention.review-request")
+              : (ask?.prompt ?? t("agent.token-budget.paused")),
+          };
+        }),
+    [activeChats, attentionChatIds, pendingAskByChatId, getEditableChatTitle, t]
   );
 
   const getContextLabel = useCallback(
@@ -659,16 +1252,20 @@ export function AgentWindow() {
                         : `#${contextualStart.name.split("/").at(-1)}`))
     : "";
 
+  const conversationContext = currentChat
+    ? currentChat.context
+    : (landingContext ?? getCurrentChatContext() ?? workspace?.name);
+
   const selectFirstDisplayedChat = useCallback(() => {
     const store = useAgentStore.getState();
     const first = selectOrderedChats(store).find(
-      (chat) => chat.archived === showArchivedOnly
+      (chat) => matchesHistoryScope(chat) && chat.archived === showArchivedOnly
     );
     if (!first || !useAgentStore.getState().canSelectChat(first.id))
       return false;
     useAgentStore.getState().setCurrentChat(first.id);
     return useAgentStore.getState().currentChatId === first.id;
-  }, [showArchivedOnly]);
+  }, [showArchivedOnly, matchesHistoryScope]);
 
   const ensureCurrentChatMatchesDisplayedMode = useCallback(
     (
@@ -679,8 +1276,9 @@ export function AgentWindow() {
     ) => {
       const store = useAgentStore.getState();
       const chat = store.chats.find((c) => c.id === store.currentChatId);
-      if (chat?.status === "running") return;
-      const isInDisplayedMode = !!chat && chat.archived === showArchivedOnly;
+      if (matchesHistoryScope(chat) && chat.status === "running") return;
+      const isInDisplayedMode =
+        matchesHistoryScope(chat) && chat.archived === showArchivedOnly;
 
       if (isInDisplayedMode) return;
       if (selectFirstDisplayedChat()) return;
@@ -696,11 +1294,12 @@ export function AgentWindow() {
         const chatNow = storeNow.chats.find(
           (c) => c.id === storeNow.currentChatId
         );
-        const isInActiveMode = !!chatNow && !chatNow.archived;
+        const isInActiveMode =
+          matchesHistoryScope(chatNow) && !chatNow.archived;
         if (isInActiveMode) return;
         // Try selecting first active chat
         const activeChats = [...storeNow.chats]
-          .filter((c) => !c.archived)
+          .filter((c) => matchesHistoryScope(c) && !c.archived)
           .sort((a, b) => b.updatedTs - a.updatedTs);
         if (activeChats[0] && storeNow.canSelectChat(activeChats[0].id)) {
           storeNow.setCurrentChat(activeChats[0].id);
@@ -708,83 +1307,119 @@ export function AgentWindow() {
         }
       }
 
-      if (options.allowCreateWhenEmpty !== true || showArchivedOnly) {
+      if (
+        options.allowCreateWhenEmpty !== true ||
+        showArchivedOnly ||
+        (sqlEditorHost && !sqlScope)
+      ) {
         store.clearCurrentChat();
         return;
       }
 
       store.createChat({
         page: getCurrentPageSnapshot(),
-        context: getCurrentChatContext(),
+        context: sqlEditorHost ? sqlScope : getCurrentChatContext(),
         workspaceName: workspace?.name,
       });
     },
     [
       showArchivedOnly,
       selectFirstDisplayedChat,
+      matchesHistoryScope,
       getCurrentPageSnapshot,
+      sqlEditorHost,
+      sqlScope,
       workspace?.name,
     ]
   );
 
   // --- Rename ---
 
-  const beginRenameCurrentChat = useCallback(() => {
-    if (!currentChat) return;
-    setRenamingTitle(getEditableChatTitle(currentChat));
-    setIsRenamingCurrentChat(true);
-  }, [currentChat, getEditableChatTitle]);
+  const beginRenameChat = useCallback(
+    (chatId: string) => {
+      const chat = useAgentStore.getState().getChat(chatId);
+      if (!chat) return;
+      setRenamingTitle(getEditableChatTitle(chat));
+      setRenamingChatId(chat.id);
+    },
+    [getEditableChatTitle]
+  );
 
-  const cancelRenameCurrentChat = useCallback(() => {
-    setIsRenamingCurrentChat(false);
-    setRenamingTitle("");
-  }, []);
+  const cancelRenameChat = useCallback(
+    (restoreFocus = false) => {
+      renameFocusChatIdRef.current = restoreFocus ? renamingChatId : null;
+      setRenamingChatId(null);
+      setRenamingTitle("");
+    },
+    [renamingChatId]
+  );
 
-  const commitRenameCurrentChat = useCallback(() => {
-    const chat = useAgentStore
-      .getState()
-      .chats.find((c) => c.id === useAgentStore.getState().currentChatId);
-    const title = renamingTitle.trim();
-    if (!chat || !isRenamingCurrentChat) return;
-    if (!title) {
-      cancelRenameCurrentChat();
-      return;
-    }
-    useAgentStore.getState().renameChat(chat.id, title);
-    cancelRenameCurrentChat();
-  }, [renamingTitle, isRenamingCurrentChat, cancelRenameCurrentChat]);
+  const commitRenameChat = useCallback(
+    (restoreFocus = true) => {
+      const chat = useAgentStore.getState().getChat(renamingChatId);
+      const title = renamingTitle.trim();
+      if (chat && title && title !== getEditableChatTitle(chat)) {
+        useAgentStore.getState().renameChat(chat.id, title);
+      }
+      cancelRenameChat(restoreFocus);
+    },
+    [renamingTitle, renamingChatId, getEditableChatTitle, cancelRenameChat]
+  );
 
   const onRenameKeydown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        cancelRenameCurrentChat();
+        event.stopPropagation();
+        cancelRenameChat(true);
         return;
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        commitRenameCurrentChat();
+        event.stopPropagation();
+        commitRenameChat();
       }
     },
-    [cancelRenameCurrentChat, commitRenameCurrentChat]
+    [cancelRenameChat, commitRenameChat]
   );
 
-  // Cancel rename when currentChatId changes
   useEffect(() => {
-    if (isRenamingCurrentChat) {
-      cancelRenameCurrentChat();
-    }
-    // Only react to currentChatId changes, not the rename state itself
-  }, [currentChatId]);
+    setRenamingChatId(null);
+    setRenamingTitle("");
+  }, [currentChatId, storedWorkspaceName, storedUserEmail]);
 
-  // Focus rename input when it appears
   useEffect(() => {
-    if (isRenamingCurrentChat && renameInputRef.current) {
+    if (!visible || minimized) return;
+    if (renamingChatId && renameInputRef.current) {
       renameInputRef.current.focus();
       renameInputRef.current.select();
+    } else if (!renamingChatId && renameFocusChatIdRef.current) {
+      windowRef.current
+        ?.querySelector<HTMLButtonElement>(
+          `[data-agent-chat-row="${renameFocusChatIdRef.current}"] [data-agent-chat-menu]`
+        )
+        ?.focus();
+      renameFocusChatIdRef.current = null;
     }
-  }, [isRenamingCurrentChat]);
+  }, [
+    renamingChatId,
+    isMobileWindow,
+    isCompactWindow,
+    compactPanel,
+    mobileScreen,
+    visible,
+    minimized,
+  ]);
+
+  useEffect(() => {
+    if (
+      renamingChatId &&
+      !displayedChats.some((chat) => chat.id === renamingChatId)
+    ) {
+      cancelRenameChat();
+    }
+  }, [renamingChatId, displayedChats, cancelRenameChat]);
 
   // --- Chat actions ---
 
@@ -812,165 +1447,231 @@ export function AgentWindow() {
   );
 
   const createChat = useCallback(() => {
-    setContextualStart(null);
     const context = getCurrentChatContext();
+    sqlLandingDraftsRef.current.delete(
+      JSON.stringify([`${workspace?.name}:${userEmail}`, context])
+    );
+    const pageResource = resetContextualStart(context);
     setChatGroupOpen(context, true, false);
-    useAgentStore.getState().createChat({
-      page: getCurrentPageSnapshot(),
-      context,
-      workspaceName: workspace?.name,
-    });
-    setShowArchivedOnly(false);
-    if (isCompactWindow) setCompactPanel(null);
-  }, [
-    getCurrentPageSnapshot,
-    isCompactWindow,
-    setChatGroupOpen,
-    workspace?.name,
-  ]);
-
-  const createChatForContext = useCallback(
-    (context: string) => {
-      setContextualStart(null);
-      setChatGroupOpen(context, true, false);
+    if (pageResource || getCurrentAgentSqlEditorContext()) {
+      useAgentStore.getState().clearCurrentChat();
+    } else {
       useAgentStore.getState().createChat({
         page: getCurrentPageSnapshot(),
         context,
         workspaceName: workspace?.name,
       });
+    }
+    setShowArchivedOnly(false);
+    if (isCompactWindow) setCompactPanel(null);
+  }, [
+    getCurrentPageSnapshot,
+    isCompactWindow,
+    resetContextualStart,
+    setChatGroupOpen,
+    workspace?.name,
+    userEmail,
+  ]);
+
+  const createChatForContext = useCallback(
+    (context: string) => {
+      const pageResource = resetContextualStart(context);
+      setChatGroupOpen(context, true, false);
+      if (pageResource) {
+        useAgentStore.getState().clearCurrentChat();
+      } else {
+        useAgentStore.getState().createChat({
+          page: getCurrentPageSnapshot(),
+          context,
+          workspaceName: workspace?.name,
+        });
+      }
       if (isCompactWindow) setCompactPanel(null);
     },
-    [getCurrentPageSnapshot, isCompactWindow, setChatGroupOpen, workspace?.name]
+    [
+      getCurrentPageSnapshot,
+      isCompactWindow,
+      resetContextualStart,
+      setChatGroupOpen,
+      workspace?.name,
+    ]
   );
 
   const handleChatRowClick = useCallback(
     (chatId: string) => {
+      if (!matchesHistoryScope(useAgentStore.getState().getChat(chatId)))
+        return;
+      commitRenameChat(false);
+      contextualPageHelpRef.current = null;
+      setContextualPageHelp(null);
       if (contextualStart) {
         setContextualStart(null);
         if (chatId === useAgentStore.getState().currentChatId) return;
       }
       if (chatId === useAgentStore.getState().currentChatId) {
-        if (!isRenamingCurrentChat) {
-          beginRenameCurrentChat();
-        }
         return;
-      }
-      if (isRenamingCurrentChat) {
-        cancelRenameCurrentChat();
       }
       useAgentStore.getState().setCurrentChat(chatId);
       if (isCompactWindow) setCompactPanel(null);
     },
-    [
-      isCompactWindow,
-      contextualStart,
-      isRenamingCurrentChat,
-      beginRenameCurrentChat,
-      cancelRenameCurrentChat,
-    ]
+    [isCompactWindow, contextualStart, commitRenameChat, matchesHistoryScope]
   );
 
   const archiveChat = useCallback(
     (chatId: string) => {
       const store = useAgentStore.getState();
       const chat = store.chats.find((c) => c.id === chatId);
-      if (!chat || chat.archived) return;
+      if (!matchesHistoryScope(chat) || chat.archived) return;
       const wasCurrentChat = store.currentChatId === chat.id;
       store.archiveChat(chat.id);
       if (wasCurrentChat) {
         ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
       }
     },
-    [ensureCurrentChatMatchesDisplayedMode]
+    [ensureCurrentChatMatchesDisplayedMode, matchesHistoryScope]
   );
 
   const unarchiveChat = useCallback(
     (chatId: string) => {
       const store = useAgentStore.getState();
       const chat = store.chats.find((c) => c.id === chatId);
-      if (!chat?.archived) return;
+      if (!matchesHistoryScope(chat) || !chat.archived) return;
       const wasCurrentChat = store.currentChatId === chat.id;
       store.unarchiveChat(chat.id);
       if (wasCurrentChat) {
         ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
       }
     },
-    [ensureCurrentChatMatchesDisplayedMode]
+    [ensureCurrentChatMatchesDisplayedMode, matchesHistoryScope]
   );
+
+  const restoreCurrentChat = useCallback(() => {
+    const store = useAgentStore.getState();
+    const chat = currentChatId ? store.getChat(currentChatId) : undefined;
+    if (
+      !matchesHistoryScope(chat) ||
+      !chat.archived ||
+      store.currentChatId !== chat.id
+    )
+      return;
+    store.unarchiveChat(chat.id);
+    setShowArchivedOnly(false);
+    setCompactPanel(null);
+    setMobileScreen("conversation");
+  }, [currentChatId, matchesHistoryScope]);
 
   const archiveAllChats = useCallback(() => {
     if (isArchiveAllDisabled) return;
     const store = useAgentStore.getState();
     const currentChatWasActive = store.chats.some(
-      (chat) => chat.id === store.currentChatId && !chat.archived
+      (chat) =>
+        matchesHistoryScope(chat) &&
+        chat.id === store.currentChatId &&
+        !chat.archived
     );
-    const archivedCount = store.archiveAllActiveChats();
+    const archivedCount = store.archiveAllActiveChats(
+      sqlEditorHost ? sqlScope : undefined
+    );
     if (archivedCount === 0) return;
     if (currentChatWasActive) {
-      cancelRenameCurrentChat();
+      cancelRenameChat();
       ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
     }
   }, [
-    cancelRenameCurrentChat,
+    cancelRenameChat,
     ensureCurrentChatMatchesDisplayedMode,
     isArchiveAllDisabled,
+    matchesHistoryScope,
+    sqlEditorHost,
+    sqlScope,
   ]);
 
   const unarchiveAllChats = useCallback(() => {
     if (isUnarchiveAllDisabled) return;
     const store = useAgentStore.getState();
     const currentChatWasArchived = store.chats.some(
-      (chat) => chat.id === store.currentChatId && chat.archived
+      (chat) =>
+        matchesHistoryScope(chat) &&
+        chat.id === store.currentChatId &&
+        chat.archived
     );
-    const unarchivedCount = store.unarchiveAllArchivedChats();
+    const unarchivedCount = store.unarchiveAllArchivedChats(
+      sqlEditorHost ? sqlScope : undefined
+    );
     if (unarchivedCount === 0) return;
     if (currentChatWasArchived) {
-      cancelRenameCurrentChat();
+      cancelRenameChat();
       ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
     }
   }, [
-    cancelRenameCurrentChat,
+    cancelRenameChat,
     ensureCurrentChatMatchesDisplayedMode,
     isUnarchiveAllDisabled,
+    matchesHistoryScope,
+    sqlEditorHost,
+    sqlScope,
   ]);
 
   const deleteAllArchivedChats = useCallback(() => {
     if (isDeleteAllDisabled) return;
     const store = useAgentStore.getState();
     const currentChatWasArchived = store.chats.some(
-      (chat) => chat.id === store.currentChatId && chat.archived
+      (chat) =>
+        matchesHistoryScope(chat) &&
+        chat.id === store.currentChatId &&
+        chat.archived
     );
-    const deletedCount = store.deleteAllArchivedChats();
+    const deletedCount = store.deleteAllArchivedChats(
+      sqlEditorHost ? sqlScope : undefined
+    );
     if (deletedCount === 0) return;
-    setIsDeleteAllArchivedChatsDialogOpen(false);
     if (currentChatWasArchived) {
-      cancelRenameCurrentChat();
+      cancelRenameChat();
       ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
     }
   }, [
-    cancelRenameCurrentChat,
+    cancelRenameChat,
     ensureCurrentChatMatchesDisplayedMode,
     isDeleteAllDisabled,
+    matchesHistoryScope,
+    sqlEditorHost,
+    sqlScope,
   ]);
 
   const deleteChat = useCallback(
     (chatId: string) => {
+      if (!useAgentStore.getState().syncState()) return false;
       const store = useAgentStore.getState();
       const chat = store.chats.find((c) => c.id === chatId);
-      if (!chat) return;
+      if (!matchesHistoryScope(chat) || !chat.archived) return false;
       const wasCurrentChat = store.currentChatId === chat.id;
       store.deleteChat(chat.id);
+      if (useAgentStore.getState().getChat(chat.id)) return false;
       if (wasCurrentChat) {
         ensureCurrentChatMatchesDisplayedMode({ allowCreateWhenEmpty: false });
       }
+      return true;
     },
-    [ensureCurrentChatMatchesDisplayedMode]
+    [ensureCurrentChatMatchesDisplayedMode, matchesHistoryScope]
   );
 
   const sidebarPanelRef = useRef<PanelImperativeHandle | null>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const retryLastTurnRef = useRef<(() => void) | null>(null);
+  const sqlExecutionRef = useRef<
+    ((source: AgentSqlActionSource) => Promise<boolean>) | null
+  >(null);
   const retryLastTurn = useCallback(() => retryLastTurnRef.current?.(), []);
+  const freeSpaceAndRetryRef = useRef<(() => Promise<boolean>) | null>(null);
+  const freeSpaceAndRetry = useCallback(
+    () => freeSpaceAndRetryRef.current?.() ?? Promise.resolve(false),
+    []
+  );
+  const resendMessageRef = useRef<((messageId: string) => void) | null>(null);
+  const resendMessage = useCallback(
+    (messageId: string) => resendMessageRef.current?.(messageId),
+    []
+  );
   const focusInputRef = useRef<((atEnd?: boolean) => void) | null>(null);
   const focusContextualDraftRef = useRef(false);
   useEffect(() => {
@@ -981,10 +1682,26 @@ export function AgentWindow() {
   const selectEmptyChatSuggestion = useCallback(
     (starterId: LandingStarterId) => {
       const store = useAgentStore.getState();
-      const chat = store.getChat(store.currentChatId);
+      const page = captureAgentPageSnapshot();
+      if (!page) return;
+      let chat = store.getChat(store.currentChatId);
+      if (!chat) {
+        if (
+          showArchivedOnly ||
+          store.landingDraft.text.trim() ||
+          getDraftResourceMentions(store.landingDraft).length > 0
+        )
+          return;
+        chat = store.ensureCurrentChat(
+          page,
+          store.landingContext ?? getCurrentChatContext() ?? workspace?.name,
+          workspace?.name
+        );
+      }
       if (
-        !chat ||
         chat.status !== "idle" ||
+        (page.sqlEditor &&
+          chat.context !== (page.sqlEditor.project ?? workspace?.name)) ||
         store.getMessages(chat.id).length ||
         store.getDraft(chat.id).text.trim() ||
         store.queuedUserMessagesByChatId[chat.id]
@@ -994,27 +1711,27 @@ export function AgentWindow() {
       store.queueUserMessage({
         chatId: chat.id,
         text: t(`agent.landing-starters.${starterId}`),
-        page: getCurrentPageSnapshot(),
+        page,
         runMode: "read-only",
         starterId,
       });
     },
-    [getCurrentPageSnapshot, t]
+    [getCurrentPageSnapshot, showArchivedOnly, t, workspace?.name]
   );
   const continueResponseAction = useCallback(
-    (chatId: string, prompt: string, references: AgentResourceReference[]) => {
+    (
+      chatId: string,
+      prompt: string,
+      references: AgentResourceReference[],
+      followUpSourceId?: string
+    ) => {
       const store = useAgentStore.getState();
       const chat = store.getChat(chatId);
-      const draft = store.getDraft(chatId);
       if (
         store.currentChatId !== chatId ||
         !chat ||
         chat.status !== "idle" ||
         chat.archived ||
-        draft.text.trim() ||
-        draft.project ||
-        draft.resource ||
-        draft.mentions?.length ||
         store.queuedUserMessagesByChatId[chatId]
       ) {
         return;
@@ -1025,6 +1742,24 @@ export function AgentWindow() {
       if (action?.kind !== "continue") return;
       const boundReferences = normalizeAgentResourceReferences(references);
       if (boundReferences.length !== references.length) return;
+      let page: AgentChatSnapshot;
+      if (followUpSourceId === undefined) {
+        page = getCurrentPageSnapshot();
+      } else {
+        const messages = store.getMessages(chatId);
+        const sqlSource = followUpSourceId
+          ? getAgentSourceSqlEditorContext(messages, followUpSourceId)
+          : undefined;
+        if (sqlSource?.kind === "pending") return;
+        const source = messages.find(({ id }) => id === followUpSourceId);
+        page = {
+          path: source?.metadata?.route ?? "",
+          title: "",
+          ...(sqlSource?.kind === "ready"
+            ? { sqlEditor: sqlSource.snapshot }
+            : {}),
+        };
+      }
 
       const prefix = boundReferences
         .map((reference) => formatResourceMention(reference.label))
@@ -1032,8 +1767,9 @@ export function AgentWindow() {
       store.queueUserMessage({
         chatId,
         text: `${prefix}${prefix ? " " : ""}${action.prompt}`,
-        page: getCurrentPageSnapshot(),
+        page,
         runMode: "default",
+        ...(followUpSourceId !== undefined ? { followUpSourceId } : {}),
         ...(boundReferences.length > 0
           ? { resourceReferences: boundReferences }
           : {}),
@@ -1042,8 +1778,40 @@ export function AgentWindow() {
     [getCurrentPageSnapshot]
   );
   const startContextualChat = useCallback(
-    (prompt: string, reference?: AgentResourceReference) => {
+    (
+      prompt: string,
+      reference?: AgentResourceReference,
+      runMode: AgentRunMode = "read-only",
+      resources?: AgentResourceReference[],
+      sqlStarter?: AgentSqlStarterId,
+      sqlSuggestionSource?: AgentSqlSuggestionSource
+    ) => {
       if (!contextualStart) return;
+      const pageHelp = contextualPageHelpRef.current;
+      if (sqlStarter && pageHelp) return;
+      if (pageHelp) {
+        if (!canStartAgentPageHelp(pageHelp)) return;
+        if (pageHelp.onStart) {
+          if (resources?.length) return;
+          let started = false;
+          try {
+            started = pageHelp.onStart(prompt);
+          } catch {
+            return;
+          }
+          if (!started) return;
+          const chat = selectCurrentChat(useAgentStore.getState());
+          if (chat?.context) setChatGroupOpen(chat.context, true, false);
+          contextualPageHelpRef.current = null;
+          setContextualPageHelp(null);
+          setContextualStart(null);
+          setContextualDraft({ text: "" });
+          setShowArchivedOnly(false);
+          if (isCompactWindow) setCompactPanel(null);
+          if (isMobileWindow) setMobileScreen("conversation");
+          return;
+        }
+      }
       const requiresReference =
         contextualStart.kind === "database" ||
         contextualStart.kind === "database-catalog" ||
@@ -1052,27 +1820,174 @@ export function AgentWindow() {
         (contextualStart.kind === "plan-create" &&
           Boolean(contextualStart.databaseName));
       if (requiresReference && !reference) return;
+      const requestedReferences = resources ?? (reference ? [reference] : []);
+      const references =
+        requestedReferences.length > 0
+          ? normalizeAgentResourceReferences(requestedReferences)
+          : [];
+      if (references.length !== requestedReferences.length) return;
+      if (
+        reference &&
+        !references.some(
+          (resource) =>
+            resource.kind === reference.kind &&
+            resource.name === reference.name &&
+            resource.project === reference.project
+        )
+      )
+        return;
       const chatContext =
         ("project" in contextualStart && contextualStart.project) ||
+        pageHelp?.workspaceName ||
         getCurrentChatContext();
       if (!chatContext) return;
       const store = useAgentStore.getState();
-      const page = getCurrentPageSnapshot();
-      const chat = store.createChat({
-        page,
-        context: chatContext,
-        workspaceName: workspace?.name,
-      });
-      if (useAgentStore.getState().currentChatId !== chat.id) return;
-      const mention = reference ? formatResourceMention(reference.label) : "";
+      let page: AgentChatSnapshot | undefined = pageHelp
+        ? getCurrentPageSnapshot()
+        : captureAgentPageSnapshot();
+      if (
+        !page ||
+        (page.sqlEditor &&
+          chatContext !== (page.sqlEditor.project ?? workspace?.name))
+      )
+        return;
+      if (sqlStarter) {
+        if (!page.sqlEditor) return;
+        if (
+          sqlStarter === "database-question" &&
+          (!sqlSuggestionSource ||
+            !isAgentSqlSuggestionSourceCurrent(sqlSuggestionSource) ||
+            !isEqual(page.sqlEditor.connection, sqlSuggestionSource.connection))
+        )
+          return;
+        if (
+          (sqlStarter === "explore-database" ||
+            sqlStarter === "table-relationships") &&
+          !page.sqlEditor.connection
+        )
+          return;
+        if (sqlStarter === "find-database" && !page.sqlEditor.project) return;
+        if (
+          sqlStarter === "explain-selection" ||
+          sqlStarter === "review-selection" ||
+          sqlStarter === "improve-selection"
+        ) {
+          const unavailable = () =>
+            useAppStore.getState().notify({
+              module: "bytebase",
+              style: "WARN",
+              title: t("plugin.ai.actions.sql-attachment-unavailable"),
+            });
+          const host = getRegisteredAgentSqlEditorHost();
+          const target = page.sqlEditor.editorTarget;
+          if (
+            !host?.captureSelection ||
+            !target ||
+            target.selection.end <= target.selection.start
+          ) {
+            unavailable();
+            return;
+          }
+          let capture: AgentSqlSelectionCapture;
+          try {
+            capture = host.captureSelection(target);
+          } catch {
+            unavailable();
+            return;
+          }
+          const live = useAgentStore.getState();
+          const current = getCurrentAgentSqlEditorContext();
+          if (
+            capture.status !== "ready" ||
+            live.workspaceName !== store.workspaceName ||
+            live.userEmail !== store.userEmail ||
+            getRegisteredAgentSqlEditorHost() !== host ||
+            current?.kind !== "ready" ||
+            !isEqual(current.snapshot, page.sqlEditor)
+          ) {
+            unavailable();
+            return;
+          }
+          const attached = normalizeAgentChatSnapshot({
+            ...page,
+            sqlEditor: {
+              ...page.sqlEditor,
+              attachment: {
+                kind:
+                  sqlStarter === "explain-selection"
+                    ? "explain"
+                    : sqlStarter === "review-selection"
+                      ? "find-problems"
+                      : "selection",
+                sql: capture.sql,
+              },
+            },
+          });
+          if (!attached?.sqlEditor) {
+            unavailable();
+            return;
+          }
+          page = attached;
+        }
+      }
+      const current = store.getChat(store.currentChatId);
+      const canReusePlaceholder =
+        current &&
+        !current.context &&
+        !current.workspaceName &&
+        !current.page &&
+        !current.title &&
+        !current.capability &&
+        !current.archived &&
+        !current.interrupted &&
+        !current.runId &&
+        !current.runCheckpoint &&
+        !current.runBudget &&
+        current.status === "idle" &&
+        !store.isChatRunning(current.id) &&
+        !store.remoteBusyChatIds[current.id] &&
+        store.getMessages(current.id).length === 0 &&
+        !store.getPendingAsk(current.id) &&
+        !store.draftsByChatId[current.id] &&
+        !store.queuedUserMessagesByChatId[current.id];
+      const chat =
+        page.sqlEditor && current
+          ? store.selectOrCreateChatForContext(
+              chatContext,
+              page,
+              workspace?.name
+            )
+          : canReusePlaceholder
+            ? store.ensureCurrentChat(page, chatContext, workspace?.name)
+            : store.createChat({
+                page,
+                context: chatContext,
+                workspaceName: workspace?.name,
+              });
+      if (!chat || useAgentStore.getState().currentChatId !== chat.id) return;
+      const hasBoundMention =
+        runMode === "default" &&
+        reference &&
+        getDraftResourceMentions(contextualDraft).some(
+          ({ resource }) =>
+            resource.kind === reference.kind &&
+            resource.name === reference.name &&
+            resource.project === reference.project
+        );
+      const mention =
+        reference && !hasBoundMention
+          ? formatResourceMention(reference.label)
+          : "";
       if (prompt) {
+        const previousQueuedId = store.queuedUserMessagesByChatId[chat.id]?.id;
         store.queueUserMessage({
           chatId: chat.id,
           text: mention ? `${mention} ${prompt}` : prompt,
           page,
-          runMode: "read-only",
-          ...(reference ? { resourceReference: reference } : {}),
-          ...(contextualStart.kind === "project"
+          runMode,
+          ...(references[0] ? { resourceReference: references[0] } : {}),
+          ...(references.length > 1 ? { resourceReferences: references } : {}),
+          ...(contextualStart.kind === "project" && runMode === "read-only"
             ? {
                 starterId: getLandingStarterIdForText({
                   context: chatContext,
@@ -1082,6 +1997,9 @@ export function AgentWindow() {
               }
             : {}),
         });
+        const queued =
+          useAgentStore.getState().queuedUserMessagesByChatId[chat.id];
+        if (!queued || queued.id === previousQueuedId) return;
       } else {
         store.setDraft(chat.id, {
           text: `${mention} `,
@@ -1100,28 +2018,68 @@ export function AgentWindow() {
       }
       setChatGroupOpen(chatContext, true, false);
       setShowArchivedOnly(false);
+      contextualPageHelpRef.current = null;
+      setContextualPageHelp(null);
       setContextualStart(null);
+      if (page.sqlEditor) {
+        sqlLandingDraftsRef.current.delete(
+          JSON.stringify([`${workspace?.name}:${userEmail}`, chatContext])
+        );
+      }
+      setContextualDraft({ text: "" });
       if (isCompactWindow) setCompactPanel(null);
       if (isMobileWindow) setMobileScreen("conversation");
     },
     [
       contextualStart,
+      contextualDraft,
       getCurrentPageSnapshot,
       isCompactWindow,
       isMobileWindow,
       setChatGroupOpen,
       t,
       workspace?.name,
+      userEmail,
     ]
   );
 
   const continueCurrentChat = useCallback(() => {
-    const store = useAgentStore.getState();
-    const current = store.getChat(store.currentChatId);
-    if (!current || current.archived || !store.canSelectChat(current.id))
+    if (
+      !contextualStart ||
+      !contextualChatScope ||
+      contextualChatScope.workspaceName !== workspace?.name
+    ) {
       return;
+    }
+    const store = useAgentStore.getState();
+    if (store.userEmail !== userEmail) return;
+    const chat = selectContinueChatForContext(
+      store,
+      contextualChatScope.context,
+      contextualChatScope.workspaceName
+    );
+    if (!chat) return;
+    continuedChatIdRef.current = chat.id;
+    store.setCurrentChat(chat.id);
+    if (useAgentStore.getState().currentChatId !== chat.id) {
+      continuedChatIdRef.current = null;
+      return;
+    }
+    setChatGroupOpen(contextualChatScope.context, true, false);
+    setShowArchivedOnly(false);
     setContextualStart(null);
-  }, []);
+    setContextualDraft({ text: "" });
+    if (isCompactWindow) setCompactPanel(null);
+    if (isMobileWindow) setMobileScreen("conversation");
+  }, [
+    contextualChatScope,
+    contextualStart,
+    isCompactWindow,
+    isMobileWindow,
+    setChatGroupOpen,
+    userEmail,
+    workspace?.name,
+  ]);
 
   // Cleanup resize listeners on unmount.
   useEffect(() => {
@@ -1131,6 +2089,10 @@ export function AgentWindow() {
   }, []);
 
   // --- Resize handlers ---
+
+  useLayoutEffect(() => {
+    if (presentation !== "floating") resizeCleanupRef.current?.();
+  }, [presentation]);
 
   const startResize = useCallback(
     (
@@ -1235,9 +2197,9 @@ export function AgentWindow() {
 
   // --- ResizeObserver ---
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = windowRef.current;
-    if (!el) {
+    if (!el || presentation !== "floating") {
       resizeObserverRef.current?.disconnect();
       return;
     }
@@ -1269,7 +2231,13 @@ export function AgentWindow() {
     observer.observe(el);
     resizeObserverRef.current = observer;
     return () => observer.disconnect();
-  }, [visible, minimized, viewportSize.width, viewportSize.height]);
+  }, [
+    visible,
+    minimized,
+    presentation,
+    viewportSize.width,
+    viewportSize.height,
+  ]);
 
   // --- Sync sidebar width when window width changes ---
 
@@ -1311,7 +2279,7 @@ export function AgentWindow() {
   }, [isCompactWindow]);
 
   useLayoutEffect(() => {
-    if (visible && isMobileWindow) setMobileScreen("conversation");
+    if (visible || !isMobileWindow) setMobileScreen("conversation");
   }, [isMobileWindow, visible]);
 
   const saveSidebarWidth = useCallback(() => {
@@ -1322,7 +2290,13 @@ export function AgentWindow() {
   }, [clampSidebarWidth]);
 
   useEffect(() => {
-    if (!visible || !currentChatId || getCurrentAgentPageResource()) return;
+    if (!visible || !currentChatId || contextualStart) return;
+    // Restoring a chat must not bind it to a page visited after the landing opened.
+    if (continuedChatIdRef.current === currentChatId) {
+      continuedChatIdRef.current = null;
+      return;
+    }
+    if (getCurrentAgentPageResource()) return;
     useAgentStore
       .getState()
       .ensureCurrentChat(
@@ -1330,33 +2304,20 @@ export function AgentWindow() {
         getCurrentChatContext(),
         workspace?.name
       );
-  }, [currentChatId, getCurrentPageSnapshot, visible, workspace?.name]);
+  }, [
+    contextualStart,
+    currentChatId,
+    getCurrentPageSnapshot,
+    visible,
+    workspace?.name,
+  ]);
 
   useEffect(() => {
-    if (!visible || !currentChatId) return;
-    const markAIConfigurationRequired = () => {
-      useAgentStore.getState().setChatStatus(currentChatId, "error", {
-        requiresAIConfiguration: true,
-      });
-    };
-    if (aiEnabled === false) {
-      markAIConfigurationRequired();
-      return;
-    }
-
-    let cancelled = false;
-    void getOrFetchSettingByName(Setting_SettingName.AI, true).then(
-      (setting) => {
-        if (!cancelled && getAgentAIConfigurationEnabled(setting) === false) {
-          markAIConfigurationRequired();
-        }
-      }
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [aiEnabled, currentChatId, getOrFetchSettingByName, visible]);
+    if (!visible || !currentChatId || aiEnabled !== false) return;
+    useAgentStore.getState().setChatStatus(currentChatId, "error", {
+      requiresAIConfiguration: true,
+    });
+  }, [aiEnabled, currentChatId, visible]);
 
   const openMobileChatList = useCallback(() => {
     setShowArchivedOnly(false);
@@ -1386,26 +2347,247 @@ export function AgentWindow() {
 
   const selectMobileChat = useCallback(
     (chatId: string) => {
+      if (!matchesHistoryScope(useAgentStore.getState().getChat(chatId)))
+        return;
       if (!useAgentStore.getState().canSelectChat(chatId)) return;
-      cancelRenameCurrentChat();
+      commitRenameChat(false);
+      contextualPageHelpRef.current = null;
+      setContextualPageHelp(null);
       setContextualStart(null);
       useAgentStore.getState().setCurrentChat(chatId);
       setMobileScreen("conversation");
     },
-    [cancelRenameCurrentChat]
+    [commitRenameChat, matchesHistoryScope]
   );
+  const openAttentionChat = useCallback(
+    (chatId: string) => {
+      const store = useAgentStore.getState();
+      const owner = useAppStore.getState();
+      if (
+        !store.visible ||
+        !store.minimized ||
+        !store.chatProtectionReady ||
+        store.workspaceName !== owner.workspace?.name ||
+        store.userEmail !== owner.currentUser?.email ||
+        owner.currentUser?.workspace !== owner.workspace?.name ||
+        !chatNeedsAttention(
+          store.getChat(chatId),
+          store.getMessages(chatId),
+          store.getPendingAsk(chatId)
+        ) ||
+        !store.canSelectChat(chatId)
+      )
+        return;
+      setPreferencesOpen(false);
+      setShowArchivedOnly(false);
+      setCompactPanel(null);
+      selectMobileChat(chatId);
+      if (useAgentStore.getState().currentChatId !== chatId) return;
+      // This explicit selection takes precedence over the owner's first-open preference.
+      if (
+        openedOwnerRef.current?.workspaceName !== store.workspaceName ||
+        openedOwnerRef.current?.userEmail !== store.userEmail
+      ) {
+        openedOwnerRef.current = {
+          workspaceName: store.workspaceName,
+          userEmail: store.userEmail,
+          openingBehavior: store.preferences.openingBehavior,
+        };
+      }
+      store.open();
+    },
+    [selectMobileChat]
+  );
+
+  const renderChatRow = (chat: AgentChatRecord) => {
+    const status = attentionChatIds.has(chat.id)
+      ? "attention"
+      : chat.status === "running"
+        ? "running"
+        : "idle";
+    const statusLabel =
+      status === "attention"
+        ? t("agent.attention.needs-attention")
+        : status === "running"
+          ? t("common.running")
+          : undefined;
+    return (
+      <div
+        key={chat.id}
+        className={cn(
+          "group/agent-chat flex min-h-10 w-full min-w-0 items-center gap-x-2 py-1.5 pr-3 text-left text-sm transition-colors",
+          sqlEditorHost ? "pl-3" : "pl-5",
+          !contextualStart && chat.id === currentChatId
+            ? "bg-accent/10 text-accent"
+            : "text-control hover:bg-control-bg-hover"
+        )}
+        data-agent-chat-row={chat.id}
+        onBlur={(event) => {
+          if (
+            renamingChatId === chat.id &&
+            !event.currentTarget.contains(event.relatedTarget)
+          ) {
+            commitRenameChat(false);
+          }
+        }}
+      >
+        {renamingChatId === chat.id ? (
+          <>
+            <Input
+              ref={renameInputRef}
+              size="sm"
+              value={renamingTitle}
+              onChange={(event) => setRenamingTitle(event.target.value)}
+              className="min-w-0 flex-1"
+              aria-label={t("agent.rename-chat-placeholder")}
+              placeholder={t("agent.rename-chat-placeholder")}
+              data-agent-inline-rename-input
+              data-agent-chat-title-input
+              onKeyDown={onRenameKeydown}
+            />
+            <div className="flex shrink-0 items-center gap-x-1">
+              <AgentTooltip content={t("common.save")}>
+                <IconButton
+                  icon={Check}
+                  appearance="secondary"
+                  size="sm"
+                  aria-label={t("common.save")}
+                  data-agent-save-chat-title
+                  disabled={
+                    !renamingTitle.trim() ||
+                    renamingTitle.trim() === getEditableChatTitle(chat)
+                  }
+                  onClick={() => commitRenameChat()}
+                />
+              </AgentTooltip>
+              <AgentTooltip content={t("common.cancel")}>
+                <IconButton
+                  icon={X}
+                  appearance="secondary"
+                  size="sm"
+                  aria-label={t("common.cancel")}
+                  data-agent-cancel-chat-title
+                  onClick={() => cancelRenameChat(true)}
+                />
+              </AgentTooltip>
+            </div>
+          </>
+        ) : (
+          <>
+            <AgentTooltip
+              content={statusLabel}
+              render={
+                <Button
+                  appearance="secondary"
+                  size="md"
+                  type="button"
+                  title={getEditableChatTitle(chat)}
+                  className="h-auto min-w-0 flex-1 justify-start p-0 text-left font-normal hover:bg-transparent disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={!useAgentStore.getState().canSelectChat(chat.id)}
+                  aria-current={
+                    !contextualStart && chat.id === currentChatId
+                      ? "true"
+                      : undefined
+                  }
+                  onMouseDown={(event) => {
+                    // Keep the rows in place until the pending chat click completes.
+                    if (renamingChatId && event.button === 0)
+                      event.preventDefault();
+                  }}
+                  onClick={(event) => {
+                    isMobileWindow
+                      ? selectMobileChat(chat.id)
+                      : handleChatRowClick(chat.id);
+                    if (renamingChatId) event.currentTarget.focus();
+                  }}
+                />
+              }
+            >
+              <div
+                className="flex w-full min-w-0 items-center gap-2"
+                data-agent-chat-title
+              >
+                <span
+                  className="inline-flex w-3.5 shrink-0 items-center justify-center"
+                  data-agent-chat-status={status}
+                >
+                  {status === "attention" ? (
+                    <CircleAlert
+                      className="size-3.5 shrink-0 text-warning-hover"
+                      role="img"
+                      aria-label={statusLabel}
+                    />
+                  ) : status === "running" ? (
+                    <LoaderCircle
+                      className="size-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none"
+                      role="img"
+                      aria-label={statusLabel}
+                    />
+                  ) : null}
+                </span>
+                <span className="min-w-0 truncate">
+                  {getEditableChatTitle(chat)}
+                </span>
+              </div>
+            </AgentTooltip>
+            <ChatRowMenu
+              title={getEditableChatTitle(chat)}
+              archived={chat.archived}
+              onRename={() => beginRenameChat(chat.id)}
+              onArchive={() => archiveChat(chat.id)}
+              onRestore={() => unarchiveChat(chat.id)}
+              onDelete={(anchor) => {
+                deleteChatAnchorRef.current = anchor;
+                setPendingDeleteChatId(chat.id);
+              }}
+              deleting={pendingDeleteChatId === chat.id}
+            />
+          </>
+        )}
+      </div>
+    );
+  };
 
   const renderConversation = () =>
     contextualStart ? (
       <AgentContextualStart
         page={contextualStart}
+        draft={contextualDraft}
+        onDraftChange={setContextualDraft}
+        context={contextualChatScope?.context}
+        contextTitle={
+          contextualChatScope
+            ? getContextLabel(contextualChatScope.context)
+            : undefined
+        }
+        workspace={
+          workspace
+            ? { name: workspace.name, title: workspace.title }
+            : undefined
+        }
+        canMentionResources={!contextualPageHelp?.onStart}
         title={contextualTitle}
         reference={
           canReferenceContextualResource ? contextualReference : undefined
         }
         loading={canReferenceContextualResource && contextualLoading}
-        canStart
-        hasCurrentChat={canContinueCurrentChat}
+        maskingRuleEditor={contextualPageHelp?.maskingRuleEditor}
+        canStart={canStartPageHelp}
+        contextPending={
+          !contextualPageHelp && sqlEditorContext?.kind === "pending"
+        }
+        sqlEditor={!contextualPageHelp ? sqlEditorContext : undefined}
+        canCaptureSqlSelection={Boolean(sqlEditorHost?.captureSelection)}
+        sqlSuggestionsEnabled={
+          visible &&
+          !minimized &&
+          !preferencesOpen &&
+          !isCompactDrawerOpen &&
+          aiEnabled === true &&
+          storedWorkspaceName === workspace?.name &&
+          storedUserEmail === userEmail
+        }
+        hasCurrentChat={!contextualPageHelp?.onStart && !!continuableChat}
         showAIConfigurationRecovery={
           aiEnabled === false || currentChat?.requiresAIConfiguration === true
         }
@@ -1414,23 +2596,137 @@ export function AgentWindow() {
       />
     ) : (
       <>
-        <AgentChat
-          className="min-h-0 flex-1"
-          contextLabel={
-            currentChat?.context
-              ? getContextLabel(currentChat.context)
-              : workspace?.title || t("agent.context-workspace")
-          }
-          onRetry={retryLastTurn}
-          onSelectSuggestion={selectEmptyChatSuggestion}
-          onContinueAction={continueResponseAction}
-        />
-        <AgentInput
-          retryActionRef={retryLastTurnRef}
-          focusActionRef={focusInputRef}
-        />
+        {waitingForChatProtection && (
+          <div
+            role="status"
+            aria-busy="true"
+            className="flex min-h-0 flex-1 items-center justify-center gap-2 p-4 text-sm text-control-light"
+          >
+            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+            {t("common.loading")}
+          </div>
+        )}
+        {keepConversationMounted && (
+          <div
+            hidden={waitingForChatProtection}
+            inert={waitingForChatProtection}
+            className={cn(
+              "min-h-0 flex-1 flex-col",
+              waitingForChatProtection ? "hidden" : "flex"
+            )}
+          >
+            <AgentChat
+              onOpenAccessGrantDraft={openAccessGrantDraft}
+              className={cn(
+                "min-h-0 flex-1",
+                // Keep the inset above alerts outside the scrollable composer.
+                !currentChat?.legacySqlImport &&
+                  !currentChat?.archived &&
+                  "mb-3 border-b"
+              )}
+              context={conversationContext}
+              contextLabel={
+                conversationContext
+                  ? getContextLabel(conversationContext)
+                  : workspace?.title || t("agent.context-workspace")
+              }
+              onRetry={retryLastTurn}
+              onRun={
+                canStartSqlRun
+                  ? (source) =>
+                      sqlExecutionRef.current?.(source) ??
+                      Promise.resolve(false)
+                  : undefined
+              }
+              onFreeSpaceAndRetry={
+                currentChat && !currentChat.archived
+                  ? freeSpaceAndRetry
+                  : undefined
+              }
+              onResend={resendMessage}
+              onSelectSuggestion={
+                showArchivedOnly ? undefined : selectEmptyChatSuggestion
+              }
+              onContinueAction={continueResponseAction}
+            />
+            {currentChat?.legacySqlImport ? (
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-block-border p-3">
+                <span className="text-sm text-control-light">
+                  {t("common.read-only")}
+                </span>
+                <Button
+                  appearance="outline"
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+                  onClick={createChat}
+                >
+                  {t("agent.new-chat")}
+                </Button>
+              </div>
+            ) : currentChat?.archived ? (
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-block-border p-3">
+                <p role="status" className="text-sm text-control-light">
+                  {t("agent.chat-archived-notice")}
+                </p>
+                <Button
+                  appearance="outline"
+                  size="sm"
+                  className="h-auto min-h-7 min-w-0 max-w-full gap-1.5 py-1 whitespace-normal wrap-anywhere"
+                  onClick={restoreCurrentChat}
+                >
+                  <Undo2
+                    size={agentControlIconSize.compactLabel}
+                    className="shrink-0"
+                    aria-hidden="true"
+                  />
+                  {t("agent.unarchive-chat")}
+                </Button>
+              </div>
+            ) : (
+              <AgentInput
+                onNewChat={createChat}
+                retryActionRef={retryLastTurnRef}
+                sqlExecutionRef={sqlExecutionRef}
+                freeSpaceAndRetryActionRef={freeSpaceAndRetryRef}
+                resendActionRef={resendMessageRef}
+                focusActionRef={focusInputRef}
+              />
+            )}
+          </div>
+        )}
       </>
     );
+
+  const renderHistoryRetentionInfo = () => (
+    <AgentPopover>
+      <AgentTooltip content={t("agent.storage.retention-info")}>
+        <AgentPopoverTrigger
+          render={
+            <IconButton
+              appearance="secondary"
+              size="sm"
+              icon={Info}
+              data-agent-window-action
+              aria-label={t("agent.storage.retention-info")}
+              onClick={(event) => event.stopPropagation()}
+            />
+          }
+        />
+      </AgentTooltip>
+      <AgentPopoverContent
+        side="bottom"
+        align="start"
+        className="w-64 max-w-[var(--available-width)] p-3"
+      >
+        <AgentPopoverTitle className="sr-only">
+          {t("agent.storage.retention-info")}
+        </AgentPopoverTitle>
+        <p className="text-xs text-control-light">
+          {t("agent.storage.retention-policy")}
+        </p>
+      </AgentPopoverContent>
+    </AgentPopover>
+  );
 
   const renderRail = () => (
     <nav
@@ -1439,14 +2735,13 @@ export function AgentWindow() {
       aria-label={t("agent.chat-list-label")}
     >
       <AgentTooltip content={t("agent.chat-list-label")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={MessageSquare}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow ? compactPanel === "chats" : !showArchivedOnly) &&
+              "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.chat-list-label")}
           aria-current={
@@ -1463,30 +2758,26 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <MessageSquare className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.new-chat")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
-          className="text-control-light hover:bg-control-bg-hover"
+          size="sm"
+          icon={Plus}
           aria-label={t("agent.new-chat")}
           onClick={createChat}
-        >
-          <Plus className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
       <AgentTooltip content={t("agent.archived-only-chats")}>
-        <Button
+        <IconButton
           appearance="secondary"
-          size="xs"
+          size="sm"
+          icon={Archive}
           className={cn(
-            "hover:bg-control-bg-hover",
-            (isCompactWindow ? compactPanel === "archived" : showArchivedOnly)
-              ? "bg-accent/10 text-accent"
-              : "text-control-light"
+            (isCompactWindow
+              ? compactPanel === "archived"
+              : showArchivedOnly) && "bg-accent/10 text-accent"
           )}
           aria-label={t("agent.archived-only-chats")}
           aria-current={
@@ -1503,108 +2794,169 @@ export function AgentWindow() {
               setCompactPanel(null);
             }
           }}
-        >
-          <Archive className="size-3.5" aria-hidden="true" />
-        </Button>
+        />
       </AgentTooltip>
     </nav>
   );
 
   // --- Render ---
 
+  if (!visible || !userEmail) {
+    return null;
+  }
   if (
-    !visible ||
-    !userEmail ||
     storedWorkspaceName !== workspace?.name ||
     storedUserEmail !== userEmail
   ) {
-    return null;
-  }
-
-  if (minimized) {
-    return createPortal(
-      <div
-        data-agent-window
-        className="fixed bottom-4 right-4 flex size-10 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-text shadow-lg hover:bg-accent-hover"
-        onClick={() => useAgentStore.getState().restore()}
-      >
-        <Bot className="size-5" aria-hidden="true" />
-      </div>,
-      getLayerRoot("agent")
-    );
-  }
-
-  return createPortal(
-    <div
-      ref={windowRef}
-      data-agent-window
-      className="fixed overflow-visible"
-      style={windowStyle}
-    >
+    if (
+      minimized ||
+      !currentOwnerIdentity ||
+      initializationFailure !== currentOwnerIdentity
+    ) {
+      return null;
+    }
+    return (
       <AgentDialog
-        open={isDeleteAllArchivedChatsDialogOpen}
-        onOpenChange={setIsDeleteAllArchivedChatsDialogOpen}
+        open
+        onOpenChange={(open) => {
+          if (!open) useAgentStore.getState().toggle();
+        }}
       >
-        <AgentDialogContent className="max-w-sm p-6">
-          <AgentDialogTitle className="sr-only">
-            {t("common.confirm")}
+        <AgentDialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md flex-col gap-4 p-6">
+          <AgentDialogTitle>
+            {t("agent.storage.load-unavailable")}
           </AgentDialogTitle>
-          <AgentDialogDescription>
-            {t("agent.delete-all-chats-confirmation")}
-          </AgentDialogDescription>
-          <div className="mt-6 flex justify-end gap-x-2">
+          <Alert
+            variant="error"
+            actions={
+              <AlertActions>
+                <AlertRetryButton
+                  onClick={() =>
+                    setInitializationAttempt((attempt) => attempt + 1)
+                  }
+                >
+                  {t("agent.storage.retry-loading")}
+                </AlertRetryButton>
+              </AlertActions>
+            }
+          >
+            <AgentDialogDescription className="text-inherit">
+              {t("agent.storage.load-unavailable-description")}
+            </AgentDialogDescription>
+          </Alert>
+          <div className="flex flex-wrap justify-end gap-2">
             <AgentDialogClose
               render={
-                <Button appearance="outline" type="button">
-                  {t("common.cancel")}
+                <Button
+                  appearance="outline"
+                  size="md"
+                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                >
+                  {t("common.close")}
                 </Button>
               }
-            />
-            <AgentDialogClose
-              render={
-                <Button type="button" variant="destructive">
-                  {t("common.confirm")}
-                </Button>
-              }
-              onClick={deleteAllArchivedChats}
             />
           </div>
         </AgentDialogContent>
       </AgentDialog>
-      <AgentDialog
+    );
+  }
+
+  const accessGrantDrawer = accessGrantDraft &&
+    accessGrantDraft.workspace === workspace?.name &&
+    accessGrantDraft.userEmail === userEmail && (
+      <Suspense fallback={null}>
+        <AgentAccessGrantRequestDrawer
+          key={accessGrantDraft.id}
+          project={accessGrantDraft.draft.project}
+          targets={accessGrantDraft.draft.targets}
+          query={accessGrantDraft.draft.statement}
+          schema={accessGrantDraft.draft.schema}
+          container={accessGrantDraft.draft.container}
+          unmask={accessGrantDraft.draft.unmask}
+          reason={accessGrantDraft.draft.reason}
+          onCreated={(grant) => {
+            const owner = useAppStore.getState();
+            if (
+              owner.workspace?.name !== accessGrantDraft.workspace ||
+              owner.currentUser?.workspace !== accessGrantDraft.workspace ||
+              owner.currentUser?.email !== accessGrantDraft.userEmail
+            )
+              return;
+            useAgentStore
+              .getState()
+              .recordSubmittedAccessGrant(
+                accessGrantDraft.source.chatId,
+                accessGrantDraft.source.messageId,
+                grant,
+                {
+                  workspaceName: accessGrantDraft.workspace,
+                  userEmail: accessGrantDraft.userEmail,
+                  draft: accessGrantDraft.source.draft,
+                }
+              );
+          }}
+          onClose={() =>
+            setAccessGrantDraft((current) =>
+              current?.id === accessGrantDraft.id ? undefined : current
+            )
+          }
+        />
+      </Suspense>
+    );
+  if (minimized) {
+    return (
+      <>
+        {accessGrantDrawer}
+        {createPortal(
+          <AgentMinimizedLauncher
+            attentionChats={attentionChats}
+            initialPosition={launcherPositionRef.current}
+            onPositionChange={(position) => {
+              launcherPositionRef.current = position;
+            }}
+            onOpen={() => useAgentStore.getState().open()}
+            onOpenChat={openAttentionChat}
+          />,
+          getLayerRoot("agent")
+        )}
+      </>
+    );
+  }
+
+  const agentWindow = (
+    <AgentSurface
+      ref={windowRef}
+      presentation={presentation}
+      style={windowStyle}
+    >
+      <ConfirmationPopover
+        key={pendingDeleteChatId ?? "no-delete"}
         open={pendingDeleteChatId !== null}
+        layer="agent"
+        anchor={deleteChatAnchorRef}
+        title={t("agent.delete-chat-title", {
+          title:
+            useAgentStore.getState().getChat(pendingDeleteChatId ?? "")
+              ?.title ?? "",
+        })}
+        confirmLabel={t("common.delete")}
+        onConfirm={() => {
+          if (!pendingDeleteChatId) return false;
+          return deleteChat(pendingDeleteChatId);
+        }}
         onOpenChange={(open) => {
           if (!open) setPendingDeleteChatId(null);
         }}
       >
-        <AgentDialogContent className="max-w-sm p-6">
-          <AgentDialogTitle className="sr-only">
-            {t("common.confirm")}
-          </AgentDialogTitle>
-          <AgentDialogDescription>
-            {t("agent.delete-chat-confirmation")}
-          </AgentDialogDescription>
-          <div className="mt-6 flex justify-end gap-x-2">
-            <AgentDialogClose
-              render={
-                <Button appearance="outline" type="button">
-                  {t("common.cancel")}
-                </Button>
-              }
-            />
-            <AgentDialogClose
-              render={
-                <Button type="button" variant="destructive">
-                  {t("common.confirm")}
-                </Button>
-              }
-              onClick={() => {
-                if (pendingDeleteChatId) deleteChat(pendingDeleteChatId);
-              }}
-            />
-          </div>
-        </AgentDialogContent>
-      </AgentDialog>
+        <div data-agent-delete-chat-confirmation>
+          {t("agent.delete-chat-confirmation")}
+          {!!archivedChats.find((chat) => chat.id === pendingDeleteChatId)
+            ?.apiAttempts?.length && (
+            <> {t("agent.api-recovery.delete-warning")}</>
+          )}
+        </div>
+      </ConfirmationPopover>
       <BaseDialog.Root
         open={isCompactDrawerOpen}
         modal="trap-focus"
@@ -1612,7 +2964,12 @@ export function AgentWindow() {
           if (!open) setCompactPanel(null);
         }}
       >
-        <div className="flex size-full flex-col overflow-hidden rounded-sm border border-block-border bg-background shadow-xl">
+        <div
+          className={cn(
+            "flex size-full flex-col overflow-hidden border border-block-border bg-background",
+            !dockBounds && "rounded-sm shadow-xl"
+          )}
+        >
           {/* Header */}
           <div
             data-agent-window-header
@@ -1621,105 +2978,155 @@ export function AgentWindow() {
             className="relative flex select-none items-center justify-between border-b bg-control-bg px-3 py-2"
           >
             <div className="flex min-w-0 items-center gap-x-2">
-              {isMobileWindow && mobileScreen === "conversation" && (
-                <Button
-                  appearance="secondary"
-                  size="xs"
-                  data-agent-window-action
-                  className="-ml-1 text-control-light hover:bg-control-bg-hover"
-                  aria-label={t("agent.chat-list-label")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    returnToMobileChatList();
-                  }}
-                >
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                </Button>
+              {preferencesOpen && (
+                <AgentTooltip content={t("agent.preferences.back")}>
+                  <IconButton
+                    appearance="secondary"
+                    size="sm"
+                    icon={ChevronLeft}
+                    data-agent-window-action
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                    aria-label={t("agent.preferences.back")}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      preferencesReturnFocusRef.current = true;
+                      setPreferencesOpen(false);
+                    }}
+                  />
+                </AgentTooltip>
               )}
-              {isMobileWindow && mobileScreen === "archived" && (
-                <Button
-                  appearance="secondary"
-                  size="xs"
-                  data-agent-window-action
-                  className="-ml-1 text-control-light hover:bg-control-bg-hover"
-                  aria-label={t("agent.chat-list-label")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    openMobileChatList();
-                  }}
-                >
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                </Button>
-              )}
-              <span className="truncate text-sm font-medium">
-                {isMobileWindow && mobileScreen === "chats"
+              {!preferencesOpen &&
+                isMobileWindow &&
+                mobileScreen === "conversation" && (
+                  <AgentTooltip content={t("agent.chat-list-label")}>
+                    <IconButton
+                      appearance="secondary"
+                      size="sm"
+                      icon={Menu}
+                      data-agent-window-action
+                      aria-label={t("agent.chat-list-label")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        returnToMobileChatList();
+                      }}
+                    />
+                  </AgentTooltip>
+                )}
+              {!preferencesOpen &&
+                isMobileWindow &&
+                mobileScreen === "archived" && (
+                  <AgentTooltip content={t("agent.chat-list-label")}>
+                    <IconButton
+                      appearance="secondary"
+                      size="sm"
+                      icon={ChevronLeft}
+                      data-agent-window-action
+                      aria-label={t("agent.chat-list-label")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openMobileChatList();
+                      }}
+                    />
+                  </AgentTooltip>
+                )}
+              <h2 className="truncate text-sm font-medium">
+                {!preferencesOpen && isMobileWindow && mobileScreen === "chats"
                   ? t("agent.chat-list-label")
-                  : isMobileWindow && mobileScreen === "archived"
+                  : !preferencesOpen &&
+                      isMobileWindow &&
+                      mobileScreen === "archived"
                     ? t("agent.archived-only-chats")
                     : t("agent.assistant-title")}
-              </span>
+              </h2>
+              {!preferencesOpen &&
+                isMobileWindow &&
+                mobileScreen !== "conversation" &&
+                renderHistoryRetentionInfo()}
             </div>
-            <div className="flex items-center gap-x-1">
-              {isMobileWindow && mobileScreen === "chats" && (
-                <>
-                  <AgentTooltip content={t("agent.archived-only-chats")}>
-                    <Button
-                      appearance="secondary"
-                      size="xs"
-                      data-agent-window-action
-                      className="text-control-light hover:bg-control-bg-hover"
-                      aria-label={t("agent.archived-only-chats")}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openMobileArchivedChats();
-                      }}
-                    >
-                      <Archive className="size-3.5" aria-hidden="true" />
-                    </Button>
-                  </AgentTooltip>
-                  <AgentTooltip content={t("agent.new-chat")}>
-                    <Button
-                      appearance="secondary"
-                      size="xs"
-                      data-agent-window-action
-                      className="text-control-light hover:bg-control-bg-hover"
-                      aria-label={t("agent.new-chat")}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        createMobileChat();
-                      }}
-                    >
-                      <Plus className="size-3.5" aria-hidden="true" />
-                    </Button>
-                  </AgentTooltip>
-                </>
-              )}
-              <Button
+            <div className="flex shrink-0 items-center gap-x-2">
+              {!preferencesOpen &&
+                isMobileWindow &&
+                mobileScreen === "chats" && (
+                  <>
+                    <AgentTooltip content={t("agent.archived-only-chats")}>
+                      <IconButton
+                        appearance="secondary"
+                        size="sm"
+                        icon={Archive}
+                        data-agent-window-action
+                        aria-label={t("agent.archived-only-chats")}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openMobileArchivedChats();
+                        }}
+                      />
+                    </AgentTooltip>
+                    <AgentTooltip content={t("agent.new-chat")}>
+                      <IconButton
+                        appearance="secondary"
+                        size="sm"
+                        icon={Plus}
+                        data-agent-window-action
+                        aria-label={t("agent.new-chat")}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          createMobileChat();
+                        }}
+                      />
+                    </AgentTooltip>
+                  </>
+                )}
+              <AgentTooltip content={t("agent.preferences.title")}>
+                <IconButton
+                  ref={preferencesTriggerRef}
+                  appearance="secondary"
+                  size="sm"
+                  icon={Settings}
+                  data-agent-window-action
+                  className={cn(preferencesOpen && "hidden")}
+                  hidden={preferencesOpen}
+                  aria-label={t("agent.preferences.title")}
+                  aria-pressed={preferencesOpen}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setCompactPanel(null);
+                    setPreferencesOpen((open) => !open);
+                  }}
+                />
+              </AgentTooltip>
+              <IconButton
                 appearance="secondary"
-                size="xs"
+                size="sm"
+                icon={Minus}
                 data-agent-window-action
-                className="flex items-center justify-center rounded-xs text-control-placeholder hover:bg-control-bg-hover hover:text-control-light"
+                className={cn(
+                  preferencesOpen &&
+                    "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+                  preferencesOpen && isMobileWindow && "pointer-coarse:hidden"
+                )}
+                aria-label={t("agent.minimize")}
                 title={t("agent.minimize")}
                 onClick={(e) => {
                   e.stopPropagation();
                   useAgentStore.getState().minimize();
                 }}
-              >
-                &#8722;
-              </Button>
-              <Button
+              />
+              <IconButton
                 appearance="secondary"
-                size="xs"
+                size="sm"
+                icon={X}
                 data-agent-window-action
-                className="flex items-center justify-center rounded-xs text-control-placeholder hover:bg-control-bg-hover hover:text-control-light"
+                className={cn(
+                  preferencesOpen &&
+                    "pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                )}
+                aria-label={t("agent.close")}
                 title={t("agent.close")}
                 onClick={(e) => {
                   e.stopPropagation();
                   useAgentStore.getState().toggle();
                 }}
-              >
-                &#10005;
-              </Button>
+              />
             </div>
           </div>
 
@@ -1729,194 +3136,108 @@ export function AgentWindow() {
             className="relative min-h-0 flex-1"
             data-agent-window-body
           >
-            {isMobileWindow ? (
-              mobileScreen === "conversation" ? (
-                <div
-                  className="flex size-full flex-col bg-background"
-                  data-agent-mobile-conversation
-                >
-                  {renderConversation()}
-                </div>
-              ) : (
-                <div
-                  className="size-full overflow-y-auto bg-control-bg"
-                  data-agent-mobile-chat-list
-                >
-                  <div className="flex flex-col" data-agent-chat-list>
-                    {displayedChatGroups.map((group) => {
-                      const groupKey = getChatGroupStateKey(
-                        group.context,
-                        showArchivedOnly
-                      );
-                      const groupIsOpen = !collapsedChatGroups.has(groupKey);
+            {isMobileWindow && mobileScreen !== "conversation" ? (
+              <div
+                className={cn(
+                  "size-full overflow-y-auto bg-control-bg",
+                  preferencesOpen && "hidden"
+                )}
+                hidden={preferencesOpen}
+                inert={preferencesOpen || undefined}
+                data-agent-mobile-chat-list
+              >
+                <div className="flex flex-col" data-agent-chat-list>
+                  {displayedChatGroups.map((group) => {
+                    if (sqlEditorHost) return group.chats.map(renderChatRow);
+                    const groupKey = getChatGroupStateKey(
+                      group.context,
+                      showArchivedOnly
+                    );
+                    const groupIsOpen = !collapsedChatGroups.has(groupKey);
 
-                      return (
-                        <Collapsible
-                          key={group.context ?? "unscoped"}
-                          open={groupIsOpen}
-                          onOpenChange={(open) =>
-                            setChatGroupOpen(group.context, open)
+                    return (
+                      <Collapsible
+                        key={group.context ?? "unscoped"}
+                        open={groupIsOpen}
+                        onOpenChange={(open) =>
+                          setChatGroupOpen(group.context, open)
+                        }
+                        data-agent-chat-group={group.context ?? "unscoped"}
+                      >
+                        <div
+                          className="flex w-full min-w-0 items-center justify-between gap-x-2 pt-2 pb-1 text-sm font-medium text-control-light hover:bg-control-bg-hover"
+                          data-agent-chat-group-header={
+                            group.context ?? "unscoped"
                           }
-                          data-agent-chat-group={group.context ?? "unscoped"}
                         >
-                          <div
-                            className="flex w-full min-w-0 items-center justify-between gap-x-2 pt-2 pb-1 text-sm font-medium text-control-light hover:bg-control-bg-hover"
-                            data-agent-chat-group-header={
+                          <CollapsibleTrigger
+                            className="h-7 w-auto min-w-0 flex-1 justify-start gap-x-2 rounded-none pr-1 pl-4 text-sm font-medium text-control-light hover:bg-transparent"
+                            title={
+                              group.context
+                                ? getContextLabel(group.context)
+                                : t("agent.other-chats")
+                            }
+                            data-agent-chat-group-toggle={
                               group.context ?? "unscoped"
                             }
                           >
-                            <CollapsibleTrigger
-                              className="h-7 w-auto min-w-0 flex-1 justify-start gap-x-2 rounded-none pr-1 pl-4 text-sm font-medium text-control-light hover:bg-transparent"
-                              title={
-                                group.context
-                                  ? getContextLabel(group.context)
-                                  : t("agent.other-chats")
-                              }
-                              data-agent-chat-group-toggle={
-                                group.context ?? "unscoped"
-                              }
-                            >
-                              {groupIsOpen ? (
-                                <FolderOpen
-                                  className="size-4 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <Folder
-                                  className="size-4 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <span className="truncate">
-                                {group.context
-                                  ? getContextLabel(group.context)
-                                  : t("agent.other-chats")}
-                              </span>
-                            </CollapsibleTrigger>
-                            {group.context && !showArchivedOnly && (
-                              <AgentTooltip
-                                content={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
-                              >
-                                <Button
-                                  appearance="secondary"
-                                  size="xs"
-                                  className="mr-2 shrink-0 text-control-light hover:bg-control/25"
-                                  aria-label={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
-                                  data-agent-new-chat-for-context={
-                                    group.context
-                                  }
-                                  onClick={() =>
-                                    createMobileChat(group.context)
-                                  }
-                                >
-                                  <Plus
-                                    className="size-3.5"
-                                    aria-hidden="true"
-                                  />
-                                </Button>
-                              </AgentTooltip>
+                            {groupIsOpen ? (
+                              <FolderOpen
+                                className="size-4 shrink-0"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Folder
+                                className="size-4 shrink-0"
+                                aria-hidden="true"
+                              />
                             )}
-                          </div>
-                          <CollapsiblePanel
-                            className="p-0"
-                            data-agent-chat-group-children={
-                              group.context ?? "unscoped"
-                            }
-                          >
-                            {group.chats.map((chat) => (
-                              <div
-                                key={chat.id}
-                                className={cn(
-                                  "flex w-full items-center gap-x-2 py-2 pr-3 pl-5 text-sm transition-colors",
-                                  !contextualStart && chat.id === currentChatId
-                                    ? "bg-accent/10 text-accent"
-                                    : "text-control hover:bg-control-bg-hover"
-                                )}
-                                data-agent-chat-row={chat.id}
-                              >
-                                <Button
-                                  appearance="secondary"
-                                  size="md"
-                                  type="button"
-                                  className="h-auto min-w-0 flex-1 justify-start p-0 text-left font-normal hover:bg-transparent"
-                                  title={getChatLabel(chat)}
-                                  disabled={
-                                    !useAgentStore
-                                      .getState()
-                                      .canSelectChat(chat.id)
-                                  }
-                                  aria-current={
-                                    !contextualStart &&
-                                    chat.id === currentChatId
-                                      ? "true"
-                                      : undefined
-                                  }
-                                  onClick={() => selectMobileChat(chat.id)}
-                                >
-                                  {chat.status === "running" && (
-                                    <LoaderCircle
-                                      className="size-3.5 shrink-0 animate-spin text-accent"
-                                      role="img"
-                                      aria-label={t("common.running")}
-                                    />
-                                  )}
-                                  <span className="truncate">
-                                    {getChatLabel(chat)}
-                                  </span>
-                                </Button>
-                                {chat.archived ? (
-                                  <>
-                                    <SidebarIconButton
-                                      tooltip={t("agent.unarchive-chat")}
-                                      ariaLabel={t("agent.unarchive-chat")}
-                                      dataAttr="data-agent-unarchive-chat"
-                                      onClick={() => unarchiveChat(chat.id)}
-                                    >
-                                      <Undo2
-                                        className="size-3.5"
-                                        aria-hidden="true"
-                                      />
-                                    </SidebarIconButton>
-                                    <ConfirmDialog
-                                      message={t(
-                                        "agent.delete-chat-confirmation"
-                                      )}
-                                      onConfirm={() => deleteChat(chat.id)}
-                                      triggerLabel={t("agent.delete-chat")}
-                                      triggerDataAttr="data-agent-delete-chat"
-                                      triggerVariant="icon"
-                                    >
-                                      <Trash2
-                                        className="size-3.5"
-                                        aria-hidden="true"
-                                      />
-                                    </ConfirmDialog>
-                                  </>
-                                ) : (
-                                  <SidebarIconButton
-                                    tooltip={t("agent.archive-chat")}
-                                    ariaLabel={t("agent.archive-chat")}
-                                    dataAttr="data-agent-archive-chat"
-                                    onClick={() => archiveChat(chat.id)}
-                                  >
-                                    <Archive
-                                      className="size-3.5"
-                                      aria-hidden="true"
-                                    />
-                                  </SidebarIconButton>
-                                )}
-                              </div>
-                            ))}
-                          </CollapsiblePanel>
-                        </Collapsible>
-                      );
-                    })}
-                  </div>
+                            <span className="truncate">
+                              {group.context
+                                ? getContextLabel(group.context)
+                                : t("agent.other-chats")}
+                            </span>
+                          </CollapsibleTrigger>
+                          {group.context && !showArchivedOnly && (
+                            <AgentTooltip
+                              content={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
+                            >
+                              <IconButton
+                                icon={Plus}
+                                appearance="secondary"
+                                size="sm"
+                                className="mr-2 shrink-0 text-control-light hover:bg-control/25"
+                                aria-label={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
+                                data-agent-new-chat-for-context={group.context}
+                                onClick={() => createMobileChat(group.context)}
+                              />
+                            </AgentTooltip>
+                          )}
+                        </div>
+                        <CollapsiblePanel
+                          className="p-0"
+                          data-agent-chat-group-children={
+                            group.context ?? "unscoped"
+                          }
+                        >
+                          {group.chats.map(renderChatRow)}
+                        </CollapsiblePanel>
+                      </Collapsible>
+                    );
+                  })}
                 </div>
-              )
+              </div>
             ) : (
-              <div className="flex size-full" data-agent-desktop-layout>
-                <div className="w-12 shrink-0">{renderRail()}</div>
+              <div
+                className={cn("flex size-full", preferencesOpen && "hidden")}
+                hidden={preferencesOpen}
+                inert={preferencesOpen || undefined}
+                data-agent-desktop-layout={isMobileWindow ? undefined : true}
+                data-agent-mobile-conversation={isMobileWindow || undefined}
+              >
+                {!isMobileWindow && (
+                  <div className="w-12 shrink-0">{renderRail()}</div>
+                )}
                 <PanelGroup
                   orientation="horizontal"
                   className="relative z-0 min-w-0 flex-1 bg-background"
@@ -1924,22 +3245,28 @@ export function AgentWindow() {
                   aria-hidden={isCompactDrawerOpen || undefined}
                   inert={isCompactDrawerOpen || undefined}
                   onLayoutChanged={(_, meta) => {
-                    if (!isCompactWindow && meta.isUserInteraction)
+                    if (
+                      !isMobileWindow &&
+                      !isCompactWindow &&
+                      meta.isUserInteraction
+                    )
                       saveSidebarWidth();
                   }}
                 >
                   {/* Sidebar */}
                   <Panel
-                    key={isCompactWindow ? "compact" : "roomy"}
+                    key={showPersistentSidebar ? "roomy" : "compact"}
                     id="agent-chat-sidebar"
                     panelRef={sidebarPanelRef}
-                    defaultSize={isCompactWindow ? 0 : clampedSidebarWidth}
-                    minSize={isCompactWindow ? 0 : minSidebarWidth}
-                    maxSize={isCompactWindow ? 0 : maxSidebarWidth}
+                    defaultSize={
+                      showPersistentSidebar ? clampedSidebarWidth : 0
+                    }
+                    minSize={showPersistentSidebar ? minSidebarWidth : 0}
+                    maxSize={showPersistentSidebar ? maxSidebarWidth : 0}
                     groupResizeBehavior="preserve-pixel-size"
                     className="relative"
                   >
-                    {(!isCompactWindow || compactPanel) && (
+                    {(showPersistentSidebar || isCompactDrawerOpen) && (
                       <CompactDrawerPortal
                         compact={isCompactWindow}
                         container={bodyRef}
@@ -1965,102 +3292,66 @@ export function AgentWindow() {
                           {/* Sidebar header */}
                           <div className="border-b border-block-border px-3 py-3">
                             <div className="flex items-center justify-between gap-x-2">
-                              <h2 className="text-xs font-semibold uppercase tracking-wide text-control-light">
-                                {showArchivedOnly
-                                  ? t("agent.archived-only-chats")
-                                  : t("agent.chat-list-label")}
-                              </h2>
+                              <div className="flex min-w-0 items-center gap-x-1">
+                                <h2 className="truncate text-xs font-semibold uppercase text-control-light">
+                                  {showArchivedOnly
+                                    ? t("agent.archived-only-chats")
+                                    : t("agent.chat-list-label")}
+                                </h2>
+                                {renderHistoryRetentionInfo()}
+                              </div>
                               {isCompactWindow ? (
                                 <AgentDialogClose
                                   render={
-                                    <Button
+                                    <IconButton
                                       appearance="secondary"
-                                      size="xs"
-                                      className="text-control-light hover:bg-control-bg-hover"
+                                      size="sm"
+                                      icon={X}
                                       aria-label={t("agent.close")}
-                                    >
-                                      &#10005;
-                                    </Button>
+                                      title={t("agent.close")}
+                                    />
                                   }
                                 />
                               ) : (
                                 <div
-                                  className="flex items-center gap-x-1"
+                                  className="flex shrink-0 items-center gap-x-2"
                                   data-agent-chat-sidebar-actions
                                 >
                                   {!showArchivedOnly && (
                                     <AgentTooltip content={t("agent.new-chat")}>
-                                      <Button
+                                      <IconButton
                                         appearance="secondary"
-                                        size="xs"
-                                        className="px-1 text-control-light hover:bg-control-bg-hover"
+                                        size="sm"
+                                        icon={Plus}
                                         aria-label={t("agent.new-chat")}
                                         onClick={createChat}
-                                      >
-                                        <Plus
-                                          className="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                      </Button>
+                                      />
                                     </AgentTooltip>
                                   )}
-                                  <AgentDropdownMenu>
-                                    <AgentTooltip content={t("common.more")}>
-                                      <AgentDropdownMenuTrigger
-                                        className="inline-flex size-6 items-center justify-center rounded-xs text-control-light outline-hidden hover:bg-control-bg-hover focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50"
-                                        aria-label={t("common.more")}
-                                        onClick={(event) =>
-                                          event.stopPropagation()
-                                        }
-                                      >
-                                        <EllipsisVertical
-                                          className="size-3.5"
-                                          aria-hidden="true"
-                                        />
-                                      </AgentDropdownMenuTrigger>
-                                    </AgentTooltip>
-                                    <AgentDropdownMenuContent>
-                                      {showArchivedOnly ? (
-                                        <>
-                                          <AgentDropdownMenuItem
-                                            data-agent-unarchive-all-chats
-                                            disabled={isUnarchiveAllDisabled}
-                                            onClick={(event) => {
-                                              event.stopPropagation();
-                                              unarchiveAllChats();
-                                            }}
-                                          >
-                                            {t("agent.unarchive-all-chats")}
-                                          </AgentDropdownMenuItem>
-                                          <AgentDropdownMenuItem
-                                            data-agent-delete-all-chats
-                                            className="text-error data-highlighted:bg-error/10"
-                                            disabled={isDeleteAllDisabled}
-                                            onClick={(event) => {
-                                              event.stopPropagation();
-                                              setIsDeleteAllArchivedChatsDialogOpen(
-                                                true
-                                              );
-                                            }}
-                                          >
-                                            {t("agent.delete-all-chats")}
-                                          </AgentDropdownMenuItem>
-                                        </>
-                                      ) : (
-                                        <AgentDropdownMenuItem
-                                          data-agent-archive-all-chats
-                                          className="text-error data-highlighted:bg-error/10"
-                                          disabled={isArchiveAllDisabled}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            archiveAllChats();
-                                          }}
-                                        >
-                                          {t("agent.archive-all-chats")}
-                                        </AgentDropdownMenuItem>
-                                      )}
-                                    </AgentDropdownMenuContent>
-                                  </AgentDropdownMenu>
+                                  <ChatListMenu
+                                    key={JSON.stringify([
+                                      Boolean(sqlEditorHost),
+                                      sqlScope,
+                                      showArchivedOnly,
+                                    ])}
+                                    archived={showArchivedOnly}
+                                    hasRecoveryEvidence={archivedChats.some(
+                                      (chat) => chat.apiAttempts?.length
+                                    )}
+                                    chatCount={
+                                      showArchivedOnly
+                                        ? archivedChats.length
+                                        : activeChats.length
+                                    }
+                                    disabled={
+                                      showArchivedOnly
+                                        ? isDeleteAllDisabled
+                                        : isArchiveAllDisabled
+                                    }
+                                    onArchiveAll={archiveAllChats}
+                                    onUnarchiveAll={unarchiveAllChats}
+                                    onDeleteAll={deleteAllArchivedChats}
+                                  />
                                 </div>
                               )}
                             </div>
@@ -2070,6 +3361,8 @@ export function AgentWindow() {
                           <div className="min-h-0 flex-1 overflow-y-auto">
                             <div className="flex flex-col" data-agent-chat-list>
                               {displayedChatGroups.map((group) => {
+                                if (sqlEditorHost)
+                                  return group.chats.map(renderChatRow);
                                 const groupKey = getChatGroupStateKey(
                                   group.context,
                                   showArchivedOnly
@@ -2126,9 +3419,10 @@ export function AgentWindow() {
                                         <AgentTooltip
                                           content={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                         >
-                                          <Button
+                                          <IconButton
+                                            icon={Plus}
                                             appearance="secondary"
-                                            size="xs"
+                                            size="sm"
                                             className="mr-2 shrink-0 text-control-light hover:bg-control/25"
                                             aria-label={`${t("agent.new-chat")}: ${getContextLabel(group.context)}`}
                                             data-agent-new-chat-for-context={
@@ -2139,12 +3433,7 @@ export function AgentWindow() {
                                                 group.context!
                                               )
                                             }
-                                          >
-                                            <Plus
-                                              className="size-3.5"
-                                              aria-hidden="true"
-                                            />
-                                          </Button>
+                                          />
                                         </AgentTooltip>
                                       )}
                                     </div>
@@ -2154,158 +3443,7 @@ export function AgentWindow() {
                                         group.context ?? "unscoped"
                                       }
                                     >
-                                      {group.chats.map((chat) => (
-                                        <div
-                                          key={chat.id}
-                                          className={cn(
-                                            "group w-full py-2 pr-3 pl-5 text-left text-sm transition-colors",
-                                            !contextualStart &&
-                                              chat.id === currentChatId
-                                              ? "bg-accent/10 text-accent"
-                                              : "text-control hover:bg-control-bg-hover"
-                                          )}
-                                          data-agent-chat-row={chat.id}
-                                        >
-                                          {!contextualStart &&
-                                          chat.id === currentChatId &&
-                                          isRenamingCurrentChat ? (
-                                            <Input
-                                              ref={renameInputRef}
-                                              value={renamingTitle}
-                                              onChange={(e) =>
-                                                setRenamingTitle(e.target.value)
-                                              }
-                                              className="h-7 text-sm"
-                                              placeholder={t(
-                                                "agent.rename-chat-placeholder"
-                                              )}
-                                              data-agent-inline-rename-input
-                                              onBlur={commitRenameCurrentChat}
-                                              onKeyDown={onRenameKeydown}
-                                            />
-                                          ) : (
-                                            <div className="relative flex min-w-0 items-center">
-                                              <Button
-                                                appearance="secondary"
-                                                size="md"
-                                                type="button"
-                                                title={getChatLabel(chat)}
-                                                className={cn(
-                                                  "h-auto min-w-0 flex-1 flex-col items-start p-0 text-left font-normal hover:bg-transparent disabled:cursor-not-allowed disabled:opacity-60",
-                                                  chat.archived
-                                                    ? "pr-7"
-                                                    : "group-hover:pr-7 group-focus-within:pr-7"
-                                                )}
-                                                disabled={
-                                                  !useAgentStore
-                                                    .getState()
-                                                    .canSelectChat(chat.id)
-                                                }
-                                                aria-current={
-                                                  !contextualStart &&
-                                                  chat.id === currentChatId
-                                                    ? "true"
-                                                    : undefined
-                                                }
-                                                onClick={() =>
-                                                  handleChatRowClick(chat.id)
-                                                }
-                                              >
-                                                <div
-                                                  className="flex w-full min-w-0 items-center gap-2"
-                                                  data-agent-chat-title
-                                                >
-                                                  {chat.status ===
-                                                    "running" && (
-                                                    <LoaderCircle
-                                                      className="size-3.5 shrink-0 animate-spin text-accent"
-                                                      role="img"
-                                                      aria-label={t(
-                                                        "common.running"
-                                                      )}
-                                                    />
-                                                  )}
-                                                  <span className="min-w-0 truncate">
-                                                    {getChatLabel(chat)}
-                                                  </span>
-                                                </div>
-                                              </Button>
-                                              {chat.archived ? (
-                                                <AgentDropdownMenu>
-                                                  <AgentDropdownMenuTrigger
-                                                    className="absolute top-1/2 right-0 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-xs text-control-light outline-hidden hover:bg-control-bg-hover focus-visible:ring-2 focus-visible:ring-accent"
-                                                    aria-label={t(
-                                                      "common.more"
-                                                    )}
-                                                    data-agent-archived-chat-menu
-                                                    onClick={(event) =>
-                                                      event.stopPropagation()
-                                                    }
-                                                  >
-                                                    <EllipsisVertical
-                                                      className="size-3.5"
-                                                      aria-hidden="true"
-                                                    />
-                                                  </AgentDropdownMenuTrigger>
-                                                  <AgentDropdownMenuContent>
-                                                    <AgentDropdownMenuItem
-                                                      data-agent-unarchive-chat
-                                                      onClick={(event) => {
-                                                        event.stopPropagation();
-                                                        unarchiveChat(chat.id);
-                                                      }}
-                                                    >
-                                                      <Undo2
-                                                        className="size-4"
-                                                        aria-hidden="true"
-                                                      />
-                                                      {t(
-                                                        "agent.unarchive-chat"
-                                                      )}
-                                                    </AgentDropdownMenuItem>
-                                                    <AgentDropdownMenuItem
-                                                      data-agent-delete-chat
-                                                      className="text-error data-highlighted:bg-error/10"
-                                                      onClick={(event) => {
-                                                        event.stopPropagation();
-                                                        setPendingDeleteChatId(
-                                                          chat.id
-                                                        );
-                                                      }}
-                                                    >
-                                                      <Trash2
-                                                        className="size-4"
-                                                        aria-hidden="true"
-                                                      />
-                                                      {t("agent.delete-chat")}
-                                                    </AgentDropdownMenuItem>
-                                                  </AgentDropdownMenuContent>
-                                                </AgentDropdownMenu>
-                                              ) : (
-                                                <div className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                                                  <SidebarIconButton
-                                                    tooltip={t(
-                                                      "agent.archive-chat"
-                                                    )}
-                                                    ariaLabel={t(
-                                                      "agent.archive-chat"
-                                                    )}
-                                                    dataAttr="data-agent-archive-chat"
-                                                    onClick={() =>
-                                                      archiveChat(chat.id)
-                                                    }
-                                                  >
-                                                    <Archive
-                                                      className="size-3.5"
-                                                      aria-hidden="true"
-                                                    />
-                                                  </SidebarIconButton>
-                                                </div>
-                                              )}
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
+                                      {group.chats.map(renderChatRow)}
                                     </CollapsiblePanel>
                                   </Collapsible>
                                 );
@@ -2317,7 +3455,7 @@ export function AgentWindow() {
                     )}
                   </Panel>
 
-                  {!isCompactWindow && (
+                  {showPersistentSidebar && (
                     <PanelResizeHandle
                       data-agent-sidebar-resize
                       className="group relative w-1 shrink-0 cursor-ew-resize bg-control-bg transition-colors hover:bg-accent/10"
@@ -2335,6 +3473,7 @@ export function AgentWindow() {
                 </PanelGroup>
               </div>
             )}
+            {preferencesOpen && <AgentPreferences />}
           </div>
         </div>
       </BaseDialog.Root>
@@ -2355,8 +3494,13 @@ export function AgentWindow() {
             />
           )
         )}
-    </div>,
-    getLayerRoot("agent")
+    </AgentSurface>
+  );
+  return (
+    <>
+      {accessGrantDrawer}
+      {agentWindow}
+    </>
   );
 }
 
@@ -2417,127 +3561,301 @@ function CompactDrawerModal({
   );
 }
 
-// --- Confirmation Dialog ---
-
-function ConfirmDialog({
-  children,
-  message,
-  onConfirm,
-  triggerLabel,
-  triggerDataAttr,
-  triggerVariant = "text",
-}: {
-  children?: ReactNode;
-  message: string;
-  onConfirm: () => void;
-  triggerLabel: string;
-  triggerDataAttr?: string;
-  triggerVariant?: "icon" | "text";
-}) {
+function ChatListMenu({
+  archived,
+  hasRecoveryEvidence,
+  chatCount,
+  disabled,
+  onArchiveAll,
+  onUnarchiveAll,
+  onDeleteAll,
+}: Readonly<{
+  archived: boolean;
+  hasRecoveryEvidence: boolean;
+  chatCount: number;
+  disabled: boolean;
+  onArchiveAll: () => void;
+  onUnarchiveAll: () => void;
+  onDeleteAll: () => void;
+}>) {
   const { t } = useTranslation();
-  const triggerProps: Record<string, unknown> = {};
-  if (triggerDataAttr) triggerProps[triggerDataAttr] = true;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    "archive" | "delete" | null
+  >(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const skipMenuFinalFocusRef = useRef(false);
 
   return (
-    <AgentDialog>
-      <AgentDialogTrigger
-        render={
-          triggerVariant === "icon" ? (
-            <Button
-              appearance="secondary"
-              size="xs"
-              className="text-control-light hover:bg-background"
-              aria-label={triggerLabel}
-              onClick={(event) => event.stopPropagation()}
-              {...triggerProps}
-            />
-          ) : (
-            <Button
-              appearance="secondary"
-              size="sm"
-              className="rounded-xs border px-2 py-1.5 text-xs font-medium text-control-light hover:bg-background"
-              onClick={(event) => event.stopPropagation()}
-              {...triggerProps}
-            />
-          )
-        }
+    <>
+      <AgentDropdownMenu
+        open={menuOpen}
+        onOpenChange={(open) => {
+          if (open) skipMenuFinalFocusRef.current = false;
+          setMenuOpen(open);
+        }}
       >
-        {triggerVariant === "icon" ? (
-          <AgentTooltip content={triggerLabel}>{children}</AgentTooltip>
-        ) : (
-          triggerLabel
-        )}
-      </AgentDialogTrigger>
-      <AgentDialogContent className="max-w-sm p-6">
-        <AgentDialogTitle className="sr-only">
-          {t("common.confirm")}
-        </AgentDialogTitle>
-        <AgentDialogDescription className="mb-4">
-          {message}
-        </AgentDialogDescription>
-        <div className="flex justify-end gap-x-2">
-          <AgentDialogClose
+        <AgentTooltip content={t("common.more")}>
+          <AgentDropdownMenuTrigger
+            ref={triggerRef}
             render={
-              <Button
+              <IconButton
+                size="sm"
                 appearance="secondary"
-                size="md"
-                className="h-auto rounded-xs border px-3 py-1.5 text-sm font-medium text-control-light hover:bg-control-bg"
-              >
-                {t("common.cancel")}
-              </Button>
+                icon={EllipsisVertical}
+                aria-label={t("common.more")}
+              />
             }
+            onClick={(event) => event.stopPropagation()}
           />
-          <AgentDialogClose
-            render={
-              <Button
-                appearance="secondary"
-                size="md"
-                className="h-auto rounded-xs bg-accent px-3 py-1.5 text-sm font-medium text-accent-text hover:bg-accent-hover"
-                onClick={onConfirm}
-              >
-                {t("common.confirm")}
-              </Button>
-            }
-          />
-        </div>
-      </AgentDialogContent>
-    </AgentDialog>
+        </AgentTooltip>
+        <AgentDropdownMenuContent
+          finalFocus={() =>
+            skipMenuFinalFocusRef.current ? false : triggerRef.current
+          }
+        >
+          {archived && (
+            <AgentDropdownMenuItem
+              data-agent-unarchive-all-chats
+              disabled={disabled}
+              onClick={(event) => {
+                event.stopPropagation();
+                onUnarchiveAll();
+              }}
+            >
+              {t("agent.unarchive-all-chats")}
+            </AgentDropdownMenuItem>
+          )}
+          <AgentDropdownMenuItem
+            data-agent-archive-all-chats={archived ? undefined : true}
+            data-agent-delete-all-chats={archived ? true : undefined}
+            className="text-error data-highlighted:bg-error/10"
+            disabled={disabled}
+            onClick={(event) => {
+              event.stopPropagation();
+              skipMenuFinalFocusRef.current = true;
+              setMenuOpen(false);
+              setPendingAction(archived ? "delete" : "archive");
+            }}
+          >
+            {archived
+              ? t("agent.delete-all-chats")
+              : t("agent.archive-all-chats")}
+          </AgentDropdownMenuItem>
+        </AgentDropdownMenuContent>
+      </AgentDropdownMenu>
+      <AgentPopover
+        open={pendingAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingAction(null);
+        }}
+      >
+        <AgentPopoverContent
+          anchor={triggerRef}
+          finalFocus={triggerRef}
+          side="bottom"
+          align="end"
+          className="w-64 p-3"
+          data-agent-archive-all-chats-confirmation={
+            pendingAction === "archive" || undefined
+          }
+          data-agent-delete-all-chats-confirmation={
+            pendingAction === "delete" || undefined
+          }
+          onClick={(event) => event.stopPropagation()}
+        >
+          <AgentPopoverTitle className="mb-3 font-normal">
+            {archived
+              ? t("agent.delete-all-chats-confirmation", { count: chatCount })
+              : t("agent.archive-all-chats-confirmation", { count: chatCount })}
+            {archived && hasRecoveryEvidence && (
+              <> {t("agent.api-recovery.delete-warning")}</>
+            )}
+          </AgentPopoverTitle>
+          {!archived && (
+            <p className="mb-3 text-sm text-control-light wrap-anywhere">
+              {t("agent.archive-chat-consequences")}
+            </p>
+          )}
+          <AgentActionGroup>
+            <Button
+              appearance="outline"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              onClick={() => setPendingAction(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              variant="destructive"
+              disabled={disabled}
+              onClick={() => {
+                setPendingAction(null);
+                if (archived) onDeleteAll();
+                else onArchiveAll();
+              }}
+            >
+              {archived ? t("common.delete") : t("common.archive")}
+            </Button>
+          </AgentActionGroup>
+        </AgentPopoverContent>
+      </AgentPopover>
+    </>
   );
 }
 
-type SidebarIconButtonProps = Readonly<{
-  ariaLabel: string;
-  children: ReactNode;
-  dataAttr?: string;
-  onClick: () => void;
-  tooltip: string;
-}>;
-
-function SidebarIconButton({
-  ariaLabel,
-  children,
-  dataAttr,
-  onClick,
-  tooltip,
-}: SidebarIconButtonProps) {
-  const dataProps: Record<string, unknown> = {};
-  if (dataAttr) dataProps[dataAttr] = true;
+function ChatRowMenu({
+  title,
+  archived,
+  onRename,
+  onArchive,
+  onRestore,
+  onDelete,
+  deleting,
+}: Readonly<{
+  title: string;
+  archived: boolean;
+  onRename: () => void;
+  onArchive: () => void;
+  onRestore: () => void;
+  onDelete: (anchor: HTMLElement | null) => void;
+  deleting: boolean;
+}>) {
+  const { t } = useTranslation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const skipMenuFinalFocusRef = useRef(false);
 
   return (
-    <AgentTooltip content={tooltip} delayDuration={500}>
-      <Button
-        appearance="secondary"
-        size="xs"
-        className="text-control-light hover:bg-control-bg-hover"
-        aria-label={ariaLabel}
-        onClick={(event) => {
-          event.stopPropagation();
-          onClick();
+    <>
+      <AgentDropdownMenu
+        open={menuOpen}
+        onOpenChange={(open) => {
+          if (open) skipMenuFinalFocusRef.current = false;
+          setMenuOpen(open);
         }}
-        {...dataProps}
       >
-        {children}
-      </Button>
-    </AgentTooltip>
+        <AgentTooltip content={t("common.more")}>
+          <AgentDropdownMenuTrigger
+            ref={triggerRef}
+            render={
+              <IconButton
+                icon={Ellipsis}
+                appearance="secondary"
+                size="sm"
+                className={cn(
+                  "pointer-events-none shrink-0 text-control-light opacity-0 transition-opacity group-hover/agent-chat:pointer-events-auto group-hover/agent-chat:opacity-100 group-has-[:focus-visible]/agent-chat:pointer-events-auto group-has-[:focus-visible]/agent-chat:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
+                  (menuOpen || archiveOpen || deleting) &&
+                    "pointer-events-auto bg-control-bg-hover opacity-100"
+                )}
+                aria-label={`${t("common.more")}: ${title}`}
+                data-agent-chat-menu
+                data-agent-archived-chat-menu={archived || undefined}
+                onClick={(event) => event.stopPropagation()}
+              />
+            }
+          />
+        </AgentTooltip>
+        <AgentDropdownMenuContent
+          finalFocus={() =>
+            skipMenuFinalFocusRef.current ? false : triggerRef.current
+          }
+        >
+          <AgentDropdownMenuItem
+            data-agent-rename-chat
+            onClick={(event) => {
+              event.stopPropagation();
+              skipMenuFinalFocusRef.current = true;
+              onRename();
+            }}
+          >
+            <Pencil className="size-4" aria-hidden="true" />
+            {t("agent.rename-chat")}
+          </AgentDropdownMenuItem>
+          {archived ? (
+            <>
+              <AgentDropdownMenuItem
+                data-agent-unarchive-chat
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRestore();
+                }}
+              >
+                <Undo2 className="size-4" aria-hidden="true" />
+                {t("agent.unarchive-chat")}
+              </AgentDropdownMenuItem>
+              <AgentDropdownMenuItem
+                data-agent-delete-chat
+                className="text-error data-highlighted:bg-error/10"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  skipMenuFinalFocusRef.current = true;
+                  onDelete(triggerRef.current);
+                }}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                {t("agent.delete-chat")}
+              </AgentDropdownMenuItem>
+            </>
+          ) : (
+            <AgentDropdownMenuItem
+              data-agent-archive-chat
+              className="text-error data-highlighted:bg-error/10"
+              onClick={(event) => {
+                event.stopPropagation();
+                skipMenuFinalFocusRef.current = true;
+                setMenuOpen(false);
+                setArchiveOpen(true);
+              }}
+            >
+              <Archive className="size-4" aria-hidden="true" />
+              {t("agent.archive-chat")}
+            </AgentDropdownMenuItem>
+          )}
+        </AgentDropdownMenuContent>
+      </AgentDropdownMenu>
+      <AgentPopover open={archiveOpen} onOpenChange={setArchiveOpen}>
+        <AgentPopoverContent
+          anchor={triggerRef}
+          finalFocus={triggerRef}
+          side="bottom"
+          align="end"
+          className="w-56 p-3"
+          data-agent-archive-chat-confirmation
+          onClick={(event) => event.stopPropagation()}
+        >
+          <AgentPopoverTitle className="mb-3 font-normal">
+            {t("agent.archive-chat-confirmation")}
+          </AgentPopoverTitle>
+          <p className="mb-3 text-sm text-control-light wrap-anywhere">
+            {t("agent.archive-chat-consequences")}
+          </p>
+          <AgentActionGroup>
+            <Button
+              appearance="outline"
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              onClick={() => setArchiveOpen(false)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              size="md"
+              className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+              variant="destructive"
+              onClick={() => {
+                setArchiveOpen(false);
+                onArchive();
+              }}
+            >
+              {t("common.archive")}
+            </Button>
+          </AgentActionGroup>
+        </AgentPopoverContent>
+      </AgentPopover>
+    </>
   );
 }

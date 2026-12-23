@@ -20,7 +20,7 @@ import (
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 
-	_ "github.com/bytebase/bytebase/backend/plugin/db/pg"
+	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
 )
 
 // TestIssueCommentsForMetadataEvents pins the record a metadata patch leaves
@@ -334,8 +334,7 @@ func newIssueServiceForTest(t *testing.T, stores *store.Store) *IssueService {
 
 	b, err := bus.New()
 	require.NoError(t, err)
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return NewIssueService(stores, webhook.NewManager(stores, nil), b, nil, iamManager, &config.Profile{SQLReviewV2: true})
 }
 
@@ -389,4 +388,66 @@ func createIssueServiceApprovalIssue(ctx context.Context, t *testing.T, stores *
 	})
 	require.NoError(t, err)
 	return plan, issue
+}
+
+func TestSetNextApproverRolesThroughGroups(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A'), ('project-b', 'default', 'Project B');
+		INSERT INTO user_group (id, workspace, email, name, payload) VALUES
+			('dba', 'default', 'dba@example.com', 'DBA', '{"members": [{"member": "users/dev@example.com"}]}'),
+			('no-email', 'default', NULL, 'No email', '{"members": [{"member": "users/dev@example.com"}]}'),
+			('others', 'default', 'others@example.com', 'Others', '{"members": [{"member": "users/other@example.com"}]}');
+	`)
+	require.NoError(t, err)
+	for resource, bindings := range map[string][]*storepb.Binding{
+		"project-a": {
+			{Role: "roles/projectOwner", Members: []string{"groups/others@example.com", "groups/dba@example.com"}},
+			{Role: "roles/projectReleaser", Members: []string{"groups/others@example.com", "groups/missing@example.com"}},
+		},
+		"project-b": {{Role: "roles/projectDeveloper", Members: []string{"groups/no-email"}}},
+	} {
+		_, err := stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, common.FormatProject(resource), func(policy *storepb.IamPolicy) error {
+			policy.Bindings = bindings
+			return nil
+		})
+		require.NoError(t, err)
+	}
+
+	service := &IssueService{store: stores}
+	roles := func(projectIDs ...string) []store.ProjectRole {
+		find := &store.FindIssueMessage{ProjectIDs: projectIDs}
+		require.NoError(t, service.setNextApproverRoles(ctx, find, &store.UserMessage{Email: "dev@example.com", Type: storepb.PrincipalType_END_USER}))
+		return *find.NextApproverRoles
+	}
+	developer := store.ProjectRole{ProjectID: "project-b", Role: "roles/projectDeveloper"}
+	require.ElementsMatch(t, []store.ProjectRole{{ProjectID: "project-a", Role: "roles/projectOwner"}, developer}, roles("project-a", "project-b"))
+
+	// Leaving a group takes effect at once.
+	_, err = stores.UpdateGroup(ctx, &store.UpdateGroupMessage{ID: "dba", Workspace: "default", Payload: &storepb.GroupPayload{}})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []store.ProjectRole{developer}, roles("project-a", "project-b"))
+
+	// The groups are looked up once, not once per project.
+	// Every query that reads user_group advances the sequence.
+	_, err = db.ExecContext(ctx, `
+		CREATE SEQUENCE group_loads MINVALUE 0 START 0;
+		SELECT nextval('group_loads');
+		ALTER TABLE user_group RENAME TO user_group_table;
+		CREATE VIEW user_group AS SELECT * FROM user_group_table WHERE (SELECT nextval('group_loads')) > 0;
+	`)
+	require.NoError(t, err)
+	groupLoads := func(projectIDs ...string) int {
+		var before, after int
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM group_loads`).Scan(&before))
+		require.Equal(t, []store.ProjectRole{developer}, roles(projectIDs...))
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT last_value FROM group_loads`).Scan(&after))
+		return after - before
+	}
+	one := groupLoads("project-b")
+	require.Positive(t, one)
+	require.Equal(t, one, groupLoads("project-a", "project-b"))
 }

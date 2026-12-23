@@ -4,17 +4,21 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
+	stripego "github.com/stripe/stripe-go/v87"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
+	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -112,7 +116,7 @@ func (s *WorkspaceService) GetWorkspace(ctx context.Context, req *connect.Reques
 		}
 		result.Name = common.FormatWorkspace(ws.ResourceID)
 		result.Title = ws.Payload.GetTitle()
-		result.Logo = ws.Payload.GetLogo()
+		result.Logo = workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService)
 	}
 
 	return connect.NewResponse(result), nil
@@ -137,7 +141,7 @@ func (s *WorkspaceService) ListWorkspaces(ctx context.Context, _ *connect.Reques
 		result = append(result, &v1pb.Workspace{
 			Name:  common.FormatWorkspace(ws.ResourceID),
 			Title: ws.Payload.GetTitle(),
-			Logo:  ws.Payload.GetLogo(),
+			Logo:  workspaceLogo(ctx, ws, s.profile.SaaS, s.licenseService),
 		})
 	}
 	return connect.NewResponse(&v1pb.ListWorkspacesResponse{Workspaces: result}), nil
@@ -168,7 +172,7 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 			patch.Title = &ws.Title
 		case "logo":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO); err != nil {
-				return nil, connect.NewError(connect.CodePermissionDenied, err)
+				return nil, featureAccessError(err)
 			}
 			patch.Logo = &ws.Logo
 		default:
@@ -188,19 +192,36 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *connect.Req
 	return connect.NewResponse(&v1pb.Workspace{
 		Name:  ws.Name,
 		Title: updated.Payload.GetTitle(),
-		Logo:  updated.Payload.GetLogo(),
+		Logo:  workspaceLogo(ctx, updated, s.profile.SaaS, s.licenseService),
 	}), nil
+}
+
+func workspaceLogo(ctx context.Context, ws *store.WorkspaceMessage, saas bool, licenses *enterprise.LicenseService) string {
+	logo := ws.Payload.GetLogo()
+	if logo == "" || !saas {
+		return logo
+	}
+	cloud, err := licenses.IsCloudWorkspace(ctx, ws.ResourceID)
+	if err != nil || cloud {
+		return ""
+	}
+	return logo
 }
 
 // RotateDirectorySyncToken mints a new SCIM token and returns it once. Only the
 // hash is persisted, so the plaintext cannot be recovered afterwards.
 func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *connect.Request[v1pb.RotateDirectorySyncTokenRequest]) (*connect.Response[v1pb.RotateDirectorySyncTokenResponse], error) {
+	if s.profile.SaaS {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("directory sync is not available in SaaS mode"))
+	}
+
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 
 	// Validate the name here rather than leaning on the ACL. The interceptor
 	// rejects a well-formed name for another workspace, but an empty or
-	// unparseable one resolves to the workspace fallback (acl.go resolveRawResource),
-	// which matches the caller's own workspace and passes. Rotation is
+	// unparseable one resolves to the workspace fallback (acl.go
+	// resolveRawResourceWithArchivedProject), which matches the caller's own
+	// workspace and passes. Rotation is
 	// destructive — it invalidates a live SCIM credential — so a malformed
 	// request must fail rather than quietly break the caller's integration.
 	requested, err := common.GetWorkspaceID(req.Msg.GetName())
@@ -215,7 +236,7 @@ func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *co
 	// unlicensed workspace can mint a token that reads as configured in the UI
 	// while the SCIM middleware rejects every request that uses it.
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	token := uuid.New().String()
@@ -254,9 +275,7 @@ func (s *WorkspaceService) GetIamPolicy(ctx context.Context, _ *connect.Request[
 	return connect.NewResponse(v1Policy), nil
 }
 
-// DeleteWorkspace soft-deletes a workspace. SaaS only.
-// Cancels any active Stripe subscription before deleting, then switches
-// to the next available workspace and returns new auth tokens.
+// DeleteWorkspace soft-deletes a SaaS workspace and switches to the next available one.
 func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Request[v1pb.DeleteWorkspaceRequest]) (*connect.Response[v1pb.LoginResponse], error) {
 	if err := s.authService.rejectMCPOriginatedTokenMint(ctx, req.Header(), "delete workspaces"); err != nil {
 		return nil, err
@@ -279,41 +298,83 @@ func (s *WorkspaceService) DeleteWorkspace(ctx context.Context, req *connect.Req
 		return nil, permissionDeniedError(ctx, errors.Errorf("cannot delete workspace %q from workspace %q", workspaceID, contextWorkspaceID))
 	}
 
-	// Cancel active Stripe subscription if any.
+	cloud, err := s.licenseService.IsCloudWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+	}
 	sub, err := s.store.GetSubscriptionByWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check subscription"))
 	}
-	if sub != nil && sub.Payload != nil && sub.Payload.StripeSubscriptionId != "" {
-		if _, err := stripeplugin.CancelSubscription(sub.Payload.StripeSubscriptionId, workspaceID, true, "other", "Delete workspace"); err != nil {
-			slog.Warn("failed to cancel Stripe subscription during workspace deletion",
-				slog.String("workspace", workspaceID),
-				log.BBError(err),
-			)
+	if sub != nil && !sub.IsSettled() {
+		if !cloud || !sub.AllowsCloudBilling() {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel a subscription that does not match workspace billing"))
+		}
+		if err := s.closeCloudBilling(ctx, user, sub); err != nil {
+			return nil, err
 		}
 	}
-
-	if err := s.store.DeleteWorkspace(ctx, workspaceID); err != nil {
+	err = s.store.DeleteCloudWorkspace(ctx, workspaceID)
+	if errors.Is(err, store.ErrCloudBillingUnresolved) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cancel the subscription and wait for cancellation to complete before deleting this workspace"))
+	}
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete workspace"))
 	}
 
-	// Find the next workspace and switch to it.
-	nextWS, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
-		Email: user.Email,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to find next workspace"))
-	}
-	if nextWS == nil {
-		// No remaining workspace — clear auth cookies and return empty response.
-		// Frontend redirects to login which will provision a new workspace.
-		resp := connect.NewResponse(&v1pb.LoginResponse{})
-		s.authService.clearSessionAndSetCookies(ctx, req.Header(), resp.Header(), workspaceID)
-		return resp, nil
-	}
+	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, req.Header())
+}
 
-	isWeb := auth.GetRefreshTokenFromCookie(req.Header()) != ""
-	return s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, req.Header())
+// Workspace deletion and subscription management are separate permissions.
+// Finish the Stripe operation before the store locks and rechecks billing.
+func (s *WorkspaceService) closeCloudBilling(ctx context.Context, user *store.UserMessage, current *store.SubscriptionMessage) error {
+	ok, err := s.iamManager.CheckPermission(ctx, permission.SubscriptionManage, user, current.Workspace)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check billing permission"))
+	}
+	if !ok {
+		return permissionDeniedError(ctx, errors.Errorf("missing permission %q", permission.SubscriptionManage))
+	}
+	p := current.Payload
+	if p.Status == storepb.SubscriptionPayload_STATUS_UNSPECIFIED {
+		return expirePendingCloudCheckout(ctx, s.store, current)
+	}
+	if !managedCloudPurchase(current) || p.StripeCustomerId == "" || p.CloudCheckoutId == "" || p.GetCloudOrder().GetId() == "" ||
+		(p.PendingSeat > p.Seat && p.GetPreviousCloudOrder().GetId() == "") {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot cancel an unresolved Cloud purchase"))
+	}
+	sub, err := stripeplugin.GetSubscription(p.StripeSubscriptionId, nil)
+	if err != nil {
+		return cloudBillingError(err)
+	}
+	if !stripeplugin.MatchesCloudCancellation(sub, current.Workspace, p) {
+		return cloudSubscriptionChanged()
+	}
+	if sub.Status != stripego.SubscriptionStatusCanceled {
+		if !p.CloudCancelPending {
+			reservation := proto.CloneOf(p)
+			reservation.CloudCancelPending = true
+			current, err = reserveCloudBilling(ctx, s.store, current.Workspace, current, reservation)
+			if err != nil {
+				return err
+			}
+		}
+		if err := stripeplugin.CancelCloudSubscriptionImmediately(sub); err != nil {
+			return cloudBillingError(err)
+		}
+	}
+	next := proto.CloneOf(p)
+	next.Status = storepb.SubscriptionPayload_CANCELED
+	next.PendingSeat = 0
+	next.CloudCancelAtPeriodEnd = false
+	next.PreviousCloudOrder = nil
+	next.CloudCancelPending = false
+	if err := saveCloudBilling(ctx, s.store, current.Workspace, current, next); err != nil && connect.CodeOf(err) != connect.CodeAborted {
+		return err
+	}
+	// The cancellation webhook can win the race; DeleteCloudWorkspace still
+	// requires a terminal record and rejects any replacement checkout.
+	return nil
 }
 
 // LeaveWorkspace removes the calling user from a workspace's IAM bindings,
@@ -397,10 +458,6 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update IAM policy"))
 	}
 
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
-	}
-
 	// Only switch workspace if the user is leaving their current workspace.
 	currentWorkspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if workspaceID != currentWorkspaceID {
@@ -408,21 +465,29 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, req *connect.Requ
 		return connect.NewResponse(&v1pb.LoginResponse{}), nil
 	}
 
-	// Find the next workspace to switch to.
+	return s.switchAfterWorkspaceExit(ctx, user, workspaceID, req.Header())
+}
+
+func (s *WorkspaceService) switchAfterWorkspaceExit(ctx context.Context, user *store.UserMessage, workspaceID string, headers http.Header) (*connect.Response[v1pb.LoginResponse], error) {
 	nextWS, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
 		Email: user.Email,
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to find next workspace"))
 	}
-	if nextWS == nil {
-		resp := connect.NewResponse(&v1pb.LoginResponse{})
-		s.authService.clearSessionAndSetCookies(ctx, req.Header(), resp.Header(), workspaceID)
-		return resp, nil
+	if nextWS != nil {
+		isWeb := auth.GetRefreshTokenFromCookie(headers) != ""
+		resp, err := s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, headers)
+		if !errors.Is(err, enterprise.ErrPolicyUnavailable) {
+			return resp, err
+		}
 	}
 
-	isWeb := auth.GetRefreshTokenFromCookie(req.Header()) != ""
-	return s.authService.switchWorkspaceInternal(ctx, user, nextWS.ResourceID, isWeb, req.Header())
+	// Leaving or deleting already succeeded. If no next workspace can issue
+	// a verified session, send the user back to sign-in.
+	resp := connect.NewResponse(&v1pb.LoginResponse{})
+	s.authService.clearSessionAndSetCookies(ctx, headers, resp.Header(), workspaceID)
+	return resp, nil
 }
 
 // workspaceResourceMatches reports whether the resource a caller named is the
@@ -478,44 +543,13 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workspace must have at least one admin"))
 	}
 
-	// Guard: count user seats in the new policy BEFORE saving. Only reject when this
-	// change increases the user seat count beyond the limit. Over-limit workspaces (e.g.
-	// after a license downgrade) may still hold steady or reduce seats, and seat-neutral
-	// edits such as adding a service account or workload identity are always allowed
-	// because those members do not occupy a seat.
-	userLimit := s.licenseService.GetUserLimit(ctx, workspaceID)
-	newCount, err := countUsersInIamPolicy(ctx, s.store, workspaceID, iamPolicy, s.profile.SaaS)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in IAM policy"))
-	}
-
 	replaced, policy, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
-		Workspace:    workspaceID,
-		ResourceType: storepb.Policy_WORKSPACE,
-		Resource:     common.FormatWorkspace(workspaceID),
-		Policy:       iamPolicy,
-		ExpectedEtag: expectedEtag,
-		// The seat count this change is measured against is the one it replaces,
-		// so it is taken under the same lock. Counted from an unlocked read, two
-		// concurrent writes could both pass the guard and the later one grow an
-		// over-limit workspace -- for an etag-less caller, which the
-		// compare-and-swap does not cover.
-		ValidateReplaced: func(previous *storepb.IamPolicy) error {
-			if err := validateReplaced(previous); err != nil {
-				return err
-			}
-			if newCount <= userLimit {
-				return nil
-			}
-			oldCount, err := countUsersInIamPolicy(ctx, s.store, workspaceID, previous, s.profile.SaaS)
-			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in current IAM policy"))
-			}
-			if newCount > oldCount {
-				return connect.NewError(connect.CodeResourceExhausted, errors.Errorf("workspace has %d users, exceeding the limit of %d", newCount, userLimit))
-			}
-			return nil
-		},
+		Workspace:        workspaceID,
+		ResourceType:     storepb.Policy_WORKSPACE,
+		Resource:         common.FormatWorkspace(workspaceID),
+		Policy:           iamPolicy,
+		ExpectedEtag:     expectedEtag,
+		ValidateReplaced: validateReplaced,
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrIamPolicyEtagMismatch) {
@@ -527,11 +561,7 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *connect.Reques
 		if errors.As(err, &connectErr) {
 			return nil, connectErr
 		}
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
+		return nil, membershipWriteError(err)
 	}
 
 	deltas := findIamPolicyDeltas(replaced.Policy, policy.Policy)
@@ -583,19 +613,29 @@ func (s *WorkspaceService) sendInviteEmails(ctx context.Context, workspaceID str
 		workspaceTitle = ws.Payload.GetTitle()
 	}
 
+	var groupNames []string
+	for _, binding := range oldPolicy.GetBindings() {
+		groupNames = append(groupNames, binding.Members...)
+	}
+	for _, delta := range deltas {
+		groupNames = append(groupNames, delta.Member)
+	}
+	groupNames = slices.DeleteFunc(groupNames, func(member string) bool { return !strings.HasPrefix(member, common.GroupPrefix) })
+	groups, err := s.store.BatchGetGroupsByName(ctx, workspaceID, groupNames)
+	if err != nil {
+		slog.Warn("failed to get groups for invite emails", log.BBError(err))
+		return
+	}
+
 	// Build set of members who already existed in the old policy (any role).
 	existingMembers := make(map[string]bool)
 	for _, binding := range oldPolicy.GetBindings() {
 		for _, member := range binding.Members {
 			if email, ok := strings.CutPrefix(member, common.UserNamePrefix); ok {
 				existingMembers[email] = true
-			} else if groupName, ok := strings.CutPrefix(member, common.GroupPrefix); ok {
+			} else if group := groups[member]; group != nil {
 				// Expand group to individual members.
-				group, err := s.store.GetGroupByName(ctx, workspaceID, common.GroupPrefix+groupName)
-				if err != nil || group == nil || group.Payload == nil {
-					continue
-				}
-				for _, m := range group.Payload.Members {
+				for _, m := range group.Payload.GetMembers() {
 					if email, ok := strings.CutPrefix(m.Member, common.UserNamePrefix); ok {
 						existingMembers[email] = true
 					}
@@ -623,12 +663,8 @@ func (s *WorkspaceService) sendInviteEmails(ctx context.Context, workspaceID str
 			continue
 		}
 		// Group member — expand to individual users.
-		if groupName, ok := strings.CutPrefix(delta.Member, common.GroupPrefix); ok {
-			group, err := s.store.GetGroupByName(ctx, workspaceID, common.GroupPrefix+groupName)
-			if err != nil || group == nil || group.Payload == nil {
-				continue
-			}
-			for _, m := range group.Payload.Members {
+		if group := groups[delta.Member]; group != nil {
+			for _, m := range group.Payload.GetMembers() {
 				if email, ok := strings.CutPrefix(m.Member, common.UserNamePrefix); ok {
 					if !existingMembers[email] {
 						invites[email] = roleName

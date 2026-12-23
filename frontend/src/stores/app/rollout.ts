@@ -4,12 +4,9 @@ import { rolloutServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { preserveRolloutIdentities } from "@/lib/protoIdentity";
 import { GetRolloutRequestSchema } from "@/types/proto-es/v1/rollout_service_pb";
-import { unknownRollout as createUnknownRollout } from "@/types/rollout";
 import type { AppSliceCreator, RolloutSlice } from "./types";
 
 export const createRolloutSlice: AppSliceCreator<RolloutSlice> = (set, get) => {
-  const unknownRollout = createUnknownRollout();
-
   return {
     rolloutsByName: {},
 
@@ -39,7 +36,5 @@ export const createRolloutSlice: AppSliceCreator<RolloutSlice> = (set, get) => {
       }
       return merged;
     },
-
-    getRolloutByName: (name) => get().rolloutsByName[name] ?? unknownRollout,
   };
 };

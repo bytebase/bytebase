@@ -168,19 +168,7 @@ func TestWebhookIntegration(t *testing.T) {
 	// Create a single instance for all tests
 	pgContainer := sharedPgTarget(t)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "test instance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	require.NoError(t, err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	t.Run("TestWebhookOnASavedWebhookPostsToTheStoredURL", func(t *testing.T) {
 		// A saved webhook reads back with no URL, so the console cannot send
@@ -475,18 +463,6 @@ func TestWebhookIntegration(t *testing.T) {
 		requireWebhookCount(t, collector, project.Name, "Rollout failed", 1)
 	})
 
-	t.Run("PipelineFailed_SingleTaskFails", func(t *testing.T) {
-		t.Parallel()
-		project := ctl.createTestProject(ctx, t, "byt9398-f1")
-		require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, "byt9398_f1_fail", ""))
-		addWebhookForEvents(ctx, t, ctl, project, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_PIPELINE_FAILED})
-		plan := createPlanWithSpecs(ctx, t, ctl, project, []taskSpec{
-			{seedFailingSheet(ctx, t, ctl, project), dbTargetName(instance, "byt9398_f1_fail")},
-		})
-		runAllTasks(ctx, t, ctl, plan)
-		waitForWebhookCount(t, collector, project.Name, "Rollout failed", 1)
-	})
-
 	t.Run("PipelineFailed_RetryFailsAgain", func(t *testing.T) {
 		t.Parallel()
 		project := ctl.createTestProject(ctx, t, "byt9398-f3")
@@ -535,27 +511,6 @@ func TestWebhookIntegration(t *testing.T) {
 		waitForIssueApproved(ctx, t, ctl, issue)
 		requireWebhookCount(t, collector, project.Name, "Issue created", 1)
 		requireWebhookCount(t, collector, project.Name, "Issue approved", 0)
-	})
-
-	t.Run("IssueApprovalRequested_FiresWhenRequired", func(t *testing.T) {
-		collector.reset()
-		project := ctl.createTestProject(ctx, t, "byt9398-a1")
-		require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, "byt9398_a1_db", ""))
-
-		disableSelfApproval(ctx, t, ctl, project)
-		installWorkspaceApprovalRule(ctx, t, ctl, project, []string{"roles/projectOwner"})
-		_ = provisionApprover(ctx, t, ctl, project, "a1", "roles/projectOwner")
-
-		collector.reset()
-		addWebhookForEvents(ctx, t, ctl, project, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_APPROVAL_REQUESTED})
-
-		plan := createPlanWithSpecs(ctx, t, ctl, project, []taskSpec{
-			{seedPassingSheet(ctx, t, ctl, project), dbTargetName(instance, "byt9398_a1_db")},
-		})
-		issue := createIssueForPlan(ctx, t, ctl, project, plan, "A1 issue")
-		waitForIssuePending(ctx, t, ctl, issue)
-
-		waitForWebhookCount(t, collector, project.Name, "Approval required", 1)
 	})
 
 	t.Run("IssueApprovalRequested_ExcludesLastPlanEditor", func(t *testing.T) {
@@ -724,29 +679,6 @@ func TestWebhookIntegration(t *testing.T) {
 		require.Equal(t, v1pb.AccessGrant_ACTIVE, active.Msg.Status)
 	})
 
-	t.Run("IssueApproved_SingleStep", func(t *testing.T) {
-		collector.reset()
-		project := ctl.createTestProject(ctx, t, "byt9398-ap1")
-		require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, "byt9398_ap1_db", ""))
-
-		clearWorkspaceApprovalRules(ctx, t, ctl)
-		disableSelfApproval(ctx, t, ctl, project)
-		installWorkspaceApprovalRule(ctx, t, ctl, project, []string{"roles/projectOwner"})
-		appr := provisionApprover(ctx, t, ctl, project, "ap1", "roles/projectOwner")
-
-		collector.reset()
-		addWebhookForEvents(ctx, t, ctl, project, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_APPROVED})
-
-		plan := createPlanWithSpecs(ctx, t, ctl, project, []taskSpec{
-			{seedPassingSheet(ctx, t, ctl, project), dbTargetName(instance, "byt9398_ap1_db")},
-		})
-		issue := createIssueForPlan(ctx, t, ctl, project, plan, "AP1 issue")
-		waitForIssuePending(ctx, t, ctl, issue)
-
-		approveIssueAs(ctx, t, ctl, issue, appr)
-		waitForWebhookCount(t, collector, project.Name, "Issue approved", 1)
-	})
-
 	t.Run("IssueApproved_MultiStepOnlyFiresAtFinal", func(t *testing.T) {
 		collector.reset()
 		project := ctl.createTestProject(ctx, t, "byt9398-ap2")
@@ -780,29 +712,6 @@ func TestWebhookIntegration(t *testing.T) {
 
 		approveIssueAs(ctx, t, ctl, issue, apprStep2)
 		waitForWebhookCount(t, collector, project.Name, "Issue approved", 1)
-	})
-
-	t.Run("IssueSentBack_FiresOnRejection", func(t *testing.T) {
-		collector.reset()
-		project := ctl.createTestProject(ctx, t, "byt9398-sb1")
-		require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, "byt9398_sb1_db", ""))
-
-		clearWorkspaceApprovalRules(ctx, t, ctl)
-		disableSelfApproval(ctx, t, ctl, project)
-		installWorkspaceApprovalRule(ctx, t, ctl, project, []string{"roles/projectOwner"})
-		appr := provisionApprover(ctx, t, ctl, project, "sb1", "roles/projectOwner")
-
-		collector.reset()
-		addWebhookForEvents(ctx, t, ctl, project, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_SENT_BACK})
-
-		plan := createPlanWithSpecs(ctx, t, ctl, project, []taskSpec{
-			{seedPassingSheet(ctx, t, ctl, project), dbTargetName(instance, "byt9398_sb1_db")},
-		})
-		issue := createIssueForPlan(ctx, t, ctl, project, plan, "SB1 issue")
-		waitForIssuePending(ctx, t, ctl, issue)
-
-		rejectIssueAs(ctx, t, ctl, issue, appr, "needs more context")
-		waitForWebhookCount(t, collector, project.Name, "Issue sent back", 1)
 	})
 
 	t.Run("IssueSentBack_ThenReapproved_E2E", func(t *testing.T) {

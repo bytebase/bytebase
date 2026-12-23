@@ -290,11 +290,11 @@ func TestPlanSpecsUpdateResetsApprovalAndChangesLastPlanEditor(t *testing.T) {
 	require.False(t, first.Approved)
 
 	newEditor := "reviewer2@example.com"
-	updated, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	updated, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 		Workspace:      "default",
 		ProjectID:      "project-a",
 		PlanUID:        plan.UID,
-		Specs:          proto.CloneOf(plan.Config).GetSpecs(),
+		Specs:          new(proto.CloneOf(plan.Config).GetSpecs()),
 		LastPlanEditor: &newEditor,
 	})
 	require.NoError(t, err)
@@ -517,11 +517,11 @@ func TestPlanUpdateMakesPendingApprovalActionStale(t *testing.T) {
 	}()
 	<-proposalReady
 
-	planResult, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	planResult, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+		Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 	})
 	require.NoError(t, err)
 	require.True(t, planResult.ApprovalReset)
@@ -559,16 +559,16 @@ func TestApprovalStartedDuringPlanUpdateCannotUseStaleEditorState(t *testing.T) 
 
 	newEditor := "reviewer@example.com"
 	type planOutcome struct {
-		result *UpdatePlanSpecsResult
+		result *UpdatePlanResult
 		err    error
 	}
 	planDone := make(chan planOutcome, 1)
 	go func() {
-		result, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+		result, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 			Workspace:      "default",
 			ProjectID:      "project-a",
 			PlanUID:        plan.UID,
-			Specs:          []*storepb.PlanConfig_Spec{{Id: "new"}},
+			Specs:          &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 			LastPlanEditor: &newEditor,
 		})
 		planDone <- planOutcome{result: result, err: err}
@@ -597,7 +597,7 @@ func TestApprovalStartedDuringPlanUpdateCannotUseStaleEditorState(t *testing.T) 
 	}
 	close(releasePlan)
 
-	var updated *UpdatePlanSpecsResult
+	var updated *UpdatePlanResult
 	select {
 	case outcome := <-planDone:
 		require.NoError(t, outcome.err)
@@ -667,11 +667,11 @@ func TestUpdatePlanResetsLinkedIssueApprovalAtomically(t *testing.T) {
 	require.NoError(t, err)
 	newSpecs := []*storepb.PlanConfig_Spec{{Id: "new"}}
 
-	result, err := NewWorkflow(stores).UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	result, err := NewWorkflow(stores).UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     newSpecs,
+		Specs:     &newSpecs,
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 3, result.Plan.Config.GetApprovalInputVersion())
@@ -706,16 +706,16 @@ func TestUpdatePlanSpecsIncludesIssueLinkedAfterProposal(t *testing.T) {
 		<-releaseCommit
 	}
 	type updateOutcome struct {
-		result *UpdatePlanSpecsResult
+		result *UpdatePlanResult
 		err    error
 	}
 	updateDone := make(chan updateOutcome, 1)
 	go func() {
-		result, err := workflow.UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+		result, err := workflow.UpdatePlan(ctx, UpdatePlanInput{
 			Workspace: "default",
 			ProjectID: "project-a",
 			PlanUID:   plan.UID,
-			Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+			Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 		})
 		updateDone <- updateOutcome{result: result, err: err}
 	}()
@@ -1238,11 +1238,11 @@ func TestPlanMutationMakesIssueLessRolloutStale(t *testing.T) {
 	}()
 	<-buildStarted
 
-	updated, err := NewWorkflow(stores).UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	updated, err := NewWorkflow(stores).UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+		Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 3, updated.Plan.Config.GetApprovalInputVersion())
@@ -1308,11 +1308,11 @@ func TestPlanMutationMakesPendingApprovalFindingStale(t *testing.T) {
 	}()
 	<-proposalReady
 
-	updated, err := NewWorkflow(stores).UpdatePlanSpecs(ctx, UpdatePlanSpecsInput{
+	updated, err := NewWorkflow(stores).UpdatePlan(ctx, UpdatePlanInput{
 		Workspace: "default",
 		ProjectID: "project-a",
 		PlanUID:   plan.UID,
-		Specs:     []*storepb.PlanConfig_Spec{{Id: "new"}},
+		Specs:     &[]*storepb.PlanConfig_Spec{{Id: "new"}},
 	})
 	require.NoError(t, err)
 	require.True(t, updated.ApprovalReset)
@@ -1456,6 +1456,17 @@ func TestFindUnapprovableStep(t *testing.T) {
 			require.NoError(t, err)
 		}
 	}
+	createApprovers := func(member string) func(context.Context, *testing.T, *store.Store) {
+		return func(ctx context.Context, t *testing.T, stores *store.Store) {
+			_, err := stores.CreateGroup(ctx, &store.GroupMessage{
+				Workspace: "default",
+				Email:     "approvers@example.com",
+				Title:     "Approvers",
+				Payload:   &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: member, Role: storepb.GroupMember_MEMBER}}},
+			})
+			require.NoError(t, err)
+		}
+	}
 	for _, test := range []struct {
 		name  string
 		flow  []string
@@ -1491,17 +1502,18 @@ func TestFindUnapprovableStep(t *testing.T) {
 			name: "another person holds the role through a group",
 			flow: []string{owner},
 			setup: []func(context.Context, *testing.T, *store.Store){
-				func(ctx context.Context, t *testing.T, stores *store.Store) {
-					_, err := stores.CreateGroup(ctx, &store.GroupMessage{
-						Workspace: "default",
-						Email:     "approvers@example.com",
-						Title:     "Approvers",
-						Payload:   &storepb.GroupPayload{Members: []*storepb.GroupMember{{Member: "users/reviewer@example.com", Role: storepb.GroupMember_MEMBER}}},
-					})
-					require.NoError(t, err)
-				},
+				createApprovers("users/reviewer@example.com"),
 				grant("groups/approvers@example.com", owner),
 			},
+		},
+		{
+			name: "a group lists the other person in another case, which the approval check does not match",
+			flow: []string{owner},
+			setup: []func(context.Context, *testing.T, *store.Store){
+				createApprovers("users/Reviewer@example.com"),
+				grant("groups/approvers@example.com", owner),
+			},
+			want: &UnapprovableStep{Position: 1, Role: owner},
 		},
 		{
 			name: "no person holds the role",
@@ -1529,7 +1541,7 @@ func TestFindUnapprovableStep(t *testing.T) {
 				func(ctx context.Context, t *testing.T, stores *store.Store) {
 					reviewer, err := stores.GetUserByEmail(ctx, "reviewer@example.com")
 					require.NoError(t, err)
-					_, err = stores.UpdateUser(ctx, reviewer, &store.UpdateUserMessage{Delete: new(true)})
+					_, err = stores.DeactivateUser(ctx, reviewer, &store.UpdateUserMessage{}, false)
 					require.NoError(t, err)
 				},
 			},

@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Input } from "@/components/ui/input";
 import { useOptionalCurrentUser, useWorkspace } from "@/hooks/useAppState";
 import { pushNotification } from "@/stores";
@@ -83,7 +84,7 @@ export function DangerZoneSection() {
   const [exiting, setExiting] = useState(false);
 
   const handleExit = useCallback(async () => {
-    if (!workspace?.name) return;
+    if (!workspace?.name) return false;
     setExiting(true);
     try {
       // The backend removes the user from the workspace IAM, switches to
@@ -97,13 +98,14 @@ export function DangerZoneSection() {
         title: t("settings.general.workspace.danger-zone.exited"),
       });
       window.location.href = "/";
-    } catch {
+    } catch (error) {
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
         title: t("settings.general.workspace.danger-zone.exit-failed"),
       });
       setExiting(false);
+      throw error;
     }
   }, [workspace?.name, t]);
 
@@ -125,13 +127,30 @@ export function DangerZoneSection() {
                   {t("settings.general.workspace.danger-zone.exit-description")}
                 </p>
               </div>
-              <Button
-                variant="destructive"
+              <ConfirmationPopover
+                failureTitle={t(
+                  "settings.general.workspace.danger-zone.exit-failed"
+                )}
+                open={exitOpen}
+                onOpenChange={setExitOpen}
+                title={t(
+                  "settings.general.workspace.danger-zone.exit-confirm-title"
+                )}
+                description={t(
+                  "settings.general.workspace.danger-zone.exit-confirm-description",
+                  { workspace: workspaceTitle }
+                )}
+                confirmLabel={t(
+                  "settings.general.workspace.danger-zone.exit-workspace"
+                )}
+                onConfirm={handleExit}
                 disabled={exiting}
-                onClick={() => setExitOpen(true)}
-              >
-                {t("settings.general.workspace.danger-zone.exit-workspace")}
-              </Button>
+                trigger={
+                  <Button variant="destructive" disabled={exiting}>
+                    {t("settings.general.workspace.danger-zone.exit-workspace")}
+                  </Button>
+                }
+              />
             </div>
           )}
 
@@ -157,39 +176,6 @@ export function DangerZoneSection() {
           )}
         </div>
       </div>
-
-      {/* Exit workspace dialog */}
-      <AlertDialog open={exitOpen}>
-        <AlertDialogContent className="max-w-md">
-          <AlertDialogTitle>
-            {t("settings.general.workspace.danger-zone.exit-confirm-title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t(
-              "settings.general.workspace.danger-zone.exit-confirm-description",
-              { workspace: workspaceTitle }
-            )}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <Button
-              appearance="outline"
-              onClick={() => setExitOpen(false)}
-              disabled={exiting}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleExit()}
-              disabled={exiting}
-            >
-              {exiting
-                ? t("settings.general.workspace.danger-zone.exiting")
-                : t("settings.general.workspace.danger-zone.exit-workspace")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       {/* Delete workspace dialog */}
       <AlertDialog open={deleteOpen}>

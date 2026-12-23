@@ -266,6 +266,11 @@ describe("TreeNodeSuffix", () => {
     // lucide-react renders MoreHorizontal as "lucide-ellipsis"
     const moreSvg = container.querySelector("svg.lucide-ellipsis");
     expect(moreSvg).not.toBeNull();
+    expect(moreSvg?.closest("button")?.getAttribute("aria-label")).toBe("common.more");
+    expect(moreSvg?.closest("button")?.hasAttribute("data-saved-query-menu")).toBe(true);
+    expect(moreSvg?.closest("button")).toHaveClass("h-auto", "p-0", "hover:bg-transparent");
+    expect(moreSvg?.closest("button")).not.toHaveClass("size-4", "h-6", "px-1.5");
+    expect(moreSvg).toHaveClass("size-4");
 
     act(() => {
       moreSvg?.dispatchEvent(new MouseEvent("click", { bubbles: true }));

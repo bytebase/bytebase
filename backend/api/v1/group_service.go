@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"sync"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
@@ -58,75 +59,138 @@ func (s *GroupService) GetGroup(ctx context.Context, req *connect.Request[v1pb.G
 
 // BatchGetGroups get groups in batch.
 func (s *GroupService) BatchGetGroups(ctx context.Context, request *connect.Request[v1pb.BatchGetGroupsRequest]) (*connect.Response[v1pb.BatchGetGroupsResponse], error) {
+	user, ok := GetUserFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+	}
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	groups, err := s.store.BatchGetGroupsByName(ctx, workspaceID, request.Msg.Names)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	// One check answers for every group the user is not a member of.
+	canGetAny := sync.OnceValues(func() (bool, error) {
+		return s.iamManager.CheckPermission(ctx, permission.GroupsGet, user, workspaceID)
+	})
 	response := &v1pb.BatchGetGroupsResponse{}
 	for _, name := range request.Msg.Names {
-		group, err := s.GetGroup(ctx, connect.NewRequest(&v1pb.GetGroupRequest{Name: name}))
-		if err != nil {
-			// Missing and forbidden answer alike: a different code would tell the
-			// caller a group exists that they may not read.
-			if code := connect.CodeOf(err); code == connect.CodeNotFound || code == connect.CodePermissionDenied {
-				return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", name))
+		// Missing and forbidden answer alike: a different code would tell the
+		// caller a group exists that they may not read.
+		notFound := connect.NewError(connect.CodeNotFound, errors.Errorf("group %q not found", name))
+		group := groups[name]
+		if group == nil {
+			return nil, notFound
+		}
+		if getMemberInGroup(user, group) == nil {
+			ok, err := canGetAny()
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
 			}
+			if !ok {
+				common.SetPermissionDenied(ctx)
+				return nil, notFound
+			}
+		}
+		v1Group, err := s.convertToV1Group(group)
+		if err != nil {
 			return nil, err
 		}
-		response.Groups = append(response.Groups, group.Msg)
+		response.Groups = append(response.Groups, v1Group)
 	}
 	return connect.NewResponse(response), nil
 }
 
 // ListGroups lists all groups.
 func (s *GroupService) ListGroups(ctx context.Context, request *connect.Request[v1pb.ListGroupsRequest]) (*connect.Response[v1pb.ListGroupsResponse], error) {
+	groups, nextPageToken, err := s.readGroupPage(ctx, request.Msg, nil)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.ListGroupsResponse{Groups: groups, NextPageToken: nextPageToken}), nil
+}
+
+// SearchGroups searches the groups the caller can read, under the same rule as checkGroupPermission.
+func (s *GroupService) SearchGroups(ctx context.Context, request *connect.Request[v1pb.SearchGroupsRequest]) (*connect.Response[v1pb.SearchGroupsResponse], error) {
+	user, ok := GetUserFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+	}
+	ok, err := s.iamManager.CheckPermission(ctx, permission.GroupsGet, user, common.GetWorkspaceIDFromContext(ctx))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
+	}
+	var member *string
+	if !ok {
+		userName := common.FormatUserEmail(user.Email)
+		member = &userName
+	}
+
+	groups, nextPageToken, err := s.readGroupPage(ctx, request.Msg, member)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.SearchGroupsResponse{Groups: groups, NextPageToken: nextPageToken}), nil
+}
+
+type groupPageRequest interface {
+	GetPageSize() int32
+	GetPageToken() string
+	GetFilter() string
+}
+
+// readGroupPage returns one page of groups and the next page token. A non-nil
+// member keeps only the groups that member belongs to.
+func (s *GroupService) readGroupPage(ctx context.Context, request groupPageRequest, member *string) ([]*v1pb.Group, string, error) {
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.PageToken,
-		limit:   int(request.Msg.PageSize),
+		token:   request.GetPageToken(),
+		limit:   int(request.GetPageSize()),
 		maximum: 1000,
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	limitPlusOne := offset.limit + 1
 
 	find := &store.FindGroupMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		Member:    member,
 		Limit:     &limitPlusOne,
 		Offset:    &offset.offset,
 	}
-	filterQ, err := store.GetListGroupFilter(find, request.Msg.Filter)
+	filterQ, err := store.GetListGroupFilter(find, request.GetFilter())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, "", connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	find.FilterQ = filterQ
 
-	groups, err := s.store.ListGroups(ctx, find)
+	groupMessages, err := s.store.ListGroups(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, "", connect.NewError(connect.CodeInternal, err)
 	}
 
 	nextPageToken := ""
-	if len(groups) == limitPlusOne {
-		groups = groups[:offset.limit]
+	if len(groupMessages) == limitPlusOne {
+		groupMessages = groupMessages[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
 		}
 	}
 
-	response := &v1pb.ListGroupsResponse{
-		NextPageToken: nextPageToken,
-	}
-	for _, groupMessage := range groups {
+	var groups []*v1pb.Group
+	for _, groupMessage := range groupMessages {
 		group, err := s.convertToV1Group(groupMessage)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		response.Groups = append(response.Groups, group)
+		groups = append(groups, group)
 	}
-	return connect.NewResponse(response), nil
+	return groups, nextPageToken, nil
 }
 
 // CreateGroup creates a group.
 func (s *GroupService) CreateGroup(ctx context.Context, req *connect.Request[v1pb.CreateGroupRequest]) (*connect.Response[v1pb.Group], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_USER_GROUPS); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	groupMessage, err := convertToGroupMessage(req.Msg)
 	if err != nil {
@@ -141,11 +205,7 @@ func (s *GroupService) CreateGroup(ctx context.Context, req *connect.Request[v1p
 
 	group, err := s.store.CreateGroup(ctx, groupMessage)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
+		return nil, membershipWriteError(err)
 	}
 
 	result, err := s.convertToV1Group(group)
@@ -158,7 +218,7 @@ func (s *GroupService) CreateGroup(ctx context.Context, req *connect.Request[v1p
 // UpdateGroup updates a group.
 func (s *GroupService) UpdateGroup(ctx context.Context, req *connect.Request[v1pb.UpdateGroupRequest]) (*connect.Response[v1pb.Group], error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_USER_GROUPS); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 
 	group, err := s.store.GetGroupByName(ctx, common.GetWorkspaceIDFromContext(ctx), req.Msg.Group.Name)
@@ -229,13 +289,7 @@ func (s *GroupService) UpdateGroup(ctx context.Context, req *connect.Request[v1p
 
 	groupMessage, err := s.store.UpdateGroup(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	if patch.Payload != nil {
-		if err := s.iamManager.ReloadCache(ctx); err != nil {
-			return nil, err
-		}
+		return nil, membershipWriteError(err)
 	}
 
 	result, err := s.convertToV1Group(groupMessage)
@@ -265,11 +319,7 @@ func (s *GroupService) DeleteGroup(ctx context.Context, req *connect.Request[v1p
 	}
 
 	if err := s.store.DeleteGroup(ctx, group.Workspace, group.ID); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, err
+		return nil, membershipWriteError(err)
 	}
 
 	return connect.NewResponse(&emptypb.Empty{}), nil

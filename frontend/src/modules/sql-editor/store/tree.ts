@@ -1,4 +1,3 @@
-import { flatten, uniq } from "lodash-es";
 import type {
   SQLEditorTreeNodeTarget as NodeTarget,
   SQLEditorTreeNodeType as NodeType,
@@ -9,11 +8,7 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 import type { InstanceResource } from "@/types/proto-es/v1/instance_service_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import type { Environment } from "@/types/v1/environment";
-import type {
-  SQLEditorSliceCreator,
-  SQLEditorStoreState,
-  TreeSlice,
-} from "./types";
+import type { SQLEditorSliceCreator, TreeSlice } from "./types";
 
 export const idForSQLEditorTreeNodeTarget = <T extends NodeType>(
   type: T,
@@ -62,6 +57,3 @@ export const createTreeSlice: SQLEditorSliceCreator<TreeSlice> = (
     return get().treeNodeKeysById[id] ?? [];
   },
 });
-
-export const selectAllTreeNodeKeys = (state: SQLEditorStoreState): string[] =>
-  uniq(flatten(Object.values(state.treeNodeKeysById)));

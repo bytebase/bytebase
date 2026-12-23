@@ -96,7 +96,7 @@ function ToastDescription({
     <BaseToast.Description
       {...props}
       className={cn(
-        "text-sm leading-5 text-control-light whitespace-pre-wrap",
+        "max-h-60 overflow-y-auto text-sm leading-5 text-control-light whitespace-pre-wrap wrap-anywhere",
         className
       )}
     />
@@ -126,6 +126,7 @@ function ToastClose({
   return (
     <BaseToast.Close
       {...props}
+      data-slot="toast-close"
       aria-label={ariaLabel ?? "Close"}
       className={cn(
         "absolute right-2 top-2 inline-flex size-7 items-center justify-center rounded-sm text-control-light opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",

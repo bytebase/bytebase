@@ -83,6 +83,15 @@ func (x *Instance) Equal(y *Instance) bool {
 			return false
 		}
 	}
+	if x.Vendor != y.Vendor {
+		return false
+	}
+	if x.CaseSensitiveDatabaseNames != y.CaseSensitiveDatabaseNames {
+		return false
+	}
+	if p, q := x.MysqlForeignKeyChecks, y.MysqlForeignKeyChecks; (p == nil && q != nil) || (p != nil && (q == nil || *p != *q)) {
+		return false
+	}
 	return true
 }
 

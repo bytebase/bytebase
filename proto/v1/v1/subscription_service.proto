@@ -12,9 +12,8 @@ option go_package = "github.com/bytebase/bytebase/backend/generated-go/v1";
 
 // SubscriptionService manages enterprise subscriptions and licensing.
 service SubscriptionService {
-  // GetSubscription returns the current subscription.
-  // If there is no license, we will return a free plan subscription without expiration time.
-  // If there is expired license, we will return a free plan subscription with the expiration time of the expired license.
+  // Returns the workspace policy. Without an active license, self-hosted
+  // workspaces use FREE and Cloud workspaces use the included CLOUD allowance.
   rpc GetSubscription(GetSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {get: "/v1/subscription"};
     option (google.api.method_signature) = "";
@@ -36,19 +35,6 @@ service SubscriptionService {
   rpc UploadLicense(UploadLicenseRequest) returns (Subscription) {
     option (google.api.http) = {
       patch: "/v1/subscription/license"
-      body: "*"
-    };
-    option (bytebase.v1.permission) = "bb.subscription.manage";
-    option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
-  }
-
-  // StartTrial starts a free trial for an eligible SaaS workspace.
-  rpc StartTrial(StartTrialRequest) returns (Subscription) {
-    option (google.api.http) = {
-      post: "/v1/subscription:startTrial"
       body: "*"
     };
     option (bytebase.v1.permission) = "bb.subscription.manage";
@@ -142,12 +128,14 @@ message UploadLicenseRequest {
 message CreatePurchaseRequest {
   PlanType plan = 1;
   BillingInterval interval = 2;
+  // Total seats, including the plan's free allowance. CLOUD bills only the excess.
   int32 seats = 3;
 }
 
 message PurchaseResponse {
   // If set, redirect to this Stripe Checkout URL.
-  // If empty, the update was applied directly using the existing payment method.
+  // An empty URL does not confirm payment. Refresh the subscription to see
+  // effective capacity and GetPaymentInfo for any pending change.
   string payment_url = 1 [(bytebase.v1.audit_behavior) = SENSITIVE];
   // Stripe Checkout Session ID. Used to verify the session after redirect.
   string session_id = 2 [(bytebase.v1.audit_behavior) = SENSITIVE];
@@ -170,6 +158,7 @@ message VerifyCheckoutSessionResponse {
 message UpdatePurchaseRequest {
   PlanType plan = 1;
   BillingInterval interval = 2;
+  // New total seat count, not a delta. Cancel to return to the included allowance.
   int32 seats = 3;
   string etag = 4;
 }
@@ -183,6 +172,9 @@ message CancelPurchaseRequest {
 
   // Optional free-form comment. Max 500 chars (Stripe limit).
   string comment = 2;
+
+  // Required for CLOUD. Cancel only the subscription the caller reviewed.
+  string etag = 3;
 }
 
 message GetPaymentInfoRequest {}
@@ -200,6 +192,27 @@ message PaymentInfo {
   // Amount that will be charged at the next renewal, in the smallest currency unit (e.g. cents).
   // Empty when the subscription will not renew (e.g. scheduled to cancel at period end).
   string next_period_price = 7;
+
+  // Cloud billing details are available to subscription managers only.
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    CHECKOUT_PENDING = 1;
+    ACTIVE = 2;
+    PAUSED = 3;
+    CANCELED = 4;
+  }
+  Status status = 8;
+  // Effective and requested total seats, including the free allowance.
+  // Zero pending seats means there is no outstanding change.
+  int32 seats = 9;
+  int32 pending_seats = 10;
+  // Pass this revision to UpdatePurchase or CancelPurchase.
+  string etag = 11;
+  // When a scheduled reduction or cancellation will take effect.
+  google.protobuf.Timestamp effective_time = 12;
+  // The last confirmed Cloud term ended and renewal is not yet confirmed.
+  // Seats can remain active during grace, but the term no longer accepts edits.
+  bool renewal_pending = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 enum BillingInterval {
@@ -251,8 +264,7 @@ message ListPurchasePlansResponse {
   repeated PurchasePlan plans = 1;
 }
 
-// Existing types
-
+// Identifies a subscription plan. Enum values do not define a feature hierarchy.
 enum PlanType {
   // Unspecified plan type.
   PLAN_TYPE_UNSPECIFIED = 0;
@@ -260,22 +272,40 @@ enum PlanType {
   // Free plan with basic features and no cost.
   FREE = 1;
 
-  // Team plan with collaboration features for small to medium teams.
+  // Existing signed Team licenses only. Not available for purchase.
   TEAM = 2;
 
   // Enterprise plan with advanced features and dedicated support.
   ENTERPRISE = 3;
+
+  // Cloud seat purchases change capacity only. This plan has no feature
+  // upgrades and is not a valid self-hosted license.
+  CLOUD = 4;
 }
 
+// A workspace's subscription. Use entitlements for feature checks and limits
+// rather than inferring them from the plan or the license claims below.
 message Subscription {
+  reserved 9;
+  reserved "etag";
+
+  // Effective plan after license validation and deployment-specific fallback.
   PlanType plan = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // Effective total seats on CLOUD, otherwise the licensed seat limit.
+  // Zero or negative values use the plan default.
   int32 seats = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // Instance registration limit from the license. Only positive values override
+  // the plan default.
   int32 instances = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // Licensed activation limit, not the number of instances currently activated.
+  // Zero means no activation slots; a negative value means unlimited.
   int32 active_instances = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // License expiration, retained on fallback to FREE. For Stripe-managed
+  // subscriptions, use GetPaymentInfo for the billing period instead.
   google.protobuf.Timestamp expires_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   bool trialing = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -285,8 +315,49 @@ message Subscription {
   // Whether high availability (multiple replicas) is enabled.
   bool ha = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Etag for optimistic concurrency on purchase updates. Only set in SaaS mode.
-  string etag = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Plan defaults with license overrides applied. Older servers may omit this
+  // field. A present but empty policy grants no features.
+  SubscriptionEntitlements entitlements = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Product access for this workspace. It does not grant the caller IAM permissions.
+// Each maximum is a capacity, not current usage; -1 means unlimited.
+message SubscriptionEntitlements {
+  // Features included in the subscription, before any per-instance checks.
+  repeated PlanFeature features = 1;
+
+  // Catalog-wide list of features subject to instance activation. Membership
+  // here does not grant access: the feature must also appear in features.
+  repeated PlanFeature instance_features = 2;
+
+  // Maximum number of seat-occupying users in the workspace.
+  int32 maximum_seat_count = 3;
+
+  // Maximum number of instances the workspace can register.
+  int32 maximum_instance_count = 4;
+
+  // Maximum number of activated instances. This can be lower than the
+  // registration limit when licenses are assigned to individual instances.
+  int32 maximum_active_instance_count = 5;
+
+  // How far back audit logs are visible: 0 for no access, -1 for all history.
+  int32 audit_log_retention_days = 6;
+
+  // Suggested upgrades for features missing from this workspace. A missing
+  // entry means there is no upgrade to suggest, not that access was granted.
+  repeated FeatureRequirement requirements = 7;
+
+  // When true, an included instance feature also requires an activated target.
+  // False means the plan skips this check or every registrable instance is covered.
+  bool requires_instance_activation = 8;
+}
+
+// A display hint, not an access check. Plans need not inherit each other's features.
+message FeatureRequirement {
+  PlanFeature feature = 1;
+
+  // First eligible upgrade target that includes this feature.
+  PlanType minimum_plan = 2;
 }
 
 // PlanFeature represents the available features in Bytebase
@@ -373,20 +444,79 @@ enum PlanFeature {
   FEATURE_DEDICATED_SUPPORT_WITH_SLA = 71;
   // Upload exports to SharePoint.
   FEATURE_SHAREPOINT_EXPORT = 72;
+  // Unused: the AI SQL review needs no license.
+  FEATURE_AI_SQL_REVIEW = 73 [deprecated = true];
 }
 
-// PlanConfig represents the configuration for all plans loaded from plan.yaml
+// Shared catalog loaded from plan.yaml. These are configuration inputs, not
+// the resolved entitlements returned for an individual workspace.
 message PlanConfig {
+  // Declaration order controls the order of purchase offers only.
   repeated PlanLimitConfig plans = 1;
+
+  // Features that can require activation of the target instance.
   repeated PlanFeature instance_features = 2;
+
+  // Reusable feature sets keyed by the names referenced in PlanLimitConfig.groups.
+  map<string, FeatureGroup> feature_groups = 3;
 }
 
-// PlanLimitConfig represents a single plan's configuration
+// A set of features that a plan can include by name.
+message FeatureGroup {
+  repeated PlanFeature features = 1;
+}
+
+// Defaults for one plan before license overrides.
 message PlanLimitConfig {
+  reserved 10;
+  reserved "legacy_cloud_upgrade_targets";
+
   PlanType type = 1;
+
+  // Default registration limit: a positive instance count or -1 for unlimited.
   int32 maximum_instance_count = 2;
+
+  // Seat limit: a positive seat count or -1 for unlimited. On CLOUD this
+  // caps the purchasable total; the base allowance is offer.free_seat_count.
   int32 maximum_seat_count = 3;
+
+  // Additional grants specific to this plan, such as a support entitlement.
   repeated PlanFeature features = 4;
+
+  // Named groups to include. Each feature must occur only once across all
+  // referenced groups and the plan-specific features.
+  repeated string groups = 5;
+
+  // Audit log visibility in days. Zero means no access, -1 means unlimited.
+  int32 audit_log_retention_days = 6;
+
+  // Whether instance features require assignment when activation capacity
+  // is lower than registration capacity.
+  bool requires_instance_activation = 7;
+
+  // Omit to exclude the plan from the purchase catalog. An empty offer lists
+  // the plan without enabling self-service purchase.
+  PlanOffer offer = 8;
+
+  // Eligible feature upgrades in preference order, independent of checkout.
+  repeated PlanType upgrade_targets = 9;
+
+  // Every registration is active, regardless of the stored activation bit.
+  bool activate_all_instances = 11;
 }
 
-message StartTrialRequest {}
+// Purchase terms, independent of the features and limits a workspace receives.
+message PlanOffer {
+  // Whether the plan can be purchased directly through checkout.
+  bool self_service_purchase = 1;
+
+  // Seats deducted from the purchased quantity when calculating the price.
+  // This does not increase the workspace's seat limit.
+  int32 free_seat_count = 2;
+
+  // Monthly price per billable seat in USD cents, even for annual billing.
+  int32 price_per_seat_per_month = 3;
+
+  // Billing intervals offered at checkout. Self-service plans require at least one.
+  repeated BillingInterval intervals = 4;
+}

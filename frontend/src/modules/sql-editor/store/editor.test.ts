@@ -68,6 +68,28 @@ describe("useSQLEditorEditorStore", () => {
     );
   });
 
+  test("setProject can atomically admit a pending destination context", () => {
+    getSQLEditorEditorState().setProject("projects/source");
+    const snapshots: Array<{ project: string; ready: boolean }> = [];
+    const unsubscribe = subscribeSQLEditorEditorState((state) => {
+      snapshots.push({
+        project: state.project,
+        ready: state.projectContextReady,
+      });
+    });
+    getSQLEditorEditorState().setProject("projects/destination", {
+      ready: false,
+    });
+    unsubscribe();
+    expect(snapshots).toEqual([
+      { project: "projects/destination", ready: false },
+    ]);
+    expect(getSQLEditorEditorState().projectContextReady).toBe(false);
+    expect(JSON.parse(storage.get(storageKeySqlEditorLastProject(""))!)).toBe(
+      "projects/destination"
+    );
+  });
+
   test("setProjectContextReady toggles the readiness flag", () => {
     getSQLEditorEditorState().setProjectContextReady(true);
     expect(getSQLEditorEditorState().projectContextReady).toBe(true);

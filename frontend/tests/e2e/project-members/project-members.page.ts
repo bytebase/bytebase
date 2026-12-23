@@ -14,7 +14,8 @@ export class ProjectMembersPage {
     this.page = page;
     this.baseURL = baseURL;
     // Toasts also carry role="dialog" (with a data-type); the sheet does not.
-    this.sheet = page.locator("[role='dialog']:not([data-type])");
+    // A closed drawer can stay mounted, marked data-closed.
+    this.sheet = page.locator("[role='dialog']:not([data-type], [data-closed])");
     this.grantAccessButton = page.getByRole("button", { name: "Grant Access" });
     this.createButton = this.sheet.getByRole("button", { name: "Create", exact: true });
     this.directExecutionSwitch = this.sheet.getByRole("switch");

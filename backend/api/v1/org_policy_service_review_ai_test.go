@@ -11,6 +11,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -89,17 +90,18 @@ func TestValidateReviewAIPolicyPayload(t *testing.T) {
 }
 
 // TestReviewAIPolicyService walks the REVIEW_AI policy through the service
-// against a real store at both levels: NotFound on a missing row, create,
-// get, list, update, validation, enforce, and delete. The effective lookup
-// is the store's behavior and is tested there.
+// against a real store at both levels: NotFound on a missing row, the plan it
+// needs, create, get, list, update, validation, enforce, and delete. The
+// effective lookup is the store's behavior and is tested there.
 func TestReviewAIPolicyService(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
 	ctx := issueServiceTestContext()
 	stores := setupIssueServiceTestStore(ctx, t)
-	iamManager, err := iam.NewManager(stores, nil, false)
+	iamManager := iam.NewManager(stores, false)
+	freeLicenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
 	a.NoError(err)
-	service := NewOrgPolicyService(stores, nil, iamManager)
+	service := NewOrgPolicyService(stores, freeLicenseService, iamManager)
 
 	const projectName = "projects/project-a"
 	projectPolicyName := projectName + "/policies/review_ai"

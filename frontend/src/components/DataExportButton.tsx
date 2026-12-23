@@ -44,6 +44,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useElapsedSeconds } from "@/hooks/useElapsed";
 import { writeTextToClipboard } from "@/lib/clipboard";
@@ -53,8 +54,10 @@ import { ExportDestination, ExportFormat } from "@/types/proto-es/v1/common_pb";
 import { MaxRowCountSelect } from "./MaxRowCountSelect";
 import {
   formatSharePointUrl,
+  mergeSharePointResults,
   type SharePointExportResult,
   SharePointExportResultDialog,
+  toFailedSharePointExport,
 } from "./SharePointExportResultDialog";
 
 export type DownloadContent = {
@@ -78,6 +81,9 @@ export type ExportOutcome =
 
 export type DataExportRequest = {
   options: ExportOption;
+  // Database resource names to export instead of the caller's own selection.
+  // Set when retrying failed SharePoint exports.
+  databases?: string[];
   resolve: (outcome: ExportOutcome) => void;
   reject: (reason?: unknown) => void;
   // Aborted when the user cancels the export. A canceled SharePoint export
@@ -120,6 +126,8 @@ const SIZE_TO_BUTTON: Record<Size, ButtonProps["size"]> = {
 };
 
 const ROW_COUNT_PRESET = [1, 100, 500, 1000, 5000, 10000, 100000];
+const DOWNLOAD_MAX_ROW_COUNT = 100_000;
+const INT32_MAX = 2_147_483_647;
 
 const GENERATED_PASSWORD_LENGTH = 8;
 const GENERATED_PASSWORD_CHARSET =
@@ -138,6 +146,18 @@ const generateRandomPassword = (length = GENERATED_PASSWORD_LENGTH) => {
       GENERATED_PASSWORD_CHARSET[values[i] % GENERATED_PASSWORD_CHARSET.length];
   }
   return out;
+};
+
+const getDestinationMaxCount = (
+  destination: ExportDestination,
+  maximumExportCount: number
+) => {
+  if (destination !== ExportDestination.SHAREPOINT) {
+    return Math.min(maximumExportCount, DOWNLOAD_MAX_ROW_COUNT);
+  }
+  return maximumExportCount === Number.MAX_VALUE
+    ? Number.MAX_VALUE
+    : Math.min(maximumExportCount, INT32_MAX);
 };
 
 const computeMaximumPreset = (maximum: number) => {
@@ -248,31 +268,74 @@ export function DataExportButton({
   const [sharePointResults, setSharePointResults] = useState<
     SharePointExportResult[]
   >([]);
+  // The options of the last SharePoint export, which a retry reuses.
+  const sharePointOptionsRef = useRef<ExportOption | undefined>(undefined);
+  const retryAbortRef = useRef<AbortController | undefined>(undefined);
+  const [retryingNames, setRetryingNames] = useState<ReadonlySet<string>>();
+  const [retryStartedAt, setRetryStartedAt] = useState<number>();
+  const retryElapsed = useElapsedSeconds(retryStartedAt);
   const exportUnavailable = destinations.length === 0;
   const triggerTooltip = exportUnavailable
     ? t("export-data.no-destination")
     : tooltip;
 
-  const presetMax = useMemo(
-    () => computeMaximumPreset(maximumExportCount),
-    [maximumExportCount]
-  );
-  const defaultLimit = useMemo(() => Math.min(presetMax, 1000), [presetMax]);
-
-  const [limit, setLimit] = useState<number>(defaultLimit);
-  const [format, setFormat] = useState<ExportFormat>(supportFormats[0]);
-  const [password, setPassword] = useState("");
   const [destination, setDestination] = useState<ExportDestination>(
     destinations[0] ?? ExportDestination.DOWNLOAD
   );
   const isDownload = destination !== ExportDestination.SHAREPOINT;
+  const allowUnlimitedRows =
+    !isDownload && maximumExportCount === Number.MAX_VALUE;
+
+  const destinationMaxCount = useMemo(
+    () => getDestinationMaxCount(destination, maximumExportCount),
+    [destination, maximumExportCount]
+  );
+  const presetMax = useMemo(
+    () => computeMaximumPreset(destinationMaxCount),
+    [destinationMaxCount]
+  );
+  const maxAllowedLimit = allowUnlimitedRows ? INT32_MAX : presetMax;
+
+  const [limit, setLimit] = useState<number>(() => Math.min(presetMax, 1000));
+  const [format, setFormat] = useState<ExportFormat>(supportFormats[0]);
+  const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    if (destinations.length > 0 && !destinations.includes(destination)) {
+      setDestination(destinations[0]);
+    }
+  }, [destinations, destination]);
+
+  useEffect(() => {
+    if ((!allowUnlimitedRows && limit === 0) || limit > maxAllowedLimit) {
+      setLimit(presetMax);
+    }
+  }, [allowUnlimitedRows, limit, maxAllowedLimit, presetMax]);
+
+  const handleDestinationChange = (nextDestination: ExportDestination) => {
+    setDestination(nextDestination);
+    const nextAllowUnlimited =
+      nextDestination === ExportDestination.SHAREPOINT &&
+      maximumExportCount === Number.MAX_VALUE;
+    const nextPresetMax = computeMaximumPreset(
+      getDestinationMaxCount(nextDestination, maximumExportCount)
+    );
+    const nextMaxAllowed = nextAllowUnlimited ? INT32_MAX : nextPresetMax;
+    if ((!nextAllowUnlimited && limit === 0) || limit > nextMaxAllowed) {
+      setLimit(nextPresetMax);
+    }
+  };
 
   const resetForm = useCallback(() => {
-    setLimit(defaultLimit);
+    const initialDestination = destinations[0] ?? ExportDestination.DOWNLOAD;
+    const initialPresetMax = computeMaximumPreset(
+      getDestinationMaxCount(initialDestination, maximumExportCount)
+    );
+    setLimit(Math.min(initialPresetMax, 1000));
     setFormat(supportFormats[0]);
     setPassword("");
-    setDestination(destinations[0] ?? ExportDestination.DOWNLOAD);
-  }, [defaultLimit, supportFormats, destinations]);
+    setDestination(initialDestination);
+  }, [maximumExportCount, supportFormats, destinations]);
 
   // Reset form whenever the drawer transitions to OPEN. Depending on
   // `resetForm` here would re-fire the reset on every parent re-render
@@ -310,8 +373,11 @@ export function DataExportButton({
   );
 
   const validateOption = validate ?? (() => true);
+  const limitIsValid =
+    (limit >= 1 && limit <= maxAllowedLimit) ||
+    (allowUnlimitedRows && limit === 0);
   const formIsValid =
-    limit > 0 &&
+    limitIsValid &&
     destinations.includes(destination) &&
     validateOption(currentOption);
 
@@ -322,11 +388,11 @@ export function DataExportButton({
     setIsRequesting(true);
     setProgress(undefined);
     const options: ExportOption = { ...currentOption };
-    setSharePointStartedAt(
-      options.destination === ExportDestination.SHAREPOINT
-        ? Date.now()
-        : undefined
-    );
+    const toSharePoint = options.destination === ExportDestination.SHAREPOINT;
+    setSharePointStartedAt(toSharePoint ? Date.now() : undefined);
+    if (toSharePoint) {
+      sharePointOptionsRef.current = options;
+    }
 
     new Promise<ExportOutcome>((resolve, reject) => {
       onExport({
@@ -377,6 +443,52 @@ export function DataExportButton({
     exportAbortRef.current?.abort();
     setShowDrawer(false);
     setShowPasswordDialog(false);
+  };
+
+  const retrySharePointExport = (names: string[]) => {
+    const options = sharePointOptionsRef.current;
+    if (!options || retryingNames || names.length === 0) return;
+    const controller = new AbortController();
+    retryAbortRef.current = controller;
+    setRetryingNames(new Set(names));
+    setRetryStartedAt(Date.now());
+    new Promise<ExportOutcome>((resolve, reject) => {
+      onExport({
+        options,
+        databases: names,
+        resolve,
+        reject,
+        signal: controller.signal,
+      });
+    })
+      .then((outcome) => {
+        if (Array.isArray(outcome)) return;
+        setSharePointResults((results) =>
+          mergeSharePointResults(results, outcome.sharepoint)
+        );
+      })
+      .catch((error: unknown) => {
+        setSharePointResults((results) =>
+          mergeSharePointResults(
+            results,
+            results
+              .filter((result) => names.includes(result.name))
+              .map((result) =>
+                toFailedSharePointExport(
+                  { name: result.name, label: result.database },
+                  error
+                )
+              )
+          )
+        );
+      })
+      .finally(() => {
+        if (retryAbortRef.current === controller) {
+          retryAbortRef.current = undefined;
+        }
+        setRetryingNames(undefined);
+        setRetryStartedAt(undefined);
+      });
   };
 
   // While an export runs, Escape and an outside click are ignored so a stray
@@ -534,7 +646,9 @@ export function DataExportButton({
                       className="flex-col items-start gap-y-2"
                       value={String(destination)}
                       onValueChange={(value) =>
-                        setDestination(Number(value) as ExportDestination)
+                        handleDestinationChange(
+                          Number(value) as ExportDestination
+                        )
                       }
                     >
                       {destinations.map((option) => (
@@ -563,7 +677,8 @@ export function DataExportButton({
                     value={limit}
                     onChange={setLimit}
                     maximum={presetMax}
-                    className="h-9"
+                    allowUnlimited={allowUnlimitedRows}
+                    size="md"
                   />
                 </FormField>
 
@@ -613,7 +728,7 @@ export function DataExportButton({
                           size="sm"
                           onClick={handleGeneratePassword}
                         >
-                          <Wand2 className="size-4" />
+                          <Wand2 size={copyControlIconSize.compactLabel} />
                           {t("export-data.generate-password")}
                         </Button>
                         <Button
@@ -621,9 +736,10 @@ export function DataExportButton({
                           appearance="outline"
                           size="sm"
                           disabled={!password}
+                          aria-label={t("common.copy-password")}
                           onClick={() => void copyPasswordToClipboard(password)}
                         >
-                          <Copy className="size-4" />
+                          <Copy size={copyControlIconSize.compactLabel} />
                           {t("common.copy")}
                         </Button>
                       </FormControlRow>
@@ -733,6 +849,14 @@ export function DataExportButton({
 
       <SharePointExportResultDialog
         results={sharePointResults}
+        retry={
+          retryingNames && {
+            names: retryingNames,
+            elapsedSeconds: retryElapsed,
+          }
+        }
+        onRetry={retrySharePointExport}
+        onCancelRetry={() => retryAbortRef.current?.abort()}
         onClose={() => setSharePointResults([])}
       />
     </>

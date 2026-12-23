@@ -1,13 +1,19 @@
 import { create } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
 import { listAllTaskRuns } from "@/api/taskRun";
-import { TaskStatusIcon } from "@/components/TaskStatusIcon";
+import {
+  firstLineOf,
+  parseReleaseFileError,
+} from "@/components/task-run-log/model";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import {
   Sheet,
   SheetBody,
@@ -28,10 +34,12 @@ import {
   BatchCancelTaskRunsRequestSchema,
   BatchRunTasksRequestSchema,
   BatchSkipTasksRequestSchema,
+  Task_Status,
   Task_Type,
   TaskRun_Status,
 } from "@/types/proto-es/v1/rollout_service_pb";
 import { extractStageUID } from "@/utils";
+import { isReleaseBasedTask } from "@/utils/v1/issue/rollout";
 import {
   CANCELABLE_TASK_STATUSES,
   canRolloutTasks,
@@ -84,6 +92,7 @@ export function PlanDetailTaskRolloutActionPanel({
     [projectsByName, projectName]
   );
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [canRun, setCanRun] = useState(true);
   const [comment, setComment] = useState("");
@@ -134,6 +143,10 @@ export function PlanDetailTaskRolloutActionPanel({
       );
     });
   }, [eligibleTasks, page.plan.specs]);
+  // A release-backed skip leaves no other trace of why the migration was
+  // bypassed (D7); a UIOps skip keeps the API's optional reason.
+  const reasonRequired =
+    action === "SKIP" && eligibleTasks.some(isReleaseBasedTask);
   const showStageInfo = !isDatabaseCreate;
   const showTaskInfo = rolloutType !== "DATABASE_CREATE";
   const taskCountSuffix = useMemo(() => {
@@ -214,6 +227,9 @@ export function PlanDetailTaskRolloutActionPanel({
     if (!canRun) {
       errors.push(t("task.no-permission"));
     }
+    if (reasonRequired && !comment.trim()) {
+      errors.push(t("task.skip-reason-required"));
+    }
     if (
       action === "RUN" &&
       runTimeInMS !== undefined &&
@@ -222,13 +238,26 @@ export function PlanDetailTaskRolloutActionPanel({
       errors.push(t("task.error.scheduled-time-must-be-in-the-future"));
     }
     return errors;
-  }, [action, canRun, eligibleTasks.length, page.issue?.type, runTimeInMS, t]);
+  }, [
+    action,
+    canRun,
+    comment,
+    eligibleTasks.length,
+    reasonRequired,
+    runTimeInMS,
+    t,
+  ]);
 
   const handleConfirm = useCallback(async () => {
-    if (!page.rollout || !action || validationErrors.length > 0) {
+    if (
+      submittingRef.current ||
+      !page.rollout ||
+      !action ||
+      validationErrors.length > 0
+    ) {
       return;
     }
-
+    submittingRef.current = true;
     try {
       setLoading(true);
       if (action === "RUN") {
@@ -260,6 +289,7 @@ export function PlanDetailTaskRolloutActionPanel({
         description: String(error),
       });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   }, [
@@ -293,24 +323,30 @@ export function PlanDetailTaskRolloutActionPanel({
         : t("common.cancel");
 
   return (
-    <Sheet onOpenChange={onOpenChange} open={open}>
+    <Sheet
+      onOpenChange={(nextOpen) => {
+        if (!submittingRef.current) onOpenChange(nextOpen);
+      }}
+      open={open}
+    >
       <SheetContent width={TASK_ROLLOUT_ACTION_SHEET_WIDTH}>
-        <SheetHeader>
+        <SheetHeader closeDisabled={loading}>
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>
         <SheetBody className="relative">
           <div className="flex h-full flex-col gap-y-4 px-1">
             {validationErrors.length > 0 && (
-              <div className="rounded-xs border border-error/30 bg-error/5 px-4 py-3">
-                <div className="mb-1 font-medium text-error">
-                  {t("rollout.task-execution-errors")}
-                </div>
-                <ul className="flex list-inside list-disc flex-col gap-y-1 text-sm text-error">
-                  {validationErrors.map((error) => (
-                    <li key={error}>{error}</li>
-                  ))}
-                </ul>
-              </div>
+              <Alert
+                variant="error"
+                title={t("rollout.task-execution-errors")}
+                description={
+                  <ul className="flex list-inside list-disc flex-col gap-y-1">
+                    {validationErrors.map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                }
+              />
             )}
 
             {showStageInfo && target.stage?.environment && (
@@ -334,15 +370,41 @@ export function PlanDetailTaskRolloutActionPanel({
                 </label>
                 <div className="max-h-64 overflow-y-auto">
                   <ul className="flex flex-col gap-y-2 text-sm">
-                    {eligibleTasks.map((task) => (
-                      <li
-                        className="flex h-8 items-center gap-x-2"
-                        key={task.name}
-                      >
-                        <TaskStatusIcon size="small" status={task.status} />
-                        <PlanDetailTaskDatabaseName task={task} />
-                      </li>
-                    ))}
+                    {eligibleTasks.map((task) => {
+                      const errorLine = taskErrorLine(
+                        task,
+                        page.taskRunsByTaskName.get(task.name)?.[0]?.detail
+                      );
+                      return (
+                        <li
+                          className="flex flex-col gap-y-1"
+                          data-testid="rollout-action-task"
+                          key={task.name}
+                        >
+                          <div className="flex min-h-8 items-center gap-x-2">
+                            <PlanDetailTaskDatabaseName task={task} />
+                            <Badge
+                              variant={
+                                TASK_STATUS_VARIANT[task.status] ?? "default"
+                              }
+                              data-testid="task-status-chip"
+                            >
+                              {t(
+                                `task.status.${Task_Status[task.status].toLowerCase().replaceAll("_", "-")}`
+                              )}
+                            </Badge>
+                          </div>
+                          {errorLine ? (
+                            <div
+                              className="truncate text-xs text-error"
+                              data-testid="task-error-line"
+                            >
+                              {errorLine}
+                            </div>
+                          ) : null}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               </div>
@@ -401,17 +463,24 @@ export function PlanDetailTaskRolloutActionPanel({
               </div>
             )}
 
-            {action === "SKIP" && page.issue && (
-              <div className="flex shrink-0 flex-col gap-y-1">
-                <p className="font-medium text-control">{t("common.reason")}</p>
+            {action === "SKIP" && (
+              <FormField data-testid="skip-reason-field">
+                <FormLabel htmlFor="skip-reason">
+                  {t("common.reason")}
+                  {reasonRequired && <span className="text-error"> *</span>}
+                </FormLabel>
                 <Textarea
+                  id="skip-reason"
                   className="min-h-28"
                   maxLength={1000}
                   onChange={(event) => setComment(event.target.value)}
                   placeholder={t("issue.leave-a-comment")}
                   value={comment}
                 />
-              </div>
+                {reasonRequired && !comment.trim() && (
+                  <FormError>{t("task.skip-reason-required")}</FormError>
+                )}
+              </FormField>
             )}
           </div>
 
@@ -422,7 +491,11 @@ export function PlanDetailTaskRolloutActionPanel({
           )}
         </SheetBody>
         <SheetFooter>
-          <Button onClick={() => onOpenChange(false)} appearance="secondary">
+          <Button
+            disabled={loading}
+            onClick={() => onOpenChange(false)}
+            appearance="secondary"
+          >
             {t("common.close")}
           </Button>
           <Tooltip
@@ -438,7 +511,9 @@ export function PlanDetailTaskRolloutActionPanel({
           >
             <div>
               <Button
-                disabled={permissionLoading || validationErrors.length > 0}
+                disabled={
+                  loading || permissionLoading || validationErrors.length > 0
+                }
                 onClick={() => void handleConfirm()}
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -554,6 +629,27 @@ function groupTasksByStage(tasks: Task[]) {
     grouped.get(stageId)?.push(task);
   }
   return grouped;
+}
+
+const TASK_STATUS_VARIANT: Partial<
+  Record<Task_Status, "success" | "secondary" | "destructive" | "warning">
+> = {
+  [Task_Status.DONE]: "success",
+  [Task_Status.RUNNING]: "secondary",
+  [Task_Status.FAILED]: "destructive",
+  [Task_Status.CANCELED]: "warning",
+};
+
+// The same text the failed task's folded card shows: the failed version, then
+// the error's first line without the executor's prefix.
+function taskErrorLine(task: Task, detail: string | undefined) {
+  if (task.status !== Task_Status.FAILED || !detail) return "";
+  const fileError = isReleaseBasedTask(task)
+    ? parseReleaseFileError(detail)
+    : undefined;
+  return fileError
+    ? `${fileError.version} ${firstLineOf(fileError.message)}`
+    : firstLineOf(detail);
 }
 
 function PlanDetailTaskDatabaseName({ task }: { task: Task }) {

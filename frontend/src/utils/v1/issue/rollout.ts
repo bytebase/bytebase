@@ -3,7 +3,6 @@ import { getDatabaseByName } from "@/stores/app/databaseAccess";
 import {
   getTimeForPbTimestampProtoEs,
   isValidDatabaseName,
-  UNKNOWN_ID,
   unknownDatabase,
 } from "@/types";
 import type {
@@ -60,20 +59,6 @@ export const extractStageUID = (name: string) => {
 
 export const extractTaskUID = (name: string) => {
   const pattern = /(?:^|\/)tasks\/([^/]+)(?:$|\/)/;
-  const matches = name.match(pattern);
-  return matches?.[1] ?? "";
-};
-
-export const isValidTaskName = (name: string | undefined) => {
-  if (!name) {
-    return false;
-  }
-  const taskUID = extractTaskUID(name);
-  return taskUID && taskUID !== String(UNKNOWN_ID);
-};
-
-export const extractTaskRunUID = (name: string) => {
-  const pattern = /(?:^|\/)taskRuns\/([^/]+)(?:$|\/)/;
   const matches = name.match(pattern);
   return matches?.[1] ?? "";
 };

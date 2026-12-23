@@ -219,9 +219,16 @@ test.describe("Tab strip scrolls when tabs overflow the viewport", () => {
     // (tabStore.openTabList), so subsequent navigations append to the
     // strip rather than replacing the active tab.
     const projectId = env.project.split("/").pop()!;
-    for (const name of createdSavedQueries) {
+    for (const [i, name] of createdSavedQueries.entries()) {
       const uuid = name.split("/").pop()!;
       await sqlEditor.gotoSheet(projectId, uuid);
+      // The tab is added only after the saved query is fetched; navigating
+      // on before that reloads the page and drops it.
+      await expect(
+        page.locator("[data-tab-id]", {
+          hasText: `${SAVED_QUERY_TITLE_PREFIX}${i}`,
+        }),
+      ).toHaveCount(1, { timeout: 15_000 });
     }
     await page.waitForTimeout(500);
 
@@ -322,11 +329,11 @@ test.describe("Right-click on a tab opens the close-actions menu", () => {
 
 test.describe("Closing a tab with unsaved changes prompts for confirmation", () => {
   // When the user clicks the X on a tab with `status: DIRTY`, the
-  // editor must NOT close it silently — an AlertDialog appears and
+  // editor must NOT close it silently — a confirmation appears and
   // the close only proceeds after the user confirms. Without the
   // confirmation, work would be lost on misclick.
 
-  test("dirty tab close opens an alert dialog before closing", async () => {
+  test("dirty tab close asks for confirmation before closing", async () => {
     test.setTimeout(120_000);
 
     const projectId = env.project.split("/").pop()!;
@@ -359,7 +366,7 @@ test.describe("Closing a tab with unsaved changes prompts for confirmation", () 
 
     // The unsaved-changes alert appears; closing it via Cancel
     // leaves the tab in place (no work lost).
-    const dialog = page.getByRole("alertdialog");
+    const dialog = page.getByRole("dialog", { name: "Close the unsaved tab?", exact: true });
     await expect(dialog).toBeVisible({ timeout: 5000 });
     // Cancel keeps the tab.
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();

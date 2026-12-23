@@ -1,45 +1,60 @@
 import { Send } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { router } from "@/app/router";
+import {
+  SQL_EDITOR_HOME_MODULE,
+  SQL_EDITOR_PROJECT_MODULE,
+} from "@/app/router/handles";
 import { projectNamePrefix } from "@/lib/resourceName";
-import {
-  getNameParentTokens,
-  issueNamePrefix,
-  planNamePrefix,
-} from "@/stores/modules/v1/common";
-import type { Database } from "@/types/proto-es/v1/database_service_pb";
-import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
-import type { Plan } from "@/types/proto-es/v1/plan_service_pb";
-import type { Project } from "@/types/proto-es/v1/project_service_pb";
+import { cn } from "@/lib/utils";
+import { isSqlEditorWorkspaceLandingRoute } from "@/modules/sql-editor/model/landing";
+import { getSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
+import { getCurrentSQLEditorTab } from "@/modules/sql-editor/store/tab";
+import { type AppStoreState, useAppStore } from "@/stores/app";
+import { UNKNOWN_USER_NAME } from "@/types/v1/user";
+import { captureAgentPageSnapshot } from "../logic/capturePage";
 import type { LandingStarterId } from "../logic/landingStarters";
+import { isAgentSendShortcut } from "../logic/sendShortcut";
 import {
-  type AgentMentionRange,
-  canAddResourceMention,
-  getDatabaseMentionLabel,
-  getMentionTriggerRange,
-  getPlanMentionLabel,
-  hasUnboundResourceMention,
-  insertResourceMention,
-  normalizeAgentResourceReferences,
-  removeMentionTrigger,
-  updateDraftResourceMentions,
-} from "../logic/resourceMention";
-import type {
-  AgentResourceMention,
-  AgentResourceReference,
-} from "../logic/types";
+  getSqlEditorLandingStarterIds,
+  SQL_EDITOR_LANDING_STARTER_KEYS,
+  SQL_EDITOR_LANDING_STARTER_PROMPT_KEYS,
+} from "../logic/sqlEditorLandingStarters";
+import type { AgentChatSnapshot, AgentDraft } from "../logic/types";
 import { useAgentStore } from "../store/agent";
+import { AgentComposer } from "./AgentComposer";
+import { AgentComposerAction } from "./AgentComposerAction";
 import { AgentMentionTextarea } from "./AgentMentionTextarea";
 import { AgentResourcePicker } from "./AgentResourcePicker";
 import { LandingStarterSelector } from "./LandingStarterSelector";
+import { useAgentResourceDraft } from "./useAgentResourceDraft";
 
-interface LandingAgentComposerProps {
+type LandingAgentComposerProps = {
   contextName: string;
   contextTitle: string;
   workspaceName: string;
   placeholder: string;
-  starterIds: LandingStarterId[];
+  compact?: boolean;
+} & (
+  | { sqlEditor: true; starterIds?: never }
+  | { sqlEditor?: false; starterIds: LandingStarterId[] }
+);
+
+function sqlOwnerKey(
+  app: Pick<AppStoreState, "workspace" | "currentUser" | "currentUserName">
+) {
+  const { workspace, currentUser, currentUserName } = app;
+  if (
+    !workspace?.name ||
+    !currentUser?.name ||
+    currentUser.name === UNKNOWN_USER_NAME ||
+    !currentUser.email ||
+    currentUser.workspace !== workspace.name ||
+    (currentUserName !== undefined && currentUserName !== currentUser.name)
+  )
+    return;
+  return JSON.stringify([workspace.name, currentUser.name, currentUser.email]);
 }
 
 export function LandingAgentComposer({
@@ -48,117 +63,92 @@ export function LandingAgentComposer({
   workspaceName,
   placeholder,
   starterIds,
+  sqlEditor = false,
+  compact = false,
 }: LandingAgentComposerProps) {
   const { t } = useTranslation();
-  const [prompt, setPrompt] = useState("");
-  const [stagedMentions, setStagedMentions] = useState<AgentResourceMention[]>(
-    []
-  );
-  const [resourcePickerOpen, setResourcePickerOpen] = useState(false);
-  const mentionRangeRef = useRef<AgentMentionRange | null>(null);
-  const pendingCaretRef = useRef<number | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (pendingCaretRef.current === null) return;
-    textareaRef.current?.focus();
-    textareaRef.current?.setSelectionRange(
-      pendingCaretRef.current,
-      pendingCaretRef.current
-    );
-    pendingCaretRef.current = null;
-  }, [prompt, stagedMentions]);
-
-  const selectMentionResource = (resource: AgentResourceReference) => {
-    if (!canAddResourceMention(stagedMentions, resource)) return;
-    const label = resource.label;
-    const inserted = insertResourceMention(
-      prompt,
-      mentionRangeRef.current,
-      label
-    );
-    if (!inserted) return;
-    setPrompt(inserted.text);
-    setStagedMentions([
-      ...updateDraftResourceMentions(prompt, inserted.text, stagedMentions),
-      { resource, range: inserted.mention },
-    ]);
-    pendingCaretRef.current = inserted.caret;
-    mentionRangeRef.current = null;
-    setResourcePickerOpen(false);
-  };
-
-  const selectMentionProject = (project: Project) =>
-    selectMentionResource({
-      kind: "project",
-      name: project.name,
-      project: project.name,
-      label: project.title || project.name,
-    });
-
-  const selectMentionDatabase = (database: Database) =>
-    selectMentionResource({
-      kind: "database",
-      name: database.name,
-      project: database.project,
-      label: getDatabaseMentionLabel(database),
-    });
-
-  const selectMentionIssue = (issue: Issue) => {
-    const [projectId] = getNameParentTokens(issue.name, [
-      projectNamePrefix,
-      issueNamePrefix,
-    ]);
-    if (!projectId) return;
-    selectMentionResource({
-      kind: "issue",
-      name: issue.name,
-      project: `${projectNamePrefix}${projectId}`,
-      label: issue.title || issue.name,
-    });
-  };
-
-  const selectMentionPlan = (plan: Plan) => {
-    const [projectId, planId] = getNameParentTokens(plan.name, [
-      projectNamePrefix,
-      planNamePrefix,
-    ]);
-    if (!projectId || !planId) return;
-    selectMentionResource({
-      kind: "plan",
-      name: plan.name,
-      project: `${projectNamePrefix}${projectId}`,
-      label: getPlanMentionLabel(plan),
-    });
-  };
-
-  const handleResourcePickerOpenChange = (nextOpen: boolean) => {
-    setResourcePickerOpen(nextOpen);
-    if (nextOpen) return;
-    const trigger = mentionRangeRef.current;
-    mentionRangeRef.current = null;
-    const removed = removeMentionTrigger(prompt, trigger);
-    if (!removed) return;
-    pendingCaretRef.current = removed.caret;
-    setStagedMentions(
-      updateDraftResourceMentions(prompt, removed.text, stagedMentions)
-    );
-    setPrompt(removed.text);
-  };
-
-  const selectedProjectMention = stagedMentions.find(
-    ({ resource }) => resource.kind === "project"
-  );
-  const hasAdditionalMention =
-    stagedMentions.length > 0 &&
-    hasUnboundResourceMention(prompt, stagedMentions);
+  const renderedOwner = useAppStore(sqlOwnerKey);
+  const sendWithEnter = useAgentStore((s) => s.preferences.sendWithEnter);
+  const [draft, setDraft] = useState<AgentDraft>({ text: "" });
+  const {
+    textareaRef,
+    mentions,
+    references,
+    hasInvalidReferences,
+    hasUnboundMention,
+    onChange,
+    onDeleteMention,
+    handleKeyDown,
+    pickerProps,
+  } = useAgentResourceDraft({ draft, onDraftChange: setDraft });
+  const prompt = draft.text;
 
   const selectChat = () => {
     const store = useAgentStore.getState();
-    const page = {
+    let page: AgentChatSnapshot = {
       path: `${window.location.pathname}${window.location.search}${window.location.hash}`,
       title: document.title,
     };
+    if (sqlEditor) {
+      const app = useAppStore.getState();
+      const expectedProject =
+        contextName === workspaceName ? undefined : contextName;
+      const matchesLandingScope = () => {
+        const route = router.currentRoute.value;
+        if (!expectedProject) return isSqlEditorWorkspaceLandingRoute(route);
+        const projectInQuery =
+          typeof route.query.project === "string" && route.query.project.trim()
+            ? route.query.project
+            : undefined;
+        const routeProject =
+          route.name === SQL_EDITOR_PROJECT_MODULE
+            ? route.params.project
+            : route.name === SQL_EDITOR_HOME_MODULE
+              ? projectInQuery
+              : undefined;
+        const editor = getSQLEditorEditorState();
+        return (
+          typeof routeProject === "string" &&
+          `${projectNamePrefix}${routeProject}` === expectedProject &&
+          (!projectInQuery ||
+            `${projectNamePrefix}${projectInQuery}` === expectedProject) &&
+          editor.projectContextReady &&
+          (editor.project || undefined) === expectedProject &&
+          !getCurrentSQLEditorTab()
+        );
+      };
+      if (
+        !renderedOwner ||
+        !matchesLandingScope() ||
+        sqlOwnerKey(app) !== renderedOwner ||
+        app.workspace?.name !== workspaceName ||
+        store.workspaceName !== workspaceName ||
+        store.userEmail !== app.currentUser?.email
+      )
+        return;
+      let captured: AgentChatSnapshot | undefined;
+      try {
+        captured = captureAgentPageSnapshot();
+      } catch {
+        return;
+      }
+      const snapshot = captured?.sqlEditor;
+      const live = useAgentStore.getState();
+      if (
+        !captured ||
+        !snapshot ||
+        snapshot.project !== expectedProject ||
+        Object.keys(snapshot).some(
+          (key) => key !== "version" && key !== "project"
+        ) ||
+        sqlOwnerKey(useAppStore.getState()) !== renderedOwner ||
+        !matchesLandingScope() ||
+        live.workspaceName !== workspaceName ||
+        live.userEmail !== app.currentUser?.email
+      )
+        return;
+      page = captured;
+    }
     const chat = store.selectOrCreateChatForContext(
       contextName,
       page,
@@ -170,162 +160,138 @@ export function LandingAgentComposer({
 
   const sendMessage = () => {
     const text = prompt.trim();
-    if (!text || hasAdditionalMention) return;
+    if (!text || hasUnboundMention || hasInvalidReferences) return;
     const selected = selectChat();
     if (!selected) return;
     const { store, chat, page } = selected;
-    const references = normalizeAgentResourceReferences(
-      stagedMentions.map(({ resource }) => resource)
-    );
+    const previousQueuedId = sqlEditor
+      ? store.queuedUserMessagesByChatId[chat.id]?.id
+      : undefined;
     store.queueUserMessage({
       chatId: chat.id,
       text,
       page,
+      ...(sqlEditor ? { runMode: "default" as const } : {}),
       ...(references[0] ? { resourceReference: references[0] } : {}),
       ...(references.length > 1 ? { resourceReferences: references } : {}),
     });
+    if (sqlEditor) {
+      const queued =
+        useAgentStore.getState().queuedUserMessagesByChatId[chat.id];
+      if (!queued || queued.id === previousQueuedId) return;
+    }
     store.open();
-    setPrompt("");
-    setStagedMentions([]);
+    setDraft({ text: "" });
   };
 
-  const sendStarter = (starterId: LandingStarterId) => {
+  const sendStarter = (text: string, starterId?: LandingStarterId) => {
     const selected = selectChat();
     if (!selected) return;
     const { store, chat, page } = selected;
+    const previousQueuedId = sqlEditor
+      ? store.queuedUserMessagesByChatId[chat.id]?.id
+      : undefined;
     store.queueUserMessage({
       chatId: chat.id,
-      text: t(`agent.landing-starters.${starterId}`),
+      text,
       page,
-      runMode: "read-only",
-      starterId,
+      ...(sqlEditor
+        ? { runMode: "default" as const }
+        : { runMode: "read-only" as const, starterId }),
     });
+    if (sqlEditor) {
+      const queued =
+        useAgentStore.getState().queuedUserMessagesByChatId[chat.id];
+      if (!queued || queued.id === previousQueuedId) return;
+    }
     store.open();
   };
 
   return (
     <form
-      className="min-w-0 rounded-sm border border-accent/60 bg-background focus-within:border-accent focus-within:ring-1 focus-within:ring-accent"
+      className="min-w-0"
       onSubmit={(event) => {
         event.preventDefault();
         sendMessage();
       }}
     >
-      <div className="px-3 pt-2">
-        <LandingStarterSelector
-          starterIds={starterIds}
-          onSelect={sendStarter}
-        />
-      </div>
-      <div className="relative">
+      <AgentComposer
+        header={
+          sqlEditor ? (
+            <LandingStarterSelector
+              starterIds={getSqlEditorLandingStarterIds(
+                contextName === workspaceName ? undefined : contextName
+              )}
+              getLabel={(id) => t(SQL_EDITOR_LANDING_STARTER_KEYS[id])}
+              onSelect={(id) =>
+                sendStarter(
+                  t(SQL_EDITOR_LANDING_STARTER_PROMPT_KEYS[id], {
+                    project:
+                      contextName === workspaceName ? undefined : contextName,
+                  })
+                )
+              }
+            />
+          ) : (
+            <LandingStarterSelector
+              starterIds={starterIds ?? []}
+              onSelect={(id) =>
+                sendStarter(t(`agent.landing-starters.${id}`), id)
+              }
+            />
+          )
+        }
+        footer={
+          <span className="min-w-0 max-w-full truncate" title={contextTitle}>
+            {contextTitle}
+          </span>
+        }
+        action={
+          <AgentComposerAction
+            icon={Send}
+            type="submit"
+            disabled={
+              !prompt.trim() || hasUnboundMention || hasInvalidReferences
+            }
+          >
+            {t("agent.send")}
+          </AgentComposerAction>
+        }
+      >
         <AgentMentionTextarea
           textareaRef={textareaRef}
-          mentions={stagedMentions.map(({ resource, range }) => ({
+          mentions={mentions.map(({ resource, range }) => ({
             range,
             label: resource.label,
           }))}
-          onDeleteMention={({ text, caret }) => {
-            pendingCaretRef.current = caret;
-            mentionRangeRef.current = null;
-            setStagedMentions(
-              updateDraftResourceMentions(prompt, text, stagedMentions)
-            );
-            setPrompt(text);
-            setResourcePickerOpen(false);
-          }}
+          onDeleteMention={onDeleteMention}
           size="md"
-          rows={2}
+          rows={compact ? 1 : 2}
           value={prompt}
           aria-label={placeholder}
-          placeholder={`${placeholder} · ${t("agent.input-keyboard-hint")}`}
-          className="min-h-20 resize-none border-0 focus:border-0 focus:ring-0"
-          onChange={(event) => {
-            const nextText = event.target.value;
-            const nextMentions = updateDraftResourceMentions(
-              prompt,
-              nextText,
-              stagedMentions
-            );
-            setPrompt(nextText);
-            setStagedMentions(nextMentions);
-            const range = getMentionTriggerRange(
-              nextText,
-              event.target.selectionStart
-            );
-            mentionRangeRef.current = range;
-            setResourcePickerOpen(Boolean(range));
-          }}
+          placeholder={`${placeholder} · ${sendWithEnter ? t("agent.input-keyboard-hint") : t("agent.input-keyboard-hint-newline")}`}
+          className={cn(
+            "resize-none border-0 focus:border-0 focus:ring-0",
+            compact ? "min-h-12 overflow-y-auto" : "min-h-20"
+          )}
+          onChange={onChange}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (resourcePickerOpen) {
-              const range = getMentionTriggerRange(
-                prompt,
-                event.currentTarget.selectionStart
-              );
-              if (!range) {
-                setResourcePickerOpen(false);
-                mentionRangeRef.current = null;
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                handleResourcePickerOpenChange(false);
-                return;
-              } else if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.altKey &&
-                !event.ctrlKey &&
-                !event.metaKey
-              ) {
-                event.preventDefault();
-                return;
-              }
-            }
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.altKey &&
-              !event.ctrlKey &&
-              !event.metaKey
-            ) {
+            if (handleKeyDown(event)) return;
+            if (isAgentSendShortcut(event.nativeEvent, sendWithEnter)) {
               event.preventDefault();
               sendMessage();
             }
           }}
         />
         <AgentResourcePicker
-          open={resourcePickerOpen}
-          onOpenChange={handleResourcePickerOpenChange}
-          anchorRef={textareaRef}
+          {...pickerProps}
           workspaceName={workspaceName}
+          requireProjectForDatabases={sqlEditor}
           projectName={
             contextName.startsWith(projectNamePrefix) ? contextName : undefined
           }
-          selectedProjectName={selectedProjectMention?.resource.name}
-          hasSelectedReference={
-            stagedMentions.length > 1 ||
-            (stagedMentions.length === 1 && !selectedProjectMention)
-          }
-          onSelectProject={selectMentionProject}
-          onSelectDatabase={selectMentionDatabase}
-          onSelectIssue={selectMentionIssue}
-          onSelectPlan={selectMentionPlan}
         />
-      </div>
-      <div className="flex flex-wrap items-end justify-between gap-2 px-3 pb-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-control-light">
-          <span className="min-w-0 max-w-full truncate">
-            {t("agent.context")}: {contextTitle}
-          </span>
-        </div>
-        <Button
-          type="submit"
-          size="sm"
-          disabled={!prompt.trim() || hasAdditionalMention}
-        >
-          <Send className="size-4" />
-          {t("agent.send")}
-        </Button>
-      </div>
+      </AgentComposer>
     </form>
   );
 }

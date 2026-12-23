@@ -2,27 +2,23 @@ package v1
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
-	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
+	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/query"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/db"
-	parserbase "github.com/bytebase/bytebase/backend/plugin/parser/base"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
-	"github.com/bytebase/bytebase/backend/store/model"
 )
 
 func TestSQLIAMDatabaseResourceUsesCanonicalInstanceScope(t *testing.T) {
@@ -49,12 +45,12 @@ func TestSQLIAMDatabaseResourceUsesCanonicalInstanceScope(t *testing.T) {
 	)
 
 	attributes := map[string]any{common.CELAttributeResourceDatabase: projectDatabaseName}
-	allowed, err := evaluateQueryExportPolicyCondition(
+	allowed, err := query.EvaluateQueryExportPolicyCondition(
 		`resource.database == "projects/project-a/instances/instance-a/databases/app"`, attributes)
 	require.NoError(t, err)
 	require.True(t, allowed)
 
-	allowed, err = evaluateQueryExportPolicyCondition(
+	allowed, err = query.EvaluateQueryExportPolicyCondition(
 		`resource.database == "instances/instance-a/databases/app"`, attributes)
 	require.NoError(t, err)
 	require.False(t, allowed)
@@ -165,18 +161,18 @@ func TestBuildExportQueryContextPropagatesSkipMasking(t *testing.T) {
 	}
 
 	t.Run("grant with unmask=true sets SkipMasking", func(t *testing.T) {
-		qc := buildExportQueryContext(restriction, "alice@example.com", nil, "", true)
+		qc := buildQueryContext(restriction, storepb.Engine_POSTGRES, nil, "", true)
 		require.True(t, qc.SkipMasking, "SkipMasking must propagate so driver-level masking is bypassed")
 	})
 
 	t.Run("grant with unmask=false keeps SkipMasking false", func(t *testing.T) {
-		qc := buildExportQueryContext(restriction, "alice@example.com", nil, "", false)
+		qc := buildQueryContext(restriction, storepb.Engine_POSTGRES, nil, "", false)
 		require.False(t, qc.SkipMasking, "SkipMasking must stay false so masking still applies")
 	})
 }
 
 // TestBuildExportQueryContextPropagatesOtherFields guards against accidental
-// drops of the surrounding fields if buildExportQueryContext is edited.
+// drops of the surrounding fields if buildQueryContext is edited.
 func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 	t.Parallel()
 	schema := "public"
@@ -186,15 +182,27 @@ func TestBuildExportQueryContextPropagatesOtherFields(t *testing.T) {
 		MaxQueryTimeoutInSeconds: 30,
 	}
 
-	qc := buildExportQueryContext(restriction, "alice@example.com", &schema, "customers", false)
+	qc := buildQueryContext(restriction, storepb.Engine_COSMOSDB, &schema, "customers", false)
 
 	require.Equal(t, 500, qc.Limit)
-	require.Equal(t, "alice@example.com", qc.OperatorEmail)
 	require.Equal(t, int64(2<<20), qc.MaximumSQLResultSize)
 	require.Equal(t, "public", qc.Schema)
 	require.Equal(t, "customers", qc.Container)
 	require.NotNil(t, qc.Timeout)
 	require.Equal(t, int64(30), qc.Timeout.Seconds)
+}
+
+func TestBuildQueryContextDropsContainerOnOtherEngines(t *testing.T) {
+	t.Parallel()
+	restriction := &store.EffectiveQueryDataPolicy{}
+	for value := range storepb.Engine_name {
+		engine := storepb.Engine(value)
+		want := ""
+		if engine == storepb.Engine_COSMOSDB {
+			want = "customers"
+		}
+		require.Equal(t, want, buildQueryContext(restriction, engine, nil, "customers", false).Container, engine)
+	}
 }
 
 // TestBuildExportQueryContextOmitsTimeoutWhenZero verifies that an unset
@@ -207,9 +215,64 @@ func TestBuildExportQueryContextOmitsTimeoutWhenZero(t *testing.T) {
 		MaximumResultSize: 1 << 20,
 	}
 
-	qc := buildExportQueryContext(restriction, "alice@example.com", nil, "", false)
+	qc := buildQueryContext(restriction, storepb.Engine_POSTGRES, nil, "", false)
 	require.Nil(t, qc.Timeout)
 	require.Equal(t, "", qc.Schema)
+}
+
+func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
+	user := &store.UserMessage{Email: "reader@example.com"}
+	for _, tc := range []struct {
+		workspace string
+		saas      bool
+		version   storepb.WorkspacePayload_PricingVersion
+		want      connect.Code
+	}{
+		{"unknown", true, 999, connect.CodeUnavailable},
+		{"self-hosted-free", false, storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, connect.CodePermissionDenied},
+	} {
+		t.Run(tc.workspace, func(t *testing.T) {
+			_, stores, _ := testcontainer.NewMetadataDB(t)
+			ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, tc.workspace)
+			ctx = context.WithValue(ctx, common.UserContextKey, user)
+			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+				ResourceID: tc.workspace, Payload: &storepb.WorkspacePayload{PricingVersion: tc.version},
+			}, user.Email)
+			require.NoError(t, err)
+			instance, err := stores.CreateInstance(ctx, &store.InstanceMessage{
+				ResourceID: tc.workspace + "-instance", Workspace: tc.workspace,
+				Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES, DataSources: []*storepb.DataSource{
+					{Id: "admin", Type: storepb.DataSourceType_ADMIN},
+					{Id: "reader", Type: storepb.DataSourceType_READ_ONLY},
+				}},
+			})
+			require.NoError(t, err)
+			db, err := stores.UpsertDatabase(ctx, &store.DatabaseMessage{
+				InstanceID: instance.ResourceID, DatabaseName: "db", ProjectID: common.DefaultProjectID(tc.workspace), Metadata: &storepb.DatabaseMetadata{},
+			})
+			require.NoError(t, err)
+			// Seed the existing instance before the license service enforces growth limits.
+			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, tc.saas, "")
+			require.NoError(t, err)
+			service := &SQLService{store: stores, licenseService: licenses}
+			name := formatDatabaseResourceName(instance, db)
+			_, exportErr := service.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{Name: name, Statement: "SELECT 1"}))
+			_, queryErr := service.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"}))
+			results := []error{exportErr, queryErr}
+			if tc.want == connect.CodeUnavailable {
+				// Admin mode must reject an unverified policy before reading the stream.
+				results = append(results, service.AdminExecute(ctx, nil))
+			}
+			for _, err := range results {
+				require.Equal(t, tc.want, connect.CodeOf(err), "%v", err)
+				if tc.want == connect.CodeUnavailable {
+					require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable).Error())
+				} else {
+					require.ErrorContains(t, err, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION.String())
+				}
+			}
+		})
+	}
 }
 
 func TestResolveDataSourceIDUsesAdminForNonReadOnlyAutomaticQueryWhenAllowed(t *testing.T) {
@@ -351,9 +414,47 @@ func TestResolveDataSourceIDKeepsReadOnlyForDocumentEngineAutomaticReadQueryWhen
 	}
 }
 
-// TestValidateExplainFormat pins the engine-to-format support table. A format an
-// engine cannot produce has to be refused here, because the drivers below map
-// anything that reaches them onto their own default rather than failing.
+// TestValidateExplainFormat pins each engine's explain formats, as its omni
+// driver states them. A format an engine cannot produce has to be refused here,
+// because the drivers below map anything that reaches them onto their own
+// default rather than failing.
+func TestQueryPermission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		typ     omnianalysis.QueryType
+		newACL  bool
+		want    permission.Permission
+		wantErr bool
+	}{
+		{name: "select", typ: omnianalysis.Select, newACL: true, want: permission.SQLSelect},
+		{name: "info schema", typ: omnianalysis.SelectInfoSchema, newACL: true, want: permission.SQLInfo},
+		{name: "explain", typ: omnianalysis.Explain, newACL: true, want: permission.SQLExplain},
+		{name: "ddl", typ: omnianalysis.DDL, newACL: true, want: permission.SQLDdl},
+		{name: "dml", typ: omnianalysis.DML, newACL: true, want: permission.SQLDml},
+		{name: "unknown", typ: omnianalysis.QueryTypeUnknown, newACL: true, wantErr: true},
+		{name: "a type added later", typ: omnianalysis.DML + 1, newACL: true, wantErr: true},
+		{name: "legacy select", typ: omnianalysis.Select, want: permission.SQLSelect},
+		{name: "legacy info schema reads as select", typ: omnianalysis.SelectInfoSchema, want: permission.SQLSelect},
+		{name: "legacy explain reads as select", typ: omnianalysis.Explain, want: permission.SQLSelect},
+		{name: "legacy ddl", typ: omnianalysis.DDL, wantErr: true},
+		{name: "legacy dml", typ: omnianalysis.DML, wantErr: true},
+		{name: "legacy unknown", typ: omnianalysis.QueryTypeUnknown, wantErr: true},
+		{name: "legacy type added later", typ: omnianalysis.DML + 1, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := queryPermission(tc.typ, tc.newACL)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestValidateExplainFormat(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -396,7 +497,10 @@ func TestValidateExplainFormat(t *testing.T) {
 		// the explain path skips the read-only validation, so an unspecified
 		// format must be refused here too rather than reaching the driver.
 		{name: "cassandra refuses even an unspecified format", engine: storepb.Engine_CASSANDRA, format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, wantErr: true},
-		{name: "cosmosdb refuses even an unspecified format", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED, wantErr: true},
+		// The Cosmos DB gateway states the plan it would run a query from, as JSON.
+		{name: "cosmosdb default", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED},
+		{name: "cosmosdb json", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_JSON},
+		{name: "cosmosdb has no text plan", engine: storepb.Engine_COSMOSDB, format: v1pb.QueryOption_TEXT, wantErr: true},
 		// Databricks plans a statement through Spark's own EXPLAIN, whose only
 		// plan is text.
 		{name: "databricks text", engine: storepb.Engine_DATABRICKS, format: v1pb.QueryOption_TEXT},
@@ -426,27 +530,18 @@ func TestValidateExplainFormat(t *testing.T) {
 // The engine parsers are registered for the whole v1 test binary by blank imports
 // elsewhere in the package, so each call below returns that engine's real verdict
 // rather than a no-parser default.
-//
-// Databricks prefixes EXPLAIN too and is left out: it is the one SQL engine with
-// no read-only validator registered, so the gate has nothing to classify the
-// planned form with — for an ordinary query as much as for an explain. What
-// keeps a write from running there is Spark's EXPLAIN, which compiles a
-// statement without executing it, and the planner reading the caller's comments
-// as Databricks does, so a write behind one is planned rather than preserved.
-// See TestExplainGateOnlyPlansOnDatabricks.
 var explainPrefixEngines = []storepb.Engine{
 	storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_MARIADB,
 	storepb.Engine_OCEANBASE, storepb.Engine_TIDB, storepb.Engine_REDSHIFT,
 	storepb.Engine_COCKROACHDB, storepb.Engine_SNOWFLAKE, storepb.Engine_CLICKHOUSE,
 	storepb.Engine_STARROCKS, storepb.Engine_DORIS, storepb.Engine_HIVE,
-	storepb.Engine_TRINO,
+	storepb.Engine_TRINO, storepb.Engine_DATABRICKS,
 }
 
-// TestExplainGateOnlyPlansOnDatabricks locks what stands in for the smuggle
-// defense on the one engine whose planned form the gate cannot classify: every
-// statement an explain request reaches the driver with begins with EXPLAIN, so
-// Spark compiles it rather than running it. A write the caller sends is planned,
-// not executed.
+// TestExplainGateOnlyPlansOnDatabricks locks Databricks' second smuggle
+// defense, behind its read-only gate: every statement an explain request
+// reaches the driver with begins with EXPLAIN, so Spark compiles it rather than
+// running it.
 func TestExplainGateOnlyPlansOnDatabricks(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -463,7 +558,9 @@ func TestExplainGateOnlyPlansOnDatabricks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			planned, err := parserbase.ExplainStatement(storepb.Engine_DATABRICKS, tc.statement, parserbase.ExplainFormatDefault)
+			explainer, ok := parser.Capability[omnianalysis.Explainer](storepb.Engine_DATABRICKS)
+			require.True(t, ok)
+			planned, err := explainer.Explain(tc.statement, omnianalysis.ExplainFormatDefault)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, planned)
 		})
@@ -482,7 +579,7 @@ func TestExplainGateRejectsSmuggledWrite(t *testing.T) {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-			require.Error(t, validateExplainStatements(instance, "ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
+			require.Error(t, validateExplainStatements(context.Background(), instance, "ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
 				"EXPLAIN ANALYZE DELETE must not pass the read-only gate")
 		})
 	}
@@ -497,7 +594,7 @@ func TestExplainGatePlansAPlanOnce(t *testing.T) {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-			require.NoError(t, validateExplainStatements(instance, "EXPLAIN SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
+			require.NoError(t, validateExplainStatements(context.Background(), instance, "EXPLAIN SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
 		})
 	}
 }
@@ -513,10 +610,12 @@ func TestExplainGateNeverAnalyzes(t *testing.T) {
 	for _, engine := range explainPrefixEngines {
 		t.Run(engine.String(), func(t *testing.T) {
 			t.Parallel()
-			planned, err := parserbase.ExplainStatement(engine, "EXPLAIN ANALYZE DELETE FROM t", parserbase.ExplainFormatDefault)
+			explainer, ok := parser.Capability[omnianalysis.Explainer](engine)
+			require.True(t, ok)
+			planned, err := explainer.Explain("EXPLAIN ANALYZE DELETE FROM t", omnianalysis.ExplainFormatDefault)
 			if err != nil {
 				instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-				require.Error(t, validateExplainStatements(instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
+				require.Error(t, validateExplainStatements(context.Background(), instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED),
 					"a statement the parser will not plan must not reach the driver")
 				return
 			}
@@ -525,7 +624,7 @@ func TestExplainGateNeverAnalyzes(t *testing.T) {
 				// is what stands between it and the DELETE.
 				require.Equal(t, "EXPLAIN ANALYZE DELETE FROM t", planned)
 				instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-				require.Error(t, validateExplainStatements(instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
+				require.Error(t, validateExplainStatements(context.Background(), instance, "EXPLAIN ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED))
 				return
 			}
 			require.Equal(t, "EXPLAIN DELETE FROM t", planned)
@@ -546,21 +645,21 @@ func TestExplainGateAllowsPlans(t *testing.T) {
 	pg := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
 	// Plain single-statement plans, read or write, are allowed.
 	for _, stmt := range []string{"SELECT 1", "DELETE FROM t"} {
-		require.NoError(t, validateExplainStatements(pg, stmt, v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), stmt)
+		require.NoError(t, validateExplainStatements(context.Background(), pg, stmt, v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), stmt)
 	}
 	// Engines that split on ';' plan each statement in its own non-executing EXPLAIN,
 	// so a batch of plain writes is allowed rather than over-rejected.
 	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_MYSQL} {
 		instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-		require.NoErrorf(t, validateExplainStatements(instance, "DELETE FROM hello; DELETE FROM hello", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: batch of plain writes", engine)
+		require.NoErrorf(t, validateExplainStatements(context.Background(), instance, "DELETE FROM hello; DELETE FROM hello", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: batch of plain writes", engine)
 	}
 	// A write smuggled into a batch is refused wherever it sits — on engines that
 	// split it (pg, mysql) and on one whose splitter keeps it whole and validates
 	// the unwrapped tail (clickhouse).
 	for _, engine := range []storepb.Engine{storepb.Engine_POSTGRES, storepb.Engine_MYSQL, storepb.Engine_CLICKHOUSE} {
 		instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
-		require.Errorf(t, validateExplainStatements(instance, "SELECT 1; ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle after a read", engine)
-		require.Errorf(t, validateExplainStatements(instance, "ANALYZE DELETE FROM t; SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle before a read", engine)
+		require.Errorf(t, validateExplainStatements(context.Background(), instance, "SELECT 1; ANALYZE DELETE FROM t", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle after a read", engine)
+		require.Errorf(t, validateExplainStatements(context.Background(), instance, "ANALYZE DELETE FROM t; SELECT 1", v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED), "%s: smuggle before a read", engine)
 	}
 }
 
@@ -633,8 +732,7 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 			connected = database
 		}
 	}
-	iamManager, err := iam.NewManager(stores, nil, false)
-	require.NoError(t, err)
+	iamManager := iam.NewManager(stores, false)
 	return &explainAccessFixture{
 		service:  &SQLService{store: stores, iamManager: iamManager},
 		instance: instance,
@@ -642,15 +740,15 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 	}
 }
 
-func (f *explainAccessFixture) check(ctx context.Context, email string, isExplain bool, statement string, span *parserbase.QuerySpan) error {
+func (f *explainAccessFixture) check(ctx context.Context, email string, isExplain bool, statement string, span *omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrantedTargets(ctx, f.instance, f.database, user, []*parserbase.QuerySpan{span}, isExplain, []parserbase.Statement{{Text: statement}}, nil, false, "", false)
+	return f.service.accessCheckWithGrant(nil, false)(ctx, f.instance, f.database, user, []*omnianalysis.ResolvedSpan{span}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
 }
 
-func reads(databases ...string) parserbase.SourceColumnSet {
-	columns := parserbase.SourceColumnSet{}
+func reads(databases ...string) omnianalysis.ColumnSet {
+	columns := omnianalysis.ColumnSet{}
 	for _, database := range databases {
-		columns[parserbase.ColumnResource{Database: database, Table: "t"}] = true
+		columns[omnianalysis.ColumnResource{Database: database, Table: "t"}] = true
 	}
 	return columns
 }
@@ -676,25 +774,25 @@ func TestExplainRequiresEachReferencedDatabase(t *testing.T) {
 
 	t.Run("explain request", func(t *testing.T) {
 		t.Parallel()
-		crossRead := &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: reads("db_a", "db_b")}
-		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: reads("db_a")}))
+		crossRead := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: reads("db_a", "db_b")}
+		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: reads("db_a")}))
 		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", crossRead), permission.SQLExplain, dbB)
 		requireExplainDenied(t, f.check(ctx, "explain-ab@example.com", true, "SELECT 1", crossRead), permission.SQLExplain, dbB)
 		requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "SELECT 1", crossRead), permission.SQLExplain, "instances/test/databases/db_a", dbB)
-		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &parserbase.QuerySpan{Type: parserbase.Select, SourceColumns: reads("db_a", "SYS")}), "an untracked database is left to the connected database's check")
+		require.NoError(t, f.check(ctx, "explain-a@example.com", true, "SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, SourceColumns: reads("db_a", "SYS")}), "an untracked database is left to the connected database's check")
 	})
 
 	t.Run("typed EXPLAIN", func(t *testing.T) {
 		t.Parallel()
-		crossRead := &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: reads("db_a", "db_b")}
+		crossRead := &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: reads("db_a", "db_b")}
 		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", crossRead), permission.SQLExplain, dbB)
-		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: reads("DB_B")}), permission.SQLExplain, dbB)
-		require.NoError(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &parserbase.QuerySpan{Type: parserbase.Explain, SourceColumns: reads("db_a")}))
+		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: reads("DB_B")}), permission.SQLExplain, dbB)
+		require.NoError(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN SELECT 1", &omnianalysis.ResolvedSpan{Type: omnianalysis.Explain, SourceColumns: reads("db_a")}))
 	})
 
 	t.Run("typed EXPLAIN ANALYZE", func(t *testing.T) {
 		t.Parallel()
-		analyze := &parserbase.QuerySpan{Type: parserbase.Select, ExplainAnalyze: true, SourceColumns: reads("db_a")}
+		analyze := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, ExplainAnalyze: true, SourceColumns: reads("db_a")}
 		requireExplainDenied(t, f.check(ctx, "explain-a@example.com", false, "EXPLAIN ANALYZE SELECT 1", analyze), permission.SQLSelect, "instances/test/databases/db_a/tables/t")
 		requireExplainDenied(t, f.check(ctx, "select-a@example.com", false, "EXPLAIN ANALYZE SELECT 1", analyze), permission.SQLExplain, "instances/test/databases/db_a")
 		require.NoError(t, f.check(ctx, "both-a@example.com", false, "EXPLAIN ANALYZE SELECT 1", analyze))
@@ -708,105 +806,27 @@ func TestExplainOfAWriteNamesItsTables(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	f := newExplainAccessFixture(ctx, t, storepb.Engine_MYSQL)
-	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "DELETE FROM t", &parserbase.QuerySpan{Type: parserbase.DML, SourceColumns: reads("db_a")}))
-	crossRead := &parserbase.QuerySpan{Type: parserbase.DML, SourceColumns: reads("db_a", "db_b")}
+	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "DELETE FROM t", &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: reads("db_a")}))
+	crossRead := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: reads("db_a", "db_b")}
 	requireExplainDenied(t, f.check(ctx, "explain-a@example.com", true, "INSERT INTO t SELECT * FROM db_b.t", crossRead), permission.SQLExplain, "instances/test/databases/db_b")
-	call := &parserbase.QuerySpan{Type: parserbase.DML, SourceColumns: parserbase.SourceColumnSet{}}
+	call := &omnianalysis.ResolvedSpan{Type: omnianalysis.DML, SourceColumns: omnianalysis.ColumnSet{}}
 	require.NoError(t, f.check(ctx, "explain-a@example.com", true, "CALL p()", call))
 	requireExplainDenied(t, f.check(ctx, "select-a@example.com", true, "CALL p()", call), permission.SQLExplain, "instances/test/databases/db_a")
 }
 
-func TestRemapBackupTableColumns(t *testing.T) {
-	dbMeta := model.NewDatabaseMetadata(&metadatapb.DatabaseSchemaMetadata{
-		Name: "db",
-		Schemas: []*metadatapb.SchemaMetadata{{
-			Name:   common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES),
-			Tables: []*metadatapb.TableMetadata{{Name: "bak_t", Comment: "bytebase, source table (public, t)"}},
-		}},
-	}, []byte{}, &storepb.DatabaseConfig{}, storepb.Engine_POSTGRES, true /* caseSensitive */)
-	backup := parserbase.ColumnResource{Database: "db", Schema: common.BackupDatabaseNameOfEngine(storepb.Engine_POSTGRES), Table: "bak_t", Column: "secret"}
-	source := parserbase.ColumnResource{Database: "db", Schema: "public", Table: "t", Column: "secret"}
-	span := &parserbase.QuerySpan{
-		SourceColumns:    parserbase.SourceColumnSet{backup: true},
-		PredicateColumns: parserbase.SourceColumnSet{backup: true},
-		Results:          []parserbase.QuerySpanResult{{Name: "secret", SourceColumns: parserbase.SourceColumnSet{backup: true}}},
+func TestCheckRequestSchema(t *testing.T) {
+	t.Parallel()
+	instance := func(engine storepb.Engine) *store.InstanceMessage {
+		return &store.InstanceMessage{Metadata: &storepb.Instance{Engine: engine}}
 	}
-
-	remapBackupTableColumns(storepb.Engine_POSTGRES, span, getSchemaMetadata(storepb.Engine_POSTGRES, dbMeta))
-
-	want := parserbase.SourceColumnSet{source: true}
-	require.Equal(t, want, span.SourceColumns)
-	require.Equal(t, want, span.PredicateColumns)
-	require.Equal(t, want, span.Results[0].SourceColumns)
-}
-
-func TestResultForTimeoutNamesTheStatementItCutOff(t *testing.T) {
-	t.Parallel()
-	results := resultForTimeout("SELECT * FROM t", &queryTimeoutError{timeout: 30 * time.Second})
-	require.Len(t, results, 1)
-	require.Equal(t, "SELECT * FROM t", results[0].Statement)
-	require.Equal(t, "timeout reached: 30s", results[0].Error)
-}
-
-func TestResultForTimeoutLeavesAnEngineErrorAlone(t *testing.T) {
-	t.Parallel()
-	// Only a run the server cut off has no result of its own; an engine error
-	// already reaches the editor as the driver reported it.
-	require.Nil(t, resultForTimeout("SELECT * FROM t", errors.New("syntax error")))
-	require.Nil(t, resultForTimeout("SELECT * FROM t", nil))
-}
-
-func TestResultForTimeoutUnwrapsAWrappedTimeout(t *testing.T) {
-	t.Parallel()
-	err := errors.Wrap(&queryTimeoutError{timeout: time.Second}, "failed to query")
-	results := resultForTimeout("SELECT 1", err)
-	require.Len(t, results, 1)
-	require.Equal(t, "SELECT 1", results[0].Statement)
-}
-
-// blockingQueryDriver runs a query until its context ends.
-type blockingQueryDriver struct {
-	db.Driver
-	// started runs once the query is running.
-	started func()
-}
-
-func (d blockingQueryDriver) QueryConn(ctx context.Context, _ *sql.Conn, _ string, _ db.QueryContext) ([]*v1pb.QueryResult, error) {
-	if d.started != nil {
-		d.started()
+	schema := func(s string) *string { return &s }
+	oracle := instance(storepb.Engine_ORACLE)
+	require.NoError(t, checkRequestSchema(oracle, nil))
+	require.NoError(t, checkRequestSchema(oracle, schema("")))
+	for _, engine := range []storepb.Engine{storepb.Engine_ORACLE, storepb.Engine_HIVE, storepb.Engine_MYSQL} {
+		err := checkRequestSchema(instance(engine), schema("HR"))
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), engine)
+		require.ErrorContains(t, err, `query database "HR" instead`)
 	}
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-func TestExecuteWithTimeoutTellsCancellationFromTimeout(t *testing.T) {
-	t.Parallel()
-
-	t.Run("caller cancels", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		driver := blockingQueryDriver{started: cancel}
-		_, _, err := executeWithTimeout(ctx, driver, nil, "SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Hour)})
-		require.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
-		require.Equal(t, "canceled: the request was canceled before the query finished", err.Error())
-		require.Nil(t, resultForTimeout("SELECT 1", err))
-		require.Equal(t, connect.CodeCanceled, exportConnectError(err).Code())
-	})
-
-	t.Run("query policy timeout", func(t *testing.T) {
-		t.Parallel()
-		_, _, err := executeWithTimeout(context.Background(), blockingQueryDriver{}, nil, "SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Millisecond)})
-		require.Equal(t, "timeout reached: 1ms", err.Error())
-		require.Len(t, resultForTimeout("SELECT 1", err), 1)
-	})
-
-	t.Run("caller deadline", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
-		defer cancel()
-		_, _, err := executeWithTimeout(ctx, blockingQueryDriver{}, nil, "SELECT 1", db.QueryContext{})
-		var timedOut *queryTimeoutError
-		require.ErrorAs(t, err, &timedOut)
-	})
+	require.NoError(t, checkRequestSchema(instance(storepb.Engine_POSTGRES), schema("hr")))
 }

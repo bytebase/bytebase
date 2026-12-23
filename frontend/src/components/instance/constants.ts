@@ -1,16 +1,14 @@
 import { Engine } from "@/types/proto-es/v1/common_pb";
-import { supportedEngineV1List } from "@/utils";
 
 export const defaultPortForEngine = (engine: Engine) => {
   switch (engine) {
     case Engine.CLICKHOUSE:
       return "9000";
     case Engine.MYSQL:
+    case Engine.MARIADB:
       return "3306";
     case Engine.POSTGRES:
       return "5432";
-    case Engine.SNOWFLAKE:
-      return "";
     case Engine.TIDB:
       return "4000";
     case Engine.MONGODB:
@@ -19,38 +17,32 @@ export const defaultPortForEngine = (engine: Engine) => {
       return "6379";
     case Engine.ORACLE:
       return "1521";
-    case Engine.SPANNER:
-      return "";
     case Engine.MSSQL:
       return "1433";
     case Engine.REDSHIFT:
       return "5439";
-    case Engine.MARIADB:
-      return "3306";
     case Engine.OCEANBASE:
       return "2883";
     case Engine.STARROCKS:
-      return "9030";
     case Engine.DORIS:
       return "9030";
     case Engine.HIVE:
       return "10000";
     case Engine.ELASTICSEARCH:
       return "9200";
-    case Engine.BIGQUERY:
-      return "";
-    case Engine.DYNAMODB:
-      return "";
-    case Engine.DATABRICKS:
-      return "";
     case Engine.COCKROACHDB:
       return "26257";
-    case Engine.COSMOSDB:
-      return "";
     case Engine.CASSANDRA:
       return "9042";
     case Engine.TRINO:
       return "8080";
+    case Engine.SNOWFLAKE:
+    case Engine.SPANNER:
+    case Engine.BIGQUERY:
+    case Engine.DYNAMODB:
+    case Engine.DATABRICKS:
+    case Engine.COSMOSDB:
+      return "";
   }
   throw new Error("engine port unknown");
 };
@@ -65,8 +57,6 @@ export const effectivePortForEngine = (
   }
   return defaultPortForEngine(engine);
 };
-
-export const getEngineList = () => supportedEngineV1List();
 
 export const MongoDBConnectionStringSchemaList = [
   "mongodb://",

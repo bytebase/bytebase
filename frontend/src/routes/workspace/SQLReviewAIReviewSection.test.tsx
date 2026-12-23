@@ -45,8 +45,16 @@ vi.mock("@/utils", () => ({
 vi.mock("@/stores", () => ({ pushNotification: mocks.pushNotification }));
 
 vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({ children, to }: { children: ReactNode; to: object }) => (
-    <a href="/" data-route={JSON.stringify(to)}>
+  RouterLink: ({
+    children,
+    to,
+    className,
+  }: {
+    children: ReactNode;
+    to: object;
+    className?: string;
+  }) => (
+    <a href="/" data-route={JSON.stringify(to)} className={className}>
       {children}
     </a>
   ),
@@ -151,14 +159,18 @@ const {
   useWorkspaceReviewAIPolicy,
 } = await import("./SQLReviewAIReviewSection");
 
-function Harness() {
+function Harness({ standardRules }: { standardRules?: boolean }) {
   const aiReview = useWorkspaceAIReview();
-  const policy = useWorkspaceReviewAIPolicy(true);
+  const policy = useWorkspaceReviewAIPolicy();
   const [saved, setSaved] = useState<boolean>();
   const [policySaved, setPolicySaved] = useState<boolean>();
   return (
     <>
-      <SQLReviewAIReviewSection aiReview={aiReview} policy={policy} />
+      <SQLReviewAIReviewSection
+        aiReview={aiReview}
+        policy={policy}
+        standardRules={standardRules}
+      />
       <output>{aiReview.isDirty ? "dirty" : "clean"}</output>
       <output>{`saved: ${saved}`}</output>
       <output>{`policy ${policy.isDirty ? "dirty" : "clean"}`}</output>
@@ -340,6 +352,22 @@ describe("SQLReviewAIReviewSection", () => {
     );
   });
 
+  test.each([
+    [true, "sql-review.ai-review.description", "sql-review.ai-review.policy.self", true],
+    [false, "sql-review.ai-review.comments-description", "sql-review.ai-review.policy.ai-review-policy", false],
+  ])("with the standard rules %s, describes the review and its policy for them", async (standardRules, description, policyTitle, hint) => {
+    seedServerInfo({ aiEnabled: true, aiSqlReviewEnabled: true });
+    render(<Harness standardRules={standardRules} />);
+    await act(async () => {});
+
+    expect(screen.getByText(description)).toBeInTheDocument();
+    expect(screen.getByText(policyTitle)).toBeInTheDocument();
+    expect(
+      screen.queryByText("sql-review.ai-review.policy.standard-rules-hint") !==
+        null
+    ).toBe(hint);
+  });
+
   test("hides the policy while AI review is off", async () => {
     render(<Harness />);
     await act(async () => {});
@@ -360,6 +388,24 @@ describe("SQLReviewAIReviewSection", () => {
       name: "sql-review.ai-review.turn-on-ai",
     });
     expect(link).toBeInTheDocument();
+    const actions = link.closest('[data-slot="alert-actions"]');
+    const footer = actions?.parentElement;
+    expect(actions).toHaveClass("mt-3", "gap-2", "flex-wrap");
+    expect(footer).toHaveAttribute("data-slot", "alert-footer");
+    expect(footer?.parentElement?.lastElementChild).toBe(footer);
+    expect(link).toHaveClass(
+      "min-h-7",
+      "text-xs",
+      "leading-4",
+      "px-2",
+      "border-control-border",
+      "bg-background",
+      "text-control",
+      "whitespace-normal"
+    );
+    expect(screen.getByText("sql-review.ai-review.ai-off")).not.toContainElement(
+      link
+    );
     expect(JSON.parse(link.getAttribute("data-route")!)).toEqual({
       name: SETTING_ROUTE_WORKSPACE_GENERAL,
       hash: "#ai-assistant",
@@ -393,6 +439,9 @@ describe("SQLReviewAIReviewSection", () => {
       screen.getByText("sql-review.ai-review.ai-off")
     ).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("alert").querySelector('[data-slot="alert-footer"]')
+    ).toBeNull();
   });
 
   test("shows no warning while AI is on", () => {

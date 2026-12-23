@@ -76,7 +76,6 @@ vi.mock("@/stores/app", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  colorToHex: () => "#4f46e5",
   hexToColor: (hex: string) => ({ hex }),
 }));
 

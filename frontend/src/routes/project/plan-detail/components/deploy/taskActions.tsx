@@ -27,7 +27,7 @@ export const useDeployTaskActions = ({
   project: Project;
   environment?: string;
   task: Task;
-}): DeployTaskActionState & { permissionReady: boolean } => {
+}): DeployTaskActionState => {
   const [permissionReady, setPermissionReady] = useState(false);
 
   // The permission context is per project + environment — the helpers below
@@ -70,11 +70,5 @@ export const useDeployTaskActions = ({
     });
   }, [currentUser, issue, permissionReady, project, environment]);
 
-  return {
-    ...getDeployTaskActionState({
-      canPerformActions,
-      status: task.status,
-    }),
-    permissionReady,
-  };
+  return getDeployTaskActionState({ canPerformActions, status: task.status });
 };

@@ -61,10 +61,10 @@ func (mm *MemoryMonitor) checkMemory(memoryThreshold uint64) {
 	runtime.ReadMemStats(&m)
 
 	if m.Sys >= memoryThreshold {
-		now := time.Now().Unix()
+		nowSeconds := time.Now().Unix()
 
 		// Dump heap profile
-		heapFileName := filepath.Join(mm.profile.DataDir, fmt.Sprintf("memory_dump_%d.prof", now))
+		heapFileName := filepath.Join(mm.profile.DataDir, fmt.Sprintf("memory_dump_%d.prof", nowSeconds))
 		slog.Info("memory monitor: memory allocated exceeds memory threshold. will dump pprof memory and goroutine profile", "memoryUsage", m.Sys, "memoryThreshold", memoryThreshold)
 		slog.Info("memory monitor: dumping pprof memory profile", "fileName", heapFileName)
 
@@ -78,7 +78,7 @@ func (mm *MemoryMonitor) checkMemory(memoryThreshold uint64) {
 		}
 
 		// Dump goroutine profile
-		goroutineFileName := filepath.Join(mm.profile.DataDir, fmt.Sprintf("goroutine_dump_%d.prof", now))
+		goroutineFileName := filepath.Join(mm.profile.DataDir, fmt.Sprintf("goroutine_dump_%d.prof", nowSeconds))
 		slog.Info("memory monitor: dumping pprof goroutine profile", "fileName", goroutineFileName)
 
 		if err := dumpGoroutineProfile(goroutineFileName); err != nil {

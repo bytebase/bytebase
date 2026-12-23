@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { useAppStore } from "@/stores/app";
@@ -19,7 +18,7 @@ export interface SQLEditorEditorState {
   isShowExecutingHint: boolean;
   executingHintDatabase: Database | undefined;
 
-  setProject: (project: string) => void;
+  setProject: (project: string, options?: { ready?: boolean }) => void;
   setProjectContextReady: (ready: boolean) => void;
   setResultRowsLimit: (limit: number) => void;
   setRedisCommandOption: (option: QueryOption_RedisRunCommandsOn) => void;
@@ -108,10 +107,10 @@ export const useSQLEditorEditorStore: UseBoundStore<
     isShowExecutingHint: false,
     executingHintDatabase: undefined,
 
-    setProject(project) {
+    setProject(project, { ready = true } = {}) {
       set((s) => {
         s.project = project;
-        s.projectContextReady = true;
+        s.projectContextReady = ready;
       });
       safeWrite(lastProjectKey(), project);
     },
@@ -172,14 +171,3 @@ export const getSQLEditorEditorState = (): SQLEditorEditorState =>
 export const subscribeSQLEditorEditorState = (
   listener: (state: SQLEditorEditorState) => void
 ): (() => void) => useSQLEditorEditorStore.subscribe(listener);
-
-/**
- * useSyncExternalStore-friendly helpers for callers that want to read
- * the full state object without a selector (e.g. tests).
- */
-export const useSQLEditorEditorSnapshot = (): SQLEditorEditorState =>
-  useSyncExternalStore(
-    useSQLEditorEditorStore.subscribe,
-    useSQLEditorEditorStore.getState,
-    useSQLEditorEditorStore.getState
-  );

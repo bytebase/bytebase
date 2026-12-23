@@ -11,7 +11,7 @@ warn() { printf 'WARN  %-28s %s\n' "$1" "$2"; }
 bad()  { printf 'FAIL  %-28s %s\n' "$1" "$2"; fail=1; }
 
 v=$(node --version 2>/dev/null || true)
-case "$v" in v2[4-9].*|v[3-9]*) ok node "$v" ;; "") bad node "missing" ;; *) warn node "$v (CI uses 24.18.1; build_init.sh requires >= 24.15)" ;; esac
+case "$v" in v2[4-9].*|v[3-9]*) ok node "$v" ;; "") bad node "missing" ;; *) warn node "$v (CI uses 26.13.0; build_init.sh requires >= 24.15)" ;; esac
 
 # The pnpm that build.sh runs: the one corepack picks inside frontend/.
 want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("packageManager","").split("@")[-1].split("+")[0])' frontend/package.json 2>/dev/null)
@@ -21,7 +21,7 @@ elif [ -n "$want" ] && [ "$v" != "$want" ]; then bad pnpm "$v inside frontend/, 
 else ok pnpm "$v inside frontend/ (packageManager pins ${want:-?})"; fi
 
 v=$(go version 2>/dev/null | awk '{print $3}')
-[ -n "$v" ] && ok go "$v (go.mod 1.27.1; GOTOOLCHAIN=$GOTOOLCHAIN)" || bad go "missing"
+[ -n "$v" ] && ok go "$v (go.mod 1.27.5; GOTOOLCHAIN=$GOTOOLCHAIN)" || bad go "missing"
 
 command -v psql >/dev/null && ok psql "$(psql --version)" || bad psql "missing (apt install postgresql-client)"
 if command -v pg_ctl >/dev/null && command -v initdb >/dev/null; then

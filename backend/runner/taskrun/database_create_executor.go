@@ -8,10 +8,12 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -55,7 +57,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		return nil, err
 	}
 
-	if !common.EngineSupportCreateDatabase(instance.Metadata.GetEngine()) {
+	if !engines.Supports(instance.Metadata.GetEngine(), engines.CreateDatabase) {
 		return nil, errors.Errorf("creating database is not supported for engine %v", instance.Metadata.GetEngine().String())
 	}
 
@@ -79,7 +81,7 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 	// Create database.
 	slog.DebugContext(ctx, "Start creating database...",
 		slog.String("instance", instance.Metadata.GetTitle()),
-		slog.String("database", createConfig.Database),
+		slog.String("database", task.GetDatabaseName()),
 		slog.String("statement", statement),
 	)
 
@@ -91,10 +93,12 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		}
 		environmentID = &envID
 	}
+	// The task holds the name the engine stores the database under, which its
+	// statement creates; the plan holds the name as requested.
 	database, err := exec.store.UpsertDatabase(ctx, &store.DatabaseMessage{
 		ProjectID:     plan.ProjectID,
 		InstanceID:    instance.ResourceID,
-		DatabaseName:  createConfig.Database,
+		DatabaseName:  task.GetDatabaseName(),
 		EnvironmentID: environmentID,
 		Metadata:      &storepb.DatabaseMetadata{},
 	})
@@ -102,21 +106,13 @@ func (exec *DatabaseCreateExecutor) RunOnce(ctx context.Context, driverCtx conte
 		return nil, err
 	}
 
-	var defaultDBDriver db.Driver
-	switch instance.Metadata.GetEngine() {
-	case storepb.Engine_MONGODB:
-		// For MongoDB, it allows us to connect to the non-existing database. So we pass the database name to driver to let us connect to the specific database.
-		// And run the create collection statement later.
-		// NOTE: we have to hack the database message.
-		defaultDBDriver, err = exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{})
-		if err != nil {
-			return nil, err
-		}
-	default:
-		defaultDBDriver, err = exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, nil /* database */, db.ConnectionContext{})
-		if err != nil {
-			return nil, err
-		}
+	var connectTo *store.DatabaseMessage
+	if parser.Execution(instance.Metadata.GetEngine()).CreateDatabaseInDatabase {
+		connectTo = database
+	}
+	defaultDBDriver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, connectTo, db.ConnectionContext{})
+	if err != nil {
+		return nil, err
 	}
 	defer defaultDBDriver.Close(ctx)
 	if _, err := defaultDBDriver.Execute(driverCtx, statement, db.ExecuteOptions{CreateDatabase: true}); err != nil {

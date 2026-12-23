@@ -16,28 +16,8 @@ func TestAdminExecuteAuditLog(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startProject(ctx, t)
 
-	pgContainer := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "admin execute audit",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
-		},
-	}))
-	a.NoError(err)
-
-	databaseName := uniqueDB("admin_execute_audit")
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, databaseName, ""))
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: instanceResp.Msg.Name + "/databases/" + databaseName,
-	}))
-	a.NoError(err)
-
-	results, err := ctl.adminQuery(ctx, databaseResp.Msg, "SELECT 1")
+	database := ctl.createTestDatabase(ctx, t)
+	results, err := ctl.adminQuery(ctx, database, "SELECT 1")
 	a.NoError(err)
 	a.NotEmpty(results)
 
@@ -50,5 +30,5 @@ func TestAdminExecuteAuditLog(t *testing.T) {
 	a.NotEmpty(logs.Msg.AuditLogs, "AdminExecute must produce an audit entry")
 	entry := logs.Msg.AuditLogs[0]
 	a.Equal("/bytebase.v1.SQLService/AdminExecute", entry.Method)
-	a.Equal(databaseResp.Msg.Name, entry.Resource)
+	a.Equal(database.Name, entry.Resource)
 }

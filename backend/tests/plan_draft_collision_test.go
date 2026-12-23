@@ -23,11 +23,7 @@ func TestCollision_PlanDraftMetadataSync(t *testing.T) {
 	fixture := setupCollidingProjects(ctx, t, ctl)
 	createDraft := func(project *v1pb.Project, database *v1pb.Database, title string) (*v1pb.Plan, *v1pb.Issue) {
 		t.Helper()
-		sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-			Parent: project.Name,
-			Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-		}))
-		require.NoError(t, err)
+		sheet := createSheetWithContent(ctx, t, ctl, project, []byte("SELECT 1;"))
 		plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
 			Parent: project.Name,
 			Plan: &v1pb.Plan{
@@ -37,7 +33,7 @@ func TestCollision_PlanDraftMetadataSync(t *testing.T) {
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 							Targets: []string{database.Name},
-							Sheet:   sheet.Msg.Name,
+							Sheet:   sheet,
 						},
 					},
 				}},

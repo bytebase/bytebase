@@ -476,32 +476,31 @@ function CreateDatabaseForm({
         <SheetTitle>{t("database.create-database")}</SheetTitle>
       </SheetHeader>
 
-      <SheetBody>
-        <FormFieldGroup>
-          {!fixedProjectName && (
-            <FormField
-              title={
-                <>
-                  {t("common.project")} <span className="text-error">*</span>
-                </>
-              }
-            >
-              <ProjectSelect
-                value={effectiveProjectName}
-                onChange={(name) => setProjectName(name)}
-                disabled={!!instanceProjectName}
-                portal
-              />
-            </FormField>
-          )}
-
-          {labelsMisconfigured && (
-            <Alert
-              variant="warning"
-              title={t("create-db.labels-misconfigured.title")}
-              description={t("create-db.labels-misconfigured.description")}
+      <SheetBody className="gap-y-6 has-[>[role=alert]]:gap-y-4">
+        {!fixedProjectName && (
+          <FormField
+            title={
+              <>
+                {t("common.project")} <span className="text-error">*</span>
+              </>
+            }
+          >
+            <ProjectSelect
+              value={effectiveProjectName}
+              onChange={(name) => setProjectName(name)}
+              disabled={!!instanceProjectName}
             />
-          )}
+          </FormField>
+        )}
+
+        {labelsMisconfigured && (
+          <Alert
+            variant="warning"
+            title={t("create-db.labels-misconfigured.title")}
+            description={t("create-db.labels-misconfigured.description")}
+          />
+        )}
+        <FormFieldGroup>
           {selectedProject &&
             (projectIssueLabels.length > 0 || forceIssueLabels) && (
               <IssueLabelSelect
@@ -525,7 +524,6 @@ function CreateDatabaseForm({
               engines={enginesSupportCreateDatabase()}
               project={effectiveProjectName}
               disabled={!!fixedInstanceName}
-              portal
             />
           </FormField>
 
@@ -619,7 +617,6 @@ function CreateDatabaseForm({
                   value: role.roleName,
                   label: role.roleName,
                 }))}
-                portal
               />
             </FormField>
           )}
@@ -643,7 +640,6 @@ function CreateDatabaseForm({
                   />
                 ),
               }))}
-              portal
             />
           </FormField>
 

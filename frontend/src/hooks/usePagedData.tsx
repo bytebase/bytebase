@@ -360,7 +360,7 @@ export function PagedTableFooter({
   const { t } = useTranslation();
 
   return (
-    <div className="flex items-center justify-end gap-x-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       <div className="flex items-center gap-x-2">
         <span className="text-sm text-control-light">
           {t("common.rows-per-page")}
@@ -369,7 +369,11 @@ export function PagedTableFooter({
           value={String(pageSize)}
           onValueChange={(value) => onPageSizeChange(Number(value))}
         >
-          <SelectTrigger size="sm" className="min-w-[5rem] text-control">
+          <SelectTrigger
+            size="sm"
+            className="min-w-[5rem] text-control"
+            aria-label={t("common.rows-per-page")}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

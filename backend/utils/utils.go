@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"unicode"
 
 	"connectrpc.com/connect"
+	"github.com/google/cel-go/cel"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -158,12 +158,20 @@ func UpdateProjectPolicyFromRoleGrantIssue(ctx context.Context, stores *store.St
 
 // GetMatchedDatabasesInDatabaseGroup returns the matched databases in the given database group.
 func GetMatchedDatabasesInDatabaseGroup(ctx context.Context, databaseGroup *store.DatabaseGroupMessage, allDatabases []*store.DatabaseMessage) ([]*store.DatabaseMessage, error) {
-	var matches []*store.DatabaseMessage
+	// Callers that don't need matches pass no databases, and then an invalid rule must not fail the call.
+	if len(allDatabases) == 0 {
+		return nil, nil
+	}
+	prog, err := common.ValidateGroupCELExpr(databaseGroup.Expression.Expression)
+	if err != nil {
+		return nil, err
+	}
 
+	var matches []*store.DatabaseMessage
 	// DONOT check bb.feature.database-grouping for instance. The API here is read-only in the frontend, we need to show if the instance is matched but missing required license.
 	// The feature guard will works during issue creation.
 	for _, database := range allDatabases {
-		matched, err := CheckDatabaseGroupMatch(ctx, databaseGroup.Expression.Expression, database)
+		matched, err := matchDatabaseGroup(ctx, prog, database)
 		if err != nil {
 			return nil, err
 		}
@@ -174,12 +182,7 @@ func GetMatchedDatabasesInDatabaseGroup(ctx context.Context, databaseGroup *stor
 	return matches, nil
 }
 
-func CheckDatabaseGroupMatch(ctx context.Context, expression string, database *store.DatabaseMessage) (bool, error) {
-	prog, err := common.ValidateGroupCELExpr(expression)
-	if err != nil {
-		return false, err
-	}
-
+func matchDatabaseGroup(ctx context.Context, prog cel.Program, database *store.DatabaseMessage) (bool, error) {
 	effectiveEnvironmentID := ""
 	if database.EffectiveEnvironmentID != nil {
 		effectiveEnvironmentID = *database.EffectiveEnvironmentID
@@ -202,14 +205,6 @@ func CheckDatabaseGroupMatch(ctx context.Context, expression string, database *s
 		return true, nil
 	}
 	return false, nil
-}
-
-// IsSpaceOrSemicolon checks if the rune is a space or a semicolon.
-func IsSpaceOrSemicolon(r rune) bool {
-	if ok := unicode.IsSpace(r); ok {
-		return true
-	}
-	return r == ';'
 }
 
 // extractEmailFromUserIdentifier extracts email from user identifier.

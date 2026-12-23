@@ -17,17 +17,9 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-func init() {
-	db.Register(storepb.Engine_MYSQL, func() db.Driver { return &poolTestDriver{} })
-}
-
 // Only the target engine is stubbed; metadata reads and transactions use PostgreSQL.
 type poolTestDriver struct {
 	db.Driver
-}
-
-func (d *poolTestDriver) Open(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
-	return d, nil
 }
 
 func (*poolTestDriver) Close(context.Context) error { return nil }
@@ -47,7 +39,7 @@ func TestSyncDatabaseSchemaHoldsOnePoolConnection(t *testing.T) {
 		ResourceID: "instance-a",
 		Workspace:  "default",
 		Metadata: &storepb.Instance{
-			Engine:      storepb.Engine_MYSQL,
+			Engine:      storepb.Engine_ENGINE_UNSPECIFIED,
 			DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}},
 		},
 	})
@@ -59,7 +51,11 @@ func TestSyncDatabaseSchemaHoldsOnePoolConnection(t *testing.T) {
 	require.NoError(t, err)
 	licenseService, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
 	require.NoError(t, err)
-	syncer := NewSyncer(stores, dbfactory.New(stores, licenseService), licenseService, nil)
+	factory := dbfactory.New(stores, licenseService)
+	factory.OpenDriver = func(context.Context, storepb.Engine, db.ConnectionConfig) (db.Driver, error) {
+		return &poolTestDriver{}, nil
+	}
+	syncer := NewSyncer(stores, factory, licenseService, nil)
 
 	// An absent bbdataarchive forces the backup lookup to read the metadata DB.
 	// With one connection, a lookup inside UpdateDatabase's transaction cannot

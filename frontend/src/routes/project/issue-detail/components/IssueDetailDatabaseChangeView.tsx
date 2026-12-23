@@ -11,6 +11,7 @@ import {
 import { buildPlanRolloutRouteFromPlanName } from "@/app/router/routeHelpers";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -47,19 +48,22 @@ import {
   extractDatabaseResourceName,
   extractPlanUID,
   extractProjectResourceName,
-  getDefaultTransactionMode,
   getInstanceResource,
 } from "@/utils";
 import { extractDatabaseGroupName } from "@/utils/v1/databaseGroup";
-import { instanceV1SupportsTransactionMode } from "@/utils/v1/instance";
+import {
+  BACKUP_AVAILABLE_ENGINES,
+  ISOLATION_LEVELS,
+  type IsolationLevel,
+  instanceV1SupportsTransactionMode,
+  isolationLevelsForEngines,
+} from "@/utils/v1/instance";
 import { sheetNameOfSpec } from "@/utils/v1/issue/plan";
 import { useIssueDetailContext } from "../context/IssueDetailContext";
 import { useIssueDetailSpecValidation } from "../hooks/useIssueDetailSpecValidation";
 import {
   allowGhostForDatabase,
-  BACKUP_AVAILABLE_ENGINES,
   getGhostConfig,
-  type IsolationLevel,
   isDatabaseChangeSpec,
   parseStatement,
 } from "../utils/databaseChange";
@@ -219,10 +223,7 @@ function IssueDetailDatabaseChangeOptions({
     return match?.[1] ?? "";
   }, [parsedStatement.roleSetterBlock]);
   const selectedIsolation = parsedStatement.isolationLevel ?? "";
-  const transactionModeChecked =
-    parsedStatement.transactionMode !== undefined
-      ? parsedStatement.transactionMode === "on"
-      : getDefaultTransactionMode();
+  const transactionModeChecked = parsedStatement.transactionMode !== "off";
   const ghostEnabled = getGhostConfig(sheetStatement) !== undefined;
   const preBackupEnabled =
     selectedSpec.config?.case === "changeDatabaseConfig"
@@ -258,10 +259,10 @@ function IssueDetailDatabaseChangeOptions({
     if (!isSheetBasedDatabaseChange) {
       return false;
     }
-    return databases.every((database) =>
-      [Engine.MYSQL, Engine.MARIADB, Engine.TIDB].includes(
-        getInstanceResource(database).engine
-      )
+    return (
+      isolationLevelsForEngines(
+        databases.map((database) => getInstanceResource(database).engine)
+      ).length > 0
     );
   }, [databases, isSheetBasedDatabaseChange]);
   const showPreBackup = useMemo(() => {
@@ -299,24 +300,16 @@ function IssueDetailDatabaseChangeOptions({
     ? t("issue.options-disabled-due-to-oversize")
     : undefined;
   const isolationLevelOptions = useMemo(() => {
-    return [
-      {
-        label: t("plan.isolation-level.read-uncommitted"),
-        value: "READ_UNCOMMITTED",
-      },
-      {
-        label: t("plan.isolation-level.read-committed"),
-        value: "READ_COMMITTED",
-      },
-      {
-        label: t("plan.isolation-level.repeatable-read"),
-        value: "REPEATABLE_READ",
-      },
-      {
-        label: t("plan.isolation-level.serializable"),
-        value: "SERIALIZABLE",
-      },
-    ] satisfies Array<{ label: string; value: IsolationLevel }>;
+    const labels: Record<IsolationLevel, string> = {
+      READ_UNCOMMITTED: t("plan.isolation-level.read-uncommitted"),
+      READ_COMMITTED: t("plan.isolation-level.read-committed"),
+      REPEATABLE_READ: t("plan.isolation-level.repeatable-read"),
+      SERIALIZABLE: t("plan.isolation-level.serializable"),
+    };
+    return ISOLATION_LEVELS.map((level) => ({
+      label: labels[level],
+      value: level,
+    }));
   }, [t]);
 
   useEffect(() => {
@@ -630,7 +623,7 @@ function IssueDetailDatabaseChangeTargets({
         </div>
 
         {!isLoadingTargets && nonEnvDatabaseNames.length > 0 && (
-          <div className="rounded-sm border border-warning/20 bg-warning/10 px-3 py-2 text-sm text-warning">
+          <Alert variant="warning">
             <div>{nonEnvWarning}</div>
             <div className="mt-1 flex flex-col gap-1 text-sm">
               {nonEnvDatabaseNames.map((name) => (
@@ -640,7 +633,7 @@ function IssueDetailDatabaseChangeTargets({
                 </div>
               ))}
             </div>
-          </div>
+          </Alert>
         )}
 
         {isLoadingTargets ? (

@@ -11,14 +11,11 @@ import {
   useState,
 } from "react";
 import type {
-  ColumnMetadata,
   Database,
   DatabaseMetadata,
-  SchemaMetadata,
   TableMetadata,
 } from "@/types/proto-es/v1/database_service_pb";
 import type {
-  EditStatus,
   ForeignKey,
   Geometry,
   Point,
@@ -32,16 +29,6 @@ const Context = createContext<SchemaDiagramContext | null>(null);
 interface SchemaDiagramProviderProps {
   database: Database;
   databaseMetadata: DatabaseMetadata;
-  editable?: boolean;
-  /**
-   * When true, the provider is mounted for the screenshot off-screen
-   * pass — descendants should skip side effects (e.g. registering
-   * geometries) that would otherwise pollute the live diagram's state.
-   */
-  dummy?: boolean;
-  schemaStatus?: (schema: SchemaMetadata) => EditStatus;
-  tableStatus?: (table: TableMetadata) => EditStatus;
-  columnStatus?: (column: ColumnMetadata) => EditStatus;
   children: ReactNode;
 }
 
@@ -55,11 +42,6 @@ const DEFAULT_RECT: Rect = { x: 0, y: 0, width: 0, height: 0 };
 export function SchemaDiagramProvider({
   database,
   databaseMetadata,
-  editable = false,
-  dummy = false,
-  schemaStatus: schemaStatusProp,
-  tableStatus: tableStatusProp,
-  columnStatus: columnStatusProp,
   children,
 }: SchemaDiagramProviderProps) {
   // Stable singletons for this instance.
@@ -151,14 +133,6 @@ export function SchemaDiagramProvider({
     [idOfTable, tableRects]
   );
 
-  const updateTableRect = useCallback((id: string, rect: Rect) => {
-    setTableRects((prev) => {
-      const next = new Map(prev);
-      next.set(id, rect);
-      return next;
-    });
-  }, []);
-
   const mergeTableRects = useCallback((rects: Map<string, Rect>) => {
     setTableRects((prev) => {
       const next = new Map(prev);
@@ -178,33 +152,11 @@ export function SchemaDiagramProvider({
     setGeometryVersion((v) => v + 1);
   }, []);
 
-  const render = useCallback(() => {
-    void events.emit("render");
-  }, [events]);
-  const layout = useCallback(() => {
-    void events.emit("layout");
-  }, [events]);
-
-  const schemaStatus = useCallback<(schema: SchemaMetadata) => EditStatus>(
-    (schema) => schemaStatusProp?.(schema) ?? "normal",
-    [schemaStatusProp]
-  );
-  const tableStatus = useCallback<(table: TableMetadata) => EditStatus>(
-    (table) => tableStatusProp?.(table) ?? "normal",
-    [tableStatusProp]
-  );
-  const columnStatus = useCallback<(column: ColumnMetadata) => EditStatus>(
-    (column) => columnStatusProp?.(column) ?? "normal",
-    [columnStatusProp]
-  );
-
   const value = useMemo<SchemaDiagramContext>(
     () => ({
       database,
       databaseMetadata,
-      editable,
       foreignKeys,
-      dummy,
       busy,
       zoom,
       position,
@@ -221,23 +173,15 @@ export function SchemaDiagramProvider({
       setFocusedTables,
       addGeometry,
       removeGeometry,
-      updateTableRect,
       mergeTableRects,
       idOfTable,
       rectOfTable,
-      schemaStatus,
-      tableStatus,
-      columnStatus,
-      render,
-      layout,
       events,
     }),
     [
       database,
       databaseMetadata,
-      editable,
       foreignKeys,
-      dummy,
       busy,
       zoom,
       position,
@@ -247,15 +191,9 @@ export function SchemaDiagramProvider({
       selectedSchemas,
       addGeometry,
       removeGeometry,
-      updateTableRect,
       mergeTableRects,
       idOfTable,
       rectOfTable,
-      schemaStatus,
-      tableStatus,
-      columnStatus,
-      render,
-      layout,
       events,
     ]
   );
@@ -275,19 +213,16 @@ export function useSchemaDiagramContext(): SchemaDiagramContext {
 
 /**
  * Register a geometry with the parent SchemaDiagram so the canvas can
- * include it when computing the bbox for `fit-view`. Skipped when the
- * diagram is in dummy (off-screen screenshot) mode.
+ * include it when computing the bbox for `fit-view`.
  */
 export function useGeometry(geometry: Geometry) {
   const ctx = useSchemaDiagramContext();
-  const dummy = ctx.dummy;
   const addGeometry = ctx.addGeometry;
   const removeGeometry = ctx.removeGeometry;
   useEffect(() => {
-    if (dummy) return;
     addGeometry(geometry);
     return () => {
       removeGeometry(geometry);
     };
-  }, [geometry, dummy, addGeometry, removeGeometry]);
+  }, [geometry, addGeometry, removeGeometry]);
 }

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -135,28 +136,9 @@ func TestSensitiveData(t *testing.T) {
 
 	pgContainer := sharedPgTarget(t)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
-		InstanceId: generateRandomString("instance"),
-		Instance: &v1pb.Instance{
-			SyncDatabases: &v1pb.SyncDatabases{},
-			Title:         "pgInstance",
-			Engine:        v1pb.Engine_POSTGRES,
-			Environment:   new("environments/prod"),
-			Activation:    true,
-			DataSources:   []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
-		},
-	}))
-	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := createPgInstance(ctx, t, ctl, "instance")
 
-	err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, databaseName, "postgres")
-	a.NoError(err)
-
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
-	a.NoError(err)
-	database := databaseResp.Msg
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
 
 	// Validate query syntax error - with new ACL system, syntax errors are returned in query results
 	syntaxErrorResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
@@ -172,23 +154,11 @@ func TestSensitiveData(t *testing.T) {
 	a.NotNil(syntaxErr)
 	a.NotNil(syntaxErr.StartPosition)
 	a.Equal(int32(1), syntaxErr.StartPosition.Line)
-	// Column 13 is where the pg parser puts "TO" in "SELECT hello TO world;".
-	// The MySQL parser reported 14 for the same statement; the column is a
-	// per-parser convention, not behavior this test is about.
-	a.Equal(int32(13), syntaxErr.StartPosition.Column)
-
-	sheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(createTable),
-		},
-	}))
-	a.NoError(err)
-	sheet := sheetResp.Msg
+	// "TO" is the 14th character of "SELECT hello TO world;".
+	a.Equal(int32(14), syntaxErr.StartPosition.Column)
 
 	// Create an issue that updates database schema.
-	err = ctl.changeDatabase(ctx, ctl.project, database, sheet, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, createTable)
 
 	// Create sensitive data in the database config.
 	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
@@ -223,18 +193,8 @@ func TestSensitiveData(t *testing.T) {
 	}))
 	a.NoError(err)
 
-	insertDataSheetResp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: ctl.project.Name,
-		Sheet: &v1pb.Sheet{
-			Content: []byte(insertData),
-		},
-	}))
-	a.NoError(err)
-	insertDataSheet := insertDataSheetResp.Msg
-
 	// Insert data into table tech_book.
-	err = ctl.changeDatabase(ctx, ctl.project, database, insertDataSheet, false)
-	a.NoError(err)
+	ctl.changeDatabase(ctx, t, ctl.project, database, insertData)
 
 	// Query masked data.
 	queryResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
@@ -244,26 +204,26 @@ func TestSensitiveData(t *testing.T) {
 	a.NoError(err)
 	a.Equal(1, len(queryResp.Msg.Results))
 
-	// Build expected masked data dynamically with the correct instance name
-	// Extract instance ID from instance.Name (which is in format "instances/instance-id")
-	instanceParts := strings.Split(instance.Name, "/")
-	instanceID := instanceParts[len(instanceParts)-1]
-
+	// Build expected masked data dynamically with the correct instance name.
+	// New workspaces seed default masking rules (bb-default-semantic-type catch-all),
+	// which mask tagged columns with FullMask while preserving the column's semantic type metadata.
 	expectedMaskedData := &v1pb.QueryResult{
 		ColumnNames:     []string{"id", "name", "author"},
 		ColumnTypeNames: []string{"INT4", "VARCHAR", "VARCHAR"},
 		Masked: []*v1pb.MaskingReason{
 			{
 				SemanticTypeId:    "default",
+				MaskingRuleId:     "bb-default-semantic-type",
 				Algorithm:         "Full mask",
-				Context:           fmt.Sprintf("Column-level semantic type: %s.%s.public.%s.%s", instanceID, databaseName, tableName, "id"),
+				Context:           "Global masking rule: Mask All Tagged Columns",
 				SemanticTypeTitle: "Default",
 			},
 			nil,
 			{
 				SemanticTypeId:    "default",
+				MaskingRuleId:     "bb-default-semantic-type",
 				Algorithm:         "Full mask",
-				Context:           fmt.Sprintf("Column-level semantic type: %s.%s.public.%s.%s", instanceID, databaseName, tableName, "author"),
+				Context:           "Global masking rule: Mask All Tagged Columns",
 				SemanticTypeTitle: "Default",
 			},
 		},
@@ -375,16 +335,24 @@ func TestSensitiveData(t *testing.T) {
 	_, err = targetDB.ExecContext(ctx, `CREATE FUNCTION unsynced_rows() RETURNS TABLE(a int, b int) LANGUAGE sql AS 'SELECT 1, 2'`)
 	a.NoError(err)
 
-	// The span lists one placeholder column for the function, so tech_book's
-	// columns would shift onto the wrong maskers and author past the last one.
-	misalignedResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+	// Before a sync the span lists one placeholder column for the function, so
+	// tech_book's columns would shift onto the wrong maskers. The result names a
+	// and b, which the span lacks, so the query syncs and masks id and author
+	// where the database returns them.
+	functionResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,
 		Statement: "SELECT * FROM unsynced_rows() f CROSS JOIN tech_book",
 	}))
 	a.NoError(err)
-	a.Len(misalignedResp.Msg.Results, 1)
-	a.Contains(misalignedResp.Msg.Results[0].Error, "masking cannot be applied: the query returned 5 columns but Bytebase resolved 4")
-	a.Empty(misalignedResp.Msg.Results[0].Rows)
+	a.Len(functionResp.Msg.Results, 1)
+	function := functionResp.Msg.Results[0]
+	a.Empty(function.Error)
+	a.Equal([]string{"a", "b", "id", "name", "author"}, function.ColumnNames)
+	a.Len(function.Rows, 3)
+	for _, row := range function.Rows {
+		a.Equal("******", row.Values[2].GetStringValue())
+		a.Equal("******", row.Values[4].GetStringValue())
+	}
 
 	unmaskedResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
 		Name:      database.Name,
@@ -394,6 +362,38 @@ func TestSensitiveData(t *testing.T) {
 	a.Len(unmaskedResp.Msg.Results, 1)
 	a.Equal([]string{"a", "b"}, unmaskedResp.Msg.Results[0].ColumnNames)
 	a.Len(unmaskedResp.Msg.Results[0].Rows, 1)
+
+	// A column added outside Bytebase is named in the result the same way.
+	_, err = targetDB.ExecContext(ctx, "ALTER TABLE tech_book ADD COLUMN isbn text DEFAULT 'unsynced'")
+	a.NoError(err)
+	addedColumnResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: queryTable,
+	}))
+	a.NoError(err)
+	a.Len(addedColumnResp.Msg.Results, 1)
+	addedColumn := addedColumnResp.Msg.Results[0]
+	a.Empty(addedColumn.Error)
+	a.Equal([]string{"id", "name", "author", "isbn"}, addedColumn.ColumnNames)
+	a.Len(addedColumn.Rows, 3)
+	for _, row := range addedColumn.Rows {
+		a.Equal("******", row.Values[0].GetStringValue())
+		a.Equal("******", row.Values[2].GetStringValue())
+		a.Equal("unsynced", row.Values[3].GetStringValue())
+	}
+
+	// A dropped column leaves every returned name known to the span, as a hidden
+	// column does, so the shifted result is refused without a sync.
+	_, err = targetDB.ExecContext(ctx, "ALTER TABLE tech_book DROP COLUMN isbn")
+	a.NoError(err)
+	droppedColumnResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: queryTable,
+	}))
+	a.NoError(err)
+	a.Len(droppedColumnResp.Msg.Results, 1)
+	a.Contains(droppedColumnResp.Msg.Results[0].Error, "masking cannot be applied: the query returned 3 columns but Bytebase resolved 4")
+	a.Empty(droppedColumnResp.Msg.Results[0].Rows)
 
 	// ghost synced with no columns. A column added outside Bytebase is masked by
 	// name once it syncs, so the condition on it must be refused before the
@@ -430,4 +430,243 @@ func TestSensitiveData(t *testing.T) {
 	a.Less(time.Since(start), 20*time.Second)
 	a.Len(ghostResp.Msg.Results, 1)
 	a.True(strings.HasPrefix(ghostResp.Msg.Results[0].Error, refusedPredicate), ghostResp.Msg.Results[0].Error)
+}
+
+func TestDataMaskingV11(t *testing.T) {
+	t.Parallel()
+	a := require.New(t)
+	ctx := context.Background()
+	ctl, ctx := startWorkspace(ctx, t)
+
+	// Configure data classification with level 1 (Public) and level 3 (Confidential).
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		AllowMissing: true,
+		Setting: &v1pb.Setting{
+			Name: "settings/" + v1pb.Setting_DATA_CLASSIFICATION.String(),
+			Value: &v1pb.SettingValue{
+				Value: &v1pb.SettingValue_DataClassification{
+					DataClassification: &v1pb.DataClassificationSetting{
+						Configs: []*v1pb.DataClassificationSetting_DataClassificationConfig{{
+							Id:    "v11-cfg",
+							Title: "v1.1 Config",
+							Levels: []*v1pb.DataClassificationSetting_DataClassificationConfig_Level{
+								{Level: 1, Title: "Public"},
+								{Level: 2, Title: "Internal"},
+								{Level: 3, Title: "Confidential"},
+							},
+							Classification: map[string]*v1pb.DataClassificationSetting_DataClassificationConfig_DataClassification{
+								"1":   {Id: "1", Title: "Parent"},
+								"1-1": {Id: "1-1", Title: "Public ID", Level: new(int32(1))},
+								"1-3": {Id: "1-3", Title: "Confidential", Level: new(int32(3))},
+							},
+						}},
+					},
+				},
+			},
+		},
+	}))
+	a.NoError(err)
+
+	database := ctl.createTestDatabase(ctx, t)
+	ctl.changeDatabase(ctx, t, ctl.project, database, `
+		CREATE TABLE customers (
+			id int PRIMARY KEY,
+			email text,
+			phone text,
+			ssn text,
+			note text,
+			tier text
+		);
+		INSERT INTO customers VALUES
+			(1, 'alice@example.com', '555-123-4567', '123-45-6789', 'vip', 'internal-tier'),
+			(2, 'alice@example.com', '555-987-6543', '987-65-4321', 'vip2', 'internal-tier-2');
+		CREATE TABLE events (
+			id int NOT NULL,
+			created_year int NOT NULL,
+			payload text
+		) PARTITION BY RANGE (created_year);
+		CREATE TABLE events_2025 PARTITION OF events FOR VALUES FROM (2025) TO (2026);
+		INSERT INTO events VALUES (10, 2025, 'partition-secret');
+	`)
+
+	// Tag customers.tier and events.payload with column-level L3 classification, id with L1,
+	// note with a level-less parent, and email/phone/ssn with built-in entity types.
+	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
+		Catalog: &v1pb.DatabaseCatalog{
+			Name: database.Name + "/catalog",
+			Schemas: []*v1pb.SchemaCatalog{{
+				Name: "public",
+				Tables: []*v1pb.TableCatalog{
+					{
+						Name: "customers",
+						Kind: &v1pb.TableCatalog_Columns_{Columns: &v1pb.TableCatalog_Columns{
+							Columns: []*v1pb.ColumnCatalog{
+								{Name: "id", Classification: "1-1"},
+								{Name: "email", SemanticType: "bb.email"},
+								{Name: "phone", SemanticType: "bb.phone"},
+								{Name: "ssn", SemanticType: "bb.national_id"},
+								{Name: "note", Classification: "1"},
+								{Name: "tier", Classification: "1-3"},
+							},
+						}},
+					},
+					{
+						Name: "events",
+						Kind: &v1pb.TableCatalog_Columns_{Columns: &v1pb.TableCatalog_Columns{
+							Columns: []*v1pb.ColumnCatalog{
+								{Name: "payload", Classification: "1-3"},
+							},
+						}},
+					},
+				},
+			}},
+		},
+	}))
+	a.NoError(err)
+
+	// 1. Seeded default rules work immediately on a new workspace:
+	//    email -> InnerOuter, phone -> InnerOuter, ssn -> FullMask.
+	resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT id, email, phone, ssn, note, tier FROM customers ORDER BY id",
+	}))
+	a.NoError(err)
+	a.Len(resp.Msg.Results, 1)
+	a.Empty(resp.Msg.Results[0].Error)
+	row0 := resp.Msg.Results[0].Rows[0].Values
+	a.Equal(int64(1), row0[0].GetInt64Value())
+	a.Equal("al***********.com", row0[1].GetStringValue())
+	a.Equal("********4567", row0[2].GetStringValue())
+	a.Equal("******", row0[3].GetStringValue())
+	a.Equal("vip", row0[4].GetStringValue())
+	a.Equal("internal-tier", row0[5].GetStringValue())
+
+	// 2. Add SHA256Mask rule for bb.email and classification_level >= 3 -> FullMask.
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	a.NoError(err)
+	_, err = ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		Policy: &v1pb.Policy{
+			Name: workspace.Msg.Name + "/policies/masking_rule",
+			Type: v1pb.PolicyType_MASKING_RULE,
+			Policy: &v1pb.Policy_MaskingRulePolicy{
+				MaskingRulePolicy: &v1pb.MaskingRulePolicy{
+					Rules: []*v1pb.MaskingRulePolicy_MaskingRule{
+						{
+							Id:        "rule-email-sha256",
+							Condition: &expr.Expr{Title: "Hash Email", Expression: `resource.semantic_type == "bb.email"`},
+							Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
+						},
+						{
+							Id:        "rule-l3",
+							Condition: &expr.Expr{Title: "Mask L3", Expression: `resource.classification_level >= 3`},
+							Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_FullMask_{FullMask: &v1pb.Algorithm_FullMask{}}},
+						},
+					},
+				},
+			},
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
+	}))
+	a.NoError(err)
+
+	// Query with WHERE id = 1 and WHERE note = 'vip' succeeds (level-less parent note resolves to 0),
+	// tier (ColumnCatalog L3) is masked, and SHA256Mask hashes identical emails identically within one
+	// query but differently across queries.
+	q1, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT id, email, note, tier FROM customers WHERE id IN (1, 2) ORDER BY id",
+	}))
+	a.NoError(err)
+	a.Empty(q1.Msg.Results[0].Error)
+	a.Len(q1.Msg.Results[0].Rows, 2)
+	hashRow0 := q1.Msg.Results[0].Rows[0].Values[1].GetStringValue()
+	hashRow1 := q1.Msg.Results[0].Rows[1].Values[1].GetStringValue()
+	a.Len(hashRow0, 64)
+	a.Equal(hashRow0, hashRow1, "intra-query SHA-256 equality preserved")
+	a.Equal("vip", q1.Msg.Results[0].Rows[0].Values[2].GetStringValue(), "level-less parent resolves to 0 and stays unmasked")
+	a.Equal("******", q1.Msg.Results[0].Rows[0].Values[3].GetStringValue(), "column-level L3 classification masks tier")
+
+	q2, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT email FROM customers WHERE note = 'vip'",
+	}))
+	a.NoError(err)
+	a.Empty(q2.Msg.Results[0].Error, "WHERE on note must succeed when classification level is 0")
+	a.NotEqual(hashRow0, q2.Msg.Results[0].Rows[0].Values[0].GetStringValue(), "cross-query SHA-256 salt differs")
+
+	// WHERE on column-classified L3 tier is refused.
+	refusedTier, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT id FROM customers WHERE tier = 'internal-tier'",
+	}))
+	a.NoError(err)
+	a.Contains(refusedTier.Msg.Results[0].Error, "Using sensitive columns in query conditions is not allowed")
+
+	// 3. Querying PostgreSQL partition directly inherits root table's column-level L3 classification!
+	partResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT payload FROM events_2025",
+	}))
+	a.NoError(err)
+	a.Empty(partResp.Msg.Results[0].Error)
+	a.Equal("******", partResp.Msg.Results[0].Rows[0].Values[0].GetStringValue())
+
+	// 4. MaskingExemptionPolicy with resource.semantic_type unmasks bb.email.
+	meResp, err := ctl.userServiceClient.GetCurrentUser(ctx, connect.NewRequest(&emptypb.Empty{}))
+	a.NoError(err)
+	exempt := func(member string) {
+		_, err := ctl.orgPolicyServiceClient.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+			AllowMissing: true,
+			Policy: &v1pb.Policy{
+				Name: ctl.project.Name + "/policies/masking_exemption",
+				Type: v1pb.PolicyType_MASKING_EXEMPTION,
+				Policy: &v1pb.Policy_MaskingExemptionPolicy{
+					MaskingExemptionPolicy: &v1pb.MaskingExemptionPolicy{
+						Exemptions: []*v1pb.MaskingExemptionPolicy_Exemption{{
+							Members:   []string{member},
+							Condition: &expr.Expr{Expression: `resource.semantic_type == "bb.email"`},
+						}},
+					},
+				},
+			},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_exemption_policy"}},
+		}))
+		a.NoError(err)
+	}
+	exempt("user:" + meResp.Msg.Email)
+
+	exemptResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		Name:      database.Name,
+		Statement: "SELECT email, tier FROM customers WHERE email = 'alice@example.com' ORDER BY id",
+	}))
+	a.NoError(err)
+	a.Empty(exemptResp.Msg.Results[0].Error)
+	a.Equal("alice@example.com", exemptResp.Msg.Results[0].Rows[0].Values[0].GetStringValue())
+	a.Equal("******", exemptResp.Msg.Results[0].Rows[0].Values[1].GetStringValue())
+
+	// 5. An exemption for a group lasts only while the user is in the group.
+	setGroup := func(members ...string) {
+		group := &v1pb.Group{Name: "groups/exempt@example.com", Title: "Exempt"}
+		for _, member := range members {
+			group.Members = append(group.Members, &v1pb.GroupMember{Member: member, Role: v1pb.GroupMember_OWNER})
+		}
+		_, err := ctl.groupServiceClient.UpdateGroup(ctx, connect.NewRequest(&v1pb.UpdateGroupRequest{
+			Group: group, AllowMissing: true, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"members"}},
+		}))
+		a.NoError(err)
+	}
+	queryEmail := func() string {
+		resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+			Name:      database.Name,
+			Statement: "SELECT email FROM customers ORDER BY id",
+		}))
+		a.NoError(err)
+		a.Empty(resp.Msg.Results[0].Error)
+		return resp.Msg.Results[0].Rows[0].Values[0].GetStringValue()
+	}
+	setGroup("users/" + meResp.Msg.Email)
+	exempt("group:exempt@example.com")
+	a.Equal("alice@example.com", queryEmail())
+	setGroup()
+	a.NotEqual("alice@example.com", queryEmail())
 }

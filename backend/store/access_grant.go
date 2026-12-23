@@ -27,11 +27,8 @@ type AccessGrantMessage struct {
 	Status     storepb.AccessGrant_Status
 	ExpireTime *time.Time
 	Payload    *storepb.AccessGrantPayload
-	// Reason is used as the issue description during creation.
-	Reason string
 	// Output only.
 	ID        string
-	IssueUID  int
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

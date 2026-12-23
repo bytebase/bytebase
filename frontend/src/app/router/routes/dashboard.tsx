@@ -89,6 +89,11 @@ import { sqlReviewV2Enabled } from "@/utils/featureGates";
 // Workspace and project routes nested under the dashboard layouts. Leaf route
 // modules are lazy-loaded from their owner under src/routes.
 
+// Whether SQL Review V2 is on comes from the server info, which the route table
+// is built before, so its V1 pages decide when they are opened.
+const leaveSQLReviewV1Page = () =>
+  sqlReviewV2Enabled() ? redirect("/sql-review") : null;
+
 // Workspace-level pages (the BodyLayout children).
 const workspaceLevelRoutes: RouteObject[] = [
   {
@@ -177,7 +182,7 @@ const workspaceLevelRoutes: RouteObject[] = [
       (m) => m.Page404
     ),
   },
-  // /sql-review — SettingRouteShell layout owns these leaves.
+  // /sql-review — RouteGroupOutlet layout owns these leaves.
   {
     path: "sql-review",
     element: <RouteGroupOutlet />,
@@ -197,41 +202,39 @@ const workspaceLevelRoutes: RouteObject[] = [
           (m) => m.SQLReviewPage
         ),
       },
-      // The v1 review policy pages go away with SQL Review V2.
-      ...(sqlReviewV2Enabled()
-        ? []
-        : [
-            {
-              path: "new",
-              handle: {
-                name: WORKSPACE_ROUTE_SQL_REVIEW_CREATE,
-                requiredPermissionList: (): Permission[] => [
-                  "bb.reviewConfigs.create",
-                ],
-              },
-              lazy: lazyPage(
-                () => import("@/routes/workspace/SQLReviewCreatePage"),
-                (m) => m.SQLReviewCreatePage
-              ),
-            },
-            {
-              path: ":sqlReviewPolicySlug",
-              handle: {
-                name: WORKSPACE_ROUTE_SQL_REVIEW_DETAIL,
-                requiredPermissionList: (): Permission[] => [
-                  "bb.reviewConfigs.get",
-                  "bb.policies.get",
-                ],
-              },
-              lazy: lazyPage(
-                () => import("@/routes/workspace/SQLReviewDetailPage"),
-                (m) => m.SQLReviewDetailPage
-              ),
-            },
-          ]),
+      // The v1 review policy pages, which SQL Review V2 replaces.
+      {
+        path: "new",
+        handle: {
+          name: WORKSPACE_ROUTE_SQL_REVIEW_CREATE,
+          requiredPermissionList: (): Permission[] => [
+            "bb.reviewConfigs.create",
+          ],
+        },
+        loader: leaveSQLReviewV1Page,
+        lazy: lazyPage(
+          () => import("@/routes/workspace/SQLReviewCreatePage"),
+          (m) => m.SQLReviewCreatePage
+        ),
+      },
+      {
+        path: ":sqlReviewPolicySlug",
+        handle: {
+          name: WORKSPACE_ROUTE_SQL_REVIEW_DETAIL,
+          requiredPermissionList: (): Permission[] => [
+            "bb.reviewConfigs.get",
+            "bb.policies.get",
+          ],
+        },
+        loader: leaveSQLReviewV1Page,
+        lazy: lazyPage(
+          () => import("@/routes/workspace/SQLReviewDetailPage"),
+          (m) => m.SQLReviewDetailPage
+        ),
+      },
     ],
   },
-  // /idps — SettingRouteShell layout. The parent carries the route permission
+  // /idps — RouteGroupOutlet layout. The parent carries the route permission
   // so both children (list + detail) inherit it via the matched-chain
   // aggregation in `assembleRoute`.
   {
@@ -262,7 +265,7 @@ const workspaceLevelRoutes: RouteObject[] = [
       },
     ],
   },
-  // Empty-path SettingRouteShell group (risk-assessment, members, roles, …).
+  // Empty-path RouteGroupOutlet group (risk-assessment, members, roles, …).
   {
     path: "",
     element: <RouteGroupOutlet />,
@@ -406,7 +409,7 @@ const workspaceLevelRoutes: RouteObject[] = [
       },
     ],
   },
-  // /integration — SettingRouteShell layout.
+  // /integration — RouteGroupOutlet layout.
   {
     path: "integration",
     element: <RouteGroupOutlet />,
@@ -854,23 +857,17 @@ const projectV1Routes: RouteObject[] = [
           (m) => m.WorkloadIdentitiesPage
         ),
       },
-      // Dark-launched with SQL Review V2: the route exists only where the
-      // sidebar entry that leads to it does.
-      ...(sqlReviewV2Enabled()
-        ? [
-            {
-              path: "sql-review",
-              handle: {
-                name: PROJECT_V1_ROUTE_SQL_REVIEW,
-                requiredPermissionList: (): Permission[] => ["bb.policies.get"],
-              },
-              lazy: lazyPage(
-                () => import("@/routes/project/ProjectSQLReviewPage"),
-                (m) => m.ProjectSQLReviewPage
-              ),
-            },
-          ]
-        : []),
+      {
+        path: "sql-review",
+        handle: {
+          name: PROJECT_V1_ROUTE_SQL_REVIEW,
+          requiredPermissionList: (): Permission[] => ["bb.policies.get"],
+        },
+        lazy: lazyPage(
+          () => import("@/routes/project/ProjectSQLReviewPage"),
+          (m) => m.ProjectSQLReviewPage
+        ),
+      },
       {
         path: "settings",
         handle: { name: PROJECT_V1_ROUTE_SETTINGS },

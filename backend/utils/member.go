@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	pkgerrors "github.com/pkg/errors"
@@ -70,6 +72,15 @@ func UsersByRoleInIAMPolicy(
 	var failures []error
 
 	seen := map[string]bool{}
+	addUsers := func(userMessages []*store.UserMessage) {
+		for _, user := range userMessages {
+			if seen[user.Email] {
+				continue
+			}
+			seen[user.Email] = true
+			users = append(users, user)
+		}
+	}
 	for _, policy := range policies {
 		for _, binding := range policy.Bindings {
 			if binding.Role != roleFullName {
@@ -80,6 +91,7 @@ func UsersByRoleInIAMPolicy(
 				continue
 			}
 
+			var userMembers []string
 			for _, member := range binding.Members {
 				if member == common.AllUsers && allowAllUsers {
 					// TODO(d): make it more efficient.
@@ -92,19 +104,21 @@ func UsersByRoleInIAMPolicy(
 					}
 					return allUsers, nil
 				}
+				if strings.HasPrefix(member, common.UserNamePrefix) {
+					userMembers = append(userMembers, member)
+					continue
+				}
 				userMessages, err := usersByMember(ctx, stores, workspace, member)
 				if err != nil {
 					failures = append(failures, err)
 				}
-
-				for _, user := range userMessages {
-					if seen[user.Email] {
-						continue
-					}
-					seen[user.Email] = true
-					users = append(users, user)
-				}
+				addUsers(userMessages)
 			}
+			userMessages, err := usersByUserMembers(ctx, stores, userMembers)
+			if err != nil {
+				failures = append(failures, err)
+			}
+			addUsers(userMessages)
 		}
 	}
 
@@ -140,19 +154,15 @@ func usersByMember(ctx context.Context, stores *store.Store, workspace string, m
 			slog.Error("cannot found group", slog.String("group", member))
 			return nil, nil
 		}
-		var users []*store.UserMessage
-		var failures []error
-		for _, member := range group.Payload.Members {
-			user, err := userByIdentifier(ctx, stores, member.Member, common.UserNamePrefix)
-			if err != nil {
-				failures = append(failures, err)
-				continue
-			}
-			if user != nil && formatMemberNameByType(user) == member.Member {
-				users = append(users, user)
-			}
+		members := make([]string, 0, len(group.Payload.Members))
+		for _, groupMember := range group.Payload.Members {
+			members = append(members, groupMember.Member)
 		}
-		return users, errors.Join(failures...)
+		users, err := usersByUserMembers(ctx, stores, members)
+		if err != nil {
+			return users, pkgerrors.Wrapf(err, "failed to resolve the members of group %s", member)
+		}
+		return users, nil
 	default:
 		return nil, nil
 	}
@@ -167,6 +177,39 @@ func usersByMember(ctx context.Context, stores *store.Store, workspace string, m
 		return nil, nil
 	}
 	return []*store.UserMessage{user}, nil
+}
+
+// usersByUserMembers gets the end users that users/{email} members name, with
+// one query for all of them. A member that names no end user is skipped, and
+// the users that resolved are returned even with an error.
+func usersByUserMembers(ctx context.Context, stores *store.Store, members []string) ([]*store.UserMessage, error) {
+	var emails []string
+	var failures []error
+	for _, member := range members {
+		email, err := common.GetUserEmail(member)
+		if err != nil {
+			failures = append(failures, pkgerrors.Wrapf(err, "failed to parse email from identifier %s", member))
+			continue
+		}
+		emails = append(emails, email)
+	}
+	found, err := stores.BatchGetUsersByEmails(ctx, "" /* workspace */, emails)
+	if err != nil {
+		failures = append(failures, pkgerrors.Wrap(err, "failed to get users"))
+	}
+	userByMember := map[string]*store.UserMessage{}
+	for _, user := range found {
+		userByMember[formatMemberNameByType(user)] = user
+	}
+	// The lookup ignores case, but the permission check matches a member by its
+	// exact name.
+	var users []*store.UserMessage
+	for _, member := range members {
+		if user, ok := userByMember[member]; ok {
+			users = append(users, user)
+		}
+	}
+	return users, errors.Join(failures...)
 }
 
 // userByIdentifier gets the user an identifier in {prefix}{email} format names,
@@ -208,58 +251,48 @@ func userMessageFromAccount(account *store.AccountMessage) *store.UserMessage {
 
 // GetUserIAMPolicyBindings return the valid bindings for the user.
 func GetUserIAMPolicyBindings(ctx context.Context, stores *store.Store, workspace string, user *store.UserMessage, policies ...*storepb.IamPolicy) []*storepb.Binding {
-	userMemberName := formatMemberNameByType(user)
-
+	userBindings := NewUserBindingsGetter(ctx, stores, workspace, user)
 	var bindings []*storepb.Binding
-
 	for _, policy := range policies {
-		for _, binding := range policy.Bindings {
-			if !ValidateIAMBinding(binding) {
-				continue
-			}
-
-			hasUser := false
-			for _, member := range binding.Members {
-				if member == common.AllUsers {
-					hasUser = true
-					break
-				}
-				if userMemberName == member {
-					hasUser = true
-					break
-				}
-				if strings.HasPrefix(member, common.GroupPrefix) {
-					group, err := stores.GetGroupByName(ctx, workspace, member)
-					if err != nil {
-						slog.Error("failed to get group", slog.String("group", member), log.BBError(err))
-						continue
-					}
-					if group == nil {
-						slog.Error("cannot found group", slog.String("group", member))
-						continue
-					}
-					for _, member := range group.Payload.Members {
-						if userMemberName == member.Member {
-							hasUser = true
-							break
-						}
-					}
-					if hasUser {
-						break
-					}
-				}
-			}
-			if hasUser {
-				bindings = append(bindings, binding)
-			}
-		}
+		bindings = append(bindings, userBindings(policy)...)
 	}
 	return bindings
 }
 
+// NewUserBindingsGetter returns a function that returns the user's valid bindings
+// in one policy. It looks up the user's groups once, however many policies it is
+// called with.
+func NewUserBindingsGetter(ctx context.Context, stores *store.Store, workspace string, user *store.UserMessage) func(policy *storepb.IamPolicy) []*storepb.Binding {
+	userMemberName := formatMemberNameByType(user)
+	getUserGroups := sync.OnceValue(func() map[string]bool {
+		groupNames, err := stores.GetMemberGroupNames(ctx, workspace, userMemberName)
+		if err != nil {
+			slog.Error("failed to get the groups of the user", slog.String("user", userMemberName), log.BBError(err))
+		}
+		return groupNames
+	})
+	includesUser := func(member string) bool {
+		return member == common.AllUsers || member == userMemberName ||
+			strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member]
+	}
+
+	return func(policy *storepb.IamPolicy) []*storepb.Binding {
+		var bindings []*storepb.Binding
+		for _, binding := range policy.GetBindings() {
+			// Compiling a condition costs far more than the membership check, so
+			// only the user's own bindings pay for it.
+			if slices.ContainsFunc(binding.Members, includesUser) && ValidateIAMBinding(binding) {
+				bindings = append(bindings, binding)
+			}
+		}
+		return bindings
+	}
+}
+
 // MemberContainsUser checks if a member (user, service account, workload identity, or group) contains the specified user.
 // The member should be in users/{email}, serviceAccounts/{email}, workloadIdentities/{email}, or groups/{email} format.
-func MemberContainsUser(ctx context.Context, stores *store.Store, workspace string, member string, user *store.UserMessage) bool {
+// getUserGroups returns the names of the user's groups. It is called only for a group member.
+func MemberContainsUser(member string, user *store.UserMessage, getUserGroups func() map[string]bool) bool {
 	if member == common.AllUsers {
 		return true
 	}
@@ -295,25 +328,7 @@ func MemberContainsUser(ctx context.Context, stores *store.Store, workspace stri
 	}
 
 	// Check if member is a group
-	if strings.HasPrefix(member, common.GroupPrefix) {
-		group, err := stores.GetGroupByName(ctx, workspace, member)
-		if err != nil {
-			slog.Error("failed to get group", slog.String("group", member), log.BBError(err))
-			return false
-		}
-		if group == nil {
-			slog.Error("cannot find group", slog.String("group", member))
-			return false
-		}
-		userMemberName := formatMemberNameByType(user)
-		for _, groupMember := range group.Payload.Members {
-			if userMemberName == groupMember.Member {
-				return true
-			}
-		}
-	}
-
-	return false
+	return strings.HasPrefix(member, common.GroupPrefix) && getUserGroups()[member]
 }
 
 // GetUserRolesInIamPolicy returns the `uniq`ed roles of a user, including workspace roles and the roles in the projects.
@@ -322,11 +337,8 @@ func MemberContainsUser(ctx context.Context, stores *store.Store, workspace stri
 func GetUserRolesInIamPolicy(ctx context.Context, stores *store.Store, workspace string, user *store.UserMessage, policies ...*storepb.IamPolicy) []string {
 	var roles []string
 
-	for _, policy := range policies {
-		bindings := GetUserIAMPolicyBindings(ctx, stores, workspace, user, policy)
-		for _, binding := range bindings {
-			roles = append(roles, binding.Role)
-		}
+	for _, binding := range GetUserIAMPolicyBindings(ctx, stores, workspace, user, policies...) {
+		roles = append(roles, binding.Role)
 	}
 	roles = common.Uniq(roles)
 

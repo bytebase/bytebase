@@ -17,6 +17,7 @@ import (
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -24,7 +25,9 @@ import (
 	"github.com/bytebase/bytebase/backend/component/audit"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/review"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -49,21 +52,49 @@ type Server struct {
 	// so NewServer binds it and tests replace it.
 	findUnapprovableStep func(ctx context.Context, workspace, issueName string) (*review.UnapprovableStep, error)
 
+	// maskingSkipsUnactivated reports whether the plan has masking but
+	// LicenseService.IsFeatureEnabledForInstance would refuse it to an instance
+	// that is not activated. It needs the license service, which
+	// newServerWithStore does not take, so NewServer binds it and tests replace it.
+	maskingSkipsUnactivated func(ctx context.Context, workspace string) bool
+
+	// checkFeature is LicenseService.IsFeatureEnabled, the check the handlers
+	// make, so a tool refuses an unlicensed write with the handler's sentence.
+	// NewServer binds it and tests replace it.
+	checkFeature func(ctx context.Context, workspace string, feature v1pb.PlanFeature) error
+
+	// checkProjectLimit is the internal chain's check of a request against the
+	// projects MCP may reach. It needs the concrete store, so NewServer takes
+	// it and tests replace it.
+	checkProjectLimit ProjectLimitCheck
+
 	// planCheckPollBudgetOverride lets tests shorten the plan-check poll budget.
 	// Zero means use the default (planCheckPollBudget).
 	planCheckPollBudgetOverride time.Duration
+
+	// internalAPITimeoutOverride lets tests shorten the bound on one internal
+	// API call. Zero means use the default (internalAPITimeout).
+	internalAPITimeoutOverride time.Duration
+
+	// timeouts are what the /mcp handler and its form middleware were built
+	// with, kept so a test can check the production values.
+	timeouts sessionTimeouts
 }
 
 type serverStore interface {
 	GetWorkspaceID(context.Context) (string, error)
 	GetWorkspaceProfileSetting(context.Context, string) (*storepb.WorkspaceProfileSetting, error)
-	GetMCPSettingsUncached(context.Context, string) (*storepb.MCPSetting, error)
+	GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error)
 	DeleteOAuth2RefreshTokensByUserAndClient(context.Context, string, string) error
 	// CreateAuditLog records the connection denials this package emits itself.
 	// They happen in echo middleware, outside both connect chains, so the audit
 	// interceptor never sees them.
 	CreateAuditLog(context.Context, string, *storepb.AuditLog) error
 }
+
+// ProjectLimitCheck refuses, with PermissionDenied, a request to procedure that
+// reaches past the projects settings allow MCP.
+type ProjectLimitCheck func(ctx context.Context, workspace string, settings *storepb.MCPSetting, procedure string, request proto.Message) error
 
 // NewServer creates a new MCP server. internalAPI is the internal API handler
 // chain tool calls dispatch to in memory; it is never bound to a listener.
@@ -74,7 +105,7 @@ type serverStore interface {
 // holding a nil pointer, which no later nil test catches, so without this the
 // failure moves from a returned error here to a nil-receiver panic on the first
 // ceiling read inside authMiddleware.
-func NewServer(stores *store.Store, profile *config.Profile, secret string, internalAPI http.Handler) (*Server, error) {
+func NewServer(stores *store.Store, profile *config.Profile, secret string, internalAPI http.Handler, licenses *enterprise.LicenseService, checkProjectLimit ProjectLimitCheck) (*Server, error) {
 	if stores == nil {
 		return nil, errors.New("store is required")
 	}
@@ -85,10 +116,39 @@ func NewServer(stores *store.Store, profile *config.Profile, secret string, inte
 	s.findUnapprovableStep = func(ctx context.Context, workspace, issueName string) (*review.UnapprovableStep, error) {
 		return review.FindUnapprovableStep(ctx, stores, workspace, issueName)
 	}
+	s.maskingSkipsUnactivated = maskingSkipsUnactivatedUnder(licenses)
+	s.checkFeature = licenses.IsFeatureEnabled
+	s.checkProjectLimit = checkProjectLimit
 	return s, nil
 }
 
+// instanceLicense is what the instance entry reads of a workspace's license.
+type instanceLicense interface {
+	IsFeatureEnabled(ctx context.Context, workspaceID string, f v1pb.PlanFeature) error
+	IsUnifiedInstanceLicense(ctx context.Context, workspaceID string) bool
+}
+
+func maskingSkipsUnactivatedUnder(licenses instanceLicense) func(ctx context.Context, workspace string) bool {
+	return func(ctx context.Context, workspace string) bool {
+		return licenses.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING) == nil &&
+			!licenses.IsUnifiedInstanceLicense(ctx, workspace)
+	}
+}
+
+// sessionTimeouts are how long a session may sit idle and how long a tool call
+// waits for a form's answer.
+type sessionTimeouts struct {
+	idle       time.Duration
+	formAnswer time.Duration
+}
+
 func newServerWithStore(stores serverStore, profile *config.Profile, secret string, internalAPI http.Handler) (*Server, error) {
+	return newServerWithTimeouts(stores, profile, secret, internalAPI, sessionTimeouts{idle: mcpSessionIdleTimeout, formAnswer: formAnswerTimeout})
+}
+
+// newServerWithTimeouts builds the server with the given session timeouts, so
+// tests can shorten them without leaving the production construction.
+func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret string, internalAPI http.Handler, timeouts sessionTimeouts) (*Server, error) {
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "bytebase",
 		Version: profile.Version,
@@ -107,6 +167,15 @@ func newServerWithStore(stores serverStore, profile *config.Profile, secret stri
 		secret:         secret,
 		openAPIIndex:   openAPIIndex,
 		internalClient: newInternalAPIClient(internalAPI),
+		// Until NewServer binds the license, the form warns whenever an
+		// instance is not activated.
+		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
+		// Until then the handlers alone check the license.
+		checkFeature: func(context.Context, string, v1pb.PlanFeature) error { return nil },
+		checkProjectLimit: func(context.Context, string, *storepb.MCPSetting, string, proto.Message) error {
+			return nil
+		},
+		timeouts: timeouts,
 	}
 	s.registerTools()
 
@@ -138,11 +207,25 @@ func newServerWithStore(stores serverStore, profile *config.Profile, secret stri
 	// DEFER: no tool-level statement cap, so an oversized body is refused by the
 	// transport with no code, size or remedy; upgrade when a caller reports it,
 	// or when a multi-file CreateRelease needs more than the cap.
+	//
+	// SessionTimeout closes a session once it has gone that long with no POST
+	// in flight. A GET, new or held open, does not reset the clock. The MCP spec
+	// only says clients SHOULD send DELETE, so a client may leave without one.
+	// Each session it leaves holds a goroutine and its state, and with a zero
+	// timeout the SDK keeps them until the process exits (BYT-10375). The
+	// abandoned sessions held at once are about the abandonment rate times this
+	// timeout. A client that returns after expiry gets 404 and must initialize
+	// again, as the spec requires.
+	//
+	// The session closes only once its in-flight calls return. Until then the
+	// SDK keeps it, and a call that arrives gets 200 and an empty stream, not
+	// the 404.
 	streamable := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return s.mcpServer
 	}, &mcp.StreamableHTTPOptions{
 		DisableLocalhostProtection: true,
 		MaxRequestBodyBytes:        maxMCPRequestBodyBytes,
+		SessionTimeout:             timeouts.idle,
 	})
 
 	// Refresh per-request metadata that would otherwise be frozen at session
@@ -156,6 +239,7 @@ func newServerWithStore(stores serverStore, profile *config.Profile, secret stri
 	mcpServer.AddReceivingMiddleware(liveRequestMetadata)
 	mcpServer.AddReceivingMiddleware(nameSignedInAccount)
 	mcpServer.AddReceivingMiddleware(askInChatWithoutForm)
+	mcpServer.AddSendingMiddleware(expireUnansweredForms(timeouts.formAnswer))
 
 	// Pin each session to the identity it was opened with. The SDK captures
 	// TokenInfo.UserID when a session is created and rejects later requests
@@ -164,7 +248,9 @@ func newServerWithStore(stores serverStore, profile *config.Profile, secret stri
 	// check is inert, and since tool handlers run on the initialize request's
 	// context, a substituted-but-valid bearer would be admitted while the tool
 	// executed under the session's original identity.
-	s.httpHandler = mcpauth.RequireBearerToken(s.verifySessionBinding, nil)(refuseSessionlessProtocol(streamable))
+	s.httpHandler = observeTransportErrors(
+		mcpauth.RequireBearerToken(s.verifySessionBinding, nil)(refuseSessionlessProtocol(streamable)),
+	)
 
 	return s, nil
 }
@@ -183,7 +269,125 @@ const (
 
 	// maxMCPRequestBodyBytes is documented at the handler that applies it.
 	maxMCPRequestBodyBytes = 4 << 20
+
+	// mcpSessionIdleTimeout is documented at the handler that applies it.
+	mcpSessionIdleTimeout = time.Hour
+
+	// formAnswerTimeout bounds the wait for a form's answer. It is longer than
+	// confirmationLifetime, so a confirmation accepted after that still reaches
+	// the tool, which reports it stale, instead of failing with the SDK's raw
+	// error. It must stay below mcpSessionIdleTimeout, so that no wait for an
+	// abandoned form is left to hold a closing session (see SessionTimeout at
+	// the handler).
+	formAnswerTimeout = confirmationLifetime + time.Minute
+
+	sessionHashPrefixLen = 8
 )
+
+// statusRecorder records the HTTP status code written by a downstream handler
+// while implementing Unwrap and Flush so SSE streaming and http.ResponseController
+// keep working unchanged.
+type statusRecorder struct {
+	http.ResponseWriter
+	status      int
+	wroteHeader bool
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	if !r.wroteHeader && (code < 100 || code >= 200) {
+		r.status = code
+		r.wroteHeader = true
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(p []byte) (int, error) {
+	if !r.wroteHeader {
+		r.status = http.StatusOK
+		r.wroteHeader = true
+	}
+	return r.ResponseWriter.Write(p)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
+func (r *statusRecorder) Flush() {
+	if !r.wroteHeader {
+		r.status = http.StatusOK
+		r.wroteHeader = true
+	}
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// hashPrefix returns up to the first 8 characters of the SHA-256 base64url hash
+// of raw, or "" when raw is empty.
+func hashPrefix(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	hash := auth.HashToken(raw)
+	if len(hash) <= sessionHashPrefixLen {
+		return hash
+	}
+	return hash[:sessionHashPrefixLen]
+}
+
+// observeTransportErrors logs 4xx/5xx responses written directly by the MCP
+// HTTP transport and bearer-binding wrapper (echo.WrapHandler returns nil, so
+// Echo's request error logger does not see them).
+func observeTransportErrors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{
+			ResponseWriter: w,
+			status:         http.StatusOK,
+		}
+		next.ServeHTTP(rec, r)
+
+		if rec.status < http.StatusBadRequest {
+			return
+		}
+		protocolVersion := r.Header.Get("MCP-Protocol-Version")
+		// refuseSessionlessProtocol already logged this downgrade probe at debug level.
+		if rec.status == http.StatusBadRequest && protocolVersion >= sessionlessProtocolVersion {
+			return
+		}
+
+		ctx := r.Context()
+		sessionID := r.Header.Get("Mcp-Session-Id")
+		attrs := []slog.Attr{
+			slog.String("method", r.Method),
+			slog.Int("status", rec.status),
+			slog.Bool("has_session_id", sessionID != ""),
+		}
+		if sessionID != "" {
+			attrs = append(attrs, slog.String("session_hash", hashPrefix(sessionID)))
+		}
+		if clientID := getOAuth2ClientID(ctx); clientID != "" {
+			attrs = append(attrs, slog.String("client_id", clientID))
+		}
+		if workspace := getWorkspaceID(ctx); workspace != "" {
+			attrs = append(attrs, slog.String("workspace", workspace))
+		}
+		if principal := getUserEmail(ctx); principal != "" {
+			attrs = append(attrs, slog.String("principal", principal))
+		}
+		if protocolVersion != "" {
+			attrs = append(attrs, slog.String("protocol_version", protocolVersion))
+		}
+		if ua := r.UserAgent(); ua != "" {
+			attrs = append(attrs, slog.String("user_agent", ua))
+		}
+		level := slog.LevelWarn
+		if rec.status >= http.StatusInternalServerError {
+			level = slog.LevelError
+		}
+		slog.LogAttrs(ctx, level, "MCP transport request failed", attrs...)
+	})
+}
 
 // negotiateLegacyProtocol keeps a session's recorded revision equal to the one
 // its handshake answered.
@@ -241,15 +445,31 @@ func askInChatWithoutForm(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
+// expireUnansweredForms ends a tool call's wait for a form's answer after
+// timeout. Both forms, a write confirmation and a database choice, reach the
+// client as an elicitation the SDK sends through this middleware.
+func expireUnansweredForms(timeout time.Duration) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if _, isElicitation := req.GetParams().(*mcp.ElicitParams); !isElicitation {
+				return next(ctx, method, req)
+			}
+			ctx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			return next(ctx, method, req)
+		}
+	}
+}
+
 // refuseSessionlessProtocol rejects requests announcing that revision or newer.
 //
 // The SDK refuses it for every method but server/discover, and answers discover
 // by opening a session: discover fills in InitializeParams, the field the
 // cleanup checks before closing a session nobody adopted, while a session ID is
 // returned only on an initialize response. The client never learns that ID and
-// never deletes it, and no SessionTimeout is set, so each connect would strand
-// one session for the process's life. Clients fall back to the initialize
-// handshake on any discover error, which is the path they take here anyway.
+// never deletes it, so each connect would strand one session until the idle
+// timeout closes it. Clients fall back to the initialize handshake on any
+// discover error, which is the path they take here anyway.
 //
 // DEFER: refuses the revision whole; upgrade when the transport can serve it.
 func refuseSessionlessProtocol(next http.Handler) http.Handler {
@@ -281,6 +501,7 @@ func (s *Server) registerTools() {
 	s.registerCallTool()
 	s.registerQueryTool()
 	s.registerSchemaTool()
+	s.registerGitOpsWorkflowTool()
 	s.registerChangeTool()
 	s.registerDecideIssueTool()
 	s.registerSetJustInTimeAccessTool()
@@ -331,17 +552,17 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		// Extract Authorization header
 		authHeader := c.Request().Header.Get("Authorization")
 		if authHeader == "" {
-			return s.unauthorized(c, "authorization required")
+			return s.unauthorized(c, slog.LevelDebug, "missing_authorization", "authorization required", mcpAuthIdentity{})
 		}
 
 		// Validate Bearer format
 		parts := strings.Fields(authHeader)
 		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
-			return s.unauthorized(c, "authorization header format must be Bearer {token}")
+			return s.unauthorized(c, slog.LevelWarn, "invalid_authorization_format", "authorization header format must be Bearer {token}", mcpAuthIdentity{})
 		}
 		tokenStr := parts[1]
 		if _, revoked := s.revokedAccessTokens.Load(tokenStr); revoked {
-			return s.unauthorized(c, "token revoked")
+			return s.unauthorized(c, slog.LevelWarn, "token_revoked", "token revoked", mcpAuthIdentity{})
 		}
 
 		// Parse and validate JWT
@@ -356,21 +577,31 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			return nil, errors.New("invalid token key id")
 		})
 		if err != nil {
-			if strings.Contains(err.Error(), "expired") {
-				return s.unauthorized(c, "token expired")
+			// Extract identity claims only after signature verification succeeded;
+			// forged tokens must never populate log attribution fields.
+			if errors.Is(err, jwt.ErrTokenExpired) && !errors.Is(err, jwt.ErrTokenSignatureInvalid) {
+				return s.unauthorized(c, slog.LevelInfo, "token_expired", "token expired", verifiedAuthIdentity(claims))
 			}
-			return s.unauthorized(c, "invalid token")
+			if strings.Contains(err.Error(), "expired") {
+				return s.unauthorized(c, slog.LevelWarn, "invalid_token", "token expired", mcpAuthIdentity{})
+			}
+			return s.unauthorized(c, slog.LevelWarn, "invalid_token", "invalid token", mcpAuthIdentity{})
 		}
 
 		if !token.Valid {
-			return s.unauthorized(c, "invalid token")
+			return s.unauthorized(c, slog.LevelWarn, "invalid_token", "invalid token", mcpAuthIdentity{})
 		}
 
 		identity, errMsg := extractTokenIdentity(claims)
 		if errMsg != "" {
-			return s.unauthorized(c, errMsg)
+			return s.unauthorized(c, slog.LevelWarn, tokenIdentityRejectReason(errMsg), errMsg, verifiedAuthIdentity(claims))
 		}
 		sub, clientID, workspaceID, aud := identity.sub, identity.clientID, identity.workspaceID, identity.aud
+		if audienceMatches(aud, auth.AccessTokenAudience) {
+			if _, err := auth.AccessTokenExpiry(claims); err != nil {
+				return s.unauthorized(c, slog.LevelInfo, "token_expired", "token expired", verifiedAuthIdentity(claims))
+			}
+		}
 		allowed, err := s.audienceAllowed(c.Request().Context(), aud, workspaceID)
 		if err != nil {
 			// Infra failure reading the trusted config, not a verdict on the
@@ -380,7 +611,11 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			return echo.NewHTTPError(http.StatusServiceUnavailable, "cannot verify token audience; retry shortly")
 		}
 		if !allowed {
-			return s.unauthorized(c, "invalid token: audience mismatch")
+			return s.unauthorized(c, slog.LevelWarn, "audience_mismatch", "invalid token: audience mismatch", mcpAuthIdentity{
+				clientID:  clientID,
+				workspace: workspaceID,
+				principal: sub,
+			})
 		}
 
 		// Establish the delegated identity that carries this request's principal
@@ -705,16 +940,76 @@ func audienceMatches(aud any, want string) bool {
 	return false
 }
 
+type mcpAuthIdentity struct {
+	clientID  string
+	workspace string
+	principal string
+}
+
+func verifiedAuthIdentity(claims jwt.MapClaims) mcpAuthIdentity {
+	var id mcpAuthIdentity
+	if sub, ok := claims["sub"].(string); ok {
+		id.principal = sub
+	}
+	if clientID, ok := claims["client_id"].(string); ok {
+		id.clientID = clientID
+	}
+	if workspaceID, ok := claims["workspace_id"].(string); ok {
+		id.workspace = workspaceID
+	}
+	return id
+}
+
+func tokenIdentityRejectReason(errMsg string) string {
+	switch errMsg {
+	case "invalid token: missing subject":
+		return "missing_subject"
+	case "invalid token: missing audience":
+		return "missing_audience"
+	case "invalid token: missing workspace":
+		return "missing_workspace"
+	default:
+		return "invalid_token"
+	}
+}
+
+func logMCPAuthRejected(r *http.Request, level slog.Level, reason string, id mcpAuthIdentity) {
+	sessionID := r.Header.Get("Mcp-Session-Id")
+	attrs := []slog.Attr{
+		slog.String("method", r.Method),
+		slog.Int("status", http.StatusUnauthorized),
+		slog.String("reason", reason),
+		slog.Bool("has_session_id", sessionID != ""),
+	}
+	if sessionID != "" {
+		attrs = append(attrs, slog.String("session_hash", hashPrefix(sessionID)))
+	}
+	if id.clientID != "" {
+		attrs = append(attrs, slog.String("client_id", id.clientID))
+	}
+	if id.workspace != "" {
+		attrs = append(attrs, slog.String("workspace", id.workspace))
+	}
+	if id.principal != "" {
+		attrs = append(attrs, slog.String("principal", id.principal))
+	}
+	if ua := r.UserAgent(); ua != "" {
+		attrs = append(attrs, slog.String("user_agent", ua))
+	}
+	slog.LogAttrs(r.Context(), level, "MCP auth rejected", attrs...)
+}
+
 // unauthorized writes a 401 with an RFC 9728 / MCP-authorization-spec
 // WWW-Authenticate header so compliant MCP clients can auto-discover the
 // authorization server. The header references the host-global protected
 // resource metadata endpoint (served by the oauth2 package).
-func (s *Server) unauthorized(c *echo.Context, errDescription string) error {
+func (s *Server) unauthorized(c *echo.Context, level slog.Level, reason, errDescription string, id mcpAuthIdentity) error {
 	resourceMetadataURL, err := s.buildResourceMetadataURL(c)
 	if err != nil {
 		slog.Error("failed to resolve external URL for MCP discovery", log.BBError(err))
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "OAuth2 discovery is unavailable").Wrap(err)
 	}
+	logMCPAuthRejected(c.Request(), level, reason, id)
 	c.Response().Header().Set(
 		"WWW-Authenticate",
 		fmt.Sprintf(

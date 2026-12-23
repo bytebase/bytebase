@@ -10,17 +10,18 @@ import type { Database } from "@/types/proto-es/v1/database_service_pb";
 // Captured props from the mocked Combobox — inspected/driven by each test.
 type ComboProps = {
   multiple?: boolean;
+  options: {
+    value: string;
+    label: string;
+    disabled?: boolean;
+    render?: (keyword: string) => ReactNode;
+  }[];
   value: string | string[];
   onChange: (v: string | string[]) => void;
   onSearch?: (q: string) => void | Promise<void>;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void | Promise<void>;
-  options: {
-    value: string;
-    label: string;
-    render?: (keyword: string) => ReactNode;
-  }[];
   renderValue?: (opt: { value: string; label: string }) => unknown;
 };
 const combo: { props?: ComboProps } = {};
@@ -205,6 +206,57 @@ describe("DatabaseSelect — multi mode", () => {
         parent: "projects/p",
         filter: expect.objectContaining({ query: "" }),
       })
+    );
+    unmount();
+  });
+
+  test("with an initial page, lists it and fetches nothing until a search", async () => {
+    const dbA = db("instances/i/databases/a");
+    const { unmount } = render(
+      <DatabaseSelect
+        multiple
+        value={[]}
+        onChange={vi.fn()}
+        projectName="projects/p"
+        initialPage={{ items: [dbA], nextPageToken: "page-2" }}
+      />
+    );
+    await flush();
+
+    expect(mocks.fetchDatabases).not.toHaveBeenCalled();
+    expect(combo.props?.options.map((option) => option.value)).toEqual([
+      dbA.name,
+    ]);
+    expect(combo.props?.hasMore).toBe(true);
+
+    await act(async () => {
+      await combo.props?.onSearch?.("");
+    });
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  test("with an initial page, a change of project still loads", async () => {
+    const initialPage = { items: [db("instances/i/databases/a")] };
+    const select = (projectName: string) => (
+      <DatabaseSelect
+        multiple
+        value={[]}
+        onChange={vi.fn()}
+        projectName={projectName}
+        initialPage={initialPage}
+      />
+    );
+    const { rerender, unmount } = render(select("projects/p"));
+    await flush();
+    expect(mocks.fetchDatabases).not.toHaveBeenCalled();
+
+    rerender(select("projects/q"));
+    await flush();
+
+    expect(mocks.fetchDatabases).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchDatabases).toHaveBeenCalledWith(
+      expect.objectContaining({ parent: "projects/q" })
     );
     unmount();
   });
@@ -501,6 +553,62 @@ describe("DatabaseSelect — single mode (regression guard for Sync Schema)", ()
       "instances/i/databases/deeplink",
       expect.objectContaining({ effectiveEnvironment: "environments/prod" })
     );
+    unmount();
+  });
+});
+
+describe("DatabaseSelect — requireEnvironment", () => {
+  const archive = db("instances/i/databases/archive", "");
+
+  test("lists a database with no environment as pickable by default", async () => {
+    mocks.fetchDatabases.mockResolvedValue({
+      databases: [db("instances/i/databases/shop"), archive],
+      nextPageToken: "",
+    });
+    const { unmount } = render(
+      <DatabaseSelect
+        multiple
+        value={[]}
+        onChange={vi.fn()}
+        projectName="projects/p"
+      />
+    );
+    await flush();
+
+    expect(combo.props?.options.map((o) => o.disabled)).toEqual([
+      false,
+      false,
+    ]);
+    unmount();
+  });
+
+  test("disables a database with no environment and says so", async () => {
+    mocks.fetchDatabases.mockResolvedValue({
+      databases: [db("instances/i/databases/shop"), archive],
+      nextPageToken: "",
+    });
+    const { unmount } = render(
+      <DatabaseSelect
+        multiple
+        requireEnvironment
+        value={[]}
+        onChange={vi.fn()}
+        projectName="projects/p"
+      />
+    );
+    await flush();
+
+    expect(combo.props?.options.map((o) => [o.value, o.disabled])).toEqual([
+      ["instances/i/databases/shop", false],
+      ["instances/i/databases/archive", true],
+    ]);
+    const option = render(
+      combo.props?.options[1].render?.("") as ReactElement
+    );
+    expect(option.container.textContent).toContain(
+      "database.select-no-environment"
+    );
+    option.unmount();
     unmount();
   });
 });

@@ -26,6 +26,263 @@ const issueCommentDraft = {
 const ddlAnswer = "I suggest:\n\n```sql\nCREATE TABLE notes (id INT);\n```";
 
 describe("response actions", () => {
+  test("offers only the latest current-run approval draft and preserves secondary actions", () => {
+    const action = { kind: "draft-approval-rule", draftId: "approval-2" };
+    const marker = { kind: "sql-editor-block", blockIndex: 0 };
+    expect(normalizeAgentResponseActions([action, followUp, marker])).toEqual([
+      action,
+      followUp,
+      marker,
+    ]);
+    expect(acceptAgentResponseActions([action, followUp], [])).toEqual([
+      followUp,
+    ]);
+    expect(
+      acceptAgentResponseActions(
+        [open, followUp, marker],
+        [open.target],
+        undefined,
+        [],
+        [],
+        [],
+        ["approval-1", "approval-2"]
+      )
+    ).toEqual([action, followUp, marker]);
+    expect(
+      acceptAgentResponseActions(
+        [{ ...action, draftId: "approval-1" }, followUp],
+        [],
+        undefined,
+        [],
+        [],
+        [],
+        ["approval-2"]
+      )
+    ).toEqual([action, followUp]);
+    expect(
+      acceptAgentResponseActions(
+        [action, followUp],
+        [],
+        undefined,
+        [],
+        [],
+        [],
+        ["approval-2", "invalid draft ID"]
+      )
+    ).toEqual([followUp]);
+    for (const fields of [
+      { target: { kind: "open-global-masking" } },
+      { source: "REQUEST_ACCESS" },
+      { roles: ["roles/workspaceDBA"] },
+      { project: "projects/other" },
+    ]) {
+      expect(normalizeAgentResponseActions([{ ...action, ...fields }])).toEqual(
+        []
+      );
+    }
+  });
+
+  test("normalizes additive SQL markers independently when primary and Continue slots are full", () => {
+    const marker = (blockIndex: number) => ({
+      kind: "sql-editor-block",
+      blockIndex,
+    });
+    const more = [
+      { kind: "continue", prompt: "How should I test it?" },
+      { kind: "continue", prompt: "What should I check next?" },
+    ];
+    const actions = [
+      open,
+      followUp,
+      ...more,
+      marker(-1),
+      marker(0),
+      marker(0),
+      marker(1.5),
+      { ...marker(1), sql: "SELECT 1" },
+      marker(2),
+      marker(3),
+      marker(4),
+      marker(5),
+    ];
+    const expected = [
+      open,
+      followUp,
+      ...more,
+      marker(0),
+      marker(2),
+      marker(3),
+      marker(4),
+    ];
+    expect(normalizeAgentResponseActions(actions)).toEqual(expected);
+    expect(acceptAgentResponseActions(actions, [open.target])).toEqual(
+      expected
+    );
+    expect(
+      acceptAgentResponseActions(actions, [open.target], undefined, ["draft"])
+    ).toEqual([
+      { kind: "draft-masking-rule", draftId: "draft" },
+      ...expected.slice(1),
+    ]);
+  });
+
+  test("normalizes runtime SQL fix actions without accepting model-provided IDs", () => {
+    const action = { kind: "review-sql-fix", draftId: "sql-fix-1" };
+    expect(normalizeAgentResponseActions([action, followUp])).toEqual([
+      action,
+      followUp,
+    ]);
+    expect(acceptAgentResponseActions([action, followUp], [])).toEqual([
+      followUp,
+    ]);
+    expect(
+      normalizeAgentResponseActions([{ ...action, sql: "SELECT 1" }])
+    ).toEqual([]);
+    expect(
+      normalizeAgentResponseActions([{ ...action, project: "projects/sample" }])
+    ).toEqual([]);
+  });
+
+  test("offers only a prepared current-run semantic type draft", () => {
+    const action = { kind: "draft-semantic-type", draftId: "semantic-2" };
+    expect(normalizeAgentResponseActions([action, followUp])).toEqual([
+      action,
+      followUp,
+    ]);
+    expect(acceptAgentResponseActions([action, followUp], [])).toEqual([
+      followUp,
+    ]);
+    expect(
+      acceptAgentResponseActions(
+        [open, followUp],
+        [open.target],
+        undefined,
+        [],
+        [],
+        ["semantic-1", "semantic-2"]
+      )
+    ).toEqual([action, followUp]);
+    expect(
+      normalizeAgentResponseActions([
+        { ...action, algorithm: { salt: "secret" } },
+      ])
+    ).toEqual([]);
+  });
+  test("offers only the latest current-run exemption draft instead of a competing settings link", () => {
+    const action = { kind: "draft-masking-exemption", draftId: "exemption-2" };
+    expect(normalizeAgentResponseActions([action, followUp])).toEqual([
+      action,
+      followUp,
+    ]);
+    expect(acceptAgentResponseActions([action, followUp], [])).toEqual([
+      followUp,
+    ]);
+    expect(
+      acceptAgentResponseActions(
+        [open, followUp],
+        [open.target],
+        undefined,
+        [],
+        ["exemption-1", "exemption-2"]
+      )
+    ).toEqual([action, followUp]);
+    expect(
+      acceptAgentResponseActions(
+        [action, followUp],
+        [],
+        undefined,
+        [],
+        ["invalid draft ID"]
+      )
+    ).toEqual([followUp]);
+    expect(
+      normalizeAgentResponseActions([
+        { ...action, members: ["user:member@example.com"] },
+      ])
+    ).toEqual([]);
+  });
+
+  test("accepts only a masking draft prepared in the current run", () => {
+    const action = { kind: "draft-masking-rule", draftId: "draft-1" };
+    expect(normalizeAgentResponseActions([action])).toEqual([action]);
+    expect(
+      normalizeAgentResponseActions([
+        {
+          ...action,
+          project: "",
+          database: "",
+          issue: "",
+          comment: "",
+          prompt: "",
+          target: {},
+        },
+      ])
+    ).toEqual([action]);
+    expect(acceptAgentResponseActions([action], [], undefined, [])).toEqual([]);
+    expect(
+      acceptAgentResponseActions([action], [], undefined, ["draft-1"])
+    ).toEqual([action]);
+    expect(
+      normalizeAgentResponseActions([{ ...action, condition: "true" }])
+    ).toEqual([]);
+    expect(normalizeAgentResponseActions([{ ...action, draftId: "" }])).toEqual(
+      []
+    );
+  });
+
+  test.each([
+    { proposed: undefined },
+    { proposed: [] },
+    { proposed: [followUp] },
+    {
+      proposed: [
+        { kind: "draft-masking-rule", draftId: "invented-draft" },
+        followUp,
+      ],
+    },
+    { proposed: [open, followUp] },
+    { proposed: [planDraft, followUp] },
+    { proposed: [issueCommentDraft, followUp] },
+  ])(
+    "offers the prepared masking draft independently of proposed actions: $proposed",
+    ({ proposed }) => {
+      expect(
+        acceptAgentResponseActions(proposed, [open.target], undefined, [
+          "prepared-draft",
+        ])
+      ).toEqual([
+        { kind: "draft-masking-rule", draftId: "prepared-draft" },
+        ...(proposed?.includes(followUp) ? [followUp] : []),
+      ]);
+    }
+  );
+
+  test("offers only the latest observed masking draft", () => {
+    expect(
+      acceptAgentResponseActions(
+        [{ kind: "draft-masking-rule", draftId: "earlier-draft" }, followUp],
+        [],
+        undefined,
+        ["earlier-draft", "latest-draft"]
+      )
+    ).toEqual([
+      { kind: "draft-masking-rule", draftId: "latest-draft" },
+      followUp,
+    ]);
+  });
+
+  test("does not recover masking drafts from an invalid or absent latest ID", () => {
+    const proposed = [
+      { kind: "draft-masking-rule", draftId: "earlier-draft" },
+      followUp,
+    ];
+    for (const observed of [[], ["earlier-draft", "invalid draft id"]]) {
+      expect(
+        acceptAgentResponseActions(proposed, [], undefined, observed)
+      ).toEqual([followUp]);
+    }
+  });
+
   test("accepts one typed Open and one unsent Continue action", () => {
     expect(normalizeAgentResponseActions([open, followUp])).toEqual([
       open,

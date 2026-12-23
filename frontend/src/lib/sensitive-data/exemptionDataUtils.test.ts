@@ -36,6 +36,7 @@ import {
   generateGrantTitle,
   getConditionExpression,
   groupByMember,
+  hasMultipleClassificationLevels,
   parseClassificationLevel,
   parseExpirationTimestamp,
 } from "./exemptionDataUtils";
@@ -114,6 +115,23 @@ describe("parseClassificationLevel", () => {
       "resource.classification_level <= 10"
     );
     expect(result).toEqual({ operator: "<=", value: 10 });
+  });
+
+  test("returns undefined for several distinct bounds", () => {
+    const expr =
+      "resource.classification_level > 0 && resource.classification_level <= 2";
+    expect(parseClassificationLevel(expr)).toBeUndefined();
+    expect(hasMultipleClassificationLevels(expr)).toBe(true);
+  });
+
+  test("treats a bound repeated across OR branches as one", () => {
+    const expr =
+      '(resource.database == "a" && resource.classification_level <= 3) || (resource.database == "b" && resource.classification_level <= 3)';
+    expect(parseClassificationLevel(expr)).toEqual({
+      operator: "<=",
+      value: 3,
+    });
+    expect(hasMultipleClassificationLevels(expr)).toBe(false);
   });
 });
 
@@ -212,6 +230,21 @@ describe("groupByMember", () => {
     expect(result[0].grants[1].description).toBe("Grant 1");
   });
 
+  test("shows the raw condition when a grant has a classification range", () => {
+    const conditionExpression =
+      'resource.database == "instances/i/databases/a" && resource.classification_level > 0 && resource.classification_level <= 2';
+    const [member] = groupByMember([
+      makeAccessUser({
+        databaseResources: [{ databaseFullName: "instances/i/databases/a" }],
+        conditionExpression,
+        rawExpression: conditionExpression,
+      }),
+    ]);
+    expect(member.grants[0].databaseResources).toBeUndefined();
+    expect(member.grants[0].classificationLevel).toBeUndefined();
+    expect(generateGrantTitle(member.grants[0])).toBe("Condition");
+  });
+
   test("separates different members", () => {
     const users: AccessUser[] = [
       makeAccessUser({ member: "user:alice@bytebase.com" }),
@@ -235,67 +268,6 @@ describe("groupByMember", () => {
 
     const result = groupByMember(users);
     expect(result[0].type).toBe("group");
-  });
-
-  test("computes neverExpires=true when any grant has no expiration", () => {
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: new Date("2026-04-15").getTime(),
-      }),
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: undefined,
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].neverExpires).toBe(true);
-  });
-
-  test("computes neverExpires=false when all grants have expiration", () => {
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: new Date("2026-04-15").getTime(),
-      }),
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: new Date("2026-06-30").getTime(),
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].neverExpires).toBe(false);
-  });
-
-  test("computes nearestExpiration as earliest timestamp", () => {
-    const apr = new Date("2026-04-15").getTime();
-    const jun = new Date("2026-06-30").getTime();
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: jun,
-      }),
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-        expirationTimestamp: apr,
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].nearestExpiration).toBe(apr);
-  });
-
-  test("nearestExpiration is undefined when no grants have expiration", () => {
-    const users: AccessUser[] = [
-      makeAccessUser({
-        member: "user:admin@bytebase.com",
-      }),
-    ];
-
-    const result = groupByMember(users);
-    expect(result[0].nearestExpiration).toBeUndefined();
   });
 
   test("databaseNames has empty sentinel when no grants have databaseResources", () => {
@@ -1045,7 +1017,7 @@ describe("generateGrantTitle", () => {
 // BYT-9788 — composite (OR) exemption precedence & read-path round-trip
 //
 // `&&` binds tighter than `||` in CEL, and the backend evaluates with stock
-// cel-go (backend/api/v1/masking_evaluator.go), so a masking exemption that ORs
+// cel-go (backend/component/query/masking_evaluator.go), so a masking exemption that ORs
 // several resources and ANDs a request.time bound must wrap the OR-group —
 //   request.time < T && ((c1) || (c2))
 // otherwise the expiry binds only to the last branch. PR #20683 (create page)

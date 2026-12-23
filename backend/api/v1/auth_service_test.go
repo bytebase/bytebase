@@ -230,7 +230,7 @@ func TestLegacyMFATempTokenDefaultsToPasswordLoginAuthMethod(t *testing.T) {
 	t.Parallel()
 	const secret = "test-secret"
 
-	token, err := auth.GenerateMFATempToken("user@example.com", secret, time.Minute)
+	token, err := auth.GenerateMFATempTokenWithLoginMethod("user@example.com", "", secret, time.Minute)
 	require.NoError(t, err)
 
 	email, method, err := loginAuthMethodFromMFATempToken(token, secret)

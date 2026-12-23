@@ -2,18 +2,20 @@
   "add-or-remove-rules": "ルールを追加または削除する",
   "add-rules": "ルールを追加する",
   "ai-review": {
-    "ai-off": "ワークスペースで AI が無効になっているため、AI レビューは実行されません。",
+    "ai-off": "ワークスペースで AI が無効になっているため、AI SQL レビューは実行されません。",
+    "comments-description": "AI モデルが Issue（下書きを含む）の SQL をレビューし、見つけたリスクをコメントします。すべてのコメントが解決されるまで、ロールアウトはブロックされます。",
     "description": "AI モデルが Issue の SQL をレビューし、標準ルールでは検出できないリスクを見つけます。",
     "enable": {
       "description": "レビューのたびにステートメントの原文が AI プロバイダーに送信され、対象データベースのスキーマとテーブルの統計情報も送信される場合があります。データベースの行は読み取りません。",
       "self": "AI で変更をレビューする"
     },
     "policy": {
+      "ai-review-policy": "AI SQL レビューポリシー",
       "cannot-clear": "ロールにポリシーの削除権限がないため、このポリシーを空にできません。",
       "description": "このポリシーは、データベース変更をレビューするときに AI が確認する内容を定義します。ワークスペース内のすべてのプロジェクトに適用され、各プロジェクトは独自のポリシーを追加できます。",
       "load-failed": "レビューポリシーを読み込めませんでした。",
       "none": "レビューポリシーはありません。",
-      "paused": "このポリシーは一時停止中のため、AI レビューでは使用されません。",
+      "paused": "このポリシーは一時停止中のため、AI SQL レビューでは使用されません。",
       "placeholder": "例:\n100 万行を超えるテーブルで書き込みをブロックするスキーマ変更を報告する。\nすべての外部キーの列にインデックスを必須とする。\n新しいテーブルには created_at 列と updated_at 列を必須とする。",
       "project-description": "任意のプロジェクト固有のポリシーです。ワークスペースポリシーに追加され、競合する場合は優先されます。",
       "project-none": "プロジェクトポリシーはありません。",
@@ -21,10 +23,11 @@
       "project-self": "プロジェクトの追加ポリシー",
       "remove-only": "このポリシーは削除できますが、変更はできません。削除するにはテキストを空にしてください。",
       "self": "レビューポリシー",
+      "standard-rules-hint": "AI SQL レビューは標準ルールのチェックを繰り返さず、オフのルールもチェックしません。それでも AI SQL レビューにチェックさせるには、「すべての UPDATE に WHERE 句が必要」のようにポリシーに明記してください。",
       "too-large": "ポリシーのサイズは {{size}} バイトで、上限の {{limit}} バイトを超えています。短くしてから保存してください。"
     },
-    "project-description": "AI レビューはワークスペースで設定されます。以下で任意のプロジェクト固有のポリシーを追加できます。",
-    "self": "AI レビュー",
+    "project-description": "AI SQL レビューはワークスペースで設定されます。以下で任意のプロジェクト固有のポリシーを追加できます。",
+    "self": "AI SQL レビュー",
     "set-for-workspace": "ワークスペース レベルで管理されます。",
     "turn-on-ai": "AI を有効にする",
     "view-workspace-setting": "ワークスペースの AI 設定を表示"
@@ -36,6 +39,7 @@
     "label-project": "SQL レビューポリシーは、選択したプロジェクト内のすべてのデータベースに影響します。環境の SQL レビューポリシーは無視されます。",
     "no-linked-resources": "リソースのバインドはありません",
     "override-warning": "次のリソースは、他の SQL レビューポリシーにバインドされています。 \"{{button}}\" をクリックすると設定が上書きされます。",
+    "overwrite-bindings": "リソースの関連付けを上書き",
     "self": "リソースにバインドする"
   },
   "category": {
@@ -63,42 +67,18 @@
     "configure-rule": {
       "change-template": "テンプレートの変更",
       "confirm-override-description": "以前のルールは上書きされます",
+      "confirm-override-title": "現在のルールを置き換えますか？",
       "name": "ルールを設定する"
     }
   },
   "delete": "SQL レビューポリシーの削除",
   "delete-description": "SQL レビューポリシーとそのすべてのルールは完全に削除されます。この操作は元に戻せません。",
-  "description": "SQL レビューポリシーは、さまざまな環境に対してさまざまな SQL lint ルールのセットを定義でき、チームが SQL のベスト プラクティスを採用し、さまざまなデータベースでスキーマの一貫性を制約するのに役立ちます。 DDL/DML を変更しようとしたり、SQL エディターを使用してデータをクエリしようとしたりすると、設定された SQL レビュールールによって対応する実行ステートメントがチェックされます。",
+  "delete-policy-title": "{{name}} を削除しますか？",
+  "description": "各 SQL 変更と SQL エディターのクエリをチェックするルールです。ポリシーは、アタッチされた環境またはプロジェクトに適用されます。",
   "disable-description": "このポリシーを無効にすると、関連付けられたリソースへのルール適用が停止されます。後で再度有効にすることができます。",
+  "disable-policy-title": "SQL レビューポリシー「{{name}}」を無効にしますか？",
   "disabled": "SQL レビューポリシーが無効になっています",
-  "enable-description": "このポリシーを有効にすると、関連付けられたリソースへのルール適用が開始されます。",
   "enabled-rules": "開かれたルールの数",
-  "engine": {
-    "bigquery": "BigQuery",
-    "cassandra": "Cassandra",
-    "clickhouse": "ClickHouse",
-    "cockroachdb": "CockroachDB",
-    "cosmosdb": "Cosmos DB",
-    "databricks": "Databricks",
-    "doris": "Doris",
-    "dynamodb": "DynamoDB",
-    "elasticsearch": "Elasticsearch",
-    "hive": "Hive",
-    "mariadb": "MariaDB",
-    "mongodb": "MongoDB",
-    "mssql": "SQL Server",
-    "mysql": "MySQL",
-    "oceanbase": "OceanBase",
-    "oracle": "Oracle",
-    "postgres": "PostgreSQL",
-    "redis": "Redis",
-    "redshift": "Redshift",
-    "snowflake": "Snowflake",
-    "spanner": "Spanner",
-    "starrocks": "StarRocks",
-    "tidb": "TiDB",
-    "trino": "Trino"
-  },
   "finding-code": {
     "dc101": "制約を削除する",
     "do101": "データを削除する",
@@ -143,18 +123,17 @@
   },
   "input-then-press-enter": "入力後、Enterを押して追加します",
   "level": {
-    "disabled": "無効化",
-    "error": "エラー",
-    "name": "エラーレベル",
-    "warning": "警告"
+    "name": "優先度"
   },
   "no-permission": "管理者または DBA のみが SQL レビューポリシーを作成または更新する権限を持っています。",
+  "policies": "ルールベースの SQL レビューポリシー",
   "policy-create-failed": "SQL レビューポリシーの作成に失敗しました",
   "policy-created": "SQL レビューポリシーが作成されました",
   "policy-removed": "SQL レビューポリシーが削除されました",
   "policy-update-failed": "レビューポリシーの更新に失敗しました。",
   "policy-updated": "SQL レビューポリシーが更新されました",
   "review-policy": "レビューポリシー",
+  "reviewer": "SQL レビュー",
   "rule": {
     "ADVICE_ONLINE_MIGRATION": {
       "component": {
@@ -794,8 +773,7 @@
       },
       "description": "このルールは、テーブルが保持できるデータ量を制限し、過剰なストレージ使用を防ぎます。",
       "title": "テキスト入力欄の文字数を制限する"
-    },
-    "self": "SQLレビュールール"
+    }
   },
   "select-all": "すべて選択",
   "select-review-rules": "SQL レビュールールを選択",
@@ -882,8 +860,7 @@
     "string-array-required": "{{rule}} に少なくとも 1 つの値を追加してください。"
   },
   "version-switch": {
-    "description": "dev ビルドのみ。標準ルールがすべてオフのプロジェクトではサーバーが V1 を実行し、それ以外では V2 を実行します。このブラウザーには選択したバージョンのページが表示されます。",
-    "self": "SQL レビューのバージョン",
+    "description": "このバッジはブラウザーで選択した UI バージョンを示します。実行されるレビューバージョンは、各プロジェクトで有効な標準ルールによって決まります。",
     "to-v1": {
       "confirm": "V1 に切り替える",
       "description": "ワークスペースの標準ルールをすべてオフにし、プランチェックで V1 の SQL レビューを実行します。標準ルールをカスタマイズしたプロジェクトはそのままです。",
@@ -893,6 +870,8 @@
       "confirm": "V2 に切り替える",
       "description": "ワークスペースの標準ルールをすべてオンにし、標準ルールのレビューが V1 の SQL レビューに置き換わります。",
       "title": "SQL レビュー V2 に切り替えますか？"
-    }
+    },
+    "v1": "SQL レビュー V1",
+    "v2": "SQL レビュー V2"
   }
 }

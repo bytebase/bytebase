@@ -1,17 +1,17 @@
 import { Check, Code2, Loader2, MessageSquareMore, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { MAIN_SCROLL_RESTORATION_ID } from "@/app/router/NavigationScrollRestoration";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useOnKeyChange } from "@/hooks/useOnKeyChange";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
@@ -19,6 +19,7 @@ import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
 import { Task_Status } from "@/types/proto-es/v1/rollout_service_pb";
 import { getRolloutStatus } from "@/utils";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
+import { useStageTitle } from "../PlanTable";
 import { getReviewBadge } from "../utils/reviewBadge";
 import { DeployBranch } from "./components/deploy/DeployBranch";
 import { PlanDetailChangesBranch } from "./components/PlanDetailChangesBranch";
@@ -26,13 +27,23 @@ import { PlanDetailDeployFuture } from "./components/PlanDetailDeployFuture";
 import { PlanDetailDeployWaiting } from "./components/PlanDetailDeployWaiting";
 import { PlanDetailHeader } from "./components/PlanDetailHeader";
 import { PlanDetailHeaderDetails } from "./components/PlanDetailHeaderDetails";
+import {
+  ReleaseFileViewerDock,
+  ReleaseFileViewerProvider,
+  VIEWER_DOCK_MIN_WIDTH,
+} from "./components/release/ReleaseFileViewer";
 import { PlanReviewSection } from "./components/review/PlanReviewSection";
+import { ReviewGateLabel } from "./components/review/ReviewGateLabel";
 import { useUnresolvedThreadTotal } from "./components/threads/useUnresolvedThreadCounts";
+import { useCommentLinkLanding } from "./hooks/useCommentLinkLanding";
 import { useIssueCommentThreadsSync } from "./hooks/useIssueCommentThreadsSync";
 import { usePlacementSync } from "./hooks/usePlacementSync";
 import { usePlanReviewState } from "./hooks/usePlanReviewState";
-import { SqlReviewV2Provider } from "./hooks/useSqlReviewV2";
+import { PlanSqlFixTargetProvider } from "./hooks/usePlanSqlFixTarget";
+import { PlanReviewProvider } from "./hooks/useSqlReviewV2";
 import { PlanDetailStoreProvider } from "./shared/stores/PlanDetailStoreProvider";
+import { usePlanDetailStore } from "./shared/stores/usePlanDetailStore";
+import { CommentLinkProvider } from "./shell/CommentLinkContext";
 import { planPhaseAnchorId } from "./shell/focusPhase";
 import { usePlanDetailPage } from "./shell/hooks/usePlanDetailPage";
 import {
@@ -47,6 +58,7 @@ import {
   buildReviewSummaryV2,
 } from "./utils/phaseSummary";
 import { rowNeedsAttention } from "./utils/planGates";
+import type { ReviewSummaryPart } from "./utils/reviewLabels";
 import { isReleaseBackedPlan } from "./utils/spec";
 
 type PhaseStatus = "completed" | "closed" | "active" | "future";
@@ -87,6 +99,9 @@ function ProjectPlanDetailPageInner({
   stageId?: string;
   taskId?: string;
 }) {
+  const leaveConfirmLayer = usePlanDetailStore(
+    (state) => state.pendingLeaveConfirmLayer
+  );
   const { t } = useTranslation();
   const [pageHost, setPageHost] = useState<HTMLDivElement | null>(null);
   // The sticky title row only shows its bottom border once content scrolls
@@ -104,6 +119,41 @@ function ProjectPlanDetailPageInner({
     scrollHost.addEventListener("scroll", onScroll, { passive: true });
     return () => scrollHost.removeEventListener("scroll", onScroll);
   }, [pageHost]);
+  // The page's width decides whether the file viewer docks as a column (D8);
+  // the title row's height and the scroll pane's height place that column.
+  const [header, setHeader] = useState<HTMLElement | null>(null);
+  const [layoutSize, setLayoutSize] = useState({
+    page: 0,
+    header: 0,
+    pane: 0,
+  });
+  useEffect(() => {
+    if (!pageHost) return;
+    const scrollHost = pageHost.closest<HTMLElement>(
+      `[data-scroll-restoration-id="${MAIN_SCROLL_RESTORATION_ID}"]`
+    );
+    const measure = () => {
+      const next = {
+        page: pageHost.clientWidth,
+        header: header?.offsetHeight ?? 0,
+        pane: scrollHost?.clientHeight ?? window.innerHeight,
+      };
+      setLayoutSize((prev) =>
+        prev.page === next.page &&
+        prev.header === next.header &&
+        prev.pane === next.pane
+          ? prev
+          : next
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pageHost);
+    if (header) observer.observe(header);
+    if (scrollHost) observer.observe(scrollHost);
+    return () => observer.disconnect();
+  }, [pageHost, header]);
+  const viewerDocked = layoutSize.page >= VIEWER_DOCK_MIN_WIDTH;
   const [selectedSpecId, setSelectedSpecId] = useState(specId ?? "");
   const page = usePlanDetailPage({
     projectId,
@@ -115,7 +165,12 @@ function ProjectPlanDetailPageInner({
     stageId,
     taskId,
   });
-  useIssueCommentThreadsSync(page.issue, page.aiReviewRun);
+  useIssueCommentThreadsSync(page.issue);
+  const linkedCommentName = useCommentLinkLanding({
+    expandPhase: page.expandPhase,
+    issueName: page.issue?.name,
+    routeHash,
+  });
   usePlacementSync({
     issueName: page.issue?.name,
     projectId,
@@ -172,80 +227,98 @@ function ProjectPlanDetailPageInner({
 
   return (
     <PlanDetailProvider value={page}>
-      <SqlReviewV2Provider>
-        <div
-          ref={setPageHost}
-          data-testid="plan-detail-page"
-          className="relative min-h-full overflow-x-clip bg-control-bg/50"
+      <CommentLinkProvider linkedCommentName={linkedCommentName}>
+        <PlanSqlFixTargetProvider
+          selectedSpecId={effectiveSelectedSpecId}
+          onSelectedSpecIdChange={setSelectedSpecId}
         >
-          <div
-            className={cn(
-              "flex min-h-full flex-col",
-              page.ready ? "" : "invisible pointer-events-none"
-            )}
-          >
-            {/* Only the title/action row is sticky (GitHub issue-header pattern);
+          <ReleaseFileViewerProvider docked={viewerDocked}>
+            <PlanReviewProvider>
+              <div
+                ref={setPageHost}
+                data-testid="plan-detail-page"
+                className="relative min-h-full overflow-x-clip bg-control-bg/50"
+              >
+                <div
+                  className={cn(
+                    "flex min-h-full flex-col",
+                    page.ready ? "" : "invisible pointer-events-none"
+                  )}
+                >
+                  {/* Only the title/action row is sticky (GitHub issue-header pattern);
               the description + metadata below scroll away beneath it. The
               dashboard main pane is the scroll container, so top-0 pins to it;
               z-20 keeps it above the phase rail nodes (z-10). The border appears
               only when stuck, so the row is flat at the top. */}
-            <header
-              className={cn(
-                "sticky top-0 z-20 shrink-0 bg-background",
-                headerStuck && "border-b"
-              )}
-            >
-              <PlanDetailHeader />
-            </header>
-            <PlanDetailHeaderDetails />
+                  <header
+                    ref={setHeader}
+                    className={cn(
+                      "sticky top-0 z-20 shrink-0 bg-background",
+                      headerStuck && "border-b"
+                    )}
+                    data-plan-sticky-header
+                  >
+                    <PlanDetailHeader />
+                  </header>
+                  <PlanDetailHeaderDetails />
 
-            <main className="min-h-[calc(100vh-4rem)] min-w-0 flex-1">
-              <PlanPhaseRail
-                onSelectedSpecIdChange={setSelectedSpecId}
-                selectedSpecId={effectiveSelectedSpecId}
-              />
-            </main>
-          </div>
+                  <ReleaseFileViewerDock
+                    columnStyle={{
+                      top: layoutSize.header,
+                      height: Math.max(layoutSize.pane - layoutSize.header, 0),
+                    }}
+                  >
+                    <main className="min-h-[calc(100vh-4rem)] min-w-0 flex-1">
+                      <PlanPhaseRail
+                        onSelectedSpecIdChange={setSelectedSpecId}
+                        selectedSpecId={effectiveSelectedSpecId}
+                      />
+                    </main>
+                  </ReleaseFileViewerDock>
+                </div>
 
-          {!page.ready && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-y-3 bg-background">
-              <Loader2 className="h-8 w-8 animate-spin text-accent" />
-              <div className="text-sm text-control-light">
-                {t("common.loading")}
+                {!page.ready && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-y-3 bg-background">
+                    <Loader2 className="h-8 w-8 animate-spin text-accent" />
+                    <div className="text-sm text-control-light">
+                      {t("common.loading")}
+                    </div>
+                  </div>
+                )}
+
+                <Dialog
+                  open={page.pendingLeaveConfirm}
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      page.resolveLeaveConfirm(false);
+                    }
+                  }}
+                >
+                  <DialogContent className="max-w-lg" layer={leaveConfirmLayer}>
+                    <DialogTitle>
+                      {t("common.leave-without-saving")}
+                    </DialogTitle>
+                    <DialogFooter>
+                      <Button
+                        appearance="outline"
+                        onClick={() => page.resolveLeaveConfirm(false)}
+                      >
+                        {t("common.cancel")}
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={() => page.resolveLeaveConfirm(true)}
+                      >
+                        {t("common.discard-changes")}
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
               </div>
-            </div>
-          )}
-
-          <AlertDialog
-            open={page.pendingLeaveConfirm}
-            onOpenChange={(open) => {
-              if (!open) {
-                page.resolveLeaveConfirm(false);
-              }
-            }}
-          >
-            <AlertDialogContent>
-              <AlertDialogTitle>
-                {t("common.leave-without-saving")}
-              </AlertDialogTitle>
-              <AlertDialogFooter>
-                <Button
-                  appearance="outline"
-                  onClick={() => page.resolveLeaveConfirm(false)}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={() => page.resolveLeaveConfirm(true)}
-                >
-                  {t("common.discard-changes")}
-                </Button>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      </SqlReviewV2Provider>
+            </PlanReviewProvider>
+          </ReleaseFileViewerProvider>
+        </PlanSqlFixTargetProvider>
+      </CommentLinkProvider>
     </PlanDetailProvider>
   );
 }
@@ -263,6 +336,7 @@ function PlanPhaseRail({
   const page = usePlanDetailContext();
   const unresolvedThreads = useUnresolvedThreadTotal(page.issue?.name);
   const reviewState = usePlanReviewState();
+  const stageTitle = useStageTitle();
   const isGitOpsPlan = useMemo(
     () => isReleaseBackedPlan(page.plan.specs),
     [page.plan.specs]
@@ -272,9 +346,9 @@ function PlanPhaseRail({
   // release-backed plans, which bypass review entirely, hide it.
   const reviewVisible = !isGitOpsPlan;
   const selectPhase = page.expandPhase;
-  // The machine reviews run on drafts too, so under SQL Review V2 Review is
-  // open from the first save of an issue.
-  const reviewFromDraft = !!reviewState;
+  // The machine reviews run on drafts too, and people can comment on them, so
+  // Review is open from the first save of an issue.
+  const sqlReviewV2Rows = !!reviewState;
 
   const phaseConfigs = useMemo(() => {
     const hasIssue = !!page.issue;
@@ -296,7 +370,7 @@ function PlanPhaseRail({
       );
 
     let review: PhaseStatus = "future";
-    if (hasSubmittedIssue || (reviewFromDraft && hasIssue)) {
+    if (hasIssue) {
       if (page.issue?.status === IssueStatus.CANCELED) {
         review = "closed";
       } else {
@@ -336,7 +410,7 @@ function PlanPhaseRail({
     const reviewBadge =
       rawReviewBadge &&
       !(
-        reviewFromDraft && page.issue?.approvalStatus === ApprovalStatus.SKIPPED
+        sqlReviewV2Rows && page.issue?.approvalStatus === ApprovalStatus.SKIPPED
       )
         ? {
             label: t(rawReviewBadge.labelKey),
@@ -387,8 +461,8 @@ function PlanPhaseRail({
     page.isCreating,
     page.issue,
     page.rollout,
-    reviewFromDraft,
     reviewVisible,
+    sqlReviewV2Rows,
     t,
   ]);
 
@@ -398,14 +472,18 @@ function PlanPhaseRail({
     !!reviewState &&
     (reviewState.rows.some(rowNeedsAttention) ||
       reviewState.openDiscussions > 0);
-  const reviewSummary = reviewState
-    ? buildReviewSummaryV2(
-        page.issue,
-        t,
-        reviewState.rows,
-        reviewState.openDiscussions
-      )
-    : buildReviewSummary(page.issue, t, unresolvedThreads);
+  let reviewSummary: ReactNode;
+  if (reviewState) {
+    const parts = buildReviewSummaryV2(
+      page.issue,
+      t,
+      reviewState.rows,
+      reviewState.openDiscussions
+    );
+    if (parts.length > 0) reviewSummary = <ReviewSummary parts={parts} />;
+  } else {
+    reviewSummary = buildReviewSummary(page.issue, t, unresolvedThreads);
+  }
 
   let deployFuture: ReactNode;
   // A closed issue waits on nothing, so Deploy describes the phase instead.
@@ -445,6 +523,7 @@ function PlanPhaseRail({
         onToggle={() => page.togglePhase("changes")}
         summary={buildChangesSummary(page.plan, t, {
           includeChecks: !reviewState,
+          stageTitle,
         })}
       >
         <PlanDetailChangesBranch
@@ -497,6 +576,17 @@ function PlanPhaseRail({
   );
 }
 
+// The collapsed Review summary on one line of text, with a reviewer's open
+// findings drawn by priority.
+function ReviewSummary({ parts }: { parts: readonly ReviewSummaryPart[] }) {
+  return parts.map((part, index) => (
+    <Fragment key={typeof part === "string" ? part : part.reviewer}>
+      {index > 0 && " · "}
+      {typeof part === "string" ? part : <ReviewGateLabel row={part} />}
+    </Fragment>
+  ));
+}
+
 function PhaseSection({
   attention = false,
   badge,
@@ -525,7 +615,7 @@ function PhaseSection({
   expanded: boolean;
   keepChildrenMounted?: boolean;
   status: PhaseStatus;
-  summary?: string;
+  summary?: ReactNode;
   children: ReactNode;
   onToggle: () => void;
   onSelect: () => void;

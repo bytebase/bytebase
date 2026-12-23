@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { AdvancedSearch, type SearchParams } from "@/components/AdvancedSearch";
 import { MonacoEditor } from "@/components/monaco/MonacoEditor";
 import { Button } from "@/components/ui/button";
+import { copyControlIconSize } from "@/components/ui/styles.stylex";
 import { Switch } from "@/components/ui/switch";
 import { SQLResultViewProvider } from "@/modules/sql-editor/components/ResultView/context";
 import type {
@@ -203,9 +204,9 @@ export function ThemePreview({ theme }: Readonly<ThemePreviewProps>) {
               type="button"
               appearance="outline"
               size="sm"
-              className="shrink-0 gap-1 px-2"
+              className="shrink-0"
             >
-              <Copy className="size-4" />
+              <Copy size={copyControlIconSize.compactLabel} />
               <span>{t("common.copy-all")}</span>
             </Button>
           </div>

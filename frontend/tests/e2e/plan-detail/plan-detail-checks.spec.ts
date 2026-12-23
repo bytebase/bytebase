@@ -190,10 +190,9 @@ test.describe("WARNING-level review rule", () => {
       },
     ]);
 
-    // CHANGES summary line carries the warning count ("1 passed, 1 warning").
-    // Scope the search to the plan body and match a numeric warning count.
+    // CHANGES summary line counts a warning as a P1 ("1 passed, 1 P1").
     await expect(
-      page.getByText(/\d+\s+warning/i).first(),
+      page.locator("#plan-phase-changes").getByText(/\b1 P1\b/).first(),
     ).toBeVisible({ timeout: 15_000 });
 
     // Rollout still auto-created — DEPLOY is "Not started", no manual
@@ -240,8 +239,8 @@ test.describe("ERROR-level review rule with requirePlanCheckNoError=true", () =>
       },
     ]);
 
-    // The ERROR check is surfaced in the CHANGES "Checks" summary as an Error entry.
-    await expect(planPage.checksSummary()).toContainText("Error", {
+    // The ERROR check is surfaced in the CHANGES "Checks" summary as a P0 entry.
+    await expect(planPage.checksSummary()).toContainText("P0", {
       timeout: 15_000,
     });
     // The blocking status moved from DEPLOY to the Review readiness footer (AIO
@@ -275,7 +274,7 @@ test.describe("ERROR-level review rule with requirePlanCheckNoError=true", () =>
       },
     ]);
 
-    await expect(planPage.checksSummary()).toContainText("Error", {
+    await expect(planPage.checksSummary()).toContainText("P0", {
       timeout: 15_000,
     });
     // No approval rule (seedTestData clears WORKSPACE_APPROVAL) →

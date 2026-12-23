@@ -205,7 +205,8 @@ func extractGeminiThoughtSignatureFromOpenAIToolCall(raw json.RawMessage) string
 
 type openAIErrorReply struct {
 	Error struct {
-		Type string `json:"type"`
+		Message json.RawMessage `json:"message"`
+		Type    string          `json:"type"`
 		// Code is any so that a numeric code from a compatible service still decodes.
 		Code  any    `json:"code"`
 		Param string `json:"param"`
@@ -216,12 +217,13 @@ type openAIErrorReply struct {
 // with 429 like a rate limit and tells apart by the error code, and for a
 // request refused for its tools: a parameter validation code with the tools
 // as the parameter. A safety block carries another code, so it never counts,
-// and the message is not read because free text cannot tell the two apart.
+// and the message is not checked because free text cannot tell the two apart.
 func readOpenAIFailure(httpErr *HTTPError) {
 	var reply openAIErrorReply
-	if err := json.Unmarshal([]byte(httpErr.Body), &reply); err != nil {
+	if err := json.Unmarshal([]byte(httpErr.body), &reply); err != nil {
 		return
 	}
+	httpErr.Message = readMessage(reply.Error.Message)
 	const insufficientQuota = "insufficient_quota"
 	httpErr.QuotaExhausted = reply.Error.Code == insufficientQuota || reply.Error.Type == insufficientQuota
 	code, isString := reply.Error.Code.(string)
@@ -365,6 +367,8 @@ type responsesOpenAITool struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Parameters  any    `json:"parameters"`
+	// Explicit false preserves optional parameters instead of Responses' strict defaults.
+	Strict bool `json:"strict"`
 }
 
 type responsesOpenAIResponse struct {
@@ -449,7 +453,7 @@ func chatOpenAIResponses(ctx context.Context, aiSetting *storepb.AISetting, requ
 		return nil, errors.Errorf("failed to unmarshal OpenAI Responses response: %s", err)
 	}
 	if response.Error != nil {
-		return nil, errors.Errorf("OpenAI Responses API returned error: %s", response.Error.Message)
+		return nil, errors.Errorf("OpenAI Responses API returned error: %s", errorText(response.Error.Message))
 	}
 	if response.Status == "incomplete" {
 		reason := ""

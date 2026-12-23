@@ -18,7 +18,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/recovery"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
-	"github.com/bytebase/bytebase/backend/store"
 )
 
 func TestResolveProfileUsesServerDataConfiguration(t *testing.T) {
@@ -62,11 +61,6 @@ func TestRecoveryRefusesToStartPostgresOnADataDirectoryInUse(t *testing.T) {
 	require.ErrorContains(t, err, "the database system is starting up")
 	require.ErrorContains(t, err, "may be in use")
 	require.ErrorContains(t, err, "inside the Bytebase server's container")
-}
-
-// The result lines promise "Live within one minute."
-func TestRecoveryPromisesTheStoreCacheLifetime(t *testing.T) {
-	require.Equal(t, time.Minute, store.OutOfBandCacheLifetime)
 }
 
 func TestReadRecoveryPasswordInputInterrupt(t *testing.T) {
@@ -285,11 +279,11 @@ func TestRecoveryCommandContract(t *testing.T) {
 		require.NoError(t, command.Execute())
 		require.Equal(t, []string{"resolved-workspace"}, runner.enableWorkspaces)
 		require.Contains(t, output.String(), "Enabling password sign-in...")
-		require.Contains(t, output.String(), "Password sign-in is enabled. Live within one minute.")
+		require.Contains(t, output.String(), "Password sign-in is enabled. Live now.")
 		require.NotContains(t, output.String(), "resolved-workspace")
 		require.Contains(t, output.String(), "Sign in at /auth with an existing user account.")
 		require.NotContains(t, output.String(), "existing administrator account")
-		require.Less(t, strings.Index(output.String(), "Live within one minute."), strings.Index(output.String(), "Sign in at /auth"))
+		require.Less(t, strings.Index(output.String(), "Live now."), strings.Index(output.String(), "Sign in at /auth"))
 		requireNoStopOrRestart(t, output.String())
 		require.Equal(t, 2, strings.Count(output.String(), "Select a recovery action:"))
 	})
@@ -311,7 +305,7 @@ func TestRecoveryCommandContract(t *testing.T) {
 		command, output, _, _ := newTestRecoveryCommand(t, runner, "1\ny\nq\n", nil)
 
 		require.NoError(t, command.Execute())
-		require.Contains(t, output.String(), "Password sign-in is enabled. Live within one minute.\n"+
+		require.Contains(t, output.String(), "Password sign-in is enabled. Live now.\n"+
 			"Warning: password sign-in was enabled, but failed to create the recovery audit log: audit write failed\n")
 		require.NotContains(t, output.String(), "Failed to enable password sign-in")
 		require.Equal(t, 2, strings.Count(output.String(), "Select a recovery action:"))
@@ -449,7 +443,7 @@ func TestRecoveryCommandContract(t *testing.T) {
 		require.Equal(t, make([]byte, len(firstPassword)), firstPassword)
 		require.Equal(t, make([]byte, len(secondPassword)), secondPassword)
 		require.Contains(t, output.String(), "Resetting user password...")
-		require.Contains(t, output.String(), "Password updated for user user@example.com. Live within one minute.")
+		require.Contains(t, output.String(), "Password updated for user user@example.com. Live now.")
 		require.NotContains(t, output.String(), "NewPassword1!")
 		requireNoStopOrRestart(t, output.String())
 	})
@@ -509,7 +503,7 @@ func TestRecoveryCommandContract(t *testing.T) {
 		require.Contains(t, output.String(), "Invalid role selection")
 		require.Contains(t, output.String(), "Add user@example.com as Workspace admin (roles/workspaceAdmin)? [y/N]")
 		require.Contains(t, output.String(), "Adding user to workspace...")
-		require.Contains(t, output.String(), "User user@example.com was added as Workspace admin (roles/workspaceAdmin). Live within one minute.")
+		require.Contains(t, output.String(), "User user@example.com was added as Workspace admin (roles/workspaceAdmin). Live now.")
 		require.Contains(t, output.String(), "Password updated for user user@example.com.")
 		require.NotContains(t, output.String(), "NewPassword1!")
 		requireNoStopOrRestart(t, output.String())
@@ -548,7 +542,7 @@ func TestRecoveryCommandContract(t *testing.T) {
 				addResult: &recovery.AddUserToWorkspaceResult{WorkspaceID: "acme", Email: "user@example.com", Role: "roles/workspaceAdmin", Changed: true},
 				addErr:    errors.New("user was added to the workspace, but failed to create the recovery audit log: audit write failed"),
 			},
-			wantLine: "User user@example.com was added as Workspace admin (roles/workspaceAdmin). Live within one minute.\n" +
+			wantLine: "User user@example.com was added as Workspace admin (roles/workspaceAdmin). Live now.\n" +
 				"Warning: user was added to the workspace, but failed to create the recovery audit log: audit write failed\n",
 		},
 		{
@@ -556,7 +550,7 @@ func TestRecoveryCommandContract(t *testing.T) {
 			runner: &fakeRecoveryRunner{
 				addResult: &recovery.AddUserToWorkspaceResult{WorkspaceID: "acme", Email: "user@example.com", Role: "roles/workspaceAdmin"},
 			},
-			wantLine: "User user@example.com already has Workspace admin (roles/workspaceAdmin). Live within one minute.\n",
+			wantLine: "User user@example.com already has Workspace admin (roles/workspaceAdmin). Live now.\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -673,7 +667,7 @@ func TestRecoveryCommandContract(t *testing.T) {
 
 func TestRecoverySubcommands(t *testing.T) {
 	resetArgs := []string{"reset-password", "--email", "user@example.com", "--password", "NewPassword1!"}
-	const resetResult = "Password updated for user user@example.com. Live within one minute.\n"
+	const resetResult = "Password updated for user user@example.com. Live now.\n"
 
 	t.Run("enable-password-signin enables sign-in without a terminal", func(t *testing.T) {
 		runner := &fakeRecoveryRunner{}
@@ -681,7 +675,7 @@ func TestRecoverySubcommands(t *testing.T) {
 
 		require.NoError(t, command.Execute())
 		require.Equal(t, []string{"acme"}, runner.enableWorkspaces)
-		require.Equal(t, "Password sign-in is enabled. Live within one minute.\n", output.String())
+		require.Equal(t, "Password sign-in is enabled. Live now.\n", output.String())
 		require.Equal(t, 1, *openCount)
 		require.Equal(t, 1, *closeCount)
 	})
@@ -776,7 +770,7 @@ func TestRecoverySubcommands(t *testing.T) {
 				enableErr:    errors.New("password sign-in was enabled, but failed to create the recovery audit log: audit write failed"),
 			},
 			wantErr:    "password sign-in was enabled, but failed to create the recovery audit log: audit write failed",
-			wantResult: "Password sign-in is enabled. Live within one minute.\n",
+			wantResult: "Password sign-in is enabled. Live now.\n",
 		},
 		{
 			name:    "reset-password for an unknown user",

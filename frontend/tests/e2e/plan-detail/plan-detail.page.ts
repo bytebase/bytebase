@@ -170,6 +170,14 @@ export class PlanDetailPage {
     return this.page.getByRole("menuitem", { name, exact: true });
   }
 
+  async confirmLifecycleAction(action: "Close" | "Reopen"): Promise<void> {
+    await this.page
+      .getByRole("dialog", { name: action, exact: true })
+      .getByRole("button", { name: action, exact: true })
+      .last()
+      .click();
+  }
+
   // Confirm a "Run task" run-confirmation dialog (shared by the header Run·stage
   // slot and the deploy-section Run — both open PlanDetailTaskRolloutActionPanel).
   async confirmRunTaskDialog(): Promise<void> {
@@ -249,6 +257,15 @@ export class PlanDetailPage {
     }
   }
 
+  // Every task is folded on load, and a folded task shows no Run or Rerun.
+  async expandFirstTask() {
+    const header = this.page.getByTestId("deploy-task-header").first();
+    const toggle = header.locator("[aria-expanded]").first();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false", { timeout: 15_000 });
+    await header.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
+
   async runTask() {
     // Match only buttons with exact text "Run" (not "Run check", "Run Tasks").
     // Use getByRole with exact name to avoid substring matches.
@@ -262,8 +279,10 @@ export class PlanDetailPage {
     await confirmDialog.getByRole("button", { name: "Run" }).click();
   }
 
+  // Scoped to the section, because the plan header repeats its name.
   getSectionToggle(sectionName: string): Locator {
     return this.page
+      .locator(`#plan-phase-${sectionName.toLowerCase()}`)
       .getByText(sectionName, { exact: true })
       .first()
       .locator("..")
@@ -309,8 +328,8 @@ export class PlanDetailPage {
   }
 
   // The plan-wide "Checks" summary button in the CHANGES section. Shows
-  // Success/Warning/Error entries (each rendered only when its count > 0)
-  // and opens the results drawer on click. Distinct from "Run checks".
+  // P0 (error), P1 (warning) and Success entries, each rendered only when its
+  // count > 0, and opens the results drawer on click. Distinct from "Run checks".
   checksSummary(): Locator {
     return this.page.getByRole("button", { name: "Checks", exact: true });
   }
@@ -319,6 +338,19 @@ export class PlanDetailPage {
   // `threadCardIn` when the same thread shows in the editor and the timeline.
   threadCard(rootText: string): Locator {
     return this.page.getByTestId("comment-thread").filter({ hasText: rootText });
+  }
+
+  // A thread card by its root comment's resource name. Unlike the root's
+  // text, the name stays on the card when it folds to its title bar.
+  threadCardOf(phase: "changes" | "review", rootName: string): Locator {
+    return this.page.locator(
+      `#plan-phase-${phase} [data-testid='comment-thread'][id='${rootName}']`,
+    );
+  }
+
+  // The fold control on a thread card's title bar, whatever its name.
+  cardFoldControl(card: Locator): Locator {
+    return card.getByTestId("thread-bar").locator("button[aria-expanded]");
   }
 
   threadCardIn(phase: "changes" | "review", rootText: string): Locator {
@@ -382,11 +414,40 @@ export class PlanDetailPage {
       .first();
   }
 
-  // A collapsed thread row in the editor's open line stack, by root name.
-  collapsedThreadRow(rootName: string): Locator {
-    return this.page.locator(
-      `#plan-phase-changes [data-testid='thread-row'][data-thread-name='${rootName}']`,
-    );
+  // A thread card's title bar in the Changes section, by its title, such as
+  // "Comment on lines 4–5". The bar's fold control is named by the title.
+  threadBar(title: string): Locator {
+    return this.page
+      .locator("#plan-phase-changes")
+      .getByTestId("thread-bar")
+      .filter({ has: this.page.getByRole("button", { name: title, exact: true }) });
+  }
+
+  threadFoldControl(title: string): Locator {
+    return this.threadBar(title).getByRole("button", { name: title, exact: true });
+  }
+
+  // Wheel the statement editor up until line 1 is inside it, then take the
+  // pointer off the editor so its next hover starts fresh. Monaco scrolls
+  // itself, so Playwright's own scrolling cannot bring a line back.
+  async scrollStatementEditorToTop(): Promise<void> {
+    await this.statementEditor.hover({ position: { x: 20, y: 60 } });
+    await expect
+      .poll(async () => {
+        await this.page.mouse.wheel(0, -60);
+        return this.statementLineOffset(1);
+      })
+      .toBeGreaterThanOrEqual(0);
+    await this.page.mouse.move(0, 0);
+    let previous: number | undefined;
+    await expect
+      .poll(async () => {
+        const y = (await this.statementLineNumber(1).boundingBox())?.y;
+        const settled = y !== undefined && y === previous;
+        previous = y;
+        return settled;
+      })
+      .toBe(true);
   }
 
   // The offset of a line's number cell from the statement editor's top edge.

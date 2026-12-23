@@ -215,7 +215,12 @@ export const ResourceIdField = forwardRef<
             {value ? (
               <span className="text-control font-medium mr-1 inline-flex items-center gap-x-1">
                 {value}
-                {readonly && <CopyButton content={value} />}
+                {readonly && (
+                  <CopyButton
+                    content={value}
+                    label={t("common.copy-resource-id")}
+                  />
+                )}
               </span>
             ) : (
               <span className="text-control-placeholder italic">-</span>

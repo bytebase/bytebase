@@ -4,9 +4,11 @@ import {
   PROJECT_V1_ROUTE_DETAIL,
   PROJECT_V1_ROUTE_ISSUES,
   PROJECT_V1_ROUTE_PLAN_DETAIL_SPECS,
+  SQL_EDITOR_DATABASE_MODULE,
   WORKSPACE_ROUTE_404,
   WORKSPACE_ROUTE_MCP,
 } from "@/app/router/handles";
+import { setDevSqlReviewVersion } from "@/utils/featureGates";
 import { buildReactRoute } from "./index";
 import { routes } from "./routes";
 import { sqlEditorRoutes } from "./routes/sqlEditor";
@@ -87,6 +89,24 @@ describe("workspace root", () => {
   });
 });
 
+describe("SQL review V1 pages", () => {
+  it.each([
+    "/sql-review/new",
+    "/sql-review/a-policy",
+  ])("%s sends SQL Review V2 to the SQL review page", (path) => {
+    const leaf = matchRoutes(routes, path)?.at(-1)?.route;
+    const leave = leaf?.loader as () => Response | null;
+
+    expect(leave()?.headers.get("Location")).toBe("/sql-review");
+    setDevSqlReviewVersion("v1");
+    try {
+      expect(leave()).toBeNull();
+    } finally {
+      setDevSqlReviewVersion("v2");
+    }
+  });
+});
+
 describe("MCP integration route", () => {
   it("does not require settings access to open the setup page", () => {
     const matches = matchRoutes(routes, "/integration/mcp");
@@ -120,6 +140,23 @@ describe("react route table reachability", () => {
     expect((issues?.handle as { name?: string })?.name).toBe(
       PROJECT_V1_ROUTE_ISSUES
     );
+  });
+
+  it("opens the database editor URL without standing query access", () => {
+    const pathname = "/sql-editor/projects/orders/instances/prod/databases/app";
+    const matches = matchRoutes(routes, pathname) ?? [];
+    const route = buildReactRoute(
+      { pathname, search: "", hash: "" },
+      matches.map((match) => ({ handle: match.route.handle })),
+      matches.at(-1)?.params ?? {}
+    );
+
+    expect(route.name).toBe(SQL_EDITOR_DATABASE_MODULE);
+    expect(route.requiredPermissions).toEqual([
+      "bb.projects.get",
+      "bb.databases.list",
+      "bb.projects.getIamPolicy",
+    ]);
   });
 
   it("marks SQL Editor layout leaves with an explicit null element", () => {

@@ -93,13 +93,19 @@ export function useSQLEditorAutoSave() {
     let wasAborted = false;
     try {
       if (tab.savedQuery) {
-        await maybeUpdateSavedQuery({
+        const updated = await maybeUpdateSavedQuery({
           tabId,
           savedQuery: tab.savedQuery,
           database: databaseToSave,
           statement: statementToSave,
           signal: controller.signal,
         });
+        if (
+          !updated &&
+          getSQLEditorTabsState().tabsById.get(tabId)?.status === "SAVING"
+        ) {
+          getSQLEditorTabsState().updateTab(tabId, { status: "DIRTY" });
+        }
       } else {
         await createSavedQuery({
           tabId,
@@ -138,8 +144,10 @@ export function useSQLEditorAutoSave() {
       if (!wasAborted) {
         const currentTab = getSQLEditorTabsState().tabsById.get(tabId);
         if (
-          currentTab?.statement !== statementToSave ||
-          currentTab?.connection.database !== databaseToSave
+          currentTab &&
+          currentTab.status !== "CLEAN" &&
+          (currentTab.statement !== statementToSave ||
+            currentTab.connection.database !== databaseToSave)
         ) {
           getSQLEditorTabsState().updateTab(tabId, { status: "DIRTY" });
           setSaveVersion((version) => version + 1);

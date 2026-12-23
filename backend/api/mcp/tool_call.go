@@ -8,6 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+
+	"github.com/bytebase/bytebase/backend/api/auth"
 )
 
 // CallInput is the input for the call_api tool.
@@ -25,6 +27,8 @@ type CallInput struct {
 type CallOutput struct {
 	// Status is the HTTP status code of the response.
 	Status int `json:"status"`
+	// Note is what the agent should know to read the response correctly.
+	Note string `json:"note,omitempty"`
 	// Response is the JSON response body from the API.
 	Response any `json:"response,omitempty"`
 	// Error is the error message if the request failed.
@@ -87,6 +91,9 @@ func (s *Server) handleCallAPI(ctx context.Context, _ *mcp.CallToolRequest, inpu
 	output := CallOutput{
 		Status: resp.Status,
 	}
+	if resp.Status < 400 {
+		output.Note = resp.Headers.Get(auth.MCPProjectLimitNoteHeader)
+	}
 	if len(resp.Body) > 0 {
 		var respJSON any
 		if json.Unmarshal(resp.Body, &respJSON) != nil {
@@ -118,6 +125,10 @@ func formatCallOutput(output CallOutput, endpoint *EndpointInfo) string {
 		fmt.Fprintf(&sb, "**Error** (HTTP %d): %s\n\n", output.Status, output.Error)
 	} else {
 		fmt.Fprintf(&sb, "**Status:** %d OK\n\n", output.Status)
+	}
+
+	if output.Note != "" {
+		fmt.Fprintf(&sb, "**Note:** %s\n\n", output.Note)
 	}
 
 	if output.Response != nil {

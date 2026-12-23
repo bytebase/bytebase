@@ -162,6 +162,10 @@ CREATE TABLE user_group (
 );
 
 CREATE UNIQUE INDEX idx_user_group_unique_email ON user_group(workspace, email) WHERE email IS NOT NULL;
+-- Permission checks look up the caller's groups by member. Without fastupdate = off,
+-- every lookup scans the entries added since the last vacuum, and this table is
+-- too small and rarely written for autovacuum to reach it.
+CREATE INDEX idx_user_group_payload ON user_group USING gin (payload jsonb_path_ops) WITH (fastupdate = off);
 
 -- review config table.
 CREATE TABLE review_config (
@@ -362,8 +366,8 @@ CREATE INDEX idx_issue_ts_vector ON issue USING GIN(ts_vector);
 CREATE TABLE issue_comment (
     -- global unique
     resource_id text NOT NULL DEFAULT gen_random_uuid()::text,
-    -- NULL on review results and review run completions, which a reviewer
-    -- posts (the payload names it), never a person.
+    -- NULL on review results and review run completions, which the review
+    -- posts, never a person.
     creator text,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -388,17 +392,13 @@ CREATE INDEX idx_issue_comment_parent_id ON issue_comment(parent_id)
 CREATE INDEX idx_issue_comment_open_thread ON issue_comment(project, issue_id)
     WHERE thread_state = 'OPEN';
 
--- SQL Review V2 run status slot: one row per (issue, reviewer type), reset in
--- place on re-run (created_at = now() on reset — the row is the current run,
--- not the slot's history). Results live in issue comments; the run carries
--- none. No standalone id on purpose: nothing may durably reference a run.
+-- SQL Review V2 run status slot: one row per issue, reset in place on re-run
+-- (created_at = now() on reset — the row is the current run, not the slot's
+-- history). Results live in issue comments; the run carries none. No
+-- standalone id on purpose: nothing may durably reference a run.
 CREATE TABLE review_run (
     project text NOT NULL REFERENCES project(resource_id),
     issue_id bigint NOT NULL,
-    -- Reviewer type: 'RULE' (standard rules) or 'AI' (the natural-language AI
-    -- review policy, judged by a model). No CHECK on purpose: the reviewer-id
-    -- space is open.
-    type text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     -- Attempt number of the current run, 0-based like task_run.attempt.
@@ -411,7 +411,7 @@ CREATE TABLE review_run (
     replica_id text,
     -- Stored as ReviewRunPayload (proto/store/store/review_run.proto)
     payload jsonb NOT NULL DEFAULT '{}',
-    PRIMARY KEY (project, issue_id, type),
+    PRIMARY KEY (project, issue_id),
     FOREIGN KEY (project, issue_id) REFERENCES issue(project, id)
 );
 
@@ -642,6 +642,7 @@ CREATE TABLE changelog (
 );
 
 CREATE INDEX idx_changelog_instance_db_name ON changelog (instance, db_name);
+CREATE INDEX idx_changelog_sync_history ON changelog(sync_history) WHERE sync_history IS NOT NULL;
 
 -- instance change history records the changes an instance and its databases.
 CREATE TABLE instance_change_history (
@@ -674,6 +675,7 @@ CREATE TABLE task (
 );
 
 CREATE INDEX idx_task_plan_id_environment ON task(project, plan_id, environment);
+CREATE INDEX idx_task_instance ON task(instance);
 
 -- task run table stores the task run
 CREATE TABLE task_run (

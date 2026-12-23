@@ -21,6 +21,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/masker"
 
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -29,7 +30,6 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/mailer"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/dingtalk"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/feishu"
-	"github.com/bytebase/bytebase/backend/plugin/webhook/lark"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/slack"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/teams"
 	"github.com/bytebase/bytebase/backend/plugin/webhook/wecom"
@@ -205,38 +205,16 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	var storeSettingValue proto.Message
 	var resetClassification bool
+	var classificationConfigID string
 
 	switch storeSettingName {
 	case storepb.SettingName_MCP:
-		if request.Msg.UpdateMask == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
-		}
-		payload := request.Msg.Setting.Value.GetMcp()
-		if payload == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("mcp setting is required"))
-		}
-
-		// Built from the request alone because capability is the only field. A
-		// second field needs a merge onto the stored row, or saving one erases
-		// the other.
-		mcpSetting := &storepb.MCPSetting{}
-		for _, path := range request.Msg.UpdateMask.Paths {
-			switch path {
-			case "value.mcp.capability":
-				mcpSetting.Capability = convertToStoreMCPCapability(payload.Capability)
-			default:
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %q", path))
-			}
-		}
-		if err := validateMCPCapability(mcpSetting.GetCapability()); err != nil {
-			return nil, err
-		}
-		storeSettingValue = mcpSetting
+		return s.updateMCPSetting(ctx, request, workspaceID)
 	case storepb.SettingName_WORKSPACE_PROFILE:
 		return s.updateWorkspaceProfileSetting(ctx, request, workspaceID)
 	case storepb.SettingName_WORKSPACE_APPROVAL:
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 
 		payload := &storepb.WorkspaceApprovalSetting{}
@@ -245,16 +223,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("EXPORT_DATA approval source is removed from the API"))
 			}
 
-			// Validate the condition.
-			if _, err := common.ConvertUnparsedApproval(rule.Condition); err != nil {
-				return nil, err
-			}
-			conditionExpr := ""
-			if rule.Condition != nil {
-				conditionExpr = rule.Condition.Expression
-			}
-
-			if err := common.ValidateApprovalExprForSource(conditionExpr, storepb.WorkspaceApprovalSetting_Rule_Source(rule.Source)); err != nil {
+			if err := common.ValidateApprovalExprForSource(rule.GetCondition().GetExpression(), storepb.WorkspaceApprovalSetting_Rule_Source(rule.Source)); err != nil {
 				return nil, err
 			}
 
@@ -282,7 +251,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		return s.updateAppIMSetting(ctx, request, workspaceID, user)
 	case storepb.SettingName_DATA_CLASSIFICATION:
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION); err != nil {
-			return nil, connect.NewError(connect.CodePermissionDenied, err)
+			return nil, featureAccessError(err)
 		}
 		payload := convertDataClassificationSetting(request.Msg.Setting.Value.GetDataClassification())
 		// it's a temporary solution to limit only 1 classification config before we support manage it in the UX.
@@ -316,23 +285,48 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("classification %q references invalid level %d", id, *c.Level))
 				}
 			}
+			classificationConfigID = config.Id
 		}
 		resetClassification = true
 		storeSettingValue = payload
 	case storepb.SettingName_SEMANTIC_TYPES:
-		storeSemanticTypeSetting := convertSemanticTypeSetting(request.Msg.Setting.Value.GetSemanticType())
+		storeSemanticTypeSetting := masker.SemanticTypeSettingFromV1(request.Msg.Setting.Value.GetSemanticType())
+		if storeSemanticTypeSetting == nil {
+			storeSemanticTypeSetting = &storepb.SemanticTypeSetting{}
+		}
+		existingAlgorithms := make(map[string]*storepb.Algorithm)
+		if existedSetting != nil {
+			if existing, ok := existedSetting.Value.(*storepb.SemanticTypeSetting); ok {
+				for _, tp := range existing.GetTypes() {
+					existingAlgorithms[tp.GetId()] = tp.GetAlgorithm()
+				}
+			}
+		}
 		idMap := make(map[string]bool)
 		for _, tp := range storeSemanticTypeSetting.Types {
+			// An empty id marks an untagged column, so no semantic type may claim it.
+			if tp.Id == "" {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("semantic type id cannot be empty: %s", tp.Title))
+			}
 			if tp.Title == "" {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("category title cannot be empty: %s", tp.Id))
+			}
+			if masker.IsBuiltinSemanticTypeID(tp.Id) {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("semantic type id %q is reserved for built-in semantic types", tp.Id))
 			}
 			if idMap[tp.Id] {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate semantic type id: %s", tp.Id))
 			}
-			m, ok := tp.GetAlgorithm().GetMask().(*storepb.Algorithm_InnerOuterMask_)
-			if ok && m.InnerOuterMask != nil {
-				if m.InnerOuterMask.Type == storepb.Algorithm_InnerOuterMask_MASK_TYPE_UNSPECIFIED {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("inner outer mask type has to be specified"))
+			if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
+				tp.Algorithm = nil
+			}
+			if tp.GetAlgorithm() != nil {
+				// Skip strict validation when an existing stored algorithm is unchanged so
+				// pre-v1.1 types do not block unrelated edits or Terraform round-trips.
+				if prevAlg, existed := existingAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
+					if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
+						return nil, connect.NewError(connect.CodeInvalidArgument, err)
+					}
 				}
 			}
 			idMap[tp.Id] = true
@@ -450,15 +444,6 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	// It's a temporary solution to map the classification to all projects before we support it in the UX.
 	if resetClassification {
-		classification, err := s.store.GetDataClassificationSetting(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get classification setting message: %v", err))
-		}
-		var classificationID string
-		if len(classification.Configs) > 0 {
-			classificationID = classification.Configs[0].Id
-		}
-
 		projects, err := s.store.ListProjects(ctx, &store.FindProjectMessage{Workspace: workspaceID, ShowDeleted: false})
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list projects with error: %v", err))
@@ -467,7 +452,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		batchUpdate := []*store.UpdateProjectMessage{}
 		for _, project := range projects {
 			setting := proto.CloneOf(project.Setting)
-			setting.DataClassificationConfigId = classificationID
+			setting.DataClassificationConfigId = classificationConfigID
 			batchUpdate = append(batchUpdate, &store.UpdateProjectMessage{
 				ResourceID: project.ResourceID,
 				Workspace:  project.Workspace,
@@ -502,7 +487,7 @@ func (s *SettingService) updateAISetting(ctx context.Context, request *connect.R
 	}
 
 	if request.Msg.ValidateOnly {
-		stored, err := s.store.GetAISettingUncached(ctx, workspaceID)
+		stored, err := s.store.GetAISetting(ctx, workspaceID)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find AI setting: %v", err))
 		}
@@ -606,7 +591,7 @@ func (s *SettingService) updateExportSetting(ctx context.Context, request *conne
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("SharePoint export is not available in Bytebase Cloud"))
 	}
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT); err != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, err)
+		return nil, featureAccessError(err)
 	}
 	if request.Msg.UpdateMask == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
@@ -616,7 +601,7 @@ func (s *SettingService) updateExportSetting(ctx context.Context, request *conne
 
 	if request.Msg.ValidateOnly {
 		stored := &storepb.ExportSetting{}
-		existing, err := s.store.GetSettingUncached(ctx, workspaceID, storepb.SettingName_EXPORT)
+		existing, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_EXPORT)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find export setting: %v", err))
 		}
@@ -765,7 +750,7 @@ func (s *SettingService) updateAppIMSetting(ctx context.Context, request *connec
 	}
 
 	if request.Msg.ValidateOnly {
-		fresh, err := s.store.GetSettingUncached(ctx, workspaceID, storepb.SettingName_APP_IM)
+		fresh, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_APP_IM)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find setting %s with error: %v", storepb.SettingName_APP_IM, err))
 		}
@@ -896,11 +881,11 @@ func validateIMSetting(ctx context.Context, setting *storepb.AppIMSetting_IMSett
 	case storepb.WebhookType_SLACK:
 		err = slack.ValidateToken(ctx, setting.GetSlack().GetToken())
 	case storepb.WebhookType_FEISHU:
-		err = feishu.Validate(ctx, setting.GetFeishu().GetAppId(), setting.GetFeishu().GetAppSecret(), user.Email)
+		err = feishu.Feishu.Validate(ctx, setting.GetFeishu().GetAppId(), setting.GetFeishu().GetAppSecret(), user.Email)
 	case storepb.WebhookType_WECOM:
 		err = wecom.Validate(ctx, setting.GetWecom().GetCorpId(), setting.GetWecom().GetAgentId(), setting.GetWecom().GetSecret())
 	case storepb.WebhookType_LARK:
-		err = lark.Validate(ctx, setting.GetLark().GetAppId(), setting.GetLark().GetAppSecret(), user.Email)
+		err = feishu.Lark.Validate(ctx, setting.GetLark().GetAppId(), setting.GetLark().GetAppSecret(), user.Email)
 	case storepb.WebhookType_DINGTALK:
 		err = dingtalk.Validate(ctx, setting.GetDingtalk().GetClientId(), setting.GetDingtalk().GetClientSecret(), setting.GetDingtalk().GetRobotCode(), user.Phone)
 	case storepb.WebhookType_TEAMS:
@@ -920,7 +905,7 @@ func validateIMSetting(ctx context.Context, setting *storepb.AppIMSetting_IMSett
 // the value of the locked row, so validation sees the true final state and a
 // concurrent write (another admin, emergency SQL) can never be silently
 // reverted by a merge based on a stale read. Validate-only requests run the
-// same merge and validations against an uncached snapshot and write nothing.
+// same merge and validations against a snapshot and write nothing.
 func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest], workspaceID string) (*connect.Response[v1pb.Setting], error) {
 	if request.Msg.UpdateMask == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
@@ -950,7 +935,7 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 	}
 
 	if request.Msg.ValidateOnly {
-		freshSetting, err := s.store.GetSettingUncached(ctx, workspaceID, storepb.SettingName_WORKSPACE_PROFILE)
+		freshSetting, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_WORKSPACE_PROFILE)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find setting %s with error: %v", storepb.SettingName_WORKSPACE_PROFILE, err))
 		}
@@ -961,11 +946,7 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 		if !ok {
 			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_WORKSPACE_PROFILE))
 		}
-		// GetSettingUncached returns a fresh object today (uncached reads no
-		// longer populate the cache), but validate against a clone anyway so
-		// a validate-only request can never mutate shared state should the
-		// read path change.
-		if _, err := apply(proto.CloneOf(profileValue)); err != nil {
+		if _, err := apply(profileValue); err != nil {
 			return nil, err
 		}
 		return connect.NewResponse(&v1pb.Setting{
@@ -986,8 +967,8 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 	// The audit-log entitlement is computed here, outside the publish mutex:
 	// runtime audit stdout requires the stored flag AND a valid license, same
 	// as startup — and postCommit must not call IsFeatureEnabled itself,
-	// because it runs under settingPublishMu and a setting cache miss there
-	// would re-acquire that mutex.
+	// because it runs under settingPublishMu, which would then be held for
+	// another database read.
 	auditLogFeatureEnabled := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_AUDIT_LOG) == nil
 	postCommit := func(current *store.SettingMessage) {
 		if s.profile.SaaS {
@@ -1061,7 +1042,7 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			}
 			if payload.DisallowSignup {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DISALLOW_SELF_SERVICE_SIGNUP); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.external_url":
@@ -1081,29 +1062,22 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			}
 		case "value.workspace_profile.require_mfa":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TWO_FA); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
-			}
-		case "value.workspace_profile.access_token_duration":
-			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
-			}
-			if payload.AccessTokenDuration != nil && payload.AccessTokenDuration.Seconds > 0 && payload.AccessTokenDuration.AsDuration() < time.Minute {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("access token duration should be at least one minute"))
+				return featureAccessError(err)
 			}
 		case "value.workspace_profile.refresh_token_duration":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 			if payload.RefreshTokenDuration != nil && payload.RefreshTokenDuration.Seconds > 0 && payload.RefreshTokenDuration.AsDuration() < time.Hour {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("refresh token duration should be at least one hour"))
 			}
 		case "value.workspace_profile.inactive_session_timeout":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 		case "value.workspace_profile.announcement":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DASHBOARD_ANNOUNCEMENT); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 			if payload.Announcement != nil {
 				if err := validateAnnouncementTheme(payload.Announcement.Theme); err != nil {
@@ -1113,7 +1087,7 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 		case "value.workspace_profile.enforce_identity_domain":
 			if payload.EnforceIdentityDomain {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.allow_email_code_signin":
@@ -1136,7 +1110,7 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.DisallowPasswordSignin {
 				// We should still allow users to turn it off.
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 
 				settingWsID := common.GetWorkspaceIDFromContext(ctx)
@@ -1157,22 +1131,22 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.EnableAuditLogStdout {
 				// Require TEAM or ENTERPRISE license
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_AUDIT_LOG); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.watermark":
 			if payload.Watermark {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_WATERMARK); err != nil {
-					return connect.NewError(connect.CodePermissionDenied, err)
+					return featureAccessError(err)
 				}
 			}
 		case "value.workspace_profile.directory_sync_token":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 		case "value.workspace_profile.password_restriction":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 			if payload.PasswordRestriction != nil && payload.PasswordRestriction.MinLength < 8 {
 				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid password minimum length: must be at least 8"))
@@ -1202,7 +1176,7 @@ func mergeWorkspaceProfilePaths(request *connect.Request[v1pb.UpdateSettingReque
 		case "value.workspace_profile.require_mfa":
 			oldSetting.Require_2Fa = payload.Require_2Fa
 		case "value.workspace_profile.access_token_duration":
-			oldSetting.AccessTokenDuration = payload.AccessTokenDuration
+			// Deprecated and ignored. Existing API clients still send it.
 		case "value.workspace_profile.refresh_token_duration":
 			oldSetting.RefreshTokenDuration = payload.RefreshTokenDuration
 		case "value.workspace_profile.inactive_session_timeout":
@@ -1444,24 +1418,13 @@ func validateAnnouncementTheme(t *storepb.WorkspaceProfileSetting_Announcement_A
 	return nil
 }
 
-// validateMCPCapability rejects UNSPECIFIED and unknown enum numbers.
-func validateMCPCapability(capability storepb.MCPSetting_Capability) error {
-	if capability == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("capability must be specified"))
-	}
-	if _, ok := storepb.MCPSetting_Capability_name[int32(capability)]; !ok {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unknown capability value %d", capability))
-	}
-	return nil
-}
-
 func (s *SettingService) validateEnvironments(ctx context.Context, workspaceID string, envs []*v1pb.EnvironmentSetting_Environment) error {
 	used := map[string]bool{}
 	for _, env := range envs {
 		if env.Title == "" {
 			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("environment title cannot be empty"))
 		}
-		if !isValidResourceID(env.Id) {
+		if !common.IsValidResourceID(env.Id) {
 			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid environment ID %v", env.Id))
 		}
 		if used[env.Id] {
@@ -1472,7 +1435,7 @@ func (s *SettingService) validateEnvironments(ctx context.Context, workspaceID s
 		}
 		if v, ok := env.Tags["protected"]; ok && v == "protected" {
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_ENVIRONMENT_TIERS); err != nil {
-				return connect.NewError(connect.CodePermissionDenied, err)
+				return featureAccessError(err)
 			}
 		}
 		used[env.Id] = true

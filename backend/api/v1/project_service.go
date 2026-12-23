@@ -71,20 +71,24 @@ func (s *ProjectService) GetProject(ctx context.Context, req *connect.Request[v1
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(convertToProject(project)), nil
+	return s.projectResponse(ctx, project)
 }
 
 // BatchGetProjects gets projects in batch.
 func (s *ProjectService) BatchGetProjects(ctx context.Context, req *connect.Request[v1pb.BatchGetProjectsRequest]) (*connect.Response[v1pb.BatchGetProjectsResponse], error) {
-	projects := make([]*v1pb.Project, 0, len(req.Msg.Names))
+	var projects []*store.ProjectMessage
 	for _, name := range req.Msg.Names {
 		project, err := s.getProjectMessage(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		projects = append(projects, convertToProject(project))
+		projects = append(projects, project)
 	}
-	return connect.NewResponse(&v1pb.BatchGetProjectsResponse{Projects: projects}), nil
+	v1Projects, err := s.convertToProjects(ctx, projects)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.BatchGetProjectsResponse{Projects: v1Projects}), nil
 }
 
 // ListProjects lists all projects.
@@ -130,13 +134,14 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 		}
 	}
 
-	response := &v1pb.ListProjectsResponse{
+	v1Projects, err := s.convertToProjects(ctx, projects)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.ListProjectsResponse{
+		Projects:      v1Projects,
 		NextPageToken: nextPageToken,
-	}
-	for _, project := range projects {
-		response.Projects = append(response.Projects, convertToProject(project))
-	}
-	return connect.NewResponse(response), nil
+	}), nil
 }
 
 // SearchProjects searches all projects on which the user has bb.projects.get permission.
@@ -187,36 +192,29 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 		}
 	}
 
-	ok, err = s.iamManager.CheckPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx))
+	projectIDs := make([]string, 0, len(projects))
+	for _, project := range projects {
+		projectIDs = append(projectIDs, project.ResourceID)
+	}
+	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), projectIDs)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
 	}
-	if !ok {
-		var ps []*store.ProjectMessage
-		for _, project := range projects {
-			ok, err := s.iamManager.CheckPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), project.ResourceID)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission for project %q", project.ResourceID))
-			}
-			if ok {
-				ps = append(ps, project)
-			}
-		}
-		projects = ps
-	}
 
-	response := &v1pb.SearchProjectsResponse{
+	projects = slices.DeleteFunc(projects, func(p *store.ProjectMessage) bool { return !granted[p.ResourceID] })
+	v1Projects, err := s.convertToProjects(ctx, projects)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1pb.SearchProjectsResponse{
+		Projects:      v1Projects,
 		NextPageToken: nextPageToken,
-	}
-	for _, project := range projects {
-		response.Projects = append(response.Projects, convertToProject(project))
-	}
-	return connect.NewResponse(response), nil
+	}), nil
 }
 
 // CreateProject creates a project.
 func (s *ProjectService) CreateProject(ctx context.Context, req *connect.Request[v1pb.CreateProjectRequest]) (*connect.Response[v1pb.Project], error) {
-	if !isValidResourceID(req.Msg.ProjectId) {
+	if !common.IsValidResourceID(req.Msg.ProjectId) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid project ID %v", req.Msg.ProjectId))
 	}
 	if req.Msg.ProjectId == "default" || strings.HasPrefix(req.Msg.ProjectId, "default-") {
@@ -261,7 +259,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, req *connect.Request
 		}
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(convertToProject(project)), nil
+	return s.projectResponse(ctx, project)
 }
 
 // UpdateProject updates a project.
@@ -408,12 +406,12 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(convertToProject(project)), nil
+	return s.projectResponse(ctx, project)
 }
 
 func (s *ProjectService) resolveSharePointDestination(ctx context.Context, workspaceID, rawURL string) (string, error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT); err != nil {
-		return "", connect.NewError(connect.CodePermissionDenied, err)
+		return "", featureAccessError(err)
 	}
 	setting, err := s.store.GetExportSetting(ctx, workspaceID)
 	if err != nil {
@@ -517,7 +515,7 @@ func (s *ProjectService) UndeleteProject(ctx context.Context, req *connect.Reque
 	}
 	// Idempotent: if already active, return the project
 	if !project.Deleted {
-		return connect.NewResponse(convertToProject(project)), nil
+		return s.projectResponse(ctx, project)
 	}
 
 	if err := s.store.UpdateProjects(ctx, &store.UpdateProjectMessage{
@@ -531,7 +529,7 @@ func (s *ProjectService) UndeleteProject(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(convertToProject(project)), nil
+	return s.projectResponse(ctx, project)
 }
 
 // BatchDeleteProjects deletes multiple projects in batch.
@@ -869,7 +867,7 @@ func (s *ProjectService) AddWebhook(ctx context.Context, req *connect.Request[v1
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(convertToProject(project)), nil
+	return s.projectResponse(ctx, project)
 }
 
 // UpdateWebhook updates a webhook.
@@ -953,7 +951,7 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request
 		Payload: updatedPayload,
 	}
 
-	if _, err := s.store.UpdateProjectWebhook(ctx, project.ResourceID, webhook.ResourceID, update); err != nil {
+	if _, err := s.store.UpdateProjectWebhook(ctx, webhook.ResourceID, update); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
@@ -964,7 +962,7 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(convertToProject(project)), nil
+	return s.projectResponse(ctx, project)
 }
 
 // RemoveWebhook removes a webhook from a given project.
@@ -1000,7 +998,7 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("webhook %q not found", webhookID))
 	}
 
-	if err := s.store.DeleteProjectWebhook(ctx, project.ResourceID, webhook.ResourceID); err != nil {
+	if err := s.store.DeleteProjectWebhook(ctx, webhook.ResourceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
@@ -1011,7 +1009,7 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	return connect.NewResponse(convertToProject(project)), nil
+	return s.projectResponse(ctx, project)
 }
 
 // storedWebhookURL reads back the URL of a saved webhook, for the one caller
@@ -1128,15 +1126,10 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *connect.Request[v
 			TitleZh:     fmt.Sprintf("测试 webhook %q", webhook.Payload.GetTitle()),
 			Description: "This is a test",
 			Link:        fmt.Sprintf("%s/projects/%s/webhooks/%s", externalURL, project.ResourceID, fmt.Sprintf("%s-%s", slug.Make(webhook.Payload.GetTitle()), webhook.ResourceID)),
-			ActorID:     userMessage.ID,
 			ActorName:   userMessage.Name,
 			ActorEmail:  userMessage.Email,
-			CreatedTS:   time.Now().Unix(),
 			Issue: &webhookplugin.Issue{
-				ID:          1,
 				Name:        "Test issue",
-				Status:      "OPEN",
-				Type:        "bb.issue.database.create",
 				Description: "This is a test issue",
 				Creator: webhookplugin.Creator{
 					Name:  userMessage.Name,
@@ -1185,6 +1178,39 @@ func (s *ProjectService) getProjectMessage(ctx context.Context, name string) (*s
 	}
 
 	return project, nil
+}
+
+// convertToProjects converts the projects, loading their webhooks in one query.
+func (s *ProjectService) convertToProjects(ctx context.Context, projects []*store.ProjectMessage) ([]*v1pb.Project, error) {
+	// An empty ProjectIDs would match every webhook.
+	if len(projects) == 0 {
+		return nil, nil
+	}
+	var projectIDs []string
+	for _, project := range projects {
+		projectIDs = append(projectIDs, project.ResourceID)
+	}
+	webhooks, err := s.store.ListProjectWebhooks(ctx, &store.FindProjectWebhookMessage{ProjectIDs: projectIDs})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list project webhooks"))
+	}
+	webhooksByProject := make(map[string][]*store.ProjectWebhookMessage)
+	for _, webhook := range webhooks {
+		webhooksByProject[webhook.ProjectID] = append(webhooksByProject[webhook.ProjectID], webhook)
+	}
+	var v1Projects []*v1pb.Project
+	for _, project := range projects {
+		v1Projects = append(v1Projects, convertToProject(project, webhooksByProject[project.ResourceID]))
+	}
+	return v1Projects, nil
+}
+
+func (s *ProjectService) projectResponse(ctx context.Context, project *store.ProjectMessage) (*connect.Response[v1pb.Project], error) {
+	v1Projects, err := s.convertToProjects(ctx, []*store.ProjectMessage{project})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(v1Projects[0]), nil
 }
 
 // bindingKey identifies a binding by its role and condition. A missing

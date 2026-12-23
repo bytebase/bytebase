@@ -73,6 +73,11 @@ func TestParseGhostDirective(t *testing.T) {
 			content: "-- gh-ost = {\"max-lag-millis\":\"1500\"} /* merges with default config */\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
 			want:    map[string]string{"max-lag-millis": "1500"},
 		},
+		{
+			name:    "after byte order mark",
+			content: "\uFEFF-- gh-ost = {\"max-lag-millis\":\"1500\"}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
+			want:    map[string]string{"max-lag-millis": "1500"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -114,47 +119,16 @@ func TestIsGhostEnabled(t *testing.T) {
 			content: "-- gh-ost = {} /*default config*/\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
 			want:    true,
 		},
+		{
+			name:    "after byte order mark",
+			content: "\uFEFF-- gh-ost = {}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
+			want:    true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := IsGhostEnabled(tt.content)
-			require.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestRemoveGhostDirective(t *testing.T) {
-	tests := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{
-			name:    "no directive",
-			content: "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-		{
-			name:    "with directive",
-			content: "-- gh-ost = {\"max-lag-millis\":\"1500\"}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-		{
-			name:    "with other directives",
-			content: "-- txn-mode = on\n-- gh-ost = {\"max-lag-millis\":\"1500\"}\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "-- txn-mode = on\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-		{
-			name:    "with comment",
-			content: "-- gh-ost = {} /*default config*/\nALTER TABLE users ADD COLUMN status VARCHAR(50);",
-			want:    "ALTER TABLE users ADD COLUMN status VARCHAR(50);",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := RemoveGhostDirective(tt.content)
 			require.Equal(t, tt.want, got)
 		})
 	}

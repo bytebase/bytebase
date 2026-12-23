@@ -949,7 +949,7 @@ func (s *SavedQueryService) callerGroups(ctx context.Context, user *store.UserMe
 		return nil, nil
 	default:
 	}
-	groups, err := s.iamManager.GetUserGroups(ctx, common.GetWorkspaceIDFromContext(ctx), user.Email)
+	groups, err := s.store.GetUserGroups(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatUserEmail(user.Email))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve groups: %v", err))
 	}
@@ -1004,7 +1004,7 @@ func (s *SavedQueryService) hasSavedQueryPermission(ctx context.Context, user *s
 	if !ok {
 		// Callers answer NotFound to hide the saved query's existence, so the
 		// mark is the only record that a permission check refused the caller.
-		setPermissionDenied(ctx)
+		common.SetPermissionDenied(ctx)
 	}
 	return ok, nil
 }

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  diffSchema: vi.fn(async (_request: unknown) => ({ diff: "" })),
   fetchDatabases: vi.fn(),
   getOrFetchChangelogByName: vi.fn(async () => ({
     name: "instances/source/databases/source-db/changelogs/1",
@@ -24,7 +25,7 @@ const mocks = vi.hoisted(() => ({
       engine: 1,
     },
   },
-  useUnsavedChangesGuard: vi.fn(),
+  listChangelogs: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -103,12 +104,8 @@ vi.mock("@/hooks/useProjectByName", () => ({
   useProjectByName: () => ({ name: "projects/project", title: "Project" }),
 }));
 
-vi.mock("@/hooks/useUnsavedChangesGuard", () => ({
-  useUnsavedChangesGuard: mocks.useUnsavedChangesGuard,
-}));
-
 vi.mock("@/components/monaco/core", () => ({
-  createMonacoDiffEditor: vi.fn(),
+  createMonacoDiffEditor: vi.fn(() => new Promise(() => {})),
   createMonacoEditor: vi.fn(),
   loadMonacoEditor: vi.fn(),
   setMonacoModelLanguage: vi.fn(),
@@ -119,19 +116,12 @@ vi.mock("@/stores/app", () => {
     environmentList: [],
     fetchPreviousChangelog: vi.fn(),
     getOrFetchChangelogByName: mocks.getOrFetchChangelogByName,
-    listChangelogs: vi.fn(async () => ({
-      changelogs: [
-        {
-          name: "instances/source/databases/source-db/changelogs/1",
-          planTitle: "Source changelog",
-        },
-      ],
-      nextPageToken: "",
-    })),
+    listChangelogs: mocks.listChangelogs,
     projectsByName: {},
   };
   const getState = () => ({
     ...state,
+    diffSchema: mocks.diffSchema,
     fetchDatabaseSchema: vi.fn(async () => ({ schema: "" })),
     fetchDatabases: mocks.fetchDatabases,
     getDatabaseByName: () => mocks.sourceDatabase,
@@ -188,7 +178,16 @@ describe("ProjectSyncSchemaPage target database search", () => {
   let root: ReturnType<typeof createRoot>;
 
   beforeEach(() => {
-    mocks.useUnsavedChangesGuard.mockReset();
+    mocks.diffSchema.mockClear();
+    mocks.listChangelogs.mockResolvedValue({
+      changelogs: [
+        {
+          name: "instances/source/databases/source-db/changelogs/1",
+          planTitle: "Source changelog",
+        },
+      ],
+      nextPageToken: "",
+    });
     mocks.routeQuery = {
       changelog: "instances/source/databases/source-db/changelogs/1",
     };
@@ -264,15 +263,6 @@ describe("ProjectSyncSchemaPage target database search", () => {
     });
   });
 
-  test("uses the shared unsaved changes guard", async () => {
-    act(() => {
-      root.render(<ProjectSyncSchemaPage projectId="project" />);
-    });
-    await flush();
-
-    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
-  });
-
   test("allows an environmentless source database with a valid changelog", async () => {
     mocks.routeQuery = {};
     act(() => {
@@ -291,5 +281,52 @@ describe("ProjectSyncSchemaPage target database search", () => {
     );
     expect(nextButton).toBeDefined();
     expect(nextButton).not.toBeDisabled();
+  });
+
+  test.each([
+    {
+      name: "a changelog",
+      changelogs: [
+        {
+          name: "instances/source/databases/source-db/changelogs/1",
+          planTitle: "Source changelog",
+        },
+      ],
+      target: {
+        case: "changelog",
+        value: "instances/source/databases/source-db/changelogs/1",
+      },
+    },
+    {
+      name: "the latest schema of a database without changelogs",
+      changelogs: [],
+      target: {
+        case: "database",
+        value: "instances/source/databases/source-db",
+      },
+    },
+  ])("diffs the target database against $name", async ({
+    changelogs,
+    target,
+  }) => {
+    mocks.routeQuery = { target: "instances/target/databases/target-db" };
+    mocks.listChangelogs.mockResolvedValue({ changelogs, nextPageToken: "" });
+    act(() => {
+      root.render(<ProjectSyncSchemaPage projectId="project" />);
+    });
+    await flush();
+    await click(
+      container.querySelector<HTMLElement>(
+        '[data-testid="select-source-database"]'
+      )!
+    );
+    await click(
+      Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent === "common.next"
+      )!
+    );
+    await vi.waitFor(() => expect(mocks.diffSchema).toHaveBeenCalled());
+
+    expect(mocks.diffSchema.mock.calls[0][0]).toMatchObject({ target });
   });
 });

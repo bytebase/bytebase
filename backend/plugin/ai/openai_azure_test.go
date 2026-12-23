@@ -297,6 +297,7 @@ func TestChatAzureOpenAIResponsesRoundTripsAToolCall(t *testing.T) {
 			"name":        "search",
 			"description": "Find objects by name.",
 			"parameters":  azureSearchParameters,
+			"strict":      false,
 		}}, request.body["tools"])
 	}
 	conversation := []any{
@@ -398,30 +399,34 @@ func TestChatAzureOpenAIReadsTheDocumentedFailures(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		status int
-		header map[string]string
-		body   string
-		want   time.Duration
+		name    string
+		status  int
+		header  map[string]string
+		body    string
+		message string
+		want    time.Duration
 	}{
 		{
-			name:   "rate limit with retry-after-ms",
-			status: http.StatusTooManyRequests,
-			header: map[string]string{"retry-after-ms": "2000", "x-ratelimit-remaining-requests": "0"},
-			body:   `{"error": {"code": "429", "message": "Requests to the Responses_Create Operation under Azure OpenAI API version v1 have been limited. Please retry after 2 seconds."}}`,
-			want:   2 * time.Second,
+			name:    "rate limit with retry-after-ms",
+			status:  http.StatusTooManyRequests,
+			header:  map[string]string{"retry-after-ms": "2000", "x-ratelimit-remaining-requests": "0"},
+			body:    `{"error": {"code": "429", "message": "Requests to the Responses_Create Operation under Azure OpenAI API version v1 have been limited. Please retry after 2 seconds."}}`,
+			message: "Requests to the Responses_Create Operation under Azure OpenAI API version v1 have been limited. Please retry after 2 seconds.",
+			want:    2 * time.Second,
 		},
 		{
-			name:   "capacity throttling with retry-after-ms",
-			status: http.StatusTooManyRequests,
-			header: map[string]string{"retry-after-ms": "500"},
-			body:   `{"error": {"code": "429", "message": "The service is temporarily unable to process your request. Please try again later."}}`,
-			want:   500 * time.Millisecond,
+			name:    "capacity throttling with retry-after-ms",
+			status:  http.StatusTooManyRequests,
+			header:  map[string]string{"retry-after-ms": "500"},
+			body:    `{"error": {"code": "429", "message": "The service is temporarily unable to process your request. Please try again later."}}`,
+			message: "The service is temporarily unable to process your request. Please try again later.",
+			want:    500 * time.Millisecond,
 		},
 		{
-			name:   "prompt blocked by a guardrail",
-			status: http.StatusBadRequest,
-			body:   `{"error": {"code": "content_filter", "message": "The response was filtered due to the prompt triggering content management policy."}}`,
+			name:    "prompt blocked by a guardrail",
+			status:  http.StatusBadRequest,
+			body:    `{"error": {"code": "content_filter", "message": "The response was filtered due to the prompt triggering content management policy."}}`,
+			message: "The response was filtered due to the prompt triggering content management policy.",
 		},
 	}
 	for _, endpoint := range []struct {
@@ -443,8 +448,9 @@ func TestChatAzureOpenAIReadsTheDocumentedFailures(t *testing.T) {
 				require.Equal(t, HTTPError{
 					Provider:   "OpenAI",
 					StatusCode: test.status,
+					Message:    test.message,
 					RetryAfter: test.want,
-					Body:       test.body,
+					body:       test.body,
 				}, *httpErr, "every 429 Azure documents is cleared by a wait, so none is a used-up quota")
 			})
 		}

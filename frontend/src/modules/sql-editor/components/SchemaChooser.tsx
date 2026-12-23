@@ -7,7 +7,8 @@ import {
   getSQLEditorTabsState,
   useSQLEditorTabState,
 } from "@/modules/sql-editor/store/tab";
-import { instanceAllowsSchemaScopedQuery } from "@/utils";
+import { Engine } from "@/types/proto-es/v1/common_pb";
+import { hasSchemaProperty, instanceAllowsSchemaScopedQuery } from "@/utils";
 import { ConnectChooser } from "./ConnectChooser";
 
 const SchemaOptionValueUnspecified = "-1";
@@ -32,6 +33,12 @@ export function SchemaChooser() {
   });
 
   const show = instanceAllowsSchemaScopedQuery(engine);
+  // The server refuses a schema on an engine without schemas. Unknown until
+  // the instance loads.
+  const hasSchemas =
+    engine === Engine.ENGINE_UNSPECIFIED
+      ? undefined
+      : hasSchemaProperty(engine);
 
   const options = useMemo(() => {
     const opts = schemas.map((schema) => ({
@@ -69,8 +76,13 @@ export function SchemaChooser() {
   const queryParam = useReactiveRoute().query.schema as string | undefined;
   const currentTabId = useSQLEditorTabState((s) => s.currentTabId);
   useEffect(() => {
-    if (queryParam) handleChange(queryParam);
-  }, [queryParam, currentTabId]);
+    if (hasSchemas && queryParam) handleChange(queryParam);
+  }, [queryParam, currentTabId, hasSchemas]);
+  useEffect(() => {
+    if (hasSchemas === false && tabSchema) {
+      handleChange(SchemaOptionValueUnspecified);
+    }
+  }, [hasSchemas, tabSchema]);
 
   if (!show) return null;
 

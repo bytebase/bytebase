@@ -55,6 +55,50 @@ const render = (props: React.ComponentProps<typeof LandingStarterSelector>) => {
 };
 
 describe("LandingStarterSelector", () => {
+  test("pairs a borderless neutral starter with a matching icon-only overflow control", () => {
+    const view = render({
+      starterIds: ["project-next", "project-propose-change"],
+      disabled: false,
+      onSelect: vi.fn(),
+    });
+    try {
+      const primary = view.container.querySelector('[data-testid="landing-starter-primary"]');
+      expect(primary).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "text-control", "hover:bg-control-bg");
+      expect(primary).not.toHaveClass("border");
+      expect(primary).not.toHaveClass("border-control-border");
+      expect(primary).not.toHaveClass("px-0", "h-6", "text-accent", "hover:underline");
+      expect(primary?.parentElement).toHaveClass("gap-2", "items-center");
+      const overflow = view.container.querySelector('[data-testid="landing-starter-overflow"]');
+      expect(overflow).toHaveClass("h-7", "text-xs", "shrink-0");
+      expect(overflow).not.toHaveClass("border");
+      expect(overflow).not.toHaveClass("h-6", "px-1.5");
+      expect(overflow?.querySelector("svg")).toHaveAttribute("width", "16");
+      expect(overflow?.querySelector("svg")).toHaveAttribute("height", "16");
+      expect(view.container.querySelector('[data-starter-id="project-propose-change"]')).not.toHaveClass("min-h-9", "px-3");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  test("uses supplied SQL labels without changing their IDs", () => {
+    const onSelect = vi.fn();
+    const labels = { "write-query": "Help me write a query", "fix-error": "Help me fix a SQL error" };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => root.render(<LandingStarterSelector
+      starterIds={["write-query", "fix-error"]}
+      getLabel={(id: keyof typeof labels) => labels[id]}
+      onSelect={onSelect}
+    />));
+    expect(container.querySelector('[data-testid="landing-starter-primary"]')?.textContent).toBe(labels["write-query"]);
+    const alternative = container.querySelector<HTMLButtonElement>('[data-starter-id="fix-error"]')!;
+    expect(alternative.textContent).toBe(labels["fix-error"]);
+    act(() => alternative.click());
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("fix-error");
+    act(() => root.unmount());
+  });
+
   test("sends the highest-ranked prompt directly", () => {
     const onSelect = vi.fn();
     const view = render({

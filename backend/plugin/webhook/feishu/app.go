@@ -13,6 +13,8 @@ import (
 
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/pkg/errors"
+
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
 // Response code definition in feishu response body.
@@ -22,18 +24,47 @@ const (
 	invalidTokenRespCode = 99991663
 )
 
+// Platform is one deployment of the product. Feishu and Lark share an API but
+// have separate hosts, apps and users, so each keeps its own caches.
+type Platform struct {
+	webhookType    storepb.WebhookType
+	host           string
+	tokenCacheLock sync.Mutex
+	tokenCache     *lru.Cache[tokenKey, *tokenValue]
+	userIDCache    *lru.Cache[string, string]
+}
+
+var (
+	Feishu = newPlatform(storepb.WebhookType_FEISHU, "https://open.feishu.cn")
+	Lark   = newPlatform(storepb.WebhookType_LARK, "https://open.larksuite.com")
+)
+
+func newPlatform(webhookType storepb.WebhookType, host string) *Platform {
+	tokenCache, err := lru.New[tokenKey, *tokenValue](3)
+	if err != nil {
+		panic(err)
+	}
+	userIDCache, err := lru.New[string, string](5000)
+	if err != nil {
+		panic(err)
+	}
+	return &Platform{webhookType: webhookType, host: host, tokenCache: tokenCache, userIDCache: userIDCache}
+}
+
 type provider struct {
+	*Platform
 	id     string
 	secret string
 	c      *http.Client
 	token  string
 }
 
-func newProvider(id, secret string) *provider {
+func (p *Platform) newProvider(id, secret string) *provider {
 	return &provider{
-		id:     id,
-		secret: secret,
-		c:      &http.Client{},
+		Platform: p,
+		id:       id,
+		secret:   secret,
+		c:        &http.Client{},
 	}
 }
 
@@ -73,21 +104,22 @@ type generalResponse struct {
 	Msg  string `json:"msg"`
 }
 
-func Validate(ctx context.Context, id, secret, email string) error {
-	p := newProvider(id, secret)
-	if err := p.refreshToken(ctx); err != nil {
+// Validate checks that the app credentials work and can look up the email.
+func (p *Platform) Validate(ctx context.Context, id, secret, email string) error {
+	provider := p.newProvider(id, secret)
+	if err := provider.refreshToken(ctx); err != nil {
 		return errors.Wrapf(err, "failed to refresh token")
 	}
-	_, err := p.getIDByEmail(ctx, []string{email})
+	_, err := provider.getIDByEmail(ctx, []string{email})
 	if err != nil {
 		return errors.Wrapf(err, "failed to get id for user %s", email)
 	}
 	return nil
 }
 
-func getToken(ctx context.Context, c *http.Client, id, secret string) (*tokenValue, error) {
+func (p *Platform) getToken(ctx context.Context, c *http.Client, id, secret string) (*tokenValue, error) {
 	const getTenantAccessTokenReq = `{"app_id": "%s","app_secret": "%s"}`
-	const url = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
+	url := p.host + "/open-apis/auth/v3/tenant_access_token/internal"
 	body := strings.NewReader(fmt.Sprintf(getTenantAccessTokenReq, id, secret))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 	if err != nil {
@@ -123,8 +155,6 @@ func getToken(ctx context.Context, c *http.Client, id, secret string) (*tokenVal
 	}, nil
 }
 
-var tokenCacheLock sync.Mutex
-
 type tokenKey struct {
 	id     string
 	secret string
@@ -135,39 +165,31 @@ type tokenValue struct {
 	expireAt time.Time
 }
 
-var tokenCache = func() *lru.Cache[tokenKey, *tokenValue] {
-	cache, err := lru.New[tokenKey, *tokenValue](3)
-	if err != nil {
-		panic(err)
-	}
-	return cache
-}()
-
-func getTokenCached(ctx context.Context, c *http.Client, id, secret string) (string, error) {
-	tokenCacheLock.Lock()
-	defer tokenCacheLock.Unlock()
+func (p *Platform) getTokenCached(ctx context.Context, c *http.Client, id, secret string) (string, error) {
+	p.tokenCacheLock.Lock()
+	defer p.tokenCacheLock.Unlock()
 
 	key := tokenKey{
 		id:     id,
 		secret: secret,
 	}
 
-	token, ok := tokenCache.Get(key)
+	token, ok := p.tokenCache.Get(key)
 	if ok && time.Now().Before(token.expireAt.Add(-time.Minute)) {
 		return token.token, nil
 	}
 
-	token, err := getToken(ctx, c, id, secret)
+	token, err := p.getToken(ctx, c, id, secret)
 	if err != nil {
 		return "", err
 	}
-	tokenCache.Add(key, token)
+	p.tokenCache.Add(key, token)
 
 	return token.token, nil
 }
 
 func (p *provider) refreshToken(ctx context.Context) error {
-	token, err := getTokenCached(ctx, p.c, p.id, p.secret)
+	token, err := p.getTokenCached(ctx, p.c, p.id, p.secret)
 	if err != nil {
 		return err
 	}
@@ -175,23 +197,15 @@ func (p *provider) refreshToken(ctx context.Context) error {
 	return nil
 }
 
-var userIDCache = func() *lru.Cache[string, string] {
-	cache, err := lru.New[string, string](5000)
-	if err != nil {
-		panic(err)
-	}
-	return cache
-}()
-
 // getIDByEmail gets user ids by emails, returns email to userID mapping.
 // https://open.feishu.cn/document/server-docs/contact-v3/user/batch_get_id
 func (p *provider) getIDByEmail(ctx context.Context, emails []string) (map[string]string, error) {
 	userID := make(map[string]string)
 	var emailsToGet []string
 	for _, email := range emails {
-		id, ok := userIDCache.Get(email)
+		id, ok := p.userIDCache.Get(email)
 		if ok {
-			// user.UserID == "" means the user is not found on feishu.
+			// user.UserID == "" means the user is not found.
 			if id != "" {
 				userID[email] = id
 			}
@@ -203,7 +217,7 @@ func (p *provider) getIDByEmail(ctx context.Context, emails []string) (map[strin
 		return userID, nil
 	}
 
-	const url = "https://open.feishu.cn/open-apis/contact/v3/users/batch_get_id"
+	url := p.host + "/open-apis/contact/v3/users/batch_get_id"
 	body, err := json.Marshal(&getIDByEmailRequest{Emails: emailsToGet})
 	if err != nil {
 		return nil, err
@@ -227,10 +241,10 @@ func (p *provider) getIDByEmail(ctx context.Context, emails []string) (map[strin
 		if user.UserID == "" {
 			continue
 		}
-		// user.UserID == "" means the user is not found on feishu.
+		// user.UserID == "" means the user is not found.
 		// We store "" into the cache to prevent finding every time.
 		userID[user.Email] = user.UserID
-		userIDCache.Add(user.Email, user.UserID)
+		p.userIDCache.Add(user.Email, user.UserID)
 	}
 
 	return userID, nil
@@ -238,7 +252,7 @@ func (p *provider) getIDByEmail(ctx context.Context, emails []string) (map[strin
 
 // https://open.feishu.cn/document/server-docs/im-v1/message/create
 func (p *provider) sendMessage(ctx context.Context, userID string, messageCard *WebhookCard) error {
-	const url = "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id"
+	url := p.host + "/open-apis/im/v1/messages?receive_id_type=open_id"
 	content, err := json.Marshal(messageCard)
 	if err != nil {
 		return errors.Wrapf(err, "failed to marshal message card")

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -19,18 +20,19 @@ import (
 	"github.com/bytebase/bytebase/backend/api/mcp"
 	"github.com/bytebase/bytebase/backend/api/oauth2"
 	stripeapi "github.com/bytebase/bytebase/backend/api/stripe"
+	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
+	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/component/sample/saas"
 	"github.com/bytebase/bytebase/backend/component/sample/selfhost"
-	"github.com/bytebase/bytebase/backend/component/sheet"
 	"github.com/bytebase/bytebase/backend/component/telemetry"
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -48,6 +50,15 @@ import (
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/runner/taskrun"
 	"github.com/bytebase/bytebase/backend/store"
+
+	// IM webhooks register themselves.
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/dingtalk"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/discord"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/feishu"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/googlechat"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/slack"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/teams"
+	_ "github.com/bytebase/bytebase/backend/plugin/webhook/wecom"
 )
 
 const (
@@ -57,6 +68,9 @@ const (
 	// lspAPI is the API for Bytebase Language Server Protocol.
 	lspAPI                 = "/lsp"
 	gracefulShutdownPeriod = 10 * time.Second
+	// replicaDeregisterTimeout bounds the heartbeat delete that runs after the
+	// graceful shutdown deadline may already have passed.
+	replicaDeregisterTimeout = 3 * time.Second
 )
 
 // Server is the Bytebase server.
@@ -85,7 +99,6 @@ type Server struct {
 	lspServer  *lsp.Server
 	store      *store.Store
 	dbFactory  *dbfactory.DBFactory
-	startedTS  int64
 
 	// PG server stoppers.
 	stopper []func()
@@ -100,8 +113,7 @@ type Server struct {
 // NewServer creates a server.
 func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	s := &Server{
-		profile:   profile,
-		startedTS: time.Now().Unix(),
+		profile: profile,
 	}
 
 	// Display config
@@ -110,6 +122,12 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	slog.Info(fmt.Sprintf("dataDir=%s", profile.DataDir))
 	slog.Info(fmt.Sprintf("replicaID=%s", profile.ReplicaID))
 	slog.Info("-----Config END-------")
+
+	if profile.DataDir != "" {
+		if err := export.CleanupOrphanedSpools(filepath.Join(profile.DataDir, "tmp")); err != nil {
+			slog.Warn("failed to clean orphaned export spools", log.BBError(err))
+		}
+	}
 
 	serverStarted := false
 	defer func() {
@@ -137,7 +155,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	}
 
 	// Connect to the instance that stores bytebase's own metadata.
-	stores, err := store.New(ctx, pgURL, !profile.HA)
+	stores, err := store.New(ctx, pgURL)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to new store")
 	}
@@ -147,7 +165,6 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		return nil, errors.Wrapf(err, "failed to migrate schema")
 	}
 	s.store = stores
-	sheetManager := sheet.NewManager()
 
 	s.licenseService, err = enterprise.NewLicenseService(profile.Mode, stores, profile.SaaS, profile.LicensePrivateKey)
 	if err != nil {
@@ -201,13 +218,7 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 		return nil, errors.Wrap(err, "failed to get auth secret")
 	}
 
-	s.iamManager, err = iam.NewManager(stores, s.licenseService, profile.SaaS)
-	if err := s.iamManager.ReloadCache(ctx); err != nil {
-		return nil, errors.Wrapf(err, "failed to reload iam cache")
-	}
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create iam manager")
-	}
+	s.iamManager = iam.NewManager(stores, profile.SaaS)
 	s.webhookManager = webhook.NewManager(stores, profile)
 	s.dbFactory = dbfactory.New(s.store, s.licenseService)
 
@@ -245,12 +256,16 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if profile.SQLReviewV2 {
 		ruleReviewCovers = reviewrun.ReviewsEngine
 	}
-	combinedExecutor := plancheck.NewCombinedExecutor(stores, sheetManager, s.dbFactory, ruleReviewCovers)
+	rulesOffMeansV1 := profile.Mode == common.ReleaseModeDev
+	combinedExecutor := plancheck.NewCombinedExecutor(stores, s.dbFactory, ruleReviewCovers, rulesOffMeansV1)
 	s.planCheckScheduler = plancheck.NewScheduler(stores, s.bus, combinedExecutor, s.licenseService, productMetrics)
 
-	s.reviewRunScheduler = reviewrun.NewScheduler(stores, s.bus, profile, s.licenseService, productMetrics)
-	s.reviewRunScheduler.Register(store.ReviewRunTypeRule, reviewrun.NewRuleExecutor(stores))
-	s.reviewRunScheduler.Register(store.ReviewRunTypeAI, reviewrun.NewAIReviewExecutor(stores))
+	var ruleReviewExecutor *reviewrun.RuleExecutor
+	if profile.SQLReviewV2 {
+		ruleReviewExecutor = reviewrun.NewRuleExecutor(stores)
+	}
+	reviewExecutor := reviewrun.NewReviewExecutor(stores, ruleReviewExecutor, reviewrun.NewAIReviewExecutor(stores, ruleReviewCovers))
+	s.reviewRunScheduler = reviewrun.NewScheduler(stores, s.bus, profile, s.licenseService, productMetrics, reviewExecutor)
 	s.notifyListener = notifylistener.NewListener(stores.GetDB(), s.bus)
 
 	// Data cleaner
@@ -262,16 +277,16 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	// LSP server.
 	s.lspServer = lsp.NewServer(s.store, profile, secret, s.bus, s.iamManager, s.licenseService)
 
-	directorySyncServer := directorysync.NewService(s.store, s.licenseService, s.iamManager, profile)
+	directorySyncServer := directorysync.NewService(s.store, s.licenseService, profile)
 	oauth2Service := oauth2.NewService(stores, profile, secret)
 
 	stripeWebhookHandler := stripeapi.NewWebhookHandler(s.store, s.licenseService, profile.StripeWebhookSecret)
 
-	internalMCPHandler, err := configureGrpcRouters(ctx, s.echoServer, s.store, sheetManager, s.dbFactory, s.licenseService, s.profile, s.bus, s.schemaSyncer, s.webhookManager, s.iamManager, secret, s.sampleManager)
+	internalMCPHandler, err := configureGrpcRouters(ctx, s.echoServer, s.store, s.dbFactory, s.licenseService, s.profile, s.bus, s.schemaSyncer, s.webhookManager, s.iamManager, secret, s.sampleManager)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to configure gRPC routers")
 	}
-	mcpServer, err := mcp.NewServer(stores, profile, secret, internalMCPHandler)
+	mcpServer, err := mcp.NewServer(stores, profile, secret, internalMCPHandler, s.licenseService, apiv1.NewMCPProjectLimitCheck(stores))
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create MCP server")
 	}
@@ -409,6 +424,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	// that outlives this gets an error from the closed store, not a nil handle.
 	if err := waitRunners(ctx, &s.runnerWG); err != nil {
 		slog.Warn("Runners did not stop before the shutdown deadline", log.BBError(err))
+	}
+
+	if s.store != nil {
+		// Deregister only after runners stop: the heartbeat row is also the lease
+		// peers check before failing this replica's task and review runs.
+		deregisterCtx, cancelDeregister := context.WithTimeout(context.WithoutCancel(ctx), replicaDeregisterTimeout)
+		if err := s.store.DeleteReplicaHeartbeat(deregisterCtx, s.profile.ReplicaID); err != nil {
+			slog.Warn("Failed to delete replica heartbeat", slog.String("replicaID", s.profile.ReplicaID), log.BBError(err))
+		}
+		cancelDeregister()
 	}
 
 	// Close db connection

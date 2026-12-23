@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   metadata: { schemas: [] as Array<{ name: string }> },
   useConnectionOfCurrentSQLEditorTab: vi.fn(),
   instanceAllowsSchemaScopedQuery: vi.fn(),
+  hasSchemaProperty: vi.fn(),
   router: {
     currentRoute: { value: { query: {} } },
     afterEach: () => () => {},
@@ -53,6 +54,7 @@ vi.mock("@/modules/sql-editor/store/tab", () => ({
 
 vi.mock("@/utils", () => ({
   instanceAllowsSchemaScopedQuery: mocks.instanceAllowsSchemaScopedQuery,
+  hasSchemaProperty: mocks.hasSchemaProperty,
 }));
 
 vi.mock("@/app/router", async (importOriginal) => ({
@@ -134,6 +136,8 @@ beforeEach(async () => {
     schemas: [{ name: "public" }, { name: "private" }],
   };
   mocks.instanceAllowsSchemaScopedQuery.mockReturnValue(true);
+  mocks.hasSchemaProperty.mockReturnValue(true);
+  mocks.router.currentRoute = { value: { query: {} } };
   ({ SchemaChooser } = await import("./SchemaChooser"));
 });
 
@@ -202,6 +206,53 @@ describe("SchemaChooser", () => {
     expect(
       container.querySelector("[data-testid='is-chosen']")?.textContent
     ).toBe("true");
+    unmount();
+  });
+
+  test("seeds the URL schema on an engine with schemas", () => {
+    mocks.router.currentRoute = { value: { query: { schema: "public" } } };
+    const { render, unmount } = renderIntoContainer(<SchemaChooser />);
+    render();
+    expect(
+      mocks.getSQLEditorTabsState().updateCurrentTab
+    ).toHaveBeenCalledWith({ connection: { schema: "public" } });
+    unmount();
+  });
+
+  test("ignores the URL schema on an engine without schemas", () => {
+    mocks.hasSchemaProperty.mockReturnValue(false);
+    mocks.router.currentRoute = { value: { query: { schema: "HR" } } };
+    const { render, unmount } = renderIntoContainer(<SchemaChooser />);
+    render();
+    expect(
+      mocks.getSQLEditorTabsState().updateCurrentTab
+    ).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  test("clears a tab schema on an engine without schemas", () => {
+    mocks.hasSchemaProperty.mockReturnValue(false);
+    mocks.tabSchema = "HR";
+    const { render, unmount } = renderIntoContainer(<SchemaChooser />);
+    render();
+    expect(
+      mocks.getSQLEditorTabsState().updateCurrentTab
+    ).toHaveBeenCalledWith({ connection: { schema: undefined } });
+    unmount();
+  });
+
+  test("waits for the instance before clearing a tab schema", () => {
+    mocks.hasSchemaProperty.mockReturnValue(false);
+    mocks.useConnectionOfCurrentSQLEditorTab.mockReturnValue({
+      ...mockConnection,
+      instance: { engine: 0 },
+    });
+    mocks.tabSchema = "public";
+    const { render, unmount } = renderIntoContainer(<SchemaChooser />);
+    render();
+    expect(
+      mocks.getSQLEditorTabsState().updateCurrentTab
+    ).not.toHaveBeenCalled();
     unmount();
   });
 });

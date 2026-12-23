@@ -330,24 +330,6 @@ func (s *Store) RefreshPlanCheckRunIfStaleApprovalInputVersion(ctx context.Conte
 	return rowsAffected > 0, nil
 }
 
-// BatchCancelPlanCheckRuns updates the status of planCheckRuns to CANCELED.
-func (s *Store) BatchCancelPlanCheckRuns(ctx context.Context, projectID string, planCheckRunUIDs []int64) error {
-	q := qb.Q().Space(`
-		UPDATE plan_check_run
-		SET
-			status = ?,
-			updated_at = ?
-		WHERE id = ANY(?) AND project = ?`, PlanCheckRunStatusCanceled, time.Now(), planCheckRunUIDs, projectID)
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return errors.Wrapf(err, "failed to build sql")
-	}
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
-		return err
-	}
-	return nil
-}
-
 // CancelPlanCheckRunIfApprovalInputVersion cancels an active plan check run only when it still matches the observed approval input version.
 func (s *Store) CancelPlanCheckRunIfApprovalInputVersion(ctx context.Context, projectID string, planCheckRunUID int64, approvalInputVersion int64) (bool, error) {
 	q := qb.Q().Space(`
@@ -383,9 +365,8 @@ type ClaimedPlanCheckRun struct {
 	ApprovalInputVersion int64
 }
 
-// FailStalePlanCheckRuns marks RUNNING plan check runs as FAILED if they have been running
-// longer than the timeout threshold. Unlike task runs, plan check runs don't use heartbeat
-// detection - they use a simple timeout since they have a bounded execution time.
+// FailStalePlanCheckRuns marks RUNNING plan check runs as FAILED if they have made no progress for the timeout.
+// The scheduler renews updated_at before each target, so the timeout bounds one target, not the whole run.
 func (s *Store) FailStalePlanCheckRuns(ctx context.Context, timeout time.Duration) (int64, error) {
 	q := qb.Q().Space(`
 		UPDATE plan_check_run
@@ -395,7 +376,7 @@ func (s *Store) FailStalePlanCheckRuns(ctx context.Context, timeout time.Duratio
 		        'results', jsonb_build_array(jsonb_build_object(
 		            'status', 'ERROR',
 		            'title', 'Plan check run timed out',
-		            'content', 'The plan check run was abandoned because it exceeded the maximum execution time.'
+		            'content', 'The plan check run was abandoned because it stopped making progress.'
 		        ))
 		    ),
 		    updated_at = now()

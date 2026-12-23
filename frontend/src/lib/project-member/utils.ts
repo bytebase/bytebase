@@ -1,18 +1,5 @@
-import { displayRoleTitleFromList } from "@/lib/role";
-import { useAppStore } from "@/stores/app";
 import type { Permission } from "@/types/iam";
-import type { Binding } from "@/types/proto-es/v1/iam_policy_pb";
 import { checkRoleContainsAnyPermission } from "@/utils";
-
-export const getBindingIdentifier = (binding: Binding): string => {
-  const identifier = [
-    displayRoleTitleFromList(binding.role, useAppStore.getState().roleList),
-  ];
-  if (binding.condition && binding.condition.expression) {
-    identifier.push(binding.condition.expression);
-  }
-  return identifier.join(".");
-};
 
 export const roleHasDatabaseLimitation = (role: string) => {
   return checkRoleContainsAnyPermission(
