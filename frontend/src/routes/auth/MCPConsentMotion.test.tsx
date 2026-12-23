@@ -102,6 +102,10 @@ describe("MCPConsentPanel", () => {
       () => size.height
     );
     vi.spyOn(proto, "offsetWidth", "get").mockImplementation(() => size.width);
+    // The Collapsible takes a closing panel away at once if it has no size.
+    vi.spyOn(proto, "scrollHeight", "get").mockImplementation(
+      () => size.height
+    );
     // A panel is as high as its style says, or as its move has got to.
     vi.spyOn(proto, "getBoundingClientRect").mockImplementation(function (
       this: HTMLElement
@@ -195,6 +199,8 @@ describe("MCPConsentPanel", () => {
     });
     await show(true);
     await show(false);
+    // Past the frames in which the Collapsible decides whether to keep it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     const panel = container.querySelector("[inert]");
     expect(panel?.textContent).toBe("caution");
   });
