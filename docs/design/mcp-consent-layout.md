@@ -422,7 +422,8 @@ centered, so a height that changes in one frame moves the whole card in that fra
   glides up with it.
 - **What is closing is out of reach** of the keyboard and of screen readers from the click on.
 - **A shorter page keeps its scroll offset** until the move uses it up, so the switch stays under the
-  finger too.
+  finger too. This holds for whatever makes a section shorter: a choice, a second change during the move,
+  or an answer that arrives, such as the last page of names.
 - Nothing moves on load, on a window resize, or for a person who asked their system for less motion.
   Only the window tells a resize: a scrollbar that comes or goes with a click also changes the width, and
   the click still moves.

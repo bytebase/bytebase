@@ -10,6 +10,7 @@ import {
   type DescMessage,
   fromBinary,
   fromJson,
+  fromJsonString,
   type MessageShape,
   toBinary,
   toJsonString,
@@ -21,6 +22,7 @@ import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_serv
 import { State } from "../../../src/types/proto-es/v1/common_pb";
 import {
   ProjectSchema,
+  SearchProjectsRequestSchema,
   SearchProjectsResponseSchema,
 } from "../../../src/types/proto-es/v1/project_service_pb";
 import type { MCPSetting_Capability } from "../../../src/types/proto-es/v1/setting_service_pb";
@@ -860,13 +862,21 @@ test.describe("OAuth2 consent with nothing to grant", () => {
   }
 });
 
+// How many times each animation on the card runs; a loading spinner never ends.
+const animationsOf = (page: Page) =>
+  cardOf(page).evaluate((el) =>
+    el
+      .getAnimations({ subtree: true })
+      .map((move) => move.effect!.getTiming().iterations)
+  );
+
 // D22: the painted frames of a click's move, until nothing on the card has
 // moved for a while. `size` is the visible part of the fold, or the footer.
 async function framesOf(page: Page, target: Locator, fold?: Locator) {
   const toggle = await fold?.elementHandle();
   const frames = await target.evaluate(
     (el, toggle) =>
-      new Promise<Frame[]>((resolve) => {
+      new Promise<Frame[]>((resolve, reject) => {
         const card = document.querySelector('[data-testid="oauth2-consent-card"]')!;
         const body = document.querySelector('[data-testid="oauth2-consent-body"]')!;
         const footer = card.querySelector("form")!;
@@ -881,9 +891,8 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
           const running = card.getAnimations({ subtree: true });
           const nodeOf = (move: Animation) =>
             (move.effect as KeyframeEffect).target as HTMLElement;
-          const moving = running
-            .filter(({ id }) => id === "mcp-consent-move")
-            .map(nodeOf);
+          const moves = running.filter(({ id }) => id === "mcp-consent-move");
+          const moving = moves.map(nodeOf);
           const frame = {
             at: performance.now() - start,
             size: !toggle
@@ -897,7 +906,7 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
                 Math.max(card.getBoundingClientRect().top, 0),
             // The label, whose text can wrap and move the control inside it.
             row: (el.closest("label") ?? el).getBoundingClientRect().top,
-            moves: moving.length,
+            moves: moves.map((move) => Number(move.effect!.getTiming().duration)),
             // How much of a moving box its content leaves empty.
             empty: Math.max(
               0,
@@ -927,7 +936,8 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
             setTimeout(() => {
               read();
               const now = performance.now();
-              if (now - changedAt > 200 || now - start > 3000) resolve(frames);
+              if (now - changedAt > 200) resolve(frames);
+              else if (now - start > 3000) reject(new Error("still moving after 3s"));
               else sample();
             })
           );
@@ -961,14 +971,6 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
   const size = moveOf((frame) => frame.size);
   return {
     ...size,
-    // The longest move, without the time spent waiting for an answer.
-    ms: size.heights.reduce(
-      ({ from, last, longest }, [at]) => {
-        const start = at - last > 100 ? at : from;
-        return { from: start, last: at, longest: Math.max(longest, at - start) };
-      },
-      { from: 0, last: 0, longest: 0 }
-    ).longest,
     card: moveOf((frame) => frame.card),
     slide: moveOf((frame) => frame.row),
     row: Math.max(...frames.map(({ row }) => Math.abs(row - frames[0].row))),
@@ -981,7 +983,8 @@ async function framesOf(page: Page, target: Locator, fold?: Locator) {
             row - frames[i].row - Math.max(0, frames[i].size - size)
         )
     ),
-    moves: Math.max(...frames.map(({ moves }) => moves)),
+    // How long each move is set to take.
+    moves: [...new Set(frames.flatMap(({ moves }) => moves))],
     empty: Math.max(...frames.map(({ empty }) => empty)),
     fades: [...new Set(frames.flatMap(({ fades }) => fades))],
   };
@@ -991,7 +994,7 @@ interface Frame {
   size: number;
   card: number;
   row: number;
-  moves: number;
+  moves: number[];
   empty: number;
   fades: string[];
 }
@@ -1056,11 +1059,12 @@ test.describe("OAuth2 consent, motion", () => {
             expect.soft(move.row, seen).toBeLessThanOrEqual(1);
           }
           if (reducedMotion === "reduce") {
-            expect.soft([move.moves, move.fades], seen).toEqual([0, []]);
+            expect.soft([move.moves, move.fades], seen).toEqual([[], []]);
           } else {
             expect.soft(move.pace, seen).toBeLessThan(0.022);
-            expect.soft(move.ms, seen).toBeGreaterThan(80);
-            expect.soft(move.ms, seen).toBeLessThan(500);
+            expect.soft(move.moves, seen).not.toEqual([]);
+            expect.soft(Math.min(...move.moves), seen).toBeGreaterThanOrEqual(120);
+            expect.soft(Math.max(...move.moves), seen).toBeLessThanOrEqual(300);
             // The words that follow the choice, as they now read.
             const words = {
               radio: [card.locator("dd").last(), list.locator("span").nth(1)],
@@ -1137,13 +1141,19 @@ test.describe("OAuth2 consent, motion", () => {
     const { add } = enUS.settings.mcp.policy.projects;
     await page.getByRole("button", { name: add, exact: true }).click();
     const panel = page.getByRole("dialog", { name: add });
-    await expect(panel.getByRole("checkbox").first()).toBeVisible();
+    // The default project can be there before the others.
+    await expect(
+      panel.getByRole("checkbox", { name: "Example project 59" })
+    ).toBeAttached();
     await panel.evaluate((el) => {
       for (const box of el.querySelectorAll<HTMLElement>('[role="checkbox"]'))
         box.click();
     });
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
+    await expect(cardOf(page).getByText("Example project 49")).toBeVisible();
+    // The fold grows as the picks come in.
+    await expect.poll(() => animationsOf(page)).toEqual([]);
     await target.evaluate((el) => el.scrollIntoView({ block: "start" }));
 
     // The names come while the picks are held halfway.
@@ -1170,9 +1180,71 @@ test.describe("OAuth2 consent, motion", () => {
     );
     const move = await framesOf(page, target, projects);
     const seen = JSON.stringify(move);
-    expect(move.change, seen).toBeGreaterThan(8);
+    await expect(cardOf(page).getByText("Example project 4")).toBeVisible();
+    // The move that was held, and the one that took over from it.
+    expect(move.moves, seen).toHaveLength(2);
     // The page may run out of offset as the picks close up, but not before.
     expect(move.slip, seen).toBeLessThanOrEqual(1);
+  });
+
+  test("D22: a last page of names that shortens the list keeps the offset", async ({
+    page,
+  }) => {
+    let next = { projects: PROJECTS.slice(2, 52), nextPageToken: "more" };
+    await changeAnswer(
+      page,
+      "ProjectService/SearchProjects",
+      SearchProjectsResponseSchema,
+      (list) => {
+        if (list.projects.some(({ name }) => name.startsWith(DEFAULT_PROJECT)))
+          return;
+        Object.assign(list, next);
+      }
+    );
+    // The server would refuse a page token it did not give.
+    await page.route(/ProjectService\/SearchProjects/, async (route) => {
+      const body = route.request().postDataBuffer();
+      if (!body) return route.fallback();
+      const json = !!route.request().headers()["content-type"]?.includes("json");
+      const request = json
+        ? fromJsonString(SearchProjectsRequestSchema, body.toString())
+        : fromBinary(SearchProjectsRequestSchema, body);
+      request.pageToken = "";
+      await route.fallback({
+        postData: json
+          ? toJsonString(SearchProjectsRequestSchema, request)
+          : Buffer.from(toBinary(SearchProjectsRequestSchema, request)),
+      });
+    });
+    await openConsent(page, {
+      width: 1280,
+      height: 800,
+      reducedMotion: "no-preference",
+    });
+    const projects = projectsToggle(page, enUS);
+    await framesOf(page, projects, projects);
+    const more = cardOf(page).getByRole("button", {
+      name: enUS.common["load-more"],
+    });
+    await expect(more).toBeVisible();
+    await bodyOf(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    next = { projects: PROJECTS.slice(52, 53), nextPageToken: "" };
+    // The button goes, so the frames follow the words above the names.
+    const words = cardOf(page).getByText(
+      enUS.oauth2.consent.mcp.projects["switch-on"]
+    );
+    const button = await more.elementHandle();
+    await words.evaluate(
+      (el, button) =>
+        el.addEventListener("click", () => (button as HTMLElement).click()),
+      button
+    );
+    const move = await framesOf(page, words, projects);
+    const seen = JSON.stringify(move);
+    await expect(cardOf(page).getByText("Example project 52")).toBeVisible();
+    await expect(more).toBeHidden();
+    expect(move.slide.change, seen).toBeGreaterThan(8);
+    expect(move.slide.pace, seen).toBeLessThan(0.022);
   });
 
   test("D22: a scrollbar that comes or goes does not cut a move short", async ({
@@ -1206,13 +1278,7 @@ test.describe("OAuth2 consent, motion", () => {
         await projects.click();
         // Open, with only the spinner still turning.
         await expect
-          .poll(() =>
-            cardOf(page).evaluate((el) =>
-              el
-                .getAnimations({ subtree: true })
-                .map((move) => move.effect!.getTiming().iterations)
-            )
-          )
+          .poll(() => animationsOf(page))
           .toEqual([Infinity]);
         expect(await width()).toBe(wide);
         const heading = cardOf(page).getByRole("heading", { level: 1 });

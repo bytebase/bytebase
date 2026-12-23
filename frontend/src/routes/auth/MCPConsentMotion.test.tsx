@@ -1,4 +1,4 @@
-import { act, type ReactElement } from "react";
+import { act, type ReactElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { MCPConsentReveal, MCPConsentWords, moveDuration } from "./MCPConsentMotion";
@@ -215,6 +215,31 @@ describe("MCPConsentPanel", () => {
     await both("short");
     const panels = container.querySelectorAll<HTMLElement>(".transition-opacity");
     expect([...panels].map(({ style }) => style.height)).toEqual(["", ""]);
+  });
+
+  test("holds its height when content inside changes on its own", async () => {
+    let remove = () => {};
+    const Names = () => {
+      const [short, setShort] = useState(false);
+      remove = () => setShort(true);
+      return short ? "short" : "long";
+    };
+    await render(
+      <MCPConsentReveal shown>
+        <Names />
+      </MCPConsentReveal>
+    );
+    const panel = container.querySelector<HTMLElement>(".transition-opacity")!;
+    const held: string[] = [];
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      () => {
+        held.push(panel.style.height);
+        return 40;
+      }
+    );
+    await act(async () => remove());
+    expect(held[0]).toBe("100px");
+    expect(moves).toEqual([["100px", "40px"]]);
   });
 
   test("keeps the height it has got to when it shrinks again during a move", async () => {

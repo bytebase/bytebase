@@ -153,15 +153,21 @@ export function MCPConsentPanel({
   };
   const updateRef = useRef(update);
 
-  // Holds the height it was painted with, before the layout effects of this and
-  // every other panel measure: laid out shorter even once, the page would lose
-  // its scroll offset.
-  useInsertionEffect(() => {
+  // Holds the height it was painted with, before this or any other panel is
+  // measured: laid out shorter even once, the page would lose its scroll offset.
+  const hold = () => {
     const panel = panelRef.current;
     const last = lastRef.current;
     if (panel && last !== undefined && !isWaiting(panel) && eases(panel)) {
       panel.style.height = `${last}px`;
     }
+  };
+  const holdRef = useRef(hold);
+
+  // Before the layout effects, which measure.
+  useInsertionEffect(() => {
+    holdRef.current = hold;
+    hold();
   });
 
   // After every render, before the browser lays out what it changed.
@@ -177,13 +183,27 @@ export function MCPConsentPanel({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // What changes without a render of this panel, such as names that arrive.
+  // What changes without a render of this panel, such as names that arrive. The
+  // browser tells of a new size only once the page is laid out, too late to hold;
+  // of new content it tells before.
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!open || !content) return;
-    const observer = new ResizeObserver(() => updateRef.current());
-    observer.observe(content);
-    return () => observer.disconnect();
+    const mutations = new MutationObserver(() => {
+      holdRef.current();
+      updateRef.current();
+    });
+    mutations.observe(content, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    const sizes = new ResizeObserver(() => updateRef.current());
+    sizes.observe(content);
+    return () => {
+      mutations.disconnect();
+      sizes.disconnect();
+    };
   }, [open]);
 
   return (
