@@ -1,6 +1,6 @@
 # MCP: wider Read-write
 
-Status: proposed · 2026-12-22 · part of the [MCP enhancement
+Status: approved · 2026-12-23 · part of the [MCP enhancement
 plan](https://github.com/bytebase/bytebase/pull/22430), pull request 17
 
 MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 72 of them, so that
@@ -15,11 +15,9 @@ answer on asking first. Two later enhancements read it:
 - Customized mode takes [The rows](#the-rows) and [Request kinds](#request-kinds), what each of its
   switches turns on.
 
-Nothing is built until Peter approves this document.
-
 ## Decisions
 
-Peter Zhu decided these on 2026-12-22 and 2026-12-23. Everything else here is proposed.
+Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with this document.
 
 1. Read-write refuses only six groups: user credentials; ending the user's session, membership or
    workspace; an admin connection to a database; sending data to the AI service; billing and
