@@ -36,8 +36,8 @@ func (*IssueService) convertToIssue(issue *store.IssueMessage) (*v1pb.Issue, err
 	if issue.Status != storepb.Issue_DONE {
 		limited, err := roleGrantWithEnd(issue)
 		if err != nil {
-			// One unreadable condition must not fail a whole list. Approving the
-			// request fails instead.
+			// One unreadable condition must not fail a whole list. Completing the
+			// request stops on the same error, so it never grants the role.
 			slog.Warn("failed to limit role grant", slog.String("issue", common.FormatIssue(issue.ProjectID, issue.UID)), log.BBError(err))
 		} else {
 			roleGrant = limited
