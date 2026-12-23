@@ -5519,6 +5519,8 @@
       "previous-attempts": "Intentos anteriores",
       "replica-n": "Réplica #{{n}}",
       "retrying": "reintentando",
+      "statement-count_one": "{{count}} sentencia",
+      "statement-count_other": "{{count}} sentencias",
       "summary": "{{sections}} secciones · {{entries}} entradas"
     },
     "no-blocking-sessions": "Sin sesiones bloqueantes",

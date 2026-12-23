@@ -104,8 +104,8 @@ type File struct {
 	AffectedRows *int64 `json:"affectedRows,omitempty"`
 	// Error is a failure outside any command, such as a commit that failed.
 	Error string `json:"error,omitempty"`
-	// CommandCount is how many statements ran. Commands holds the first
-	// KeptCommands of them and any that failed, so a file of many statements
+	// CommandCount is how many statements ran. Commands holds the ones that
+	// KeptCommands allows and any that failed, so a file of many statements
 	// cannot make the result unbounded; the counts cover all of them.
 	CommandCount int        `json:"commandCount,omitempty"`
 	Commands     []*Command `json:"commands,omitempty"`
@@ -151,8 +151,9 @@ func (c *Command) statementCount() int {
 	return max(c.statements, 1)
 }
 
-// KeptCommands is how many commands of one file the result keeps, besides any
-// that failed.
+// KeptCommands is how many statements of one file the result keeps, besides any
+// that failed: the first ones of the final attempt, and as many of the attempts
+// before it. A command that holds several is kept whole.
 const KeptCommands = 100
 
 // DetailStage returns the outcome and the stage the result details: the first
@@ -493,15 +494,16 @@ func DigestLog(log *v1pb.TaskRunLog, pool *StatementPool) *LogDigest {
 		if d.computedDiff {
 			d.sql, d.sqlOmitted = pool.keep(commands)
 		}
-		d.commands = commands
-		if len(commands) > KeptCommands {
-			// Cloned, so that the commands left out can be freed.
-			d.commands = slices.Clone(commands[:KeptCommands])
-			for _, command := range commands[KeptCommands:] {
-				if command.Error != "" {
-					d.commands = append(d.commands, command)
-				}
+		// A new slice, so that the commands left out can be freed.
+		var statements int
+		for i, command := range commands {
+			if i > 0 && commands[i-1].EarlierAttempt && !command.EarlierAttempt {
+				statements = 0
 			}
+			if statements < KeptCommands || command.Error != "" {
+				d.commands = append(d.commands, command)
+			}
+			statements += command.statementCount()
 		}
 		digest.scopes = append(digest.scopes, d)
 	}

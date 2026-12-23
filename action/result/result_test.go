@@ -979,8 +979,8 @@ func TestBuildKeepsABoundedNumberOfCommands(t *testing.T) {
 	require.Equal(t, "ALTER TABLE t ADD COLUMN b int", failed.Statement)
 }
 
-// The log groups fast statements past a file's first few. Counts and positions
-// are still those of the statements.
+// The log groups a long file's fast statements. Counts and positions are still
+// those of the statements.
 func TestBuildCountsGroupedStatements(t *testing.T) {
 	group := func(statements int32) *v1pb.TaskRunLogEntry {
 		entry := commandEntry("INSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2)", int64(statements))
@@ -995,24 +995,42 @@ func TestBuildCountsGroupedStatements(t *testing.T) {
 			retryEntry(),
 			commandEntry("CREATE TABLE t (id int)", 0),
 			group(5000),
+			group(4000), // Left out: the group before it already passes KeptCommands.
 			failedCommandEntry("ALTER TABLE t ADD COLUMN b int", "column exists"),
 		},
 	})
 
 	task := tasks[0]
-	require.Equal(t, 3000+5002, task.CommandCount)
+	require.Equal(t, 3000+9002, task.CommandCount)
 	var positions []int
 	for _, command := range task.Commands {
 		positions = append(positions, command.Index)
 	}
-	require.Equal(t, []int{1, 1, 2, 5002}, positions)
+	require.Equal(t, []int{1, 1, 2, 9002}, positions)
 
 	final, count := finalAttempt(task.Commands, task.CommandCount)
 	require.Len(t, final, 3)
-	require.Equal(t, 5002, count)
+	require.Equal(t, 9002, count)
 	require.Equal(t, []string{
 		"3,000 rows  INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)  (earlier attempt)",
 		"5,000 rows  INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)",
-		"and 10 rows in 2 more statements",
-	}, commandLines(task.Commands, task.CommandCount, rows(8010)))
+		"and 4,000 rows in 4,002 more statements",
+	}, commandLines(task.Commands, task.CommandCount, rows(12000)))
+}
+
+// Databases that ran one file at different speeds have different groups, whose
+// row counts belong to different statements.
+func TestStatementsWithDifferentGroups(t *testing.T) {
+	run := func(groups ...int) unitRun {
+		r := unitRun{}
+		for _, statements := range groups {
+			r.count += statements
+			r.commands = append(r.commands, &Command{Statement: "INSERT INTO t VALUES (1)", AffectedRows: rows(int64(statements)), statements: statements})
+		}
+		return r
+	}
+	same := unit{ran: []unitRun{run(300, 200), run(300, 200)}}
+	require.Equal(t, []*int64{rows(300), rows(300)}, same.statements()[0].rows)
+	different := unit{ran: []unitRun{run(300, 200), run(400, 100)}}
+	require.Empty(t, different.statements()[0].rows)
 }

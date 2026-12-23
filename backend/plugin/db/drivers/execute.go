@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,25 +31,28 @@ func executeOptions(statement string, opts db.ExecuteOptions) (string, odriver.E
 }
 
 const (
-	// separateStatements is how many statements of a script are logged one by
-	// one before fast ones are grouped.
+	// separateStatements is how many statements a script can have before its fast
+	// ones are logged in groups instead of one by one.
 	separateStatements = 200
 	// slowStatement is how long a statement runs before it gets its own entry.
 	slowStatement = time.Second
-	// groupInterval is how long a group collects statements before it is written.
+	// groupInterval is how long fast statements are collected before they are
+	// written.
 	groupInterval = 10 * time.Second
 )
 
-// executeLogger bridges the contract's log onto Bytebase's task run log. Past
-// the first separateStatements, it logs fast statements in groups, so that the
-// log grows with a script's run time and not with its statement count.
+// executeLogger bridges the contract's log onto Bytebase's task run log. It
+// logs a long script's fast statements in groups, so that the log grows with the
+// script's run time and not with its statement count. The contract does not say
+// how long a script is, so fast statements are held back until that shows.
 type executeLogger struct {
 	opts  db.ExecuteOptions
 	shift func(start, end int) (int, int)
 	stop  func()
 
 	// mu guards the fields below, which the ticker also uses.
-	mu         sync.Mutex
+	mu sync.Mutex
+	// statements counts the statements of the current attempt.
 	statements int
 	// running is the statement whose response has not come.
 	running *statement
@@ -62,14 +66,21 @@ type statement struct {
 	text         string
 	start        time.Time
 	logged       bool
+	// The fields below are set once a fast statement has finished.
+	end          time.Time
+	affectedRows int64
+	perResult    []int64
 }
 
-// statementGroup is consecutive finished statements logged as one command.
+// statementGroup is consecutive finished fast statements not written yet.
 type statementGroup struct {
 	commandRange *storepb.Range
 	start, end   time.Time
 	statements   int32
 	affectedRows int64
+	// separate holds the statements themselves while the script is short enough
+	// to log them one by one.
+	separate []*statement
 }
 
 // newExecuteLogger returns the logger of one script. shift maps a range in the
@@ -134,7 +145,7 @@ func (l *executeLogger) CommandExecute(command odriver.Command) {
 		start:        time.Now(),
 	}
 	// A statement logged as text has no range to merge.
-	if l.statements <= separateStatements || l.opts.LogCommandStatement {
+	if l.opts.LogCommandStatement {
 		l.logRunning()
 	}
 }
@@ -147,13 +158,15 @@ func (l *executeLogger) CommandResponse(affectedRows int64, perResult []int64, e
 	if finished != nil && !finished.logged {
 		if err == nil && now.Sub(finished.start) < slowStatement {
 			l.running = nil
-			l.addToGroup(finished, now, affectedRows)
+			finished.end, finished.affectedRows, finished.perResult = now, affectedRows, slices.Clone(perResult)
+			l.addToGroup(finished)
 			l.writeDueGroup()
 			return
 		}
 		l.logRunning()
 	}
 	l.running = nil
+	l.writeGroup()
 	l.opts.LogCommandResponse(l.entryTime(now), affectedRows, perResult, errorString(err))
 }
 
@@ -173,6 +186,7 @@ func (l *executeLogger) Retry(err error, attempt, _ int) {
 	defer l.mu.Unlock()
 	l.writeGroup()
 	l.opts.LogRetryInfo(l.entryTime(time.Now()), err, attempt)
+	l.statements = 0
 }
 
 func (l *executeLogger) logRunning() {
@@ -181,14 +195,20 @@ func (l *executeLogger) logRunning() {
 	l.opts.LogCommandExecute(l.entryTime(l.running.start), l.running.commandRange, l.running.text, 0)
 }
 
-func (l *executeLogger) addToGroup(s *statement, end time.Time, affectedRows int64) {
+func (l *executeLogger) addToGroup(s *statement) {
 	if l.group == nil {
-		l.group = &statementGroup{commandRange: s.commandRange, start: s.start}
+		l.group = &statementGroup{
+			commandRange: &storepb.Range{Start: s.commandRange.Start},
+			start:        s.start,
+		}
 	}
 	l.group.commandRange.End = s.commandRange.End
-	l.group.end = end
+	l.group.end = s.end
 	l.group.statements++
-	l.group.affectedRows += affectedRows
+	l.group.affectedRows += s.affectedRows
+	if l.statements <= separateStatements {
+		l.group.separate = append(l.group.separate, s)
+	}
 }
 
 func (l *executeLogger) writeDueGroup() {
@@ -203,6 +223,13 @@ func (l *executeLogger) writeGroup() {
 	}
 	group := l.group
 	l.group = nil
+	if l.statements <= separateStatements {
+		for _, s := range group.separate {
+			l.opts.LogCommandExecute(l.entryTime(s.start), s.commandRange, s.text, 0)
+			l.opts.LogCommandResponse(l.entryTime(s.end), s.affectedRows, s.perResult, "")
+		}
+		return
+	}
 	l.opts.LogCommandExecute(l.entryTime(group.start), group.commandRange, "", group.statements)
 	l.opts.LogCommandResponse(l.entryTime(group.end), group.affectedRows, nil, "")
 }

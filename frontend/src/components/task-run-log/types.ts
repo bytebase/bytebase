@@ -34,6 +34,8 @@ export interface DisplayItem {
   // re-derive it.
   marked?: boolean;
   affectedRows?: number;
+  // How many statements the row stands for, when it stands for several.
+  groupedStatements?: number;
   duration?: string;
 }
 

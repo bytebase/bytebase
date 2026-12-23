@@ -19,9 +19,6 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-// separateStatements is how many statements of a file are logged one by one.
-const separateStatements = 200
-
 func insertStatements(table string, from, to int) string {
 	var b strings.Builder
 	for i := from; i < to; i++ {
@@ -94,26 +91,22 @@ func loggedCommands(entries []*v1pb.TaskRunLogEntry) []*v1pb.TaskRunLogEntry_Com
 	return commands
 }
 
-// requireGrouped checks that the commands cover all of the statement, one row
-// each, with the first ones logged one by one and the others in groups.
+// requireGrouped checks that a few commands cover all of the statement's rows.
 func requireGrouped(t *testing.T, commands []*v1pb.TaskRunLogEntry_CommandExecute, statement string, rows int) {
 	t.Helper()
-	require.Greater(t, len(commands), separateStatements)
-	require.Less(t, len(commands), rows, "later statements are grouped")
-	var affectedRows, end int32
+	require.Less(t, len(commands), rows/2)
+	var affectedRows, statements, end int32
 	for i, command := range commands {
 		require.NotNil(t, command.Response, "command %d", i)
 		require.Empty(t, command.Response.Error, "command %d", i)
-		text := statement[command.Range.Start:command.Range.End]
 		require.Empty(t, strings.TrimSpace(statement[end:command.Range.Start]), "command %d leaves no gap", i)
-		if i < separateStatements {
-			require.Equal(t, 1, strings.Count(text, "INSERT"), "command %d", i)
-		}
+		statements += max(command.GroupedStatements, 1)
 		end = command.Range.End
 		affectedRows += int32(command.Response.AffectedRows)
 	}
 	require.Empty(t, strings.TrimSpace(statement[end:]))
 	require.Equal(t, int32(rows), affectedRows)
+	require.Equal(t, int32(rows), statements)
 }
 
 func TestTaskRunLogGroupsStatements(t *testing.T) {
@@ -237,11 +230,9 @@ func TestTaskRunLogGroupsStatementsAcrossRetries(t *testing.T) {
 	require.NoError(t, g.Wait())
 
 	entries := taskRunLog(ctx, t, ctl, onlyTaskRun(ctx, t, ctl, rollout)).Entries
-	first := loggedCommands(entries)[separateStatements:]
-	require.Empty(t, first[0].Response.Error)
-	// The count of the first attempt continues, so the last one is all groups.
+	require.Empty(t, loggedCommands(entries)[0].Response.Error)
 	commands := loggedCommands(entries[lastRetry(entries):])
-	require.Less(t, len(commands), separateStatements)
+	require.Less(t, len(commands), 250)
 	require.Zero(t, commands[0].Range.Start)
 	var affectedRows int64
 	for _, command := range commands {

@@ -93,39 +93,47 @@ func TestExecuteLogger(t *testing.T) {
 }
 
 func TestExecuteLoggerGroupsFastStatements(t *testing.T) {
-	const separateEntries = 2 * separateStatements
 	runFast := func(statement func(int, time.Duration, error), from, to int, took time.Duration) {
 		for i := from; i < to; i++ {
 			statement(i, took, nil)
 		}
 	}
 
-	t.Run("the first statements are logged one by one", func(t *testing.T) {
+	t.Run("a short script is logged one by one", func(t *testing.T) {
 		logs := runLogger(t, db.ExecuteOptions{}, func(_ *executeLogger, statement func(int, time.Duration, error)) {
-			runFast(statement, 0, separateStatements, time.Millisecond)
+			runFast(statement, 0, separateStatements, 100*time.Millisecond)
 		})
-		require.Len(t, logs, separateEntries)
+		require.Len(t, logs, 2*separateStatements)
 		for i := range separateStatements {
 			requireCommand(t, logs[2*i:], int32(10*i), int32(10*i+9), 1, "")
+			require.Zero(t, logs[2*i].entry.GetCommandExecute().GetGroupedStatements())
+			require.Equal(t, []int64{1}, logs[2*i+1].entry.GetCommandResponse().GetAllAffectedRows())
+			require.InDelta(t, time.Duration(i)*100*time.Millisecond, logs[2*i].at, float64(time.Millisecond))
+			require.InDelta(t, 100*time.Millisecond, logs[2*i+1].at-logs[2*i].at, float64(time.Millisecond))
 		}
 	})
 
-	t.Run("later ones are grouped by time", func(t *testing.T) {
-		const total = separateStatements + 25_000
+	t.Run("a longer one is grouped from its first statement", func(t *testing.T) {
 		logs := runLogger(t, db.ExecuteOptions{}, func(_ *executeLogger, statement func(int, time.Duration, error)) {
-			runFast(statement, 0, total, time.Millisecond)
+			runFast(statement, 0, separateStatements+1, time.Millisecond)
 		})
-		require.Len(t, logs, separateEntries+2*3, "25 s of statements in 10 s groups")
-		groups := logs[separateEntries:]
-		requireCommand(t, groups, 10*200, 10*10199+9, 10_000, "")
-		requireCommand(t, groups[2:], 10*10200, 10*20199+9, 10_000, "")
-		requireCommand(t, groups[4:], 10*20200, 10*25199+9, 5_000, "")
+		require.Len(t, logs, 2)
+		requireCommand(t, logs, 0, 10*separateStatements+9, separateStatements+1, "")
+		require.Equal(t, int32(separateStatements+1), logs[0].entry.GetCommandExecute().GetGroupedStatements())
+	})
+
+	t.Run("groups are written by time", func(t *testing.T) {
+		logs := runLogger(t, db.ExecuteOptions{}, func(_ *executeLogger, statement func(int, time.Duration, error)) {
+			runFast(statement, 0, 25_000, time.Millisecond)
+		})
+		require.Len(t, logs, 2*3, "25 s of statements in 10 s groups")
+		requireCommand(t, logs, 0, 10*9999+9, 10_000, "")
+		requireCommand(t, logs[2:], 10*10000, 10*19999+9, 10_000, "")
+		requireCommand(t, logs[4:], 10*20000, 10*24999+9, 5_000, "")
 		// Entries at the same instant are 1 µs apart.
-		require.InDelta(t, 200*time.Millisecond, groups[0].at, float64(time.Microsecond))
-		require.InDelta(t, 10_200*time.Millisecond, groups[1].at, float64(time.Microsecond))
-		require.Empty(t, groups[1].entry.GetCommandResponse().GetAllAffectedRows())
-		require.Equal(t, int32(10_000), groups[0].entry.GetCommandExecute().GetGroupedStatements())
-		require.Zero(t, logs[0].entry.GetCommandExecute().GetGroupedStatements())
+		require.InDelta(t, 0, logs[0].at, float64(time.Microsecond))
+		require.InDelta(t, 10*time.Second, logs[1].at, float64(time.Microsecond))
+		require.Empty(t, logs[1].entry.GetCommandResponse().GetAllAffectedRows())
 	})
 
 	t.Run("a failed statement keeps its own entry", func(t *testing.T) {
@@ -134,10 +142,10 @@ func TestExecuteLoggerGroupsFastStatements(t *testing.T) {
 			statement(300, 0, errors.New("duplicate key"))
 			l.TransactionControl(odriver.Rollback, nil)
 		})
-		require.Len(t, logs, separateEntries+2+2+1)
-		requireCommand(t, logs[separateEntries:], 2000, 2999, 100, "")
-		requireCommand(t, logs[separateEntries+2:], 3000, 3009, 1, "duplicate key")
-		require.Equal(t, storepb.TaskRunLog_TRANSACTION_CONTROL, logs[len(logs)-1].entry.GetType())
+		require.Len(t, logs, 2+2+1)
+		requireCommand(t, logs, 0, 2999, 300, "")
+		requireCommand(t, logs[2:], 3000, 3009, 1, "duplicate key")
+		require.Equal(t, storepb.TaskRunLog_TRANSACTION_CONTROL, logs[4].entry.GetType())
 	})
 
 	t.Run("a slow statement keeps its own entry", func(t *testing.T) {
@@ -146,11 +154,11 @@ func TestExecuteLoggerGroupsFastStatements(t *testing.T) {
 			statement(300, slowStatement, nil)
 			runFast(statement, 301, 303, time.Millisecond)
 		})
-		require.Len(t, logs, separateEntries+6)
-		requireCommand(t, logs[separateEntries:], 2000, 2999, 100, "")
-		requireCommand(t, logs[separateEntries+2:], 3000, 3009, 1, "")
-		requireCommand(t, logs[separateEntries+4:], 3010, 3029, 2, "")
-		require.InDelta(t, slowStatement, logs[separateEntries+3].at-logs[separateEntries+2].at, float64(time.Microsecond))
+		require.Len(t, logs, 6)
+		requireCommand(t, logs, 0, 2999, 300, "")
+		requireCommand(t, logs[2:], 3000, 3009, 1, "")
+		requireCommand(t, logs[4:], 3010, 3029, 2, "")
+		require.InDelta(t, slowStatement, logs[3].at-logs[2].at, float64(time.Microsecond))
 	})
 
 	t.Run("a hung statement shows while it runs", func(t *testing.T) {
@@ -160,39 +168,38 @@ func TestExecuteLoggerGroupsFastStatements(t *testing.T) {
 				logs = append(logs, entry)
 				return nil
 			}}, func(start, end int) (int, int) { return start, end })
-			for i := range 300 {
+			for i := range 3 {
 				l.CommandExecute(odriver.Command{ByteStart: 10 * i, ByteEnd: 10*i + 9})
 				l.CommandResponse(1, nil, nil)
 			}
-			l.CommandExecute(odriver.Command{ByteStart: 3000, ByteEnd: 3009})
+			l.CommandExecute(odriver.Command{ByteStart: 30, ByteEnd: 39})
 			time.Sleep(2 * slowStatement)
 			synctest.Wait()
-			require.Len(t, logs, separateEntries+3)
-			require.Equal(t, int32(3000), logs[len(logs)-1].GetCommandExecute().GetRange().GetStart())
+			require.Len(t, logs, 2*3+1)
+			require.Equal(t, int32(30), logs[6].GetCommandExecute().GetRange().GetStart())
 			l.close()
-			require.Len(t, logs, separateEntries+3)
+			require.Len(t, logs, 2*3+1)
 		})
 	})
 
 	t.Run("a statement without a response is still logged", func(t *testing.T) {
 		logs := runLogger(t, db.ExecuteOptions{}, func(l *executeLogger, statement func(int, time.Duration, error)) {
-			runFast(statement, 0, 201, 0)
-			l.CommandExecute(odriver.Command{ByteStart: 2010, ByteEnd: 2019})
+			statement(0, 0, nil)
+			l.CommandExecute(odriver.Command{ByteStart: 10, ByteEnd: 19})
 		})
-		require.Len(t, logs, separateEntries+3)
-		require.Equal(t, int32(2010), logs[len(logs)-1].entry.GetCommandExecute().GetRange().GetStart())
+		require.Len(t, logs, 3)
+		require.Equal(t, int32(10), logs[2].entry.GetCommandExecute().GetRange().GetStart())
 	})
 
-	t.Run("a retry ends the group and keeps the count", func(t *testing.T) {
+	t.Run("each attempt is counted by itself", func(t *testing.T) {
 		logs := runLogger(t, db.ExecuteOptions{}, func(l *executeLogger, statement func(int, time.Duration, error)) {
-			runFast(statement, 0, 250, 0)
+			runFast(statement, 0, 150, 0)
 			l.Retry(errors.New("lock timeout"), 1, 3)
-			runFast(statement, 0, 250, 0)
+			runFast(statement, 0, 150, 0)
 		})
-		require.Len(t, logs, separateEntries+2+1+2)
-		requireCommand(t, logs[separateEntries:], 2000, 2499, 50, "")
-		require.Equal(t, storepb.TaskRunLog_RETRY_INFO, logs[separateEntries+2].entry.GetType())
-		requireCommand(t, logs[separateEntries+3:], 0, 2499, 250, "")
+		require.Len(t, logs, 2*150+1+2*150)
+		require.Equal(t, storepb.TaskRunLog_RETRY_INFO, logs[300].entry.GetType())
+		requireCommand(t, logs[301:], 0, 9, 1, "")
 	})
 
 	t.Run("statements logged as text are not grouped", func(t *testing.T) {

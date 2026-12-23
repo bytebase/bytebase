@@ -226,9 +226,11 @@ func (u *unit) statements() []shownStatement {
 	}
 	// Counts line up by position only where every database ran the same
 	// number of statements; databases on different engines can split one
-	// file differently.
+	// file differently, and the log groups fast statements by time.
 	aligned := !slices.ContainsFunc(u.ran, func(run unitRun) bool {
-		return run.count != first.count || len(run.commands) != len(first.commands)
+		return run.count != first.count || !slices.EqualFunc(run.commands, first.commands, func(a, b *Command) bool {
+			return a.statementCount() == b.statementCount()
+		})
 	})
 	shown := make([]shownStatement, 0, len(first.commands))
 	for i, command := range first.commands {

@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, params?: { count?: number }) =>
+      params?.count === undefined ? key : `${params.count} ${key}`,
+  }),
 }));
 
 vi.mock("@/lib/clipboard", () => ({
@@ -308,6 +311,28 @@ describe("SectionContent folding", () => {
     expect(block?.textContent?.startsWith("CREATE TABLE t (\n  id bigint,")).toBe(
       true
     );
+
+    view.unmount();
+  });
+});
+
+describe("SectionContent grouped statements", () => {
+  test("a row that stands for several statements says how many, open or not", () => {
+    const view = mount({
+      items: [
+        ran("a", MULTI_LINE, { groupedStatements: 800 }),
+        ran("b", "SELECT 1;"),
+      ],
+    });
+    const label = "800 task-run.log-viewer.statement-count";
+    const row = () => view.within(view.rows()[0]);
+
+    expect(row().payload("line")?.textContent).toContain(`${label} · CREATE`);
+    expect(view.rows()[1].textContent).not.toContain("statement-count");
+
+    click(row().fold());
+    expect(view.rows()[0].textContent).toContain(label);
+    expect(row().payload("block")?.textContent).not.toContain(label);
 
     view.unmount();
   });

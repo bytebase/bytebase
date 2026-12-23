@@ -303,6 +303,24 @@ describe("task-run-log model", () => {
     expect(sections[1]?.status).toBe("error");
   });
 
+  test("counts the statements of a row only when it stands for several", () => {
+    const items = buildSections(
+      [0, 1, 800].map((groupedStatements) =>
+        create(TaskRunLogEntrySchema, {
+          type: TaskRunLogEntry_Type.COMMAND_EXECUTE,
+          logTime: ts(10),
+          commandExecute: { statement: "SELECT 1;", groupedStatements },
+        })
+      )
+    ).flatMap((section) => section.items);
+
+    expect(items.map((item) => item.groupedStatements)).toEqual([
+      undefined,
+      undefined,
+      800,
+    ]);
+  });
+
   test("gives a line with no log time no instant to show", () => {
     // The line still reads as a row -- its time column says so -- but there is
     // no instant behind it, and a zero would have been an instant.

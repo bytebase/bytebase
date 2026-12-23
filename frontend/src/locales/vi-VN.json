@@ -5519,6 +5519,8 @@
       "previous-attempts": "Các lần thử trước",
       "replica-n": "Bản sao #{{n}}",
       "retrying": "đang thử lại",
+      "statement-count_one": "{{count}} câu lệnh",
+      "statement-count_other": "{{count}} câu lệnh",
       "summary": "{{sections}} phần · {{entries}} mục"
     },
     "no-blocking-sessions": "Không có phiên chặn nào",

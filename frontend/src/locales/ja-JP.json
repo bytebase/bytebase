@@ -5519,6 +5519,8 @@
       "previous-attempts": "以前の試行",
       "replica-n": "レプリカ #{{n}}",
       "retrying": "再試行中",
+      "statement-count_one": "{{count}} 件のステートメント",
+      "statement-count_other": "{{count}} 件のステートメント",
       "summary": "{{sections}} セクション · {{entries}} エントリ"
     },
     "no-blocking-sessions": "ブロッキングセッションはありません",

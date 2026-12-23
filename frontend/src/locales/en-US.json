@@ -5519,6 +5519,8 @@
       "previous-attempts": "Previous attempts",
       "replica-n": "Replica #{{n}}",
       "retrying": "retrying",
+      "statement-count_one": "{{count}} statement",
+      "statement-count_other": "{{count}} statements",
       "summary": "{{sections}} sections · {{entries}} entries"
     },
     "no-blocking-sessions": "No blocking sessions",

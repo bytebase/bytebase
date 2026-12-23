@@ -309,6 +309,13 @@ function EntryRow({
     (lineIsStatement &&
       (open || statement.trim() !== item.detail || isClamped));
   const copyStatement = () => statement ?? "";
+  const groupLabel = item.groupedStatements ? (
+    <span className="text-control-light">
+      {t("task-run.log-viewer.statement-count", {
+        count: item.groupedStatements,
+      })}
+    </span>
+  ) : null;
 
   // The whole line toggles, the statement and the error included, so a reader
   // never has to learn which part of a row is live. The unfolded block does
@@ -394,7 +401,9 @@ function EntryRow({
           <span className={cn("max-w-full py-1 break-words", item.detailClass)}>
             {item.detail}
           </span>
-        ) : showBlock ? null : (
+        ) : showBlock ? (
+          groupLabel && <span className="py-1">{groupLabel}</span>
+        ) : (
           <span
             ref={(element) =>
               element ? registerLine(item.key, element) : undefined
@@ -402,6 +411,7 @@ function EntryRow({
             data-log-payload="line"
             className={cn("max-w-full truncate py-1", item.detailClass)}
           >
+            {groupLabel && <>{groupLabel} · </>}
             {item.detail}
           </span>
         )}

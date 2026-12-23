@@ -60,7 +60,7 @@ Rollback and the changelog page use the log as data, so old logs cannot be delet
 - **G2** A failed, slow or hung statement is identified as precisely as it is today. That is the
   exact statement where the driver logs each one, and the whole script or `GO` batch where it logs
   that as one command.
-- **G3** A file of up to 200 statements is logged as it is today, unless a retry takes it past 200.
+- **G3** A file of up to 200 statements still gets one entry per statement.
 - **G4** An administrator can have old statement entries deleted, without breaking rollback or the
   changelog page. Nothing is deleted unless they ask for it.
 - **G5** Execution does not change, and a logging failure still never fails a migration.
@@ -74,31 +74,34 @@ statements pass through.
 
 Here a file is one sheet, or one file of a release. Each has its own `executeLogger`.
 
-1. **The first 200 statements of a file** are logged as today. Retries continue the same count.
-2. **Later fast statements are grouped.** A group is one `COMMAND_EXECUTE` and `COMMAND_RESPONSE`
-   pair. Its range runs from the first statement's start to the last one's end, its times do the
-   same, and `affectedRows` is the sum. `allAffectedRows` is empty, and `groupedStatements` says how
-   many statements the group holds.
+1. **Fast statements are held back**, for up to 10 s (rule 5). The drivers report statements one at a
+   time, so the logger does not know up front how many a file has.
+2. **They are written one by one while the file has run at most 200 statements, and as one group
+   after that.** A longer file is therefore grouped from its first statement, unless it runs fewer
+   than about 20 statements per second. Each retry starts the count again. A group is one
+   `COMMAND_EXECUTE` and `COMMAND_RESPONSE` pair. Its range runs from the first statement's start to
+   the last one's end, its times do the same, and `affectedRows` is the sum. `allAffectedRows` is
+   empty, and `groupedStatements` says how many statements the group holds.
 3. **A statement that takes 1 s or longer gets its own pair.** A one-second ticker notices it while
-   it is still running, writes the pending group, then writes the statement's `COMMAND_EXECUTE`. A
+   it is still running, writes what is held back, then writes the statement's `COMMAND_EXECUTE`. A
    hung statement therefore shows in the live log within about 2 s.
-4. **A failed statement gets its own pair**, written after the pending group.
-5. **The pending group is written** 10 s after its first statement started, before any other entry
+4. **A failed statement gets its own pair**, written after the ones held back.
+5. **Held-back statements are written** 10 s after the first of them started, before any other entry
    from the logger (transaction control or retry), and when `Driver.Execute` returns.
 6. **Statements logged as text are never grouped.** This is `LogCommandStatement`, used by
    declarative releases, where there is no range to merge.
 
 ### Resulting size
 
-Calculated for one file of a million fast statements, including the 400 rows of the first 200, at
-today's 260 bytes per row:
+Calculated for one file of a million fast statements at today's 260 bytes per row:
 
 | Run time | Today | Grouped |
 |---|---|---|
-| 17 minutes | 2 million rows, 518 MB | about 600 rows, 0.2 MB |
-| 10 hours | 2 million rows, 518 MB | about 7,600 rows, 2 MB |
+| 17 minutes | 2 million rows, 518 MB | about 200 rows, 0.1 MB |
+| 10 hours | 2 million rows, 518 MB | about 7,200 rows, 2 MB |
 
-Each further file adds up to 400 rows, and never more than it writes today.
+A file, or each retry of one, can add up to 400 rows for statements written one by one. No file
+writes more than it does today.
 
 Slow statements are bounded by time instead. Each takes at least 1 s and can split one group, so
 they add at most 4 rows per second of run time.
@@ -152,9 +155,9 @@ into groups, and a hung statement takes longer to appear.
   microseconds. The same test then had no swaps.
 - **Locking.** The ticker runs on its own goroutine, so a mutex guards the logger. The ticker stops
   before `Execute` returns.
-- **Final write.** `Driver.Execute` writes the pending group in a `defer`. Auto-commit mode has no
+- **Final write.** `Driver.Execute` writes what is held back in a `defer`. Auto-commit mode has no
   closing event that would do it. The log uses the task's context, not the driver context that a
-  user's cancel ends, so a canceled run keeps its last group. A server shutdown ends the task's
+  user's cancel ends, so a canceled run keeps its last statements. A server shutdown ends the task's
   context too, so log writes do not follow its cancellation. The server waits at most 10 s for them.
 - **Ranges** are positions in the original sheet, after `directiveShift`. `GO <count>` repeats one
   range, so a group's range may not grow. PostgreSQL runs statements such as
@@ -163,15 +166,15 @@ into groups, and a hung statement takes longer to appear.
 
 ### What changes for users
 
-- After the first 200 statements of a file, fast statements have no separate time or row count.
-- The live log can be about 10 s behind while fast statements run.
-- A server crash loses the pending group, so about 10 s of log. In auto-commit mode those statements
-  are already committed, so someone resuming the script by hand must check the database for where it
-  stopped, not only the log.
-- The log viewer shows a group as one row. `bytebase-action` counts the statements in it, so its
-  counts and positions stay those of the script. It lists the first 100 commands of each file. Those
-  are still single statements, unless the run was retried: the last attempt's statements may already
-  be past the 200.
+- In a file of more than 200 statements, fast statements have no separate time or row count.
+- The live log can be about 10 s behind while fast statements run, in a short file too.
+- A server crash loses the statements held back, so about 10 s of log. In auto-commit mode those
+  statements are already committed, so someone resuming the script by hand must check the database
+  for where it stopped, not only the log.
+- The log viewer shows a group as one row that starts with its number of statements, such as "800
+  statements". `bytebase-action` counts the statements in a group, so its counts and positions stay
+  those of the script. It lists the commands that hold the first 100 statements of each file, which
+  can be a single group.
 
 ## Part 2: Optional retention
 
@@ -283,13 +286,13 @@ needs API and UI work, and Part 1 does not block it.
 
 **Grouping**, in `backend/plugin/db/drivers` with a fake executor and a controlled clock:
 
-- 200 statements produce the same entries as today.
-- 10,000 fast statements produce a few hundred rows, with the correct total of affected rows.
-- A failure after statement 200 has its own entry with the exact range and error.
+- 200 statements produce one entry each, with their own times and row counts.
+- 201 fast statements produce one group, with the correct total of affected rows.
+- A failure after a group has its own entry with the exact range and error.
 - A statement that does not return appears in the log while it is still running.
 - A group's entries carry its real start and end times.
 - Entry times always increase, even when the clock returns the same time twice.
-- The 200 count continues across a retry and starts again for each release file.
+- The 200 count starts again for each retry and each release file.
 - A failing log write does not fail `Execute`.
 
 **End to end**, in `backend/tests` against PostgreSQL: transaction mode, auto-commit mode, a lock

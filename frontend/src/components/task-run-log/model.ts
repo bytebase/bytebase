@@ -609,6 +609,10 @@ const buildDisplayItems = (
           ? Number(entry.commandExecute?.response?.affectedRows ?? 0) ||
             undefined
           : undefined,
+      groupedStatements:
+        (entry.commandExecute?.groupedStatements ?? 0) > 1
+          ? entry.commandExecute?.groupedStatements
+          : undefined,
       duration: getCommandDuration(entry),
     };
   });

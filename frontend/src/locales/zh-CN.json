@@ -5519,6 +5519,8 @@
       "previous-attempts": "之前的尝试",
       "replica-n": "副本 #{{n}}",
       "retrying": "重试中",
+      "statement-count_one": "{{count}} 条语句",
+      "statement-count_other": "{{count}} 条语句",
       "summary": "{{sections}} 个分组 · {{entries}} 条记录"
     },
     "no-blocking-sessions": "无阻塞会话",
