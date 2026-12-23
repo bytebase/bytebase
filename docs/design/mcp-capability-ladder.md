@@ -948,14 +948,14 @@ warning is one more sentence. The form carries it when all three of these hold:
    - **Breaks something in use.** A key, a sign-in, a connection or a plan stops working.
    - **Reaches further.** It affects databases, projects or people that the request does not name.
 
-A warning states the fact, with a name or a number, and gives no advice. It stands in the message,
-not in the list under the choice, which some clients cut.
+A warning states the fact, with a name or a number, and gives no advice. In a new form it stands in
+the message, not in the list under the choice, which some clients cut.
 
 A change the console blocks is refused, not warned about. A warning in the console is a candidate,
 and the form carries it only if it passes the same test.
 
-[What the forms warn about](mcp-wider-read-write.md#what-the-forms-warn-about) applies the test to
-each action.
+[What the forms warn about](mcp-wider-read-write.md#what-the-forms-warn-about) lists what
+passes it so far. The test decides, not the list.
 
 
 ## Out of scope

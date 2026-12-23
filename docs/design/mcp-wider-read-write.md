@@ -118,7 +118,7 @@ These meet a rule or come close to one, and do not ask:
 | Action | Why not |
 |---|---|
 | Change who their own saved query is shared with | The user shares SQL they wrote; it opens no data |
-| Create a project with a title and labels | It has no databases yet; moving one in asks. The user becomes its owner, as in the console. Each other setting it carries asks as changing it would |
+| Create a project with a title and labels | It has no databases yet; moving one in asks. The user becomes its owner, as in the console. A setting the request leaves out takes the value the console gives a new project, and one that it sends asks as changing it would |
 | List Neon branches | The user's own Neon key goes to Neon, and nothing is stored |
 | Export the audit log | It returns the same entries as searching it |
 | File an access or role request that waits for an approver | Nothing is granted until a person approves |
@@ -324,7 +324,7 @@ groups".
 |---|---|---|
 | `InstanceService/UpdateInstance`, `BatchUpdateInstances` | – for only the title, external link, sync interval or labels · `manage_instances` for the environment, activation, synced databases and anything else | Instance |
 | `InstanceService/DeleteInstance` | `manage_instances` | Instance |
-| `InstanceService/UndeleteInstance` | `manage_instances` | Instance, and the projects of the task runs that start again (R7) |
+| `InstanceService/UndeleteInstance` | `manage_instances` | Instance |
 | `InstanceService/AddDataSource`, `UpdateDataSource` | `manage_instances` | Refused |
 | `InstanceService/RemoveDataSource` | `manage_instances` | Instance |
 | `InstanceService/ListInstanceDatabase` | – for a stored instance · `manage_instances` for a connection in the request | Instance; Refused for a connection in the request |
@@ -342,8 +342,7 @@ Some of these answers are not obvious:
 - **Activation asks.** Masking skips an instance that is not activated, unless the license covers
   every instance.
 - **Restoring an instance asks.** Archiving a workspace instance turns its activation off, and a
-  restore does not turn it on, so its data can come back unmasked. Task runs that were waiting on the
-  instance start again, as when a project is restored.
+  restore does not turn it on, so its data can come back unmasked. 
 - **A new environment reaches more databases than the request names.** A database with no
   environment of its own takes its instance's, and with it that environment's approval and rollout
   rules. So the form for an instance's environment says how many databases move with it, and the
@@ -363,7 +362,7 @@ policies for data access", the row that holds that switch today.
 
 | Method | Asks | Selected projects |
 |---|---|---|
-| `ProjectService/CreateProject` | – with only a title and labels · otherwise as `UpdateProject` asks for each setting: `manage_projects`, or `manage_data_policies` for access grants | Workspace. The new project is not on the list, so MCP cannot open it until an admin adds it. A field that creating a project does not save, such as issue labels or the export destination, is refused and left to `UpdateProject` |
+| `ProjectService/CreateProject` | – with only a title and labels · otherwise as `UpdateProject` asks for each setting: `manage_projects`, or `manage_data_policies` for access grants | Workspace. The console turns on five settings that the API leaves off: issue titles, SQL review, issue approval, passing plan checks and role requests. So `call_api` fills in each one the request leaves out, from the JSON as sent, where a field left out and one sent as false differ. The new project is not on the list, so MCP cannot open it until an admin adds it. A field that creating a project does not save, such as issue labels or the export destination, is refused and left to `UpdateProject` |
 | `ProjectService/DeleteProject`, `BatchDeleteProjects` | `manage_projects` | Project |
 | `ProjectService/UndeleteProject` | `manage_projects`: task runs that were waiting when the project was archived start again | Project, and the targets of those task runs, as for running a task (R7) |
 | `ProjectService/AddWebhook`, `RemoveWebhook` | `manage_projects` | Project |
@@ -491,6 +490,9 @@ others. So over MCP:
 - The tool reads the stored catalog, applies what the request names, and sends the whole result.
   What the request leaves out keeps what it has, at every level: a table, a column, one field of a
   column, or one property in the nested object schema of a document table.
+- A stored value whose semantic type has since been removed stays as it is. The check that refuses an
+  unknown semantic type covers only what the request sets, or one removed type would block every
+  later change to that database.
 - A value is removed only by sending it empty. So the tool works from the JSON as sent: once
   decoded, a field left out and an empty one look the same.
 - The form lists each column or property with its new semantic type or classification, removals and
@@ -517,7 +519,8 @@ the rules in effect before and after.
 
 The other settings change only the fields in the mask. One field of the workspace profile reaches
 further: a connection signed in through Bytebase's consent page is tied to the external URL, so
-changing it disconnects them all. What happens to a stored secret differs:
+changing it disconnects them all, and a sign-in provider sends people back to it. What happens to a
+stored secret differs:
 
 - **Mail and export** keep the stored secret when the request leaves it empty.
 - **AI** keeps the key unless the mask names it. A new provider must come with its own key.
@@ -546,39 +549,48 @@ API callers see no change:
 | A new AI provider without a new key | Send the old provider's key to the new one |
 | Requiring issue labels in a project that has none | Refuse every new issue, with no label to pick |
 | A custom role with no permissions | Save a role that does nothing |
+| A group with a member who is not a user, in self-hosted Bytebase | Save it, and give the group's roles to whoever signs up with that email |
 | A sync interval under 30 minutes, unless it turns the interval off | Sync again almost at once, all day |
 
 ### What the forms warn about
 
-By W9, these forms say more than their fields do. "When" is part of the test: the sentence appears
-only if it is true of the request. A count stands for a list that may be long. An action not listed
-here has no effect that passes the test.
+By W9, these forms say more than their fields do. This covers the forms of the generic path; the
+forms MCP already has keep their own text. "When" is part of the test: the sentence appears only if
+it is true of the request. A count stands for a list that may be long.
+
+The test decides, not this list. An effect found while building that passes the test gets a
+sentence and a row here.
 
 | Change | What the form says | When |
 |---|---|---|
 | **Opens access** | | |
 | Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one, while the console adds a condition that allows none unless the admin picks some | The role can |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
-| Turning on "Allow access grants" | That a request is granted at once | No rule covers access requests, or the rule names no approver |
+| Turning on "Allow access grants" or "Allow role requests" | That a request is granted at once | No rule covers those requests, or the rule names no approver |
+| Turning on "Allow access grants" | How many earlier grants work again | One has not expired |
 | The review rules | The rules in effect before and after | One goes off that the request does not name |
-| Removing a semantic type, or changing a column's | How many columns stop being masked | They are masked today |
-| Turning an instance's activation off, or restoring an instance | That its data is no longer masked | The license covers instances one by one, and the workspace masks data |
+| Changing what a masking rule reads: a column's semantic type or classification, a semantic type, the data classification, or a database's environment or project | How many columns stop being masked | One does |
+| Adding or restoring an instance, or turning its activation off | That its data is not masked | The instance ends up not activated, the license covers instances one by one, and the workspace masks data |
 | Removing a read-only data source | That queries then connect with the admin one | It is the only read-only one |
 | Moving a database to another project | The project it leaves, whose roles and policies stop applying. The move is refused if that project has changed since | Always |
-| Changing a group's members, or deleting it | The roles the group holds, which its members gain or lose | It holds one |
+| Changing a group's members, or deleting it | The roles and masking exemptions the group holds, which its members gain or lose | It holds one |
 | Changing what a custom role allows | Where people hold it: the workspace, or how many projects | Someone holds it |
-| Restoring a user, a service account or a workload identity | The roles it gets back. For a service account, that its old key works again | Always for the key; it holds a role |
+| Restoring a user, a service account or a workload identity | The roles and masking exemptions it gets back. For a service account, that its old key works again | Always for the key; it holds one |
 | A new service account key or directory sync token | That it works on the API directly, outside MCP's limits. For the token, that it can create users and change their emails | Always |
 | A workload identity for GitHub | That whoever takes over the owner's name can sign in, as today's form says | It lacks the owner's ID |
-| A new address for a stored secret, or a test that sends one | That the stored secret goes to that host | The request carries no new secret |
+| A new sign-in provider, or a new address, domain or email field for one | That whoever runs that address can sign in as any member, admins included | Always |
+| A new address for a stored secret, or a test that sends one | That the stored secret goes to that host | The request does not replace that secret, whatever others it replaces |
 | **Loses something for good** | | |
-| Deleting an instance or a project | That it is permanent | `purge` |
+| Deleting an instance or a project | That it is permanent, and how many other projects lose history, tasks or saved queries with it | `purge`; another project loses some |
 | Deleting an instance whose databases move to the default project | That restoring it does not bring them back | It is not permanent |
-| Creating the sample instance | That a workspace gets only one | Always |
+| Creating the sample instance | That a workspace gets only one. In Cloud, that it is deleted after seven days | Always |
+| Adding or importing an instance into a project | That its databases can never move to another project | Always |
 | Changing a chat app's credentials | Which ones are removed | The request leaves one out |
 | **Breaks something in use** | | |
 | Replacing a service account's key or the directory sync token | That the old one stops working at once | Always |
-| Changing the external URL | How many connections it disconnects | There is one |
+| Changing or clearing the external URL | How many MCP connections it ends, and how many sign-in providers stop working: for a new address, the OAuth and OIDC ones until they accept it; with none, all of them, and webhooks too | There is one |
+| Turning an instance's activation off | That queries through its read-only data source fail, and that connections stop using the secret manager | It has one |
+| Removing the SharePoint application | How many projects can no longer export to SharePoint | One exports there |
 | Taking a basic permission from a custom role | That someone with only this role can no longer open the console | Someone holds it |
 | Turning off "Allow access grants" | How many active grants stop working | There is one |
 | Deleting a database group | How many open plans target it | There is one |
@@ -591,7 +603,7 @@ here has no effect that passes the test.
 | Changing a database's labels or environment, or a database group's condition | The groups a database joins or leaves, or how many databases the group gains or loses | One does |
 | Deleting a review config | How many environments and projects it is detached from | One uses it |
 | Saving data classification | How many projects switch to it | One uses another today |
-| Restoring a project or an instance | How many waiting task runs start again | There is one |
+| Restoring a project | How many waiting task runs start again | There is one |
 
 ## Behavior per method
 
