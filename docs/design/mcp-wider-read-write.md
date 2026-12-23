@@ -85,6 +85,8 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. Everything else here is pr
     that requires approval.
 37. An update that creates what is missing (`allow_missing`) is served as in the console. The rules
     on what asks first decide whether it asks.
+38. Running a rollout always asks, also when a person approved the change. Some changes cannot be
+    undone, and a prior backup does not cover every case or engine.
 
 ## Rules
 
@@ -97,11 +99,12 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. Everything else here is pr
 - **W4 What is not known to be safe asks.** On a newly served method, a field, policy type or option
   that the tables below do not name asks first, and so does a field added later. What MCP serves
   today keeps the answer it has: deleting a release, exporting query results and revoking an access
-  grant still do not ask.
+  grant still do not ask. Running a rollout is the exception, by decision 38.
 - **W5 The gate enforces the confirmation.** A tool shows the form, but the gate refuses a request
   that needs a confirmation and carries none. A client that cannot show a form gets a refusal with a
-  link to the console. One action keeps its exception: in such a client `query_database` runs a
-  statement that may write without asking, as today.
+  link to the console. Two actions keep what they do today in such a client: `query_database` runs a
+  statement that may write, and a rollout runs, both without a form. The server's instructions tell
+  the agent to ask in chat first.
 - **W6 The user confirms the request that runs.** The confirmation covers the whole request. Where a
   request replaces a whole list, map, policy or configuration, it also covers the value the user
   saw.
@@ -248,8 +251,8 @@ stored:
   or removes decide the rows, by the settings table below.
 - An update with `allow_missing` does not say whether its target exists ([An update that
   creates](#an-update-that-creates)).
-- `CreateRollout` and `BatchRunTasks` name a plan. They ask only when it has no issue and its
-  project requires approval ([A rollout with no issue](#a-rollout-with-no-issue)).
+- `CreateRollout` names a plan. The plan, its environments and its project decide whether it asks
+  ([Rolling out a change](#rolling-out-a-change)).
 - `SQLService/Query` checks its own confirmation, as today.
 - `CreateAccessGrant`, a role request in `CreateIssue`, and `RetryIssueApproval` on either ask only
   when they would grant at once ([Access and role requests](#access-and-role-requests)).
@@ -446,7 +449,7 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Category | Name | Label | Asks for |
 |---|---|---|---|
 | Database access | `run_dml_ddl` | Run DML and DDL statements | A statement that may write |
-| Changes and approvals | `roll_out_unapproved` | Roll out database changes without approval | Creating a rollout, or running its tasks, for a release's plan that has no issue, in a project that requires approval |
+| Changes and approvals | `roll_out_changes` | Roll out database changes | Running a rollout's tasks; creating a rollout that starts some at once, or that no approval stands before in a project that requires one |
 | Changes and approvals | `decide_changes` | Approve or reject database changes | Approving or rejecting a database change |
 | Changes and approvals | `decide_access_requests` | Approve or reject access and role requests | Approving or rejecting an access request or a role request |
 | Changes and approvals | `manage_data_access` | Manage data access | Granting or revoking a masking exemption; reactivating an access grant; an access request that is granted at once |
@@ -466,9 +469,8 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 skipping confirmations gives it. An admin who lets an agent approve database changes unattended
 would otherwise also let it approve access to data and roles.
 
-**One label is not its row's title.** "Propose and roll out database changes" asks for one kind of
-request only, so its label names that kind. Under the row's title, an admin would read a skip as
-covering every rollout.
+**One label is not its row's title.** In "Propose and roll out database changes" only rolling out
+asks, so the label leaves out "Propose".
 
 **One confirmation cannot be skipped.** `manage_data_policies` always asks, for now. One skip would
 cover all of it, so an admin who lets an agent classify columns would also let it change masking
@@ -479,7 +481,7 @@ name covers every request that asks under that name.
 
 **Skipping confirmations takes this list.** It defines nine names today. `run_dml_ddl`,
 `decide_changes` and `decide_access_requests` stay. The other six become the rows they are in.
-`roll_out_unapproved` is new. That document changes to match once this one is built and merged, and
+`roll_out_changes` is new. That document changes to match once this one is built and merged, and
 before skipping is built. Names are part of the API and never change once released.
 
 A label is at most 48 characters, where Claude Code cuts an option.
@@ -618,7 +620,7 @@ sentence and a row here.
 |---|---|---|
 | **Opens access** | | |
 | Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
-| Rolling out a release's plan that has no issue | That the project requires approval, and nobody approved this change | Always, on this form |
+| Rolling out a change | That nobody approved it, and whether the project requires approval | No person did |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
 | Turning on "Allow access grants" or "Allow role requests" | That a request is granted at once | No rule covers those requests, or the rule names no approver |
 | Turning on "Allow access grants" | How many earlier grants work again | One is active and has not expired |
@@ -638,6 +640,7 @@ sentence and a row here.
 | **Loses something for good** | | |
 | Deleting an instance or a project | That it is permanent, and how many other projects lose history, tasks or saved queries with it | `purge`; another project loses some |
 | Deleting an instance whose databases move to the default project | That restoring it does not bring them back | It is not permanent |
+| Rolling out a change | On how many databases it runs without a prior backup | On one it does: backup is off, or the engine has none |
 | Creating the sample instance | That a workspace gets only one. In Cloud, that it is deleted after seven days | Always |
 | Adding or importing an instance into a project | That its databases can never move to another project | Always |
 | Changing a chat app's credentials | Which ones are removed | The request leaves one out |
@@ -663,30 +666,38 @@ sentence and a row here.
 
 ## Behavior per method
 
-### A rollout with no issue
+### Rolling out a change
 
-A project that requires approval still lets a release's plan run with no issue
+MCP runs rollouts today without asking. By decision 38 it asks:
+
+| Request | Asks |
+|---|---|
+| `BatchRunTasks` | Always |
+| `CreateRollout` | When it starts tasks at once, in an environment set to roll out on its own; or when the plan has no issue and the project requires approval. Otherwise –, since it only lists the tasks and nothing runs |
+| `BatchSkipTasks`, `BatchCancelTaskRuns` | –, as today. They run nothing |
+
+- **The form** shows the plan, the environment, how many databases the change runs on, and when, if
+  a time is set.
+- **The answer is bound** to the plan, its tasks and its approval as the form showed them. If one
+  has changed, the request is refused.
+- **`propose_database_change`** with `createRollout` shows the same form when its rollout would ask.
+  If the user declines, the change stays filed and is not rolled out.
+- **A client that cannot show a form** runs a rollout as today. Refusing it there would push an
+  agent to `query_database`, which runs the same SQL with no review at all.
+
+**A rollout the server starts does not ask.** Once an issue is approved, the server creates the
+rollout itself, and starts its tasks in an environment set to roll out on its own. An approval over
+MCP has asked by then. Where no rule names an approver, filing the issue is enough for the SQL to
+run, and no one is asked. An admin chose both settings, and the console works the same way.
+
+**A release's plan with no issue.** A project that requires approval still lets such a plan run
 (`IssueRequiredForRollout` in `backend/component/review/rollout.go`). The rule is there for GitOps,
 where the change was reviewed in Git. The console allows it to anyone who may roll out, and MCP
 refuses it today (`rejectMCPOriginatedIssuelessRollout` in `backend/api/v1/rollout_service.go`). By
-decision 36 MCP serves it too.
-
-| The plan | Over MCP |
-|---|---|
-| Has an issue | As today. In a project that requires approval, the issue must be approved. It does not ask |
-| Has no issue, in a project that does not require approval | As today. It does not ask |
-| Has no issue and is a release's, in a project that requires approval | Asks, under `roll_out_unapproved` |
-| Has no issue and is not a release's, in a project that requires approval | Refused, as for every caller |
-
-It asks because running a change cannot be undone, and here no approval stands before it. An agent
-can write the release itself, so the confirmation is the only time a person sees the change.
-
-- **Both steps ask.** Creating the rollout starts the tasks of any environment that rolls out on its
-  own. It also closes the way to an approval, since an issue linked later can no longer be checked.
-- **The form** shows the release, the environments and how many databases the change runs on, and
-  that nobody approved it.
-- **The answer is bound** to the plan as the form showed it, and to the plan having no issue. If
-  either has changed, the request is refused.
+decision 36 MCP serves it too. Creating that rollout asks even when nothing starts, because it
+closes the way to an approval: an issue linked later can no longer be checked. A client that cannot
+show a form is still refused. Any other plan with no issue is refused in such a project, as for
+every caller.
 
 ### Activating an access grant
 
@@ -814,7 +825,7 @@ this pull request too.
 | `WorkloadIdentityService/CreateWorkloadIdentity` | GitHub and GitLab, one repository | Every provider and pattern | Manage service accounts and workload identities · `manage_service_accounts` |
 | `SettingService/UpdateSetting` | The approval rules for database changes | The rest of the approval rules, and every other setting but the MCP access policy | By setting, above |
 | `IssueService/CreateIssue` | Database changes | Filing a role request | Manage users, groups and role assignments · `manage_users` when it is granted at once |
-| `RolloutService/CreateRollout`, `BatchRunTasks` | Plans with an issue, and projects that do not require approval | A release's plan with no issue, in a project that requires approval | Propose and roll out database changes · `roll_out_unapproved` |
+| `RolloutService/CreateRollout`, `BatchRunTasks` | Plans with an issue, and projects that do not require approval | A release's plan with no issue, in a project that requires approval | Propose and roll out database changes · `roll_out_changes` |
 | `AccessGrantService/CreateAccessGrant` | A request that waits for an approver | A request that needs no approval | Manage data access · `manage_data_access` when it is granted at once |
 | `IssueService/ApproveIssue`, `RejectIssue` | Database changes and access requests | Role requests | Approve or reject issues · `decide_access_requests` |
 
@@ -829,7 +840,7 @@ page, so most of it follows by itself.
 | Full list | 22 capabilities, not 13: "All 22" for Read and write, "5 of 22" for Read only. D12, the States table and the tests say 13 today |
 | "This session may not" | The floor row's new text, shared with the settings page |
 | Summary | "Workspace administration" gains a line in view without opening the list: it includes users, roles and sign-in |
-| Caution | It says today that write queries run without asking in a client that can't ask. That stays true. It adds that risky administration changes ask first, and are refused there. It must not say that every risky change asks: rolling out a database change asks only when the project requires approval and the change has none |
+| Caution | It says today that write queries run without asking in a client that can't ask. That stays true, and it now names rollouts too. It adds that risky administration changes ask first, and are refused there. It must not say that every change asks: an environment set to roll out on its own can run one that no rule needs approved |
 | Projects picked | Its line "Only the projects you pick. Workspace settings are not limited." names what that now includes: "Workspace settings, users and roles are not limited." |
 
 **A connection approved before this release** as Read only stays so, and gains only the new reads.
@@ -857,8 +868,9 @@ happens unseen.
 - **Upgrade.** The plan says an upgrade changes nothing by itself, and this is an exception. A
   Read-write workspace gains every action here, and a Read-only one gains the fifteen reads, on
   connections already approved, unless a connection is itself Read only. Until Customized, Read-only
-  is the only way to refuse the writes. The release note says so. During a rolling upgrade an older
-  server refuses the new actions.
+  is the only way to refuse the writes. Running a rollout starts to ask, so an agent that works
+  alone waits there until an admin lets people skip it. The release note says both. During a rolling
+  upgrade an older server refuses the new actions.
 
 ## Scope
 
@@ -872,17 +884,18 @@ One pull request, by the plan's rule. It changes:
 - **Project limit.** An entry per method in `backend/api/v1/mcp_project_limit.go`. A served method
   with none is refused. The shared-instance check reads only sync requests today, and learns to find
   the instance in the new ones.
-- **Tools.** The generic path in `administer_workspace`, its connection test, its catalog merge, and
-  shorter descriptions. What an agent needs to know about one operation moves to the notes in
-  `search_api`.
+- **Tools.** The rollout form in `propose_database_change`, and rollouts in the instructions for a
+  client without forms (`askInChatInstructions` in `backend/api/mcp/server.go`). The generic path in
+  `administer_workspace`, its connection test, its catalog merge, and shorter descriptions. What an
+  agent needs to know about one operation moves to the notes in `search_api`.
 - **Handlers.** The refusals of W8; `ActivateAccessGrant`'s check; `GetTaskRunSession`'s; the
   stored-value check for each replacement above; the environment check under selected projects; the
   masking salts, on reads and writes; `mcpReadableSettings` grows to every setting but the MCP
   access policy; `validate_only` on environments and approval rules, which saves nothing; the
-  approval rules evaluated before an access or role request is saved or retried; a confirmation in
-  place of the refusal in `rejectMCPOriginatedIssuelessRollout`; the create's checks on an update
-  with `allow_missing`; a policy's type matching its name; `CreatePolicy` over MCP on a policy that
-  exists.
+  approval rules evaluated before an access or role request is saved or retried; a confirmation on
+  running a rollout, also in place of the refusal in `rejectMCPOriginatedIssuelessRollout`; the
+  create's checks on an update with `allow_missing`; a policy's type matching its name;
+  `CreatePolicy` over MCP on a policy that exists.
 - **Audit.** `ListInstanceDatabase`, `TestIdentityProvider`, `TestWebhook` and `TestEmailSetting`
   record no audit entry today, and a successful `validate_only` call is skipped. Each is recorded
   when the user confirmed it. A failed webhook test's error can hold the address, which is a
@@ -918,8 +931,9 @@ methods.
   words to 48 characters. A stored secret never appears in a form, a result or an audit entry; a new
   key or token appears in its own result and nowhere else. A replacement on the generic path names
   what it removes, in the message and not only in the list under the choice. A client without forms
-  is refused with the console's link, except for a direct statement. An instance's new environment
-  counts the databases that have none of their own, and clearing a database's names its instance's.
+  is refused with the console's link, except for a direct statement and a rollout. An instance's new
+  environment counts the databases that have none of their own, and clearing a database's names its
+  instance's.
 - **Selected projects.** Each entry, with a request for an allowed project, one left out, and one
   that spans both. Removing an environment that a left out project's database is in. Every people,
   role and sign-in change, served.
@@ -940,14 +954,15 @@ methods.
   for CI granted to an identity that already existed, which is a change of role assignments; an
   environment removed; a data source added or changed with a wrong password, which saves nothing;
   each row of "An update that creates", with the target missing, there, and added or removed between
-  the form and the write; each row of "A rollout with no issue", for creating the rollout and for
-  running its tasks, with a plan changed or an issue linked after the form; every setting read with
-  no secret in it; the query history listed by a project owner, in their project and in another;
-  saved queries listed by a role that may only list them; a fallback rule confirmed under one name
-  only, which is refused; a webhook test that fails, with no address in its audit entry; a project's
-  first review rule policy, without `SYNTAX`, whose form says that every rule goes off; approval
-  rules changed for one source, for the fallback, and by a removal, each needing its rows; the audit
-  log, the same over both.
+  the form and the write; each row of "Rolling out a change", with the change approved by a person,
+  by no rule and not at all, in an environment that rolls out on its own and in one that does not,
+  in a client with forms and without, and with a plan changed or an issue linked after the form;
+  every setting read with no secret in it; the query history listed by a project owner, in their
+  project and in another; saved queries listed by a role that may only list them; a fallback rule
+  confirmed under one name only, which is refused; a webhook test that fails, with no address in its
+  audit entry; a project's first review rule policy, without `SYNTAX`, whose form says that every
+  rule goes off; approval rules changed for one source, for the fallback, and by a removal, each
+  needing its rows; the audit log, the same over both.
 - **Console parity.** Each refusal in "Where the API is looser than the console", over MCP and for
   another API caller, who is not refused.
 - **Warnings.** Each row of "What the forms warn about", with its sentence in the message when its
