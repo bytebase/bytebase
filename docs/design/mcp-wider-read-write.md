@@ -67,6 +67,7 @@ Peter Zhu decided these on 2026-12-22. Everything else here is proposed.
 28. A title is easy to understand without thinking. "Members" does not say that the row assigns
     roles, so its title does.
 29. The skipping confirmations document takes the new names after this design is built and merged.
+30. "Approve or reject issues" stays one row.
 
 ## Rules
 
@@ -404,9 +405,9 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Workspace administration | `manage_change_policies` | Manage policies for database changes | Approval rules for database changes, SQL review, rollout policies and environments |
 | Workspace administration | `manage_data_policies` | Manage policies for data access | Approval rules for access and role requests; masking rules, semantic types and data classification; a column's classification; query limits; the longest access request and role grant; a project's "Allow access grants" |
 
-**One row has two.** "Approve or reject issues" keeps the two names skipping confirmations gives it.
-An admin who lets an agent approve database changes unattended would otherwise also let it approve
-access to data and roles.
+**One row has two.** "Approve or reject issues" is one row with two confirmations, the names
+skipping confirmations gives it. An admin who lets an agent approve database changes unattended
+would otherwise also let it approve access to data and roles.
 
 **One confirmation cannot be skipped.** `manage_data_policies` always asks, for now. One skip would
 cover its whole row, so an admin who lets an agent classify columns would also let it change masking
