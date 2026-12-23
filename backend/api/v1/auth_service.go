@@ -160,10 +160,10 @@ func (s *AuthService) resolveAuthenticationWorkspaceID(ctx context.Context, work
 	return workspaceID, nil
 }
 
-// listLoginIdentityProviders returns the providers the login page renders for a
-// workspace, falling back to the global providers when the workspace has none.
+// listLoginIdentityProviders returns global providers in SaaS mode and
+// workspace providers in self-hosted deployments.
 func (s *AuthService) listLoginIdentityProviders(ctx context.Context, workspaceID string) ([]*v1pb.LoginIdentityProvider, error) {
-	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
+	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
 	if err != nil {
 		return nil, err
 	}

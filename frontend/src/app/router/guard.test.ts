@@ -426,6 +426,21 @@ describe("rootGuard", () => {
     expect(run(PROJECT_V1_ROUTE_DASHBOARD, "/projects/p1")).toBeNull();
   });
 
+  test.each(["/idps", "/idps/google"])(
+    "keeps %s self-hosted only after sign-in",
+    (path) => {
+      const name = matchRoutes(routes, path)?.at(-1)?.route.handle.name;
+      session.isSaaSMode = true;
+      expect(location(run(name, path))).toBe(
+        `/auth?redirect=${encodeURIComponent(path)}`
+      );
+      session.isLoggedIn = true;
+      expect(location(run(name, path))).toBe("/404");
+      session.isSaaSMode = false;
+      expect(run(name, path)).toBeNull();
+    }
+  );
+
   test("redirects unfinished SaaS setup back to the setup route", () => {
     session.isLoggedIn = true;
     session.isSaaSMode = true;

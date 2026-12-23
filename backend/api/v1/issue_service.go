@@ -608,6 +608,25 @@ func rejectMCPOriginatedGrantIssue(ctx context.Context, issueType v1pb.Issue_Typ
 	return permissionDeniedError(ctx, errors.Errorf("an MCP session may not create this issue: %s. %s", reason, wayOut))
 }
 
+// validateRequestedRole checks that a role request names a role its project can grant.
+func (s *IssueService) validateRequestedRole(ctx context.Context, name string) error {
+	roleID, err := common.GetRoleID(name)
+	if err != nil {
+		return connect.Errorf(connect.CodeInvalidArgument, "role %q must be in the form roles/{role}", name)
+	}
+	role, err := s.store.GetRole(ctx, &store.FindRoleMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &roleID})
+	if err != nil {
+		return connect.Errorf(connect.CodeInternal, "failed to get role %q: %v", name, err).WithCause(err)
+	}
+	if role == nil {
+		return connect.Errorf(connect.CodeInvalidArgument, "role %q does not exist", name)
+	}
+	if store.IsWorkspaceRole(roleID) {
+		return connect.Errorf(connect.CodeInvalidArgument, "%q is a workspace role and cannot be requested in a project; request a project role or a custom role", name)
+	}
+	return nil
+}
+
 func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.ProjectMessage, userEmail string, request *v1pb.CreateIssueRequest, labels []string) (*store.IssueMessage, error) {
 	var planUID *int64
 	var roleGrant *storepb.RoleGrant
@@ -636,6 +655,9 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 		}
 		if request.Issue.RoleGrant.GetUser() == "" {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "expect role grant user")
+		}
+		if err := s.validateRequestedRole(ctx, request.Issue.RoleGrant.GetRole()); err != nil {
+			return nil, err
 		}
 
 		// Validate CEL expression if it's not empty.

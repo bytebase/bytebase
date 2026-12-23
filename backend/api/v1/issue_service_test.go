@@ -83,6 +83,84 @@ func TestBuildIssueMessageRejectsBeforeAnyLookup(t *testing.T) {
 	}
 }
 
+// TestCreateRoleRequestChecksRole files each role request without a matching
+// approval rule, so an accepted one adds the member at once and a refused one
+// that slipped through would show in the project's policy.
+func TestCreateRoleRequestChecksRole(t *testing.T) {
+	t.Parallel()
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	service := newIssueServiceForTest(t, stores)
+	service.licenseService = newEnterpriseLicenseService(ctx, t, stores)
+	_, err := stores.GetDB().ExecContext(ctx, "INSERT INTO workspace (resource_id) VALUES ('other')")
+	require.NoError(t, err)
+	for workspace, roleID := range map[string]string{"default": "teamCustom", "other": "otherCustom"} {
+		_, err := stores.CreateRole(ctx, &store.RoleMessage{Workspace: workspace, ResourceID: roleID, Name: roleID})
+		require.NoError(t, err)
+	}
+	for _, setting := range []*store.SettingMessage{
+		{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}},
+		{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: &storepb.WorkspaceApprovalSetting{}},
+	} {
+		_, err := stores.UpsertSetting(ctx, setting)
+		require.NoError(t, err)
+	}
+	serviceAccount := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{
+		Email: "bot@service.bytebase.com",
+		Name:  "bot",
+		Type:  storepb.PrincipalType_SERVICE_ACCOUNT,
+	})
+
+	for _, tc := range []struct {
+		projectID string
+		ctx       context.Context
+		role      string
+		wantErr   string
+	}{
+		{"project-role", ctx, "roles/projectDeveloper", ""},
+		{"custom-role", ctx, "roles/teamCustom", ""},
+		{"service-account-for-a-user", serviceAccount, "roles/projectViewer", ""},
+		{"missing-role", ctx, "roles/noSuchRole", "roles/noSuchRole"},
+		{"custom-role-of-another-workspace", ctx, "roles/otherCustom", "roles/otherCustom"},
+		{"role-id-without-prefix", ctx, "projectDeveloper", "roles/{role}"},
+		{"workspace-admin", ctx, "roles/workspaceAdmin", `"roles/workspaceAdmin" is a workspace role and cannot be requested in a project`},
+		{"workspace-dba", ctx, "roles/workspaceDBA", `"roles/workspaceDBA" is a workspace role and cannot be requested in a project`},
+		{"workspace-member", ctx, "roles/workspaceMember", `"roles/workspaceMember" is a workspace role and cannot be requested in a project`},
+	} {
+		t.Run(tc.projectID, func(t *testing.T) {
+			t.Parallel()
+			_, err := stores.GetDB().ExecContext(ctx, "INSERT INTO project (resource_id, workspace, name) VALUES ($1, 'default', $1)", tc.projectID)
+			require.NoError(t, err)
+
+			_, err = service.CreateIssue(tc.ctx, &v1pb.CreateIssueRequest{
+				Parent: common.FormatProject(tc.projectID),
+				Issue: &v1pb.Issue{
+					Title:     "request a role",
+					Type:      v1pb.Issue_ROLE_GRANT,
+					RoleGrant: &v1pb.RoleGrant{Role: tc.role, User: "users/creator@example.com"},
+				},
+			})
+
+			policy, policyErr := stores.GetProjectIamPolicy(ctx, "default", tc.projectID)
+			require.NoError(t, policyErr)
+			bindings := policy.Policy.GetBindings()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				require.Len(t, bindings, 1)
+				require.Equal(t, tc.role, bindings[0].Role)
+				require.Equal(t, []string{"users/creator@example.com"}, bindings[0].Members)
+				return
+			}
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Empty(t, bindings)
+			issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{tc.projectID}})
+			require.NoError(t, err)
+			require.Empty(t, issues)
+		})
+	}
+}
+
 // TestLinkedIssueForCreate pins what creating an issue means when its plan
 // already has one. Idempotent draft creation and the draft-versus-rollout
 // ordering are pinned against the database in backend/store
