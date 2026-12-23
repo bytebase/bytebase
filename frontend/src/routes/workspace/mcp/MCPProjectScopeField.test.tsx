@@ -222,6 +222,16 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
+  test("names a project with a blank title by its ID", async () => {
+    mocks.getProjectByName.mockReturnValue(project("untitled", " "));
+    await renderField({ allProjects: false, projects: ["projects/untitled"] });
+    expect(
+      container.querySelector(
+        '[aria-label="settings.mcp.policy.projects.remove(untitled)"]'
+      )
+    ).not.toBeNull();
+  });
+
   test("adds and removes projects from the searchable list, the default project last", async () => {
     const onChange = await renderField({
       allProjects: false,

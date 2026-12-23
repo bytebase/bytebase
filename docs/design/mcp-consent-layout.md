@@ -1,6 +1,6 @@
 # MCP consent page: short, with a permission and a projects choice
 
-Status: proposed · 2026-12-21 (layout accepted 2026-11-30, title 2026-12-18, short page and permission
+Status: implemented in this pull request · 2026-12-23 (layout accepted 2026-11-30, title 2026-12-18, short page and permission
 choice 2026-12-20, projects 2026-12-21)
 
 The OAuth consent page for MCP sessions (`/oauth2/consent`) is the page a person sees when an AI tool
@@ -37,7 +37,7 @@ bottom of Allow access is under the window's bottom edge on load.
   rarely send one: neither the 401 (`unauthorized` in `backend/api/mcp/server.go`) nor the metadata
   advertises scopes.
 - **The title does not name the AI tool.** Every tool gets "Authorization Request", with its name in a
-  grey line under it. Claude Desktop appears as "claude-ai via Bytebase MCP".
+  gray line under it. Claude Desktop appears as "claude-ai via Bytebase MCP".
 - **Nothing says the name is unverified,** and the page never names the signed-in account.
 
 ## Principle
@@ -141,7 +141,7 @@ error keep today's card, with the logo above it.
 
 **D9 · The title names the AI tool, and the buttons are Cancel and Allow access** (Peter Zhu,
 2026-12-18 and 2026-12-20). "Connect Google Antigravity to Bytebase" replaces "Authorization Request"
-and the grey "is requesting access to your account" line. Each locale places the name in its own word
+and the gray "is requesting access to your account" line. Each locale places the name in its own word
 order. The labels never change, so they fit side by side on a phone in every locale. Cancel, not Deny:
 the person started this and is backing out of it, and it sends the same `access_denied` as before.
 Rejected: the name in Allow ("Allow Google Antigravity"), which takes a row of its own on a phone for a
@@ -214,11 +214,12 @@ The caution is therefore on screen when the page opens.
 
 **D14 · The page posts the mode it showed as chosen, and the grant stores it.** The consent form sends
 `scope=mcp:read-only` or `scope=mcp:read-write`, one mode, instead of forwarding the client's request;
-with projects picked, it adds the marker of D20.
-A page with no control posts `mcp:read-only`. The authorization endpoint already re-validates the
-posted scope and stores it on the code; the mode changes nothing else there. The server does not hold the
-posted mode to the client's request: the person may only narrow what their workspace allows, and the
-workspace mode caps it either way.
+with projects picked, it adds the marker of D20. A page with no control posts `mcp:read-only`. It is
+posted once: both buttons are disabled from then on, until the person comes back to the page with the
+browser's Back. The authorization endpoint already re-validates the posted scope and stores it on the
+code; the mode changes nothing else there. The server does not hold the posted mode to the client's
+request: the person may only narrow what their workspace allows, and the workspace mode caps it either
+way.
 
 **D15 · Every MCP call is held to the narrower of the workspace mode and the grant's mode.**
 
@@ -318,15 +319,16 @@ decide by.
   refuse a header line over 8 KB; 50 IDs of the longest kind stay under it. At 50 the other checkboxes
   are disabled and a line in the panel says why.
 - **A list that fails to load** says so with a retry, in the panel too, and leaves the switch usable. A
-  search with no match offers to clear it. The previous rows go when a new search
-  starts, not when it is answered.
+  search with no match offers to clear it. The previous rows, the default project's too, go when a new
+  search starts, not when it is answered.
 
 **D19 · The page reads the available projects with `SearchProjects`,** with a new request field
 `mcp_only`: only projects the workspace allows MCP to reach. `SearchProjects` returns only projects the
 caller may open. `ListProjects` does not serve this: it needs only `bb.projects.list`, which a custom role
 can hold without `bb.projects.get`. Under a workspace list, the caller's permission is checked on that list
 before paging, so neither the rows nor the page token tell a member that a project they cannot see is
-allowed. That is why actuator info leaves the list out.
+allowed. That is why actuator info leaves the list out. A workspace setting this release cannot read
+allows no project.
 
 **D20 · The form posts one `project` field for each picked project, and none for all.** The grant
 stores IDs. The authorization endpoint answers `invalid_request` to more than 50 and to a malformed
@@ -413,7 +415,7 @@ centered, so a height that changes in one frame moves the whole card in that fra
 - **One click is one move.** All the sections a click changes are measured together, before any of them
   moves, and move for the same time, so the card never shrinks and grows back. A section that reaches
   past the footer before and after changes without a move, since no one can see its end. What holds a fold
-  follows the fold's move, and does not start one of its own.
+  follows the fold's move to its end, and does not start one of its own.
 - **What scrolls can change with the choice** (D1), as the caution strip comes or goes on a small phone.
   The new scroller takes over the old one's offset, so the option a person picked stays where it was,
   or just below the header where that would cover it. What a person has scrolled away stays away.
@@ -425,6 +427,7 @@ centered, so a height that changes in one frame moves the whole card in that fra
   finger too. This holds for whatever makes a section shorter: a choice, a second change during the move,
   or an answer that arrives, such as the last page of names.
 - Nothing moves on load, on a window resize, or for a person who asked their system for less motion.
+  That includes what the resize leads to, such as another scroller (D1) that rewraps the text.
   Only the window tells a resize: a scrollbar that comes or goes with a click also changes the width, and
   the click still moves.
 - A second click during a move starts from where the move is.

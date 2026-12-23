@@ -52,7 +52,7 @@ export function useMCPProjectPages(available: boolean) {
             signal,
             filter: {
               query,
-              excludeDefault: !available || defaultName !== "",
+              excludeDefault: defaultName !== "",
               state: State.ACTIVE,
             },
             pageSize: getDefaultPagination(),
@@ -84,12 +84,14 @@ export function useMCPProjectPages(available: boolean) {
   const pages = usePaginatedSelect({ fetchPage });
   // usePaginatedSelect keeps the rows of the previous query until the next one
   // is answered.
-  const items = answered === undefined ? [] : pages.items;
+  if (answered === undefined) {
+    return { ...pages, items: [], answered, failed, defaultProject: undefined };
+  }
   const defaultProject =
     available || !defaultName
       ? availableDefault
       : useAppStore.getState().getProjectByName(defaultName);
-  return { ...pages, items, answered, failed, defaultProject };
+  return { ...pages, answered, failed, defaultProject };
 }
 
 /** Under a list of projects: that it is loading, failed, or has more. */
@@ -222,20 +224,24 @@ function PickerPanel({
       extractProjectResourceName(defaultProject.name),
     ].some((text) => text.toLowerCase().includes(keyword));
 
+  // The server takes a blank search as none.
+  const searched = !!answered?.trim();
   const full = selected.length >= max;
   const rowStyle = stylex.props(menuRowStyle("sm"));
   const row = (project: Project) => {
     const checked = selected.includes(project.name);
+    const blocked = full && !checked;
     return (
       <label
         key={project.name}
+        data-disabled={blocked || undefined}
         className={cn(rowStyle.className, menuRowStateClassName)}
         style={rowStyle.style}
       >
         <Checkbox
           size="sm"
           checked={checked}
-          disabled={full && !checked}
+          disabled={blocked}
           onCheckedChange={() => onToggle(project)}
         />
         <span className="flex min-w-0 flex-1 flex-col">
@@ -257,7 +263,7 @@ function PickerPanel({
         placeholder={t("settings.mcp.policy.projects.search")}
         aria-label={t("settings.mcp.policy.projects.search")}
         onChange={(e) => setQuery(e.target.value)}
-        className="h-7"
+        size="sm"
       />
       {full && (
         <p className="px-1 text-xs text-control">
@@ -280,10 +286,10 @@ function PickerPanel({
           items.length === 0 &&
           !defaultMatches && (
             <div className="flex flex-col items-center gap-y-2 px-3 py-6 text-center text-sm text-control-light">
-              {available && !answered
+              {available && !searched
                 ? t("settings.mcp.policy.projects.none-available")
                 : t("common.no-data")}
-              {answered && (
+              {searched && (
                 <Button
                   type="button"
                   appearance="outline"

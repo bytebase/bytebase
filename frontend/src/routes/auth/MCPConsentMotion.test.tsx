@@ -172,6 +172,38 @@ describe("MCPConsentPanel", () => {
     expect(moves).toEqual([["200px", "220px"]]);
   });
 
+  test("does not move for what a resize leads to once it has rendered", async () => {
+    await show(true);
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+      size.height = 80;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await resizeTo({});
+    expect(moves).toEqual([]);
+  });
+
+  test("leaves out of a click's moves a panel that is gone again", async () => {
+    size.height = 700;
+    await render(<MCPConsentReveal shown>gone</MCPConsentReveal>);
+    const resizeGone = resized;
+    const other = document.createElement("div");
+    document.body.appendChild(other);
+    const otherRoot = createRoot(other);
+    await act(async () =>
+      otherRoot.render(<MCPConsentReveal shown>stays</MCPConsentReveal>)
+    );
+    size.height = 40;
+    await act(async () => {
+      resizeGone();
+      resized();
+      container.remove();
+    });
+    expect(moves).toEqual([["700px", "40px"]]);
+    act(() => otherRoot.unmount());
+    other.remove();
+  });
+
   test("moves all that one click changes for the same time", async () => {
     const showBoth = (list: boolean) =>
       render(
@@ -249,18 +281,18 @@ describe("MCPConsentPanel", () => {
     size.height = 400;
     await show(true);
     const panel = container.querySelector<HTMLElement>(".transition-opacity")!;
-    const cancelled: string[] = [];
+    const canceled: string[] = [];
     Object.assign(HTMLElement.prototype, {
       animate: ({ height }: { height: string[] }) => {
         moves.push(height);
-        return { cancel: () => cancelled.push(panel.style.height) };
+        return { cancel: () => canceled.push(panel.style.height) };
       },
     });
     await resizeTo({ height: 60 });
     midMove = 300;
     await resizeTo({ height: 200 });
     // Without the move, only its style keeps it from being laid out shorter.
-    expect(cancelled).toEqual(["300px"]);
+    expect(canceled).toEqual(["300px"]);
     expect(moves).toEqual([
       ["400px", "60px"],
       ["300px", "200px"],
@@ -289,8 +321,18 @@ describe("MCPConsentPanel", () => {
 
   test("follows a panel that moves inside it", async () => {
     await show(true);
-    inside = [{ id: "mcp-consent-move", playState: "running" }];
+    const { promise, resolve } = Promise.withResolvers<Animation>();
+    inside = [
+      { id: "mcp-consent-move", playState: "running", finished: promise },
+    ];
     await resizeTo({ height: 200 });
+    // Its last step comes with its end, when it no longer runs.
+    inside = [];
+    size.height = 204;
+    await act(async () => resolve({} as Animation));
+    await resizeTo({});
     expect(moves).toEqual([]);
+    await resizeTo({ height: 300 });
+    expect(moves).toEqual([["204px", "300px"]]);
   });
 });

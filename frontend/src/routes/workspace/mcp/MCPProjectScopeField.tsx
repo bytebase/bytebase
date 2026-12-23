@@ -199,7 +199,7 @@ function ProjectTable({
           {defaultProjectLast(names, defaultProject).map((name) => {
             const project = projectOf(name);
             const id = extractProjectResourceName(name);
-            const title = project?.title || id;
+            const title = project?.title.trim() || id;
             return (
               <TableRow key={name}>
                 <TableCell>

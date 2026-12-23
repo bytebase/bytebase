@@ -163,7 +163,9 @@ export function OAuth2ConsentPage() {
           return;
         }
         const data = await response.json();
-        setRegisteredName(consentClientName(data.client_name || clientId));
+        setRegisteredName(
+          consentClientName(data.client_name?.trim() || clientId)
+        );
       } catch {
         // Same shape as the !response.ok branch above: with no client there is
         // nothing for the policy lookup to enrich, and the render checks
@@ -190,6 +192,15 @@ export function OAuth2ConsentPage() {
     prefetchRef.current = true;
     loadWorkspaceList().catch(() => {});
   }, [isSaaSMode, loadWorkspaceList]);
+
+  // Back from the AI tool, the browser can show this page as it was left.
+  useEffect(() => {
+    const onPageShow = ({ persisted }: PageTransitionEvent) => {
+      if (persisted) setSubmitting(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   // Switch the active workspace in-place, preserving the consent flow.
   // Calls switchWorkspace with redirect=false so that
@@ -229,7 +240,7 @@ export function OAuth2ConsentPage() {
         >
           <SelectTrigger
             size="sm"
-            className="mt-1 w-full sm:mt-0"
+            className="w-full"
             aria-label={t("oauth2.consent.workspace-label")}
           >
             <SelectValue className="min-w-0 truncate">
@@ -402,7 +413,13 @@ export function OAuth2ConsentPage() {
       label={t("oauth2.consent.mcp.access-label")}
       facts={facts}
       footer={
-        <form method="POST" action={AUTHORIZE_URL}>
+        <form
+          method="POST"
+          action={AUTHORIZE_URL}
+          onSubmit={() => setSubmitting(true)}
+        >
+          {/* Not on the button: a disabled button posts nothing. */}
+          <Input type="hidden" name="action" value="allow" />
           <Input type="hidden" name="client_id" value={clientId} />
           <Input type="hidden" name="redirect_uri" value={redirectUri} />
           <Input type="hidden" name="state" value={oauthState} />
@@ -462,8 +479,6 @@ export function OAuth2ConsentPage() {
               size="lg"
               className={MCP_CONSENT_ACTION_CLASS}
               disabled={submitting || noProject}
-              name="action"
-              value="allow"
               aria-describedby={allowDescribedBy || undefined}
             >
               {t("oauth2.consent.allow-access")}

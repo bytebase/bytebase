@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
 import type { MCPMode } from "@/components/mcp/mcpPolicy";
@@ -153,10 +154,13 @@ function useBodyFits(
     const observer = new ResizeObserver(check);
     observer.observe(header);
     observer.observe(footer);
-    window.addEventListener("resize", check);
+    // Rendered within the resize, so that the panels take the new layout as part
+    // of it and do not ease into it.
+    const onResize = () => flushSync(check);
+    window.addEventListener("resize", onResize);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", check);
+      window.removeEventListener("resize", onResize);
     };
   }, [framed, pageRef, headerRef, bodyRef, footerRef]);
 
@@ -273,7 +277,7 @@ export function MCPConsentFact({
       <span className="shrink-0 sm:hidden" aria-hidden="true">
         {icon}
       </span>
-      <div className="min-w-0 flex-1 sm:contents">
+      <div className="flex min-w-0 flex-1 flex-col has-[[role=combobox]]:gap-y-1 sm:contents">
         <p className={FACT_LABEL_CLASS}>{label}</p>
         <div className="min-w-0 sm:flex-1">{children}</div>
       </div>

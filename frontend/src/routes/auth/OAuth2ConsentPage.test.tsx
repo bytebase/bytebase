@@ -259,6 +259,7 @@ describe("OAuth2ConsentPage", () => {
     ["Claude Codex (bytebase)", "Claude Codex (bytebase)"],
     ["Not Claude Code (bytebase)", "Not Claude Code (bytebase)"],
     ["Google Antigravity", "Google Antigravity"],
+    [" ", "c1"],
   ])("titles the card with the client registered as %s: %s", async (registered, shown) => {
     mocks.currentRoute.value.query = {
       client_id: "c1",
@@ -279,6 +280,28 @@ describe("OAuth2ConsentPage", () => {
       `oauth2.consent.title:{"clientName":"${shown}"}`,
       { normalizeWhitespace: false }
     );
+    unmount();
+  });
+
+  test("once approved, posts allow and takes no second answer until the person comes back", async () => {
+    const { container, unmount } = await renderConsent(4);
+    const buttons = () =>
+      ["oauth2.consent.allow-access", "common.cancel"].map(
+        (name) =>
+          within(container).getByRole<HTMLButtonElement>("button", { name })
+            .disabled
+      );
+    const form = container.querySelector<HTMLFormElement>('form[method="POST"]')!;
+    expect(new FormData(form).getAll("action")).toEqual(["allow"]);
+    act(() => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(buttons()).toEqual([true, true]);
+    expect(new FormData(form).getAll("action")).toEqual(["allow"]);
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(buttons()).toEqual([false, false]);
     unmount();
   });
 

@@ -1315,6 +1315,79 @@ test.describe("OAuth2 consent, motion", () => {
     }
   });
 
+  test("D22: nothing moves as a resize changes what scrolls", async ({
+    playwright,
+  }) => {
+    test.slow();
+    // A scrollbar that takes its width from the content rewraps it.
+    const browser = await playwright.chromium.launch({
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+      args: ["--disable-features=OverlayScrollbar"],
+    });
+    try {
+      const page = await browser.newPage();
+      await openConsent(page, {
+        width: 700,
+        height: 900,
+        reducedMotion: "no-preference",
+      });
+      await cardOf(page)
+        .getByRole("button", { name: /capabilities$/ })
+        .click();
+      await expect.poll(() => animationsOf(page)).toEqual([]);
+      await page.evaluate(() => {
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+          document.body.dataset.moved = window.innerWidth.toString();
+          return animate.apply(this, args);
+        };
+      });
+      const scroller = () =>
+        bodyOf(page).evaluate((el) => getComputedStyle(el).overflowY);
+      for (let width = 340; width <= 740; width += 10) {
+        await page.setViewportSize({ width, height: 360 });
+        await expect.poll(scroller).toBe("visible");
+        await page.setViewportSize({ width, height: 900 });
+        await expect.poll(scroller).toBe("auto");
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve))
+            )
+        );
+      }
+      expect(await page.evaluate(() => document.body.dataset.moved)).toBe(
+        undefined
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("a second click on Allow access does not approve twice", async ({
+    page,
+  }) => {
+    await openConsent(page, { width: 1280, height: 800 });
+    const posts: (string | null)[] = [];
+    await page.route(/\/api\/oauth2\/authorize$/, async (route) => {
+      posts.push(route.request().postData());
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.fulfill({ contentType: "text/html", body: "Approved" });
+    });
+    // Clicked from within: Playwright waits for a page that is leaving.
+    await cardOf(page)
+      .getByRole("button", { name: enUS.oauth2.consent["allow-access"] })
+      .evaluate((button: HTMLButtonElement) => {
+        button.click();
+        setTimeout(() => button.click(), 200);
+      });
+    await expect(page.getByText("Approved")).toBeVisible();
+    expect(posts).toHaveLength(1);
+    expect(new URLSearchParams(posts[0] ?? "").getAll("action")).toEqual([
+      "allow",
+    ]);
+  });
+
   test("I6: Tab right after a fold closes goes to the next row", async ({
     page,
   }) => {

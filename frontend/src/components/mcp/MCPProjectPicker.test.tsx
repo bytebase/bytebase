@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   fetchProjectList: vi.fn(),
   // Answers whether the default project is available.
   fetchDefault: vi.fn(),
+  serverInfo: { defaultProject: "projects/default" },
 }));
 
 const project = (id: string) => ({ name: `projects/${id}`, title: id });
@@ -22,7 +23,7 @@ vi.mock("@/stores/app", () => {
         ? mocks.fetchDefault(params)
         : mocks.fetchProjectList(params),
     getProjectByName: () => ({ name: "projects/default", title: "Default" }),
-    serverInfo: { defaultProject: "projects/default" },
+    serverInfo: mocks.serverInfo,
   };
   return {
     useAppStore: Object.assign(
@@ -71,24 +72,28 @@ const rows = () =>
     (box) => box.closest("label")?.querySelector(".truncate")?.textContent
   );
 
-function Harness({ available }: { available: boolean }) {
+function Harness({ available, max }: { available: boolean; max?: number }) {
   const [selected, setSelected] = useState<string[]>([]);
   return (
     <MCPProjectPicker
       available={available}
+      max={max}
       selected={selected}
       onToggle={({ name }: Project) => setSelected([...selected, name])}
     />
   );
 }
 
-const openPanel = async (available: boolean) => {
-  await act(async () => root.render(<Harness available={available} />));
+const openPanel = async (available: boolean, max?: number) => {
+  await act(async () =>
+    root.render(<Harness available={available} max={max} />)
+  );
   await click(`${P}.add`);
 };
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.serverInfo.defaultProject = "projects/default";
   mocks.fetchProjectList.mockResolvedValue({ projects: [project("a")] });
   mocks.fetchDefault.mockResolvedValue({ projects: [] });
   const container = document.createElement("div");
@@ -113,8 +118,49 @@ describe("MCPProjectPicker", () => {
     expect(rows()).toEqual(["a", "Default"]);
   });
 
+  const DEFAULT = { name: "projects/default", title: "Default" };
+
+  test("leaves no project out while the default one is not known", async () => {
+    mocks.serverInfo.defaultProject = "";
+    await openPanel(false);
+    expect(mocks.fetchProjectList.mock.lastCall?.[0]).toMatchObject({
+      filter: { excludeDefault: false },
+    });
+  });
+
+  test.each([
+    { available: false },
+    { available: true },
+  ])("the default one goes with the other rows while a search is not answered, available $available", async ({ available }) => {
+    mocks.fetchDefault.mockResolvedValue({ projects: [DEFAULT] });
+    await openPanel(available);
+    expect(rows()).toEqual(["a", "Default"]);
+    let fail: (error: Error) => void = () => {};
+    mocks.fetchProjectList.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      })
+    );
+    await searchFor("def");
+    expect(rows()).toEqual([]);
+    await act(async () => fail(new Error("unavailable")));
+    await flush();
+    expect(document.body.textContent).toContain(`${P}.load-failed`);
+    expect(rows()).toEqual([]);
+  });
+
+  test("at the most picks, only the picked rows can be changed", async () => {
+    await openPanel(false, 1);
+    const box = document.body.querySelector<HTMLElement>('[role="checkbox"]');
+    await act(async () => box?.click());
+    expect(
+      [...document.body.querySelectorAll("label")].map((row) =>
+        row.hasAttribute("data-disabled")
+      )
+    ).toEqual([false, true]);
+  });
+
   describe("with only the available projects", () => {
-    const DEFAULT = { name: "projects/default", title: "Default" };
 
     test("the default one is last, before every page is loaded", async () => {
       mocks.fetchDefault.mockResolvedValue({ projects: [DEFAULT] });
@@ -182,6 +228,9 @@ describe("MCPProjectPicker", () => {
   test("says when no project is available, with no search to clear", async () => {
     mocks.fetchProjectList.mockResolvedValue({ projects: [] });
     await openPanel(true);
+    expect(document.body.textContent).toContain(`${P}.none-available`);
+    expect(button(`${P}.clear-search`)).toBeUndefined();
+    await searchFor("  ");
     expect(document.body.textContent).toContain(`${P}.none-available`);
     expect(button(`${P}.clear-search`)).toBeUndefined();
   });
