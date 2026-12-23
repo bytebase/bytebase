@@ -46,6 +46,41 @@ function moveResize(clientX: number) {
 }
 
 describe("useTableResize", () => {
+  test("reserves the divider without clipping a measured sample", () => {
+    const sizedOptions = {
+      ...options,
+      getRowCellContent: () => "x".repeat(20),
+    };
+    const { result } = renderHook(() => useTableResize(sizedOptions));
+    expect(result.current.widths).toEqual([40, 177, 176]);
+  });
+
+  test.each([
+    { before: ["a,b", "c"], after: ["a", "b,c"], name: "first" },
+    { before: ["0", "1"], after: ["0", "1"], name: "renamed" },
+  ])(
+    "resets manual widths for a new schema with IDs $before -> $after",
+    ({ before, after, name }) => {
+      const columns = (ids: string[], firstName = "first") =>
+        options.columns.map((column, i) => ({
+          ...column,
+          id: ids[i],
+          name: i === 0 ? firstName : column.name,
+        }));
+      const { result, rerender } = renderHook(
+        (columns) => useTableResize({ ...options, columns }),
+        { initialProps: columns(before) }
+      );
+      startResize(result.current.onResizeStart, 1, 640);
+      moveResize(880);
+      fireEvent.pointerUp(document);
+      rerender(columns(before));
+      expect(result.current.widths[1]).toBe(880);
+      rerender(columns(after, name));
+      expect(result.current.widths[1]).toBe(640);
+    }
+  );
+
   test("refreshes automatic widths after font swap without shrinking a dragged column", () => {
     const previous = Object.getOwnPropertyDescriptor(document, "fonts");
     const fonts = new EventTarget();
@@ -66,7 +101,7 @@ describe("useTableResize", () => {
       });
       expect(result.current.widths).toEqual([35, 880, 616]);
       act(result.current.reset);
-      expect(result.current.widths).toEqual([35, 616, 616]);
+      expect(result.current.widths).toEqual([35, 617, 616]);
       unmount();
     } finally {
       if (previous) Object.defineProperty(document, "fonts", previous);

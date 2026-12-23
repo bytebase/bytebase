@@ -72,7 +72,8 @@ export function useTableResize({
       let bestSample = 0;
       const sample = getRowCellContent(idx);
       if (sample !== undefined && sample.length > 0) {
-        bestSample = measureCell(sample) + CELL_PADDING;
+        const divider = idx < columns.length - 1 ? 1 : 0;
+        bestSample = measureCell(sample) + CELL_PADDING + divider;
       }
       const candidate = Math.max(headerWidth, bestSample);
       if (columns.length === 1) {
@@ -99,11 +100,12 @@ export function useTableResize({
     setWidths(computeInitialWidths());
   }, [computeInitialWidths]);
 
-  // Recompute when columns change identity OR window/container width changes.
-  // We deliberately key on columns.length+col ids rather than deep-comparing
-  // the columns.
+  // Agent previews use positional IDs, and SQL column names can contain commas.
   const columnsKey = useMemo(
-    () => `${columns.length}:${columns.map((c) => c.id).join(",")}`,
+    () =>
+      JSON.stringify(
+        columns.map(({ id, name, columnType }) => [id, name, columnType])
+      ),
     [columns]
   );
   useLayoutEffect(() => {
