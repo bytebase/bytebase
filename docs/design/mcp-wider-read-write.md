@@ -94,6 +94,10 @@ Peter Zhu decided these on 2026-12-22. Everything else here is proposed.
   saw.
 - **W7 A refusal is about the action, not the tool.** An action in a refused group is refused in
   every shape that reaches it, whichever method carries it.
+- **W8 A change over MCP is never looser than in the console.** Where the console blocks a change
+  that the API accepts, MCP refuses it. Where the console warns, or a change reaches further than
+  its fields say, the form says so. [Where the API is looser than the
+  console](#where-the-api-is-looser-than-the-console) lists what this covers today.
 
 ### What asks first
 
@@ -497,7 +501,9 @@ request does not show:
 - **Environments.** An environment the request leaves out is deleted, and cleared from every
   database and instance in it. The form names it and how many of each it holds.
 - **Semantic types.** MCP reads them without their masking salt, so a write that sends them back
-  would erase it. Over MCP, a salt sent empty keeps the stored one.
+  would erase it. Over MCP, a salt sent empty keeps the stored one. A column or an older masking
+  rule that uses a removed type stops masking with it, so the form names the type and says how many
+  use it.
 
 The review rules are a policy, and what a request turns on is not all that changes: a project's own
 policy replaces the workspace's, and one without `SYNTAX` turns every rule off. So the form shows
@@ -508,7 +514,7 @@ further: a connection signed in through Bytebase's consent page is tied to the e
 Changing it disconnects them all, and the form says so. What happens to a stored secret differs:
 
 - **Mail and export** keep the stored secret when the request leaves it empty.
-- **AI** keeps the key unless the mask names it.
+- **AI** keeps the key unless the mask names it. A new provider must come with its own key.
 - **A chat app** is replaced whole, and its credentials are checked with the provider. So the
   request carries them all, since a read returns none. One that the mask names and the request
   leaves out is removed, and the form says so.
@@ -518,6 +524,38 @@ an environment change clears the databases and instances of a removed environmen
 change of the approval rules writes them. The handler returns before both, for every caller. Saving
 data classification also makes it the one every project uses, those left out included, and the form
 says so.
+
+### Where the API is looser than the console
+
+The console's own pages hold some of its safeguards, and a request over MCP does not pass through
+them. By W8, the handler refuses these for an MCP session, whether or not the request asks. Other
+API callers see no change:
+
+| Request | What the API would do |
+|---|---|
+| Deleting the last sign-in provider while password and email-code sign-in are off | Leave nobody a way to sign in |
+| A sign-in provider without a field the console requires, such as its issuer, client ID or user mapping | Save it, and fail each sign-in |
+| Changing a group's email | Drop the roles granted to the group, which are stored under the old email |
+| An idle timeout under one hour, or a password rotation under one day, unless it turns the limit off | Sign people out every few minutes |
+| Removing the last environment | Clear the environment of every database and instance |
+| A new AI provider without a new key | Send the old provider's key to the new one |
+| Requiring issue labels in a project that has none | Refuse every new issue, with no label to pick |
+| A custom role with no permissions | Save a role that does nothing |
+| A sync interval under 30 minutes, unless it turns the interval off | Sync again almost at once, all day |
+
+And these forms say, in the message, what the fields alone do not:
+
+| Change | What the form says |
+|---|---|
+| Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one, while the console adds a condition that allows none unless the admin picks some |
+| An approval rule that names no approver | That what it matches needs no approval |
+| Turning on "Allow access grants" where no rule covers access requests, or the rule names no approver | That a request is granted at once |
+| Changing a group's members, or deleting it | The roles the group holds, which its members gain or lose |
+| A custom role without the basic permissions the console starts one with | That someone with only this role cannot open the console |
+| Moving a database to another project | The project it leaves. The move is refused if that has changed since |
+| Deleting an instance or a project whose databases move to the default project | How many move. For an instance, that restoring it does not bring them back |
+| Replacing a service account's key or the directory sync token | That the old one stops working at once |
+| A workload identity for GitHub without the owner's ID | That whoever takes over the owner's name can sign in, as today's form says |
 
 ## Behavior per method
 
@@ -706,12 +744,12 @@ One pull request, by the plan's rule. It changes:
 - **Tools.** The generic path in `administer_workspace`, its connection test, its catalog merge, and
   shorter descriptions. What an agent needs to know about one operation moves to the notes in
   `search_api`.
-- **Handlers.** `ActivateAccessGrant`'s check; `GetTaskRunSession`'s; the stored-value check for
-  each replacement above; the environment check under selected projects; the masking salts, on reads
-  and writes; `mcpReadableSettings` grows to every setting but the MCP access policy;
-  `validate_only` on environments and approval rules, which saves nothing; the approval rules
-  evaluated before an access or role request is saved or retried; a policy's type matching its name;
-  `CreatePolicy` over MCP on a policy that exists.
+- **Handlers.** The refusals of W8; `ActivateAccessGrant`'s check; `GetTaskRunSession`'s; the
+  stored-value check for each replacement above; the environment check under selected projects; the
+  masking salts, on reads and writes; `mcpReadableSettings` grows to every setting but the MCP
+  access policy; `validate_only` on environments and approval rules, which saves nothing; the
+  approval rules evaluated before an access or role request is saved or retried; a policy's type
+  matching its name; `CreatePolicy` over MCP on a policy that exists.
 - **Audit.** `ListInstanceDatabase`, `TestIdentityProvider`, `TestWebhook` and `TestEmailSetting`
   record no audit entry today, and a successful `validate_only` call is skipped. Each is recorded
   when the user confirmed it. A failed webhook test's error can hold the address, which is a
@@ -771,5 +809,7 @@ methods.
   entry; a project's first review rule policy, without `SYNTAX`, whose form says that every rule
   goes off; approval rules changed for one source, for the fallback, and by a removal, each needing
   its rows; the audit log, the same over both.
+- **Console parity.** Each refusal in "Where the API is looser than the console", over MCP and for
+  another API caller, who is not refused. Each form listed there, with its line in the message.
 - **By hand**, in one client with forms and one without: classify columns across tables, delete a
   project, rotate a service account key.
