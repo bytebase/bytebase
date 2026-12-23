@@ -426,8 +426,8 @@ would otherwise also let it approve access to data and roles.
 cover all of it, so an admin who lets an agent classify columns would also let it change masking
 rules. The settings page does not offer it, and an address that names it skips nothing. A change to
 the fallback approval rules needs both policy names, so it always asks too. This is an exception to
-the plan, where no action is fixed as always asking. A skip of any
-other name covers every request that asks under that name.
+the plan, where no action is fixed as always asking. A skip of any other
+name covers every request that asks under that name.
 
 **Skipping confirmations takes this list.** It defines nine names today. `run_dml_ddl`,
 `decide_changes` and `decide_access_requests` stay. The other six become the rows they are in. That
@@ -508,7 +508,9 @@ applies: the form shows what is added, removed and changed. Two of them lose dat
 request does not show:
 
 - **Environments.** An environment the request leaves out is deleted, and cleared from every
-  database and instance in it. The form names it and how many of each it holds.
+  database and instance in it. The form names it and how many of each it holds. The handler clears
+  them before it saves the setting today, so the check that the stored value is still the one the
+  user saw comes before both.
 - **Semantic types.** MCP reads them without their masking salt, so a write that sends them back
   would erase it. Over MCP, a salt sent empty keeps the stored one. A column or an older masking
   rule that uses a removed type stops masking with it, and the form says how many columns that
@@ -557,8 +559,8 @@ API callers see no change:
 
 By W9, these forms say more than their fields do. This covers the forms of the generic path. The
 forms MCP already has keep their own text, except that `set_just_in_time_access` also says when
-requests are granted at once. "When" is part of the test: the sentence appears only if
-it is true of the request. A count stands for a list that may be long.
+requests are granted at once. "When" is part of the test: the sentence appears only if it is true of
+the request. A count stands for a list that may be long.
 
 The test decides, not this list. An effect found while building that passes the test gets a
 sentence and a row here.
@@ -566,10 +568,10 @@ sentence and a row here.
 | Change | What the form says | When |
 |---|---|---|
 | **Opens access** | | |
-| Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one, while the console adds a condition that allows none unless the admin picks some | The role can |
+| Giving or requesting a role that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
 | Turning on "Allow access grants" or "Allow role requests" | That a request is granted at once | No rule covers those requests, or the rule names no approver |
-| Turning on "Allow access grants" | How many earlier grants work again | One has not expired |
+| Turning on "Allow access grants" | How many earlier grants work again | One is active and has not expired |
 | The review rules | The rules in effect before and after | One goes off that the request does not name |
 | Changing what a masking rule reads: a column's semantic type or classification, a semantic type, the data classification, or a database's environment or project | How many columns stop being masked | One does |
 | Adding or restoring an instance, or turning its activation off | That its data is not masked | The instance ends up not activated, the license covers instances one by one, and the workspace masks data |
@@ -579,8 +581,9 @@ sentence and a row here.
 | Changing what a custom role allows | Where people hold it: the workspace, or how many projects | Someone holds it |
 | Restoring a user, a service account or a workload identity | The roles and masking exemptions it gets back. For a service account, that its old key works again | Always for the key; it holds one |
 | A new service account key or directory sync token | That it works on the API directly, outside MCP's limits. For the token, that it can create users and change their emails | Always |
-| A workload identity for GitHub | That whoever takes over the owner's name can sign in, as today's form says | It lacks the owner's ID |
+| A workload identity for GitHub | That whoever takes over the owner's name can sign in, as today's form says | It pins neither the owner's ID nor the repository's |
 | A new sign-in provider, or a new address, domain or email field for one | That whoever runs that address can sign in as any member without two-factor sign-in, admins included | Always |
+| A new mail server | That it receives everyone's sign-in codes and password reset codes | Self-hosted Bytebase |
 | A new address for a stored secret, or a test that sends one | That the stored secret goes to that host | The request does not replace that secret, whatever others it replaces |
 | **Loses something for good** | | |
 | Deleting an instance or a project | That it is permanent, and how many other projects lose history, tasks or saved queries with it | `purge`; another project loses some |
