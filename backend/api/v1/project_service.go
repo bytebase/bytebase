@@ -1416,7 +1416,7 @@ func validateExpirationInExpression(expr string, maximumExpiration *durationpb.D
 		return errors.New(`the maximum role expiration requires a condition that ends the access, such as request.time < timestamp("2030-01-01T00:00:00Z")`)
 	}
 	maxExpirationTime := time.Now().Add(maximumExpiration.AsDuration())
-	if end.After(maxExpirationTime) {
+	if end.After(maxExpirationTime.Add(roleGrantEndTolerance)) {
 		return errors.Errorf("time %s exceeds maximum role expiration %s", end.Format(time.DateTime), maxExpirationTime.Format(time.DateTime))
 	}
 	return nil

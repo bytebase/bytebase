@@ -22,7 +22,8 @@ import (
 // condition that ends no later than its duration.
 
 // roleGrantEndTolerance absorbs the fraction of a second lost by a client that
-// sends an end in milliseconds and the duration in whole seconds.
+// sends an end in milliseconds and the duration in whole seconds. The maximum
+// role expiration allows it too, or it would refuse an end kept here.
 const roleGrantEndTolerance = time.Second
 
 // The default project's settings cannot be changed, so its switch says nothing

@@ -129,7 +129,7 @@ func TestCreateRoleRequestChecksRole(t *testing.T) {
 	} {
 		t.Run(tc.projectID, func(t *testing.T) {
 			t.Parallel()
-			_, err := stores.GetDB().ExecContext(ctx, "INSERT INTO project (resource_id, workspace, name) VALUES ($1, 'default', $1)", tc.projectID)
+			_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO project (resource_id, workspace, name, setting) VALUES ($1, 'default', $1, '{"allowRequestRole": true}')`, tc.projectID)
 			require.NoError(t, err)
 
 			_, err = service.CreateIssue(tc.ctx, connect.NewRequest(&v1pb.CreateIssueRequest{

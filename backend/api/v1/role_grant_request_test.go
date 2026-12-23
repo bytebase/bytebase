@@ -152,6 +152,22 @@ func TestRoleGrantRequestNeedsProjectSwitch(t *testing.T) {
 	require.Empty(t, issues)
 }
 
+func TestRoleGrantRequestEndAtMaximum(t *testing.T) {
+	t.Parallel()
+	maximum := durationpb.New(7 * day)
+	endsPastMaximum := func(d time.Duration) *expr.Expr {
+		return &expr.Expr{Expression: fmt.Sprintf(`request.time < timestamp("%s")`, time.Now().Add(7*day+d).UTC().Format(time.RFC3339Nano))}
+	}
+
+	condition := endsPastMaximum(900 * time.Millisecond)
+	kept, err := endConditionAfter(condition, maximum, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, condition.Expression, kept.Expression)
+	require.NoError(t, validateExpirationInExpression(kept.Expression, maximum))
+
+	require.ErrorContains(t, validateExpirationInExpression(endsPastMaximum(30*time.Second).Expression, maximum), "exceeds maximum role expiration")
+}
+
 func TestRoleGrantRequestInDefaultProject(t *testing.T) {
 	t.Parallel()
 	require.NoError(t, refuseRoleGrantWithoutProjectSwitch(&store.ProjectMessage{
