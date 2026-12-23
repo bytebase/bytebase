@@ -33,7 +33,7 @@ describe("Badge", () => {
     expect(badge?.className).toContain("border-transparent");
   });
 
-  test("supports the roomier form-token density", () => {
+  test("keeps badge typography at the roomier form-token density", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -49,6 +49,6 @@ describe("Badge", () => {
     const badge = container.querySelector("span");
     expect(badge?.className).toContain("h-7");
     expect(badge?.className).toContain("px-2");
-    expect(badge?.className).toContain("text-sm");
+    expect(badge).toHaveClass("text-xs", "font-medium");
   });
 });

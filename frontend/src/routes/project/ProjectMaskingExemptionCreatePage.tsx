@@ -553,7 +553,7 @@ export function ProjectMaskingExemptionCreatePage({
       {/* Header */}
       <div className="px-4 pt-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-lg font-medium">
+          <h2 className="text-2xl font-semibold">
             {t("project.masking-exemption.grant-exemption")}
           </h2>
           <AgentPageHelpButton />

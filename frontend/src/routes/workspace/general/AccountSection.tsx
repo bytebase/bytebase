@@ -406,8 +406,8 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                 </span>
               }
             >
-              <div className="flex flex-col gap-y-3">
-                <div className="flex items-center">
+              <div className="flex flex-col gap-y-3 wrap-anywhere">
+                <div className="flex flex-wrap items-center gap-y-2">
                   <Input
                     type="number"
                     className="w-24 mr-2"
@@ -523,7 +523,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                       }
                     }}
                   />
-                  <span className="flex items-center gap-x-2">
+                  <span className="flex flex-wrap items-center gap-2">
                     {
                       t(
                         "settings.general.workspace.password-restriction.password-rotation"

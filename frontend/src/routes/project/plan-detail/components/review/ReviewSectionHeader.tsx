@@ -15,7 +15,7 @@ export function PlanReviewSectionHeader({ issue }: { issue: Issue }) {
   return (
     <div className="flex flex-col gap-y-1.5 px-4 pt-3 sm:flex-row sm:items-center sm:gap-x-2 sm:gap-y-0">
       <div className="flex shrink-0 items-center gap-x-1">
-        <h3 className="text-base font-medium text-main">
+        <h3 className="text-base font-semibold text-main">
           {t("issue.approval-flow.self")}
         </h3>
         {issue.approvalTemplate?.title?.trim() && (

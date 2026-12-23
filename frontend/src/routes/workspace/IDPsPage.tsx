@@ -23,7 +23,12 @@ import {
 } from "@/components/ResourceIdField";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
+import {
+  FormField,
+  FormFieldGroup,
+  FormTitle,
+  ResponsiveFormLayout,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
@@ -1412,12 +1417,16 @@ function CreateWizardDrawer({
             />
 
             {/* Step content */}
-            <div className="rounded-sm border border-block-border bg-background px-6 pt-6 pb-10">
+            <ResponsiveFormLayout
+              layout="vertical"
+              density="compact"
+              className="rounded-sm border border-block-border bg-background px-6 pt-6 pb-10"
+            >
               {/* Step 1: Select provider type */}
               {currentStep === 1 && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.type")}
                     </h2>
                     <p className="text-control-light">
@@ -1472,7 +1481,7 @@ function CreateWizardDrawer({
                             />
                             <div className="flex-1">
                               <div className="flex items-center gap-x-2">
-                                <span className="font-medium text-lg text-main">
+                                <span className="text-sm font-medium text-main">
                                   {identityProviderTypeToString(item.type)}
                                 </span>
                               </div>
@@ -1492,7 +1501,7 @@ function CreateWizardDrawer({
               {currentStep === 2 && isOAuth2 && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.use-template")}
                     </h2>
                     {showEnterpriseSSO && (
@@ -1546,7 +1555,7 @@ function CreateWizardDrawer({
               {currentStep === basicInfoStep && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("common.general")}
                     </h2>
                     <p className="text-control-light">
@@ -1602,7 +1611,7 @@ function CreateWizardDrawer({
               {currentStep === configStep && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.configuration")}
                     </h2>
                     <p className="text-control-light">
@@ -1636,7 +1645,7 @@ function CreateWizardDrawer({
               {currentStep === mappingStep && (
                 <div className="flex flex-col gap-y-6">
                   <div className="text-center flex flex-col gap-y-2">
-                    <h2 className="font-bold text-2xl text-main">
+                    <h2 className="text-base font-semibold text-main">
                       {t("settings.sso.form.user-information-mapping")}
                     </h2>
                     <p className="text-control-light">
@@ -1662,7 +1671,7 @@ function CreateWizardDrawer({
                   </div>
                 </div>
               )}
-            </div>
+            </ResponsiveFormLayout>
           </div>
         </SheetBody>
 

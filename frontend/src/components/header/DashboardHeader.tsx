@@ -81,7 +81,7 @@ export function DashboardHeader({
   };
 
   return (
-    <div className="my-1 flex h-10 items-center justify-between gap-x-1 px-3 sm:gap-x-3 sm:px-4">
+    <div className="my-1 flex min-h-10 flex-wrap items-center justify-between gap-1 px-3 sm:gap-x-3 sm:px-4 md:flex-nowrap">
       {showLogo ? (
         <BytebaseLogo
           className={cn(

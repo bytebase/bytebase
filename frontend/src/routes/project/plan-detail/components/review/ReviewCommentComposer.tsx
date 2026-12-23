@@ -85,11 +85,14 @@ export function ReviewCommentComposer({ issueName }: { issueName: string }) {
         <Button
           appearance="outline"
           className="min-w-0 flex-1 justify-start text-control-placeholder"
+          title={t("plan.review.activity.add-a-comment")}
           onClick={() => setExpanded(true)}
           size="md"
           type="button"
         >
-          {t("plan.review.activity.add-a-comment")}
+          <span className="truncate">
+            {t("plan.review.activity.add-a-comment")}
+          </span>
         </Button>
       </div>
     );

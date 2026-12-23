@@ -8,7 +8,7 @@ export function PlanDetailFieldLabel({
   missing: boolean;
 }) {
   return (
-    <div className="flex items-center gap-x-1 textlabel uppercase">
+    <div className="flex items-center gap-x-1 text-xs font-medium text-control uppercase">
       <span>{label}</span>
       {missing && <span className="text-error">*</span>}
     </div>

@@ -178,6 +178,18 @@ const rulesForToken = (token) => {
   }
   const utility = tailwindUtility(token);
   if (utility) {
+    if (/^text-(?:xl|[3-9]xl)(?:\/.*)?$/.test(utility)) {
+      rules.push("no-off-scale-type");
+    }
+    if (/^tracking-(?:tight|tighter|\[-.+\])$/.test(utility)) {
+      rules.push("no-negative-tracking");
+    }
+    if (
+      /(?:^|:)(?:sm|md|lg|xl|2xl):/.test(token) &&
+      /^text-(?:xs|sm|base|lg|2xl)(?:\/.*)?$/.test(utility)
+    ) {
+      rules.push("no-viewport-type");
+    }
     const bareRadius = /^rounded(?:-[trblse]{1,2})?$/.test(utility);
     const radiusMatch = utility.match(
       /^rounded(?:-[trblse]{1,2})?-(\[[^\]]+\]|\([^)]+\)|[a-z0-9.]+)$/

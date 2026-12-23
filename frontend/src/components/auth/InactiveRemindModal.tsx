@@ -92,9 +92,7 @@ export function InactiveRemindModal() {
   return (
     <Dialog open>
       <DialogContent className="p-4 md:min-w-96 max-w-full">
-        <DialogTitle className="font-medium text-lg">
-          {t("auth.inactive-modal.title")}
-        </DialogTitle>
+        <DialogTitle>{t("auth.inactive-modal.title")}</DialogTitle>
         <DialogDescription className="textinfo mt-1">
           {t("auth.inactive-modal.description", {
             minutes: SHOW_THRESHOLD_MIN,

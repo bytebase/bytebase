@@ -76,7 +76,7 @@ function getItemClass(item: SidebarItem, currentRouteName: string): string[] {
       matchesRoute(route, currentRouteName)
     );
   if (isActive) {
-    return ["router-link-active", "bg-link-hover"];
+    return ["router-link-active", "bg-link-hover", "font-medium"];
   }
   return [];
 }
@@ -269,7 +269,7 @@ const parentRouteClass = buttonVariants({
   appearance: "secondary",
   size: "md",
   className:
-    "group w-full shrink-0 justify-start text-left text-main hover:bg-link-hover",
+    "group w-full shrink-0 justify-start text-left font-normal text-main hover:bg-link-hover",
 });
 const childRouteClass =
   "group flex w-full items-center pl-9 pr-3 py-1 outline-item mb-0.5 rounded-xs whitespace-nowrap font-normal text-control";
@@ -400,9 +400,10 @@ export function ProjectSidebar() {
                   classes
                 )}
                 aria-current={classes.length > 0 ? "page" : undefined}
+                title={child.title}
                 onClick={() => recordItemVisit(child.path!)}
               >
-                {child.title}
+                <span className="truncate">{child.title}</span>
               </RouterLink>
             );
           }
@@ -430,6 +431,7 @@ export function ProjectSidebar() {
           }}
           className={cn(parentRouteClass, "no-underline", classes)}
           aria-current={classes.length > 0 ? "page" : undefined}
+          title={item.title}
           onClick={() => recordItemVisit(item.path!)}
         >
           {Icon && (
@@ -438,7 +440,7 @@ export function ProjectSidebar() {
               aria-hidden="true"
             />
           )}
-          {item.title}
+          <span className="truncate">{item.title}</span>
         </RouterLink>
       );
     }

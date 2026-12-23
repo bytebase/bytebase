@@ -359,7 +359,7 @@ export function DatabaseObjectExplorer({
       {supportsSchema && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
           <label
-            className="text-lg font-medium text-main"
+            className="text-base font-semibold text-main"
             htmlFor="schema-select"
           >
             {t("common.schema")}
@@ -392,7 +392,7 @@ export function DatabaseObjectExplorer({
             data-product-intro-target={MARK_SENSITIVE_DATA_PRODUCT_INTRO}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {databaseEngine === Engine.MONGODB
                   ? t("db.collections")
                   : t("db.tables")}
@@ -419,7 +419,9 @@ export function DatabaseObjectExplorer({
           </section>
 
           <section className="flex flex-col gap-4">
-            <div className="text-lg font-medium text-main">{t("db.views")}</div>
+            <div className="text-base font-semibold text-main">
+              {t("db.views")}
+            </div>
             <ObjectSectionTable loading={loading} rows={viewRows} />
           </section>
 
@@ -427,7 +429,7 @@ export function DatabaseObjectExplorer({
             databaseEngine === Engine.HIVE) && (
             <section className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-lg font-medium text-main">
+                <div className="text-base font-semibold text-main">
                   {t("db.external-tables")}
                 </div>
                 <Input
@@ -446,7 +448,7 @@ export function DatabaseObjectExplorer({
 
           {databaseEngine === Engine.POSTGRES && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.extensions")}
               </div>
               <ObjectSectionTable loading={loading} rows={extensionRows} />
@@ -456,7 +458,7 @@ export function DatabaseObjectExplorer({
           {(databaseEngine === Engine.POSTGRES ||
             databaseEngine === Engine.MSSQL) && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.functions")}
               </div>
               <ObjectSectionTable loading={loading} rows={functionRows} />
@@ -465,7 +467,7 @@ export function DatabaseObjectExplorer({
 
           {instanceV1SupportsSequence(databaseEngine) && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.sequences")}
               </div>
               <ObjectSectionTable loading={loading} rows={sequenceRows} />
@@ -475,13 +477,13 @@ export function DatabaseObjectExplorer({
           {databaseEngine === Engine.SNOWFLAKE && (
             <>
               <section className="flex flex-col gap-4">
-                <div className="text-lg font-medium text-main">
+                <div className="text-base font-semibold text-main">
                   {t("db.streams")}
                 </div>
                 <ObjectSectionTable loading={loading} rows={streamRows} />
               </section>
               <section className="flex flex-col gap-4">
-                <div className="text-lg font-medium text-main">
+                <div className="text-base font-semibold text-main">
                   {t("db.tasks")}
                 </div>
                 <ObjectSectionTable loading={loading} rows={taskRows} />
@@ -491,7 +493,7 @@ export function DatabaseObjectExplorer({
 
           {instanceV1SupportsPackage(databaseEngine) && (
             <section className="flex flex-col gap-4">
-              <div className="text-lg font-medium text-main">
+              <div className="text-base font-semibold text-main">
                 {t("db.packages")}
               </div>
               <ObjectSectionTable loading={loading} rows={packageRows} />

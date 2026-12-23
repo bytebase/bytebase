@@ -249,7 +249,7 @@ function RuleSelectList({
       {visibleRuleList.map((category) => (
         <div key={category.value}>
           <div className="flex my-3 items-center">
-            <span className="text-xl text-main font-semibold">
+            <span className="text-base font-semibold text-main">
               {category.label}
             </span>
             <span className="text-control-light text-md ml-1">

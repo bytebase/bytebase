@@ -84,7 +84,7 @@ export function DatabaseDetailHeader({ database }: { database: Database }) {
   return (
     <div className="flex min-w-0 flex-1 shrink-0 flex-col gap-y-2">
       <div className="flex w-full min-w-0 flex-col">
-        <div className="flex min-w-0 items-center gap-x-2 text-xl font-bold text-main">
+        <div className="flex min-w-0 items-center gap-x-2 text-2xl font-semibold text-main">
           <span className="min-w-0 truncate" title={databaseName}>
             {databaseName}
           </span>

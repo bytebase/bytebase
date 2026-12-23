@@ -464,7 +464,7 @@ export function Welcome({
             <div className="min-w-0 flex-1 basis-full lg:basis-0">
               <h1
                 id={headingId}
-                className="max-w-full break-words text-2xl font-bold text-main"
+                className="max-w-full break-words text-2xl font-semibold text-main"
               >
                 {project?.title || t("common.loading")}
               </h1>

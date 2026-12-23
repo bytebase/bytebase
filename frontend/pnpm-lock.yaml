@@ -234,6 +234,12 @@ importers:
       '@dnd-kit/utilities':
         specifier: ^3.2.2
         version: 3.2.2(react@19.3.1)
+      '@fontsource-variable/roboto-mono':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/zalando-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@stylexjs/stylex':
         specifier: ^0.19.0
         version: 0.19.2
@@ -1507,6 +1513,12 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/roboto-mono@5.3.1':
+    resolution: {integrity: sha512-i+PJzeOpP5jZz02xSLYSW/plI1G7AVal17ar4w4JIjVb7QupvZx4sU4UWThE+7JhvmVYlYfb25SJgKLyHuR7HA==}
+
+  '@fontsource-variable/zalando-sans@5.3.1':
+    resolution: {integrity: sha512-IRf9WwhuhMLgvFLCN2WjRFZ7EGbpF1o6CdggjGKmDdLuBJV8Yntitxx1kKhyWyXzMtCUusxoPnXqItS+RPDm/w==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -5054,6 +5066,10 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource-variable/roboto-mono@5.3.1': {}
+
+  '@fontsource-variable/zalando-sans@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

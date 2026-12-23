@@ -79,7 +79,7 @@ export const QueryResultVerticalBody = forwardRef<
             className="absolute inset-x-0 mx-2 flex flex-col gap-y-1 font-mono"
             style={{ top: 0, transform: `translateY(${virtualRow.start}px)` }}
           >
-            <p className="flex min-w-0 items-center gap-x-2 font-bold text-control-light">
+            <p className="flex min-w-0 items-center gap-x-2 text-xs font-medium text-control-light">
               <span
                 aria-hidden
                 className="min-w-0 overflow-hidden whitespace-nowrap"
