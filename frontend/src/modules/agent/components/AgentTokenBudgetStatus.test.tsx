@@ -68,7 +68,7 @@ describe("AgentTokenBudgetStatus", () => {
     expectRegularCommand(endRun);
     expectRegularCommand(increase);
     expect(endRun).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(increase).toHaveClass("bg-accent", "text-accent-text");
+    expect(increase).toHaveClass("bg-primary", "text-primary-text");
 
     const input = await openIncrease();
     expect(input).toHaveClass(...(stylex.props(controlSizeStyle("md")).className ?? "").split(" "));
@@ -77,8 +77,8 @@ describe("AgentTokenBudgetStatus", () => {
     expectRegularCommand(cancel, false);
     expectRegularCommand(confirm, false);
     expect(cancel).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(confirm).toHaveClass("bg-accent", "text-accent-text");
-    expect(confirm.parentElement?.querySelectorAll(".bg-accent")).toHaveLength(1);
+    expect(confirm).toHaveClass("bg-primary", "text-primary-text");
+    expect(confirm.parentElement?.querySelectorAll(".bg-primary")).toHaveLength(1);
   });
 
   test("keeps the active-run limit command neutral and compact", () => {
@@ -86,7 +86,7 @@ describe("AgentTokenBudgetStatus", () => {
     const increase = screen.getByRole("button", { name: "Increase limit" });
     expectRegularCommand(increase);
     expect(increase).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(increase).not.toHaveClass("bg-accent", "text-accent-text");
+    expect(increase).not.toHaveClass("bg-primary", "text-primary-text");
   });
 
   test("identifies the current run and uses the preference's K-token input units", async () => {
@@ -408,7 +408,7 @@ describe("AgentTokenBudgetStatus", () => {
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Retry" })).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(screen.getByRole("button", { name: "Retry" })).not.toHaveClass("bg-accent", "text-accent-text");
+    expect(screen.getByRole("button", { name: "Retry" })).not.toHaveClass("bg-primary", "text-primary-text");
     const retry = screen.getByRole("button", { name: "Retry" });
     expectRegularCommand(retry);
     expect(retry.firstElementChild).toHaveTextContent("Retry");

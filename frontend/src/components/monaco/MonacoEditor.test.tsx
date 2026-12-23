@@ -165,10 +165,6 @@ vi.mock("./lsp-client", () => ({
   }),
 }));
 
-vi.mock("./suggest-icons", () => ({
-  ensureSuggestOverrideStyle: vi.fn(() => ({ remove: vi.fn() })),
-}));
-
 vi.mock("./text-model", () => ({
   getUriByFilename: vi.fn(async (filename: string) => ({
     toString: () => `file:///${filename}`,
@@ -251,6 +247,39 @@ const notifyConnectionState = async () => {
 };
 
 describe("MonacoEditor", () => {
+  test("keeps the shared view icon masks when another editor closes", async () => {
+    const first = await renderIntoContainer(
+      createElement(MonacoEditor, { content: "select 1" })
+    );
+    const second = await renderIntoContainer(
+      createElement(MonacoEditor, { content: "select 2" })
+    );
+    first.unmount();
+    try {
+      const styles = document.querySelectorAll<HTMLStyleElement>(
+        "#bb-react-monaco-suggest-icons"
+      );
+      expect(styles).toHaveLength(1);
+      const rules = Array.from(styles[0].sheet!.cssRules).filter(
+        (rule): rule is CSSStyleRule =>
+          rule instanceof CSSStyleRule &&
+          rule.selectorText.includes(".codicon-symbol-variable")
+      );
+      for (const pseudo of ["::before", "::after"]) {
+        const mask = rules.find(
+          (rule) =>
+            rule.selectorText.endsWith(pseudo) &&
+            rule.style.getPropertyValue("mask-image")
+        );
+        expect(mask?.style.getPropertyValue("background-color")).toContain(
+          "var(--vscode-editorSuggestWidget-"
+        );
+      }
+    } finally {
+      second.unmount();
+    }
+  });
+
   test.each(["vs-dark", "Dark Modern"])(
     "keeps the inherited %s theme when a readonly viewer opens",
     async (theme) => {

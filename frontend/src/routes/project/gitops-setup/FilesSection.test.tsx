@@ -57,11 +57,11 @@ test("keeps file-content Copy primary and path Copy secondary", async () => {
   renderFiles();
   const copy = screen.getByRole("button", { name: "common.copy-file-contents" });
   const copyPath = screen.getByRole("button", { name: "gitops.setup.files.copy-path" });
-  expect(copy).toHaveClass("bg-accent", "text-accent-text", "h-7", "text-xs", "gap-1.5");
+  expect(copy).toHaveClass("bg-primary", "text-primary-text", "h-7", "text-xs", "gap-1.5");
   expect(copy).not.toHaveClass("border-control-border");
   expect(copy.querySelector("svg")).toHaveAttribute("width", "14");
   expect(copyPath).toHaveClass("h-6", "text-control");
-  expect(copyPath).not.toHaveClass("bg-accent");
+  expect(copyPath).not.toHaveClass("bg-primary");
 
   await act(async () => fireEvent.click(copy));
   expect(mocks.writeTextToClipboard).toHaveBeenCalledExactlyOnceWith(content);

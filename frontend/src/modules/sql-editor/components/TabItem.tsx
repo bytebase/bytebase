@@ -2,7 +2,6 @@ import { Database, FileCode, History, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import type { AsidePanelTab } from "@/modules/sql-editor/store";
 import { useSQLEditorStore } from "@/modules/sql-editor/store";
 
@@ -47,18 +46,10 @@ export function TabItem({ tab, onClick }: TabItemProps) {
       }}
     >
       <Button
-        appearance="secondary"
+        appearance={isActive ? "selected" : "secondary"}
+        aria-pressed={isActive}
         size="lg"
-        className={cn(
-          "w-10 p-0",
-          // Active is a solid accent fill with the on-accent text color; hover
-          // is a faint accent tint. Both keyed off the accent hue so active
-          // always reads stronger than hover — the ghost default's full-surface
-          // hover would otherwise outweigh it under a saturated custom theme.
-          isActive
-            ? "bg-accent/80 text-accent-text hover:bg-accent/80 hover:text-accent-text"
-            : "hover:bg-accent/20"
-        )}
+        className="w-10 p-0"
         onClick={onClick}
       >
         <Icon className="size-5" />

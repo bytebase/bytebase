@@ -1766,7 +1766,7 @@ export function IDPsPage() {
             <FeatureBadge
               feature={PlanFeature.FEATURE_GOOGLE_AND_GITHUB_SSO}
               clickable={false}
-              className="inline-flex text-accent-text"
+              className="inline-flex text-inherit"
               fallback={<Plus className="size-4" />}
             />
             {t("common.create")}

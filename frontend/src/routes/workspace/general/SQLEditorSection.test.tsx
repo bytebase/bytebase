@@ -285,9 +285,9 @@ describe("SQLEditorSection theme", () => {
     });
     expect(draft.tokens["--color-main"]).toEqual(
       expect.objectContaining({
-        red: expect.closeTo(24 / 255),
-        green: expect.closeTo(24 / 255),
-        blue: expect.closeTo(27 / 255),
+        red: expect.closeTo(11 / 255),
+        green: expect.closeTo(17 / 255),
+        blue: expect.closeTo(15 / 255),
       })
     );
 

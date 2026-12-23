@@ -127,11 +127,11 @@ describe("AgentChatbox", () => {
       expect(button).not.toHaveClass("h-auto", "whitespace-normal", "wrap-anywhere");
       expect(button.closest("[data-agent-composer-actions]")).toHaveClass("flex-nowrap");
     }
-    expect(buttons.filter(button => button.classList.contains("bg-accent") || button.classList.contains("bg-error"))).toHaveLength(1);
+    expect(buttons.filter(button => button.classList.contains("bg-primary") || button.classList.contains("bg-error"))).toHaveLength(1);
     if (allowQueue) {
       expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
       expect(buttons[0]).not.toHaveClass("border-error", "text-error");
-      expect(buttons[1]).toHaveClass("bg-accent");
+      expect(buttons[1]).toHaveClass("bg-primary");
     }
   });
 

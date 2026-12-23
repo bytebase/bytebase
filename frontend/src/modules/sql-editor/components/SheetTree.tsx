@@ -204,7 +204,7 @@ function SavedQueryTreeLoadMoreButton({
         type="button"
         appearance="secondary"
         size="xs"
-        className="tree-label cursor-pointer pb-1 text-xs font-medium text-accent hover:text-accent-hover"
+        className="tree-label cursor-pointer pb-1 text-xs font-medium text-accent hover:text-main"
         onClick={onClick}
       >
         <span aria-hidden="true">···</span>

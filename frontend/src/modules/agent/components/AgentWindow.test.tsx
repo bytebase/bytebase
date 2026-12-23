@@ -389,7 +389,7 @@ function expectRegularAgentConfirmation(surface: HTMLElement) {
   const buttons = within(actions as HTMLElement).getAllByRole("button");
   for (const button of buttons) expectRegularAgentCommand(button);
   expect(actions).toHaveClass("flex-wrap", "gap-2");
-  expect(buttons.filter(button => button.classList.contains("bg-accent") || button.classList.contains("bg-error"))).toHaveLength(1);
+  expect(buttons.filter(button => button.classList.contains("bg-primary") || button.classList.contains("bg-error"))).toHaveLength(1);
   expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
 }
 

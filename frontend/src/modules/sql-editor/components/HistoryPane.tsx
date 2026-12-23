@@ -299,7 +299,7 @@ export function HistoryPane() {
               <Button
                 appearance="secondary"
                 size="xs"
-                className="w-6 p-0 text-accent hover:bg-accent/10 hover:text-accent"
+                className="w-6 p-0 text-accent hover:bg-accent/10 hover:text-main"
                 data-dismiss-linked-history
                 onClick={() => setLinkedQueryHistory(undefined)}
                 aria-label={t("common.close")}

@@ -156,7 +156,7 @@ function IssueSortDropdown({
             size="sm"
             className={cn(
               orderBy
-                ? "text-accent! hover:text-accent"
+                ? "text-accent hover:text-main"
                 : "text-control-placeholder hover:text-control"
             )}
           >

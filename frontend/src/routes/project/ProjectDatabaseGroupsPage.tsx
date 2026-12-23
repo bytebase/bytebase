@@ -122,7 +122,7 @@ export function ProjectDatabaseGroupsPage({
             <Button disabled={!canCreate} onClick={handleCreate}>
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DATABASE_GROUPS}
-                className="text-accent-text"
+                className="text-inherit"
                 fallback={<Plus className="size-4 mr-1" />}
               />
               {t("common.create")}

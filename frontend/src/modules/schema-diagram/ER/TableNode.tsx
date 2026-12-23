@@ -1,6 +1,7 @@
 import { Diamond, Key } from "lucide-react";
 import { useMemo } from "react";
 import { Table } from "@/components/ui/table";
+import { onFill } from "@/lib/color-contrast";
 import { cn } from "@/lib/utils";
 import type {
   SchemaMetadata,
@@ -75,16 +76,17 @@ export function TableNode({ schema, table }: TableNodeProps) {
       style={{ left: `${rect.x}px`, top: `${rect.y}px` }}
     >
       <h3
-        className={cn(
-          "group font-medium leading-6 text-accent-text px-2 py-2 rounded-t-sm gap-x-1 relative text-center whitespace-pre-wrap break-words"
-        )}
-        style={{ backgroundColor: tableColor }}
+        className="group font-medium leading-6 px-2 py-2 rounded-t-sm gap-x-1 relative text-center whitespace-pre-wrap break-words"
+        style={{
+          backgroundColor: tableColor,
+          color: `rgb(${onFill(tableColor)})`,
+        }}
       >
         <FocusButton
           table={table}
           setCenter={false}
           className="invisible group-hover:visible !absolute top-[50%] -mt-[9px] left-1 text-control group-hover:!bg-background/70 group-hover:!text-control"
-          focusedClass="!text-accent-text"
+          focusedClass="!text-inherit"
         />
 
         {schema.name !== "" && (

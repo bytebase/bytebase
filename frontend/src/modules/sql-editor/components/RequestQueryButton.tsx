@@ -135,7 +135,7 @@ export function RequestQueryButton({
               compactAction
                 ? "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                 : "gap-x-1",
-              text && "text-accent hover:bg-transparent hover:text-accent-hover"
+              text && "text-accent hover:bg-transparent hover:text-main"
             )}
           >
             {hasRequestFeature ? (
@@ -143,7 +143,11 @@ export function RequestQueryButton({
                 className={compactAction ? "size-3.5 shrink-0" : "size-4"}
               />
             ) : (
-              <FeatureBadge clickable={false} feature={requiredFeature} />
+              <FeatureBadge
+                className="inline-flex text-inherit"
+                clickable={false}
+                feature={requiredFeature}
+              />
             )}
             {useJIT
               ? t("sql-editor.request-query")

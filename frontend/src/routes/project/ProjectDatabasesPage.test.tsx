@@ -825,7 +825,7 @@ describe("ProjectDatabasesPage", () => {
       )
     ) as HTMLAnchorElement;
     expect(sqlEditorButton).not.toHaveAttribute("aria-disabled");
-    expect(sqlEditorButton.className).toContain("bg-accent");
+    expect(sqlEditorButton.className).toContain("bg-primary");
     expect(sqlEditorButton).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "gap-1.5", "whitespace-normal", "wrap-anywhere", "[&>svg]:size-3.5");
     expect(sqlEditorButton.querySelector(":scope > svg")).not.toBeNull();
     expect(nextActionButton.className).toContain("border-control-border");
@@ -890,7 +890,7 @@ describe("ProjectDatabasesPage", () => {
       (button) =>
         button.textContent?.includes("db.project-instance-synced-action")
     ) as HTMLButtonElement;
-    expect(changeButton.className).toContain("bg-accent");
+    expect(changeButton.className).toContain("bg-primary");
 
     await act(async () => {
       changeButton.click();
@@ -948,7 +948,7 @@ describe("ProjectDatabasesPage", () => {
           "db.project-instance-synced-sql-editor-action"
         )
     ) as HTMLAnchorElement;
-    expect(sqlEditorButton.className).toContain("bg-accent");
+    expect(sqlEditorButton.className).toContain("bg-primary");
 
     act(() => {
       root.unmount();

@@ -418,7 +418,8 @@ export function DetailPanel({
                   <IconButton
                     icon={BracesIcon}
                     size="sm"
-                    appearance={format ? "solid" : "outline"}
+                    appearance={format ? "selected" : "outline"}
+                    aria-pressed={format}
                     aria-label={t("sql-editor.format")}
                     onClick={() => setFormat(!format)}
                   />
@@ -496,7 +497,9 @@ export function DetailPanel({
               <Tooltip content={t("common.text-wrap")}>
                 <Button
                   size="xs"
-                  appearance={wrap ? "solid" : "outline"}
+                  appearance={wrap ? "selected" : "outline"}
+                  aria-pressed={wrap}
+                  aria-label={t("common.text-wrap")}
                   className="px-1"
                   onClick={() => setWrap(!wrap)}
                 >

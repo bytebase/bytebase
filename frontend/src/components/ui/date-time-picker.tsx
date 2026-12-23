@@ -156,7 +156,7 @@ export function DateTimePicker({
       <PopoverTrigger
         disabled={disabled}
         className={cn(
-          "inline-flex h-9 w-64 max-w-full items-center justify-between gap-2 rounded-xs border border-control-border bg-background px-3 text-sm text-control",
+          "inline-flex h-9 w-64 max-w-full items-center justify-between gap-2 rounded-xs border border-control-outline bg-background px-3 text-sm text-control",
           "cursor-pointer hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
           "disabled:cursor-not-allowed disabled:opacity-50",
           className

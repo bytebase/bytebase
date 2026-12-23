@@ -5651,8 +5651,8 @@ describe("AgentInput", () => {
           );
         }
         expect(cancel).toHaveClass("border-control-border", "bg-transparent");
-        expect(cancel).not.toHaveClass("bg-accent", "bg-control-bg");
-        expect(confirm).toHaveClass("bg-accent");
+        expect(cancel).not.toHaveClass("bg-primary", "bg-control-bg");
+        expect(confirm).toHaveClass("bg-primary");
         expect(confirm).toHaveTextContent(confirmLabel);
         expect(cancel).toHaveTextContent(cancelLabel);
         expect(store.getPendingAsk(chat.id)?.toolCallId).toBe("confirm-long-labels");
@@ -16640,7 +16640,7 @@ describe("AgentInput", () => {
         "border-control-border", "bg-transparent"
       );
       expect(cancel).not.toHaveClass(
-        "h-9", "h-7", "text-xs", "whitespace-nowrap", "bg-accent", "bg-control-bg"
+        "h-9", "h-7", "text-xs", "whitespace-nowrap", "bg-primary", "bg-control-bg"
       );
       if (kind === "confirm") {
         expect(view.container.textContent).toContain("agent.cancel");
@@ -16820,7 +16820,7 @@ describe("AgentInput", () => {
     ).toHaveClass("border-control-border", "bg-transparent");
     expect(
       screen.getByRole("button", { name: "agent.api-permission-allow" })
-    ).toHaveClass("bg-accent");
+    ).toHaveClass("bg-primary");
 
     await act(async () => {
       const confirm = [...view.container.querySelectorAll("button")].find(
