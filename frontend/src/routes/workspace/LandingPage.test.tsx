@@ -21,6 +21,7 @@ import {
   INSTANCE_ROUTE_DASHBOARD,
   PROJECT_V1_ROUTE_DASHBOARD,
   SETTING_ROUTE_WORKSPACE_GENERAL,
+  WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
   WORKSPACE_ROUTE_SQL_REVIEW,
 } from "@/app/router/handles";
 import {
@@ -272,6 +273,18 @@ describe("LandingPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "project.home.customize" }));
       return screen.findByRole("dialog", { name: "landing.quick-link.manage" });
     };
+
+    test("omits SSO from SaaS quick links even when previously selected", async () => {
+      mocks.isSaaSMode = true;
+      const sheet = await openCustomization([
+        PROJECT_V1_ROUTE_DASHBOARD,
+        WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
+      ]);
+      expect(screen.queryByText("settings.sidebar.sso")).toBeNull();
+      expect(
+        within(sheet).queryByRole("checkbox", { name: "settings.sidebar.sso" })
+      ).toBeNull();
+    });
 
     test("names selected and available checkboxes and persists keyboard selection changes", async () => {
       const sheet = await openCustomization([

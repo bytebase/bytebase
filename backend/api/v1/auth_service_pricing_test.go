@@ -340,7 +340,7 @@ func TestSSOSeatAdmission(t *testing.T) {
 	const workspace = "sso"
 	const email = "member@example.com"
 	ctx := t.Context()
-	subscriptions, _ := newTestSubscriptionService(t, true)
+	subscriptions, _ := newTestSubscriptionService(t, false)
 	stores, licenses := subscriptions.store, subscriptions.licenseService
 	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
 	require.NoError(t, err)
@@ -357,7 +357,7 @@ func TestSSOSeatAdmission(t *testing.T) {
 		require.NoError(t, err)
 	}
 	invite("pending@example.com", common.FormatRole(store.WorkspaceMemberRole))
-	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true, ExternalURL: "https://example.com"})
+	service := NewAuthService(stores, "test-secret", licenses, &config.Profile{ExternalURL: "https://example.com"})
 	req := ssoLoginRequest(t, stores, workspace, email)
 	_, err = service.getOrCreateUserWithIDP(ctx, req)
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))

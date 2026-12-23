@@ -85,19 +85,18 @@ func TestSSOPreservesConcurrentInvitation(t *testing.T) {
 	const email = "member@example.com"
 	for _, tc := range []struct {
 		name        string
-		saas        bool
 		existing    bool
 		reactivated bool
 		group       bool
 	}{
-		{name: "first login self-hosted"},
-		{name: "first login SaaS", saas: true},
-		{name: "existing principal", saas: true, existing: true},
+		{name: "first login"},
+		{name: "first login via group", group: true},
+		{name: "existing principal", existing: true},
 		{name: "reactivated principal via group", existing: true, reactivated: true, group: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			subscriptions, _ := newTestSubscriptionService(t, tc.saas)
+			subscriptions, _ := newTestSubscriptionService(t, false)
 			stores, licenses := subscriptions.store, subscriptions.licenseService
 			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace}, "admin@example.com")
 			require.NoError(t, err)
@@ -110,7 +109,7 @@ func TestSSOPreservesConcurrentInvitation(t *testing.T) {
 				user, err := stores.CreateUser(ctx, &store.UserMessage{Email: email})
 				require.NoError(t, err)
 				if tc.reactivated {
-					user, err = stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, tc.saas)
+					user, err = stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false)
 					require.NoError(t, err)
 					_, err = stores.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 					require.NoError(t, err)
@@ -125,7 +124,7 @@ func TestSSOPreservesConcurrentInvitation(t *testing.T) {
 				require.NoError(t, err)
 				member = "groups/team"
 			}
-			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: tc.saas, ExternalURL: "https://example.com"})
+			service := NewAuthService(stores, "test-secret", licenses, &config.Profile{ExternalURL: "https://example.com"})
 			req := ssoLoginRequest(t, stores, workspace, email)
 			login := make(chan error, 1)
 			invitation := &storepb.IamPolicy{Bindings: []*storepb.Binding{{

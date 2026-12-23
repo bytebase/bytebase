@@ -30,6 +30,8 @@ import {
   WORKSPACE_ROOT_MODULE,
   WORKSPACE_ROUTE_403,
   WORKSPACE_ROUTE_404,
+  WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL,
+  WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
   WORKSPACE_ROUTE_LANDING,
 } from "./handles";
 import { resolvePath } from "./navigation";
@@ -332,6 +334,14 @@ export function rootGuard({
   // The bare workspace root ("/") has no page, so always redirect.
   if (toName === WORKSPACE_ROOT_MODULE) {
     return redirect(resolveRootRedirect(store));
+  }
+
+  if (
+    store.isSaaSMode() &&
+    (toName === WORKSPACE_ROUTE_IDENTITY_PROVIDERS ||
+      toName === WORKSPACE_ROUTE_IDENTITY_PROVIDER_DETAIL)
+  ) {
+    return redirect(resolvePath(WORKSPACE_ROUTE_404));
   }
 
   // Allow access to main application routes.

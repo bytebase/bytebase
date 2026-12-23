@@ -45,6 +45,9 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	// For workspace-scoped IDPs, use the IDP's workspace.
 	// For global IDPs (SaaS), workspace is resolved after authentication from user membership.
 	workspaceID := idp.Workspace
+	if s.profile.SaaS && workspaceID != "" {
+		return nil, workspaceSSOUnavailable()
+	}
 	if err := checkStoredSSO(ctx, s.licenseService, idp); err != nil {
 		return nil, err
 	}

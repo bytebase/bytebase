@@ -295,6 +295,7 @@ describe("DashboardSidebar", () => {
     expect(container.textContent).toContain("Users");
     expect(container.textContent).toContain("Service Accounts");
     expect(container.textContent).toContain("Workload Identities");
+    expect(container.textContent).toContain("SSO");
 
     unmount();
 
@@ -305,6 +306,7 @@ describe("DashboardSidebar", () => {
     expect(saas.container.textContent).not.toContain("Users");
     expect(saas.container.textContent).not.toContain("Service Accounts");
     expect(saas.container.textContent).not.toContain("Workload Identities");
+    expect(saas.container.textContent).not.toContain("SSO");
     expect(saas.container.textContent).toContain("Members");
 
     saas.unmount();

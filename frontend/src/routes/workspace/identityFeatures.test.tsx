@@ -45,7 +45,7 @@ afterEach(() => {
   useAppStore.setState(defaults, true);
 });
 
-test("Cloud offers only the two built-in OAuth providers", async () => {
+test("shows only Google and GitHub templates when enterprise SSO is hidden", async () => {
   render(<IDPsPage />);
   await screen.findByText("No data");
   fireEvent.click(screen.getByRole("button", { name: "Create" }));

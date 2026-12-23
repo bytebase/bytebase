@@ -163,6 +163,7 @@ function useSidebarItems(): SidebarItem[] {
             title: t("settings.sidebar.sso"),
             name: WORKSPACE_ROUTE_IDENTITY_PROVIDERS,
             type: "route",
+            hide: isSaaSMode,
           },
           {
             title: t("settings.sidebar.audit-log"),
