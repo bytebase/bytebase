@@ -359,6 +359,43 @@ switch and filter menus, and turns into bulk actions when rows are ticked. Build
 [`AdvancedSearch.tsx`](../../frontend/src/components/AdvancedSearch.tsx), whose search scopes already
 map to API filters. Put it in `src/components/`.
 
+### Checkbox and RadioGroup
+
+When people need to see the options together, ask whether choosing one rules out the others.
+Use [Checkbox](../../frontend/src/components/ui/checkbox.tsx) for independent choices and
+[RadioGroup](../../frontend/src/components/ui/radio-group.tsx) for mutually exclusive ones.
+
+**Checkbox.** Each password requirement can be selected independently. A single checkbox can
+also acknowledge a consequence before submission. Name the consequence, not just the action.
+Keep the box beside the first line so a wrapped label still points to the right control.
+
+In the Projects table, one of three selectable projects is selected. The header shows a
+minus, not an empty box. Selecting it adds the other two projects; selecting it again clears
+the three. The unavailable project never counts toward the total. The same rule applies to
+a parent in a database, schema and table tree, within that parent's scope.
+
+![Checkbox mockup: independent password requirements, a deployment acknowledgment and a partially selected Projects table](product-ui-redesign/choice-checkbox.webp)
+
+**RadioGroup.** Keep the radio visible in all three layouts. Change the layout according to
+what people need to compare, not the number of options.
+
+| Layout | When to use it | Example |
+| --- | --- | --- |
+| Inline | Short labels make the difference clear. | Connect using a service name or SID |
+| Stacked | Each choice needs an explanation. | Default landing page |
+| Choice cards | People need to compare consequential outcomes side by side. | MCP access policy |
+
+On a card, the radio marks the current choice even when keyboard focus moves away. The whole
+card selects that option. When space is tight, stack the cards without hiding the descriptions
+or changing the selection.
+
+![RadioGroup mockup: inline connection options, stacked landing pages and three access policy cards with Read-only selected](product-ui-redesign/choice-radio.webp)
+
+See the [choice control guidelines](../agents/frontend-ux.md#choice-controls) for interaction,
+labeling and selection scope.
+
+### Component checks
+
 **Leftovers.** The `.btn-*` classes in `tailwind.css` have no users in `src`. Confirm and delete them.
 
 **Contract:** "Agent Controls" (the dashboard header entry is no longer outlined) and "Table
