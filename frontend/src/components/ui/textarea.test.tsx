@@ -32,5 +32,6 @@ describe("Textarea", () => {
     expect(textarea?.className).toContain("aria-invalid:border-error");
     expect(textarea?.getAttribute("aria-invalid")).toBe("true");
     expect(textarea?.classList.contains("field-focus")).toBe(true);
+    expect(textarea).toHaveClass("border-control-outline");
   });
 });

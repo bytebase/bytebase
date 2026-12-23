@@ -98,17 +98,13 @@
   ::before,
   ::backdrop,
   ::file-selector-button {
-    /* Default border color uses the semantic --color-block-border token so it
-       follows a scoped theme (e.g. the SQL Editor dark theme). The token is an
-       "r g b" triple, so it MUST be wrapped in rgb(); the fallback is the old
-       gray-200 value, so nothing changes outside a themed scope. */
-    border-color: rgb(var(--color-block-border, 229 231 235));
+    border-color: rgb(var(--color-block-border));
   }
 
   /* Thin scrollbars globally */
   * {
     scrollbar-width: thin; /* Firefox */
-    scrollbar-color: #d1d5db transparent; /* gray-300 */
+    scrollbar-color: rgb(var(--color-control-border)) transparent;
   }
   *::-webkit-scrollbar {
     width: 6px;
@@ -118,11 +114,11 @@
     background: transparent;
   }
   *::-webkit-scrollbar-thumb {
-    background-color: #d1d5db; /* gray-300 */
+    background-color: rgb(var(--color-control-border));
     border-radius: var(--radius-full);
   }
   *::-webkit-scrollbar-thumb:hover {
-    background-color: #9ca3af; /* gray-400 */
+    background-color: rgb(var(--color-control-light));
   }
 
   /* All disabled form elements should show not-allowed cursor */
@@ -190,59 +186,51 @@
 
 @layer base {
   :root {
-    /* indigo-600 */
-    --color-accent: 79 70 229; /* #4f46e5 */
-    /* indigo-300 */
-    --color-accent-disabled: 165 180 252; /* #a5b4fc */
-    /* indigo-800 */
-    --color-accent-hover: 55 48 163; /* #3730a3 */
-    /* white */
+    --color-accent: 43 102 255; /* #2b66ff */
+    --color-accent-disabled: 170 194 255; /* #aac2ff */
+    --color-accent-hover: 28 73 190; /* #1c49be */
     --color-accent-text: 255 255 255; /* #ffffff */
+    --color-accent-hover-text: var(--color-accent-text);
+    --color-indicator: var(--color-accent);
+    --color-indicator-text: var(--color-accent-text);
+    /* The selection color is too light for link text on tinted surfaces. */
+    --color-link: var(--color-accent-hover);
 
-    /* gray-900 */
-    --color-main: 24 24 27; /* #18181b */
-    /* gray-700 */
-    --color-main-hover: 63 63 70; /* #3f3f46 */
-    /* white */
+    --color-main: 11 17 15; /* #0b110f */
+    --color-main-hover: 45 53 53; /* #2d3535 */
     --color-main-text: 255 255 255; /* #ffffff */
 
-    /* gray-700 */
-    --color-control: 82 82 91; /* #52525b */
-    /* gray-900 */
-    --color-control-hover: 24 24 27; /* #18181b */
+    --color-primary: var(--color-main);
+    --color-primary-hover: var(--color-main-hover);
+    --color-primary-pressed: var(--color-primary-hover);
+    --color-primary-text: var(--color-main-text);
+    --color-primary-hover-text: var(--color-primary-text);
+    --color-primary-pressed-text: var(--color-primary-hover-text);
+    --color-primary-disabled: 241 243 245; /* #f1f3f5 */
+    --color-primary-disabled-text: var(--color-control-light);
 
-    /* gray-500 */
-    --color-control-light: 113 113 122; /* #71717a */
-    /* gray-600 */
-    --color-control-light-hover: 82 82 91; /* #52525b */
+    --color-selected: var(--color-control-bg-hover);
+    --color-selected-hover: 219 230 250; /* #dbe6fa */
+    --color-selected-text: var(--color-link);
 
-    /* gray-100 */
-    --color-control-bg: 243 244 246; /* #f3f4f6 */
-    /* gray-200 */
-    --color-control-bg-hover: 229 231 235; /* #e5e7eb */
+    --color-control: 45 53 53; /* #2d3535 */
+    --color-control-hover: 11 17 15; /* #0b110f */
+    --color-control-light: 90 99 105; /* #5a6369 */
+    --color-control-light-hover: 45 53 53; /* #2d3535 */
+    --color-control-bg: 245 246 255; /* #f5f6ff */
+    --color-control-bg-hover: 233 238 249; /* #e9eef9 */
+    --color-control-placeholder: 90 99 105; /* #5a6369 */
 
-    /* gray-400 */
-    --color-control-placeholder: 161 161 170; /* #a1a1aa */
-
-    /* blue-600 */
-    --color-info: 37 99 235; /* #2563eb */
-    /* blue-700 */
-    --color-info-hover: 29 78 216; /* #1d4ed8 */
-
-    /* yellow-500 */
-    --color-warning: 245 158 11; /* #f59e0b */
-    /* yellow-700 */
-    --color-warning-hover: 180 83 9; /* #b45309 */
-
-    /* red-600 */
-    --color-error: 220 38 38; /* #dc2626 */
-    /* red-700 */
-    --color-error-hover: 185 28 28; /* #b91c1c */
-
-    /* green-600 */
-    --color-success: 22 163 74; /* #16a34a */
-    /* green-700 */
-    --color-success-hover: 21 128 61; /* #15803d */
+    --color-info: 28 73 190; /* #1c49be */
+    --color-info-hover: 11 17 15; /* #0b110f */
+    --color-warning: 149 69 15; /* #95450f */
+    --color-warning-hover: 122 56 12; /* #7a380c */
+    --color-error: 184 38 30; /* #b8261e */
+    --color-error-hover: 152 31 24; /* #981f18 */
+    --color-error-text: 255 255 255; /* #ffffff */
+    --color-error-hover-text: 255 255 255; /* #ffffff */
+    --color-success: 47 102 10; /* #2f660a */
+    --color-success-hover: 38 83 8; /* #265308 */
 
     /* Classification severity scale: levels 1 through 5. */
     --color-classification-level-1: 187 247 208; /* #bbf7d0 */
@@ -251,13 +239,12 @@
     --color-classification-level-4: 245 158 11; /* #f59e0b */
     --color-classification-level-5: 239 68 68; /* #ef4444 */
 
-    /* gray-200 */
-    --color-link-hover: 229 231 235; /* #e5e7eb */
-
-    /* gray-200 */
-    --color-block-border: 229 231 235; /* #e5e7eb */
-    /* gray-300 */
-    --color-control-border: 209 213 219; /* #d1d5db */
+    --color-link-hover: 233 238 249; /* #e9eef9 */
+    --color-block-border: 219 224 234; /* #dbe0ea */
+    --color-control-border: 207 213 224; /* #cfd5e0 */
+    /* Essential field boundaries need more contrast than decorative dividers. */
+    --color-control-outline: 117 127 140; /* #757f8c */
+    --color-sidebar: 252 252 253; /* #fcfcfd */
 
     /* white - page/card/panel background */
     --color-background: 255 255 255; /* #ffffff */

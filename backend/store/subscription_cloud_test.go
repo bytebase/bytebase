@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/enterprise"
+	"github.com/bytebase/bytebase/backend/enterprise/licensetest"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -34,8 +35,7 @@ func TestBillingSettlement(t *testing.T) {
 
 func TestCloudCapacityAfterConcurrentCancellation(t *testing.T) {
 	f := newStorePostgresFixture(t, `INSERT INTO workspace(resource_id, payload) VALUES ('cloud', '{"pricingVersion":"CLOUD"}')`)
-	_, err := enterprise.NewLicenseService(common.ReleaseModeDev, f.store, true, "")
-	require.NoError(t, err)
+	licensetest.NewCloudService(t, f.store)
 	paid := &storepb.SubscriptionPayload{
 		Plan: storepb.SubscriptionPayload_CLOUD, Status: storepb.SubscriptionPayload_ACTIVE,
 		Seat: 12, StripeSubscriptionId: "sub_test", ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)),

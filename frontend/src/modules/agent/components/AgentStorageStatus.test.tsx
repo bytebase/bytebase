@@ -192,7 +192,7 @@ describe("AgentStorageStatus", () => {
     expectRegularCommand(cancel, false);
     expectRegularCommand(confirm, false);
     expect(cancel).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
-    expect(confirm).toHaveClass("bg-error", "text-accent-text");
+    expect(confirm).toHaveClass("bg-error", "text-error-text");
     expect(confirm.parentElement).toHaveClass("flex-wrap", "gap-2");
     expect(confirm.parentElement?.querySelectorAll(".bg-error")).toHaveLength(1);
     expect(confirm.querySelector("svg")).toBeNull();

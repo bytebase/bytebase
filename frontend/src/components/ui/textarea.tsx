@@ -6,7 +6,7 @@ import { type ControlSize, controlMultilineSizeStyle } from "./styles.stylex";
 
 const textareaVariants = cva(
   cn(
-    "flex min-h-25 w-full rounded-xs border border-control-border bg-transparent text-main transition-colors",
+    "flex min-h-25 w-full rounded-xs border border-control-outline bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
     "aria-invalid:border-error",
     "field-focus",

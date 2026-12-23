@@ -3984,12 +3984,6 @@
         "delete-title": "Xóa tích hợp {{name}}?"
       },
       "workspace": {
-        "access-token-duration": {
-          "description": "Access token còn hiệu lực trong bao lâu trước khi cần làm mới. Thời lượng ngắn hơn giúp tăng cường bảo mật.",
-          "hours": "Giờ",
-          "minutes": "Phút",
-          "self": "Thời lượng access token"
-        },
         "account": "Tài khoản",
         "ai-assistant": {
           "api-key": {
@@ -4200,13 +4194,13 @@
         "sql-editor-theme": {
           "anchor": {
             "accent": "Màu nhấn",
-            "accent-tip": "Nút, tab đang chọn, liên kết và vùng chọn.",
+            "accent-tip": "Tab đang chọn, liên kết, vùng chọn và viền tiêu điểm.",
             "background": "Nền",
             "background-tip": "Màu nền chính của trình soạn thảo.",
             "border": "Viền",
             "border-tip": "Đường phân cách và viền của ô nhập, bảng và bảng điều khiển.",
             "text": "Văn bản",
-            "text-tip": "Màu chữ và điều khiển chính."
+            "text-tip": "Màu chữ chính, các thành phần điều khiển và nền của nút chính."
           },
           "custom": "Tùy chỉnh",
           "description": "Chọn một giao diện có sẵn hoặc tự định nghĩa giao diện cho SQL Editor của không gian làm việc.",

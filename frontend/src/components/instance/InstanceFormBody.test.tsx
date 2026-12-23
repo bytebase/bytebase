@@ -345,7 +345,7 @@ test("places general Agent help beside the connection section heading", () => {
   ).toBeTruthy();
   expect(connectionTitle).toHaveStyle({ width: "fit-content" });
   expect(askAgentButton.querySelector(".lucide-bot")).not.toBeNull();
-  expect(askAgentButton).toHaveClass("h-7", "bg-transparent", "text-accent");
+  expect(askAgentButton).toHaveClass("h-7", "bg-transparent", "text-control");
   expect(askAgentButton.querySelector(".truncate")).toHaveTextContent(
     "instance.ask-agent"
   );

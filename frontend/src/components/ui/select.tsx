@@ -117,7 +117,7 @@ function Select<Value, Multiple extends boolean | undefined = false>(
 // ---- Trigger ----
 const selectTriggerVariants = cva(
   cn(
-    "inline-flex items-center justify-between rounded-xs border border-control-border bg-background text-control whitespace-nowrap",
+    "inline-flex items-center justify-between rounded-xs border border-control-outline bg-background text-control whitespace-nowrap",
     "cursor-pointer",
     "hover:bg-control-bg field-focus",
     "disabled:pointer-events-none disabled:opacity-50"

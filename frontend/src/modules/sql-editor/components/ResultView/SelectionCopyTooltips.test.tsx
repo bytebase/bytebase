@@ -99,11 +99,11 @@ describe("SelectionCopyTooltips", () => {
 
     for (const name of ["common.copy", "common.copy-format"]) {
       const button = screen.getByRole("button", { name });
-      expect(button).toHaveClass("bg-accent", "text-accent-text", "hover:bg-accent-hover");
+      expect(button).toHaveClass("bg-primary", "text-primary-text", "hover:bg-primary-hover");
       expect(button).not.toHaveClass("border-control-border");
     }
     expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass(
-      "border-l", "border-accent-text/30"
+      "border-l", "border-current/30"
     );
     expect(screen.getByRole("button", { name: "sql-editor.cancel-selection" })).toHaveClass(
       "text-control", "hover:bg-control-bg"

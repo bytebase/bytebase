@@ -122,7 +122,7 @@ function HighlightControl({
           <Tooltip key={option.value} content={translate(option.hint)}>
             <Button
               size="sm"
-              appearance={selected ? "solid" : "secondary"}
+              appearance={selected ? "selected" : "secondary"}
               aria-pressed={selected}
               className={cn("rounded-none", !selected && "bg-background")}
               onClick={() => onChange(option.value)}

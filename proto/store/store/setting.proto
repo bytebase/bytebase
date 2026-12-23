@@ -128,7 +128,7 @@ message WorkspaceProfileSetting {
   // Requires ENTERPRISE license.
   bool watermark = 14;
 
-  reserved 16;
+  reserved 16, 18;
 
   message PasswordRestriction {
     // min_length is the minimum password length. It must be at least 8.
@@ -149,9 +149,6 @@ message WorkspaceProfileSetting {
 
   // Password restriction settings.
   PasswordRestriction password_restriction = 17;
-
-  // The duration for access token. Default is 1 hour.
-  google.protobuf.Duration access_token_duration = 18;
 
   // Whether debug mode is enabled.
   bool enable_debug = 19;

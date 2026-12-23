@@ -827,7 +827,7 @@ test("opens the Agent for the selected database and applies its DDL to this Plan
     name: "agent.plan-assistance.ask-draft-sql",
   });
   expect(trigger.querySelector(".lucide-bot")).not.toBeNull();
-  expect(trigger).toHaveClass("h-6", "bg-transparent", "text-accent");
+  expect(trigger).toHaveClass("h-6", "bg-transparent", "text-control");
   expect(trigger).not.toHaveClass("whitespace-normal", "h-auto");
   expect(trigger.querySelector(".truncate")).toHaveTextContent(
     "agent.plan-assistance.ask-draft-sql"

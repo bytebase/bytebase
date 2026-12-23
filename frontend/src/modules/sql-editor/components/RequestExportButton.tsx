@@ -87,6 +87,7 @@ export function RequestExportButton({
               <FeatureBadge
                 clickable={false}
                 feature={PlanFeature.FEATURE_JIT}
+                className="inline-flex text-inherit"
               />
             )}
             {t("sql-editor.request-export")}

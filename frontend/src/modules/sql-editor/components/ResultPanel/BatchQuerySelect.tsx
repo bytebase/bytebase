@@ -457,7 +457,8 @@ export function BatchQuerySelect({
           side="bottom"
         >
           <Button
-            appearance={showEmpty ? "solid" : "secondary"}
+            appearance={showEmpty ? "selected" : "secondary"}
+            aria-pressed={showEmpty}
             size="sm"
             className="mb-2"
             onClick={() => setShowEmpty(!showEmpty)}

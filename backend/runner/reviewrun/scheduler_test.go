@@ -4,11 +4,13 @@ import (
 	"context"
 	"testing"
 
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/plugin/ai"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -47,6 +49,28 @@ func TestCompletingAReviewRunRequestsARolloutCheck(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAProviderMessageWithANulStillFailsTheRun(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	stores, issues := setupReviewFixture(ctx, t, 1)
+	b, err := bus.New()
+	require.NoError(t, err)
+	scheduler := &Scheduler{store: stores, bus: b, profile: &config.Profile{ReplicaID: "replica-1"}}
+	_, err = stores.CreateReviewRun(ctx, "p", issues[0])
+	require.NoError(t, err)
+	claimed, err := stores.ClaimAvailableReviewRuns(ctx, "replica-1")
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
+
+	providerErr := &ai.HTTPError{Provider: "Gemini", StatusCode: 400, Message: "bad\x00value"}
+	scheduler.completeReviewRun(ctx, claimed[0], nil, errors.Wrap(providerErr, "model call 1 failed"))
+
+	run, err := stores.GetReviewRun(ctx, "p", issues[0])
+	require.NoError(t, err)
+	require.Equal(t, storepb.ReviewRun_FAILED, run.Status)
+	require.Equal(t, "model call 1 failed: Gemini API returned status 400: bad\uFFFDvalue", run.Payload.GetError())
 }
 
 // heldExecutor reports each execution it starts and holds it until the

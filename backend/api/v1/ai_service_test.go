@@ -45,7 +45,7 @@ func TestAIProviderError(t *testing.T) {
 		{name: "zero wait omitted", err: &ai.HTTPError{StatusCode: 429}, retryable: true, httpStatus: 429},
 		{name: "negative wait omitted", err: &ai.HTTPError{StatusCode: 429, RetryAfter: -time.Second}, retryable: true, httpStatus: 429},
 		{name: "long wait preserved", err: &ai.HTTPError{StatusCode: 429, RetryAfter: math.MaxInt64}, retryable: true, httpStatus: 429, retryAfter: math.MaxInt64},
-		{name: "body does not override status", err: &ai.HTTPError{StatusCode: 400, Body: "request contains 429 and 503"}, httpStatus: 400},
+		{name: "message does not override status", err: &ai.HTTPError{StatusCode: 400, Message: "request contains 429 and 503"}, httpStatus: 400},
 		{name: "wrapped HTTP error", err: errors.Wrap(&ai.HTTPError{StatusCode: 502}, "provider failed"), retryable: true, httpStatus: 502},
 		{name: "transport error", err: &ai.TransportError{}, retryable: true},
 		{name: "wrapped transport error", err: errors.Wrap(&ai.TransportError{}, "provider failed"), retryable: true},
@@ -101,7 +101,7 @@ func TestAIProviderErrorPreservesOtherErrors(t *testing.T) {
 func TestAIProviderErrorConnectRoundTrip(t *testing.T) {
 	for _, status := range []int{401, 403, 429, 503} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
-			providerErr := &ai.HTTPError{Provider: "OpenAI", StatusCode: status, RetryAfter: 2500 * time.Millisecond, Body: "provider failure"}
+			providerErr := &ai.HTTPError{Provider: "OpenAI", StatusCode: status, RetryAfter: 2500 * time.Millisecond, Message: "provider failure"}
 			handler := connect.NewUnaryHandler(v1connect.AIServiceChatProcedure, func(context.Context, *connect.Request[v1pb.AIChatRequest]) (*connect.Response[v1pb.AIChatResponse], error) {
 				return nil, aiProviderError(providerErr)
 			})

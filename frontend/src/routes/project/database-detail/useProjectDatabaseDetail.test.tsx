@@ -135,18 +135,8 @@ function HookProbe(
   return null;
 }
 
-const waitFor = async (condition: () => boolean, timeoutMs = 1000) => {
-  const start = Date.now();
-  while (!condition()) {
-    if (Date.now() - start >= timeoutMs) {
-      throw new Error("Timed out waiting for condition");
-    }
-    await Promise.resolve();
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  }
-};
+const waitFor = (condition: () => boolean) =>
+  vi.waitFor(() => expect(condition()).toBe(true));
 
 const renderIntoContainer = (element: ReturnType<typeof createElement>) => {
   const container = document.createElement("div");

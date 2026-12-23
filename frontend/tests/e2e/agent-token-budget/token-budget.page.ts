@@ -21,6 +21,13 @@ export class TokenBudgetPage {
   get input() {
     return this.window.locator("textarea").last();
   }
+
+  chat(id: string) {
+    return this.window
+      .locator("[data-agent-chat-row]")
+      .filter({ hasText: `Budget QA ${id}:` })
+      .locator("[data-agent-chat-title]");
+  }
   get usage() {
     return this.page.locator("[data-agent-token-usage]");
   }

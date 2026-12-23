@@ -32,5 +32,7 @@ describe("Input", () => {
     expect(input?.className).toContain("aria-invalid:border-error");
     expect(input?.getAttribute("aria-invalid")).toBe("true");
     expect(input?.classList.contains("field-focus")).toBe(true);
+    expect(input).toHaveClass("border-control-outline");
+    expect(input).not.toHaveClass("read-only:focus:ring-0");
   });
 });

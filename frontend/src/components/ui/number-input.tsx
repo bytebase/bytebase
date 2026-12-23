@@ -13,7 +13,7 @@ import {
 // the regular Input at every size.
 const numberInputClasses = cva(
   cn(
-    "flex w-full rounded-xs border border-control-border bg-transparent text-main transition-colors",
+    "flex w-full rounded-xs border border-control-outline bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
     "field-focus",
     "disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50",

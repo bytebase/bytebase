@@ -126,23 +126,23 @@ func (s *SubscriptionService) UploadLicense(ctx context.Context, req *connect.Re
 	return s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
 }
 
-func (s *SubscriptionService) cloudBilling(ctx context.Context) (bool, error) {
+func (s *SubscriptionService) cloudBilling(ctx context.Context) (*store.CapacityTerms, error) {
 	if !s.profile.SaaS {
-		return false, connect.NewError(connect.CodeUnimplemented, errors.New("subscription billing is only available in SaaS mode"))
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("subscription billing is only available in SaaS mode"))
 	}
-	cloud, err := s.licenseService.IsCloudWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
+	terms, err := s.store.GetSaaSTerms(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
 	}
-	return cloud, nil
+	return terms, nil
 }
 
 func (s *SubscriptionService) loadCloudBilling(ctx context.Context) (*store.SubscriptionMessage, error) {
-	cloud, err := s.cloudBilling(ctx)
+	terms, err := s.cloudBilling(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !cloud {
+	if !terms.Cloud || terms.Manual {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace does not use Cloud billing"))
 	}
 	existing, err := s.store.GetSubscriptionByWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
@@ -328,16 +328,16 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 	if !s.profile.SaaS {
 		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
 	}
-	cloud, err := s.cloudBilling(ctx)
+	terms, err := s.cloudBilling(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	if !cloud {
+	if !terms.Cloud {
 		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
 	}
 	limit := pricing.GetPlanLimit(storepb.SubscriptionPayload_CLOUD)
-	canPurchase := limit.SelfServicePurchase && s.profile.StripeEnabled()
+	canPurchase := !terms.Manual && limit.SelfServicePurchase && s.cloudCheckoutEnabled()
 	if canPurchase {
 		existing, err := s.store.GetSubscriptionByWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
 		if err != nil {

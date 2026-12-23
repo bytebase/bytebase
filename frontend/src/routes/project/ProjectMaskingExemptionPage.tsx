@@ -452,7 +452,7 @@ export function ProjectMaskingExemptionPage({
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DATA_MASKING}
                 clickable={false}
-                className="text-accent-text"
+                className="text-inherit"
                 fallback={<ShieldCheck className="size-4" />}
               />
               {t("project.masking-exemption.grant-exemption")}

@@ -1287,6 +1287,7 @@ export function GroupsPage() {
               <Button disabled>
                 <FeatureBadge
                   feature={PlanFeature.FEATURE_USER_GROUPS}
+                  className="inline-flex text-inherit"
                   clickable={false}
                   fallback={<Plus className="h-4 w-4 mr-1" />}
                 />
@@ -1303,6 +1304,7 @@ export function GroupsPage() {
             >
               <FeatureBadge
                 feature={PlanFeature.FEATURE_USER_GROUPS}
+                className="inline-flex text-inherit"
                 clickable={false}
                 fallback={<Plus className="h-4 w-4 mr-1" />}
               />

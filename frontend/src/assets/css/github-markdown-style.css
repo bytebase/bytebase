@@ -50,12 +50,13 @@
 .markdown-body a {
   background-color: transparent;
   color: #0969da;
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-.markdown-body a:active,
-.markdown-body a:hover {
-  outline-width: 0;
+.markdown-body a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .markdown-body abbr[title] {
@@ -197,7 +198,7 @@
 }
 
 .markdown-body a:hover {
-  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .markdown-body hr::before {

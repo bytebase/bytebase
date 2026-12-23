@@ -221,18 +221,18 @@ describe("ReviewApprovalFlow reviewer list", () => {
 
     await act(async () => {
       reviewerTrigger(container).click();
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await vi.waitFor(() => {
+        const focused = document.activeElement as HTMLElement;
+        if (target === "the search box") {
+          expect(focused.getAttribute("aria-label")).toBe(
+            "plan.review.approval-flow.search-placeholder"
+          );
+        } else {
+          expect(focused.getAttribute("role")).toBe("dialog");
+          expect(focused.querySelector('[role="list"]')).not.toBeNull();
+        }
+      });
     });
-
-    const focused = document.activeElement as HTMLElement;
-    if (target === "the search box") {
-      expect(focused.getAttribute("aria-label")).toBe(
-        "plan.review.approval-flow.search-placeholder"
-      );
-    } else {
-      expect(focused.getAttribute("role")).toBe("dialog");
-      expect(focused.querySelector('[role="list"]')).not.toBeNull();
-    }
 
     unmount();
   });

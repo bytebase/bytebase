@@ -1587,7 +1587,7 @@ func (x *ListPurchasePlansResponse) GetPlans() []*PurchasePlan {
 // rather than inferring them from the plan or the license claims below.
 type Subscription struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Effective plan after license validation. An expired license resolves to FREE.
+	// Effective plan after license validation and deployment-specific fallback.
 	Plan PlanType `protobuf:"varint,1,opt,name=plan,proto3,enum=bytebase.v1.PlanType" json:"plan,omitempty"`
 	// Effective total seats on CLOUD, otherwise the licensed seat limit.
 	// Zero or negative values use the plan default.
@@ -1598,7 +1598,8 @@ type Subscription struct {
 	// Licensed activation limit, not the number of instances currently activated.
 	// Zero means no activation slots; a negative value means unlimited.
 	ActiveInstances int32 `protobuf:"varint,4,opt,name=active_instances,json=activeInstances,proto3" json:"active_instances,omitempty"`
-	// License expiration, retained even when the workspace falls back to FREE.
+	// License expiration, retained on fallback to FREE. For Stripe-managed
+	// subscriptions, use GetPaymentInfo for the billing period instead.
 	ExpiresTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expires_time,json=expiresTime,proto3" json:"expires_time,omitempty"`
 	Trialing    bool                   `protobuf:"varint,6,opt,name=trialing,proto3" json:"trialing,omitempty"`
 	OrgName     string                 `protobuf:"bytes,7,opt,name=org_name,json=orgName,proto3" json:"org_name,omitempty"`

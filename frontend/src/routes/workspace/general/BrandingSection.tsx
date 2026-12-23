@@ -244,7 +244,7 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
                     }`}
                   >
                     <div className="text-sm text-control inline-flex pointer-events-none">
-                      <span className="relative cursor-pointer rounded-xs font-medium text-accent hover:text-accent-hover">
+                      <span className="relative cursor-pointer rounded-xs font-medium text-accent hover:text-main">
                         {t("settings.general.workspace.select-logo")}
                       </span>
                       <p className="pl-1">

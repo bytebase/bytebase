@@ -452,7 +452,6 @@ describe("SubscriptionPage", () => {
       currentPlan: PlanType.CLOUD,
       subscription: create(SubscriptionSchema, {
         plan: PlanType.CLOUD,
-        expiresTime: timestampFromDate(new Date(2030, 0, 1)),
         entitlements: {},
       }),
     };
@@ -768,6 +767,22 @@ describe("SubscriptionPage", () => {
       await click("subscription.plan.cloud.decrease");
       expect(button("subscription.purchase.update")).toBeDisabled();
       expect(container).toHaveTextContent("subscription.plan.cloud.in-use 12");
+    });
+
+    test("shows manual Cloud seats and expiry without a Stripe purchase", async () => {
+      mocks.subscription.userCountLimit = 20;
+      mocks.subscription.subscription = create(SubscriptionSchema, {
+        plan: PlanType.CLOUD,
+        expiresTime: timestampFromDate(new Date(2099, 11, 31)),
+        entitlements: {},
+      });
+      await render();
+      expect(container).toHaveTextContent("subscription.plan.cloud.included-seats 20");
+      expect(container).toHaveTextContent("subscription.expires-at");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.purchased");
+      expect(container).not.toHaveTextContent("subscription.plan.cloud.price");
+      expect(mocks.listPurchasePlans).not.toHaveBeenCalled();
+      expect(mocks.getPaymentInfo).not.toHaveBeenCalled();
     });
 
     test("shows pricing without contacting billing when Stripe is not configured", async () => {

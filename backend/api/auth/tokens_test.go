@@ -109,3 +109,30 @@ func TestWorkloadIdentityTokenCarriesActorClaim(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, parse(t, tokenStr), "act")
 }
+
+func TestAccessTokenExpiry(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	at := func(d time.Duration) *jwt.NumericDate { return jwt.NewNumericDate(now.Add(d)) }
+	for _, tc := range []struct {
+		name              string
+		issuedAt, expires *jwt.NumericDate
+		want              time.Time
+	}{
+		{name: "current token keeps its expiry", issuedAt: at(0), expires: at(AccessTokenDuration), want: now.Add(AccessTokenDuration)},
+		{name: "shorter token keeps its expiry", issuedAt: at(0), expires: at(time.Minute), want: now.Add(time.Minute)},
+		{name: "long-lived token is cut to the limit", issuedAt: at(-30 * time.Minute), expires: at(7 * 24 * time.Hour), want: now.Add(30 * time.Minute)},
+		{name: "long-lived token past the limit is refused", issuedAt: at(-2 * time.Hour), expires: at(7 * 24 * time.Hour)},
+		{name: "token without an expiry is cut to the limit", issuedAt: at(0), want: now.Add(AccessTokenDuration)},
+		{name: "token without an issue time is refused", expires: at(time.Minute)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := AccessTokenExpiry(jwt.RegisteredClaims{IssuedAt: tc.issuedAt, ExpiresAt: tc.expires})
+			if tc.want.IsZero() {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, tc.want.Equal(got), "want %v, got %v", tc.want, got)
+		})
+	}
+}

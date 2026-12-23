@@ -57,7 +57,7 @@ func doHTTPRequest(_ context.Context, httpReq *http.Request, provider string, re
 			StatusCode:  httpResp.StatusCode,
 			RetryAfter:  providerWait(httpResp.Header, time.Now()),
 			ShouldRetry: readShouldRetry(httpResp.Header),
-			Body:        string(body),
+			body:        string(body),
 		}
 		readFailure(httpErr)
 		return nil, httpErr

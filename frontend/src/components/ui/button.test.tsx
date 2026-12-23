@@ -35,29 +35,79 @@ describe("buttonVariants", () => {
     expect(classes).not.toContain("border");
   });
 
-  test("keeps solid accent styling as the global default", () => {
+  test("pairs primary action fills and labels independently of the text palette", () => {
     const classes = buttonVariants().split(" ");
 
     expect(classes).toEqual(
       expect.arrayContaining([
-        "bg-accent",
-        "text-accent-text",
-        "hover:bg-accent-hover",
+        "bg-primary",
+        "text-primary-text",
+        "hover:bg-primary-hover",
+        "hover:text-primary-hover-text",
+        "active:bg-primary-pressed",
+        "active:text-primary-pressed-text",
+        "disabled:bg-primary-disabled",
+        "disabled:text-primary-disabled-text",
+        "disabled:opacity-100",
+        "aria-disabled:bg-primary-disabled",
+        "aria-disabled:text-primary-disabled-text",
+        "aria-disabled:opacity-100",
       ])
     );
-    expect(classes).not.toContain("bg-accent/10");
+    expect(classes).not.toContain("disabled:opacity-50");
+    expect(classes).not.toContain("bg-main");
   });
 
-  test("uses an accent ghost appearance without a resting fill or border", () => {
+  test("keeps selected controls distinct from primary actions", () => {
+    const classes = buttonVariants({ appearance: "selected" }).split(" ");
+
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "bg-selected",
+        "text-selected-text",
+        "enabled:hover:bg-selected-hover",
+        "inset-ring-selected-text",
+      ])
+    );
+    expect(classes).not.toContain("bg-primary");
+    expect(classes).not.toContain("bg-accent");
+  });
+
+  test("uses a neutral ghost appearance without a resting fill or border", () => {
     const classes = buttonVariants({ appearance: "ghost" }).split(" ");
 
     expect(classes).toContain("bg-transparent");
-    expect(classes).toContain("text-accent");
-    expect(classes).toContain("hover:bg-accent/10");
+    expect(classes).toContain("text-control");
+    expect(classes).toContain("hover:bg-control-bg");
+    expect(classes).not.toContain("text-accent");
     expect(classes).not.toContain("border");
     expect(classes).not.toContain("bg-accent");
     expect(classes).not.toContain("text-accent-text");
     expect(classes).not.toContain("hover:underline");
+  });
+
+  test("uses the foreground paired with each destructive fill", () => {
+    const solid = buttonVariants({ variant: "destructive" }).split(" ");
+    const outline = buttonVariants({
+      variant: "destructive",
+      appearance: "outline",
+    }).split(" ");
+
+    expect(solid).toEqual(
+      expect.arrayContaining([
+        "bg-error",
+        "text-error-text",
+        "hover:bg-error-hover",
+        "hover:text-error-hover-text",
+      ])
+    );
+    expect(outline).toEqual(
+      expect.arrayContaining([
+        "text-error",
+        "hover:bg-error",
+        "hover:text-error-text",
+      ])
+    );
   });
 
   test("uses error semantics for destructive ghost buttons", () => {

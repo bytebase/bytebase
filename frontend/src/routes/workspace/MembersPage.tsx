@@ -963,14 +963,13 @@ function ExpirationChip({
 }) {
   return (
     <Button
-      appearance="secondary"
+      appearance={selected ? "selected" : "secondary"}
+      aria-pressed={selected}
       size="xs"
       type="button"
       className={cn(
-        "px-2.5 py-1 text-xs rounded-xs border transition-colors",
-        selected
-          ? "bg-accent text-accent-text border-accent hover:bg-accent-hover"
-          : "bg-background text-control border-control-border hover:bg-control-bg"
+        "px-2.5 py-1 text-xs rounded-xs border",
+        selected ? "border-accent" : "bg-background border-control-border"
       )}
       onClick={onClick}
     >
@@ -1243,7 +1242,7 @@ function ProjectRoleBindingForm({
       >
         <Textarea
           size="sm"
-          className="w-full rounded-xs border border-control-border bg-transparent px-3 py-2 text-sm resize-none"
+          className="resize-none"
           rows={2}
           value={form.reason}
           onChange={(e) => handleReasonChange(e.target.value)}

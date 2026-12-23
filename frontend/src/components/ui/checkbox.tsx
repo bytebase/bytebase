@@ -46,11 +46,11 @@ function Checkbox({
       className={cn(
         "inline-flex shrink-0 cursor-pointer items-center justify-center align-middle rounded-xs border-2 bg-background transition-colors",
         ROOT_SIZE[size],
-        "border-control-border hover:border-accent/60",
-        "data-[checked]:bg-accent data-[checked]:border-accent",
-        "data-[indeterminate]:bg-accent data-[indeterminate]:border-accent",
+        "border-control-outline not-data-disabled:hover:border-indicator",
+        "data-[checked]:bg-indicator data-[checked]:border-indicator",
+        "data-[indeterminate]:bg-indicator data-[indeterminate]:border-indicator",
         "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2",
-        "data-disabled:cursor-not-allowed data-disabled:hover:border-control-border",
+        "data-disabled:cursor-not-allowed data-disabled:[&>span]:text-background",
         // Disabled + checked: render in a muted gray instead of the
         // accent so it reads as "locked-on". Base UI sets the
         // `data-disabled` attribute when `disabled` is true — using
@@ -64,7 +64,7 @@ function Checkbox({
         !onClick && className
       )}
     >
-      <BaseCheckbox.Indicator className="flex items-center justify-center text-background">
+      <BaseCheckbox.Indicator className="flex items-center justify-center text-indicator-text">
         {indeterminate ? (
           <Minus className={ICON_SIZE[size]} />
         ) : (

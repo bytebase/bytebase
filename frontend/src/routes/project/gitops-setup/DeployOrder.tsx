@@ -208,7 +208,7 @@ function MoreDatabases({ databases }: { readonly databases: Database[] }) {
       <PopoverTrigger
         render={
           <Button
-            className="text-accent hover:bg-accent/10 hover:text-accent"
+            className="text-accent hover:bg-accent/10 hover:text-main"
             size="xs"
             type="button"
             appearance="secondary"

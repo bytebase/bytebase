@@ -45,9 +45,9 @@ function RadioGroupItem({
         value={value}
         disabled={disabled}
         className={cn(
-          "flex size-4 shrink-0 items-center justify-center rounded-full border border-control-border",
-          "data-[checked]:border-[rgb(var(--color-accent))] data-[checked]:border-[5px]",
-          "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[rgb(var(--color-accent))] focus-visible:ring-offset-2",
+          "flex size-4 shrink-0 items-center justify-center rounded-full border border-control-outline",
+          "data-[checked]:border-indicator data-[checked]:border-[5px]",
+          "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2",
           // Root renders a span, which `:disabled` cannot match. `data-disabled:`
           // is the convention this directory already uses (see checkbox.tsx).
           "data-disabled:cursor-not-allowed data-disabled:opacity-50",

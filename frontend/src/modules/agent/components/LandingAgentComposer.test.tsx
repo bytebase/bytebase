@@ -238,7 +238,7 @@ afterEach(cleanup);
 test("uses the responsive compact primary command for landing Send", () => {
   renderComposer(project.name);
   const send = screen.getByRole("button", { name: "agent.send" });
-  expect(send).toHaveClass("h-7", "w-7", "px-0", "@lg/agent-composer:w-auto", "bg-accent");
+  expect(send).toHaveClass("h-7", "w-7", "px-0", "@lg/agent-composer:w-auto", "bg-primary");
   expect(send).not.toHaveClass("h-auto", "whitespace-normal", "wrap-anywhere");
   expect(send.querySelector("svg")).toHaveAttribute("width", "16");
   expect(send).toBeDisabled();

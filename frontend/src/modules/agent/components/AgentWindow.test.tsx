@@ -389,7 +389,7 @@ function expectRegularAgentConfirmation(surface: HTMLElement) {
   const buttons = within(actions as HTMLElement).getAllByRole("button");
   for (const button of buttons) expectRegularAgentCommand(button);
   expect(actions).toHaveClass("flex-wrap", "gap-2");
-  expect(buttons.filter(button => button.classList.contains("bg-accent") || button.classList.contains("bg-error"))).toHaveLength(1);
+  expect(buttons.filter(button => button.classList.contains("bg-primary") || button.classList.contains("bg-error"))).toHaveLength(1);
   expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");
 }
 
@@ -6476,7 +6476,10 @@ describe("AgentWindow", () => {
         "[data-agent-compact-drawer]"
       ) as HTMLElement;
       expect(listButton.isConnected).toBe(true);
-      expect(drawer).toContainElement(document.activeElement as HTMLElement);
+      // The drawer takes focus on a later animation frame.
+      await waitFor(() =>
+        expect(drawer).toContainElement(document.activeElement as HTMLElement)
+      );
 
       await act(async () => {
         document.dispatchEvent(

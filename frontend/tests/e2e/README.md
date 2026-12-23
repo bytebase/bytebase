@@ -100,6 +100,7 @@ frontend/tests/e2e/
 │   ├── global-teardown.ts — stops the server after all tests
 │   ├── setup-project.ts   — auth + discovery (runs as a Playwright setup project)
 │   ├── seed-test-data.ts  — workspace-level baseline seeded once per boot
+│   ├── keep-session-fresh.ts — renews the saved admin login during long runs
 │   ├── sign-in.ts         — POST-login helper that captures per-user storageState
 │   ├── psql.ts            — psql-over-Unix-socket helpers for DDL/DML setup
 │   └── bare-server.ts     — a second, first-run server for the spec that needs one

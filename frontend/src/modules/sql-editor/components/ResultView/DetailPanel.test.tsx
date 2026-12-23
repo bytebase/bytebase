@@ -206,21 +206,11 @@ const flushAsyncRender = async () => {
   });
 };
 
-const waitForAssertion = async (assertion: () => void) => {
-  let lastError: unknown;
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
+const waitForAssertion = (assertion: () => void) =>
+  vi.waitFor(async () => {
     await flushAsyncRender();
-    try {
-      assertion();
-      return;
-    } catch (err) {
-      lastError = err;
-      await new Promise((resolve) => window.setTimeout(resolve, 10));
-    }
-  }
-  throw lastError;
-};
+    assertion();
+  });
 
 const getDetailSearchControl = (input: HTMLInputElement) => {
   const searchControl = input.parentElement;
@@ -261,6 +251,7 @@ describe("DetailPanel", () => {
     const formatButton = document.body.querySelector(".lucide-braces")?.closest("button");
     const copyButton = document.body.querySelector('button[aria-label="common.copy-value"]');
     expect(formatButton).toHaveClass("h-7", "rounded-xs");
+    expect(formatButton).toHaveAttribute("aria-pressed", "false");
     expect(formatButton).not.toHaveClass("px-1.5");
     expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
     expect(formatButton?.parentElement).toBe(copyButton?.parentElement);
@@ -269,7 +260,8 @@ describe("DetailPanel", () => {
     act(() => {
       formatButton?.click();
     });
-    expect(formatButton).toHaveClass("h-7", "bg-accent");
+    expect(formatButton).toHaveAttribute("aria-pressed", "true");
+    expect(formatButton).toHaveClass("h-7", "bg-selected", "text-selected-text");
     expect(formatButton).not.toHaveClass("px-1.5");
     expect(formatButton?.querySelector("svg")).toHaveAttribute("width", "16");
 

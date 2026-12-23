@@ -136,6 +136,21 @@ const click = (label: string) => {
 };
 
 describe("SchemaDiagram", () => {
+  it("chooses the title foreground from each table's fill, not the editor accent", async () => {
+    await mountDiagram();
+    const titles = container.querySelectorAll<HTMLElement>(
+      "[data-bb-node-type='table'] h3"
+    );
+    const colors = Object.fromEntries(
+      Array.from(titles, (title) => [title.textContent, title.style.color])
+    );
+    expect(colors).toEqual({
+      "public.users": "rgb(0, 0, 0)",
+      "public.orders": "rgb(0, 0, 0)",
+      "public.items": "rgb(255, 255, 255)",
+    });
+  });
+
   it("fits every laid-out table into the canvas on mount", async () => {
     await mountDiagram();
     expectEveryTableInCanvas();

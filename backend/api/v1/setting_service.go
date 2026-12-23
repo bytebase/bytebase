@@ -1064,13 +1064,6 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TWO_FA); err != nil {
 				return featureAccessError(err)
 			}
-		case "value.workspace_profile.access_token_duration":
-			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return featureAccessError(err)
-			}
-			if payload.AccessTokenDuration != nil && payload.AccessTokenDuration.Seconds > 0 && payload.AccessTokenDuration.AsDuration() < time.Minute {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("access token duration should be at least one minute"))
-			}
 		case "value.workspace_profile.refresh_token_duration":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
 				return featureAccessError(err)
@@ -1183,7 +1176,7 @@ func mergeWorkspaceProfilePaths(request *connect.Request[v1pb.UpdateSettingReque
 		case "value.workspace_profile.require_mfa":
 			oldSetting.Require_2Fa = payload.Require_2Fa
 		case "value.workspace_profile.access_token_duration":
-			oldSetting.AccessTokenDuration = payload.AccessTokenDuration
+			// Deprecated and ignored. Existing API clients still send it.
 		case "value.workspace_profile.refresh_token_duration":
 			oldSetting.RefreshTokenDuration = payload.RefreshTokenDuration
 		case "value.workspace_profile.inactive_session_timeout":

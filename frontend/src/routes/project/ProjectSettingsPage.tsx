@@ -83,6 +83,8 @@ import { getErrorDetail } from "@/utils/connect";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
 import { ProjectExportDestinationField } from "./ProjectExportDestinationField";
 
+const DEFAULT_ISSUE_LABEL_COLOR = "#1c49be";
+
 // ---------------------------------------------------------------------------
 // ApprovalFlowIndicator
 // ---------------------------------------------------------------------------
@@ -132,7 +134,7 @@ function ApprovalFlowIndicator({
           <span>{tooltipText}</span>
           <RouterLink
             to={{ name: WORKSPACE_ROUTE_CUSTOM_APPROVAL }}
-            className="text-accent underline text-left hover:text-accent-hover"
+            className="text-accent underline text-left hover:text-main"
           >
             {t("project.settings.issue-related.view-approval-flow")}
           </RouterLink>
@@ -727,7 +729,7 @@ export function ProjectSettingsPage() {
       ...prev,
       create(LabelSchema, {
         value: trimmed,
-        color: hexToColor("#4f46e5"),
+        color: hexToColor(DEFAULT_ISSUE_LABEL_COLOR),
         group: "",
       }),
     ]);
@@ -997,7 +999,11 @@ export function ProjectSettingsPage() {
                     className="inline-flex h-8 items-center gap-x-1.5 border border-control-border rounded-xs px-1"
                   >
                     <ColorSwatchInput
-                      value={label.color ? colorToHex(label.color) : "#4f46e5"}
+                      value={
+                        label.color
+                          ? colorToHex(label.color)
+                          : DEFAULT_ISSUE_LABEL_COLOR
+                      }
                       onChange={(value) => updateIssueLabelColor(index, value)}
                       disabled={!canUpdateProject}
                       className="h-6 w-5 rounded-xs border-0"

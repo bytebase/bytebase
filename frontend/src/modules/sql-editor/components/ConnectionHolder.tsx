@@ -22,7 +22,7 @@ export function ConnectionHolder() {
     <div className="flex items-center justify-center w-full h-full">
       <Button
         appearance="outline"
-        className="border-accent text-accent hover:bg-accent/5 hover:text-accent"
+        className="border-accent text-accent hover:bg-accent/5 hover:text-main"
         onClick={handleClick}
       >
         <LinkIcon className="size-5" />

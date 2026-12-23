@@ -57,7 +57,7 @@ function TagInput({
     <div
       data-slot="tag-input"
       className={cn(
-        "flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-border px-1.5 py-1",
+        "flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-xs border border-control-outline px-1.5 py-1",
         readOnly ? "bg-control-bg" : "field-group",
         aria["aria-invalid"] && "border-error",
         disabled && "cursor-not-allowed bg-control-bg opacity-50"

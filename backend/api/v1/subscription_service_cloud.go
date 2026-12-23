@@ -80,6 +80,10 @@ func reserveCloudBilling(ctx context.Context, stores *store.Store, workspace str
 	return row, nil
 }
 
+func (s *SubscriptionService) cloudCheckoutEnabled() bool {
+	return s.profile.StripeEnabled() && s.licenseService.CanSignCloudLicense()
+}
+
 func (s *SubscriptionService) prepareCloudPurchase(ctx context.Context, interval v1pb.BillingInterval, seats int32) (*pricing.PriceModel, string, error) {
 	if interval != v1pb.BillingInterval_MONTH {
 		return nil, "", connect.NewError(connect.CodeInvalidArgument, errors.New("only monthly billing is available for Cloud seats"))
@@ -88,7 +92,7 @@ func (s *SubscriptionService) prepareCloudPurchase(ctx context.Context, interval
 	if err != nil {
 		return nil, "", connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	if !s.profile.StripeEnabled() {
+	if !s.cloudCheckoutEnabled() {
 		return nil, "", connect.NewError(connect.CodeFailedPrecondition, errors.New("checkout is not configured"))
 	}
 	buyer, ok := GetUserFromContext(ctx)
@@ -371,7 +375,7 @@ func (s *SubscriptionService) cancelCloudPurchase(ctx context.Context, existing 
 func cloudPaymentInfo(row *store.SubscriptionMessage, now time.Time) (*v1pb.PaymentInfo, error) {
 	p := row.Payload
 	info := &v1pb.PaymentInfo{
-		Etag: row.Etag, Seats: enterprise.CloudSubscriptionFromBilling(row, now).Seats,
+		Etag: row.Etag, Seats: enterprise.CloudBillingSeats(row.Payload, now),
 		PendingSeats: p.PendingSeat, Currency: string(stripego.CurrencyUSD),
 	}
 	switch p.Status {

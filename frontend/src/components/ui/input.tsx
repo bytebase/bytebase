@@ -7,7 +7,7 @@ import { type ControlSize, controlSizeStyle } from "./styles.stylex";
 
 const inputVariants = cva(
   cn(
-    "flex w-full rounded-xs border border-control-border bg-transparent text-main transition-colors",
+    "flex w-full rounded-xs border border-control-outline bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
     "aria-invalid:border-error",
     "field-focus",

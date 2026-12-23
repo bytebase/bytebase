@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 import { saveTestEnv } from "./env";
+import { keepAdminSessionFresh } from "./keep-session-fresh";
 import { cleanupOrphans, startServer, stopServer } from "./mode-start-new-bytebase";
 
 // Playwright browsers live in a global cache (e.g. ~/Library/Caches/ms-playwright)
@@ -48,6 +49,7 @@ async function globalSetup() {
     baseURL, adminEmail, adminPassword,
     project, instance, instanceId: instance.split("/").pop()!, database: "", databaseId: "",
   });
+  keepAdminSessionFresh(baseURL, adminEmail, adminPassword);
 }
 
 export default globalSetup;

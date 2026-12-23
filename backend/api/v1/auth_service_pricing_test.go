@@ -11,7 +11,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -195,6 +194,8 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		temp := "second-step"
 		_, err = s.validateLoginPermissions(ctx, user, "future", &v1pb.LoginRequest{MfaTempToken: &temp})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		_, err = s.generateLoginToken(ctx, &store.UserMessage{Email: user.Email, Type: storepb.PrincipalType_END_USER}, "future")
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
 	t.Run("a paused billing record cannot disable Cloud password and MFA policies", func(t *testing.T) {
 		_, err := stores.UpsertSubscription(ctx, "legacy", &storepb.SubscriptionPayload{
@@ -242,7 +243,9 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 	})
 }
 
-func TestRefreshPricingPolicy(t *testing.T) {
+// Renewing never needs the plan: the token lifetime is fixed and the session
+// keeps its original end.
+func TestRefresh(t *testing.T) {
 	ctx := t.Context()
 	stores := newAuthTestStore(t)
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
@@ -250,25 +253,18 @@ func TestRefreshPricingPolicy(t *testing.T) {
 	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
 	user, err := stores.CreateUser(ctx, &store.UserMessage{Email: "member@example.com"})
 	require.NoError(t, err)
-	const configured = 5 * time.Minute
 	for _, tc := range []struct {
 		workspace string
 		version   storepb.WorkspacePayload_PricingVersion
-		want      time.Duration
 	}{
-		{"unknown", 999, 0},
-		{"cloud", storepb.WorkspacePayload_CLOUD, configured},
-		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED, configured},
+		{"unknown", 999},
+		{"cloud", storepb.WorkspacePayload_CLOUD},
+		{"free", storepb.WorkspacePayload_PRICING_VERSION_UNSPECIFIED},
 	} {
 		t.Run(tc.workspace, func(t *testing.T) {
 			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
 				ResourceID: tc.workspace, Payload: &storepb.WorkspacePayload{PricingVersion: tc.version},
 			}, user.Email)
-			require.NoError(t, err)
-			_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
-				Workspace: tc.workspace, Name: storepb.SettingName_WORKSPACE_PROFILE,
-				Value: &storepb.WorkspaceProfileSetting{AccessTokenDuration: durationpb.New(configured)},
-			})
 			require.NoError(t, err)
 			access, err := auth.GenerateAccessToken(user.Email, tc.workspace, s.secret, -time.Minute)
 			require.NoError(t, err)
@@ -281,15 +277,6 @@ func TestRefreshPricingPolicy(t *testing.T) {
 			req := connect.NewRequest(&v1pb.RefreshRequest{})
 			req.Header().Set("Cookie", auth.RefreshTokenCookieName+"="+refresh+"; "+auth.AccessTokenCookieName+"="+access)
 			resp, err := s.Refresh(ctx, req)
-			if tc.want == 0 {
-				require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-				require.ErrorIs(t, err, enterprise.ErrPolicyUnavailable)
-				require.Nil(t, resp)
-				session, err := stores.GetWebRefreshToken(ctx, auth.HashToken(refresh))
-				require.NoError(t, err)
-				require.NotNil(t, session)
-				return
-			}
 			require.NoError(t, err)
 			var cookies http.Request
 			cookies.Header = make(http.Header)
@@ -301,7 +288,7 @@ func TestRefreshPricingPolicy(t *testing.T) {
 			claims := &jwt.RegisteredClaims{}
 			_, err = jwt.ParseWithClaims(newAccess.Value, claims, func(*jwt.Token) (any, error) { return []byte(s.secret), nil })
 			require.NoError(t, err)
-			require.WithinDuration(t, claims.IssuedAt.Add(tc.want), claims.ExpiresAt.Time, time.Second)
+			require.WithinDuration(t, claims.IssuedAt.Add(auth.AccessTokenDuration), claims.ExpiresAt.Time, time.Second)
 			newRefresh, err := cookies.Cookie(auth.RefreshTokenCookieName)
 			require.NoError(t, err)
 			session, err := stores.GetWebRefreshToken(ctx, auth.HashToken(newRefresh.Value))

@@ -58,7 +58,7 @@ describe("RadioGroupItem", () => {
     unmount();
   });
 
-  test("uses the semantic accent token for checked and focus states", () => {
+  test("separates the empty boundary, checked indicator and focus ring", () => {
     const { container, unmount } = renderIntoContainer(
       createElement(
         RadioGroup,
@@ -67,11 +67,8 @@ describe("RadioGroupItem", () => {
       )
     );
 
-    expect(getRadio(container).className).toContain(
-      "data-[checked]:border-[rgb(var(--color-accent))]"
-    );
-    expect(getRadio(container).className).toContain(
-      "focus-visible:ring-[rgb(var(--color-accent))]"
+    expect(getRadio(container)).toHaveClass(
+      "border-control-outline", "data-[checked]:border-indicator", "focus-visible:ring-accent"
     );
 
     unmount();
