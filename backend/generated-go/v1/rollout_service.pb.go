@@ -1596,9 +1596,12 @@ type TaskRunLog struct {
 	// Format: projects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}/log
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The log entries for this task run.
-	Entries       []*TaskRunLogEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Entries []*TaskRunLogEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	// Whether the executed statements were deleted from this log under the
+	// workspace's log retention policy. The entries left do not tell what ran.
+	CommandsPurged bool `protobuf:"varint,3,opt,name=commands_purged,json=commandsPurged,proto3" json:"commands_purged,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TaskRunLog) Reset() {
@@ -1643,6 +1646,13 @@ func (x *TaskRunLog) GetEntries() []*TaskRunLogEntry {
 		return x.Entries
 	}
 	return nil
+}
+
+func (x *TaskRunLog) GetCommandsPurged() bool {
+	if x != nil {
+		return x.CommandsPurged
+	}
+	return false
 }
 
 type TaskRunLogEntry struct {
@@ -2543,8 +2553,13 @@ type TaskRunLogEntry_CommandExecute struct {
 	// Uses byte offsets (not character indices) for efficient slicing of sheet content bytes.
 	// Example: For "SELECT 你好;" in a UTF-8 sheet, range [0, 13) represents all 13 bytes.
 	Range *Range `protobuf:"bytes,2,opt,name=range,proto3" json:"range,omitempty"`
-	// The executed statement.
+	// The full text of the executed statement, with no length limit. Set instead
+	// of `range` when Bytebase generated the SQL, as for a declarative release,
+	// because no sheet contains it. Empty otherwise.
 	Statement string `protobuf:"bytes,4,opt,name=statement,proto3" json:"statement,omitempty"`
+	// The number of statements in the range, when several fast ones were logged
+	// as one group. Unset otherwise.
+	GroupedStatements int32 `protobuf:"varint,5,opt,name=grouped_statements,json=groupedStatements,proto3" json:"grouped_statements,omitempty"`
 	// The response from executing the command.
 	Response      *TaskRunLogEntry_CommandExecute_CommandResponse `protobuf:"bytes,3,opt,name=response,proto3" json:"response,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2600,6 +2615,13 @@ func (x *TaskRunLogEntry_CommandExecute) GetStatement() string {
 		return x.Statement
 	}
 	return ""
+}
+
+func (x *TaskRunLogEntry_CommandExecute) GetGroupedStatements() int32 {
+	if x != nil {
+		return x.GroupedStatements
+	}
+	return 0
 }
 
 func (x *TaskRunLogEntry_CommandExecute) GetResponse() *TaskRunLogEntry_CommandExecute_CommandResponse {
@@ -3693,12 +3715,13 @@ const file_v1_rollout_service_proto_rawDesc = "" +
 	"\tAVAILABLE\x10\x06:q\xeaAn\n" +
 	"\x14bytebase.com/TaskRun\x12Vprojects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}B\v\n" +
 	"\t_run_timeJ\x04\b\a\x10\tJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0e\"\xd2\x01\n" +
+	"\x10\vJ\x04\b\r\x10\x0e\"\x81\x02\n" +
 	"\n" +
 	"TaskRunLog\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x126\n" +
-	"\aentries\x18\x02 \x03(\v2\x1c.bytebase.v1.TaskRunLogEntryR\aentries:x\xeaAu\n" +
-	"\x17bytebase.com/TaskRunLog\x12Zprojects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}/log\"\xf7\x19\n" +
+	"\aentries\x18\x02 \x03(\v2\x1c.bytebase.v1.TaskRunLogEntryR\aentries\x12-\n" +
+	"\x0fcommands_purged\x18\x03 \x01(\bB\x04\xe2A\x01\x03R\x0ecommandsPurged:x\xeaAu\n" +
+	"\x17bytebase.com/TaskRunLog\x12Zprojects/{project}/plans/{plan}/rollout/stages/{stage}/tasks/{task}/taskRuns/{taskRun}/log\"\xa6\x1a\n" +
 	"\x0fTaskRunLogEntry\x125\n" +
 	"\x04type\x18\x01 \x01(\x0e2!.bytebase.v1.TaskRunLogEntry.TypeR\x04type\x125\n" +
 	"\blog_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\alogTime\x12\x1d\n" +
@@ -3721,11 +3744,12 @@ const file_v1_rollout_service_proto_rawDesc = "" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
 	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\x1a\x9a\x03\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x1a\xc9\x03\n" +
 	"\x0eCommandExecute\x125\n" +
 	"\blog_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\alogTime\x12(\n" +
 	"\x05range\x18\x02 \x01(\v2\x12.bytebase.v1.RangeR\x05range\x12\x1c\n" +
-	"\tstatement\x18\x04 \x01(\tR\tstatement\x12W\n" +
+	"\tstatement\x18\x04 \x01(\tR\tstatement\x12-\n" +
+	"\x12grouped_statements\x18\x05 \x01(\x05R\x11groupedStatements\x12W\n" +
 	"\bresponse\x18\x03 \x01(\v2;.bytebase.v1.TaskRunLogEntry.CommandExecute.CommandResponseR\bresponse\x1a\xaf\x01\n" +
 	"\x0fCommandResponse\x125\n" +
 	"\blog_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\alogTime\x12\x14\n" +

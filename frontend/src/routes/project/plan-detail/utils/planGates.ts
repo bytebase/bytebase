@@ -5,6 +5,11 @@
 // and no open thread.
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { markdownSummary } from "@/components/MarkdownEditor";
+import {
+  classifyPlanCheckResult,
+  isStoppedPlanCheckRun,
+  stoppedPlanCheckRunError,
+} from "@/lib/plan/check";
 import { isThreadRoot } from "@/stores/app/issueComment";
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
 import {
@@ -28,7 +33,8 @@ export type PlanCheckReviewer = "policy" | "ghost";
 
 // One conclusion per reviewer. "passed" is a run with no findings;
 // "resolved" a run whose findings people have all resolved; "off" a review
-// the project has switched off, which checked nothing.
+// the project has switched off, which checked nothing; "unsupported" a SQL
+// review whose engines it cannot review, which checked nothing.
 export type ReviewConclusion =
   | "loading"
   | "not-run"
@@ -38,7 +44,8 @@ export type ReviewConclusion =
   | "open"
   | "resolved"
   | "passed"
-  | "off";
+  | "off"
+  | "unsupported";
 
 // A finding's priority as its reviewer gave it: P0 says the SQL is wrong and
 // must change, P1 that a person must accept a real risk, P2 is advice.
@@ -72,9 +79,8 @@ export interface AutomatedReviewRow {
   error?: string;
   // When the run the conclusion comes from finished.
   time?: Timestamp;
-  // Plan check rows: databases the check ran on, and warnings that pass.
-  targets?: number;
-  warnings?: number;
+  // An unsupported row's databases, which name the engine it cannot review.
+  notReviewed?: string[];
 }
 
 export type PlanGate =
@@ -249,10 +255,11 @@ const PLAN_CHECK_TYPE: Record<PlanCheckReviewer, PlanCheckRun_Result_Type> = {
 };
 
 // A plan check type's row, from its results: the V1 SQL review on engines the
-// standard rules do not cover, or the gh-ost dry run. The server creates no
-// rollout while any result is an ERROR. The statement report describes the
-// SQL rather than judging it, so it has no row: its estimate, and any error,
-// show beside the SQL. Undefined without a result to show.
+// standard rules do not cover, or the gh-ost dry run. An ERROR is a P0 and a
+// WARNING a P1; the server creates no rollout while any result is an ERROR.
+// The statement report describes the SQL rather than judging it, so it has no
+// row: its estimate, and any error, show beside the SQL. Undefined without a
+// result to show.
 export function planCheckRow(
   reviewer: PlanCheckReviewer,
   runs: readonly PlanCheckRun[]
@@ -261,22 +268,22 @@ export function planCheckRow(
   const results = runs.flatMap((run) =>
     run.results.filter((result) => result.type === type)
   );
-  const errors = results.filter(
-    (result) => result.status === Advice_Level.ERROR
-  ).length;
-  const warnings = results.filter(
-    (result) => result.status === Advice_Level.WARNING
-  ).length;
   if (results.length === 0) return undefined;
-  const conclusion: ReviewConclusion = errors > 0 ? "open" : "passed";
+  const classes = results.map(classifyPlanCheckResult);
+  const p0 = classes.filter((kind) => kind === "p0").length;
+  const p1 = classes.filter((kind) => kind === "p1").length;
+  const notReviewed = classes.every((kind) => kind === "not-reviewed");
+  const conclusion: ReviewConclusion =
+    p0 + p1 > 0 ? "open" : notReviewed ? "unsupported" : "passed";
   return {
     reviewer,
     conclusion,
-    findings: { ...emptyFindings(), open: errors, p0: errors },
-    holdsRollout: errors > 0,
+    findings: { ...emptyFindings(), open: p0 + p1, p0, p1 },
+    holdsRollout: p0 > 0,
     time: runs[0]?.createTime,
-    targets: new Set(results.map((result) => result.target)).size,
-    warnings,
+    notReviewed: notReviewed
+      ? [...new Set(results.map((result) => result.target))]
+      : undefined,
   };
 }
 
@@ -291,39 +298,52 @@ export const statementReportFails = (runs: readonly PlanCheckRun[]): boolean =>
     )
   );
 
-// The plan check run while it has no results to show: queued, running, or
-// stopped before producing any, as when its targets cannot be derived. The
-// server creates the rollout only once the current run is DONE.
+// The plan check run while it is queued or running, and whenever it stopped,
+// including a time-out that keeps its reason in one ERROR result. The server
+// creates the rollout only once the current run is DONE.
 export function planCheckRunRow(
   runs: readonly PlanCheckRun[]
 ): AutomatedReviewRow | undefined {
   const run = runs.find(
     (candidate) =>
-      candidate.status !== PlanCheckRun_Status.DONE &&
-      candidate.results.length === 0
+      isStoppedPlanCheckRun(candidate) ||
+      (candidate.status !== PlanCheckRun_Status.DONE &&
+        candidate.results.length === 0)
   );
   if (!run) return undefined;
-  const stopped =
-    run.status === PlanCheckRun_Status.FAILED ||
-    run.status === PlanCheckRun_Status.CANCELED;
+  const stopped = isStoppedPlanCheckRun(run);
   return {
     reviewer: "checks",
     conclusion: stopped ? "failed" : "running",
     findings: emptyFindings(),
     holdsRollout: true,
-    error: run.error || undefined,
+    error: stoppedPlanCheckRunError(run) || undefined,
     time: run.createTime,
   };
 }
 
-// A P0 resolved without a change does not hold the rollout, but an approver
-// should look at it.
+// An open row needs attention only while it holds the rollout: a rule-based P1
+// alone asks nothing of anyone. A P0 resolved without a change does not hold
+// the rollout, but an approver should look at it.
 export const rowNeedsAttention = (row: AutomatedReviewRow): boolean =>
-  row.conclusion === "open" ||
+  (row.conclusion === "open" && row.holdsRollout) ||
   row.conclusion === "failed" ||
   row.conclusion === "outdated" ||
   row.conclusion === "not-run" ||
   row.findings.overridden > 0;
+
+// Every reviewer passed: each row passed, is off, or had its findings resolved,
+// and no P0 was resolved without a change.
+export const everyReviewerPassed = (
+  rows: readonly AutomatedReviewRow[]
+): boolean =>
+  rows.every(
+    (row) =>
+      (row.conclusion === "passed" ||
+        row.conclusion === "off" ||
+        row.conclusion === "resolved") &&
+      row.findings.overridden === 0
+  );
 
 const approvalPassed = (
   issue: Pick<Issue, "approvalStatus" | "approvalTemplate">

@@ -39,6 +39,9 @@ func (x *TaskRunLog_CommandExecute) Equal(y *TaskRunLog_CommandExecute) bool {
 	if x.Statement != y.Statement {
 		return false
 	}
+	if x.GroupedStatements != y.GroupedStatements {
+		return false
+	}
 	return true
 }
 

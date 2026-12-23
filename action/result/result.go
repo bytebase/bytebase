@@ -78,8 +78,8 @@ type Task struct {
 	// does, and CommandCount how many of them ran. See File.
 	Commands     []*Command `json:"commands,omitempty"`
 	CommandCount int        `json:"commandCount,omitempty"`
-	// LogUnavailable means the run's log could not be read, so the fields
-	// above carry no execution detail.
+	// LogUnavailable means the run's log could not be read, or log retention
+	// deleted its statements, so the fields above carry no execution detail.
 	LogUnavailable bool `json:"logUnavailable,omitempty"`
 
 	// sheet names a sheet task's sheet, which identifies what it ran.
@@ -104,8 +104,8 @@ type File struct {
 	AffectedRows *int64 `json:"affectedRows,omitempty"`
 	// Error is a failure outside any command, such as a commit that failed.
 	Error string `json:"error,omitempty"`
-	// CommandCount is how many commands ran. Commands holds the first
-	// KeptCommands of them and any that failed, so a file of many statements
+	// CommandCount is how many statements ran. Commands holds the ones that
+	// KeptCommands allows and any that failed, so a file of many statements
 	// cannot make the result unbounded; the counts cover all of them.
 	CommandCount int        `json:"commandCount,omitempty"`
 	Commands     []*Command `json:"commands,omitempty"`
@@ -121,7 +121,8 @@ type File struct {
 }
 
 type Command struct {
-	// Index is the command's one-based position in its file or sheet attempt.
+	// Index is the one-based position of the command's first statement in its
+	// file or sheet attempt.
 	Index     int    `json:"index"`
 	Statement string `json:"statement"`
 	// AffectedRows is nil when the command failed or logged no response.
@@ -141,10 +142,18 @@ type Command struct {
 	// byteRange is where the log says the statement is in its source, kept
 	// until the source is read.
 	byteRange *v1pb.Range
+	// statements is how many statements the command stands for: more than one
+	// when the log grouped fast ones.
+	statements int
 }
 
-// KeptCommands is how many commands of one file the result keeps, besides any
-// that failed.
+func (c *Command) statementCount() int {
+	return max(c.statements, 1)
+}
+
+// KeptCommands is how many statements of one file the result keeps, besides any
+// that failed: the first ones of the final attempt, and as many of the attempts
+// before it. A command that holds several is kept whole.
 const KeptCommands = 100
 
 // DetailStage returns the outcome and the stage the result details: the first
@@ -471,12 +480,12 @@ func DigestLog(log *v1pb.TaskRunLog, pool *StatementPool) *LogDigest {
 		commands, scopeErr := buildCommands(scope.entries)
 		d := &scopeDigest{
 			file:         scope.file,
-			commandCount: len(commands),
 			rows:         sumRows(commands),
 			err:          scopeErr,
 			computedDiff: computedDiff(scope.entries),
 		}
 		for _, command := range commands {
+			d.commandCount += command.statementCount()
 			d.failed = d.failed || command.Error != ""
 			d.rolledBack = d.rolledBack || command.RolledBack
 			d.rowsUnknown = d.rowsUnknown || command.CommitUnknown
@@ -485,15 +494,16 @@ func DigestLog(log *v1pb.TaskRunLog, pool *StatementPool) *LogDigest {
 		if d.computedDiff {
 			d.sql, d.sqlOmitted = pool.keep(commands)
 		}
-		d.commands = commands
-		if len(commands) > KeptCommands {
-			// Cloned, so that the commands left out can be freed.
-			d.commands = slices.Clone(commands[:KeptCommands])
-			for _, command := range commands[KeptCommands:] {
-				if command.Error != "" {
-					d.commands = append(d.commands, command)
-				}
+		// A new slice, so that the commands left out can be freed.
+		var statements int
+		for i, command := range commands {
+			if i > 0 && commands[i-1].EarlierAttempt && !command.EarlierAttempt {
+				statements = 0
 			}
+			if statements < KeptCommands || command.Error != "" {
+				d.commands = append(d.commands, command)
+			}
+			statements += command.statementCount()
 		}
 		digest.scopes = append(digest.scopes, d)
 	}
@@ -579,6 +589,8 @@ func splitScopes(entries []*v1pb.TaskRunLogEntry) []scope {
 // outside a command.
 func buildCommands(entries []*v1pb.TaskRunLogEntry) ([]*Command, string) {
 	var earlier, commands []*Command
+	// position counts the statements of the attempt so far.
+	var position int
 	var scopeErr string
 	// inTransaction holds the commands since the last BEGIN that no COMMIT has
 	// settled. A command run outside a transaction commits by itself.
@@ -594,10 +606,11 @@ func buildCommands(entries []*v1pb.TaskRunLogEntry) ([]*Command, string) {
 					earlier = append(earlier, command)
 				}
 			}
-			commands, scopeErr, open, inTransaction = nil, "", false, nil
+			commands, position, scopeErr, open, inTransaction = nil, 0, "", false, nil
 		case v1pb.TaskRunLogEntry_COMMAND_EXECUTE:
 			execute := entry.GetCommandExecute()
-			command := &Command{Index: len(commands) + 1, Statement: execute.GetStatement(), byteRange: execute.GetRange()}
+			command := &Command{Index: position + 1, Statement: execute.GetStatement(), byteRange: execute.GetRange(), statements: int(execute.GetGroupedStatements())}
+			position += command.statementCount()
 			if response := execute.GetResponse(); response != nil {
 				if response.GetError() != "" {
 					command.Error = response.GetError()

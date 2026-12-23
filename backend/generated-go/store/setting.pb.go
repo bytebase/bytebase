@@ -740,8 +740,12 @@ type WorkspaceProfileSetting struct {
 	// once at rotation and never stored. SHA-256 rather than a slow KDF because the
 	// token is 122 bits of crypto/rand, not a human-chosen secret.
 	DirectorySyncTokenHash string `protobuf:"bytes,27,opt,name=directory_sync_token_hash,json=directorySyncTokenHash,proto3" json:"directory_sync_token_hash,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
+	// TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task
+	// runs. 0 keeps them forever.
+	TaskRunLogRetentionDays int32 `protobuf:"varint,28,opt,name=task_run_log_retention_days,json=taskRunLogRetentionDays,proto3" json:"task_run_log_retention_days,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *WorkspaceProfileSetting) Reset() {
@@ -933,6 +937,13 @@ func (x *WorkspaceProfileSetting) GetDirectorySyncTokenHash() string {
 		return x.DirectorySyncTokenHash
 	}
 	return ""
+}
+
+func (x *WorkspaceProfileSetting) GetTaskRunLogRetentionDays() int32 {
+	if x != nil {
+		return x.TaskRunLogRetentionDays
+	}
+	return 0
 }
 
 // MCPSetting is what an MCP (Model Context Protocol) session may do in this
@@ -3178,7 +3189,7 @@ const file_store_setting_proto_rawDesc = "" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12#\n" +
 	"\rclient_secret\x18\x03 \x01(\tR\fclientSecret\"P\n" +
 	"\rSystemSetting\x12\x18\n" +
-	"\alicense\x18\x03 \x01(\tR\alicenseJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\vauth_secretR\fworkspace_id\"\xde\x11\n" +
+	"\alicense\x18\x03 \x01(\tR\alicenseJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\vauth_secretR\fworkspace_id\"\x9c\x12\n" +
 	"\x17WorkspaceProfileSetting\x12!\n" +
 	"\fexternal_url\x18\x01 \x01(\tR\vexternalUrl\x12'\n" +
 	"\x0fdisallow_signup\x18\x02 \x01(\bR\x0edisallowSignup\x12\x1f\n" +
@@ -3204,7 +3215,8 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x13sql_editor_theme_id\x18\x17 \x01(\tR\x10sqlEditorThemeId\x12\\\n" +
 	"\x17sql_editor_custom_theme\x18\x18 \x01(\v2%.bytebase.store.SQLEditorThemeSettingR\x14sqlEditorCustomTheme\x12Q\n" +
 	"\x17maximum_role_expiration\x18\x19 \x01(\v2\x19.google.protobuf.DurationR\x15maximumRoleExpiration\x129\n" +
-	"\x19directory_sync_token_hash\x18\x1b \x01(\tR\x16directorySyncTokenHash\x1a\x92\x02\n" +
+	"\x19directory_sync_token_hash\x18\x1b \x01(\tR\x16directorySyncTokenHash\x12<\n" +
+	"\x1btask_run_log_retention_days\x18\x1c \x01(\x05R\x17taskRunLogRetentionDays\x1a\x92\x02\n" +
 	"\fAnnouncement\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x12\n" +
 	"\x04link\x18\x03 \x01(\tR\x04link\x12\\\n" +

@@ -598,9 +598,7 @@ type planWebhookDelivery struct {
 }
 
 // listPlanWebhookDeliveries reads every plan_webhook_delivery row for the
-// project directly from the test metadata database. This mirrors the raw
-// metadata-DB access pattern used elsewhere in backend/tests (e.g.
-// project_instance_archive_task_run_test.go).
+// project directly from the test metadata database.
 func listPlanWebhookDeliveries(ctx context.Context, t *testing.T, ctl *controller, projectID string) []*planWebhookDelivery {
 	t.Helper()
 	a := require.New(t)

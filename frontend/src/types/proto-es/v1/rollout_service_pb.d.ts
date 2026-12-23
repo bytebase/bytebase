@@ -1056,6 +1056,14 @@ export declare type TaskRunLog = Message<"bytebase.v1.TaskRunLog"> & {
    * @generated from field: repeated bytebase.v1.TaskRunLogEntry entries = 2;
    */
   entries: TaskRunLogEntry[];
+
+  /**
+   * Whether the executed statements were deleted from this log under the
+   * workspace's log retention policy. The entries left do not tell what ran.
+   *
+   * @generated from field: bool commands_purged = 3;
+   */
+  commandsPurged: boolean;
 };
 
 /**
@@ -1216,11 +1224,21 @@ export declare type TaskRunLogEntry_CommandExecute = Message<"bytebase.v1.TaskRu
   range?: Range | undefined;
 
   /**
-   * The executed statement.
+   * The full text of the executed statement, with no length limit. Set instead
+   * of `range` when Bytebase generated the SQL, as for a declarative release,
+   * because no sheet contains it. Empty otherwise.
    *
    * @generated from field: string statement = 4;
    */
   statement: string;
+
+  /**
+   * The number of statements in the range, when several fast ones were logged
+   * as one group. Unset otherwise.
+   *
+   * @generated from field: int32 grouped_statements = 5;
+   */
+  groupedStatements: number;
 
   /**
    * The response from executing the command.

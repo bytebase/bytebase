@@ -146,6 +146,15 @@ func TestConvertToTaskRunLogEntries_TieOrderPairing(t *testing.T) {
 	})
 }
 
+func TestConvertToTaskRunLogReportsPurgedCommands(t *testing.T) {
+	purged := &store.TaskRunMessage{PayloadProto: &storepb.TaskRunPayload{CommandLogPurged: new(true)}}
+	require.True(t, convertToTaskRunLog("parent", purged, nil).CommandsPurged)
+
+	// Such as a gh-ost run, which never had statement entries to delete.
+	unpurged := &store.TaskRunMessage{PayloadProto: &storepb.TaskRunPayload{CommandLogPurged: new(false)}}
+	require.False(t, convertToTaskRunLog("parent", unpurged, nil).CommandsPurged)
+}
+
 func TestConvertToTaskRunSession(t *testing.T) {
 	started := time.Date(2026, 3, 4, 5, 0, 0, 0, time.UTC)
 	state := "active"

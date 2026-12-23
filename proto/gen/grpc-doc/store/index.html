@@ -8792,6 +8792,15 @@ once at rotation and never stored. SHA-256 rather than a slow KDF because the
 token is 122 bits of crypto/rand, not a human-chosen secret. </p></td>
                 </tr>
               
+                <tr>
+                  <td>task_run_log_retention_days</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
+TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task
+runs. 0 keeps them forever. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -12201,7 +12210,7 @@ is deleted or transferred, degrading to &#34;no database&#34; in the UI. </p></t
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-              
+
                 <tr>
                   <td>cloud_checkout_id</td>
                   <td><a href="#string">string</a></td>
@@ -12369,7 +12378,7 @@ count stays in seat until payment, or the end of the paid term for a reduction. 
                 <td>2</td>
                 <td><p></p></td>
               </tr>
-            
+
               <tr>
                 <td>CLOUD</td>
                 <td>3</td>
@@ -12754,6 +12763,14 @@ or sheet content for non-release tasks.</p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>If true, prior backup is skipped for this task run. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>command_log_purged</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td>optional</td>
+                  <td><p>Whether log retention deleted statement entries from this task run&#39;s log.
+Unset until retention has processed the task run, false when the log had none. </p></td>
                 </tr>
               
             </tbody>
@@ -13142,7 +13159,17 @@ Example: For &#34;SELECT 你好;&#34; in a UTF-8 sheet, range [0, 13) represents
                   <td>statement</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The statement to be executed. </p></td>
+                  <td><p>The full text of the executed statement, with no length limit. Set instead
+of `range` when Bytebase generated the SQL, as for a declarative release,
+because no sheet contains it. Empty otherwise. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>grouped_statements</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The number of statements in the range, when several were logged as one
+group. Unset otherwise. </p></td>
                 </tr>
               
             </tbody>
@@ -13897,7 +13924,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-              
+
                 <tr>
                   <td>title</td>
                   <td><a href="#string">string</a></td>
@@ -13927,7 +13954,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
         
       
 
-      
+
         <h3 id="bytebase.store.WorkspacePayload.PricingVersion">WorkspacePayload.PricingVersion</h3>
         <p>CLOUD pins the Cloud model. Without a marker, SaaS honors an existing</p><p>signed paid or trial license until it expires.</p>
         <table class="enum-table">

@@ -179,7 +179,16 @@ const pushSpecDetailRoute = (
 type DraftCheckResultState = {
   results: CheckReleaseResponse_CheckResult[];
   content: Uint8Array | undefined;
+  targets: string;
 };
+
+// Draft check results describe the targets they were checked against.
+const specTargetSignature = (spec: Plan_Spec | undefined) =>
+  JSON.stringify(
+    spec?.config.case === "changeDatabaseConfig"
+      ? spec.config.value.targets
+      : []
+  );
 
 export function PlanDetailChangesBranch({
   selectedSpecId,
@@ -499,6 +508,7 @@ export function PlanDetailChangesBranch({
   ]);
 
   const selectedSpecIdForDraftChecks = selectedSpec?.id;
+  const selectedSpecTargets = specTargetSignature(selectedSpec);
   const draftCheckPageKey = page.pageKey;
   const handleDraftCheckResultsChange = useCallback(
     (
@@ -511,11 +521,14 @@ export function PlanDetailChangesBranch({
       )
         return;
       setDraftCheckResultsBySpecId((prev) => {
-        const nextState = results ? { results, content } : undefined;
+        const nextState = results
+          ? { results, content, targets: selectedSpecTargets }
+          : undefined;
         const previousState = prev[selectedSpecIdForDraftChecks];
         if (
           previousState?.content === nextState?.content &&
-          previousState?.results === nextState?.results
+          previousState?.results === nextState?.results &&
+          previousState?.targets === nextState?.targets
         ) {
           return prev;
         }
@@ -525,7 +538,7 @@ export function PlanDetailChangesBranch({
         };
       });
     },
-    [draftCheckPageKey, selectedSpecIdForDraftChecks]
+    [draftCheckPageKey, selectedSpecIdForDraftChecks, selectedSpecTargets]
   );
   const handleStatementPersisted = useCallback((specId: string) => {
     setStatementVersionBySpecId((prev) => ({
@@ -552,10 +565,11 @@ export function PlanDetailChangesBranch({
   // one of them actually changes (an edit), not on every render.
   const draftCheckResults = useMemo(
     () =>
-      isSameStatementContent(draftCheckState?.content, draftContent)
-        ? draftCheckState?.results
+      draftCheckState?.targets === selectedSpecTargets &&
+      isSameStatementContent(draftCheckState.content, draftContent)
+        ? draftCheckState.results
         : undefined,
-    [draftCheckState, draftContent]
+    [draftCheckState, draftContent, selectedSpecTargets]
   );
   const draftCheckRuns = useMemo(
     () => transformReleaseCheckResultsToPlanCheckRuns(draftCheckResults ?? []),

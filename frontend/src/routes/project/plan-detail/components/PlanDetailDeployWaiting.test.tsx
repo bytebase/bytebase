@@ -204,6 +204,19 @@ describe("PlanDetailDeployWaiting", () => {
     expect(screen.getByText("plan.deploy-waiting.auto-create")).toBeDefined();
   });
 
+  test.each([
+    ["a rule-based P1 alone", { reviewer: "policy", conclusion: "open", findings: { ...emptyFindings(), open: 1, p1: 1 }, holdsRollout: false }],
+    ["an unsupported SQL review", { reviewer: "policy", conclusion: "unsupported", findings: emptyFindings(), holdsRollout: false }],
+  ] as const)("does not say everything passed beside %s", (_, row) => {
+    renderWaiting([], false, [row as AutomatedReviewRow]);
+    expect(screen.queryByText("plan.deploy-waiting.creating-rollout")).toBeNull();
+    expect(screen.getByText("plan.deploy-waiting.creating-rollout-only")).toBeDefined();
+    cleanup();
+    renderWaiting([], false, [row as AutomatedReviewRow], [changeSpec, createDatabaseSpec]);
+    expect(screen.queryByText("plan.deploy-waiting.ready-to-deploy")).toBeNull();
+    expect(screen.getByText("plan.deploy-waiting.ready-to-deploy-only")).toBeDefined();
+  });
+
   test("promises no automatic rollout for a plan that creates a database", () => {
     renderWaiting([], false, [], [changeSpec, createDatabaseSpec]);
     expect(
@@ -240,7 +253,7 @@ describe("PlanDetailDeployWaiting", () => {
       },
     ]);
     expect(
-      screen.getByText("plan.deploy-waiting.creating-rollout")
+      screen.getByText("plan.deploy-waiting.creating-rollout-only")
     ).toBeDefined();
     const line = screen.getByTestId("deploy-overridden");
     expect(line.textContent).toContain("plan.deploy-waiting.overridden");

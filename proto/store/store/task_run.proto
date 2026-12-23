@@ -70,4 +70,8 @@ message TaskRunPayload {
 
   // If true, prior backup is skipped for this task run.
   bool skip_prior_backup = 2;
+
+  // Whether log retention deleted statement entries from this task run's log.
+  // Unset until retention has processed the task run, false when the log had none.
+  optional bool command_log_purged = 3;
 }

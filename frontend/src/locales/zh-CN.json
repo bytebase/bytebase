@@ -2995,10 +2995,12 @@
       "failed": "无法运行",
       "failed-to-rerun": "无法开始审核",
       "ghost": "在线迁移试运行",
+      "ghost-passed": "通过",
       "n-databases_one": "{{count}} 个数据库",
       "n-databases_other": "{{count}} 个数据库",
       "needs-attention": "{{total}} 项中有 {{count}} 项需要处理",
       "no-findings": "未发现问题",
+      "not-available": "不可用",
       "not-run": "尚未运行",
       "off": "已关闭",
       "off-for-project": "此项目已关闭审核",
@@ -3006,8 +3008,6 @@
       "out-of-date": "已过期",
       "outdated": "本次运行后 SQL 已变更",
       "passed": "通过",
-      "passed-on_one": "在 {{count}} 个数据库上通过",
-      "passed-on_other": "在 {{count}} 个数据库上通过",
       "policy": "审核策略",
       "project-rules": "项目规则：开启 {{on}}/{{total}} 条",
       "rerun": "重新运行",
@@ -3022,6 +3022,8 @@
       "scope-with-engines": "审核了 {{databases}}（{{engines}}）",
       "self": "自动审核",
       "summary-part": "{{reviewer}}：{{status}}",
+      "unavailable": "不可用",
+      "unavailable-for": "{{engine}} 不支持",
       "workspace-rules": "工作区规则：开启 {{on}}/{{total}} 条"
     },
     "blocker": {
@@ -3030,10 +3032,16 @@
     "cannot-create": "无法创建变更计划",
     "checks": {
       "completed": "已完成计划检查",
+      "couldnt-run": "无法运行：{{error}}",
       "failed-to-run": "运行计划检查失败",
       "no-check-results": "暂无检查结果",
-      "no-results-match-filters": "没有符合筛选条件的结果",
+      "no-findings-on_one": "{{count}} 个数据库未发现问题",
+      "no-findings-on_other": "{{count}} 个数据库未发现问题",
       "self": "检查",
+      "sql-review-unavailable": "这些数据库不支持 SQL 审核",
+      "sql-review-unavailable-for": "{{engine}} 不支持 SQL 审核",
+      "sql-review-unavailable-on_one": "{{count}} 个数据库不支持 SQL 审核",
+      "sql-review-unavailable-on_other": "{{count}} 个数据库不支持 SQL 审核",
       "started": "已开始计划检查"
     },
     "create-plan": "创建计划",
@@ -3043,12 +3051,14 @@
       "approval-rejected": "审批被拒绝",
       "auto-create": "以上各项全部通过后，Bytebase 会自动创建发布。",
       "creating-rollout": "全部通过，正在创建发布…",
+      "creating-rollout-only": "正在创建发布…",
       "manual-rollout": "Bytebase 不会为此计划自动创建发布；以上条件通过后请手动部署。",
       "open-discussions_one": "{{count}} 个未解决的讨论",
       "open-discussions_other": "{{count}} 个未解决的讨论",
       "overridden_one": "{{reviewer}} 中有 {{count}} 个 P0 问题未修改就被解决",
       "overridden_other": "{{reviewer}} 中有 {{count}} 个 P0 问题未修改就被解决",
       "ready-to-deploy": "全部通过，可以部署。",
+      "ready-to-deploy-only": "可以部署。",
       "reviewer-failed": "{{reviewer}} 无法运行",
       "reviewer-findings": "{{reviewer}}：<findings />",
       "reviewer-not-run": "{{reviewer}} 尚未运行",
@@ -3135,11 +3145,6 @@
       "deployed-with-skipped_other": "已部署，{{count}} 个任务已跳过",
       "gate-automated-review-passed": "自动审核已通过",
       "gate-checks-failed": "部分检查未通过",
-      "gate-checks-failed-sub": "{{failing}} 项失败，{{passed}} 项通过",
-      "gate-checks-passed": "所有检查已通过",
-      "gate-checks-passed-sub": "{{count}} 项通过",
-      "gate-checks-running": "检查运行中",
-      "gate-checks-running-sub": "{{running}} 项运行中，{{passed}} 项通过",
       "gate-no-open-discussions": "没有未解决的讨论",
       "gate-review-approved": "变更已批准",
       "gate-review-pending": "审批中",
@@ -3234,15 +3239,9 @@
         "confirm-unresolved-threads_one": "{{count}} 个未解决的讨论",
         "confirm-unresolved-threads_other": "{{count}} 个未解决的讨论",
         "creating-rollout-automatically": "正在自动创建发布...",
-        "errors-passed-not-created_one": "{{count}} 项 P0，{{passed}} 项通过。未自动创建发布。",
-        "errors-passed-not-created_other": "{{count}} 项 P0，{{passed}} 项通过。未自动创建发布。",
         "gate-approval": "工单审批",
         "gate-no-failed-checks": "无失败的检查",
         "gates-blocked": "项目所设置的条件未满足，无法部署。",
-        "n-checks-failed_one": "{{count}} 项检查失败",
-        "n-checks-failed_other": "{{count}} 项检查失败",
-        "n-checks-passed_one": "{{count}} 项检查通过",
-        "n-checks-passed_other": "{{count}} 项检查通过",
         "rollout-auto-creates": "审批通过后自动创建发布",
         "rollout-blocked-by-failed-checks": "在检查通过前不会自动创建发布",
         "rollout-not-created": "发布未自动创建",
@@ -3359,16 +3358,17 @@
     "submit-review-anyway": "仍然提交",
     "summary": {
       "approved-by": "已由 {{names}} 批准",
+      "checks-couldnt-run": "检查无法运行",
       "last-approved-by": "最后由 {{name}} 审批",
       "n-changes": "{{n}} 个变更",
       "n-database-groups": "{{n}} 个数据库组",
       "n-databases": "{{n}} 个数据库",
       "n-of-m-approved": "{{n}}/{{m}} 已审批",
       "n-of-m-tasks": "{{n}}/{{m}} 任务",
-      "n-passed": "{{n}} 通过",
       "n-unresolved-threads_one": "{{count}} 个未解决的讨论",
       "n-unresolved-threads_other": "{{count}} 个未解决的讨论",
-      "no-approval-required": "无需审批"
+      "no-approval-required": "无需审批",
+      "sql-review-unavailable": "不支持 SQL 审核"
     },
     "targets": {
       "no-targets-found": "未找到目标",
@@ -4207,6 +4207,12 @@
           "editor-theme": "编辑器语法",
           "editor-theme-tip": "代码编辑器的语法高亮配色。",
           "self": "SQL 编辑器主题"
+        },
+        "task-run-log": {
+          "keep-forever": "永久保留",
+          "retention": "语句保留时长",
+          "retention-description": "超过该时长后，已结束的任务运行（包括失败和已取消的）日志中的已执行语句将被永久删除，现有日志同样适用。每次运行的状态、错误信息和其他日志条目会保留。",
+          "self": "任务运行日志"
         },
         "title": "工作空间名称",
         "watermark": {
@@ -5404,7 +5410,6 @@
         "self": "影响行数"
       },
       "sql-review": {
-        "description": "分析 SQL 语句中的潜在问题并提供建议，包括内置规则和自定义规则。",
         "self": "基于规则的 SQL 审核"
       }
     },
@@ -5486,6 +5491,7 @@
       "dumping": "导出中...",
       "hide-full-statement": "隐藏完整语句",
       "show-full-statement": "显示完整语句",
+      "statement-cut": "仅显示开头部分。点击复制可获取完整 SQL。",
       "syncing": "同步中..."
     },
     "log-type": {
@@ -5505,10 +5511,16 @@
       "attempt-reason": "失败：{{reason}}",
       "collapse-all": "全部收起",
       "expand-all": "全部展开",
+      "expired": {
+        "description": "已执行的语句已在工作区的日志保留时长到期后被永久删除。",
+        "title": "此日志已过期"
+      },
       "multiple-replicas-notice": "检测到执行期间服务重启，日志按副本分组显示。",
       "previous-attempts": "之前的尝试",
       "replica-n": "副本 #{{n}}",
       "retrying": "重试中",
+      "statement-count_one": "{{count}} 条语句",
+      "statement-count_other": "{{count}} 条语句",
       "summary": "{{sections}} 个分组 · {{entries}} 条记录"
     },
     "no-blocking-sessions": "无阻塞会话",

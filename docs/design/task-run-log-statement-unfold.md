@@ -76,10 +76,11 @@ Two more facts shape the fix:
 
 What follows from it:
 
-- No length constant lives in the model. The line is clamped by the width it is given, which is
-  the only thing that knows how much fits.
+- The line is clamped by the width it is given, which is the only thing that knows how much fits.
+  The model's own limit is set above any width, only to bound the work (D2).
 - The line is the news: the error when the command failed, the statement when it did not.
-- Unfolding always reveals the statement, and so does copy. One meaning per control, on every row.
+- Unfolding always reveals the statement, and copy, inside the unfolded block, always takes all of
+  it. One meaning per control, on every row.
 - Nothing starts unfolded. The row that explains the outcome is brought into view; opening it is
   the reader's move, and a toggle never moves the line that was clicked.
 
@@ -91,7 +92,8 @@ existing `detail: string`:
 ```ts
 key: string;          // the entry's identity, not its position — see D14
 detail: string;       // the text the row shows
-statement?: string;   // the statement this row ran, as the sheet stored it
+statement?: ReadStatement;       // reads the statement this row ran, as the sheet stored it
+isStatementShortened?: boolean;  // `detail` leaves out some of the statement
 error?: string;       // the error the command returned
 marked?: boolean      // the row D4 picked: the failure D13 brings into view
 ```
@@ -102,7 +104,9 @@ report when a reader toggles a row, and D14's persistence cannot be built at all
 
 `detail` keeps the `trim()` + `\s+ → " "` normalization when it summarizes a statement — for a
 one-line row that is exactly right, and it keeps stray newlines from breaking the row geometry.
-`statement` and `error` are verbatim, untrimmed. `getEntryDetail` returns the first three; the entry
+`statement` and `error` are verbatim, untrimmed. `statement` is a function that takes a limit,
+because one row can stand for megabytes of SQL and the rows are rebuilt on every poll: a folded row
+reads only its preview. `getEntryDetail` returns the first three; the entry
 types that carry status words rather than payloads (`BEGIN`, `Completed`, retry counts) return
 `detail` alone, which is what makes `statement` and `error` the test for both controls below.
 
@@ -121,19 +125,20 @@ lack the inputs for.
 
 **D2 · Truncation moves to CSS.** The row's line renders under `truncate`; the 80-character
 `substring` is deleted. A wide screen shows more of the statement and a narrow sheet shows less,
-which is what the reader expects and what the constant could never do. An error line is not
-clamped — it wraps whole, as it does today.
+which is what the reader expects and what the constant could never do. The model still cuts the
+line at 500 characters, more than any row fits, so that a very long statement is not put in the page
+only to be hidden. A row that stands for several statements shows their number and the first line of
+SQL. An error line is not clamped — it wraps whole, as it does today.
 
-**D3 · Copy takes the statement, and sits beside it.** The shared `CopyButton`
+**D3 · Copy takes the statement, and sits in the unfolded block.** The shared `CopyButton`
 (`components/ui/copy-button.tsx`) already owns the clipboard write, the toast, the 2-second check
 state and the `common.copy` tooltip; it takes `content` as a thunk, so the string is resolved on
 click rather than held per row. It copies `statement`, verbatim — real newlines, untrimmed — and
-never anything else. Where it sits follows what it copies, because position is what a reader
-actually reads: in the row's right-hand cluster while the statement *is* the line, and in the
-top-right corner of the unfolded block once the statement is a block, which is the placement every
-code block on GitHub has already trained people to expect. A failed row's line is the error, so no
-copy button appears on it; that row's copy is in its block, one click on the row away. The error
-gets none: wanting an error in the clipboard is rare next to wanting the SQL, and it does not
+never anything else. It sits in the top-right corner of the unfolded block, which is the placement
+every code block on GitHub has already trained people to expect. A folded row has no copy button. An
+earlier version put one on every row whose line was the statement, but the task page already shows
+the whole script, with its own copy, above the log. A statement that fits its line has no block, so
+it is copied by selecting it. The error gets none: wanting an error in the clipboard is rare next to wanting the SQL, and it does not
 justify a second control on the densest surface in the product — it stays selectable text, as it
 is today. A row whose statement could not be recovered at all (no `statement`, no usable `range`,
 or a sheet that came back partial) gets no copy button rather than a fallback to something else,
@@ -326,15 +331,16 @@ wrapped line runs the full width of the block. The button is `sticky` to the top
 scroll box: D8 keeps the box at ten rows, so a long statement scrolls under it, and a control pinned
 to the block's top corner would be gone before the reader reached the end of what they want to
 copy. It stays put for as long as any of the block is in view, and leaves with the block. On a successful row the block replaces the line, so one
-statement is on screen at a time and the cluster's copy button gives way to the block's. On a
-failed row the error keeps the line and the block sits beneath it, because both payloads are the
+statement is on screen at a time. On a failed row the error keeps the line and the block sits beneath it, because both payloads are the
 point. Either way the index, timestamps and status glyph stay pinned to the row's first line,
 which `items-start` already does.
 
-**D11 · Nothing moves on hover, and the row gets 8px taller.** The cluster's copy button occupies
-its slot whether or not it is visible, so revealing it on hover shifts the duration and
-affected-rows beside it by nothing; it shows on hover, on focus, and always where hover does not
-exist (`pointer-coarse`). Row height comes from the fold control's slot instead, which D6 reserves
+The block draws at most the first 100,000 characters and then says that only the beginning is shown.
+Copy still takes everything. The browser lays out all the text it is given, whether or not the box
+shows it: in a test, 100 KB took no visible time, 5 MB half a second and 20 MB two seconds, and
+resizing the page took about half as long again each time.
+
+**D11 · Nothing moves on hover, and the row gets 8px taller.** Row height comes from the fold control's slot instead, which D6 reserves
 on every row including `BEGIN` and `Completed`, so one height holds for the whole list whatever
 else a row carries. That height is set by the shared size contract and not by this surface:
 `docs/agents/frontend-ux.md:75-83` forbids a consumer from replacing a shared control's managed
@@ -573,8 +579,9 @@ behavior of this function:
 - `SectionContent`: a foldable row toggles and reports `aria-expanded`; a marked row starts
   folded like any other; a section of 60 entries whose marked failure is the last one renders
   that row without pressing *Load more*, still reports the hidden count, **numbers it 60, not 51**,
-  and leaves the section scrolled to it rather than at the top (D13); copy receives the verbatim statement, never the line and never the error; a failed row
-  carries no copy button on its error line and one inside its block; a row with no recoverable
+  and leaves the section scrolled to it rather than at the top (D13); copy receives the verbatim statement, never the line and never the error; a folded
+  row carries no copy button and an unfolded one carries one inside its block; a statement past the
+  drawing limit is drawn in part and copied whole; a row with no recoverable
   statement carries none at all; a single-line statement that fits its width has **no** fold
   control, the same row in a container narrow enough to clamp it has one, and a multi-line
   statement has one at any width (D5); a failed row whose statement is as short as `SELECT 1` is

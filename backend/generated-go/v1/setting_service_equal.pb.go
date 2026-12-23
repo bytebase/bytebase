@@ -447,6 +447,9 @@ func (x *WorkspaceProfileSetting) Equal(y *WorkspaceProfileSetting) bool {
 	if x.DirectorySyncTokenConfigured != y.DirectorySyncTokenConfigured {
 		return false
 	}
+	if x.TaskRunLogRetentionDays != y.TaskRunLogRetentionDays {
+		return false
+	}
 	return true
 }
 

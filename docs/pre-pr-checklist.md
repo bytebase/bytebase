@@ -69,7 +69,7 @@ Read `backend/migrator/migration/LATEST.sql` and find every table with a multi-c
 - `release (project, train, iteration)`
 - `sheet_blob_ref (project, sha256)`
 
-`task_run_log` deliberately has no primary key (append-only log; entries for one
+`task_run_log` deliberately has no primary key (rows are never updated; entries for one
 task run can share a `created_at` microsecond — BYT-10035), but it is equally
 project-scoped: every predicate on it must include `project` alongside
 `task_run_id`.

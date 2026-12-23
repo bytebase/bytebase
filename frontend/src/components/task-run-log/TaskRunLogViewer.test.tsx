@@ -1112,6 +1112,41 @@ describe("TaskRunLogViewer release spine", () => {
     }
   );
 
+  test.each(["spine", "plain", "empty"] as const)(
+    "says that the log has expired above the %s layout",
+    (layout) => {
+      const render = (commandsPurged: boolean) => {
+        const entries = layout === "empty" ? [] : [marker(1, "008")];
+        useRelease(entries);
+        const data = mocks.useTaskRunLogData();
+        mocks.useTaskRunLogData.mockReturnValue({
+          ...data,
+          release: layout === "spine" ? data.release : undefined,
+          commandsPurged,
+        });
+        const view = renderViewer({ taskRunStatus: TaskRun_Status.DONE });
+        const text = view.container.textContent;
+        view.unmount();
+        return text;
+      };
+      expect(render(true)).toMatch(/^This log has expired/);
+      expect(render(false)).not.toContain("expired");
+    }
+  );
+
+  test("a failed run whose log has expired still shows the failed file and its error", () => {
+    useRelease([marker(1, "007"), marker(4, "008")]);
+    mocks.useTaskRunLogData.mockReturnValue({
+      ...mocks.useTaskRunLogData(),
+      commandsPurged: true,
+    });
+    const view = renderViewer({ taskRunStatus: TaskRun_Status.FAILED, runError: failedError });
+    expect(view.container.textContent).toContain("This log has expired");
+    expect(within(view.container).getByTestId("spine-file-008").textContent).toContain("Failed");
+    expect(view.container.textContent).toContain('ERROR: column "c" already exists');
+    view.unmount();
+  });
+
   test("the failed section opens on its failed row; collapsed, its header carries the error's first line", () => {
     failedRun();
     const view = renderViewer({ taskRunStatus: TaskRun_Status.FAILED, runError: failedError });

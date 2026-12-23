@@ -1800,6 +1800,59 @@ describe("PlanDetailChangesBranch", () => {
     expect(container.textContent).not.toContain("check-run-for-spec-1");
   });
 
+  it("hides draft check runs after the create-plan targets change", async () => {
+    const sheetName = "projects/foo/sheets/-1";
+    mocks.localSheets.set(sheetName, {
+      name: sheetName,
+      content: new TextEncoder().encode("select 1;"),
+      contentSize: 0n,
+    });
+    const page = buildPageState();
+    const specWithTargets = (targets: string[]) =>
+      [
+        {
+          id: "spec-1",
+          config: {
+            case: "changeDatabaseConfig",
+            value: { sheet: sheetName, targets },
+          },
+        },
+      ] as unknown as PlanDetailPageState["plan"]["specs"];
+    page.plan.specs = specWithTargets(["instances/i/databases/a"]);
+
+    const render = () => {
+      root.render(
+        <PlanDetailProvider value={page}>
+          <PlanDetailChangesBranch
+            selectedSpecId="spec-1"
+            onSelectedSpecIdChange={vi.fn()}
+          />
+        </PlanDetailProvider>
+      );
+    };
+
+    act(render);
+    await flush();
+    await act(async () => {
+      (
+        [...container.querySelectorAll("button")].find(
+          (button) => button.textContent === "run draft checks"
+        ) as HTMLButtonElement
+      ).click();
+    });
+    await flush();
+    expect(container.textContent).toContain("spec-1:check-run-for-spec-1");
+
+    page.plan = {
+      ...page.plan,
+      specs: specWithTargets(["instances/i/databases/b"]),
+    } as PlanDetailPageState["plan"];
+    act(render);
+    await flush();
+
+    expect(container.textContent).not.toContain("check-run-for-spec-1");
+  });
+
   it("keeps draft check runs when the statement is reverted to the checked text", async () => {
     const sheetName = "projects/foo/sheets/-1";
     mocks.localSheets.set(sheetName, {
