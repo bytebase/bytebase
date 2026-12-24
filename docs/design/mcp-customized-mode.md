@@ -25,12 +25,13 @@ without letting them read data.
   whichever mode it comes from.
 - **Limits only narrow.** A call needs the workspace's rows, the connection's permission, the allowed
   projects and the user's own Bytebase permissions. No one of them grants what another refuses.
-- **What the admin did not pick is off.** That includes a row that did not exist when they picked.
+- **What the admin did not pick is off.** That includes a row that did not exist when they picked
+  (Peter Zhu).
 
 ## The rows
 
 The rows are those of wider Read-write, under the three categories the pages already show. Two of
-them split, which makes 24 rows from 22.
+them split, which makes 24 rows from 22 (Peter Zhu).
 
 | Row today | Becomes | Why they are separate |
 |---|---|---|
@@ -42,7 +43,14 @@ them split, which makes 24 rows from 22.
 "Approve or reject issues" stays one row, with its two confirmations (Peter Zhu). So do the other
 nineteen: each already holds actions that an admin who allows one would allow with the rest.
 Listing an instance's database roles moves from the first split row to "Read projects, instances,
-databases and the workspace's plan", because reading an instance already returns them.
+databases and the subscription", because reading an instance already returns them.
+
+Two rows take a clearer name, in every mode:
+
+| Name in wider Read-write | Name here | Why |
+|---|---|---|
+| Read projects, instances, databases and the workspace's plan | Read projects, instances, databases and **the subscription** | "Plan" also means a plan of database changes. This is the Bytebase subscription: its tier, limits, expiry and features, and no payment details |
+| Read the audit log and other users' queries | Read the audit log and other users' **query history and saved queries** | They are three records: what was done in Bytebase, the statements people ran, and the statements people saved |
 
 ### Rows that need another row
 
@@ -51,7 +59,7 @@ actions return what the other row reads, or when Bytebase's own tools for it rea
 
 | Row | Needs |
 |---|---|
-| Every row | Read projects, instances, databases and the workspace's plan |
+| Every row | Read projects, instances, databases and the subscription |
 | Run read-only queries | Read database schemas, because a query can read them from the database's own catalog |
 | Run DML and DDL statements; Export query results; Manage saved queries | Run read-only queries |
 | Propose database changes; Roll out database changes; Approve or reject issues | Read plans, rollouts, issues and access grants |
@@ -64,12 +72,12 @@ actions return what the other row reads, or when Bytebase's own tools for it rea
   API refuses a list that lacks it and names both rows. The gate looks only at the rows a call uses,
   so a policy already saved keeps working when a later release adds a need.
 - **Rolling out does not need proposing.** An agent can run the changes people file, and no more.
-- **Without "Read the audit log and other users' queries", a saved query opens only for its creator
-  and the people it is shared with.** A workspace admin, a DBA or a project owner may open every
-  saved query of a project, and their agent then may not.
-- **Two reads add no need.** "Read the audit log and other users' queries" returns every user's
-  records, the person's own included, without "Run read-only queries", so an auditor's agent does not
-  have to run any. The approval rule tool notes the person's open issues, and leaves that note out
+- **Without "Read the audit log and other users' query history and saved queries", an agent sees only
+  the saved queries its user created or was given.** A workspace admin, a DBA or a project owner may
+  open every saved query of a project in the console, and their agent then may not.
+- **Two reads add no need.** "Read the audit log and other users' query history and saved queries"
+  returns every user's records, the person's own included, without "Run read-only queries", so an
+  auditor's agent does not have to run any. The approval rule tool notes the person's open issues, and leaves that note out
   when "Read plans, rollouts, issues and access grants" is off.
 
 ## Rules
@@ -181,17 +189,23 @@ modes show the same rows as a list.
 
 - **A switch, because each row is a state that lasts.** The capability is allowed or refused until
   someone changes it, and both answers mean something. A checkbox is for picking items for one action.
-- **A category title always outranks the capabilities under it.** It is a compact section title on
-  this page. Where the list already sits under a heading of its own, as in the other modes and on the
-  consent page, it is a label, in a heavier weight than the capability names and never smaller.
+- **Each level of the page looks different from the next.** The page title, then "Access policy", then
+  "Capabilities" and "Projects" as equals, then a category, then a capability. The other modes
+  already have a heading over this list, so all four read the same way.
+- **A category is a shaded band in one list,** heavier than the capability names and never smaller.
+  "Never allowed over MCP" is the last band, and its text has no switch.
+- **Color marks what is allowed.** A read or write mark has its color only on a row that is on. A row
+  that is off is not an error, so no list, on this page or the consent page, marks it in red.
+- **"Allow all projects" is a row of the same kind,** so every switch on the page is in one column.
+- **Save policy stays in view** while the list is longer than the window.
 - **The first time, the switches start from the mode the workspace is on,** so nothing changes until the
   admin changes one. From Disabled, or from a policy the server cannot read, they start from
   Read-only's rows.
-- **Switching away keeps the list.** Coming back shows it again, as Disabled keeps the allowed
-  projects. An admin who turns MCP off for an hour does not have to rebuild the policy.
+- **Switching away keeps the list** (Peter Zhu). Coming back shows it again, as Disabled keeps the
+  allowed projects. An admin who turns MCP off for an hour does not have to rebuild the policy.
 - **Turning a row on turns on the rows it needs. Turning a row off turns off the rows that need it.**
   A line under the row says which others changed with it.
-- **"Read projects, instances, databases and the workspace's plan" is on and locked.** Hovering over
+- **"Read projects, instances, databases and the subscription" is on and locked.** Hovering over
   its switch, or reaching it with the keyboard, shows why: an AI tool needs it to find anything.
 - **"Propose database changes" has an info icon that says what the row does not stop:** Bytebase
   itself can still roll out an approved change, in an environment set to roll out on its own. The row
@@ -204,7 +218,8 @@ Someone who may see the policy but not edit it sees the mode and the rows it all
 ## The consent page
 
 The page keeps its shape and shows the result only. It does not say what the admin turned off, or
-that the mode is Customized.
+that the mode is Customized. "Permission", "Projects" and "Capabilities" are equal headings, so the
+categories under Capabilities are one level below it.
 
 | The policy allows | Permission | Capabilities |
 |---|---|---|
@@ -266,7 +281,7 @@ Read-write is on `main`.
 | Pure functions, `backend/api/v1` and `backend/api/auth` | Every served request uses at least one row. A method that writes uses a write row. Every action belongs to one row. The list of needs has no loop and starts at the row that is always on. The rows of the server, the proto and the frontend are the same. For each mode and permission, the allowed rows are the ones above |
 | Gate, `backend/api/v1` | For each row: with every other row on and this one off, its requests are refused, through `call_api` too, and the refusal names it. Customized with the read rows answers as Read-only does, and with every row as Read-write does. A request that uses two rows is refused when either is off |
 | Tools, `backend/api/mcp` | For each row: with only this row and what it needs, Bytebase's tools for it finish. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out |
-| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. A project owner's agent finds and opens another person's unshared saved query only when the row for other users' queries is on |
+| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. A project owner's agent finds and opens another person's unshared saved query only when the row for other users' saved queries is on |
 | Store on PostgreSQL, `backend/store` | The mode and its list are read back with and without a project limit. The list survives a change of mode and the purge of an allowed project. A mode or row value the server does not know narrows or refuses, and never widens |
 | Settings API, `backend/api/v1` | A list without a needed row, without the row that is always on, or under another mode is refused. New rows are reported until a save carries the list, and a save of the projects alone keeps them |
 | Components, `frontend` | Turning rows on and off with their needs, the locked row and its reason, the starting switches from each mode, coming back to a stored list, the "New" mark, and each row of the consent table |
@@ -276,16 +291,11 @@ Read-write is on `main`.
 
 The design above takes the recommended answer to each.
 
-1. **Split the two rows?** Recommended: yes. Without the first split an admin cannot allow schemas
-   without data, and without the second cannot allow proposing without rolling out.
-2. **Leave a row added by a later release off?** Recommended: yes. The cost is that an agent does
-   not get a new capability until an admin turns it on.
-3. **Mark new rows on the policy page?** Recommended: yes, beside the release note. It costs one
+1. **Mark new rows on the policy page?** Recommended: yes, beside the release note. It costs one
    stored list. The other choice is the release note alone, which an admin may not read.
-4. **Keep the picked rows when the admin switches to another mode?** Recommended: yes. The other
-   choice is to start again from the mode being left, which is simpler and loses the admin's work.
-5. **Keep "Read projects, instances, databases and the workspace's plan" always on?** Recommended:
-   yes. Every tool starts from it, so a policy without it allows rows that cannot be used.
-6. **Close other people's unshared saved queries when "Read the audit log and other users' queries" is
-   off?** Recommended: yes, so that the row means what its title says. The other choice is to let the
-   agent open every saved query its user may, which needs no check of its own.
+2. **Keep "Read projects, instances, databases and the subscription" always on?** Recommended: yes.
+   Every tool starts from it, so a policy without it allows rows that cannot be used.
+3. **Hide other people's unshared saved queries from the agent when "Read the audit log and other
+   users' query history and saved queries" is off?** Recommended: yes, so that the row means what its
+   title says. The other choice is to let the agent open every saved query its user may, which needs
+   no check of its own.
