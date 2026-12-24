@@ -1230,13 +1230,14 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "instance %q is not in its requested collection", name)
 		}
 	}
-	var growth instanceGrowth
+	// A checked batch names each instance once.
+	var growth []store.InstanceGrowth
 	for _, updateReq := range req.GetRequests() {
 		name := updateReq.GetInstance().GetName()
 		instance, err := getInstanceMessage(ctx, s.store, name)
 		if err != nil {
 			if connect.CodeOf(err) == connect.CodeNotFound && updateReq.AllowMissing {
-				growth.add(nil, updateReq)
+				growth = append(growth, instanceGrowth(nil, updateReq))
 				continue
 			}
 			return nil, err
@@ -1244,11 +1245,11 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 		if instance.Deleted {
 			return nil, connect.Errorf(connect.CodeNotFound, "instance %q has been deleted", name)
 		}
-		growth.add(instance, updateReq)
+		growth = append(growth, instanceGrowth(instance, updateReq))
 	}
 	if checkingOnly(ctx) {
 		// Each item is saved, and checked, by itself.
-		if err := s.store.CheckInstanceGrowth(ctx, common.GetWorkspaceIDFromContext(ctx), growth.count, growth.mostActive); err != nil {
+		if err := s.store.CheckInstanceGrowth(ctx, common.GetWorkspaceIDFromContext(ctx), growth...); err != nil {
 			return nil, instanceWriteError(err)
 		}
 	}
@@ -1263,32 +1264,26 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 	return response, nil
 }
 
-// instanceGrowth is what the updates of a batch, saved in order, add to a
-// workspace's instances. mostActive is the highest point of active, since the
-// limit holds after each one. A checked batch names each instance once.
-type instanceGrowth struct {
-	count, active, mostActive int
-}
-
-func (g *instanceGrowth) add(stored *store.InstanceMessage, update *v1pb.UpdateInstanceRequest) {
-	before := false
-	if stored == nil {
-		g.count++
-	} else {
-		before = stored.Metadata.GetActivation()
-	}
+// instanceGrowth is what an update adds to a workspace's instances. stored is
+// nil for one that creates its instance.
+func instanceGrowth(stored *store.InstanceMessage, update *v1pb.UpdateInstanceRequest) store.InstanceGrowth {
+	var growth store.InstanceGrowth
+	before := stored != nil && stored.Metadata.GetActivation()
 	after := before
+	if stored == nil {
+		growth.Count = 1
+	}
 	if stored == nil || slices.Contains(update.GetUpdateMask().GetPaths(), "activation") {
 		after = update.GetInstance().GetActivation()
 	}
 	switch {
 	case after && !before:
-		g.active++
+		growth.Activated = 1
 	case before && !after:
-		g.active--
+		growth.Activated = -1
 	default:
 	}
-	g.mostActive = max(g.mostActive, g.active)
+	return growth
 }
 
 // AddDataSource adds a data source to an instance.

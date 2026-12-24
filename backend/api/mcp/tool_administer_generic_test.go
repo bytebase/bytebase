@@ -1691,6 +1691,18 @@ func TestAdministerWorkspaceCountsActivationsTogetherBeforeItAsks(t *testing.T) 
 	res = w.administer(t, user, update, batch(set("pg2", false), set("pg1", true)))
 	require.False(t, res.IsError, "an update may use what an earlier one frees: %s", resultText(t, res))
 	require.Equal(t, "pg1,pg3", w.one(t, `SELECT string_agg(resource_id, ',' ORDER BY resource_id) FROM instance WHERE (metadata->>'activation')::boolean`))
+
+	one := 1
+	w.stores.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+		return store.CapacityLimits{Instances: store.InstanceLimits{Activated: &one}}, nil
+	})
+	user = &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res = w.administer(t, user, update, batch(set("pg1", false), set("pg2", true)))
+	require.Zero(t, user.asked.Load(), "a workspace over its limit frees one and has none to use: %s", resultText(t, res))
+	require.Contains(t, resultText(t, res), "maximum activated instance count")
+	res = w.administer(t, user, update, batch(set("pg1", false), set("pg3", false), set("pg2", true)))
+	require.False(t, res.IsError, resultText(t, res))
+	require.Equal(t, "pg2", w.one(t, `SELECT string_agg(resource_id, ',') FROM instance WHERE (metadata->>'activation')::boolean`))
 }
 
 func neonImport(environment string, ids ...string) map[string]any {

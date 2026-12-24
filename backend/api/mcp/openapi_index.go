@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	_ "embed"
 	"fmt"
 	"regexp"
@@ -21,8 +22,8 @@ var openAPISpec []byte
 // These replace verbose protobuf documentation.
 var typeDescriptions = map[string]string{
 	"google.protobuf.Timestamp": `ISO 8601 format, e.g. "2024-01-15T01:30:15Z"`,
-	"google.protobuf.Duration":  `e.g. "3.5s" or "1h30m"`,
-	"google.protobuf.FieldMask": `e.g. "title,engine"`,
+	"google.protobuf.Duration":  `seconds, e.g. "3.5s" or "5400s"`,
+	"google.protobuf.FieldMask": "comma-separated field names in one string",
 	"google.protobuf.Empty":     "empty message",
 	"google.protobuf.Any":       "any JSON value",
 	"google.protobuf.Struct":    "JSON object",
@@ -403,9 +404,12 @@ func extractPropertyTypeAndDesc(prop *v3base.SchemaProxy) (string, string) {
 	}
 
 	reference := prop.GetReference()
-	if reference == "" && propSchema != nil && len(propSchema.AllOf) == 1 {
-		// The spec wraps a reference that has a title or a description.
-		reference = propSchema.AllOf[0].GetReference()
+	if reference == "" && propSchema != nil {
+		// The spec wraps a reference that has a title or a description in allOf,
+		// and one that may be null in oneOf, beside the null.
+		for _, wrapped := range slices.Concat(propSchema.AllOf, propSchema.OneOf) {
+			reference = cmp.Or(reference, wrapped.GetReference())
+		}
 	}
 	if reference != "" {
 		refParts := strings.Split(reference, "/")

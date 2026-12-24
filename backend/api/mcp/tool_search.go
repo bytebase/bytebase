@@ -38,7 +38,7 @@ const searchAPIDescription = `Discover Bytebase API endpoints. **Always call bef
 
 **Workflow:** search_api() → search_api(service="...") → search_api(operationId="...") → call_api(...)
 
-The results also name what no MCP session can do, whatever the workspace's MCP mode and the user's permissions, and why: those are done in the Bytebase console.`
+The results also name what no MCP session can do, whatever the workspace's MCP mode and the user's permissions, why, and what to do instead.`
 
 func (s *Server) registerSearchTool() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -358,11 +358,11 @@ func (*Server) formatProperty(sb *strings.Builder, prop PropertyInfo) {
 		required += " (oneof)"
 	}
 
-	desc := ""
-	// Check if type has a known short description
+	var notes []string
 	if shortDesc, ok := GetTypeDescription(prop.Type); ok {
-		desc = fmt.Sprintf(" // %s", shortDesc)
-	} else if prop.Description != "" {
+		notes = append(notes, shortDesc)
+	}
+	if prop.Description != "" {
 		// Remove newlines and truncate long descriptions
 		cleanDesc := strings.ReplaceAll(prop.Description, "\n", " ")
 		cleanDesc = strings.ReplaceAll(cleanDesc, "\r", "")
@@ -370,7 +370,11 @@ func (*Server) formatProperty(sb *strings.Builder, prop PropertyInfo) {
 		if truncated, ok := common.TruncateString(cleanDesc, 97); ok {
 			cleanDesc = truncated + "..."
 		}
-		desc = fmt.Sprintf(" // %s", cleanDesc)
+		notes = append(notes, cleanDesc)
+	}
+	desc := ""
+	if len(notes) > 0 {
+		desc = " // " + strings.Join(notes, ". ")
 	}
 
 	sb.WriteString("  \"")

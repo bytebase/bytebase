@@ -113,11 +113,11 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportI
 // checkImport runs each entry's own save under a context that commits nothing,
 // with a source that stands in for the one only the vendor can give.
 func (s *InstanceService) checkImport(ctx context.Context, req *v1pb.ImportInstancesRequest, activation bool) error {
-	activated := 0
+	growth := store.InstanceGrowth{Count: len(req.Imports)}
 	if activation {
-		activated = len(req.Imports)
+		growth.Activated = len(req.Imports)
 	}
-	if err := s.store.CheckInstanceGrowth(ctx, common.GetWorkspaceIDFromContext(ctx), len(req.Imports), activated); err != nil {
+	if err := s.store.CheckInstanceGrowth(ctx, common.GetWorkspaceIDFromContext(ctx), growth); err != nil {
 		return instanceWriteError(err)
 	}
 	for i, entry := range req.Imports {

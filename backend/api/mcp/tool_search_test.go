@@ -3,13 +3,16 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -467,4 +470,34 @@ func TestSearchAPIShowsEveryFieldOfAOneof(t *testing.T) {
 	}
 	require.Contains(t, searchText(t, s, SearchInput{OperationID: "InstanceService/ImportInstances"}), `"neonCredential": bytebase.v1.NeonCredential`)
 	require.Contains(t, searchText(t, s, SearchInput{Schema: "Instance"}), `"state": bytebase.v1.State`, "a field names its type")
+}
+
+func TestSearchAPIDescribesAFieldAndItsType(t *testing.T) {
+	s := newSearchServer(t)
+	for operation, wants := range map[string][]string{
+		"ServiceAccountService/UpdateServiceAccount": {`"updateMask": google.protobuf.FieldMask`, "comma-separated", "service_key (triggers key rotation)"},
+		"RolloutService/BatchRunTasks":               {`"runTime": google.protobuf.Timestamp`, "ISO 8601", "The task run should run after run_time."},
+		"InstanceService/ListInstanceDatabase":       {`"instance": bytebase.v1.Instance`},
+	} {
+		text := searchText(t, s, SearchInput{OperationID: operation})
+		for _, want := range wants {
+			require.Contains(t, text, want, operation)
+		}
+	}
+	require.Contains(t, searchText(t, s, SearchInput{Schema: "WorkspaceProfileSetting"}), "Value <= 0 means no limit")
+}
+
+func TestSearchAPIDurationExamplesAreAccepted(t *testing.T) {
+	description, ok := GetTypeDescription("google.protobuf.Duration")
+	require.True(t, ok)
+	examples := regexp.MustCompile(`"[^"]+"`).FindAllString(description, -1)
+	require.NotEmpty(t, examples)
+	for _, example := range examples {
+		require.NoError(t, protojson.Unmarshal([]byte(example), &durationpb.Duration{}), example)
+	}
+}
+
+func TestSearchAPIDescriptionSendsNoRefusalToTheConsole(t *testing.T) {
+	require.Contains(t, searchAPIDescription, "what no MCP session can do")
+	require.NotContains(t, searchAPIDescription, "console")
 }
