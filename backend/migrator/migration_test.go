@@ -440,6 +440,7 @@ func TestMigration3_13_1_GroupID(t *testing.T) {
 		INSERT INTO user_group (email, name) VALUES
 			('00000000-0000-4000-8000-000000000001', 'object ID'),
 			('engineering', 'custom external ID'),
+			('', 'no external ID'),
 			('dev@example.com', 'email');
 	`)
 	require.NoError(t, err)
@@ -456,6 +457,7 @@ func TestMigration3_13_1_GroupID(t *testing.T) {
 	}{
 		{name: "object ID", id: "00000000-0000-4000-8000-000000000001"},
 		{name: "custom external ID", id: "engineering"},
+		{name: "no external ID", email: sql.NullString{Valid: true}},
 		{name: "email", email: sql.NullString{String: "dev@example.com", Valid: true}},
 	} {
 		var id string
@@ -465,7 +467,7 @@ func TestMigration3_13_1_GroupID(t *testing.T) {
 		if tc.id != "" {
 			require.Equal(t, tc.id, id, tc.name)
 		} else {
-			require.NoError(t, uuid.Validate(id), "a group with an email gets a random ID")
+			require.NoError(t, uuid.Validate(id), "%s: want a random ID", tc.name)
 		}
 	}
 }
