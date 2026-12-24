@@ -42,28 +42,11 @@ them split, which makes 24 rows from 22 (Peter Zhu).
 
 "Approve or reject issues" stays one row, with its two confirmations (Peter Zhu). So do the other
 nineteen: each already holds actions that an admin who allows one would allow with the rest.
-Listing an instance's database roles moves from the first split row to the workspace basics below,
-because reading an instance already returns them.
+Listing an instance's database roles moves from the first split row to "Read workspace basics:
+projects, instances and databases", because reading an instance already returns them.
 
-Two rows change in every mode:
-
-| In wider Read-write | Here | Why |
-|---|---|---|
-| Read projects, instances, databases and the workspace's plan | **Read workspace basics: projects, instances and databases** | "Plan" also means a plan of database changes. The Bytebase subscription stays in the row, as one of the basics |
-| Read the audit log and other users' queries | **Read the audit log** | Other people's queries leave it, as the next table says |
-
-**MCP shows only the queries the console lists for the same person** (Peter Zhu). This replaces
-decision 25 of wider Read-write, and narrows decision 34.
-
-| Query | In the console | Over MCP |
-|---|---|---|
-| The person's own query history | Yes | Yes, with "Run read-only queries" |
-| Another person's query history | No page shows it | Never. Neither service's `ListQueryHistories` is served |
-| A saved query of their own, or shared with them | Yes, under My and Shared | Yes, with "Run read-only queries" |
-| Another person's unshared saved query | Not listed. A workspace admin, a DBA or a project owner can open one from its exact link | Never. It is not found, whether to read, change, delete or share it, and `ListSavedQueries` is not served |
-
-The audit log still contains the SQL of the queries it records, as its console page does. "Never
-allowed over MCP" gains "read another user's query history or unshared saved queries".
+Other people's query history and unshared saved queries are in no row. Wider Read-write refuses them
+in every mode (its decision 25), so Customized has nothing to add.
 
 ### Rows that work with another row
 
@@ -225,8 +208,8 @@ Someone who may see the policy but not edit it sees the mode and the rows it all
 ## The consent page
 
 The page keeps its shape and shows the result only. It does not say what the admin turned off, or
-that the mode is Customized. "Permission", "Projects" and "Capabilities" are equal headings, so the
-categories under Capabilities are one level below it.
+that the mode is Customized. "Permission", "Projects" and "Capabilities" are equal headings, as in
+wider Read-write.
 
 | The policy allows | Permission | Capabilities |
 |---|---|---|
@@ -273,10 +256,6 @@ Read-write is on `main`.
   `backend/api/mcp/tool_confirm.go`.
 - **API:** saving the policy in `backend/api/v1/setting_service_mcp.go`, and server info in
   `actuator_service.go`.
-- **Queries of other people, if wider Read-write has not made this change first:** the three list
-  methods, `ListQueryHistories` in `QueryHistoryService` and in `SQLService` and `ListSavedQueries`,
-  go back to excluded in their protos and leave the request table. The saved query handlers answer an
-  MCP call from the person's own and shared queries only.
 - **Pages:** the shared row list and mode helpers in `frontend/src/components/mcp`, the policy page in
   `frontend/src/routes/workspace/mcp`, the consent page in `frontend/src/routes/auth`, and the locale
   files.
@@ -292,7 +271,7 @@ Read-write is on `main`.
 | Pure functions, `backend/api/v1` and `backend/api/auth` | Every served request uses at least one row. A method that writes uses a write row. Every action belongs to one row. The rows of the server, the proto and the frontend are the same. For each mode and permission, the allowed rows are the ones above |
 | Gate, `backend/api/v1` | For each row: with every other row on and this one off, its requests are refused, through `call_api` too, and the refusal names it. Customized with the read rows answers as Read-only does, and with every row as Read-write does. A request that uses two rows is refused when either is off |
 | Tools, `backend/api/mcp` | For each row: with only this row and the ones it works with, Bytebase's tools for it finish. With one of those off, the refusal names it. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out |
-| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. In every mode, a project owner's agent can neither find, open, change, delete nor share another person's unshared saved query, and does find their own and those shared with them, directly or through a group |
+| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. |
 | Store on PostgreSQL, `backend/store` | The mode and its list are read back with and without a project limit. The list survives a change of mode and the purge of an allowed project. A mode or row value the server does not know narrows or refuses, and never widens |
 | Settings API, `backend/api/v1` | A list without the row that is always on, or under another mode, is refused. A list with a row but not the ones it works with is saved. A save of the projects alone keeps the list |
 | Components, `frontend` | A switch that changes its own row only, the line that names a row it works with, the locked row and its reason, the starting switches from each mode, coming back to a stored list, and each row of the consent table |
