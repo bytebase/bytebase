@@ -8,10 +8,11 @@ import (
 	"strings"
 	"sync"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
@@ -179,7 +180,7 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		}
 	}
 	if err := m.preloadColumns(ctx, instance, allCols, user); err != nil {
-		return "", connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+		return "", connect.NewError(connect.CodeInternal, err.Error())
 	}
 	for _, span := range spans {
 		if span == nil {
@@ -189,7 +190,7 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		for col := range span.PredicateColumns {
 			mk, _, err := m.columnMasker(instance, col)
 			if err != nil {
-				return "", connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+				return "", connect.NewError(connect.CodeInternal, err.Error())
 			}
 			if masker.MasksValues(mk) {
 				names = append(names, col.String())

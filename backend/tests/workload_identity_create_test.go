@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -23,7 +23,7 @@ func TestCreateWorkloadIdentityRefusesWhatItCannotKeep(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 
 	create := func(parent, id string) error {
-		_, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{
+		_, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, &v1pb.CreateWorkloadIdentityRequest{
 			Parent:             parent,
 			WorkloadIdentityId: id,
 			WorkloadIdentity: &v1pb.WorkloadIdentity{Title: id, WorkloadIdentityConfig: &v1pb.WorkloadIdentityConfig{
@@ -32,11 +32,11 @@ func TestCreateWorkloadIdentityRefusesWhatItCannotKeep(t *testing.T) {
 				AllowedAudiences: []string{"bytebase"},
 				SubjectPattern:   "repo:acme-corp/deploy:*",
 			}},
-		}))
+		})
 		return err
 	}
 	stored := func(email string) bool {
-		_, err := ctl.workloadIdentityServiceClient.GetWorkloadIdentity(ctx, connect.NewRequest(&v1pb.GetWorkloadIdentityRequest{Name: "workloadIdentities/" + email}))
+		_, err := ctl.workloadIdentityServiceClient.GetWorkloadIdentity(ctx, &v1pb.GetWorkloadIdentityRequest{Name: "workloadIdentities/" + email})
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return false
 		}
@@ -56,12 +56,12 @@ func TestCreateWorkloadIdentityRefusesWhatItCannotKeep(t *testing.T) {
 	t.Run("an ID with a slash is refused and nothing is stored", func(t *testing.T) {
 		err := create(ctl.project.Name, "deploy/ci")
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
-		listed, err := ctl.workloadIdentityServiceClient.ListWorkloadIdentities(ctx, connect.NewRequest(&v1pb.ListWorkloadIdentitiesRequest{Parent: ctl.project.Name, ShowDeleted: true}))
+		listed, err := ctl.workloadIdentityServiceClient.ListWorkloadIdentities(ctx, &v1pb.ListWorkloadIdentitiesRequest{Parent: ctl.project.Name, ShowDeleted: true})
 		require.NoError(t, err)
-		require.Empty(t, listed.Msg.WorkloadIdentities)
+		require.Empty(t, listed.WorkloadIdentities)
 	})
 	t.Run("an archived project is refused and nothing is stored", func(t *testing.T) {
-		_, err := ctl.projectServiceClient.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: ctl.project.Name}))
+		_, err := ctl.projectServiceClient.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: ctl.project.Name})
 		require.NoError(t, err)
 		err = create(ctl.project.Name, "ci")
 		require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "%v", err)

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	celast "github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/operators"
 	"github.com/google/cel-go/common/overloads"
@@ -33,8 +33,8 @@ func refuseRoleGrantWithoutProjectSwitch(project *store.ProjectMessage) error {
 	if project.Setting.GetAllowRequestRole() || common.IsDefaultProject(project.Workspace, project.ResourceID) {
 		return nil
 	}
-	return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(
-		`role requests are off for project %q; a project owner can turn on "Allow request role" in the project settings`, project.ResourceID))
+	return connect.Errorf(connect.CodeFailedPrecondition,
+		`role requests are off for project %q; a project owner can turn on "Allow request role" in the project settings`, project.ResourceID)
 }
 
 // endConditionAfter returns the condition of a request filed now, limited to

@@ -3,20 +3,24 @@ package v1
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
-	omnimetadata "github.com/bytebase/omni/metadata"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	omnimetadata "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -159,14 +163,13 @@ func TestMCPGrantProjectsReachEveryCheck(t *testing.T) {
 	ctx = withMCPSettings(ctx, everyProject)
 	const reason = "this connection was not approved for"
 
-	call := func(request *connect.Request[v1pb.GetDatabaseRequest]) error {
-		_, err := in.WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
-			return connect.NewResponse(&v1pb.Database{}), nil
-		})(ctx, &specRequest{AnyRequest: request, procedure: v1connect.DatabaseServiceGetDatabaseProcedure})
-		return err
+	call := func(request *v1pb.GetDatabaseRequest) error {
+		return callUnary(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, request, func(context.Context) (proto.Message, error) {
+			return &v1pb.Database{}, nil
+		}, in.intercept)
 	}
-	require.NoError(t, call(connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/orders"})))
-	err := call(connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}))
+	require.NoError(t, call(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/orders"}))
+	err := call(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"})
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	require.ErrorContains(t, err, reason)
 
@@ -200,10 +203,9 @@ func TestMCPGrantProjectsMeetTheWorkspaceList(t *testing.T) {
 		ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 		ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: grant}})
 		ctx = withMCPSettings(ctx, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, workspace, true))
-		_, err := in.WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
-			return connect.NewResponse(&v1pb.Project{}), nil
-		})(ctx, &specRequest{AnyRequest: connect.NewRequest(&v1pb.GetProjectRequest{Name: "projects/" + project}), procedure: v1connect.ProjectServiceGetProjectProcedure})
-		return err
+		return callUnary(ctx, v1connect.ProjectServiceGetProjectProcedure, &v1pb.GetProjectRequest{Name: "projects/" + project}, func(context.Context) (proto.Message, error) {
+			return &v1pb.Project{}, nil
+		}, in.intercept)
 	}
 	for _, tc := range []struct {
 		name             string
@@ -228,6 +230,39 @@ func TestMCPGrantProjectsMeetTheWorkspaceList(t *testing.T) {
 	}
 }
 
+type twoProjectService struct {
+	v1connect.UnimplementedProjectServiceHandler
+}
+
+func (twoProjectService) SearchProjects(context.Context, *v1pb.SearchProjectsRequest) (*v1pb.SearchProjectsResponse, error) {
+	return &v1pb.SearchProjectsResponse{Projects: []*v1pb.Project{{Name: "projects/allowed"}, {Name: "projects/excluded"}}}, nil
+}
+
+// searchProjectsHeader returns the response header of a project search served
+// behind in to a caller with the values of ctx.
+func searchProjectsHeader(ctx context.Context, t *testing.T, in *mcpProjectLimitInterceptor) *connect.Header {
+	t.Helper()
+	withCaller := func(next connect.ServerFunc) connect.ServerFunc {
+		return func(serverCtx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			for _, key := range []any{common.WorkspaceIDContextKey, common.AuthContextKey, mcpSettingsContextKey{}} {
+				serverCtx = context.WithValue(serverCtx, key, ctx.Value(key))
+			}
+			return next(serverCtx, spec, stream)
+		}
+	}
+	connectServer := connect.NewServer(withCaller, in.intercept)
+	v1connect.RegisterProjectServiceHandler(connectServer, twoProjectService{})
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, connectServer)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := v1connect.NewProjectServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
+	clientCtx, info := connect.NewClientContext(t.Context())
+	_, err := client.SearchProjects(clientCtx, &v1pb.SearchProjectsRequest{})
+	require.NoError(t, err)
+	return info.ResponseHeader()
+}
+
 // TestMCPProjectLimitNamesItsCause checks what an agent is told by each cause
 // when a list leaves a project out, and when no choice of projects would help.
 func TestMCPProjectLimitNamesItsCause(t *testing.T) {
@@ -248,13 +283,10 @@ func TestMCPProjectLimitNamesItsCause(t *testing.T) {
 			ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 			ctx = context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: tc.grant}})
 			ctx = withMCPSettings(ctx, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, tc.workspace, tc.workspace != nil))
-			resp, err := in.WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
-				return connect.NewResponse(&v1pb.SearchProjectsResponse{Projects: []*v1pb.Project{{Name: "projects/allowed"}, {Name: "projects/excluded"}}}), nil
-			})(ctx, &specRequest{AnyRequest: connect.NewRequest(&v1pb.SearchProjectsRequest{}), procedure: v1connect.ProjectServiceSearchProjectsProcedure})
-			require.NoError(t, err)
-			require.Equal(t, []string{"projects%2Fexcluded"}, resp.Header().Values(auth.MCPHiddenNameHeader))
-			require.Equal(t, strconv.Itoa(int(tc.cause)), resp.Header().Get(auth.MCPHiddenCauseHeader))
-			note := resp.Header().Get(auth.MCPProjectLimitNoteHeader)
+			header := searchProjectsHeader(ctx, t, in)
+			require.Equal(t, []string{"projects%2Fexcluded"}, header.Values(auth.MCPHiddenNameHeader))
+			require.Equal(t, strconv.Itoa(int(tc.cause)), header.Get(auth.MCPHiddenCauseHeader))
+			note := header.Get(auth.MCPProjectLimitNoteHeader)
 			require.Equal(t, tc.grant != nil, strings.Contains(note, pickProjects), note)
 
 			limit, err := mcpProjectLimitFromContext(ctx)
@@ -512,19 +544,19 @@ func TestMCPProjectLimitCheckForTools(t *testing.T) {
 func TestMCPProjectLimitUnderAllProjectsReadsNothing(t *testing.T) {
 	t.Parallel()
 	// A nil store panics on any read.
-	in := &mcpProjectLimitInterceptor{}
+	in := NewMCPProjectLimitInterceptor(nil)
 	reached := false
-	next := func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+	next := func(context.Context) (proto.Message, error) {
 		reached = true
-		return connect.NewResponse(&v1pb.Database{}), nil
+		return &v1pb.Database{}, nil
 	}
 	ctx := withMCPSettings(context.Background(), &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
-	_, err := in.WrapUnary(next)(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}))
+	err := callUnary(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{Name: "instances/shared/databases/payroll"}, next, in)
 	require.NoError(t, err)
 	require.True(t, reached)
 
 	reached = false
-	_, err = in.WrapUnary(next)(context.Background(), connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+	err = callUnary(context.Background(), v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{}, next, in)
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err), "no stamped setting fails closed")
 	require.False(t, reached)
 }
@@ -1071,7 +1103,7 @@ func TestMCPProjectLimitRefusalWithoutAResult(t *testing.T) {
 		})
 	}
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(queryConnectError(errors.New("driver failed"))))
-	require.Equal(t, connect.CodeNotFound, connect.CodeOf(queryConnectError(connect.NewError(connect.CodeNotFound, errors.New("missing")))))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(queryConnectError(connect.NewError(connect.CodeNotFound, "missing"))))
 }
 
 func changePlan(targets ...string) *v1pb.Plan {

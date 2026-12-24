@@ -13,10 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	omnidriver "github.com/bytebase/omni/driver"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
@@ -263,7 +264,7 @@ func (e Env) maskingModes(ctx context.Context, instance *store.InstanceMessage, 
 	if !ok {
 		err := e.License.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING, instance)
 		if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-			return false, false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+			return false, false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 		}
 		licensed = err == nil
 		e.maskingLicensed[instance.ResourceID] = licensed
@@ -297,7 +298,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 	if maskingEnabled {
 		if *qm == nil {
 			if *qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
-				return nil, nil, time.Duration(0), connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+				return nil, nil, time.Duration(0), connect.NewError(connect.CodeInternal, err.Error())
 			}
 		}
 		if columnMasking {
@@ -391,7 +392,7 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		}
 		if columnMasking {
 			if err := (*qm).MaskResults(ctx, spans, results, instance, user); err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+				return nil, nil, duration, connect.NewError(connect.CodeInternal, err.Error())
 			}
 		}
 	}
@@ -540,11 +541,11 @@ func LinkedColumns(spans []*omnianalysis.ResolvedSpan) []omnianalysis.ColumnReso
 // the check ran and found no private link.
 func privateLinkRefusal(ctx context.Context, linked []omnianalysis.ColumnResource, owns bool, err error) error {
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check the executing account's private database links; %s", LinkedTableRefusal(linked[0], "is not executed")))
+		return connect.Errorf(connect.CodeInternal, "failed to check the executing account's private database links; %s: %v", LinkedTableRefusal(linked[0], "is not executed"), err).WithCause(err)
 	}
 	if owns {
 		common.SetPermissionDenied(ctx)
-		return connect.NewError(connect.CodePermissionDenied, errors.New(LinkedTableRefusal(linked[0], "cannot be authorized: the executing account owns private database links, which Oracle resolves before the public links Bytebase synced. Run the query under the admin data source, or remove the private links from the account behind the read-only data source (BYT-10239)")))
+		return connect.NewError(connect.CodePermissionDenied, LinkedTableRefusal(linked[0], "cannot be authorized: the executing account owns private database links, which Oracle resolves before the public links Bytebase synced. Run the query under the admin data source, or remove the private links from the account behind the read-only data source (BYT-10239)"))
 	}
 	return nil
 }
@@ -725,7 +726,7 @@ func (e *queryTimeoutError) Error() string {
 // timeout; any deadline, the query policy's or the caller's, is.
 func interruptedQueryError(ctxErr error, timeout time.Duration) error {
 	if errors.Is(ctxErr, context.Canceled) {
-		return connect.NewError(connect.CodeCanceled, errors.New("the request was canceled before the query finished"))
+		return connect.NewError(connect.CodeCanceled, "the request was canceled before the query finished")
 	}
 	return &queryTimeoutError{timeout: timeout}
 }

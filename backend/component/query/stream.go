@@ -6,12 +6,13 @@ import (
 	"log/slog"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+	"google.golang.org/protobuf/types/known/structpb"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/bytebase/omni/document"
 	odriver "github.com/bytebase/omni/driver"
-	"github.com/pkg/errors"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -97,7 +98,7 @@ func (e Env) streamStatements(
 	var docPlan *documentMaskingPlan
 	if maskingEnabled {
 		if qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
-			return 0, preExecErr(connect.NewError(connect.CodeInternal, errors.New(err.Error())))
+			return 0, preExecErr(connect.NewError(connect.CodeInternal, err.Error()))
 		}
 		if columnMasking {
 			if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
@@ -471,10 +472,10 @@ func (s *exportResultStream) prepareColumnMaskers(hasRows bool) error {
 	span, ok := s.currentSpan()
 	if !ok {
 		if hasRows {
-			return connect.NewError(connect.CodeInternal, errors.Errorf(
+			return connect.Errorf(connect.CodeInternal,
 				"masking cannot be applied: the query returned extra result sets beyond the %d resolved statements, so the query was not returned",
 				len(s.spans),
-			))
+			)
 		}
 		return nil
 	}
@@ -482,29 +483,29 @@ func (s *exportResultStream) prepareColumnMaskers(hasRows bool) error {
 		return nil
 	}
 	if span.FunctionNotSupportedError != nil {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("masking error: %v", span.FunctionNotSupportedError))
+		return connect.Errorf(connect.CodeInternal, "masking error: %v", span.FunctionNotSupportedError)
 	}
 	if err := span.LookupFailure(); err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("masking error: %v", err))
+		return connect.Errorf(connect.CodeInternal, "masking error: %v", err)
 	}
 	if maskingBlockedByUnresolvedColumns(span, s.instance) {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("masking cannot be applied: %v, so the query was not returned", span.UnresolvedColumnsError))
+		return connect.Errorf(connect.CodeInternal, "masking cannot be applied: %v, so the query was not returned", span.UnresolvedColumnsError)
 	}
 	if hasRows && span.Type != omnianalysis.DDL && len(s.colNames) != len(span.Results) {
 		touches, err := s.qm.spanTouchesMaskedColumns(s.ctx, s.instance, s.user, span)
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+			return connect.NewError(connect.CodeInternal, err.Error())
 		}
 		if touches {
-			return connect.NewError(connect.CodeInternal, errors.Errorf(
+			return connect.Errorf(connect.CodeInternal,
 				"masking cannot be applied: the query returned %d columns but Bytebase resolved %d from the synced schema, so the query was not returned",
 				len(s.colNames), len(span.Results),
-			))
+			)
 		}
 	}
 	maskers, _, err := s.qm.spanMaskers(s.ctx, s.instance, s.user, span)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get maskers for query span"))
+		return connect.Errorf(connect.CodeInternal, "failed to get maskers for query span: %v", err).WithCause(err)
 	}
 	s.maskers = maskers
 	return nil
@@ -515,14 +516,14 @@ func (s *exportResultStream) formatStatementError(stmtErr error) (string, error)
 	if s.columnMasking {
 		if span, ok := s.currentSpan(); ok && span != nil && !returnsPlan(span) {
 			if maskingBlockedByUnresolvedColumns(span, s.instance) {
-				return "", connect.NewError(connect.CodeInternal, errors.Errorf(
+				return "", connect.Errorf(connect.CodeInternal,
 					"masking cannot be applied: %v, so the query was not returned",
 					span.UnresolvedColumnsError,
-				))
+				)
 			}
 			touches, err := s.qm.spanTouchesMaskedColumns(s.ctx, s.instance, s.user, span)
 			if err != nil {
-				return "", connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+				return "", connect.NewError(connect.CodeInternal, err.Error())
 			}
 			if touches {
 				errMsg = maskedQueryErrorMessage
@@ -574,7 +575,7 @@ func (s *exportResultStream) maskDocumentBatch(batch [][]odriver.Value) ([][]str
 		return nil, errors.Errorf("failed to exec the SQL with error: %v", refusal.Message)
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return s.docRows, nil
 }
@@ -590,7 +591,7 @@ func (s *exportResultStream) checkEmptyDocumentResult() error {
 		return errors.Errorf("failed to exec the SQL with error: %v", refusal.Message)
 	}
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return nil
 }

@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -20,28 +20,28 @@ import (
 )
 
 // ApproveIssue approves the approval flow of the issue.
-func (s *IssueService) ApproveIssue(ctx context.Context, req *connect.Request[v1pb.ApproveIssueRequest]) (*connect.Response[v1pb.Issue], error) {
-	return s.reviewIssue(ctx, req.Msg.Name, req.Msg.Comment, review.ActionApprove)
+func (s *IssueService) ApproveIssue(ctx context.Context, req *v1pb.ApproveIssueRequest) (*v1pb.Issue, error) {
+	return s.reviewIssue(ctx, req.Name, req.Comment, review.ActionApprove)
 }
 
 // RejectIssue rejects an issue.
-func (s *IssueService) RejectIssue(ctx context.Context, req *connect.Request[v1pb.RejectIssueRequest]) (*connect.Response[v1pb.Issue], error) {
-	return s.reviewIssue(ctx, req.Msg.Name, req.Msg.Comment, review.ActionReject)
+func (s *IssueService) RejectIssue(ctx context.Context, req *v1pb.RejectIssueRequest) (*v1pb.Issue, error) {
+	return s.reviewIssue(ctx, req.Name, req.Comment, review.ActionReject)
 }
 
 // RequestIssue requests an issue after rejection.
-func (s *IssueService) RequestIssue(ctx context.Context, req *connect.Request[v1pb.RequestIssueRequest]) (*connect.Response[v1pb.Issue], error) {
-	return s.reviewIssue(ctx, req.Msg.Name, req.Msg.Comment, review.ActionRequest)
+func (s *IssueService) RequestIssue(ctx context.Context, req *v1pb.RequestIssueRequest) (*v1pb.Issue, error) {
+	return s.reviewIssue(ctx, req.Name, req.Comment, review.ActionRequest)
 }
 
-func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, action review.Action) (*connect.Response[v1pb.Issue], error) {
+func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, action review.Action) (*v1pb.Issue, error) {
 	projectID, issueUID, err := common.GetProjectIDIssueUID(name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	result, err := s.reviewWorkflow.ReviewIssue(ctx, review.IssueInput{
 		Workspace:           common.GetWorkspaceIDFromContext(ctx),
@@ -80,7 +80,7 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 			creator, err := s.store.GetAccountByEmail(ctx, result.Issue.CreatorEmail)
 			if err != nil {
 				slog.Warn("failed to get issue creator", log.BBError(err))
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get issue creator"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to get issue creator: %v", err).WithCause(err)
 			}
 			s.webhookManager.CreateEvent(ctx, &webhook.Event{
 				Type:    storepb.Activity_ISSUE_SENT_BACK,
@@ -102,18 +102,18 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 		case review.CreateRolloutEvent:
 			createRollout = true
 		default:
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("unexpected review event %T", event))
+			return nil, connect.Errorf(connect.CodeInternal, "unexpected review event %T", event)
 		}
 	}
 
 	converted, err := s.convertToIssue(result.Issue)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to convert to issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
 	if createRollout && result.Issue.PlanUID != nil {
 		s.bus.RolloutCreationChan <- bus.PlanRef{ProjectID: result.Issue.ProjectID, PlanID: *result.Issue.PlanUID}
 	}
-	return connect.NewResponse(converted), nil
+	return converted, nil
 }
 
 // confirmedUpdateTime returns the issue version an MCP confirmation applies
@@ -129,15 +129,15 @@ func confirmedUpdateTime(ctx context.Context) *time.Time {
 func mapReviewError(ctx context.Context, err error, action review.Action) error {
 	var workflowErr *review.Error
 	if !errors.As(err, &workflowErr) {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	switch workflowErr.Code {
 	case review.ErrorNotFound:
-		return connect.NewError(connect.CodeNotFound, workflowErr)
+		return connect.NewError(connect.CodeNotFound, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorInvalidAction:
-		return connect.NewError(connect.CodeInvalidArgument, workflowErr)
+		return connect.NewError(connect.CodeInvalidArgument, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorFailedPrecondition:
-		return connect.NewError(connect.CodeFailedPrecondition, workflowErr)
+		return connect.NewError(connect.CodeFailedPrecondition, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorPermissionDenied:
 		// ApproveIssue and RejectIssue carry no permission option, so the
 		// approver-role check is the method's only permission check. The other
@@ -146,7 +146,7 @@ func mapReviewError(ctx context.Context, err error, action review.Action) error 
 		if workflowErr.Reason == review.ReasonApproverRoleRequired {
 			return permissionDeniedError(ctx, workflowErr)
 		}
-		return connect.NewError(connect.CodePermissionDenied, workflowErr)
+		return connect.NewError(connect.CodePermissionDenied, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorConflict:
 		verb := "request issue"
 		switch action {
@@ -156,14 +156,14 @@ func mapReviewError(ctx context.Context, err error, action review.Action) error 
 			verb = "reject"
 		case review.ActionRequest:
 		default:
-			return connect.NewError(connect.CodeInternal, errors.Errorf("unexpected review action %d", action))
+			return connect.Errorf(connect.CodeInternal, "unexpected review action %d", action)
 		}
 		cause := "approval finding is stale"
 		if workflowErr.Reason == review.ReasonChangedSinceConfirmed {
 			cause = "the issue changed after the decision was confirmed"
 		}
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("cannot %s because %s", verb, cause))
+		return connect.Errorf(connect.CodeFailedPrecondition, "cannot %s because %s", verb, cause)
 	default:
-		return connect.NewError(connect.CodeInternal, workflowErr)
+		return connect.NewError(connect.CodeInternal, workflowErr.Error()).WithCause(workflowErr)
 	}
 }

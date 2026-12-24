@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
@@ -31,13 +30,13 @@ func reportSQLReviewConfigSnapshot(ctx context.Context, stores *store.Store, wor
 	}
 
 	service := apiv1.NewReviewConfigService(stores)
-	response, err := service.ListReviewConfigs(ctx, connect.NewRequest(&v1pb.ListReviewConfigsRequest{}))
+	response, err := service.ListReviewConfigs(ctx, &v1pb.ListReviewConfigsRequest{})
 	if err != nil {
 		slog.Warn("failed to list SQL review configs for telemetry", log.BBError(err))
 		return
 	}
 
-	snapshot, err := marshalSQLReviewConfigSnapshot(response.Msg)
+	snapshot, err := marshalSQLReviewConfigSnapshot(response)
 	if err != nil {
 		slog.Warn("failed to marshal SQL review config snapshot for telemetry", log.BBError(err))
 		return

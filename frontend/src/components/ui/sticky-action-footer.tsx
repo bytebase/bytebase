@@ -54,7 +54,7 @@ function StickyActionFooter({
       <div
         data-slot="sticky-action-footer-content"
         className={cn(
-          "gap-x-2 gap-y-2",
+          "min-w-0 flex-wrap gap-x-2 gap-y-2",
           contentPadding && "px-4 sm:px-6",
           contentStylexProps.className,
           contentClassName
@@ -64,7 +64,7 @@ function StickyActionFooter({
         <div
           data-slot="sticky-action-footer-left"
           className={cn(
-            "flex-wrap gap-x-2 gap-y-2",
+            "min-w-0 flex-wrap gap-x-2 gap-y-2",
             leftStylexProps.className,
             leftClassName
           )}
@@ -75,7 +75,7 @@ function StickyActionFooter({
         <div
           data-slot="sticky-action-footer-right"
           className={cn(
-            "flex-wrap gap-x-2 gap-y-2",
+            "min-w-0 flex-wrap gap-x-2 gap-y-2",
             rightStylexProps.className,
             rightClassName
           )}

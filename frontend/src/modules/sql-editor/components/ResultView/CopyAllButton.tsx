@@ -48,7 +48,7 @@ export function CopyAllButton({ size = "sm" }: CopyAllButtonProps) {
               title={t("common.copy-format")}
               className={cn(
                 "px-0 rounded-l-none",
-                size === "md" ? "w-8" : "w-6"
+                size === "md" ? "w-8" : "w-7"
               )}
             >
               <ChevronDownIcon size={iconSize} />

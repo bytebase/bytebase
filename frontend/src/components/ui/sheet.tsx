@@ -54,7 +54,7 @@ function SheetOverlay({
 // legitimate size is needed so all consumers stay aligned.
 const sheetContentVariants = cva(
   cn(
-    "fixed inset-y-0 flex h-full flex-col bg-background shadow-lg",
+    "fixed inset-y-0 flex h-dvh flex-col border-block-border bg-background",
     "max-w-[100vw] outline-hidden",
     "transition-transform duration-200 ease-out"
   ),
@@ -62,8 +62,8 @@ const sheetContentVariants = cva(
     variants: {
       side: {
         right:
-          "right-0 data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full",
-        left: "left-0 data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full",
+          "right-0 border-l data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full",
+        left: "left-0 border-r data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full",
       },
       width: {
         navigation: "w-52",
@@ -150,7 +150,7 @@ function SheetHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-x-4 border-b border-control-border px-6 py-4",
+        "flex shrink-0 items-start justify-between gap-x-4 border-b border-control-border px-6 py-4",
         className
       )}
       {...props}
@@ -179,7 +179,7 @@ function SheetBody({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex flex-1 flex-col overflow-y-auto px-6 py-4",
+        "flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4",
         className
       )}
       {...props}
@@ -188,13 +188,13 @@ function SheetBody({ className, ...props }: ComponentProps<"div">) {
 }
 
 // ---- Footer ----
-// Sticky bottom region with a top border. Use `gap-x-2` for button groups,
+// Sticky bottom region with a top border. Use `gap-2` for button groups,
 // matching the BUTTON_SPACING_STANDARDIZATION convention.
 function SheetFooter({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex items-center justify-end gap-x-2 border-t border-control-border px-6 py-4",
+        "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-control-border px-6 py-4",
         className
       )}
       {...props}

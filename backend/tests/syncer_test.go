@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -197,7 +196,7 @@ func TestSyncerForPostgreSQL(t *testing.T) {
 	_, err = pgDB.Exec("ALTER USER bytebase WITH SUPERUSER")
 	a.NoError(err)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: "instance-syncer-postgres",
 		Instance: &v1pb.Instance{
 			Title:       "pgInstance",
@@ -206,27 +205,27 @@ func TestSyncerForPostgreSQL(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "bytebase", Password: "bytebase", Id: "admin"}},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
 	err = ctl.createDatabase(ctx, ctl.project, instance, nil /* environment */, databaseName, "bytebase")
 	a.NoError(err)
 
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
+	})
 	a.NoError(err)
-	database := databaseResp.Msg
+	database := databaseResp
 
 	// Create an issue that updates database schema.
 	ctl.changeDatabase(ctx, t, ctl.project, database, createSchema)
 
-	latestSchemaMetadataResp, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
+	latestSchemaMetadataResp, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, &v1pb.GetDatabaseMetadataRequest{
 		Name: fmt.Sprintf("%s/metadata", database.Name),
-	}))
+	})
 	a.NoError(err)
-	latestSchemaMetadata := latestSchemaMetadataResp.Msg
+	latestSchemaMetadata := latestSchemaMetadataResp
 
 	diff := cmp.Diff(wantDatabaseMetadata, latestSchemaMetadata, protocmp.Transform())
 	a.Empty(diff)

@@ -749,10 +749,11 @@ export function ProjectsPage() {
   const pageSizeOptions = getPageSizeOptions();
 
   return (
-    <WorkspacePageLayout padding="flush">
+    <WorkspacePageLayout>
       {/* Header: Search + Create */}
-      <WorkspacePageToolbar className="px-4">
+      <WorkspacePageToolbar>
         <AdvancedSearch
+          className="grow basis-64"
           params={searchParams}
           scopeOptions={scopeOptions}
           placeholder={t("project.filter-projects")}
@@ -770,7 +771,7 @@ export function ProjectsPage() {
         </PermissionGuard>
       </WorkspacePageToolbar>
 
-      <WorkspacePageContent className="overflow-x-auto border rounded-sm">
+      <WorkspacePageContent className="@container overflow-x-auto border rounded-sm">
         <ProjectTable
           className="min-w-[700px]"
           projectList={projects}

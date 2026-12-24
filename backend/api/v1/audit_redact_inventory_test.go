@@ -28,8 +28,8 @@ import (
 // "what the audit row writes down" and a new credential shows up as one line of
 // diff.
 //
-// The population is wider than the audited RPCs: WrapUnary streams every call
-// a permission check refused, so refused methods carrying no audit annotation
+// The population is wider than the audited RPCs: the interceptor streams every
+// call a permission check refused, so refused methods carrying no audit annotation
 // are in scope. Every registered Any type is in scope too,
 // since those reach the row without passing marshalAuditPayload — which is why
 // the registry is enforced at its call sites for this list to mean anything.

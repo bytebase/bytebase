@@ -4,11 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -271,7 +272,7 @@ func TestExportRefusalIsPermissionDenied(t *testing.T) {
 	require.Equal(t, connect.CodePermissionDenied, err.Code())
 	require.Equal(t, "permission denied to access resources: [instances/test/databases/db/tables/t1]", err.Message())
 
-	require.Equal(t, connect.CodeNotFound, exportConnectError(connect.NewError(connect.CodeNotFound, errors.New("missing"))).Code())
+	require.Equal(t, connect.CodeNotFound, exportConnectError(connect.NewError(connect.CodeNotFound, "missing")).Code())
 	require.Equal(t, connect.CodeInternal, exportConnectError(errors.New("driver failed")).Code())
 }
 
@@ -290,11 +291,11 @@ func TestExportRefusesNonReadOnlyStatementWithInvalidArgument(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "exporter@example.com"})
-	_, err = f.service.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(ctx, &v1pb.ExportRequest{
 		Name:      "instances/mssql/databases/db",
 		Statement: "DECLARE @n int = 1; SELECT @n",
 		Format:    v1pb.ExportFormat_CSV,
-	}))
+	})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	require.ErrorContains(t, err, "Support read-only command statements only")
 }

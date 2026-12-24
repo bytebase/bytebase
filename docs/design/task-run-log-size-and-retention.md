@@ -1,14 +1,15 @@
 # Task run log: bounded size and retention
 
-Status: implemented · 2026-12-22
+Status: implemented · 2026-12-23
 
 A migration writes two `task_run_log` rows per SQL statement, with no limit, and keeps them until
 the project or instance is deleted. One script of a million short statements leaves about 500 MB of
 log.
 
 **Fast statements are logged in groups, so the log grows with run time instead of statement count.
-Logs are still kept forever by default. A workspace can set a retention period, after which the
-statement and transaction entries of finished runs are deleted. The log stays in PostgreSQL.**
+A retention period deletes the statement and transaction entries of finished runs. Bytebase Cloud
+uses 90 days for every workspace. A self-hosted workspace sets its own, and keeps logs forever by
+default. The log stays in PostgreSQL.**
 
 ## Problem
 
@@ -177,14 +178,14 @@ into groups, and a hung statement takes longer to appear.
   positions stay those of the script. It lists the commands that hold the first 100 statements of
   each file, which can be a single group.
 
-## Part 2: Optional retention
+## Part 2: Retention
 
 ### What is deleted
 
-Nothing, until a workspace sets a retention period. After that, once a `DONE`, `FAILED` or `CANCELED`
-run is older than the period, its `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and `TRANSACTION_CONTROL`
-rows are deleted. Without the statements, a `BEGIN` followed by a `COMMIT` would look like an empty
-transaction.
+On a self-hosted server, nothing until a workspace sets a retention period. With one, once a `DONE`,
+`FAILED` or `CANCELED` run is older than the period, its `COMMAND_EXECUTE`, `COMMAND_RESPONSE` and
+`TRANSACTION_CONTROL` rows are deleted. Without the statements, a `BEGIN` followed by a `COMMIT`
+would look like an empty transaction.
 
 | Kept | Why |
 |---|---|
@@ -195,10 +196,19 @@ The period applies to existing logs too, so setting it also clears large logs wr
 Failed runs are included, because a migration that keeps failing would otherwise add to the table
 forever.
 
+### Bytebase Cloud
+
+The period is 90 days for every workspace, set in the code. All Cloud workspaces share a database
+that Bytebase runs, so how long logs stay there is the operator's decision. The setting below is
+hidden there, the API rejects changes to it, and the cleanup ignores any stored value.
+
+90 days covers a full quarter, for a problem found some time after a rollout. The first cleanup also
+clears existing logs older than that.
+
 ### Setting
 
-Add `task_run_log_retention_days` (`int32`) to `WorkspaceProfileSetting`, in the store and v1
-protos:
+On a self-hosted server, the workspace sets the period. Add `task_run_log_retention_days` (`int32`)
+to `WorkspaceProfileSetting`, in the store and v1 protos:
 
 | Value | Meaning |
 |---|---|
@@ -259,13 +269,15 @@ back runs `VACUUM FULL task_run_log` in a maintenance window, because it locks t
 ## Rollout
 
 The two parts are independent and can ship in either order or together. Part 1 comes first because
-it fixes the slow migrations and heavy reads, and needs no API change. Upgrading deletes nothing,
-because retention is off until an administrator sets it.
+it fixes the slow migrations and heavy reads, and needs no API change. Upgrading a self-hosted
+server deletes nothing, because retention is off until an administrator sets it. On Bytebase Cloud,
+the first cleanup after the upgrade deletes the entries older than 90 days.
 
 ## Alternatives
 
 | Alternative | Why not |
 |---|---|
+| Letting Cloud workspaces choose the period | Logs are kept forever by default, so most workspaces would never clean up a database they do not run. |
 | Local files | The Helm chart has persistence off by default, so logs would disappear with the pod. With several replicas, the one serving the page may not have the file. |
 | Object storage | Every self-hosted customer would need a bucket, for about 2 MB of log on a 10-hour run of fast statements. |
 | Only batching the inserts | Faster to write, but still 2 million rows to store and read. |

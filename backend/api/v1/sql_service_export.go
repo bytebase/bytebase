@@ -10,11 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/alexmullins/zip"
-	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/export"
@@ -48,13 +50,13 @@ func decideExportDestination(in exportDestinationInput) (v1pb.ExportDestination,
 		return v1pb.ExportDestination_DOWNLOAD, nil
 	case v1pb.ExportDestination_SHAREPOINT:
 	default:
-		return 0, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported export destination %v", destination))
+		return 0, connect.Errorf(connect.CodeInvalidArgument, "unsupported export destination %v", destination)
 	}
 	if !in.sharePointFeatureEnabled {
-		return 0, connect.NewError(connect.CodePermissionDenied, errors.Errorf("SharePoint export requires the %s feature", v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT))
+		return 0, connect.Errorf(connect.CodePermissionDenied, "SharePoint export requires the %s feature", v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT)
 	}
 	if in.password != "" {
-		return 0, connect.NewError(connect.CodeInvalidArgument, errors.New("password applies only to download"))
+		return 0, connect.NewError(connect.CodeInvalidArgument, "password applies only to download")
 	}
 	if in.destinationURL == "" {
 		return 0, sharePointExportError(connect.CodeFailedPrecondition, errors.New("the project has no SharePoint export destination"), sharePointReasonNotConfigured, "")
@@ -81,13 +83,13 @@ const (
 )
 
 func sharePointExportError(code connect.Code, err error, reason, folder string) *connect.Error {
-	connectErr := connect.NewError(code, err)
+	connectErr := connect.NewError(code, err.Error()).WithCause(err)
 	info := &errdetails.ErrorInfo{Reason: reason, Domain: sharePointErrorDomain}
 	if folder != "" {
 		info.Metadata = map[string]string{"folder": folder}
 	}
-	if detail, detailErr := connect.NewErrorDetail(info); detailErr == nil {
-		connectErr.AddDetail(detail)
+	if detail, detailErr := connectproto.NewErrorDetail(info); detailErr == nil {
+		connectErr = connectErr.WithDetail(detail)
 	}
 	return connectErr
 }
@@ -127,20 +129,20 @@ func (s *SQLService) prepareExportDestination(ctx context.Context, request *v1pb
 	if in.destination == v1pb.ExportDestination_SHAREPOINT {
 		policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 		}
 		in.sharePointFeatureEnabled = policy.HasFeature(v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT)
 		project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &database.ProjectID})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %q", database.ProjectID))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get project %q: %v", database.ProjectID, err).WithCause(err)
 		}
 		if project == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", database.ProjectID))
+			return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", database.ProjectID)
 		}
 		in.destinationURL = project.Setting.GetExportSetting().GetSharepoint().GetUrl()
 		exportSetting, err := s.store.GetExportSetting(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get export setting"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get export setting: %v", err).WithCause(err)
 		}
 		in.sharePointSetting = exportSetting.GetSharepoint()
 	}
@@ -206,7 +208,7 @@ func uploadSharePointExport(ctx context.Context, target *sharePointExportTarget,
 		err = errors.Wrapf(err, "the upload to SharePoint failed; some files may already exist in folder %q", folderName)
 	}
 	if errors.Is(err, context.Canceled) {
-		return "", connect.NewError(connect.CodeCanceled, err)
+		return "", connect.NewError(connect.CodeCanceled, err.Error()).WithCause(err)
 	}
 	code := connect.CodeFailedPrecondition
 	if reason == sharePointReasonRequestFailed {
@@ -503,7 +505,7 @@ func (c *zipRowConsumer) Close() error {
 func sendExport(ctx context.Context, target *sharePointExportTarget, user *store.UserMessage, database *store.DatabaseMessage, files []sharepoint.File, exportTime time.Time) (*v1pb.ExportResponse, error) {
 	exportID, err := newExportID()
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	folderName := sharePointExportFolderName(exportTime, user.Email, database.DatabaseName, exportID)
 	uri, err := uploadSharePointExport(ctx, target, folderName, files)

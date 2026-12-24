@@ -5,54 +5,93 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// GroupServiceName is the fully-qualified name of the GroupService service.
 	GroupServiceName = "bytebase.v1.GroupService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// GroupServiceGetGroupProcedure is the fully-qualified name of the GroupService's GetGroup RPC.
+	// GroupServiceGetGroupProcedure is the procedure name of the GroupService's GetGroup RPC.
 	GroupServiceGetGroupProcedure = "/bytebase.v1.GroupService/GetGroup"
-	// GroupServiceBatchGetGroupsProcedure is the fully-qualified name of the GroupService's
-	// BatchGetGroups RPC.
+	// GroupServiceBatchGetGroupsProcedure is the procedure name of the GroupService's BatchGetGroups
+	// RPC.
 	GroupServiceBatchGetGroupsProcedure = "/bytebase.v1.GroupService/BatchGetGroups"
-	// GroupServiceListGroupsProcedure is the fully-qualified name of the GroupService's ListGroups RPC.
+	// GroupServiceListGroupsProcedure is the procedure name of the GroupService's ListGroups RPC.
 	GroupServiceListGroupsProcedure = "/bytebase.v1.GroupService/ListGroups"
-	// GroupServiceSearchGroupsProcedure is the fully-qualified name of the GroupService's SearchGroups
-	// RPC.
+	// GroupServiceSearchGroupsProcedure is the procedure name of the GroupService's SearchGroups RPC.
 	GroupServiceSearchGroupsProcedure = "/bytebase.v1.GroupService/SearchGroups"
-	// GroupServiceCreateGroupProcedure is the fully-qualified name of the GroupService's CreateGroup
-	// RPC.
+	// GroupServiceCreateGroupProcedure is the procedure name of the GroupService's CreateGroup RPC.
 	GroupServiceCreateGroupProcedure = "/bytebase.v1.GroupService/CreateGroup"
-	// GroupServiceUpdateGroupProcedure is the fully-qualified name of the GroupService's UpdateGroup
-	// RPC.
+	// GroupServiceUpdateGroupProcedure is the procedure name of the GroupService's UpdateGroup RPC.
 	GroupServiceUpdateGroupProcedure = "/bytebase.v1.GroupService/UpdateGroup"
-	// GroupServiceDeleteGroupProcedure is the fully-qualified name of the GroupService's DeleteGroup
-	// RPC.
+	// GroupServiceDeleteGroupProcedure is the procedure name of the GroupService's DeleteGroup RPC.
 	GroupServiceDeleteGroupProcedure = "/bytebase.v1.GroupService/DeleteGroup"
+)
+
+var (
+	groupServiceGetGroupSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods().ByName("GetGroup"),
+			Procedure:  GroupServiceGetGroupProcedure,
+		}
+	})
+	groupServiceBatchGetGroupsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods().ByName("BatchGetGroups"),
+			Procedure:  GroupServiceBatchGetGroupsProcedure,
+		}
+	})
+	groupServiceListGroupsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods().ByName("ListGroups"),
+			Procedure:  GroupServiceListGroupsProcedure,
+		}
+	})
+	groupServiceSearchGroupsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods().ByName("SearchGroups"),
+			Procedure:  GroupServiceSearchGroupsProcedure,
+		}
+	})
+	groupServiceCreateGroupSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods().ByName("CreateGroup"),
+			Procedure:  GroupServiceCreateGroupProcedure,
+		}
+	})
+	groupServiceUpdateGroupSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods().ByName("UpdateGroup"),
+			Procedure:  GroupServiceUpdateGroupProcedure,
+		}
+	})
+	groupServiceDeleteGroupSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods().ByName("DeleteGroup"),
+			Procedure:  GroupServiceDeleteGroupProcedure,
+		}
+	})
 )
 
 // GroupServiceClient is a client for the bytebase.v1.GroupService service.
@@ -60,133 +99,37 @@ type GroupServiceClient interface {
 	// Gets a group by name.
 	// Group members or users with bb.groups.get permission can get the group.
 	// Permissions required: bb.groups.get OR caller is the group member
-	GetGroup(context.Context, *connect.Request[v1.GetGroupRequest]) (*connect.Response[v1.Group], error)
+	GetGroup(context.Context, *v1.GetGroupRequest) (*v1.Group, error)
 	// Gets multiple groups in a single request.
 	// Group members or users with bb.groups.get permission can get the group.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.groups.get OR caller is the group member
-	BatchGetGroups(context.Context, *connect.Request[v1.BatchGetGroupsRequest]) (*connect.Response[v1.BatchGetGroupsResponse], error)
+	BatchGetGroups(context.Context, *v1.BatchGetGroupsRequest) (*v1.BatchGetGroupsResponse, error)
 	// Lists all groups in the workspace.
 	// Permissions required: bb.groups.list
-	ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error)
+	ListGroups(context.Context, *v1.ListGroupsRequest) (*v1.ListGroupsResponse, error)
 	// Searches the groups the caller can read: every group with the bb.groups.get
 	// permission, otherwise the groups the caller is a member of. A group the
 	// caller cannot read is left out, as if it did not exist.
 	// Permissions required: bb.groups.get OR caller is the group member
-	SearchGroups(context.Context, *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error)
+	SearchGroups(context.Context, *v1.SearchGroupsRequest) (*v1.SearchGroupsResponse, error)
 	// Creates a new group.
 	// Permissions required: bb.groups.create
-	CreateGroup(context.Context, *connect.Request[v1.CreateGroupRequest]) (*connect.Response[v1.Group], error)
+	CreateGroup(context.Context, *v1.CreateGroupRequest) (*v1.Group, error)
 	// Updates a group. Group owners or users with bb.groups.update permission can update.
 	// Permissions required: bb.groups.update OR caller is group owner
 	// When allow_missing=true, also requires: bb.groups.create
-	UpdateGroup(context.Context, *connect.Request[v1.UpdateGroupRequest]) (*connect.Response[v1.Group], error)
+	UpdateGroup(context.Context, *v1.UpdateGroupRequest) (*v1.Group, error)
 	// Deletes a group. Group owners or users with bb.groups.delete permission can delete.
 	// Permissions required: bb.groups.delete OR caller is group owner
-	DeleteGroup(context.Context, *connect.Request[v1.DeleteGroupRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteGroup(context.Context, *v1.DeleteGroupRequest) (*emptypb.Empty, error)
 }
 
-// NewGroupServiceClient constructs a client for the bytebase.v1.GroupService service. By default,
-// it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and
-// sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC()
-// or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewGroupServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) GroupServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	groupServiceMethods := v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods()
-	return &groupServiceClient{
-		getGroup: connect.NewClient[v1.GetGroupRequest, v1.Group](
-			httpClient,
-			baseURL+GroupServiceGetGroupProcedure,
-			connect.WithSchema(groupServiceMethods.ByName("GetGroup")),
-			connect.WithClientOptions(opts...),
-		),
-		batchGetGroups: connect.NewClient[v1.BatchGetGroupsRequest, v1.BatchGetGroupsResponse](
-			httpClient,
-			baseURL+GroupServiceBatchGetGroupsProcedure,
-			connect.WithSchema(groupServiceMethods.ByName("BatchGetGroups")),
-			connect.WithClientOptions(opts...),
-		),
-		listGroups: connect.NewClient[v1.ListGroupsRequest, v1.ListGroupsResponse](
-			httpClient,
-			baseURL+GroupServiceListGroupsProcedure,
-			connect.WithSchema(groupServiceMethods.ByName("ListGroups")),
-			connect.WithClientOptions(opts...),
-		),
-		searchGroups: connect.NewClient[v1.SearchGroupsRequest, v1.SearchGroupsResponse](
-			httpClient,
-			baseURL+GroupServiceSearchGroupsProcedure,
-			connect.WithSchema(groupServiceMethods.ByName("SearchGroups")),
-			connect.WithClientOptions(opts...),
-		),
-		createGroup: connect.NewClient[v1.CreateGroupRequest, v1.Group](
-			httpClient,
-			baseURL+GroupServiceCreateGroupProcedure,
-			connect.WithSchema(groupServiceMethods.ByName("CreateGroup")),
-			connect.WithClientOptions(opts...),
-		),
-		updateGroup: connect.NewClient[v1.UpdateGroupRequest, v1.Group](
-			httpClient,
-			baseURL+GroupServiceUpdateGroupProcedure,
-			connect.WithSchema(groupServiceMethods.ByName("UpdateGroup")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteGroup: connect.NewClient[v1.DeleteGroupRequest, emptypb.Empty](
-			httpClient,
-			baseURL+GroupServiceDeleteGroupProcedure,
-			connect.WithSchema(groupServiceMethods.ByName("DeleteGroup")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// groupServiceClient implements GroupServiceClient.
-type groupServiceClient struct {
-	getGroup       *connect.Client[v1.GetGroupRequest, v1.Group]
-	batchGetGroups *connect.Client[v1.BatchGetGroupsRequest, v1.BatchGetGroupsResponse]
-	listGroups     *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
-	searchGroups   *connect.Client[v1.SearchGroupsRequest, v1.SearchGroupsResponse]
-	createGroup    *connect.Client[v1.CreateGroupRequest, v1.Group]
-	updateGroup    *connect.Client[v1.UpdateGroupRequest, v1.Group]
-	deleteGroup    *connect.Client[v1.DeleteGroupRequest, emptypb.Empty]
-}
-
-// GetGroup calls bytebase.v1.GroupService.GetGroup.
-func (c *groupServiceClient) GetGroup(ctx context.Context, req *connect.Request[v1.GetGroupRequest]) (*connect.Response[v1.Group], error) {
-	return c.getGroup.CallUnary(ctx, req)
-}
-
-// BatchGetGroups calls bytebase.v1.GroupService.BatchGetGroups.
-func (c *groupServiceClient) BatchGetGroups(ctx context.Context, req *connect.Request[v1.BatchGetGroupsRequest]) (*connect.Response[v1.BatchGetGroupsResponse], error) {
-	return c.batchGetGroups.CallUnary(ctx, req)
-}
-
-// ListGroups calls bytebase.v1.GroupService.ListGroups.
-func (c *groupServiceClient) ListGroups(ctx context.Context, req *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error) {
-	return c.listGroups.CallUnary(ctx, req)
-}
-
-// SearchGroups calls bytebase.v1.GroupService.SearchGroups.
-func (c *groupServiceClient) SearchGroups(ctx context.Context, req *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error) {
-	return c.searchGroups.CallUnary(ctx, req)
-}
-
-// CreateGroup calls bytebase.v1.GroupService.CreateGroup.
-func (c *groupServiceClient) CreateGroup(ctx context.Context, req *connect.Request[v1.CreateGroupRequest]) (*connect.Response[v1.Group], error) {
-	return c.createGroup.CallUnary(ctx, req)
-}
-
-// UpdateGroup calls bytebase.v1.GroupService.UpdateGroup.
-func (c *groupServiceClient) UpdateGroup(ctx context.Context, req *connect.Request[v1.UpdateGroupRequest]) (*connect.Response[v1.Group], error) {
-	return c.updateGroup.CallUnary(ctx, req)
-}
-
-// DeleteGroup calls bytebase.v1.GroupService.DeleteGroup.
-func (c *groupServiceClient) DeleteGroup(ctx context.Context, req *connect.Request[v1.DeleteGroupRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteGroup.CallUnary(ctx, req)
+// NewGroupServiceClient constructs a client for the bytebase.v1.GroupService service. Multiple
+// service clients may share a single connect.Client.
+func NewGroupServiceClient(client *connect.Client) GroupServiceClient {
+	return &groupServiceClient{client: client}
 }
 
 // GroupServiceHandler is an implementation of the bytebase.v1.GroupService service.
@@ -194,131 +137,221 @@ type GroupServiceHandler interface {
 	// Gets a group by name.
 	// Group members or users with bb.groups.get permission can get the group.
 	// Permissions required: bb.groups.get OR caller is the group member
-	GetGroup(context.Context, *connect.Request[v1.GetGroupRequest]) (*connect.Response[v1.Group], error)
+	GetGroup(context.Context, *v1.GetGroupRequest) (*v1.Group, error)
 	// Gets multiple groups in a single request.
 	// Group members or users with bb.groups.get permission can get the group.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.groups.get OR caller is the group member
-	BatchGetGroups(context.Context, *connect.Request[v1.BatchGetGroupsRequest]) (*connect.Response[v1.BatchGetGroupsResponse], error)
+	BatchGetGroups(context.Context, *v1.BatchGetGroupsRequest) (*v1.BatchGetGroupsResponse, error)
 	// Lists all groups in the workspace.
 	// Permissions required: bb.groups.list
-	ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error)
+	ListGroups(context.Context, *v1.ListGroupsRequest) (*v1.ListGroupsResponse, error)
 	// Searches the groups the caller can read: every group with the bb.groups.get
 	// permission, otherwise the groups the caller is a member of. A group the
 	// caller cannot read is left out, as if it did not exist.
 	// Permissions required: bb.groups.get OR caller is the group member
-	SearchGroups(context.Context, *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error)
+	SearchGroups(context.Context, *v1.SearchGroupsRequest) (*v1.SearchGroupsResponse, error)
 	// Creates a new group.
 	// Permissions required: bb.groups.create
-	CreateGroup(context.Context, *connect.Request[v1.CreateGroupRequest]) (*connect.Response[v1.Group], error)
+	CreateGroup(context.Context, *v1.CreateGroupRequest) (*v1.Group, error)
 	// Updates a group. Group owners or users with bb.groups.update permission can update.
 	// Permissions required: bb.groups.update OR caller is group owner
 	// When allow_missing=true, also requires: bb.groups.create
-	UpdateGroup(context.Context, *connect.Request[v1.UpdateGroupRequest]) (*connect.Response[v1.Group], error)
+	UpdateGroup(context.Context, *v1.UpdateGroupRequest) (*v1.Group, error)
 	// Deletes a group. Group owners or users with bb.groups.delete permission can delete.
 	// Permissions required: bb.groups.delete OR caller is group owner
-	DeleteGroup(context.Context, *connect.Request[v1.DeleteGroupRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteGroup(context.Context, *v1.DeleteGroupRequest) (*emptypb.Empty, error)
 }
 
-// NewGroupServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewGroupServiceHandler(svc GroupServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	groupServiceMethods := v1.File_v1_group_service_proto.Services().ByName("GroupService").Methods()
-	groupServiceGetGroupHandler := connect.NewUnaryHandler(
-		GroupServiceGetGroupProcedure,
-		svc.GetGroup,
-		connect.WithSchema(groupServiceMethods.ByName("GetGroup")),
-		connect.WithHandlerOptions(opts...),
+// RegisterGroupServiceHandler registers svc as the bytebase.v1.GroupService implementation on
+// server.
+func RegisterGroupServiceHandler(server *connect.Server, svc GroupServiceHandler) {
+	adapter := groupServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: groupServiceGetGroupSpec(), Handler: adapter.getGroup},
+		connect.Method{Spec: groupServiceBatchGetGroupsSpec(), Handler: adapter.batchGetGroups},
+		connect.Method{Spec: groupServiceListGroupsSpec(), Handler: adapter.listGroups},
+		connect.Method{Spec: groupServiceSearchGroupsSpec(), Handler: adapter.searchGroups},
+		connect.Method{Spec: groupServiceCreateGroupSpec(), Handler: adapter.createGroup},
+		connect.Method{Spec: groupServiceUpdateGroupSpec(), Handler: adapter.updateGroup},
+		connect.Method{Spec: groupServiceDeleteGroupSpec(), Handler: adapter.deleteGroup},
 	)
-	groupServiceBatchGetGroupsHandler := connect.NewUnaryHandler(
-		GroupServiceBatchGetGroupsProcedure,
-		svc.BatchGetGroups,
-		connect.WithSchema(groupServiceMethods.ByName("BatchGetGroups")),
-		connect.WithHandlerOptions(opts...),
-	)
-	groupServiceListGroupsHandler := connect.NewUnaryHandler(
-		GroupServiceListGroupsProcedure,
-		svc.ListGroups,
-		connect.WithSchema(groupServiceMethods.ByName("ListGroups")),
-		connect.WithHandlerOptions(opts...),
-	)
-	groupServiceSearchGroupsHandler := connect.NewUnaryHandler(
-		GroupServiceSearchGroupsProcedure,
-		svc.SearchGroups,
-		connect.WithSchema(groupServiceMethods.ByName("SearchGroups")),
-		connect.WithHandlerOptions(opts...),
-	)
-	groupServiceCreateGroupHandler := connect.NewUnaryHandler(
-		GroupServiceCreateGroupProcedure,
-		svc.CreateGroup,
-		connect.WithSchema(groupServiceMethods.ByName("CreateGroup")),
-		connect.WithHandlerOptions(opts...),
-	)
-	groupServiceUpdateGroupHandler := connect.NewUnaryHandler(
-		GroupServiceUpdateGroupProcedure,
-		svc.UpdateGroup,
-		connect.WithSchema(groupServiceMethods.ByName("UpdateGroup")),
-		connect.WithHandlerOptions(opts...),
-	)
-	groupServiceDeleteGroupHandler := connect.NewUnaryHandler(
-		GroupServiceDeleteGroupProcedure,
-		svc.DeleteGroup,
-		connect.WithSchema(groupServiceMethods.ByName("DeleteGroup")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.GroupService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case GroupServiceGetGroupProcedure:
-			groupServiceGetGroupHandler.ServeHTTP(w, r)
-		case GroupServiceBatchGetGroupsProcedure:
-			groupServiceBatchGetGroupsHandler.ServeHTTP(w, r)
-		case GroupServiceListGroupsProcedure:
-			groupServiceListGroupsHandler.ServeHTTP(w, r)
-		case GroupServiceSearchGroupsProcedure:
-			groupServiceSearchGroupsHandler.ServeHTTP(w, r)
-		case GroupServiceCreateGroupProcedure:
-			groupServiceCreateGroupHandler.ServeHTTP(w, r)
-		case GroupServiceUpdateGroupProcedure:
-			groupServiceUpdateGroupHandler.ServeHTTP(w, r)
-		case GroupServiceDeleteGroupProcedure:
-			groupServiceDeleteGroupHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedGroupServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedGroupServiceHandler struct{}
 
-func (UnimplementedGroupServiceHandler) GetGroup(context.Context, *connect.Request[v1.GetGroupRequest]) (*connect.Response[v1.Group], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.GetGroup is not implemented"))
+func (UnimplementedGroupServiceHandler) GetGroup(context.Context, *v1.GetGroupRequest) (*v1.Group, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.GroupService.GetGroup is not implemented")
 }
 
-func (UnimplementedGroupServiceHandler) BatchGetGroups(context.Context, *connect.Request[v1.BatchGetGroupsRequest]) (*connect.Response[v1.BatchGetGroupsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.BatchGetGroups is not implemented"))
+func (UnimplementedGroupServiceHandler) BatchGetGroups(context.Context, *v1.BatchGetGroupsRequest) (*v1.BatchGetGroupsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.GroupService.BatchGetGroups is not implemented")
 }
 
-func (UnimplementedGroupServiceHandler) ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.ListGroups is not implemented"))
+func (UnimplementedGroupServiceHandler) ListGroups(context.Context, *v1.ListGroupsRequest) (*v1.ListGroupsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.GroupService.ListGroups is not implemented")
 }
 
-func (UnimplementedGroupServiceHandler) SearchGroups(context.Context, *connect.Request[v1.SearchGroupsRequest]) (*connect.Response[v1.SearchGroupsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.SearchGroups is not implemented"))
+func (UnimplementedGroupServiceHandler) SearchGroups(context.Context, *v1.SearchGroupsRequest) (*v1.SearchGroupsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.GroupService.SearchGroups is not implemented")
 }
 
-func (UnimplementedGroupServiceHandler) CreateGroup(context.Context, *connect.Request[v1.CreateGroupRequest]) (*connect.Response[v1.Group], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.CreateGroup is not implemented"))
+func (UnimplementedGroupServiceHandler) CreateGroup(context.Context, *v1.CreateGroupRequest) (*v1.Group, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.GroupService.CreateGroup is not implemented")
 }
 
-func (UnimplementedGroupServiceHandler) UpdateGroup(context.Context, *connect.Request[v1.UpdateGroupRequest]) (*connect.Response[v1.Group], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.UpdateGroup is not implemented"))
+func (UnimplementedGroupServiceHandler) UpdateGroup(context.Context, *v1.UpdateGroupRequest) (*v1.Group, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.GroupService.UpdateGroup is not implemented")
 }
 
-func (UnimplementedGroupServiceHandler) DeleteGroup(context.Context, *connect.Request[v1.DeleteGroupRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.GroupService.DeleteGroup is not implemented"))
+func (UnimplementedGroupServiceHandler) DeleteGroup(context.Context, *v1.DeleteGroupRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.GroupService.DeleteGroup is not implemented")
+}
+
+type groupServiceClient struct {
+	client *connect.Client
+}
+
+func (c *groupServiceClient) GetGroup(ctx context.Context, req *v1.GetGroupRequest) (*v1.Group, error) {
+	var res v1.Group
+	if err := c.client.CallUnary(ctx, groupServiceGetGroupSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *groupServiceClient) BatchGetGroups(ctx context.Context, req *v1.BatchGetGroupsRequest) (*v1.BatchGetGroupsResponse, error) {
+	var res v1.BatchGetGroupsResponse
+	if err := c.client.CallUnary(ctx, groupServiceBatchGetGroupsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *groupServiceClient) ListGroups(ctx context.Context, req *v1.ListGroupsRequest) (*v1.ListGroupsResponse, error) {
+	var res v1.ListGroupsResponse
+	if err := c.client.CallUnary(ctx, groupServiceListGroupsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *groupServiceClient) SearchGroups(ctx context.Context, req *v1.SearchGroupsRequest) (*v1.SearchGroupsResponse, error) {
+	var res v1.SearchGroupsResponse
+	if err := c.client.CallUnary(ctx, groupServiceSearchGroupsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *groupServiceClient) CreateGroup(ctx context.Context, req *v1.CreateGroupRequest) (*v1.Group, error) {
+	var res v1.Group
+	if err := c.client.CallUnary(ctx, groupServiceCreateGroupSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *groupServiceClient) UpdateGroup(ctx context.Context, req *v1.UpdateGroupRequest) (*v1.Group, error) {
+	var res v1.Group
+	if err := c.client.CallUnary(ctx, groupServiceUpdateGroupSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *groupServiceClient) DeleteGroup(ctx context.Context, req *v1.DeleteGroupRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, groupServiceDeleteGroupSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type groupServiceHandler struct{ svc GroupServiceHandler }
+
+func (h groupServiceHandler) getGroup(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetGroupRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetGroup(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h groupServiceHandler) batchGetGroups(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchGetGroupsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchGetGroups(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h groupServiceHandler) listGroups(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListGroupsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListGroups(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h groupServiceHandler) searchGroups(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchGroupsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchGroups(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h groupServiceHandler) createGroup(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateGroupRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateGroup(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h groupServiceHandler) updateGroup(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateGroupRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateGroup(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h groupServiceHandler) deleteGroup(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteGroupRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteGroup(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

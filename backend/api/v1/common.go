@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -260,10 +260,10 @@ func parseLimitAndOffset(size *pageSize) (*pageOffset, error) {
 	if size.token != "" {
 		var token storepb.PageToken
 		if err := unmarshalPageToken(size.token, &token); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid page token"))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid page token: %v", err).WithCause(err)
 		}
 		if token.Limit < 0 {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("page size cannot be negative"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "page size cannot be negative")
 		}
 		offset.limit = int(size.limit)
 		offset.offset = int(token.Offset)

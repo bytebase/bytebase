@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pkg/errors"
@@ -53,13 +52,13 @@ func (ctl *controller) createDatabase(ctx context.Context, project *v1pb.Project
 		database.Environment = &environment.Name
 		paths = append(paths, "environment")
 	}
-	if _, err := ctl.databaseServiceClient.UpdateDatabase(ctx, connect.NewRequest(&v1pb.UpdateDatabaseRequest{
+	if _, err := ctl.databaseServiceClient.UpdateDatabase(ctx, &v1pb.UpdateDatabaseRequest{
 		Database:   database,
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: paths},
-	})); err != nil {
+	}); err != nil {
 		return err
 	}
-	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{Name: database.Name}))
+	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{Name: database.Name})
 	return err
 }
 
@@ -83,7 +82,7 @@ func (ctl *controller) createDatabaseByRollout(ctx context.Context, project *v1p
 		environmentName = environment.Name
 	}
 
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Specs: []*v1pb.Plan_Spec{
@@ -102,28 +101,28 @@ func (ctl *controller) createDatabaseByRollout(ctx context.Context, project *v1p
 				},
 			},
 		},
-	}))
+	})
 	if err != nil {
 		return err
 	}
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: project.Name,
 		Issue: &v1pb.Issue{
 			Title:       fmt.Sprintf("create database %q", databaseName),
 			Description: fmt.Sprintf("This creates a database %q.", databaseName),
-			Plan:        planResp.Msg.Name,
+			Plan:        planResp.Name,
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 		},
-	}))
+	})
 	if err != nil {
 		return err
 	}
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{Parent: planResp.Msg.Name}))
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{Parent: planResp.Name})
 	if err != nil {
 		return err
 	}
 
-	return ctl.waitRollout(ctx, issueResp.Msg.Name, rolloutResp.Msg.Name)
+	return ctl.waitRollout(ctx, issueResp.Name, rolloutResp.Name)
 }
 
 // allowLastPlanEditorApproval opts the project into approving a plan its own
@@ -131,35 +130,35 @@ func (ctl *controller) createDatabaseByRollout(ctx context.Context, project *v1p
 // tests go on to approve their own plans; production projects keep the
 // restrictive default.
 func (ctl *controller) allowLastPlanEditorApproval(ctx context.Context, project *v1pb.Project) error {
-	_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:                        project.Name,
 			AllowLastPlanEditorApproval: true,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_last_plan_editor_approval"}},
-	}))
+	})
 	return err
 }
 
 // allowJustInTimeAccess opts the project into just-in-time access, which
 // CreateAccessGrant requires.
 func (ctl *controller) allowJustInTimeAccess(ctx context.Context, project *v1pb.Project) error {
-	_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:                  project.Name,
 			AllowJustInTimeAccess: true,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_just_in_time_access"}},
-	}))
+	})
 	return err
 }
 
 // allowRequestRole lets members file role requests in the project.
 func (ctl *controller) allowRequestRole(ctx context.Context, projectName string) error {
-	_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project:    &v1pb.Project{Name: projectName, AllowRequestRole: true},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_request_role"}},
-	}))
+	})
 	return err
 }
 
@@ -200,17 +199,17 @@ func (ctl *controller) registerDatabase(ctx context.Context, instance *v1pb.Inst
 		syncList.databases = append(syncList.databases, databaseName)
 	}
 	if instance.GetSyncDatabases() != nil {
-		if _, err := ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+		if _, err := ctl.instanceServiceClient.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 			Instance: &v1pb.Instance{
 				Name:          instance.Name,
 				SyncDatabases: &v1pb.SyncDatabases{Databases: slices.Clone(syncList.databases)},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"sync_databases"}},
-		})); err != nil {
+		}); err != nil {
 			return err
 		}
 	}
-	_, err := ctl.instanceServiceClient.SyncInstance(ctx, connect.NewRequest(&v1pb.SyncInstanceRequest{Name: instance.Name}))
+	_, err := ctl.instanceServiceClient.SyncInstance(ctx, &v1pb.SyncInstanceRequest{Name: instance.Name})
 	return err
 }
 
@@ -230,12 +229,12 @@ func (ctl *controller) waitDatabaseRegistered(ctx context.Context, instance *v1p
 		if err := ctl.registerDatabase(ctx, instance, databaseName); err != nil {
 			return err
 		}
-		resp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: name}))
+		resp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: name})
 		switch {
 		case err != nil:
 			last = err
-		case resp.Msg.State != v1pb.State_ACTIVE:
-			last = errors.Errorf("database %s is %s", name, resp.Msg.State)
+		case resp.State != v1pb.State_ACTIVE:
+			last = errors.Errorf("database %s is %s", name, resp.State)
 		default:
 			return nil
 		}
@@ -255,18 +254,18 @@ func (ctl *controller) waitSchemaDump(ctx context.Context, databaseName, want st
 	timeout := time.After(30 * time.Second)
 
 	for {
-		if _, err := ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{
+		if _, err := ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{
 			Name: databaseName,
-		})); err != nil {
+		}); err != nil {
 			return "", err
 		}
-		resp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
+		resp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, &v1pb.GetDatabaseSchemaRequest{
 			Name: fmt.Sprintf("%s/schema", databaseName),
-		}))
+		})
 		if err != nil {
 			return "", err
 		}
-		dump := resp.Msg.Schema
+		dump := resp.Schema
 		if strings.Contains(dump, want) {
 			return dump, nil
 		}

@@ -15,8 +15,8 @@ import { cn } from "@/lib/utils";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
 import {
   type ControlSize,
-  controlMinHeightStyle,
-  controlSizeStyle,
+  controlSize,
+  controlTriggerStyle,
   menuRowStateClassName,
   menuRowStyle,
   overlaySurfaceClassName,
@@ -117,9 +117,9 @@ function Select<Value, Multiple extends boolean | undefined = false>(
 // ---- Trigger ----
 const selectTriggerVariants = cva(
   cn(
-    "inline-flex items-center justify-between gap-1 rounded-xs border border-control-outline bg-background text-control whitespace-nowrap",
+    "inline-flex items-center justify-between rounded-xs border border-control-outline bg-background text-control whitespace-nowrap",
     "cursor-pointer",
-    "hover:bg-control-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent",
+    "hover:bg-control-bg field-focus",
     "disabled:pointer-events-none disabled:opacity-50"
   )
 );
@@ -138,9 +138,7 @@ function SelectTrigger({
 }: SelectTriggerProps) {
   const context = useContext(SelectContext);
   const multiple = !!context?.multiple;
-  const stylexProps = stylex.props(
-    multiple ? controlMinHeightStyle(size) : controlSizeStyle(size)
-  );
+  const stylexProps = stylex.props(controlTriggerStyle(size, multiple));
   return (
     <SelectContext.Provider
       value={
@@ -165,7 +163,10 @@ function SelectTrigger({
       >
         {children}
         <BaseSelect.Icon>
-          <ChevronDown className="size-3.5 opacity-50 shrink-0" />
+          <ChevronDown
+            size={controlSize[size].iconSize}
+            className="opacity-50 shrink-0"
+          />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
     </SelectContext.Provider>
@@ -182,7 +183,15 @@ function SelectValue({
   const { t } = useTranslation();
   if (!context?.multiple || children != null) {
     return (
-      <BaseSelect.Value {...props} className={className}>
+      <BaseSelect.Value
+        {...props}
+        className={(state) =>
+          cn(
+            "min-w-0 truncate",
+            typeof className === "function" ? className(state) : className
+          )
+        }
+      >
         {children}
       </BaseSelect.Value>
     );
@@ -265,7 +274,7 @@ function SelectContent({
         <BaseSelect.Popup
           ref={ref}
           className={cn(
-            "min-w-(--anchor-width)",
+            "min-w-[min(var(--anchor-width),var(--available-width))]",
             overlaySurfaceClassName,
             className
           )}

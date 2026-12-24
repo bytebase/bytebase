@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -19,7 +19,7 @@ import (
 // setMaximumRequestExpiration sets the workspace-level maximum request expiration cap.
 // Passing nil clears the cap.
 func (ctl *controller) setMaximumRequestExpiration(ctx context.Context, d *durationpb.Duration) error {
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_WORKSPACE_PROFILE.String(),
@@ -34,14 +34,14 @@ func (ctl *controller) setMaximumRequestExpiration(ctx context.Context, d *durat
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"value.workspace_profile.maximum_request_expiration"},
 		},
-	}))
+	})
 	return err
 }
 
 // setMaximumRoleExpiration sets the workspace-level maximum role expiration cap.
 // Passing nil clears the cap.
 func (ctl *controller) setMaximumRoleExpiration(ctx context.Context, d *durationpb.Duration) error {
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_WORKSPACE_PROFILE.String(),
@@ -56,7 +56,7 @@ func (ctl *controller) setMaximumRoleExpiration(ctx context.Context, d *duration
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"value.workspace_profile.maximum_role_expiration"},
 		},
-	}))
+	})
 	return err
 }
 
@@ -72,8 +72,8 @@ func TestRoleGrantMaximumExpiration(t *testing.T) {
 	// Cap request expiration to 7 days.
 	a.NoError(ctl.setMaximumRequestExpiration(ctx, durationpb.New(7*24*time.Hour)))
 
-	newRoleGrantIssue := func(condition string) *connect.Request[v1pb.CreateIssueRequest] {
-		return connect.NewRequest(&v1pb.CreateIssueRequest{
+	newRoleGrantIssue := func(condition string) *v1pb.CreateIssueRequest {
+		return &v1pb.CreateIssueRequest{
 			Parent: ctl.project.Name,
 			Issue: &v1pb.Issue{
 				Title: "Request projectDeveloper role",
@@ -84,7 +84,7 @@ func TestRoleGrantMaximumExpiration(t *testing.T) {
 					Condition: &expr.Expr{Expression: condition},
 				},
 			},
-		})
+		}
 	}
 
 	// Request expiration does not cap role grants.
@@ -137,54 +137,54 @@ func TestSetIamPolicyMaximumRoleExpiration(t *testing.T) {
 		}
 	}
 
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	policy := policyResp.Msg
+	policy := policyResp
 
 	// Request expiration does not cap direct role grants.
 	a.NoError(ctl.setMaximumRequestExpiration(ctx, durationpb.New(7*24*time.Hour)))
 	policy.Bindings = append(policy.Bindings, newProjectDeveloperBinding(30))
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: ctl.project.Name,
 		Policy:   policy,
-	}))
+	})
 	a.NoError(err, "direct role grant expiration should ignore the request expiration cap")
 
-	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	policy = policyResp.Msg
+	policy = policyResp
 
 	// Role expiration caps direct role grants.
 	a.NoError(ctl.setMaximumRoleExpiration(ctx, durationpb.New(7*24*time.Hour)))
 	policy.Bindings = append(policy.Bindings, newProjectDeveloperBinding(31))
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: ctl.project.Name,
 		Policy:   policy,
-	}))
+	})
 	a.Error(err, "direct role grant expiration should respect the role expiration cap")
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
 	// The 30-day binding was stored before the cap. Sent back as it was, it
 	// still saves; a member added to it meets the cap.
-	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: ctl.project.Name,
-		Policy:   policyResp.Msg,
-	}))
+		Policy:   policyResp,
+	})
 	a.NoError(err, "a policy sent back as it was stored should save")
 
-	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	policy = policyResp.Msg
+	policy = policyResp
 	grown := false
 	for _, binding := range policy.Bindings {
 		if binding.Role == "roles/projectDeveloper" && binding.GetCondition().GetExpression() != "" && len(binding.Members) == 1 && binding.Members[0] == "user:demo@example.com" {
@@ -193,10 +193,10 @@ func TestSetIamPolicyMaximumRoleExpiration(t *testing.T) {
 		}
 	}
 	a.True(grown)
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: ctl.project.Name,
 		Policy:   policy,
-	}))
+	})
 	a.Error(err, "a member added to a stored binding should respect the role expiration cap")
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 }
@@ -215,7 +215,7 @@ func TestAccessGrantMaximumExpiration(t *testing.T) {
 	// Cap role expiration to 7 days.
 	a.NoError(ctl.setMaximumRequestExpiration(ctx, durationpb.New(7*24*time.Hour)))
 
-	newAccessGrant := func(exp any) *connect.Request[v1pb.CreateAccessGrantRequest] {
+	newAccessGrant := func(exp any) *v1pb.CreateAccessGrantRequest {
 		ag := &v1pb.AccessGrant{
 			Creator: ctl.principalName,
 			Targets: []string{target},
@@ -230,10 +230,10 @@ func TestAccessGrantMaximumExpiration(t *testing.T) {
 		default:
 			// No expiration set.
 		}
-		return connect.NewRequest(&v1pb.CreateAccessGrantRequest{
+		return &v1pb.CreateAccessGrantRequest{
 			Parent:      ctl.project.Name,
 			AccessGrant: ag,
-		})
+		}
 	}
 
 	// ttl within the cap (1 day): allowed.

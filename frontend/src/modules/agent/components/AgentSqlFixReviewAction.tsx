@@ -44,7 +44,7 @@ import {
 } from "../logic/sqlFix";
 import type { AgentResponseAction } from "../logic/types";
 import { type AgentState, useAgentStore } from "../store/agent";
-import { AgentActionGroup } from "./AgentActionGroup";
+import { AgentActionGroup, agentDecisionClassName } from "./AgentActionGroup";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
   AgentDialog,
@@ -550,17 +550,14 @@ export function AgentSqlFixReviewAction({
                 render={
                   <Button
                     appearance="outline"
-                    className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                    className={agentDecisionClassName}
                   />
                 }
               >
                 {t(canApply ? "common.cancel" : "common.close")}
               </AgentDialogClose>
               {canApply ? (
-                <Button
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
-                  onClick={apply}
-                >
+                <Button className={agentDecisionClassName} onClick={apply}>
                   <Check size={controlSize.md.iconSize} />
                   {t("agent.sql-fix.apply")}
                 </Button>
@@ -569,7 +566,7 @@ export function AgentSqlFixReviewAction({
                   aria-describedby={
                     status !== "ready" ? dialogReasonId : undefined
                   }
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={!available || revealing}
                   onClick={() => {
                     void recover();
@@ -583,7 +580,7 @@ export function AgentSqlFixReviewAction({
                   status === "apply-failed" ||
                   status === "open-failed") ? (
                 <Button
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={!available || revealing}
                   onClick={() => review()}
                 >

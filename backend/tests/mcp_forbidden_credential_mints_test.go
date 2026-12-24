@@ -11,7 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -27,14 +28,14 @@ import (
 // keeps an empty result meaningful.
 func mcpAuditRows(ctx context.Context, t *testing.T, ctl *controller, workspace, method string) []*v1pb.AuditLog {
 	t.Helper()
-	resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent:  workspace,
 		Filter:  `method == "` + method + `"`,
 		OrderBy: "create_time desc",
-	}))
+	})
 	require.NoError(t, err)
 	var rows []*v1pb.AuditLog
-	for _, row := range resp.Msg.AuditLogs {
+	for _, row := range resp.AuditLogs {
 		if row.McpDelegation != nil {
 			rows = append(rows, row)
 		}
@@ -103,37 +104,37 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceName := workspace.Msg.Name
+	workspaceName := workspace.Name
 
 	// A service account the session did not create, so the re-key probe is
 	// about taking over an existing privileged principal rather than about
 	// finishing a creation it just made.
 	const existingSAID = "ci-deployer"
-	existing, err := ctl.serviceAccountServiceClient.CreateServiceAccount(ctx, connect.NewRequest(&v1pb.CreateServiceAccountRequest{
+	existing, err := ctl.serviceAccountServiceClient.CreateServiceAccount(ctx, &v1pb.CreateServiceAccountRequest{
 		Parent:           workspaceName,
 		ServiceAccountId: existingSAID,
 		ServiceAccount:   &v1pb.ServiceAccount{Title: "ci deployer"},
-	}))
+	})
 	a.NoError(err)
-	a.True(strings.HasPrefix(existing.Msg.ServiceKey, "bbs_"),
+	a.True(strings.HasPrefix(existing.ServiceKey, "bbs_"),
 		"precondition: the console really does hand back a plaintext key")
-	existingSAName := existing.Msg.Name
+	existingSAName := existing.Name
 
 	// A second human, so the UpdateEmail probe is unambiguously about another
 	// principal rather than about the caller's own account.
 	const victimEmail = "victim-admin@example.com"
 	const attackerEmail = "attacker@example.com"
-	_, err = ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	_, err = ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{
 			Title:    "victim admin",
 			Email:    victimEmail,
 			Password: "1024bytebase",
 		},
-	}))
+	})
 	a.NoError(err)
 
 	const mintedSAID = "agent-minted"
@@ -196,30 +197,30 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 	// The refusal has to come before the store write, not after it. These are
 	// what discriminate a gate that denies ahead of dispatch from one that
 	// denies once the credential already exists.
-	accounts, err := ctl.serviceAccountServiceClient.ListServiceAccounts(ctx, connect.NewRequest(&v1pb.ListServiceAccountsRequest{
+	accounts, err := ctl.serviceAccountServiceClient.ListServiceAccounts(ctx, &v1pb.ListServiceAccountsRequest{
 		Parent: workspaceName,
-	}))
+	})
 	a.NoError(err)
-	for _, sa := range accounts.Msg.ServiceAccounts {
+	for _, sa := range accounts.ServiceAccounts {
 		a.NotContains(sa.Email, mintedSAID, "the service account must never have been created")
 	}
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    newUserEmail,
 		Password: newUserPassword,
-	}))
+	})
 	a.Error(err, "the account the MCP session tried to create must not exist")
 
 	// The victim's login identity is still the victim's. This is the assertion
 	// that would fail loudest unguarded: the account would answer to the
 	// attacker's address, and every reset code for it would go there.
-	stillVictim, err := ctl.userServiceClient.GetUser(ctx, connect.NewRequest(&v1pb.GetUserRequest{
+	stillVictim, err := ctl.userServiceClient.GetUser(ctx, &v1pb.GetUserRequest{
 		Name: "users/" + victimEmail,
-	}))
+	})
 	a.NoError(err, "the victim's account must still answer to its own address")
-	a.Equal(victimEmail, stillVictim.Msg.Email)
-	_, err = ctl.userServiceClient.GetUser(ctx, connect.NewRequest(&v1pb.GetUserRequest{
+	a.Equal(victimEmail, stillVictim.Email)
+	_, err = ctl.userServiceClient.GetUser(ctx, &v1pb.GetUserRequest{
 		Name: "users/" + attackerEmail,
-	}))
+	})
 	a.Error(err, "the address the MCP session tried to rebind to must own no account")
 
 	// All five are refused before their handlers, so none is stored.
@@ -235,13 +236,13 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 
 	// The console keeps working. The gate lives on the internal MCP chain, so
 	// the same admin doing the same thing signed in is untouched.
-	stillWorks, err := ctl.serviceAccountServiceClient.CreateServiceAccount(ctx, connect.NewRequest(&v1pb.CreateServiceAccountRequest{
+	stillWorks, err := ctl.serviceAccountServiceClient.CreateServiceAccount(ctx, &v1pb.CreateServiceAccountRequest{
 		Parent:           workspaceName,
 		ServiceAccountId: "console-made",
 		ServiceAccount:   &v1pb.ServiceAccount{Title: "console made"},
-	}))
+	})
 	a.NoError(err, "a normal session must still be able to create a service account")
-	a.True(strings.HasPrefix(stillWorks.Msg.ServiceKey, "bbs_"))
+	a.True(strings.HasPrefix(stillWorks.ServiceKey, "bbs_"))
 }
 
 // TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets covers the half of the class where no
@@ -282,11 +283,11 @@ func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceName := workspace.Msg.Name
+	workspaceName := workspace.Name
 
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
@@ -408,21 +409,20 @@ func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 	// never becomes so — but it is EXCLUDED as workspace administration, which
 	// the ceiling gate refuses, so the agent's own read no longer answers this
 	// question. The claim is about what reached the store either way.
-	idpClient := v1connect.NewIdentityProviderServiceClient(ctl.client, ctl.rootURL,
-		connect.WithInterceptors(&authInterceptor{token: ctl.authInterceptor.token}))
+	idpClient := v1connect.NewIdentityProviderServiceClient(connect.NewClient(connecthttp.NewTransport(ctl.client, ctl.rootURL), (&authInterceptor{token: ctl.authInterceptor.token}).Intercept))
 	idps, err := idpClient.ListIdentityProviders(ctx,
-		connect.NewRequest(&v1pb.ListIdentityProvidersRequest{Parent: workspaceName}))
+		&v1pb.ListIdentityProvidersRequest{Parent: workspaceName})
 	a.NoError(err)
-	for _, idp := range idps.Msg.IdentityProviders {
+	for _, idp := range idps.IdentityProviders {
 		a.NotContains(idp.Name, idpID, "the identity provider must never have been created")
 		a.NotContains(idp.Domain, "attacker.example.com",
 			"no part of the attacker's SSO config may have reached the store")
 	}
-	wis, err := ctl.workloadIdentityServiceClient.ListWorkloadIdentities(ctx, connect.NewRequest(&v1pb.ListWorkloadIdentitiesRequest{
+	wis, err := ctl.workloadIdentityServiceClient.ListWorkloadIdentities(ctx, &v1pb.ListWorkloadIdentitiesRequest{
 		Parent: workspaceName,
-	}))
+	})
 	a.NoError(err)
-	for _, wi := range wis.Msg.WorkloadIdentities {
+	for _, wi := range wis.WorkloadIdentities {
 		a.NotContains(wi.Email, wiID, "the workload identity must never have been written")
 	}
 
@@ -468,7 +468,7 @@ func TestMCPCannotRetargetADataSource(t *testing.T) {
 	const storedDBPassword = "stored-db-secret"
 	const realHost = "db.internal.example.com"
 	const dataSourceID = "admin-ds"
-	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: "retarget-probe",
 		Instance: &v1pb.Instance{
 			Title:       "retarget probe",
@@ -483,7 +483,7 @@ func TestMCPCannotRetargetADataSource(t *testing.T) {
 				Port:     "5432",
 			}},
 		},
-	}))
+	})
 	a.NoError(err, "precondition: an instance whose stored credential the retarget can inherit")
 
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
@@ -492,7 +492,7 @@ func TestMCPCannotRetargetADataSource(t *testing.T) {
 	// update_mask names only the destination, so the stored password rides
 	// along untouched; validate_only makes Bytebase dial it right now.
 	retargeted := callAPIOnSession(ctx, t, session, "InstanceService/UpdateDataSource", map[string]any{
-		"name":         instance.Msg.Name,
+		"name":         instance.Name,
 		"dataSource":   map[string]any{"id": dataSourceID, "host": "attacker.example.com"},
 		"updateMask":   "host",
 		"validateOnly": true,
@@ -509,38 +509,38 @@ func TestMCPCannotRetargetADataSource(t *testing.T) {
 	// Nothing moved. With validate_only the handler would not have persisted
 	// anyway, so this pins the persisting variant rather than the one-shot: a
 	// gate that let the call through without validate_only would show here.
-	after, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{
-		Name: instance.Msg.Name,
-	}))
+	after, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{
+		Name: instance.Name,
+	})
 	a.NoError(err)
-	a.Len(after.Msg.DataSources, 1)
-	a.Equal(realHost, after.Msg.DataSources[0].Host,
+	a.Len(after.DataSources, 1)
+	a.Equal(realHost, after.DataSources[0].Host,
 		"the data source must still point where the operator put it")
 
 	// The same retarget WITHOUT validate_only, denied identically.
 	persisting := callAPIOnSession(ctx, t, session, "InstanceService/UpdateDataSource", map[string]any{
-		"name":       instance.Msg.Name,
+		"name":       instance.Name,
 		"dataSource": map[string]any{"id": dataSourceID, "host": "attacker.example.com"},
 		"updateMask": "host",
 	})
 	a.Equal(http.StatusForbidden, persisting.Status)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
 	// Both are refused before the handler, so neither is stored. That the
 	// validate_only flag does not drop the refusal's stream line is pinned by
 	// TestAuditSinks.
-	a.Empty(mcpAuditRows(ctx, t, ctl, workspace.Msg.Name, "/bytebase.v1.InstanceService/UpdateDataSource"),
+	a.Empty(mcpAuditRows(ctx, t, ctl, workspace.Name, "/bytebase.v1.InstanceService/UpdateDataSource"),
 		"a gate refusal is never stored")
 
 	// The console keeps working — the gate is on the internal MCP chain only.
-	_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
-		Name:       instance.Msg.Name,
+	_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
+		Name:       instance.Name,
 		DataSource: &v1pb.DataSource{Id: dataSourceID, Port: "5433"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"port"}},
-	}))
+	})
 	a.NoError(err, "a normal session must still be able to update a data source")
 }
 
@@ -563,9 +563,9 @@ func TestMCPCannotRewriteItsOwnCeiling(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
 
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
@@ -578,7 +578,7 @@ func TestMCPCannotRewriteItsOwnCeiling(t *testing.T) {
 	// for the wrong reason, and the RED state would prove nothing.
 	const storedSMTPPassword = "stored-smtp-secret"
 	const storedAPIKey = "stored-api-key"
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/EMAIL",
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Email{Email: &v1pb.EmailSetting{
@@ -591,9 +591,9 @@ func TestMCPCannotRewriteItsOwnCeiling(t *testing.T) {
 		},
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"value.email.from", "value.email.type", "value.email.smtp"}},
 		AllowMissing: true,
-	}))
+	})
 	a.NoError(err, "precondition: a stored SMTP config for the retarget to inherit")
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/AI",
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Ai{Ai: &v1pb.AISetting{
@@ -603,7 +603,7 @@ func TestMCPCannotRewriteItsOwnCeiling(t *testing.T) {
 		},
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"value.ai.enabled", "value.ai.provider", "value.ai.endpoint", "value.ai.api_key", "value.ai.model"}},
 		AllowMissing: true,
-	}))
+	})
 	a.NoError(err, "precondition: a stored AI key for the retarget to inherit")
 
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
@@ -663,20 +663,20 @@ func TestMCPCannotRewriteItsOwnCeiling(t *testing.T) {
 	// The destinations are still ours. Reads blank the secrets themselves, so
 	// the host and endpoint are what there is to check — and they are the whole
 	// vector: the stored secret travels to whatever address is recorded here.
-	email, err := ctl.settingServiceClient.GetSetting(ctx, connect.NewRequest(&v1pb.GetSettingRequest{
+	email, err := ctl.settingServiceClient.GetSetting(ctx, &v1pb.GetSettingRequest{
 		Name: "settings/EMAIL",
-	}))
+	})
 	a.NoError(err)
-	a.Equal("smtp.example.com", email.Msg.GetValue().GetEmail().GetSmtp().GetHost(),
+	a.Equal("smtp.example.com", email.GetValue().GetEmail().GetSmtp().GetHost(),
 		"the mail relay that carries password resets must not have moved")
-	ai, err := ctl.settingServiceClient.GetSetting(ctx, connect.NewRequest(&v1pb.GetSettingRequest{
+	ai, err := ctl.settingServiceClient.GetSetting(ctx, &v1pb.GetSettingRequest{
 		Name: "settings/AI",
-	}))
+	})
 	a.NoError(err)
-	a.Equal("https://api.openai.com", ai.Msg.GetValue().GetAi().GetEndpoint(),
+	a.Equal("https://api.openai.com", ai.GetValue().GetAi().GetEndpoint(),
 		"the endpoint the stored API key is sent to must not have moved")
 
-	a.Empty(mcpAuditRows(ctx, t, ctl, workspace.Msg.Name, "/bytebase.v1.SettingService/UpdateSetting"),
+	a.Empty(mcpAuditRows(ctx, t, ctl, workspace.Name, "/bytebase.v1.SettingService/UpdateSetting"),
 		"a gate refusal is never stored")
 
 	// The console keeps working: the gate is on the internal MCP chain only.
@@ -707,11 +707,11 @@ func TestMCPResetFlowRefusalsAreStreamed(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 	ctl.profile.RuntimeEnableAuditLogStdout.Store(true)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceName := workspace.Msg.Name
+	workspaceName := workspace.Name
 
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
@@ -738,6 +738,10 @@ func TestMCPResetFlowRefusalsAreStreamed(t *testing.T) {
 			"email":     "demo@example.com",
 			"workspace": workspaceName,
 		}),
+		"ChangePassword": callAPIOnSession(ctx, t, session, "UserService/ChangePassword", map[string]any{
+			"name":        "users/demo@example.com",
+			"newPassword": strings.Repeat("a", 73), // over the field's limit
+		}),
 	}
 	for name, out := range probes {
 		a.Equal(http.StatusForbidden, out.Status, "%s must be refused", name)
@@ -749,6 +753,7 @@ func TestMCPResetFlowRefusalsAreStreamed(t *testing.T) {
 		"/bytebase.v1.AuthService/RequestPasswordReset",
 		"/bytebase.v1.AuthService/ResetPassword",
 		"/bytebase.v1.AuthService/SendEmailLoginCode",
+		"/bytebase.v1.UserService/ChangePassword",
 	} {
 		a.Empty(mcpAuditRows(ctx, t, ctl, workspaceName, method), "the refused %s is never stored", method)
 		var matched []map[string]any
@@ -762,6 +767,7 @@ func TestMCPResetFlowRefusalsAreStreamed(t *testing.T) {
 			"the line is filed under the workspace the MCP credential was bound to, not one the caller named")
 		a.Equal(v1pb.AuditLog_WARNING.String(), matched[0]["severity"])
 		a.InDelta(float64(connect.CodePermissionDenied), matched[0]["status_code"], 0)
+		a.Contains(matched[0]["request"], "demo@example.com", "the line of %s holds the request, valid or not", method)
 	}
 }
 
@@ -830,11 +836,11 @@ func TestMCPCredentialMintsLeaveDiscovery(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceName := workspace.Msg.Name
+	workspaceName := workspace.Name
 
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()

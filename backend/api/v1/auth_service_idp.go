@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/protobuf/proto"
@@ -30,21 +30,24 @@ import (
 func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.LoginRequest) (*store.UserMessage, error) {
 	idpID, err := common.GetIdentityProviderID(request.IdpName)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get identity provider ID"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get identity provider ID: %v", err).WithCause(err)
 	}
 	// Look up IDP without workspace filter — IDP resource_id is globally unique.
 	// The workspace is resolved from the IDP entity.
 	idp, err := s.store.GetIdentityProviderByID(ctx, idpID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get identity provider"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get identity provider: %v", err).WithCause(err)
 	}
 	if idp == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("identity provider not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "identity provider not found")
 	}
 
 	// For workspace-scoped IDPs, use the IDP's workspace.
 	// For global IDPs (SaaS), workspace is resolved after authentication from user membership.
 	workspaceID := idp.Workspace
+	if s.profile.SaaS && workspaceID != "" {
+		return nil, workspaceSSOUnavailable()
+	}
 	if err := checkStoredSSO(ctx, s.licenseService, idp); err != nil {
 		return nil, err
 	}
@@ -62,16 +65,16 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	case storepb.IdentityProviderType_LDAP:
 		userInfo, err = s.ldapUserInfo(ctx, idpID, idp, request)
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("identity provider type %s not supported", idp.Type.String()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "identity provider type %s not supported", idp.Type.String())
 	}
 	if err != nil {
 		return nil, err
 	}
 	if userInfo == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("failed to get user info from identity provider %q", idp.Title))
+		return nil, connect.Errorf(connect.CodeNotFound, "failed to get user info from identity provider %q", idp.Title)
 	}
 	if userInfo.Identifier == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing identifier in user info from identity provider %q", idp.Title))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "missing identifier in user info from identity provider %q", idp.Title)
 	}
 	// The userinfo's email comes from identity provider, it has to be converted to lower-case.
 	email := strings.ToLower(userInfo.Identifier)
@@ -81,17 +84,17 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 		if domain != "" {
 			email = strings.ToLower(fmt.Sprintf("%s@%s", email, domain))
 		} else {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid email %q", userInfo.Identifier))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid email %q: %v", userInfo.Identifier, err).WithCause(err)
 		}
 	}
 
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list users by email %s", email))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list users by email %s: %v", email, err).WithCause(err)
 	}
 	// Refuse before anything below can change the user's membership or groups.
 	if user != nil && user.MemberDeleted {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user has been deactivated by administrators"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user has been deactivated by administrators")
 	}
 	// First time login through SSO
 	if user == nil {
@@ -109,11 +112,11 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 		// Create new user from identity provider.
 		password, err := common.RandomString(20)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate random password"))
+			return nil, connect.NewError(connect.CodeInternal, "failed to generate random password")
 		}
 		passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate password hash"))
+			return nil, connect.NewError(connect.CodeInternal, "failed to generate password hash")
 		}
 
 		newUser, err := s.store.CreateUserWithMembership(ctx, &store.UserMessage{
@@ -139,13 +142,13 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 		preferredWS, _ := parseOptionalWorkspace(request.Workspace)
 		workspaceID, err = s.resolveWorkspaceForLogin(ctx, user, preferredWS)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve workspace"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to resolve workspace: %v", err).WithCause(err)
 		}
 	}
 	if workspaceID == "" {
 		workspaceID, err = s.createSignupWorkspace(ctx, email, "Default Workspace")
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 	}
 
@@ -161,19 +164,19 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 func oauth2UserInfo(ctx context.Context, idp *store.IdentityProviderMessage, request *v1pb.LoginRequest, externalURL string) (*storepb.IdentityProviderUserInfo, error) {
 	oauth2Context := request.IdpContext.GetOauth2Context()
 	if oauth2Context == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing OAuth2 context"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "missing OAuth2 context")
 	}
 	oauth2IdentityProvider, err := oauth2.NewIdentityProvider(idp.Config.GetOauth2Config())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create new OAuth2 identity provider"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create new OAuth2 identity provider: %v", err).WithCause(err)
 	}
 	token, err := oauth2IdentityProvider.ExchangeToken(ctx, fmt.Sprintf("%s/oauth/callback", externalURL), oauth2Context.Code)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to exchange token"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to exchange token: %v", err).WithCause(err)
 	}
 	userInfo, _, err := oauth2IdentityProvider.UserInfo(token)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user info"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user info: %v", err).WithCause(err)
 	}
 	return userInfo, nil
 }
@@ -182,19 +185,19 @@ func oauth2UserInfo(ctx context.Context, idp *store.IdentityProviderMessage, req
 func oidcUserInfo(ctx context.Context, idp *store.IdentityProviderMessage, request *v1pb.LoginRequest, externalURL string) (*storepb.IdentityProviderUserInfo, error) {
 	oidcContext := request.IdpContext.GetOidcContext()
 	if oidcContext == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing OIDC context"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "missing OIDC context")
 	}
 	oidcIDP, err := oidc.NewIdentityProvider(ctx, idp.Config.GetOidcConfig())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create new OIDC identity provider"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create new OIDC identity provider: %v", err).WithCause(err)
 	}
 	token, err := oidcIDP.ExchangeToken(ctx, fmt.Sprintf("%s/oidc/callback", externalURL), oidcContext.Code)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to exchange token"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to exchange token: %v", err).WithCause(err)
 	}
 	userInfo, _, err := oidcIDP.UserInfo(ctx, token, "")
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user info"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user info: %v", err).WithCause(err)
 	}
 	return userInfo, nil
 }
@@ -220,7 +223,7 @@ func (s *AuthService) ldapUserInfo(ctx context.Context, idpID string, idp *store
 		},
 	)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create new LDAP identity provider"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create new LDAP identity provider: %v", err).WithCause(err)
 	}
 
 	identity := ldapLoginIdentity(idpID, request.Email)
@@ -232,7 +235,7 @@ func (s *AuthService) ldapUserInfo(ctx context.Context, idpID string, idp *store
 		if errors.Is(err, ldap.ErrInvalidCredentials) {
 			return nil, invalidCredentialsError
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user info"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user info: %v", err).WithCause(err)
 	}
 	s.clearLoginAttempt(ctx, identity, storepb.LoginAttemptKind_PASSWORD)
 	return userInfo, nil
@@ -247,7 +250,7 @@ func (s *AuthService) syncUserGroups(ctx context.Context, user *store.UserMessag
 	// Unchanged claims need no write locks. Recompute changes under the seat lock.
 	current, err := s.store.ListGroups(ctx, &store.FindGroupMessage{Workspace: workspaceID})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list groups"))
+		return connect.Errorf(connect.CodeInternal, "failed to list groups: %v", err).WithCause(err)
 	}
 	if len(patches(current)) == 0 {
 		return nil

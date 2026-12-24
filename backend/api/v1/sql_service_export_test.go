@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/alexmullins/zip"
-	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
@@ -29,6 +29,8 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/durationpb"
+
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -375,7 +377,7 @@ func requireSharePointErrorInfo(t *testing.T, err error, wantReason, wantFolder 
 	require.ErrorAs(t, err, &connectErr)
 	var infos []*errdetails.ErrorInfo
 	for _, detail := range connectErr.Details() {
-		value, valueErr := detail.Value()
+		value, valueErr := connectproto.UnmarshalErrorDetail(detail)
 		require.NoError(t, valueErr)
 		if info, ok := value.(*errdetails.ErrorInfo); ok {
 			infos = append(infos, info)
@@ -689,12 +691,12 @@ func TestExportSharePointDecouplesMaxResultSize(t *testing.T) {
 
 	const stmt = "SELECT g, repeat('a', 100) AS payload FROM generate_series(1, 50) g"
 
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   stmt,
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_DOWNLOAD,
-	}))
+	})
 	require.ErrorContains(t, err, "Output of query exceeds max allowed output size")
 
 	var csvData []byte
@@ -706,14 +708,14 @@ func TestExportSharePointDecouplesMaxResultSize(t *testing.T) {
 		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
 	}
 
-	resp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	resp, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   stmt,
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
-	require.NotEmpty(t, resp.Msg.Uri)
+	require.NotEmpty(t, resp.Uri)
 	lines := strings.Split(strings.TrimSpace(string(csvData)), "\n")
 	require.Len(t, lines, 51, "header plus all 50 rows")
 	requireNoOrphanSpoolFiles(t, f.dataDir)
@@ -730,13 +732,13 @@ func TestExportSharePointLimitZeroAndQueryDataPolicy(t *testing.T) {
 			csvData = readSharePointFile(t, files[1])
 			return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
 		}
-		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		_, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 			Name:        f.exportRes,
 			Statement:   stmt,
 			Format:      v1pb.ExportFormat_CSV,
 			Destination: v1pb.ExportDestination_SHAREPOINT,
 			Limit:       limit,
-		}))
+		})
 		require.NoError(t, err)
 		lines := strings.Split(strings.TrimSpace(string(csvData)), "\n")
 		return len(lines) - 1
@@ -785,12 +787,12 @@ func TestExportClosesDatabaseConnectionBeforeSharePointUpload(t *testing.T) {
 		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
 	}
 
-	_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT g FROM generate_series(1, 20) g",
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
 	require.True(t, checkedInUpload)
 }
@@ -811,12 +813,12 @@ func TestExportSpoolLimitReturnsResourceExhaustedAndCleansTempFiles(t *testing.T
 			}
 		}
 
-		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		_, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 			Name:        f.exportRes,
 			Statement:   "SELECT g, repeat('x', 200) FROM generate_series(1, 200) g",
 			Format:      v1pb.ExportFormat_CSV,
 			Destination: v1pb.ExportDestination_SHAREPOINT,
-		}))
+		})
 		require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 		require.Zero(t, f.spClient.uploadCalls.Load(), "SharePoint upload must not run when spool limit is exceeded")
 		requireNoOrphanSpoolFiles(t, f.dataDir)
@@ -837,12 +839,12 @@ func TestExportSpoolLimitReturnsResourceExhaustedAndCleansTempFiles(t *testing.T
 			}
 		}
 
-		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		_, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 			Name:        f.exportRes,
 			Statement:   "SELECT g, repeat('x', 200) FROM generate_series(1, 200) g",
 			Format:      v1pb.ExportFormat_CSV,
 			Destination: v1pb.ExportDestination_SHAREPOINT,
-		}))
+		})
 		require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 		require.Zero(t, f.spClient.uploadCalls.Load())
 		require.Zero(t, budget.Used(), "disk budget reservation must be released")
@@ -866,12 +868,12 @@ func TestExportSpoolLimitReturnsResourceExhaustedAndCleansTempFiles(t *testing.T
 
 		// Each statement produces ~2.1 KiB CSV (under 3000 B alone), exceeding 3000 B cumulatively on statement 2.
 		stmt := "SELECT g, repeat('a', 100) FROM generate_series(1, 20) g; SELECT g, repeat('b', 100) FROM generate_series(1, 20) g"
-		_, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		_, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 			Name:        f.exportRes,
 			Statement:   stmt,
 			Format:      v1pb.ExportFormat_CSV,
 			Destination: v1pb.ExportDestination_SHAREPOINT,
-		}))
+		})
 		require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 		require.Zero(t, f.spClient.uploadCalls.Load())
 		require.Zero(t, memBudget.Used(), "memory budget reservation must be released")
@@ -957,14 +959,14 @@ func TestExportSharePointMultiStatementSharesMemoryBudget(t *testing.T) {
 		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
 	}
 
-	resp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	resp, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   stmt,
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
-	require.NotEmpty(t, resp.Msg.Uri)
+	require.NotEmpty(t, resp.Uri)
 	require.Equal(t, 4, uploadedCount)
 	require.Zero(t, memBudget.Used(), "memory budget must be released after export")
 	require.Zero(t, diskBudget.Used(), "disk budget must be released after export")
@@ -1012,13 +1014,13 @@ func TestExportConcurrencySemaphoreAndCancellation(t *testing.T) {
 		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
 	}
 
-	req := func() *connect.Request[v1pb.ExportRequest] {
-		return connect.NewRequest(&v1pb.ExportRequest{
+	req := func() *v1pb.ExportRequest {
+		return &v1pb.ExportRequest{
 			Name:        f.exportRes,
 			Statement:   "SELECT 1",
 			Format:      v1pb.ExportFormat_CSV,
 			Destination: v1pb.ExportDestination_SHAREPOINT,
-		})
+		}
 	}
 
 	firstDone := make(chan error, 1)
@@ -1074,12 +1076,12 @@ func TestExportStreamTimeoutAndCancellationPG(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+		_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 			Name:        f.exportRes,
 			Statement:   "SELECT pg_sleep(5)",
 			Format:      v1pb.ExportFormat_CSV,
 			Destination: v1pb.ExportDestination_SHAREPOINT,
-		}))
+		})
 		require.ErrorContains(t, err, "timeout reached: 1s")
 		require.Zero(t, f.spClient.uploadCalls.Load())
 	})
@@ -1092,12 +1094,12 @@ func TestExportStreamTimeoutAndCancellationPG(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-			_, err := f.service.Export(reqCtx, connect.NewRequest(&v1pb.ExportRequest{
+			_, err := f.service.Export(reqCtx, &v1pb.ExportRequest{
 				Name:        f.exportRes,
 				Statement:   "SELECT pg_sleep(5)",
 				Format:      v1pb.ExportFormat_CSV,
 				Destination: v1pb.ExportDestination_SHAREPOINT,
-			}))
+			})
 			done <- err
 		}()
 
@@ -1163,12 +1165,12 @@ func TestExportStreamMaskingLazySyncPredicateRefusalAndErrorRedaction(t *testing
 	}
 
 	// 1. Streamed SharePoint CSV export masks ssn.
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT id, ssn, note FROM public.users ORDER BY id",
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
 	csvText := string(uploaded["statement-1.result.csv"])
 	require.Contains(t, csvText, "***MASKED***")
@@ -1177,14 +1179,14 @@ func TestExportStreamMaskingLazySyncPredicateRefusalAndErrorRedaction(t *testing
 	require.NotContains(t, csvText, "222-22-2222")
 
 	// 2. Streamed Download ZIP export masks ssn (and SQL format resolves table once).
-	dlResp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	dlResp, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT id, ssn, note FROM public.users ORDER BY id",
 		Format:      v1pb.ExportFormat_SQL,
 		Destination: v1pb.ExportDestination_DOWNLOAD,
-	}))
+	})
 	require.NoError(t, err)
-	entries := readZip(t, dlResp.Msg.Content, "")
+	entries := readZip(t, dlResp.Content, "")
 	require.Len(t, entries, 2)
 	sqlText := string(entries[1].content)
 	require.Contains(t, sqlText, `INSERT INTO "public"."users" ("id","ssn","note") VALUES (1,'***MASKED***','alpha');`)
@@ -1192,22 +1194,22 @@ func TestExportStreamMaskingLazySyncPredicateRefusalAndErrorRedaction(t *testing
 
 	// 3. Sensitive WHERE predicate is refused before touching SharePoint.
 	uploadsBefore := f.spClient.uploadCalls.Load()
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT id FROM public.users WHERE ssn = '111-11-1111'",
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.ErrorContains(t, err, "Using sensitive columns in query conditions is not allowed")
 	require.Equal(t, uploadsBefore, f.spClient.uploadCalls.Load())
 
 	// 4. Execution error touching a masked column is redacted before touching SharePoint.
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT ssn::int FROM public.users",
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.ErrorContains(t, err, "Error details are hidden because the query references columns with data masking policies")
 	require.NotContains(t, err.Error(), "111-11-1111")
 	require.Equal(t, uploadsBefore, f.spClient.uploadCalls.Load())
@@ -1218,24 +1220,24 @@ func TestExportStreamMaskingLazySyncPredicateRefusalAndErrorRedaction(t *testing
 	require.NoError(t, err)
 	require.NoError(t, f.syncer.SyncDatabaseSchema(f.ctx, f.database))
 
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT id, ssn FROM public.v_users ORDER BY id",
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
 	viewCSV := string(uploaded["statement-1.result.csv"])
 	require.Contains(t, viewCSV, "***MASKED***")
 	require.NotContains(t, viewCSV, "111-11-1111")
 
 	uploadsBefore = f.spClient.uploadCalls.Load()
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT id FROM public.v_users WHERE ssn = '111-11-1111'",
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.ErrorContains(t, err, "Using sensitive columns in query conditions is not allowed")
 	require.Equal(t, uploadsBefore, f.spClient.uploadCalls.Load())
 
@@ -1251,12 +1253,12 @@ func TestExportStreamMaskingLazySyncPredicateRefusalAndErrorRedaction(t *testing
 	require.NoError(t, err)
 	require.True(t, stored)
 
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT id, ssn FROM public.users ORDER BY id",
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
 	resyncedCSV := string(uploaded["statement-1.result.csv"])
 	require.Contains(t, resyncedCSV, "***MASKED***")
@@ -1330,14 +1332,14 @@ func TestExportSharePointLarge200kRowsFlatHeap(t *testing.T) {
 		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
 	}
 
-	resp, err := f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	resp, err := f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   stmt,
 		Format:      v1pb.ExportFormat_CSV,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
-	require.NotEmpty(t, resp.Msg.Uri)
+	require.NotEmpty(t, resp.Uri)
 
 	runtime.GC() //nolint:revive // settle live heap before measuring export delta
 	var afterStats runtime.MemStats
@@ -1377,12 +1379,12 @@ func TestExportSharePointLarge200kRowsFlatHeap(t *testing.T) {
 		xlsxBytes = readSharePointFile(t, files[1])
 		return &sharepoint.Folder{Name: folderName, WebURL: loc.WebURL + "/" + folderName}, nil
 	}
-	_, err = f.service.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = f.service.Export(f.ctx, &v1pb.ExportRequest{
 		Name:        f.exportRes,
 		Statement:   "SELECT g, md5(g::text) AS h FROM generate_series(1, 1000) g",
 		Format:      v1pb.ExportFormat_XLSX,
 		Destination: v1pb.ExportDestination_SHAREPOINT,
-	}))
+	})
 	require.NoError(t, err)
 	wb, err := excelize.OpenReader(bytes.NewReader(xlsxBytes))
 	require.NoError(t, err)

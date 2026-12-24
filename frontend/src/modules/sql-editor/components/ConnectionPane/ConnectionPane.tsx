@@ -817,7 +817,7 @@ function SelectedDatabaseTag({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-x-1 rounded-sm border border-control-border bg-control-bg/60 pl-2 pr-1 py-0.5 text-sm",
+        "inline-flex items-center gap-x-1 rounded-xs border border-control-border bg-control-bg/60 pl-2 pr-1 py-0.5 text-sm",
         disabled && "opacity-50"
       )}
     >
@@ -834,7 +834,7 @@ function SelectedDatabaseTag({
         size="xs"
         type="button"
         className={cn(
-          "inline-flex items-center justify-center rounded-sm",
+          "inline-flex items-center justify-center rounded-xs",
           "hover:bg-control-bg-hover disabled:opacity-50 disabled:cursor-not-allowed"
         )}
         aria-label={t("common.close")}
@@ -1126,7 +1126,7 @@ function TreeRow({
       ref={rowRef}
       style={style}
       className={cn(
-        "bb-conn-pane-row flex items-center gap-x-1 w-full pr-2 cursor-pointer rounded-sm",
+        "bb-conn-pane-row flex items-center gap-x-1 w-full pr-2 cursor-pointer rounded-xs",
         "hover:bg-control-bg/70",
         rowTinted && "bg-accent/10"
       )}

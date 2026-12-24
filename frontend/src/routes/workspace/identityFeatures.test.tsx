@@ -45,7 +45,7 @@ afterEach(() => {
   useAppStore.setState(defaults, true);
 });
 
-test("Cloud offers only the two built-in OAuth providers", async () => {
+test("shows only Google and GitHub templates when enterprise SSO is hidden", async () => {
   render(<IDPsPage />);
   await screen.findByText("No data");
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -81,6 +81,17 @@ test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
     expect(options[1].hasAttribute("data-disabled")).toBe(plan === PlanType.TEAM);
   }
 );
+
+test("allows both expiration controls and the domain input to fit narrow forms", () => {
+  render(<SecuritySection title="Security" onDirtyChange={vi.fn()} />);
+  const durations = screen.getAllByRole("spinbutton");
+  expect(durations).toHaveLength(2);
+  for (const input of durations) {
+    expect(input.parentElement).toHaveClass("max-w-full");
+    expect(input.parentElement?.parentElement).toHaveClass("flex-wrap");
+  }
+  expect(screen.getByRole("textbox")).toHaveClass("min-w-0");
+});
 
 test("Cloud can remove the last group domain even with a hidden stale member restriction", async () => {
   const updateWorkspaceProfile = vi.fn();

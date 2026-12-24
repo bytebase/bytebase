@@ -78,7 +78,7 @@ function Calendar({
         day: cn("relative p-0 text-center text-sm", cellClass[size]),
         day_button: cn(
           buttonVariants({ appearance: "secondary" }),
-          "p-0 font-normal text-control tabular-nums",
+          "p-0 text-sm font-normal text-control tabular-nums",
           cellClass[size]
         ),
         // Today's colors yield to a selection, which colors the same button.

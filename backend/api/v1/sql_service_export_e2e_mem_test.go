@@ -19,7 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -921,16 +922,19 @@ func TestExportSharePointE2EMemoryProof(t *testing.T) {
 	}
 
 	// Inbound transport: real Connect HTTP/TCP handler and client.
-	rpcPath, rpcHandler := v1connect.NewSQLServiceHandler(f.service)
+	connectServer := connect.NewServer(func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+			ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "exporter@example.com"})
+			return next(ctx, spec, stream)
+		}
+	})
+	v1connect.RegisterSQLServiceHandler(connectServer, f.service)
 	mux := http.NewServeMux()
-	mux.Handle(rpcPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), common.WorkspaceIDContextKey, "default")
-		ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "exporter@example.com"})
-		rpcHandler.ServeHTTP(w, r.WithContext(ctx))
-	}))
+	connecthttp.Mount(mux, connectServer)
 	rpcServer := httptest.NewServer(mux)
 	t.Cleanup(rpcServer.Close)
-	rpcClient := v1connect.NewSQLServiceClient(rpcServer.Client(), rpcServer.URL)
+	rpcClient := v1connect.NewSQLServiceClient(connect.NewClient(connecthttp.NewTransport(rpcServer.Client(), rpcServer.URL, connecthttp.WithReadMaxBytes(0))))
 
 	// Populate 250,000 rows once so all subtests scan the same indexed table
 	// with realistic columns and incompressible payload segments (ensuring both
@@ -989,23 +993,23 @@ func TestExportSharePointE2EMemoryProof(t *testing.T) {
 			"SELECT id, email, name, dept, amount, created_at, payload FROM public.export_records WHERE id <= %d",
 			rowCount,
 		)
-		var resp *connect.Response[v1pb.ExportResponse]
+		var resp *v1pb.ExportResponse
 		report := measureExportMemory(t, f.dataDir, graph, func() error {
 			var callErr error
-			resp, callErr = rpcClient.Export(context.Background(), connect.NewRequest(&v1pb.ExportRequest{
+			resp, callErr = rpcClient.Export(context.Background(), &v1pb.ExportRequest{
 				Name:        f.exportRes,
 				Statement:   stmt,
 				Format:      format,
 				Destination: v1pb.ExportDestination_SHAREPOINT,
 				Limit:       0,
-			}))
+			})
 			return callErr
 		})
 
 		require.Empty(t, graph.protocolErrors(), "Graph HTTP protocol errors")
 		require.NotNil(t, resp)
-		require.Empty(t, resp.Msg.Content)
-		require.True(t, strings.HasPrefix(resp.Msg.Uri, exportFixtureSharePointURL+"/"), "unexpected SharePoint URI %q", resp.Msg.Uri)
+		require.Empty(t, resp.Content)
+		require.True(t, strings.HasPrefix(resp.Uri, exportFixtureSharePointURL+"/"), "unexpected SharePoint URI %q", resp.Uri)
 
 		stats := graph.latestResultFile()
 		require.NotNil(t, stats, "expected uploaded result file for %s", label)

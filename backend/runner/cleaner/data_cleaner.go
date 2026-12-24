@@ -23,20 +23,29 @@ const (
 	// TestLoginAttemptRetentionOutlivesLockouts can assert the coupling; the
 	// longest window today is ten minutes, so rows idle for an hour are dead.
 	LoginAttemptRetentionPeriod = 1 * time.Hour
+	// Bytebase Cloud keeps the logs of every workspace for the same period.
+	// Self-hosted workspaces set their own, and keep them forever by default.
+	cloudTaskRunLogRetentionDays = 90
 )
 
 // DataCleaner periodically cleans up expired data from the database.
 type DataCleaner struct {
 	store          *store.Store
 	licenseService *enterprise.LicenseService
+	// 0 leaves the task run log retention to each workspace's setting.
+	systemLogRetentionDays int32
 }
 
 // NewDataCleaner creates a new DataCleaner.
-func NewDataCleaner(store *store.Store, licenseService *enterprise.LicenseService) *DataCleaner {
-	return &DataCleaner{
+func NewDataCleaner(store *store.Store, licenseService *enterprise.LicenseService, saas bool) *DataCleaner {
+	c := &DataCleaner{
 		store:          store,
 		licenseService: licenseService,
 	}
+	if saas {
+		c.systemLogRetentionDays = cloudTaskRunLogRetentionDays
+	}
+	return c
 }
 
 // Run starts the DataCleaner.
@@ -212,7 +221,7 @@ func (c *DataCleaner) cleanupEmailVerificationCodes(ctx context.Context) {
 func (c *DataCleaner) cleanupTaskRunLogs(ctx context.Context) {
 	var total int64
 	for {
-		count, err := c.store.PurgeExpiredCommandLogs(ctx)
+		count, err := c.store.PurgeExpiredCommandLogs(ctx, c.systemLogRetentionDays)
 		if err != nil {
 			slog.Error("Failed to clean up expired task run logs", log.BBError(err))
 			return

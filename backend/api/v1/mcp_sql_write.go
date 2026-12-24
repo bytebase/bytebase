@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"context"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 
@@ -32,18 +33,18 @@ func mcpWriteConfirmed(ctx context.Context, request *v1pb.QueryRequest) bool {
 // mcpConfirmationRequired refuses an MCP request that may write and that the
 // user has not confirmed. Its ErrorInfo carries what the form shows.
 func mcpConfirmationRequired(database *store.DatabaseMessage, schema string) error {
-	err := connect.NewError(connect.CodeFailedPrecondition, errors.New(
-		"this statement may write, and call_api cannot confirm it: run it with the query_database tool"))
+	err := connect.NewError(connect.CodeFailedPrecondition,
+		"this statement may write, and call_api cannot confirm it: run it with the query_database tool")
 	environment := ""
 	if database.EffectiveEnvironmentID != nil {
 		environment = *database.EffectiveEnvironmentID
 	}
-	if detail, detailErr := connect.NewErrorDetail(&errdetails.ErrorInfo{
+	if detail, detailErr := connectproto.NewErrorDetail(&errdetails.ErrorInfo{
 		Reason:   auth.MCPConfirmationReason,
 		Domain:   auth.MCPConfirmationDomain,
 		Metadata: map[string]string{"environment": environment, "schema": schema},
 	}); detailErr == nil {
-		err.AddDetail(detail)
+		err = err.WithDetail(detail)
 	}
 	return err
 }

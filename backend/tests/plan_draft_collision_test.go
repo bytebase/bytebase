@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -24,7 +23,7 @@ func TestCollision_PlanDraftMetadataSync(t *testing.T) {
 	createDraft := func(project *v1pb.Project, database *v1pb.Database, title string) (*v1pb.Plan, *v1pb.Issue) {
 		t.Helper()
 		sheet := createSheetWithContent(ctx, t, ctl, project, []byte("SELECT 1;"))
-		plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+		plan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 			Parent: project.Name,
 			Plan: &v1pb.Plan{
 				Title: title,
@@ -38,19 +37,19 @@ func TestCollision_PlanDraftMetadataSync(t *testing.T) {
 					},
 				}},
 			},
-		}))
+		})
 		require.NoError(t, err)
-		issue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		issue, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: project.Name,
 			Issue: &v1pb.Issue{
 				Title: title,
 				Type:  v1pb.Issue_DATABASE_CHANGE,
-				Plan:  plan.Msg.Name,
+				Plan:  plan.Name,
 				Draft: true,
 			},
-		}))
+		})
 		require.NoError(t, err)
-		return plan.Msg, issue.Msg
+		return plan, issue
 	}
 
 	planA, issueA := createDraft(fixture.ProjectA, fixture.DatabaseA, "Draft A")
@@ -59,16 +58,16 @@ func TestCollision_PlanDraftMetadataSync(t *testing.T) {
 	beforeB := snapshotProject(ctx, t, ctl, fixture.ProjectB)
 
 	const updatedTitle = "Updated draft A"
-	_, err := ctl.planServiceClient.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err := ctl.planServiceClient.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 		Plan:       &v1pb.Plan{Name: planA.Name, Title: updatedTitle},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
+	})
 	require.NoError(t, err)
 
-	updatedIssueA, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issueA.Name}))
+	updatedIssueA, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: issueA.Name})
 	require.NoError(t, err)
-	require.Equal(t, updatedTitle, updatedIssueA.Msg.Title)
-	require.True(t, updatedIssueA.Msg.Draft)
+	require.Equal(t, updatedTitle, updatedIssueA.Title)
+	require.True(t, updatedIssueA.Draft)
 	_, issueAUID, err := common.GetProjectIDIssueUID(issueA.Name)
 	require.NoError(t, err)
 	_, issueBUID, err := common.GetProjectIDIssueUID(issueB.Name)

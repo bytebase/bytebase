@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -48,14 +47,14 @@ func TestTenantBackfill(t *testing.T) {
 	a.NoError(err)
 
 	// Create database group matching all databases.
-	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
+	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 		Parent:          ctl.project.Name,
 		DatabaseGroupId: "tenants",
 		DatabaseGroup: &v1pb.DatabaseGroup{
 			Title:        "All Tenants",
 			DatabaseExpr: &expr.Expr{Expression: "true"},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	// Execute first change on baseline (CREATE TABLE).
@@ -65,7 +64,7 @@ func TestTenantBackfill(t *testing.T) {
 		Id: uuid.NewString(),
 		Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 			ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-				Targets: []string{databaseGroup.Msg.Name},
+				Targets: []string{databaseGroup.Name},
 				Sheet:   sheet1,
 			},
 		},
@@ -80,7 +79,7 @@ func TestTenantBackfill(t *testing.T) {
 	// Create pending change (ALTER TABLE) - approved but not executed.
 	sheet2 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(`ALTER TABLE book ADD COLUMN author TEXT;`))
 
-	pendingPlan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	pendingPlan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "Add author column to book table",
@@ -88,34 +87,34 @@ func TestTenantBackfill(t *testing.T) {
 				Id: uuid.NewString(),
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{databaseGroup.Msg.Name},
+						Targets: []string{databaseGroup.Name},
 						Sheet:   sheet2,
 					},
 				},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	pendingIssue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	pendingIssue, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: ctl.project.Name,
 		Issue: &v1pb.Issue{
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Title:       "Add author column",
 			Description: "Pending database change",
-			Plan:        pendingPlan.Msg.Name,
+			Plan:        pendingPlan.Name,
 		},
-	}))
+	})
 	a.NoError(err)
 
-	pendingRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
-		Parent: pendingPlan.Msg.Name,
-	}))
+	pendingRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
+		Parent: pendingPlan.Name,
+	})
 	a.NoError(err)
 
-	a.Len(pendingRollout.Msg.Stages, 1)
-	a.Len(pendingRollout.Msg.Stages[0].Tasks, 1)
-	a.Equal(v1pb.Task_NOT_STARTED, pendingRollout.Msg.Stages[0].Tasks[0].Status)
+	a.Len(pendingRollout.Stages, 1)
+	a.Len(pendingRollout.Stages[0].Tasks, 1)
+	a.Equal(v1pb.Task_NOT_STARTED, pendingRollout.Stages[0].Tasks[0].Status)
 
 	// ==================== TENANT ONBOARDING WORKFLOW ====================
 
@@ -132,7 +131,7 @@ func TestTenantBackfill(t *testing.T) {
 	initSheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(baselineCurrentSchema))
 
 	newTenantDBPath := fmt.Sprintf("%s/databases/%s", prodInstance.Name, newTenantDBName)
-	initPlan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	initPlan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "Initialize new tenant schema from baseline",
@@ -146,26 +145,26 @@ func TestTenantBackfill(t *testing.T) {
 				},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	initIssue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	initIssue, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: ctl.project.Name,
 		Issue: &v1pb.Issue{
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Title:       "Initialize new tenant from baseline",
 			Description: "Apply baseline schema to new tenant",
-			Plan:        initPlan.Msg.Name,
+			Plan:        initPlan.Name,
 		},
-	}))
+	})
 	a.NoError(err)
 
-	initRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
-		Parent: initPlan.Msg.Name,
-	}))
+	initRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
+		Parent: initPlan.Name,
+	})
 	a.NoError(err)
 
-	err = ctl.waitRollout(ctx, initIssue.Msg.Name, initRollout.Msg.Name)
+	err = ctl.waitRollout(ctx, initIssue.Name, initRollout.Name)
 	a.NoError(err)
 
 	newTenantSchema, err := ctl.waitSchemaDump(ctx, newTenantDBPath, `"book"`)
@@ -173,20 +172,20 @@ func TestTenantBackfill(t *testing.T) {
 	a.Equal(baselineCurrentSchema, newTenantSchema)
 
 	// Step 4: Find pending rollouts for baseline.
-	plans, err := ctl.planServiceClient.ListPlans(ctx, connect.NewRequest(&v1pb.ListPlansRequest{
+	plans, err := ctl.planServiceClient.ListPlans(ctx, &v1pb.ListPlansRequest{
 		Parent: ctl.project.Name,
 		Filter: "has_rollout == true",
-	}))
+	})
 	a.NoError(err)
 
 	var pendingPlansForBaseline []*v1pb.Plan
-	for _, p := range plans.Msg.Plans {
-		rollout, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
+	for _, p := range plans.Plans {
+		rollout, err := ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{
 			Name: fmt.Sprintf("%s/rollout", p.Name),
-		}))
+		})
 		a.NoError(err)
 
-		for _, stage := range rollout.Msg.Stages {
+		for _, stage := range rollout.Stages {
 			for _, task := range stage.Tasks {
 				if strings.Contains(task.Target, baselineDBName) && task.Status == v1pb.Task_NOT_STARTED {
 					pendingPlansForBaseline = append(pendingPlansForBaseline, p)
@@ -197,32 +196,32 @@ func TestTenantBackfill(t *testing.T) {
 	}
 
 	a.Len(pendingPlansForBaseline, 1)
-	a.Equal(pendingPlan.Msg.Name, pendingPlansForBaseline[0].Name)
+	a.Equal(pendingPlan.Name, pendingPlansForBaseline[0].Name)
 
 	// Step 5: Add new tenant to pending rollouts (idempotent CreateRollout).
 	// Re-evaluates database group, adds new tenant without duplicating existing tasks.
 	for _, p := range pendingPlansForBaseline {
-		updatedRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+		updatedRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 			Parent: p.Name,
-		}))
+		})
 		a.NoError(err)
 
-		a.Len(updatedRollout.Msg.Stages, 1)
-		a.Len(updatedRollout.Msg.Stages[0].Tasks, 2) // baseline + new tenant
+		a.Len(updatedRollout.Stages, 1)
+		a.Len(updatedRollout.Stages[0].Tasks, 2) // baseline + new tenant
 
-		for _, task := range updatedRollout.Msg.Stages[0].Tasks {
+		for _, task := range updatedRollout.Stages[0].Tasks {
 			a.Equal(v1pb.Task_NOT_STARTED, task.Status)
 		}
 	}
 
 	// Verify: Both databases are in pending rollout.
-	finalRollout, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
-		Name: pendingRollout.Msg.Name,
-	}))
+	finalRollout, err := ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{
+		Name: pendingRollout.Name,
+	})
 	a.NoError(err)
 
 	notStartedCount := 0
-	for _, stage := range finalRollout.Msg.Stages {
+	for _, stage := range finalRollout.Stages {
 		for _, task := range stage.Tasks {
 			if task.Status == v1pb.Task_NOT_STARTED {
 				notStartedCount++
@@ -232,7 +231,7 @@ func TestTenantBackfill(t *testing.T) {
 	a.Equal(2, notStartedCount)
 
 	// Step 6 [OPTIONAL]: Execute pending tasks.
-	err = ctl.waitRollout(ctx, pendingIssue.Msg.Name, pendingRollout.Msg.Name)
+	err = ctl.waitRollout(ctx, pendingIssue.Name, pendingRollout.Name)
 	a.NoError(err)
 
 	finalBaselineSchema, err := ctl.waitSchemaDump(ctx, baselineDBPath, "author")
@@ -244,11 +243,11 @@ func TestTenantBackfill(t *testing.T) {
 	a.Equal(finalBaselineSchema, finalNewTenantSchema)
 	a.Contains(finalNewTenantSchema, "author")
 
-	completedRollout, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
-		Name: pendingRollout.Msg.Name,
-	}))
+	completedRollout, err := ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{
+		Name: pendingRollout.Name,
+	})
 	a.NoError(err)
-	for _, stage := range completedRollout.Msg.Stages {
+	for _, stage := range completedRollout.Stages {
 		for _, task := range stage.Tasks {
 			a.Equal(v1pb.Task_DONE, task.Status)
 		}
@@ -266,20 +265,20 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 	err := ctl.createDatabase(ctx, ctl.project, instance, nil, "tenant_01", "")
 	a.NoError(err)
 
-	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
+	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 		Parent:          ctl.project.Name,
 		DatabaseGroupId: "tenants",
 		DatabaseGroup: &v1pb.DatabaseGroup{
 			Title:        "All Tenants",
 			DatabaseExpr: &expr.Expr{Expression: "true"},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	sheet1 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(`CREATE TABLE book(id INTEGER PRIMARY KEY);`))
 	sheet2 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte(`CREATE TABLE author(id INTEGER PRIMARY KEY);`))
 
-	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	plan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "Apply multiple changes to tenants",
@@ -288,7 +287,7 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 					Id: uuid.NewString(),
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Targets: []string{databaseGroup.Msg.Name},
+							Targets: []string{databaseGroup.Name},
 							Sheet:   sheet1,
 						},
 					},
@@ -297,14 +296,14 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 					Id: uuid.NewString(),
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Targets: []string{databaseGroup.Msg.Name},
+							Targets: []string{databaseGroup.Name},
 							Sheet:   sheet2,
 						},
 					},
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -313,14 +312,14 @@ func TestCreatePlanWithRepeatedDatabaseGroupTarget(t *testing.T) {
 	for {
 		select {
 		case <-ticker.C:
-			resp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{
-				Name: fmt.Sprintf("%s/planCheckRun", plan.Msg.Name),
-			}))
+			resp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{
+				Name: fmt.Sprintf("%s/planCheckRun", plan.Name),
+			})
 			a.NoError(err)
-			if resp.Msg.Status == v1pb.PlanCheckRun_DONE {
+			if resp.Status == v1pb.PlanCheckRun_DONE {
 				return
 			}
-			a.NotEqual(v1pb.PlanCheckRun_FAILED, resp.Msg.Status, resp.Msg.Error)
+			a.NotEqual(v1pb.PlanCheckRun_FAILED, resp.Status, resp.Error)
 		case <-timeout:
 			t.Fatal("timed out waiting for plan check run")
 		}

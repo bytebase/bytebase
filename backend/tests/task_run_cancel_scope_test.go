@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -41,7 +41,7 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 
 	sheet := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("SELECT 1;"))
 
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{
 			Id: uuid.NewString(),
@@ -55,16 +55,16 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 				},
 			},
 		}}},
-	}))
+	})
 	a.NoError(err)
 
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
-		Parent: planResp.Msg.Name,
-	}))
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
+		Parent: planResp.Name,
+	})
 	a.NoError(err)
 
 	stageByID := map[string]*v1pb.Stage{}
-	for _, stage := range rolloutResp.Msg.Stages {
+	for _, stage := range rolloutResp.Stages {
 		stageByID[stage.Id] = stage
 	}
 	testStage, ok := stageByID["test"]
@@ -81,11 +81,11 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 			taskNames = append(taskNames, task.Name)
 		}
 		a.NotEmpty(taskNames, "stage %s should have tasks", stage.Id)
-		_, err = ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+		_, err = ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 			Parent:  stage.Name,
 			Tasks:   taskNames,
 			RunTime: runTime,
-		}))
+		})
 		a.NoError(err)
 	}
 
@@ -94,18 +94,18 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 	var paged []string
 	pageToken := ""
 	for {
-		resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
-			Parent:    rolloutResp.Msg.Name + "/stages/-/tasks/-",
+		resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
+			Parent:    rolloutResp.Name + "/stages/-/tasks/-",
 			PageSize:  1,
 			PageToken: pageToken,
-		}))
+		})
 		a.NoError(err)
-		a.Len(resp.Msg.TaskRuns, 1)
-		paged = append(paged, resp.Msg.TaskRuns[0].Name)
-		if resp.Msg.NextPageToken == "" {
+		a.Len(resp.TaskRuns, 1)
+		paged = append(paged, resp.TaskRuns[0].Name)
+		if resp.NextPageToken == "" {
 			break
 		}
-		pageToken = resp.Msg.NextPageToken
+		pageToken = resp.NextPageToken
 	}
 	a.ElementsMatch([]string{
 		onlyTaskRunInStage(ctx, a, ctl, testStage).Name,
@@ -120,10 +120,10 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 	spoofed := testStage.Name + strings.TrimPrefix(prodTaskRun.Name, prodStage.Name)
 	a.NotEqual(prodTaskRun.Name, spoofed, "spoofed name should differ from the real one")
 
-	_, err = ctl.rolloutServiceClient.BatchCancelTaskRuns(ctx, connect.NewRequest(&v1pb.BatchCancelTaskRunsRequest{
+	_, err = ctl.rolloutServiceClient.BatchCancelTaskRuns(ctx, &v1pb.BatchCancelTaskRunsRequest{
 		Parent:   testStage.Name + "/tasks/-",
 		TaskRuns: []string{spoofed},
-	}))
+	})
 	a.Error(err, "canceling a prod task run through the test stage must be rejected")
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 
@@ -132,19 +132,19 @@ func TestBatchCancelTaskRuns_RejectsTaskRunFromAnotherStage(t *testing.T) {
 
 	// The legitimate path still works: the test stage can cancel its own task run.
 	testTaskRun := onlyTaskRunInStage(ctx, a, ctl, testStage)
-	_, err = ctl.rolloutServiceClient.BatchCancelTaskRuns(ctx, connect.NewRequest(&v1pb.BatchCancelTaskRunsRequest{
+	_, err = ctl.rolloutServiceClient.BatchCancelTaskRuns(ctx, &v1pb.BatchCancelTaskRunsRequest{
 		Parent:   testStage.Name + "/tasks/-",
 		TaskRuns: []string{testTaskRun.Name},
-	}))
+	})
 	a.NoError(err)
 	a.Equal(v1pb.TaskRun_CANCELED, onlyTaskRunInStage(ctx, a, ctl, testStage).Status)
 }
 
 func onlyTaskRunInStage(ctx context.Context, a *require.Assertions, ctl *controller, stage *v1pb.Stage) *v1pb.TaskRun {
-	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 		Parent: stage.Name + "/tasks/-",
-	}))
+	})
 	a.NoError(err)
-	a.Len(resp.Msg.TaskRuns, 1, "stage %s should have exactly one task run", stage.Id)
-	return resp.Msg.TaskRuns[0]
+	a.Len(resp.TaskRuns, 1, "stage %s should have exactly one task run", stage.Id)
+	return resp.TaskRuns[0]
 }

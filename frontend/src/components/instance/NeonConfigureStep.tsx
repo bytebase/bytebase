@@ -222,7 +222,7 @@ export function NeonConfigureStep({
             layout="vertical"
             title={t("instance.sync-databases.sync-all")}
           >
-            <div className="flex h-9 items-center">
+            <div className="flex h-8 items-center">
               <Switch
                 aria-label={t("instance.sync-databases.sync-all")}
                 checked={shared.syncAll}
@@ -255,7 +255,7 @@ export function NeonConfigureStep({
               layout="vertical"
               title={t("instance.neon.configure.schedule")}
             >
-              <p className="flex min-h-9 items-center text-xs leading-4 text-pretty text-control">
+              <p className="flex min-h-8 items-center text-xs leading-4 text-pretty text-control">
                 {schedule === "off"
                   ? t("instance.neon.sync.unscheduled-help")
                   : t("instance.neon.sync.default-help")}
@@ -271,12 +271,12 @@ export function NeonConfigureStep({
             }
           >
             {capacity === undefined ? (
-              <p className="flex min-h-9 items-center text-sm text-main">
+              <p className="flex min-h-8 items-center text-sm text-main">
                 {t("instance.neon.configure.limit.unlimited")}
               </p>
             ) : (
               <Progress
-                className="min-h-9 justify-center"
+                className="min-h-8 justify-center"
                 value={Math.min(drafts.length, capacity)}
                 max={Math.max(capacity, 1)}
                 label={

@@ -144,15 +144,15 @@ export function DoneStep(props: DoneStepProps) {
               />
             }
           >
-            <div className="flex min-h-9 items-center justify-between gap-x-2 rounded-xs border border-control-border bg-control-bg px-3 py-1.5">
-              <span className="font-mono text-sm break-all text-main">
+            <div className="flex min-h-8 items-center justify-between gap-x-1.5 rounded-xs border border-control-border bg-control-bg px-3 py-1">
+              <span className="font-mono text-compact break-all text-main">
                 {props.email}
               </span>
               <Button
                 type="button"
                 appearance="link"
                 size="sm"
-                className="h-auto shrink-0 p-0 text-sm leading-5"
+                className="h-auto shrink-0 p-0 text-compact leading-5"
                 aria-label={t("common.copy-email")}
                 onClick={() => void copyEmail()}
               >
@@ -248,7 +248,7 @@ function CodeBlock({
           <CopyButton content={code} size="sm" label={t("common.copy-code")} />
         </div>
       </div>
-      <pre className="overflow-x-auto bg-control-bg p-3 font-mono text-xs whitespace-pre text-main">
+      <pre className="overflow-x-auto bg-control-bg p-3 font-mono text-compact whitespace-pre text-main">
         {code}
       </pre>
     </div>

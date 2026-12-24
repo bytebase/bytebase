@@ -41,7 +41,7 @@ export function AgentErrorDetails({ error }: { error?: string | null }) {
 export function AgentErrorDetailsPanel({ error }: { error: string }) {
   return (
     <CollapsiblePanel className="pt-1">
-      <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-xs">
+      <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-compact">
         {error}
       </pre>
     </CollapsiblePanel>

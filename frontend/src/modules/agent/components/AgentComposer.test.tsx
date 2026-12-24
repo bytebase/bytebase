@@ -15,7 +15,9 @@ test("keeps metadata and commands in one container-aware toolbar", () => {
   expect(context).toHaveClass("min-w-0", "flex-1", "empty:hidden");
   expect(context).not.toHaveClass("basis-40", "flex-wrap");
   expect(context?.parentElement).toHaveClass("flex-nowrap", "items-center");
-  expect(screen.getByRole("textbox").closest("[data-agent-composer]")).toHaveClass("@container/agent-composer");
+  expect(screen.getByRole("textbox").closest("[data-agent-composer]")).toHaveClass(
+    "@container/agent-composer", "field-group", "border-control-outline"
+  );
 });
 
 test("bounds the composer action slot without changing its ref or command", () => {

@@ -3,7 +3,7 @@ package v1
 import (
 	"fmt"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -19,7 +19,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_APP_IM:
 		storeValue, ok := setting.Value.(*storepb.AppIMSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		v1Value := convertToAppIMSetting(storeValue)
 		return &v1pb.Setting{
@@ -33,7 +33,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_WORKSPACE_PROFILE:
 		storeValue, ok := setting.Value.(*storepb.WorkspaceProfileSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		v1Value := convertToWorkspaceProfileSetting(storeValue)
 		return &v1pb.Setting{
@@ -47,7 +47,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_MCP:
 		storeValue, ok := setting.Value.(*storepb.MCPSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		return &v1pb.Setting{
 			Name: settingName,
@@ -60,7 +60,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_WORKSPACE_APPROVAL:
 		storeValue, ok := setting.Value.(*storepb.WorkspaceApprovalSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		v1Value := &v1pb.WorkspaceApprovalSetting{}
 		for _, rule := range storeValue.Rules {
@@ -85,7 +85,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_DATA_CLASSIFICATION:
 		storeValue, ok := setting.Value.(*storepb.DataClassificationSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		return &v1pb.Setting{
 			Name: settingName,
@@ -98,7 +98,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_SEMANTIC_TYPES:
 		storeValue, ok := setting.Value.(*storepb.SemanticTypeSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		return &v1pb.Setting{
 			Name: settingName,
@@ -111,7 +111,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_AI:
 		storeValue, ok := setting.Value.(*storepb.AISetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		return &v1pb.Setting{
 			Name: settingName,
@@ -124,7 +124,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_ENVIRONMENT:
 		storeValue, ok := setting.Value.(*storepb.EnvironmentSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		v1Value := convertToEnvironmentSetting(storeValue)
 		return &v1pb.Setting{
@@ -138,7 +138,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_EMAIL:
 		storeValue, ok := setting.Value.(*storepb.EmailSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		return &v1pb.Setting{
 			Name: settingName,
@@ -151,7 +151,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 	case storepb.SettingName_EXPORT:
 		storeValue, ok := setting.Value.(*storepb.ExportSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", setting.Name))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", setting.Name)
 		}
 		return &v1pb.Setting{
 			Name: settingName,
@@ -162,7 +162,7 @@ func convertToSettingMessage(setting *store.SettingMessage) (*v1pb.Setting, erro
 			},
 		}, nil
 	default:
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("unsupported setting %v", setting.Name))
+		return nil, connect.Errorf(connect.CodeInternal, "unsupported setting %v", setting.Name)
 	}
 }
 
@@ -489,7 +489,7 @@ func convertAppIMSetting(v1Setting *v1pb.AppIMSetting) (*storepb.AppIMSetting, e
 	findIMType := map[v1pb.WebhookType]bool{}
 	for _, setting := range v1Setting.Settings {
 		if findIMType[setting.Type] {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate im type %v", setting.Type.String()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "duplicate im type %v", setting.Type.String())
 		}
 		findIMType[setting.Type] = true
 
@@ -544,7 +544,7 @@ func convertAppIMSetting(v1Setting *v1pb.AppIMSetting) (*storepb.AppIMSetting, e
 				},
 			}
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported im type %v", setting.Type.String()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported im type %v", setting.Type.String())
 		}
 		storeSetting.Settings = append(storeSetting.Settings, imSetting)
 	}

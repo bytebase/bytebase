@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -57,23 +57,23 @@ func NewActuatorService(
 // The workspace is resolved from the authenticated token.
 func (s *ActuatorService) GetActuatorInfo(
 	ctx context.Context,
-	_ *connect.Request[v1pb.GetActuatorInfoRequest],
-) (*connect.Response[v1pb.ActuatorInfo], error) {
+	_ *v1pb.GetActuatorInfoRequest,
+) (*v1pb.ActuatorInfo, error) {
 	user, authenticated := GetUserFromContext(ctx)
 	if !authenticated || user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user not found")
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if workspaceID == "" {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("authenticated workspace not found"))
+		return nil, connect.NewError(connect.CodeInternal, "authenticated workspace not found")
 	}
 
 	info, err := s.getServerInfo(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(info), nil
+	return info, nil
 }
 
 // actuatorMCPSetting is the MCP policy actuator info discloses: the resolution
@@ -151,7 +151,7 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 
 		defaultProjectID, err := s.store.GetDefaultProjectID(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get default project"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get default project: %v", err).WithCause(err)
 		}
 		serverInfo.DefaultProject = common.FormatProject(defaultProjectID)
 
@@ -160,7 +160,7 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 			return nil, featureAccessError(err)
 		}
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get used features"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get used features: %v", err).WithCause(err)
 		}
 		unlicensedFeatures := s.getUnlicensedFeatures(ctx, workspaceID, usedFeatures)
 		var unlicensedFeaturesString []string
@@ -171,19 +171,19 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 
 		userCountInIam, err := s.store.CountSeatOccupyingUsers(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count users in IAM policy"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to count users in IAM policy: %v", err).WithCause(err)
 		}
 		serverInfo.UserCountInIam = int32(userCountInIam)
 
 		activeVCSUserCount, err := s.getActiveVCSUserCount(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count active VCS users"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to count active VCS users: %v", err).WithCause(err)
 		}
 		serverInfo.ActiveVcsUserCount = int32(activeVCSUserCount)
 
 		setting, err := s.store.GetWorkspaceProfileSetting(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find workspace setting"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to find workspace setting: %v", err).WithCause(err)
 		}
 		// Prefer command-line flag over database value for external URL
 		externalURL := setting.ExternalUrl
@@ -194,7 +194,7 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 
 		activeInstanceCount, err := s.store.CountActiveInstances(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to count total instance"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to count total instance: %v", err).WithCause(err)
 		}
 		serverInfo.TotalInstanceCount = int32(activeInstanceCount)
 
@@ -203,7 +203,7 @@ func (s *ActuatorService) getServerInfo(ctx context.Context, workspaceID string)
 		} else {
 			activatedInstanceCount, err := s.store.GetActivatedInstanceCount(ctx, workspaceID)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to count activated instance"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to count activated instance: %v", err).WithCause(err)
 			}
 			serverInfo.ActivatedInstanceCount = int32(activatedInstanceCount)
 		}
@@ -228,7 +228,7 @@ func (s *ActuatorService) getActiveVCSUserCount(ctx context.Context, workspaceID
 func (s *ActuatorService) getUsedFeatures(ctx context.Context, workspaceID string) ([]v1pb.PlanFeature, error) {
 	var features []v1pb.PlanFeature
 
-	idps, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, workspaceID)
+	idps, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to list identity providers")
 	}

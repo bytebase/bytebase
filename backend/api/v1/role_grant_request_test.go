@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -134,17 +134,17 @@ func TestRoleGrantRequestNeedsProjectSwitch(t *testing.T) {
 	service.licenseService = newEnterpriseLicenseService(ctx, t, stores)
 	request := roleGrantRequest("roles/projectDeveloper", "", nil)
 
-	_, err := service.CreateIssue(ctx, connect.NewRequest(request))
+	_, err := service.CreateIssue(ctx, request)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	require.ErrorContains(t, err, "Allow request role")
 
 	// UpdateIssue files the issue it does not find.
 	request.Issue.Name = "projects/project-a/issues/999"
-	_, err = service.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+	_, err = service.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{
 		Issue:        request.Issue,
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"title"}},
 		AllowMissing: true,
-	}))
+	})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 
 	issues, err := stores.ListIssues(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}})
@@ -235,9 +235,9 @@ func TestStoredRoleGrantRequestEnd(t *testing.T) {
 			require.NoError(t, err)
 
 			shown := func() *expr.Expr {
-				issue, err := service.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: common.FormatIssue("project-a", created.UID)}))
+				issue, err := service.GetIssue(ctx, &v1pb.GetIssueRequest{Name: common.FormatIssue("project-a", created.UID)})
 				require.NoError(t, err)
-				return issue.Msg.GetRoleGrant().GetCondition()
+				return issue.GetRoleGrant().GetCondition()
 			}
 			require.Equal(t, tc.want, shown().GetExpression())
 

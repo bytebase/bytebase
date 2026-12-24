@@ -44,7 +44,7 @@ function Checkbox({
       indeterminate={indeterminate}
       onCheckedChange={(value) => onCheckedChange?.(value)}
       className={cn(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center align-middle rounded-sm border-2 bg-background transition-colors",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center align-middle rounded-xs border-2 bg-background transition-colors",
         ROOT_SIZE[size],
         "border-control-outline not-data-disabled:hover:border-indicator",
         "data-[checked]:bg-indicator data-[checked]:border-indicator",

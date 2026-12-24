@@ -160,7 +160,7 @@ export function ProjectDatabaseDetailPage({
     : false;
 
   return (
-    <div className="flex min-h-full flex-col gap-y-4 p-4">
+    <div className="flex min-h-full flex-col gap-y-4 p-4 lg:px-6">
       <SampleExpirationAlert
         instanceName={detail.database.instanceResource?.name ?? parent}
       />

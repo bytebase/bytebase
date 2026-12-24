@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -98,13 +99,13 @@ func NewOrgPolicyService(
 }
 
 // GetPolicy gets a policy in a specific resource.
-func (s *OrgPolicyService) GetPolicy(ctx context.Context, req *connect.Request[v1pb.GetPolicyRequest]) (*connect.Response[v1pb.Policy], error) {
-	policy, parent, err := s.findPolicyMessage(ctx, req.Msg.Name)
+func (s *OrgPolicyService) GetPolicy(ctx context.Context, req *v1pb.GetPolicyRequest) (*v1pb.Policy, error) {
+	policy, parent, err := s.findPolicyMessage(ctx, req.Name)
 	if err != nil {
 		connectErr := connect.CodeOf(err)
 		// Some policy types have a default that stands in for a missing row.
 		if connectErr == connect.CodeNotFound {
-			policyType, extractErr := extractPolicyTypeFromName(req.Msg.Name)
+			policyType, extractErr := extractPolicyTypeFromName(req.Name)
 			if extractErr == nil {
 				switch policyType {
 				case storepb.Policy_ROLLOUT:
@@ -127,53 +128,53 @@ func (s *OrgPolicyService) GetPolicy(ctx context.Context, req *connect.Request[v
 		}
 	}
 	if policy == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot found the policy %v", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "cannot found the policy %v", req.Name)
 	}
 
 	if err := validatePolicyType(policy.Type, policy.ResourceType); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
-	if err := s.checkPolicyPermission(ctx, req, policyPermissions(policy.Type).get, policy); err != nil {
+	if err := s.checkPolicyPermission(ctx, policyPermissions(policy.Type).get, policy); err != nil {
 		return nil, err
 	}
 
 	response, err := convertToPolicy(policy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if mcpSession(ctx) {
 		stripMaskingRuleSalts(response)
 	}
 
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // ListPolicies lists policies in a specific resource.
-func (s *OrgPolicyService) ListPolicies(ctx context.Context, req *connect.Request[v1pb.ListPoliciesRequest]) (*connect.Response[v1pb.ListPoliciesResponse], error) {
-	resourceType, resource, err := common.GetPolicyResourceTypeAndResource(req.Msg.Parent)
+func (s *OrgPolicyService) ListPolicies(ctx context.Context, req *v1pb.ListPoliciesRequest) (*v1pb.ListPoliciesResponse, error) {
+	resourceType, resource, err := common.GetPolicyResourceTypeAndResource(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	find := &store.FindPolicyMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
 		ResourceType: &resourceType,
 		Resource:     resource,
-		ShowAll:      req.Msg.ShowDeleted,
+		ShowAll:      req.ShowDeleted,
 	}
 
-	if v := req.Msg.PolicyType; v != nil {
+	if v := req.PolicyType; v != nil {
 		policyType, err := convertV1PBToStorePBPolicyType(*v)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		find.Type = &policyType
 	}
 
 	policies, err := s.store.ListPolicies(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	response := &v1pb.ListPoliciesResponse{}
@@ -183,7 +184,7 @@ func (s *OrgPolicyService) ListPolicies(ctx context.Context, req *connect.Reques
 		}
 		p, err := convertToPolicy(policy)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		if p.Type == v1pb.PolicyType_POLICY_TYPE_UNSPECIFIED {
 			// skip unknown type policy and environment tier policy
@@ -194,7 +195,7 @@ func (s *OrgPolicyService) ListPolicies(ctx context.Context, req *connect.Reques
 		}
 		response.Policies = append(response.Policies, p)
 	}
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 func stripMaskingRuleSalts(policy *v1pb.Policy) {
@@ -274,12 +275,12 @@ func carryForwardMaskingRuleSalts(existingPayload string, incoming *v1pb.Masking
 }
 
 // CreatePolicy creates a policy in a specific resource.
-func (s *OrgPolicyService) CreatePolicy(ctx context.Context, req *connect.Request[v1pb.CreatePolicyRequest]) (*connect.Response[v1pb.Policy], error) {
-	if req.Msg.Policy == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("policy must be set"))
+func (s *OrgPolicyService) CreatePolicy(ctx context.Context, req *v1pb.CreatePolicyRequest) (*v1pb.Policy, error) {
+	if req.Policy == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "policy must be set")
 	}
 
-	if err := s.checkPolicyFeatureGuard(ctx, req.Msg.Policy.Type); err != nil {
+	if err := s.checkPolicyFeatureGuard(ctx, req.Policy.Type); err != nil {
 		return nil, err
 	}
 
@@ -291,27 +292,27 @@ func (s *OrgPolicyService) CreatePolicy(ctx context.Context, req *connect.Reques
 	if mcpSession(ctx) {
 		stripMaskingRuleSalts(response)
 	}
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // UpdatePolicy updates a policy in a specific resource.
-func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Request[v1pb.UpdatePolicyRequest]) (*connect.Response[v1pb.Policy], error) {
-	if req.Msg.Policy == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("policy must be set"))
+func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *v1pb.UpdatePolicyRequest) (*v1pb.Policy, error) {
+	if req.Policy == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "policy must be set")
 	}
 
-	if err := s.checkPolicyFeatureGuard(ctx, req.Msg.Policy.Type); err != nil {
+	if err := s.checkPolicyFeatureGuard(ctx, req.Policy.Type); err != nil {
 		return nil, err
 	}
 
-	policy, parent, err := s.findPolicyMessage(ctx, req.Msg.Policy.Name)
+	policy, parent, err := s.findPolicyMessage(ctx, req.Policy.Name)
 	if err != nil {
 		connectErr := connect.CodeOf(err)
-		if connectErr == connect.CodeNotFound && req.Msg.AllowMissing {
-			response, err := s.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+		if connectErr == connect.CodeNotFound && req.AllowMissing {
+			response, err := s.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 				Parent: parent,
-				Policy: req.Msg.Policy,
-			}))
+				Policy: req.Policy,
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -320,12 +321,12 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	if err := s.checkPolicyPermission(ctx, req, policyPermissions(policy.Type).update, policy); err != nil {
+	if err := s.checkPolicyPermission(ctx, policyPermissions(policy.Type).update, policy); err != nil {
 		return nil, err
 	}
 
-	if req.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("update_mask must be set"))
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
 	}
 
 	patch := &store.UpdatePolicyMessage{
@@ -334,37 +335,37 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 		Resource:     policy.Resource,
 		Workspace:    policy.Workspace,
 	}
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "inherit_from_parent":
-			patch.InheritFromParent = &req.Msg.Policy.InheritFromParent
+			patch.InheritFromParent = &req.Policy.InheritFromParent
 		case "enforce":
-			patch.Enforce = &req.Msg.Policy.Enforce
+			patch.Enforce = &req.Policy.Enforce
 		default:
 			targetType, ok := policyMaskPath[path]
 			if !ok {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected path %s", path))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "unexpected path %s", path)
 			}
 			if targetType != policy.Type {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid path %s for policy type %s", path, policy.Type.String()))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid path %s for policy type %s", path, policy.Type.String())
 			}
 			// The payload is serialized by the type the request declares, so a
 			// request that names another type would store that type's empty
 			// payload under this policy.
-			if requestType, err := convertV1PBToStorePBPolicyType(req.Msg.Policy.Type); err != nil || requestType != policy.Type {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("policy type %s does not match the policy's type %s", req.Msg.Policy.Type, policy.Type))
+			if requestType, err := convertV1PBToStorePBPolicyType(req.Policy.Type); err != nil || requestType != policy.Type {
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "policy type %s does not match the policy's type %s", req.Policy.Type, policy.Type)
 			}
-			incoming := req.Msg.Policy
+			incoming := req.Policy
 			// Restore the salts MCP reads strip before validation, so an untouched
 			// md5_mask rule compares equal to its stored form.
 			if mcpSession(ctx) && policy.Type == storepb.Policy_MASKING_RULE {
-				incoming = proto.CloneOf(req.Msg.Policy)
+				incoming = proto.CloneOf(req.Policy)
 				if err := carryForwardMaskingRuleSalts(policy.Payload, incoming.GetMaskingRulePolicy()); err != nil {
-					return nil, connect.NewError(connect.CodeInternal, err)
+					return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 				}
 			}
 			if err := validatePolicyPayloadWithExisting(policy.Type, incoming, policy.Payload); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid policy"))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid policy: %v", err).WithCause(err)
 			}
 			payloadStr, err := s.convertPolicyPayloadToString(ctx, incoming)
 			if err != nil {
@@ -376,18 +377,18 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *connect.Reques
 
 	p, err := s.store.UpdatePolicy(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	response, err := convertToPolicy(p)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if mcpSession(ctx) {
 		stripMaskingRuleSalts(response)
 	}
 
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 func pathMatchType(path string, policyType storepb.Policy_Type) bool {
@@ -396,21 +397,21 @@ func pathMatchType(path string, policyType storepb.Policy_Type) bool {
 }
 
 // DeletePolicy deletes a policy for a specific resource.
-func (s *OrgPolicyService) DeletePolicy(ctx context.Context, req *connect.Request[v1pb.DeletePolicyRequest]) (*connect.Response[emptypb.Empty], error) {
-	policy, _, err := s.findPolicyMessage(ctx, req.Msg.Name)
+func (s *OrgPolicyService) DeletePolicy(ctx context.Context, req *v1pb.DeletePolicyRequest) (*emptypb.Empty, error) {
+	policy, _, err := s.findPolicyMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := s.checkPolicyPermission(ctx, req, policyPermissions(policy.Type).del, policy); err != nil {
+	if err := s.checkPolicyPermission(ctx, policyPermissions(policy.Type).del, policy); err != nil {
 		return nil, err
 	}
 
 	if err := s.store.DeletePolicy(ctx, policy); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // extractPolicyTypeFromName extracts the policy type from a policy name.
@@ -433,7 +434,7 @@ func extractPolicyTypeFromName(policyName string) (storepb.Policy_Type, error) {
 func (*OrgPolicyService) getDefaultRolloutPolicy(parent string) (*store.PolicyMessage, error) {
 	resourceType, resource, err := common.GetPolicyResourceTypeAndResource(parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// Get the default rollout policy from the shared store function
@@ -464,7 +465,7 @@ func (*OrgPolicyService) getDefaultRolloutPolicy(parent string) (*store.PolicyMe
 func getDefaultReviewRulePolicy(parent string) (*store.PolicyMessage, error) {
 	resourceType, resource, err := common.GetPolicyResourceTypeAndResource(parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if resourceType != storepb.Policy_WORKSPACE {
 		return nil, nil
@@ -492,7 +493,7 @@ func getDefaultReviewRulePolicy(parent string) (*store.PolicyMessage, error) {
 func (s *OrgPolicyService) findPolicyMessage(ctx context.Context, policyName string) (*store.PolicyMessage, string, error) {
 	tokens := strings.Split(policyName, common.PolicyNamePrefix)
 	if len(tokens) != 2 {
-		return nil, "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid request %s", policyName))
+		return nil, "", connect.Errorf(connect.CodeInvalidArgument, "invalid request %s", policyName)
 	}
 
 	policyParent := tokens[0]
@@ -501,21 +502,21 @@ func (s *OrgPolicyService) findPolicyMessage(ctx context.Context, policyName str
 	}
 	resourceType, resource, err := common.GetPolicyResourceTypeAndResource(policyParent)
 	if err != nil {
-		return nil, policyParent, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, policyParent, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if resource == nil {
-		return nil, policyParent, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("resource for %s must be specific", resourceType))
+		return nil, policyParent, connect.Errorf(connect.CodeInvalidArgument, "resource for %s must be specific", resourceType)
 	}
 
 	// Parse the policy type from the string in the policy name
 	v1PolicyType, ok := v1pb.PolicyType_value[strings.ToUpper(tokens[1])]
 	if !ok {
-		return nil, policyParent, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid policy type %v", tokens[1]))
+		return nil, policyParent, connect.Errorf(connect.CodeInvalidArgument, "invalid policy type %v", tokens[1])
 	}
 
 	policyType, err := convertV1PBToStorePBPolicyType(v1pb.PolicyType(v1PolicyType))
 	if err != nil {
-		return nil, policyParent, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, policyParent, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	policy, err := s.store.GetPolicy(ctx, &store.FindPolicyMessage{
@@ -525,27 +526,27 @@ func (s *OrgPolicyService) findPolicyMessage(ctx context.Context, policyName str
 		Resource:     resource,
 	})
 	if err != nil {
-		return nil, policyParent, connect.NewError(connect.CodeInternal, err)
+		return nil, policyParent, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if policy == nil {
-		return nil, policyParent, connect.NewError(connect.CodeNotFound, errors.Errorf("policy %q not found", policyName))
+		return nil, policyParent, connect.Errorf(connect.CodeNotFound, "policy %q not found", policyName)
 	}
 
 	return policy, policyParent, nil
 }
 
-func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *connect.Request[v1pb.CreatePolicyRequest]) (*v1pb.Policy, error) {
-	parent := req.Msg.Parent
-	policy := req.Msg.Policy
+func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *v1pb.CreatePolicyRequest) (*v1pb.Policy, error) {
+	parent := req.Parent
+	policy := req.Policy
 
 	resourceType, _, err := common.GetPolicyResourceTypeAndResource(parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	policyType, err := convertV1PBToStorePBPolicyType(policy.Type)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	if err := validatePolicyType(policyType, resourceType); err != nil {
@@ -553,7 +554,7 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *connect
 	}
 
 	if err := validatePolicyPayload(policyType, policy); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid policy"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid policy: %v", err).WithCause(err)
 	}
 
 	payloadStr, err := s.convertPolicyPayloadToString(ctx, policy)
@@ -572,49 +573,49 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *connect
 		Enforce: true,
 	}
 
-	if err := s.checkPolicyPermission(ctx, req, policyPermissions(create.Type).create, create); err != nil {
+	if err := s.checkPolicyPermission(ctx, policyPermissions(create.Type).create, create); err != nil {
 		return nil, err
 	}
 
 	p, err := s.store.CreatePolicy(ctx, create)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	response, err := convertToPolicy(p)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	return response, nil
 }
 
-func (s *OrgPolicyService) checkPolicyPermission(ctx context.Context, req connect.AnyRequest, perm permission.Permission, policy *store.PolicyMessage) error {
+func (s *OrgPolicyService) checkPolicyPermission(ctx context.Context, perm permission.Permission, policy *store.PolicyMessage) error {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	projectIDs := []string{}
 	if policy.ResourceType == storepb.Policy_PROJECT {
 		projectID, err := common.GetProjectID(policy.Resource)
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Errorf("failed to get project id from %v", policy.Resource))
+			return connect.Errorf(connect.CodeInternal, "failed to get project id from %v", policy.Resource)
 		}
 		projectIDs = append(projectIDs, projectID)
 	}
 
 	ok, err := s.iamManager.CheckPermission(ctx, perm, user, common.GetWorkspaceIDFromContext(ctx), projectIDs...)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+		return connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 	}
 	if !ok {
 		err := permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", perm))
-		if detail, detailErr := connect.NewErrorDetail(&v1pb.PermissionDeniedDetail{
-			Method:              req.Spec().Procedure,
+		if detail, detailErr := connectproto.NewErrorDetail(&v1pb.PermissionDeniedDetail{
+			Method:              currentProcedure(ctx),
 			RequiredPermissions: []string{string(perm)},
 		}); detailErr == nil {
-			err.AddDetail(detail)
+			err = err.WithDetail(detail)
 		}
 		return err
 	}
@@ -624,12 +625,12 @@ func (s *OrgPolicyService) checkPolicyPermission(ctx context.Context, req connec
 func validatePolicyType(policyType storepb.Policy_Type, policyResourceType storepb.Policy_Resource) error {
 	allowedTypes, ok := allowedResourceTypes[policyType]
 	if !ok {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unknown policy type %v", policyType))
+		return connect.Errorf(connect.CodeInvalidArgument, "unknown policy type %v", policyType)
 	}
 	if slices.Contains(allowedTypes, policyResourceType) {
 		return nil
 	}
-	return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("policy %v is not allowed in resource %v", policyType, policyResourceType))
+	return connect.Errorf(connect.CodeInvalidArgument, "policy %v is not allowed in resource %v", policyType, policyResourceType)
 }
 
 func (s *OrgPolicyService) checkPolicyFeatureGuard(ctx context.Context, policyType v1pb.PolicyType) error {
@@ -651,10 +652,10 @@ func validatePolicyPayloadWithExisting(policyType storepb.Policy_Type, policy *v
 	case storepb.Policy_MASKING_RULE:
 		maskingRulePolicy, ok := policy.Policy.(*v1pb.Policy_MaskingRulePolicy)
 		if !ok {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unmatched policy type %v and policy %v", policyType, policy.Policy))
+			return connect.Errorf(connect.CodeInvalidArgument, "unmatched policy type %v and policy %v", policyType, policy.Policy)
 		}
 		if maskingRulePolicy.MaskingRulePolicy == nil {
-			return connect.NewError(connect.CodeInvalidArgument, errors.New("masking rule policy must be set"))
+			return connect.NewError(connect.CodeInvalidArgument, "masking rule policy must be set")
 		}
 		var existingAlgByID map[string]*storepb.Algorithm
 		if existingPayload != "" {
@@ -671,22 +672,22 @@ func validatePolicyPayloadWithExisting(policyType storepb.Policy_Type, policy *v
 		seenIDs := make(map[string]bool, len(maskingRulePolicy.MaskingRulePolicy.Rules))
 		for _, rule := range maskingRulePolicy.MaskingRulePolicy.Rules {
 			if rule.Id == "" {
-				return connect.NewError(connect.CodeInvalidArgument, errors.New("masking rule must have ID set"))
+				return connect.NewError(connect.CodeInvalidArgument, "masking rule must have ID set")
 			}
 			if seenIDs[rule.Id] {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate masking rule id %q", rule.Id))
+				return connect.Errorf(connect.CodeInvalidArgument, "duplicate masking rule id %q", rule.Id)
 			}
 			seenIDs[rule.Id] = true
 			if rule.Condition == nil {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("masking rule %q must have condition set", rule.Id))
+				return connect.Errorf(connect.CodeInvalidArgument, "masking rule %q must have condition set", rule.Id)
 			}
 			if _, err := common.ValidateMaskingRuleCELExpr(rule.Condition.Expression); err != nil {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid masking rule expression"))
+				return connect.Errorf(connect.CodeInvalidArgument, "invalid masking rule expression: %v", err).WithCause(err)
 			}
 			hasSemanticType := rule.GetSemanticType() != "" //nolint:staticcheck // validates mutual exclusion with legacy semantic_type rules
 			hasAlgorithm := rule.GetAlgorithm() != nil
 			if hasSemanticType && hasAlgorithm {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("masking rule %q cannot set both semantic_type and algorithm", rule.Id))
+				return connect.Errorf(connect.CodeInvalidArgument, "masking rule %q cannot set both semantic_type and algorithm", rule.Id)
 			}
 			if hasAlgorithm {
 				convertedAlg := masker.AlgorithmFromV1(rule.GetAlgorithm())
@@ -694,7 +695,7 @@ func validatePolicyPayloadWithExisting(policyType storepb.Policy_Type, policy *v
 				// untouched pre-v1.1 rules do not block sibling updates or Terraform/MCP round-trips.
 				if prevAlg, existed := existingAlgByID[rule.Id]; !existed || !proto.Equal(prevAlg, convertedAlg) {
 					if err := masker.ValidateAlgorithm(convertedAlg); err != nil {
-						return connect.NewError(connect.CodeInvalidArgument, err)
+						return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 					}
 				}
 			}
@@ -702,14 +703,14 @@ func validatePolicyPayloadWithExisting(policyType storepb.Policy_Type, policy *v
 	case storepb.Policy_MASKING_EXEMPTION:
 		maskingExemptionPolicy, ok := policy.Policy.(*v1pb.Policy_MaskingExemptionPolicy)
 		if !ok {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unmatched policy type %v and policy %v", policyType, policy.Policy))
+			return connect.Errorf(connect.CodeInvalidArgument, "unmatched policy type %v and policy %v", policyType, policy.Policy)
 		}
 		if maskingExemptionPolicy.MaskingExemptionPolicy == nil {
-			return connect.NewError(connect.CodeInvalidArgument, errors.New("masking exception policy must be set"))
+			return connect.NewError(connect.CodeInvalidArgument, "masking exception policy must be set")
 		}
 		for _, exemption := range maskingExemptionPolicy.MaskingExemptionPolicy.Exemptions {
 			if _, err := common.ValidateMaskingExemptionCELExpr(exemption.Condition); err != nil {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid masking exemption expression: %v", err))
+				return connect.Errorf(connect.CodeInvalidArgument, "invalid masking exemption expression: %v", err)
 			}
 			for _, member := range exemption.Members {
 				if err := validateMember(member); err != nil {
@@ -720,24 +721,24 @@ func validatePolicyPayloadWithExisting(policyType storepb.Policy_Type, policy *v
 	case storepb.Policy_REVIEW_RULE:
 		reviewRulePolicy, ok := policy.Policy.(*v1pb.Policy_ReviewRulePolicy)
 		if !ok {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unmatched policy type %v and policy %v", policyType, policy.Policy))
+			return connect.Errorf(connect.CodeInvalidArgument, "unmatched policy type %v and policy %v", policyType, policy.Policy)
 		}
 		if reviewRulePolicy.ReviewRulePolicy == nil {
-			return connect.NewError(connect.CodeInvalidArgument, errors.New("review rule policy must be set"))
+			return connect.NewError(connect.CodeInvalidArgument, "review rule policy must be set")
 		}
 		if err := validateReviewRules(reviewRulePolicy.ReviewRulePolicy.Rules); err != nil {
-			return connect.NewError(connect.CodeInvalidArgument, err)
+			return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	case storepb.Policy_REVIEW_AI:
 		reviewAIPolicy, ok := policy.Policy.(*v1pb.Policy_ReviewAiPolicy)
 		if !ok {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unmatched policy type %v and policy %v", policyType, policy.Policy))
+			return connect.Errorf(connect.CodeInvalidArgument, "unmatched policy type %v and policy %v", policyType, policy.Policy)
 		}
 		if reviewAIPolicy.ReviewAiPolicy == nil {
-			return connect.NewError(connect.CodeInvalidArgument, errors.New("AI review policy must be set"))
+			return connect.NewError(connect.CodeInvalidArgument, "AI review policy must be set")
 		}
 		if err := validateReviewAIPolicyContent(reviewAIPolicy.ReviewAiPolicy.Content); err != nil {
-			return connect.NewError(connect.CodeInvalidArgument, err)
+			return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	default:
 	}
@@ -818,10 +819,10 @@ func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, pol
 		var err error
 		payload, err = convertToStorePBMaskingExemptionPolicyPayload(policy.GetMaskingExemptionPolicy())
 		if err != nil {
-			return "", connect.NewError(connect.CodeInvalidArgument, err)
+			return "", connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	default:
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid policy %v", policy.Type))
+		return "", connect.Errorf(connect.CodeInvalidArgument, "invalid policy %v", policy.Type)
 	}
 
 	payloadBytes, err := protojson.Marshal(payload)

@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/bytebase/omni/v1review/code"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	metadatapb "github.com/bytebase/omni/metadata"
+	"github.com/bytebase/omni/v1review/code"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -137,21 +138,21 @@ func TestCheckReleaseTargets(t *testing.T) {
 		}
 		_, err := stores.GetDB().ExecContext(ctx, `UPDATE project SET setting = jsonb_build_object('ciSamplingSize', $1::int) WHERE resource_id = $2`, tc.samplingSize, project)
 		require.NoError(t, err, tc.name)
-		resp, err := service.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+		resp, err := service.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 			Parent:  common.FormatProject(project),
 			Targets: tc.targets,
 			Release: &v1pb.Release{
 				Type:  v1pb.Release_VERSIONED,
 				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte("SELECT 1")}},
 			},
-		}))
+		})
 		if tc.wantErr != "" {
 			require.EqualError(t, err, tc.wantErr, tc.name)
 			continue
 		}
 		require.NoError(t, err, tc.name)
 		var got []string
-		for _, result := range resp.Msg.Results {
+		for _, result := range resp.Results {
 			got = append(got, result.Target)
 		}
 		require.Equal(t, tc.want, got, tc.name)
@@ -199,21 +200,21 @@ func TestCheckReleaseSharesDatabaseDriver(t *testing.T) {
 	for _, version := range []string{"1", "2", "3"} {
 		files = append(files, &v1pb.Release_File{Path: version + ".sql", Version: version, Statement: []byte("DELETE FROM t WHERE id = " + version)})
 	}
-	resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  common.FormatProject("project-a"),
 		Targets: []string{prodApp, prodOrders},
 		Release: &v1pb.Release{Type: v1pb.Release_VERSIONED, Files: files},
-	}))
+	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"refuse app", "open orders", "close orders"}, events)
 
-	require.Len(t, resp.Msg.Results, 6)
-	for _, result := range resp.Msg.Results[:3] {
+	require.Len(t, resp.Results, 6)
+	for _, result := range resp.Results[:3] {
 		require.Len(t, result.Advices, 1)
 		require.Equal(t, "Failed to check", result.Advices[0].Title)
 		require.Equal(t, "failed to get SQL summary report: connection refused", result.Advices[0].Content)
 	}
-	for _, result := range resp.Msg.Results[3:] {
+	for _, result := range resp.Results[3:] {
 		require.Equal(t, int64(1), result.AffectedRows, "%s on %s", result.File, result.Target)
 	}
 }
@@ -236,18 +237,18 @@ func TestCheckReleaseWithoutDriver(t *testing.T) {
 	} {
 		_, err := stores.GetDB().ExecContext(ctx, `UPDATE instance SET metadata = jsonb_build_object('engine', $1::text, 'dataSources', '[{"id": "admin", "type": "ADMIN"}]'::jsonb) WHERE resource_id = 'prod'`, engine.String())
 		require.NoError(t, err, engine)
-		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 			Parent:  common.FormatProject("project-a"),
 			Targets: []string{prodApp},
 			Release: &v1pb.Release{
 				Type:  v1pb.Release_VERSIONED,
 				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte("SELECT 1")}},
 			},
-		}))
+		})
 		require.NoError(t, err, engine)
-		require.Len(t, resp.Msg.Results, 1, engine)
+		require.Len(t, resp.Results, 1, engine)
 		failures := 0
-		for _, advice := range resp.Msg.Results[0].Advices {
+		for _, advice := range resp.Results[0].Advices {
 			if advice.Status != v1pb.Advice_SUCCESS {
 				failures++
 			}
@@ -281,14 +282,14 @@ func TestCheckReleaseStopsAtMaximumAdvices(t *testing.T) {
 			version := strconv.Itoa(i + 1)
 			files = append(files, &v1pb.Release_File{Path: version + ".sql", Version: version, Statement: []byte("SELEC")})
 		}
-		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+		resp, err := NewReleaseService(stores, dbFactory).CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 			Parent:  common.FormatProject("project-a"),
 			Targets: []string{prodApp, prodOrders},
 			Release: &v1pb.Release{Type: releaseType, Files: files},
-		}))
+		})
 		require.NoError(t, err, releaseType)
-		require.Len(t, resp.Msg.Results, fileCount+common.MaximumAdvicePerStatus, releaseType)
-		require.Equal(t, "Applied file has been modified", resp.Msg.Results[fileCount].Advices[0].Title, releaseType)
+		require.Len(t, resp.Results, fileCount+common.MaximumAdvicePerStatus, releaseType)
+		require.Equal(t, "Applied file has been modified", resp.Results[fileCount].Advices[0].Title, releaseType)
 	}
 }
 
@@ -372,17 +373,17 @@ func TestCheckReleaseResultFacts(t *testing.T) {
 			Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}},
 		}, nil, time.Now())
 		require.NoError(t, err)
-		resp, err := service.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+		resp, err := service.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 			Parent:  common.FormatProject("project-a"),
 			Targets: []string{common.FormatDatabase(instanceID, dbName)},
 			Release: &v1pb.Release{
 				Type:  v1pb.Release_VERSIONED,
 				Files: []*v1pb.Release_File{{Path: "1.sql", Version: "1", Statement: []byte(statement)}},
 			},
-		}))
+		})
 		require.NoError(t, err)
-		require.Len(t, resp.Msg.Results, 1)
-		return resp.Msg.Results[0]
+		require.Len(t, resp.Results, 1)
+		return resp.Results[0]
 	}
 
 	reviewed := check("reviewed", storepb.Engine_POSTGRES, "CREATE TABLE t (id integer);")

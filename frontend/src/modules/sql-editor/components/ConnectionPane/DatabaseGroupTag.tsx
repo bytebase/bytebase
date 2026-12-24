@@ -37,7 +37,7 @@ export function DatabaseGroupTag({
     <Tooltip content={t("common.database-group")}>
       <span
         className={cn(
-          "inline-flex items-center gap-x-1 rounded-sm border border-control-border bg-control-bg/60 pl-2 pr-1 py-0.5 text-sm",
+          "inline-flex items-center gap-x-1 rounded-xs border border-control-border bg-control-bg/60 pl-2 pr-1 py-0.5 text-sm",
           disabled && "opacity-50"
         )}
       >
@@ -48,7 +48,7 @@ export function DatabaseGroupTag({
           size="xs"
           type="button"
           className={cn(
-            "inline-flex items-center justify-center rounded-sm",
+            "inline-flex items-center justify-center rounded-xs",
             "hover:bg-control-bg-hover disabled:opacity-50 disabled:cursor-not-allowed"
           )}
           aria-label={t("common.close")}

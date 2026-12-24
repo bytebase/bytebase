@@ -206,16 +206,18 @@ export function GeneralPage() {
         title={t("settings.general.workspace.announcement.self")}
         onDirtyChange={onDirtyChange}
       />
-      <PermissionGuard
-        permissions={["bb.settings.setWorkspaceProfile"]}
-        display="block"
-      >
-        <TaskRunLogSection
-          ref={taskRunLogRef}
-          allowEdit={canEditProfile}
-          onDirtyChange={onDirtyChange}
-        />
-      </PermissionGuard>
+      {!isSaaSMode && (
+        <PermissionGuard
+          permissions={["bb.settings.setWorkspaceProfile"]}
+          display="block"
+        >
+          <TaskRunLogSection
+            ref={taskRunLogRef}
+            allowEdit={canEditProfile}
+            onDirtyChange={onDirtyChange}
+          />
+        </PermissionGuard>
+      )}
       {!isSaaSMode && (
         <PermissionGuard
           permissions={["bb.settings.setWorkspaceProfile"]}

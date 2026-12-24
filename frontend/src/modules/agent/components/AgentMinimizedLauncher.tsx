@@ -193,7 +193,7 @@ export function AgentMinimizedLauncher({
       data-agent-window
       aria-label={t("agent.self")}
       title={t("agent.self")}
-      className="fixed w-10 cursor-grab touch-none select-none rounded-full px-0 shadow-lg active:cursor-grabbing"
+      className="fixed w-10 cursor-grab touch-none select-none rounded-full px-0 active:cursor-grabbing"
       style={position}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary || dragRef.current) return;

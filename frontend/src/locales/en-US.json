@@ -5683,8 +5683,8 @@
   },
   "workload-identity": {
     "account": {
-      "description-project": "Jobs that sign in act as this account in project {{project}}.",
-      "description-workspace": "Jobs that sign in act as this account in this workspace.",
+      "description-project": "Your workload signs in to Bytebase with this account. The account’s roles control what the workload can do in the {{project}} project.",
+      "description-workspace": "Your workload signs in to Bytebase with this account. The account’s roles control what the workload can do in this workspace.",
       "display-name": "Display name",
       "display-name-hint": "Shown in member lists. Blank uses the email name.",
       "email-hint": "Your workflow signs in with this email. It cannot be changed later.",
@@ -5693,7 +5693,7 @@
       "email-used": "Already used by another workload identity.",
       "no-permission-project": "You can't grant roles in this project. The identity is created without a role and can't do anything until a project owner grants one.",
       "no-permission-workspace": "You can't grant roles in this workspace. The identity is created without a role and can't do anything until a workspace admin grants one.",
-      "question": "Who is it in Bytebase?",
+      "question": "Bytebase account for your workload",
       "role-hint-project": "What the account can do in this project. GitOps Service Agent is the role GitOps workflows need.",
       "role-hint-workspace": "What the account can do in every project of this workspace.",
       "role-required": "Choose a role."

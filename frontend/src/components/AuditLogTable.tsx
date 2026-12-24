@@ -429,7 +429,7 @@ function JSONStringView({ jsonString }: { jsonString: string }) {
               </Button>
             </div>
             <div className="flex-1 overflow-auto p-4">
-              <pre className="text-sm font-mono whitespace-pre-wrap break-all">
+              <pre className="text-compact font-mono whitespace-pre-wrap break-all">
                 {formatted}
               </pre>
             </div>

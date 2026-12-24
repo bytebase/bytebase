@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
@@ -68,40 +68,40 @@ func TestChangePasswordProofAndRevocation(t *testing.T) {
 	}
 
 	// Self-service password change no longer rides on UpdateUser.
-	_, err = ctl.userServiceClient.UpdateUser(ctx, connect.NewRequest(&v1pb.UpdateUserRequest{
+	_, err = ctl.userServiceClient.UpdateUser(ctx, &v1pb.UpdateUserRequest{
 		User:       &v1pb.User{Name: userName, Password: newPassword},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"password"}},
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 	a.ErrorContains(err, "ChangePassword")
 
 	// A wrong current password is refused without touching anything.
-	_, err = ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+	_, err = ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 		Name:        userName,
 		NewPassword: newPassword,
 		Credential:  passwordProofOf("not-the-password"),
-	}))
+	})
 	a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 
 	// A valid emailed code is refused on self-hosted, where the channel does
 	// not exist at all — mailbox possession never stands in for a credential
 	// here, even with a code planted directly in the store.
 	insertReauthCode(ctx, t, metadataDB, email, "554433")
-	_, err = ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+	_, err = ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 		Name:        userName,
 		NewPassword: newPassword,
 		Credential:  &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_EmailCode{EmailCode: "554433"}},
-	}))
+	})
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 	a.ErrorContains(err, "Cloud")
 
 	// The real change: proof verified, web sessions revoked, and the
 	// same-password refusal enforced against the new value.
-	_, err = ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+	_, err = ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 		Name:        userName,
 		NewPassword: newPassword,
 		Credential:  passwordProofOf(oldPassword),
-	}))
+	})
 	a.NoError(err)
 
 	var sessions int
@@ -117,30 +117,30 @@ func TestChangePasswordProofAndRevocation(t *testing.T) {
 		`SELECT COUNT(*) FROM oauth2_refresh_token WHERE user_email = $1`, email).Scan(&grants))
 	a.Positive(grants, "the seeded grant is still here, which is today's behavior")
 
-	_, err = ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+	_, err = ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 		Name:        userName,
 		NewPassword: newPassword,
 		Credential:  passwordProofOf(newPassword),
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err), "changing to the same password must not reset the rotation deadline")
 
 	// The old password is dead and the new one works.
 	adminToken := ctl.authInterceptor.token
 	ctl.authInterceptor.token = ""
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: oldPassword}))
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: oldPassword})
 	a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: newPassword}))
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: newPassword})
 	a.NoError(err)
 
 	// On a workspace that accepts signups, a registered address is reported
 	// as taken, and that outranks the password policy: a registered user
 	// should be told to log in, not to pick a better password.
 	for _, password := range []string{"password-long-enough", "short"} {
-		_, err := ctl.authServiceClient.Signup(ctx, connect.NewRequest(&v1pb.SignupRequest{
+		_, err := ctl.authServiceClient.Signup(ctx, &v1pb.SignupRequest{
 			Email:    email,
 			Title:    "Signup test",
 			Password: password,
-		}))
+		})
 		a.Equal(connect.CodeAlreadyExists, connect.CodeOf(err), "password %q", password)
 	}
 	ctl.authInterceptor.token = adminToken
@@ -156,36 +156,36 @@ func TestCredentialProofSharesLoginLockout(t *testing.T) {
 	const password = "victim-password-1"
 	adminToken := ctl.authInterceptor.token
 	ctl.authInterceptor.token = ""
-	_, err := ctl.authServiceClient.Signup(ctx, connect.NewRequest(&v1pb.SignupRequest{
+	_, err := ctl.authServiceClient.Signup(ctx, &v1pb.SignupRequest{
 		Email:    email,
 		Title:    "Lockout Victim",
 		Password: password,
-	}))
+	})
 	a.NoError(err)
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: password}))
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: password})
 	a.NoError(err)
-	ctl.authInterceptor.token = login.Msg.Token
+	ctl.authInterceptor.token = login.Token
 
 	// Five wrong proofs exhaust the shared PASSWORD bucket; the sixth is
 	// refused before any comparison, and login itself is locked out too — the
 	// proof is not a fresh guessing oracle beside T9's.
 	for range 5 {
-		_, err := ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+		_, err := ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 			Name:        common.FormatUserEmail(email),
 			NewPassword: "does-not-matter-1",
 			Credential:  passwordProofOf("wrong-password"),
-		}))
+		})
 		a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 	}
-	_, err = ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+	_, err = ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 		Name:        common.FormatUserEmail(email),
 		NewPassword: "does-not-matter-1",
 		Credential:  passwordProofOf(password),
-	}))
+	})
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
 
 	ctl.authInterceptor.token = ""
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: password}))
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: password})
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err),
 		"credential-proof guesses and login guesses must drain the same per-identity budget")
 	ctl.authInterceptor.token = adminToken
@@ -205,59 +205,59 @@ func TestMFALifecycleFactorBoundProofs(t *testing.T) {
 	// While a live factor exists, factor-touching methods refuse the password:
 	// ResetPassword mints one from mailbox possession alone, so accepting it
 	// here would let a stolen session plus mailbox strip the second factor.
-	_, err := ctl.userServiceClient.DisableMFA(ctx, connect.NewRequest(&v1pb.DisableMFARequest{
+	_, err := ctl.userServiceClient.DisableMFA(ctx, &v1pb.DisableMFARequest{
 		Name:       userName,
 		Credential: passwordProofOf(password),
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
 	// Recovery-code rotation: a stale pending_version is rejected rather than
 	// silently promoting whatever is currently pending.
-	first, err := ctl.userServiceClient.RegenerateRecoveryCodes(ctx, connect.NewRequest(&v1pb.RegenerateRecoveryCodesRequest{Name: userName}))
+	first, err := ctl.userServiceClient.RegenerateRecoveryCodes(ctx, &v1pb.RegenerateRecoveryCodesRequest{Name: userName})
 	a.NoError(err)
-	second, err := ctl.userServiceClient.RegenerateRecoveryCodes(ctx, connect.NewRequest(&v1pb.RegenerateRecoveryCodesRequest{Name: userName}))
+	second, err := ctl.userServiceClient.RegenerateRecoveryCodes(ctx, &v1pb.RegenerateRecoveryCodesRequest{Name: userName})
 	a.NoError(err)
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		Credential:     otpProofOf(t, otpSecret),
-		PendingVersion: first.Msg.PendingVersion,
-	}))
+		PendingVersion: first.PendingVersion,
+	})
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 
 	// The rotation's own confirmation is factor-bound too.
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		Credential:     passwordProofOf(password),
-		PendingVersion: second.Msg.PendingVersion,
-	}))
+		PendingVersion: second.PendingVersion,
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		Credential:     otpProofOf(t, otpSecret),
-		PendingVersion: second.Msg.PendingVersion,
-	}))
+		PendingVersion: second.PendingVersion,
+	})
 	a.NoError(err)
 
 	// Confirming promoted the second set, and DisableMFA takes a recovery code
 	// in place of an OTP — either proves the factor it is turning off.
-	recoveryProof := &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_RecoveryCode{RecoveryCode: second.Msg.RecoveryCodes[0]}}
-	disabled, err := ctl.userServiceClient.DisableMFA(ctx, connect.NewRequest(&v1pb.DisableMFARequest{
+	recoveryProof := &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_RecoveryCode{RecoveryCode: second.RecoveryCodes[0]}}
+	disabled, err := ctl.userServiceClient.DisableMFA(ctx, &v1pb.DisableMFARequest{
 		Name:       userName,
 		Credential: recoveryProof,
-	}))
+	})
 	a.NoError(err)
-	a.False(disabled.Msg.MfaEnabled)
+	a.False(disabled.MfaEnabled)
 
 	// Disabling wiped the config, so there is no longer a factor to prove:
 	// a repeat reaches the same desired state rather than reporting failure
 	// for a satisfied intent, and needs no credential to do it. That is what
 	// lets a user abandon an enrollment they can no longer complete.
-	repeat, err := ctl.userServiceClient.DisableMFA(ctx, connect.NewRequest(&v1pb.DisableMFARequest{
+	repeat, err := ctl.userServiceClient.DisableMFA(ctx, &v1pb.DisableMFARequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
-	a.False(repeat.Msg.MfaEnabled)
+	a.False(repeat.MfaEnabled)
 }
 
 // TestEmailCodeProofIsCloudOnly pins the deployment split: only Cloud can
@@ -276,9 +276,9 @@ func TestEmailCodeProofIsCloudOnly(t *testing.T) {
 	defer metadataDB.Close()
 
 	// The send side refuses on self-hosted before any mail machinery runs.
-	_, err = ctl.userServiceClient.RequestReauthCode(ctx, connect.NewRequest(&v1pb.RequestReauthCodeRequest{
+	_, err = ctl.userServiceClient.RequestReauthCode(ctx, &v1pb.RequestReauthCodeRequest{
 		Name: common.FormatUserEmail("demo@example.com"),
-	}))
+	})
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 	a.ErrorContains(err, "Cloud")
 
@@ -298,48 +298,48 @@ func TestEmailCodeProofIsCloudOnly(t *testing.T) {
 
 	adminToken := ctl.authInterceptor.token
 	ctl.authInterceptor.token = ""
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: bridgePassword}))
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: bridgePassword})
 	a.NoError(err)
-	ctl.authInterceptor.token = login.Msg.Token
+	ctl.authInterceptor.token = login.Token
 
 	// Even a valid REAUTH code sitting in the store cannot be spent here.
 	insertReauthCode(ctx, t, metadataDB, email, "665544")
-	_, err = ctl.userServiceClient.ChangePassword(ctx, connect.NewRequest(&v1pb.ChangePasswordRequest{
+	_, err = ctl.userServiceClient.ChangePassword(ctx, &v1pb.ChangePasswordRequest{
 		Name:        common.FormatUserEmail(email),
 		NewPassword: "chosen-at-last-1",
 		Credential:  &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_EmailCode{EmailCode: "665544"}},
-	}))
+	})
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 	a.ErrorContains(err, "Cloud")
 
 	// First-time enrollment on a passwordless self-hosted account fails at
 	// step one with the actionable route, not after saving recovery codes.
-	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 		Name: common.FormatUserEmail(email),
-	}))
+	})
 	a.NoError(err)
-	otp, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+	otp, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+	_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 		Name:           common.FormatUserEmail(email),
 		OtpCode:        otp,
-		PendingVersion: minted.Msg.PendingVersion,
-	}))
+		PendingVersion: minted.PendingVersion,
+	})
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 	a.ErrorContains(err, "ask a workspace admin")
 
 	// The admin-reset route works: once an admin sets a password, the account
 	// has a caller-chosen password and enrolls with it as proof.
 	ctl.authInterceptor.token = adminToken
-	_, err = ctl.userServiceClient.UpdateUser(ctx, connect.NewRequest(&v1pb.UpdateUserRequest{
+	_, err = ctl.userServiceClient.UpdateUser(ctx, &v1pb.UpdateUserRequest{
 		User:       &v1pb.User{Name: common.FormatUserEmail(email), Password: "admin-issued-pass-1"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"password"}},
-	}))
+	})
 	a.NoError(err)
 	ctl.authInterceptor.token = ""
-	login, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: "admin-issued-pass-1"}))
+	login, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: "admin-issued-pass-1"})
 	a.NoError(err)
-	ctl.authInterceptor.token = login.Msg.Token
+	ctl.authInterceptor.token = login.Token
 	enrollMFA(ctx, t, ctl, common.FormatUserEmail(email), "admin-issued-pass-1")
 	ctl.authInterceptor.token = adminToken
 }
@@ -360,25 +360,25 @@ func TestRecoveryCodeProofIsSpentOnce(t *testing.T) {
 	const password = "1024bytebase"
 	userName := common.FormatUserEmail(email)
 
-	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{Name: userName}))
+	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{Name: userName})
 	a.NoError(err)
-	otp, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+	otp, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+	_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 		Name:           userName,
 		OtpCode:        otp,
 		Credential:     passwordProofOf(password),
-		PendingVersion: minted.Msg.PendingVersion,
-	}))
+		PendingVersion: minted.PendingVersion,
+	})
 	a.NoError(err)
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		Credential:     passwordProofOf(password),
-		PendingVersion: minted.Msg.PendingVersion,
+		PendingVersion: minted.PendingVersion,
 		OtpCode:        otp,
-	}))
+	})
 	a.NoError(err)
-	liveCodes := minted.Msg.RecoveryCodes
+	liveCodes := minted.RecoveryCodes
 	a.GreaterOrEqual(len(liveCodes), 2)
 
 	recoveryProofOf := func(code string) *v1pb.CredentialProof {
@@ -388,16 +388,16 @@ func TestRecoveryCodeProofIsSpentOnce(t *testing.T) {
 	// to be the factor — an OTP, or one of these recovery codes.
 	rotateWith := func(credential *v1pb.CredentialProof) error {
 		t.Helper()
-		next, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{Name: userName}))
+		next, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{Name: userName})
 		a.NoError(err)
-		nextOTP, err := totp.GenerateCode(next.Msg.OtpSecret, time.Now())
+		nextOTP, err := totp.GenerateCode(next.OtpSecret, time.Now())
 		a.NoError(err)
-		_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+		_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 			Name:           userName,
 			OtpCode:        nextOTP,
 			Credential:     credential,
-			PendingVersion: next.Msg.PendingVersion,
-		}))
+			PendingVersion: next.PendingVersion,
+		})
 		return err
 	}
 
@@ -419,26 +419,26 @@ func TestRecoveryCodeProofIsSpentOnce(t *testing.T) {
 func enrollMFA(ctx context.Context, t *testing.T, ctl *controller, userName, password string) string {
 	t.Helper()
 	a := require.New(t)
-	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{Name: userName}))
+	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{Name: userName})
 	a.NoError(err)
-	otp, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+	otp, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+	_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 		Name:           userName,
 		OtpCode:        otp,
 		Credential:     passwordProofOf(password),
-		PendingVersion: minted.Msg.PendingVersion,
-	}))
+		PendingVersion: minted.PendingVersion,
+	})
 	a.NoError(err)
-	confirmed, err := ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	confirmed, err := ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		Credential:     passwordProofOf(password),
-		PendingVersion: minted.Msg.PendingVersion,
+		PendingVersion: minted.PendingVersion,
 		OtpCode:        otp,
-	}))
+	})
 	a.NoError(err)
-	a.True(confirmed.Msg.MfaEnabled)
-	return minted.Msg.OtpSecret
+	a.True(confirmed.MfaEnabled)
+	return minted.OtpSecret
 }
 
 // insertReauthCode plants a REAUTH verification code directly, hashed the way

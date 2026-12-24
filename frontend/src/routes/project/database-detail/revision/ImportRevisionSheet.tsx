@@ -825,7 +825,7 @@ function LocalFileUpload({
                       <span className="mb-1 block text-xs text-control-light">
                         {t("database.revision.content-preview")}
                       </span>
-                      <pre className="max-h-32 overflow-auto rounded-sm bg-control-bg p-2 text-xs text-control">
+                      <pre className="max-h-32 overflow-auto rounded-sm bg-control-bg p-2 text-compact text-control">
                         {file.content.substring(0, 500)}
                         {file.content.length > 500 ? "..." : ""}
                       </pre>

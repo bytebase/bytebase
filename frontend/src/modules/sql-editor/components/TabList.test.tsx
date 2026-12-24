@@ -280,7 +280,7 @@ describe("TabList", () => {
     expect(scrollArea?.contains(home)).toBe(false);
     expect(scrollArea?.contains(add)).toBe(true);
     for (const control of [home, add]) {
-      expect(control.classList.contains("h-9")).toBe(true);
+      expect(control.classList.contains("h-8")).toBe(true);
       expect(control.classList.contains("border-t")).toBe(true);
       expect(control.classList.contains("border-x")).toBe(true);
       expect(control.classList.contains("rounded-t-sm")).toBe(true);

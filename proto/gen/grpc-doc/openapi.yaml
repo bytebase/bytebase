@@ -44724,7 +44724,8 @@ components:
           description: |-
             The number of days to keep the executed statements in the logs of
              finished task runs. Older ones are deleted permanently, including those
-             logged before this was set. 0 keeps them forever.
+             logged before this was set. 0 keeps them forever. It cannot be changed on
+             Bytebase Cloud, which ignores it and keeps them for 90 days.
       title: WorkspaceProfileSetting
       additionalProperties: false
     bytebase.v1.WorkspaceProfileSetting.PasswordRestriction:

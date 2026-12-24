@@ -3,12 +3,15 @@ package v1
 import (
 	"context"
 	"math"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -87,9 +90,9 @@ func TestAIProviderErrorPreservesOtherErrors(t *testing.T) {
 		{name: "canceled", err: context.Canceled},
 		{name: "deadline", err: context.DeadlineExceeded},
 		{name: "wrapped cancellation", err: errors.Wrap(context.Canceled, "request stopped")},
-		{name: "disabled AI", err: connect.NewError(connect.CodeFailedPrecondition, errors.New("AI is not enabled"))},
-		{name: "Bytebase authentication", err: connect.NewError(connect.CodeUnauthenticated, errors.New("session expired"))},
-		{name: "Bytebase permission", err: connect.NewError(connect.CodePermissionDenied, errors.New("access denied"))},
+		{name: "disabled AI", err: connect.NewError(connect.CodeFailedPrecondition, "AI is not enabled")},
+		{name: "Bytebase authentication", err: connect.NewError(connect.CodeUnauthenticated, "session expired")},
+		{name: "Bytebase permission", err: connect.NewError(connect.CodePermissionDenied, "access denied")},
 		{name: "generic error with status text", err: errors.New("upstream 429 unavailable")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -102,13 +105,14 @@ func TestAIProviderErrorConnectRoundTrip(t *testing.T) {
 	for _, status := range []int{401, 403, 429, 503} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			providerErr := &ai.HTTPError{Provider: "OpenAI", StatusCode: status, RetryAfter: 2500 * time.Millisecond, Message: "provider failure"}
-			handler := connect.NewUnaryHandler(v1connect.AIServiceChatProcedure, func(context.Context, *connect.Request[v1pb.AIChatRequest]) (*connect.Response[v1pb.AIChatResponse], error) {
-				return nil, aiProviderError(providerErr)
-			})
-			server := httptest.NewServer(handler)
+			connectServer := connect.NewServer()
+			v1connect.RegisterAIServiceHandler(connectServer, failingAIService{err: aiProviderError(providerErr)})
+			mux := http.NewServeMux()
+			connecthttp.Mount(mux, connectServer)
+			server := httptest.NewServer(mux)
 			defer server.Close()
-			client := v1connect.NewAIServiceClient(server.Client(), server.URL, connect.WithProtoJSON())
-			_, err := client.Chat(context.Background(), connect.NewRequest(&v1pb.AIChatRequest{}))
+			client := v1connect.NewAIServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL, connecthttp.WithProtoJSON())))
+			_, err := client.Chat(context.Background(), &v1pb.AIChatRequest{})
 			var connectErr *connect.Error
 			require.ErrorAs(t, err, &connectErr)
 			require.Equal(t, connect.CodeUnknown, connectErr.Code())
@@ -124,12 +128,21 @@ func TestAIProviderErrorConnectRoundTrip(t *testing.T) {
 	}
 }
 
+type failingAIService struct {
+	v1connect.UnimplementedAIServiceHandler
+	err error
+}
+
+func (s failingAIService) Chat(context.Context, *v1pb.AIChatRequest) (*v1pb.AIChatResponse, error) {
+	return nil, s.err
+}
+
 func aiProviderErrorDetails(t *testing.T, err *connect.Error) (*errdetails.ErrorInfo, *errdetails.RetryInfo) {
 	t.Helper()
 	var info *errdetails.ErrorInfo
 	var retry *errdetails.RetryInfo
 	for _, detail := range err.Details() {
-		value, err := detail.Value()
+		value, err := connectproto.UnmarshalErrorDetail(detail)
 		require.NoError(t, err)
 		switch value := value.(type) {
 		case *errdetails.ErrorInfo:

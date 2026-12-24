@@ -5,305 +5,340 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// PlanServiceName is the fully-qualified name of the PlanService service.
 	PlanServiceName = "bytebase.v1.PlanService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// PlanServiceGetPlanProcedure is the fully-qualified name of the PlanService's GetPlan RPC.
+	// PlanServiceGetPlanProcedure is the procedure name of the PlanService's GetPlan RPC.
 	PlanServiceGetPlanProcedure = "/bytebase.v1.PlanService/GetPlan"
-	// PlanServiceListPlansProcedure is the fully-qualified name of the PlanService's ListPlans RPC.
+	// PlanServiceListPlansProcedure is the procedure name of the PlanService's ListPlans RPC.
 	PlanServiceListPlansProcedure = "/bytebase.v1.PlanService/ListPlans"
-	// PlanServiceCreatePlanProcedure is the fully-qualified name of the PlanService's CreatePlan RPC.
+	// PlanServiceCreatePlanProcedure is the procedure name of the PlanService's CreatePlan RPC.
 	PlanServiceCreatePlanProcedure = "/bytebase.v1.PlanService/CreatePlan"
-	// PlanServiceUpdatePlanProcedure is the fully-qualified name of the PlanService's UpdatePlan RPC.
+	// PlanServiceUpdatePlanProcedure is the procedure name of the PlanService's UpdatePlan RPC.
 	PlanServiceUpdatePlanProcedure = "/bytebase.v1.PlanService/UpdatePlan"
-	// PlanServiceGetPlanCheckRunProcedure is the fully-qualified name of the PlanService's
-	// GetPlanCheckRun RPC.
-	PlanServiceGetPlanCheckRunProcedure = "/bytebase.v1.PlanService/GetPlanCheckRun"
-	// PlanServiceRunPlanChecksProcedure is the fully-qualified name of the PlanService's RunPlanChecks
+	// PlanServiceGetPlanCheckRunProcedure is the procedure name of the PlanService's GetPlanCheckRun
 	// RPC.
+	PlanServiceGetPlanCheckRunProcedure = "/bytebase.v1.PlanService/GetPlanCheckRun"
+	// PlanServiceRunPlanChecksProcedure is the procedure name of the PlanService's RunPlanChecks RPC.
 	PlanServiceRunPlanChecksProcedure = "/bytebase.v1.PlanService/RunPlanChecks"
-	// PlanServiceCancelPlanCheckRunProcedure is the fully-qualified name of the PlanService's
+	// PlanServiceCancelPlanCheckRunProcedure is the procedure name of the PlanService's
 	// CancelPlanCheckRun RPC.
 	PlanServiceCancelPlanCheckRunProcedure = "/bytebase.v1.PlanService/CancelPlanCheckRun"
+)
+
+var (
+	planServiceGetPlanSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods().ByName("GetPlan"),
+			Procedure:  PlanServiceGetPlanProcedure,
+		}
+	})
+	planServiceListPlansSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods().ByName("ListPlans"),
+			Procedure:  PlanServiceListPlansProcedure,
+		}
+	})
+	planServiceCreatePlanSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods().ByName("CreatePlan"),
+			Procedure:  PlanServiceCreatePlanProcedure,
+		}
+	})
+	planServiceUpdatePlanSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods().ByName("UpdatePlan"),
+			Procedure:  PlanServiceUpdatePlanProcedure,
+		}
+	})
+	planServiceGetPlanCheckRunSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods().ByName("GetPlanCheckRun"),
+			Procedure:  PlanServiceGetPlanCheckRunProcedure,
+		}
+	})
+	planServiceRunPlanChecksSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods().ByName("RunPlanChecks"),
+			Procedure:  PlanServiceRunPlanChecksProcedure,
+		}
+	})
+	planServiceCancelPlanCheckRunSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods().ByName("CancelPlanCheckRun"),
+			Procedure:  PlanServiceCancelPlanCheckRunProcedure,
+		}
+	})
 )
 
 // PlanServiceClient is a client for the bytebase.v1.PlanService service.
 type PlanServiceClient interface {
 	// Retrieves a deployment plan by name.
 	// Permissions required: bb.plans.get
-	GetPlan(context.Context, *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.Plan], error)
+	GetPlan(context.Context, *v1.GetPlanRequest) (*v1.Plan, error)
 	// Lists deployment plans in a project.
 	// Permissions required: bb.plans.list
-	ListPlans(context.Context, *connect.Request[v1.ListPlansRequest]) (*connect.Response[v1.ListPlansResponse], error)
+	ListPlans(context.Context, *v1.ListPlansRequest) (*v1.ListPlansResponse, error)
 	// Creates a new deployment plan.
 	// Permissions required: bb.plans.create
-	CreatePlan(context.Context, *connect.Request[v1.CreatePlanRequest]) (*connect.Response[v1.Plan], error)
+	CreatePlan(context.Context, *v1.CreatePlanRequest) (*v1.Plan, error)
 	// UpdatePlan updates the plan.
 	// The plan creator and the user with bb.plans.update permission on the project can update the plan.
 	// Permissions required: bb.plans.update (or creator)
-	UpdatePlan(context.Context, *connect.Request[v1.UpdatePlanRequest]) (*connect.Response[v1.Plan], error)
+	UpdatePlan(context.Context, *v1.UpdatePlanRequest) (*v1.Plan, error)
 	// Gets the plan check run for a deployment plan.
 	// Permissions required: bb.planCheckRuns.get
-	GetPlanCheckRun(context.Context, *connect.Request[v1.GetPlanCheckRunRequest]) (*connect.Response[v1.PlanCheckRun], error)
+	GetPlanCheckRun(context.Context, *v1.GetPlanCheckRunRequest) (*v1.PlanCheckRun, error)
 	// Executes validation checks on a deployment plan.
 	// Permissions required: bb.planCheckRuns.run
-	RunPlanChecks(context.Context, *connect.Request[v1.RunPlanChecksRequest]) (*connect.Response[v1.RunPlanChecksResponse], error)
+	RunPlanChecks(context.Context, *v1.RunPlanChecksRequest) (*v1.RunPlanChecksResponse, error)
 	// Cancels the plan check run for a deployment plan.
 	// Permissions required: bb.planCheckRuns.run
-	CancelPlanCheckRun(context.Context, *connect.Request[v1.CancelPlanCheckRunRequest]) (*connect.Response[v1.CancelPlanCheckRunResponse], error)
+	CancelPlanCheckRun(context.Context, *v1.CancelPlanCheckRunRequest) (*v1.CancelPlanCheckRunResponse, error)
 }
 
-// NewPlanServiceClient constructs a client for the bytebase.v1.PlanService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewPlanServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) PlanServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	planServiceMethods := v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods()
-	return &planServiceClient{
-		getPlan: connect.NewClient[v1.GetPlanRequest, v1.Plan](
-			httpClient,
-			baseURL+PlanServiceGetPlanProcedure,
-			connect.WithSchema(planServiceMethods.ByName("GetPlan")),
-			connect.WithClientOptions(opts...),
-		),
-		listPlans: connect.NewClient[v1.ListPlansRequest, v1.ListPlansResponse](
-			httpClient,
-			baseURL+PlanServiceListPlansProcedure,
-			connect.WithSchema(planServiceMethods.ByName("ListPlans")),
-			connect.WithClientOptions(opts...),
-		),
-		createPlan: connect.NewClient[v1.CreatePlanRequest, v1.Plan](
-			httpClient,
-			baseURL+PlanServiceCreatePlanProcedure,
-			connect.WithSchema(planServiceMethods.ByName("CreatePlan")),
-			connect.WithClientOptions(opts...),
-		),
-		updatePlan: connect.NewClient[v1.UpdatePlanRequest, v1.Plan](
-			httpClient,
-			baseURL+PlanServiceUpdatePlanProcedure,
-			connect.WithSchema(planServiceMethods.ByName("UpdatePlan")),
-			connect.WithClientOptions(opts...),
-		),
-		getPlanCheckRun: connect.NewClient[v1.GetPlanCheckRunRequest, v1.PlanCheckRun](
-			httpClient,
-			baseURL+PlanServiceGetPlanCheckRunProcedure,
-			connect.WithSchema(planServiceMethods.ByName("GetPlanCheckRun")),
-			connect.WithClientOptions(opts...),
-		),
-		runPlanChecks: connect.NewClient[v1.RunPlanChecksRequest, v1.RunPlanChecksResponse](
-			httpClient,
-			baseURL+PlanServiceRunPlanChecksProcedure,
-			connect.WithSchema(planServiceMethods.ByName("RunPlanChecks")),
-			connect.WithClientOptions(opts...),
-		),
-		cancelPlanCheckRun: connect.NewClient[v1.CancelPlanCheckRunRequest, v1.CancelPlanCheckRunResponse](
-			httpClient,
-			baseURL+PlanServiceCancelPlanCheckRunProcedure,
-			connect.WithSchema(planServiceMethods.ByName("CancelPlanCheckRun")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// planServiceClient implements PlanServiceClient.
-type planServiceClient struct {
-	getPlan            *connect.Client[v1.GetPlanRequest, v1.Plan]
-	listPlans          *connect.Client[v1.ListPlansRequest, v1.ListPlansResponse]
-	createPlan         *connect.Client[v1.CreatePlanRequest, v1.Plan]
-	updatePlan         *connect.Client[v1.UpdatePlanRequest, v1.Plan]
-	getPlanCheckRun    *connect.Client[v1.GetPlanCheckRunRequest, v1.PlanCheckRun]
-	runPlanChecks      *connect.Client[v1.RunPlanChecksRequest, v1.RunPlanChecksResponse]
-	cancelPlanCheckRun *connect.Client[v1.CancelPlanCheckRunRequest, v1.CancelPlanCheckRunResponse]
-}
-
-// GetPlan calls bytebase.v1.PlanService.GetPlan.
-func (c *planServiceClient) GetPlan(ctx context.Context, req *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.Plan], error) {
-	return c.getPlan.CallUnary(ctx, req)
-}
-
-// ListPlans calls bytebase.v1.PlanService.ListPlans.
-func (c *planServiceClient) ListPlans(ctx context.Context, req *connect.Request[v1.ListPlansRequest]) (*connect.Response[v1.ListPlansResponse], error) {
-	return c.listPlans.CallUnary(ctx, req)
-}
-
-// CreatePlan calls bytebase.v1.PlanService.CreatePlan.
-func (c *planServiceClient) CreatePlan(ctx context.Context, req *connect.Request[v1.CreatePlanRequest]) (*connect.Response[v1.Plan], error) {
-	return c.createPlan.CallUnary(ctx, req)
-}
-
-// UpdatePlan calls bytebase.v1.PlanService.UpdatePlan.
-func (c *planServiceClient) UpdatePlan(ctx context.Context, req *connect.Request[v1.UpdatePlanRequest]) (*connect.Response[v1.Plan], error) {
-	return c.updatePlan.CallUnary(ctx, req)
-}
-
-// GetPlanCheckRun calls bytebase.v1.PlanService.GetPlanCheckRun.
-func (c *planServiceClient) GetPlanCheckRun(ctx context.Context, req *connect.Request[v1.GetPlanCheckRunRequest]) (*connect.Response[v1.PlanCheckRun], error) {
-	return c.getPlanCheckRun.CallUnary(ctx, req)
-}
-
-// RunPlanChecks calls bytebase.v1.PlanService.RunPlanChecks.
-func (c *planServiceClient) RunPlanChecks(ctx context.Context, req *connect.Request[v1.RunPlanChecksRequest]) (*connect.Response[v1.RunPlanChecksResponse], error) {
-	return c.runPlanChecks.CallUnary(ctx, req)
-}
-
-// CancelPlanCheckRun calls bytebase.v1.PlanService.CancelPlanCheckRun.
-func (c *planServiceClient) CancelPlanCheckRun(ctx context.Context, req *connect.Request[v1.CancelPlanCheckRunRequest]) (*connect.Response[v1.CancelPlanCheckRunResponse], error) {
-	return c.cancelPlanCheckRun.CallUnary(ctx, req)
+// NewPlanServiceClient constructs a client for the bytebase.v1.PlanService service. Multiple
+// service clients may share a single connect.Client.
+func NewPlanServiceClient(client *connect.Client) PlanServiceClient {
+	return &planServiceClient{client: client}
 }
 
 // PlanServiceHandler is an implementation of the bytebase.v1.PlanService service.
 type PlanServiceHandler interface {
 	// Retrieves a deployment plan by name.
 	// Permissions required: bb.plans.get
-	GetPlan(context.Context, *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.Plan], error)
+	GetPlan(context.Context, *v1.GetPlanRequest) (*v1.Plan, error)
 	// Lists deployment plans in a project.
 	// Permissions required: bb.plans.list
-	ListPlans(context.Context, *connect.Request[v1.ListPlansRequest]) (*connect.Response[v1.ListPlansResponse], error)
+	ListPlans(context.Context, *v1.ListPlansRequest) (*v1.ListPlansResponse, error)
 	// Creates a new deployment plan.
 	// Permissions required: bb.plans.create
-	CreatePlan(context.Context, *connect.Request[v1.CreatePlanRequest]) (*connect.Response[v1.Plan], error)
+	CreatePlan(context.Context, *v1.CreatePlanRequest) (*v1.Plan, error)
 	// UpdatePlan updates the plan.
 	// The plan creator and the user with bb.plans.update permission on the project can update the plan.
 	// Permissions required: bb.plans.update (or creator)
-	UpdatePlan(context.Context, *connect.Request[v1.UpdatePlanRequest]) (*connect.Response[v1.Plan], error)
+	UpdatePlan(context.Context, *v1.UpdatePlanRequest) (*v1.Plan, error)
 	// Gets the plan check run for a deployment plan.
 	// Permissions required: bb.planCheckRuns.get
-	GetPlanCheckRun(context.Context, *connect.Request[v1.GetPlanCheckRunRequest]) (*connect.Response[v1.PlanCheckRun], error)
+	GetPlanCheckRun(context.Context, *v1.GetPlanCheckRunRequest) (*v1.PlanCheckRun, error)
 	// Executes validation checks on a deployment plan.
 	// Permissions required: bb.planCheckRuns.run
-	RunPlanChecks(context.Context, *connect.Request[v1.RunPlanChecksRequest]) (*connect.Response[v1.RunPlanChecksResponse], error)
+	RunPlanChecks(context.Context, *v1.RunPlanChecksRequest) (*v1.RunPlanChecksResponse, error)
 	// Cancels the plan check run for a deployment plan.
 	// Permissions required: bb.planCheckRuns.run
-	CancelPlanCheckRun(context.Context, *connect.Request[v1.CancelPlanCheckRunRequest]) (*connect.Response[v1.CancelPlanCheckRunResponse], error)
+	CancelPlanCheckRun(context.Context, *v1.CancelPlanCheckRunRequest) (*v1.CancelPlanCheckRunResponse, error)
 }
 
-// NewPlanServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewPlanServiceHandler(svc PlanServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	planServiceMethods := v1.File_v1_plan_service_proto.Services().ByName("PlanService").Methods()
-	planServiceGetPlanHandler := connect.NewUnaryHandler(
-		PlanServiceGetPlanProcedure,
-		svc.GetPlan,
-		connect.WithSchema(planServiceMethods.ByName("GetPlan")),
-		connect.WithHandlerOptions(opts...),
+// RegisterPlanServiceHandler registers svc as the bytebase.v1.PlanService implementation on server.
+func RegisterPlanServiceHandler(server *connect.Server, svc PlanServiceHandler) {
+	adapter := planServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: planServiceGetPlanSpec(), Handler: adapter.getPlan},
+		connect.Method{Spec: planServiceListPlansSpec(), Handler: adapter.listPlans},
+		connect.Method{Spec: planServiceCreatePlanSpec(), Handler: adapter.createPlan},
+		connect.Method{Spec: planServiceUpdatePlanSpec(), Handler: adapter.updatePlan},
+		connect.Method{Spec: planServiceGetPlanCheckRunSpec(), Handler: adapter.getPlanCheckRun},
+		connect.Method{Spec: planServiceRunPlanChecksSpec(), Handler: adapter.runPlanChecks},
+		connect.Method{Spec: planServiceCancelPlanCheckRunSpec(), Handler: adapter.cancelPlanCheckRun},
 	)
-	planServiceListPlansHandler := connect.NewUnaryHandler(
-		PlanServiceListPlansProcedure,
-		svc.ListPlans,
-		connect.WithSchema(planServiceMethods.ByName("ListPlans")),
-		connect.WithHandlerOptions(opts...),
-	)
-	planServiceCreatePlanHandler := connect.NewUnaryHandler(
-		PlanServiceCreatePlanProcedure,
-		svc.CreatePlan,
-		connect.WithSchema(planServiceMethods.ByName("CreatePlan")),
-		connect.WithHandlerOptions(opts...),
-	)
-	planServiceUpdatePlanHandler := connect.NewUnaryHandler(
-		PlanServiceUpdatePlanProcedure,
-		svc.UpdatePlan,
-		connect.WithSchema(planServiceMethods.ByName("UpdatePlan")),
-		connect.WithHandlerOptions(opts...),
-	)
-	planServiceGetPlanCheckRunHandler := connect.NewUnaryHandler(
-		PlanServiceGetPlanCheckRunProcedure,
-		svc.GetPlanCheckRun,
-		connect.WithSchema(planServiceMethods.ByName("GetPlanCheckRun")),
-		connect.WithHandlerOptions(opts...),
-	)
-	planServiceRunPlanChecksHandler := connect.NewUnaryHandler(
-		PlanServiceRunPlanChecksProcedure,
-		svc.RunPlanChecks,
-		connect.WithSchema(planServiceMethods.ByName("RunPlanChecks")),
-		connect.WithHandlerOptions(opts...),
-	)
-	planServiceCancelPlanCheckRunHandler := connect.NewUnaryHandler(
-		PlanServiceCancelPlanCheckRunProcedure,
-		svc.CancelPlanCheckRun,
-		connect.WithSchema(planServiceMethods.ByName("CancelPlanCheckRun")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.PlanService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case PlanServiceGetPlanProcedure:
-			planServiceGetPlanHandler.ServeHTTP(w, r)
-		case PlanServiceListPlansProcedure:
-			planServiceListPlansHandler.ServeHTTP(w, r)
-		case PlanServiceCreatePlanProcedure:
-			planServiceCreatePlanHandler.ServeHTTP(w, r)
-		case PlanServiceUpdatePlanProcedure:
-			planServiceUpdatePlanHandler.ServeHTTP(w, r)
-		case PlanServiceGetPlanCheckRunProcedure:
-			planServiceGetPlanCheckRunHandler.ServeHTTP(w, r)
-		case PlanServiceRunPlanChecksProcedure:
-			planServiceRunPlanChecksHandler.ServeHTTP(w, r)
-		case PlanServiceCancelPlanCheckRunProcedure:
-			planServiceCancelPlanCheckRunHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedPlanServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedPlanServiceHandler struct{}
 
-func (UnimplementedPlanServiceHandler) GetPlan(context.Context, *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.Plan], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.PlanService.GetPlan is not implemented"))
+func (UnimplementedPlanServiceHandler) GetPlan(context.Context, *v1.GetPlanRequest) (*v1.Plan, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.PlanService.GetPlan is not implemented")
 }
 
-func (UnimplementedPlanServiceHandler) ListPlans(context.Context, *connect.Request[v1.ListPlansRequest]) (*connect.Response[v1.ListPlansResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.PlanService.ListPlans is not implemented"))
+func (UnimplementedPlanServiceHandler) ListPlans(context.Context, *v1.ListPlansRequest) (*v1.ListPlansResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.PlanService.ListPlans is not implemented")
 }
 
-func (UnimplementedPlanServiceHandler) CreatePlan(context.Context, *connect.Request[v1.CreatePlanRequest]) (*connect.Response[v1.Plan], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.PlanService.CreatePlan is not implemented"))
+func (UnimplementedPlanServiceHandler) CreatePlan(context.Context, *v1.CreatePlanRequest) (*v1.Plan, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.PlanService.CreatePlan is not implemented")
 }
 
-func (UnimplementedPlanServiceHandler) UpdatePlan(context.Context, *connect.Request[v1.UpdatePlanRequest]) (*connect.Response[v1.Plan], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.PlanService.UpdatePlan is not implemented"))
+func (UnimplementedPlanServiceHandler) UpdatePlan(context.Context, *v1.UpdatePlanRequest) (*v1.Plan, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.PlanService.UpdatePlan is not implemented")
 }
 
-func (UnimplementedPlanServiceHandler) GetPlanCheckRun(context.Context, *connect.Request[v1.GetPlanCheckRunRequest]) (*connect.Response[v1.PlanCheckRun], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.PlanService.GetPlanCheckRun is not implemented"))
+func (UnimplementedPlanServiceHandler) GetPlanCheckRun(context.Context, *v1.GetPlanCheckRunRequest) (*v1.PlanCheckRun, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.PlanService.GetPlanCheckRun is not implemented")
 }
 
-func (UnimplementedPlanServiceHandler) RunPlanChecks(context.Context, *connect.Request[v1.RunPlanChecksRequest]) (*connect.Response[v1.RunPlanChecksResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.PlanService.RunPlanChecks is not implemented"))
+func (UnimplementedPlanServiceHandler) RunPlanChecks(context.Context, *v1.RunPlanChecksRequest) (*v1.RunPlanChecksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.PlanService.RunPlanChecks is not implemented")
 }
 
-func (UnimplementedPlanServiceHandler) CancelPlanCheckRun(context.Context, *connect.Request[v1.CancelPlanCheckRunRequest]) (*connect.Response[v1.CancelPlanCheckRunResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.PlanService.CancelPlanCheckRun is not implemented"))
+func (UnimplementedPlanServiceHandler) CancelPlanCheckRun(context.Context, *v1.CancelPlanCheckRunRequest) (*v1.CancelPlanCheckRunResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.PlanService.CancelPlanCheckRun is not implemented")
+}
+
+type planServiceClient struct {
+	client *connect.Client
+}
+
+func (c *planServiceClient) GetPlan(ctx context.Context, req *v1.GetPlanRequest) (*v1.Plan, error) {
+	var res v1.Plan
+	if err := c.client.CallUnary(ctx, planServiceGetPlanSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *planServiceClient) ListPlans(ctx context.Context, req *v1.ListPlansRequest) (*v1.ListPlansResponse, error) {
+	var res v1.ListPlansResponse
+	if err := c.client.CallUnary(ctx, planServiceListPlansSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *planServiceClient) CreatePlan(ctx context.Context, req *v1.CreatePlanRequest) (*v1.Plan, error) {
+	var res v1.Plan
+	if err := c.client.CallUnary(ctx, planServiceCreatePlanSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *planServiceClient) UpdatePlan(ctx context.Context, req *v1.UpdatePlanRequest) (*v1.Plan, error) {
+	var res v1.Plan
+	if err := c.client.CallUnary(ctx, planServiceUpdatePlanSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *planServiceClient) GetPlanCheckRun(ctx context.Context, req *v1.GetPlanCheckRunRequest) (*v1.PlanCheckRun, error) {
+	var res v1.PlanCheckRun
+	if err := c.client.CallUnary(ctx, planServiceGetPlanCheckRunSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *planServiceClient) RunPlanChecks(ctx context.Context, req *v1.RunPlanChecksRequest) (*v1.RunPlanChecksResponse, error) {
+	var res v1.RunPlanChecksResponse
+	if err := c.client.CallUnary(ctx, planServiceRunPlanChecksSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *planServiceClient) CancelPlanCheckRun(ctx context.Context, req *v1.CancelPlanCheckRunRequest) (*v1.CancelPlanCheckRunResponse, error) {
+	var res v1.CancelPlanCheckRunResponse
+	if err := c.client.CallUnary(ctx, planServiceCancelPlanCheckRunSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type planServiceHandler struct{ svc PlanServiceHandler }
+
+func (h planServiceHandler) getPlan(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetPlanRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPlan(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h planServiceHandler) listPlans(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListPlansRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListPlans(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h planServiceHandler) createPlan(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreatePlanRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreatePlan(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h planServiceHandler) updatePlan(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdatePlanRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdatePlan(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h planServiceHandler) getPlanCheckRun(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetPlanCheckRunRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPlanCheckRun(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h planServiceHandler) runPlanChecks(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RunPlanChecksRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RunPlanChecks(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h planServiceHandler) cancelPlanCheckRun(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CancelPlanCheckRunRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CancelPlanCheckRun(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -57,11 +57,11 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 	}
 	instanceName := common.FormatProjectInstance(projectID, instanceID)
 
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: instanceName}))
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, manager.lifecycleCalls)
 
-	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: instanceName}))
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, 1, manager.validateCalls)
 	require.Equal(t, []bool{true, false}, manager.lifecycleCalls)
@@ -89,20 +89,20 @@ func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
 	}
 	requireState := func(state v1pb.State) {
 		t.Helper()
-		got, err := service.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: name}))
+		got, err := service.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: name})
 		require.NoError(t, err)
-		require.Equal(t, state, got.Msg.State)
+		require.Equal(t, state, got.State)
 	}
 
 	for _, status := range []string{"PENDING", "AVAILABLE", "RUNNING"} {
 		setStatus(status)
-		_, err := service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+		_, err := service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
 		requireRejected(err)
 		requireState(v1pb.State_ACTIVE)
 	}
 
 	setStatus("CANCELED")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
 	require.NoError(t, err)
 	requireState(v1pb.State_DELETED)
 
@@ -110,16 +110,16 @@ func TestArchiveInstanceRejectsActiveTaskRuns(t *testing.T) {
 	// instance. Restoration must not make that work runnable without an
 	// explicit cancel-and-retry decision from the user.
 	setStatus("PENDING")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: name}))
+	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: name})
 	requireRejected(err)
-	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: name}))
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: name})
 	requireRejected(err)
 	requireState(v1pb.State_DELETED)
 
 	setStatus("CANCELED")
-	restored, err := service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: name}))
+	restored, err := service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: name})
 	require.NoError(t, err)
-	require.Equal(t, v1pb.State_ACTIVE, restored.Msg.State)
+	require.Equal(t, v1pb.State_ACTIVE, restored.State)
 }
 
 func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t *testing.T) {
@@ -159,13 +159,13 @@ func TestForceArchiveInstanceRejectsActiveTaskRunsWithoutTransferringDatabases(t
 	request := &v1pb.DeleteInstanceRequest{Name: common.FormatInstance(instanceID), Force: true}
 
 	setStatus("RUNNING")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(request))
+	_, err = service.DeleteInstance(ctx, request)
 	require.Error(t, err)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	requireDatabaseProject(projectID)
 
 	setStatus("CANCELED")
-	_, err = service.DeleteInstance(ctx, connect.NewRequest(request))
+	_, err = service.DeleteInstance(ctx, request)
 	require.NoError(t, err)
 	requireDatabaseProject(defaultProjectID)
 }
@@ -403,8 +403,8 @@ func TestValidateProjectInstanceListFilter(t *testing.T) {
 
 func TestClassifyConnectionFailure(t *testing.T) {
 	t.Parallel()
-	connectErr := connect.NewError(connect.CodeInvalidArgument, errors.New("generic connect error"))
-	connectErr.Meta().Set(connectionCategoryHeader, connectionCategoryAuthFailed)
+	connectErr := connect.NewError(connect.CodeInvalidArgument, "generic connect error").
+		WithCause(&connectionFailure{category: connectionCategoryAuthFailed, err: errors.New("refused")})
 	var typedNilConnectErr *connect.Error
 
 	testCases := []struct {
@@ -694,7 +694,7 @@ func TestBatchSyncInstancesContinuesAfterFailure(t *testing.T) {
 		schemaSyncer:   schemasync.NewSyncer(stores, factory, licenseService, nil),
 	}
 
-	_, err = service.BatchSyncInstances(ctx, connect.NewRequest(request))
+	_, err = service.BatchSyncInstances(ctx, request)
 
 	synced := map[string]bool{}
 	for _, instanceID := range instanceIDs {

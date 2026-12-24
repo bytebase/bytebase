@@ -16,7 +16,8 @@ import (
 	"time"
 	"unicode"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
@@ -1172,8 +1173,8 @@ type confirmationProbe struct {
 	v1connect.UnimplementedIssueServiceHandler
 }
 
-func (*confirmationProbe) ApproveIssue(context.Context, *connect.Request[v1pb.ApproveIssueRequest]) (*connect.Response[v1pb.Issue], error) {
-	return connect.NewResponse(&v1pb.Issue{Name: decideIssueName}), nil
+func (*confirmationProbe) ApproveIssue(context.Context, *v1pb.ApproveIssueRequest) (*v1pb.Issue, error) {
+	return &v1pb.Issue{Name: decideIssueName}, nil
 }
 
 // TestConfirmationReachesTheConnectInterceptors pins the path the gate reads
@@ -1182,16 +1183,18 @@ func (*confirmationProbe) ApproveIssue(context.Context, *connect.Request[v1pb.Ap
 // among them.
 func TestConfirmationReachesTheConnectInterceptors(t *testing.T) {
 	var seen atomic.Pointer[auth.MCPConfirmedDecision]
-	recorder := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+	recorder := func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 			if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok {
 				seen.Store(&confirmed)
 			}
-			return next(ctx, req)
+			return next(ctx, spec, stream)
 		}
-	})
+	}
 	mux := http.NewServeMux()
-	mux.Handle(v1connect.NewIssueServiceHandler(&confirmationProbe{}, connect.WithInterceptors(recorder)))
+	server := connect.NewServer(recorder)
+	v1connect.RegisterIssueServiceHandler(server, &confirmationProbe{})
+	connecthttp.Mount(mux, server)
 	s := newTestServerWithMock(t, mux)
 
 	want := auth.MCPConfirmedDecision{

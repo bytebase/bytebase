@@ -2,30 +2,28 @@ package auth
 
 import (
 	"context"
-	"net/http"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-// callInternalUnary runs a request through the internal interceptor with a
-// recording next, returning the error and whether next was reached.
-func callInternalUnary(t *testing.T, authHeader string) (nextCalled bool, err error) {
-	t.Helper()
-	in := NewInternalMCPAuthInterceptor(nil, testSecret, nil)
-	req := connect.NewRequest(&emptypb.Empty{})
+// callInternal runs a call through the internal interceptor, returning the
+// error and whether the handler was reached.
+func callInternal(streamType connect.StreamType, authHeader string) (handlerReached bool, err error) {
+	server := connect.NewServer(NewInternalMCPAuthInterceptor(nil, testSecret, nil).Intercept)
+	spec := connect.Spec{Procedure: "/bytebase.v1.SQLService/Query", StreamType: streamType}
+	server.Register(connect.Method{Spec: spec, Handler: func(context.Context, connect.Spec, connect.ServerStream) error {
+		handlerReached = true
+		return nil
+	}})
+	info := &connect.CallInfo{}
 	if authHeader != "" {
-		req.Header().Set("Authorization", authHeader)
+		info.RequestHeader().Set("Authorization", authHeader)
 	}
-	next := func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
-		nextCalled = true
-		return nil, nil
-	}
-	_, err = in.WrapUnary(next)(context.Background(), req)
-	return nextCalled, err
+	err = server.Call(context.Background(), spec.Procedure, info, nil)
+	return handlerReached, err
 }
 
 // TestInternalInterceptorRejectsPublicTokens pins the accept-ONLY-the-internal-
@@ -46,8 +44,8 @@ func TestInternalInterceptorRejectsPublicTokens(t *testing.T) {
 		"garbage":                  "Bearer not-a-jwt",
 	} {
 		t.Run(name, func(t *testing.T) {
-			nextCalled, err := callInternalUnary(t, header)
-			require.False(t, nextCalled, "handler must not be reached")
+			handlerReached, err := callInternal(connect.StreamTypeUnary, header)
+			require.False(t, handlerReached, "handler must not be reached")
 			require.Error(t, err)
 			require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 		})
@@ -58,9 +56,9 @@ func TestInternalInterceptorRejectsPublicTokens(t *testing.T) {
 // unary-only: no MCP tool streams, so a streaming call through it is a bug and
 // fails closed.
 func TestInternalInterceptorRejectsStreaming(t *testing.T) {
-	in := NewInternalMCPAuthInterceptor(nil, testSecret, nil)
-	err := in.WrapStreamingHandler(nil)(context.Background(), nil)
-	require.Error(t, err)
+	handlerReached, err := callInternal(connect.StreamTypeBidi, "")
+	require.False(t, handlerReached)
+	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 }
 
 // TestAuthenticateDelegatedCarriesGrantVerbatim pins the AuthContext contract
@@ -116,7 +114,7 @@ func TestAuthenticateDelegatedCarriesGrantVerbatim(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			token, err := GenerateInternalMCPToken(row.cred, testSecret)
 			require.NoError(t, err)
-			header := http.Header{}
+			header := &connect.Header{}
 			header.Set("Authorization", "Bearer "+token)
 
 			cred, authContext, err := authenticateDelegated(header, "/bytebase.v1.SQLService/Query", testSecret)
