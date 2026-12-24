@@ -7,10 +7,12 @@ import {
   controlSize,
   iconButtonSizeStyle,
 } from "./styles.stylex";
+import { Tooltip } from "./tooltip";
 
 type IconButtonProps = Omit<ButtonProps, "children" | "size"> & {
   icon: LucideIcon;
   iconClassName?: string;
+  tooltip?: boolean;
   size?: ControlSize;
   "aria-label": string;
 };
@@ -18,6 +20,7 @@ type IconButtonProps = Omit<ButtonProps, "children" | "size"> & {
 export function IconButton({
   icon: Icon,
   iconClassName,
+  tooltip,
   size = "sm",
   appearance = "secondary",
   className,
@@ -25,7 +28,7 @@ export function IconButton({
   ...props
 }: IconButtonProps) {
   const sizeProps = stylex.props(iconButtonSizeStyle(size));
-  return (
+  const button = (
     <Button
       {...props}
       size={size}
@@ -39,5 +42,11 @@ export function IconButton({
         aria-hidden="true"
       />
     </Button>
+  );
+  if (!tooltip) return button;
+  return (
+    <Tooltip content={props["aria-label"]} render={button}>
+      {null}
+    </Tooltip>
   );
 }

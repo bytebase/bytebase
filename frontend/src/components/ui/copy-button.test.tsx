@@ -182,6 +182,38 @@ describe("CopyButton", () => {
     expect(button.querySelector(".lucide-copy")).not.toBeNull();
   });
 
+  test.each([undefined, "Copy file"])(
+    "prevents duplicate writes and keeps focus during a pending copy with label %s",
+    async (children) => {
+      let finish!: (ok: boolean) => void;
+      mocks.writeTextToClipboard.mockReturnValueOnce(
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        })
+      );
+      render(<CopyButton content="Original text">{children}</CopyButton>);
+      const button = screen.getByRole("button", {
+        name: children ?? "common.copy",
+      });
+      const width = button.querySelector("svg")?.getAttribute("width");
+      act(() => button.focus());
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(mocks.writeTextToClipboard).toHaveBeenCalledOnce();
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button.querySelector(".animate-spin")).toHaveAttribute("width", width);
+      await act(async () => finish(false));
+      expect(button).not.toHaveAttribute("aria-busy", "true");
+      expect(button).not.toHaveAttribute("aria-disabled", "true");
+      expect(button.querySelector(".lucide-copy")).not.toBeNull();
+      await act(async () => fireEvent.click(button));
+      expect(mocks.writeTextToClipboard).toHaveBeenCalledTimes(2);
+      expect(button.querySelector(".lucide-check")).not.toBeNull();
+    }
+  );
+
   test("reports failed copying without successful feedback", async () => {
     mocks.writeTextToClipboard.mockResolvedValue(false);
     render(<CopyButton content="Original text" />);

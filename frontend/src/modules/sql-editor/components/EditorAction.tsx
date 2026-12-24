@@ -2,6 +2,7 @@ import { ChevronLeft, Save, Share2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
   PopoverContent,
@@ -159,7 +160,7 @@ export function EditorAction({ onExecute }: Props) {
 
   return (
     <div className="w-full flex flex-wrap gap-y-2 justify-between sm:items-center p-2 border-b bg-background">
-      <div className="action-left gap-x-2 flex overflow-x-auto sm:overflow-x-hidden items-center">
+      <div className="action-left flex flex-wrap items-center gap-2">
         {isAdminMode && (
           <Button
             appearance="outline"
@@ -217,16 +218,17 @@ export function EditorAction({ onExecute }: Props) {
                 </span>
               }
               side="bottom"
+              render={
+                <IconButton
+                  icon={Save}
+                  appearance="outline"
+                  disabled={!allowSave}
+                  onClick={handleClickSave}
+                  aria-label={t("common.save")}
+                />
+              }
             >
-              <Button
-                appearance="outline"
-                size="sm"
-                disabled={!allowSave}
-                onClick={handleClickSave}
-                aria-label={t("common.save")}
-              >
-                <Save className="size-4" />
-              </Button>
+              {null}
             </Tooltip>
 
             <Popover
@@ -236,20 +238,17 @@ export function EditorAction({ onExecute }: Props) {
                 setShareOpen(next);
               }}
             >
-              <Tooltip content={t("common.share")} side="bottom">
-                <PopoverTrigger
-                  render={
-                    <Button
-                      appearance="outline"
-                      size="sm"
-                      disabled={!allowShare}
-                      aria-label={t("common.share")}
-                    >
-                      <Share2 className="size-4" />
-                    </Button>
-                  }
-                />
-              </Tooltip>
+              <PopoverTrigger
+                render={
+                  <IconButton
+                    tooltip
+                    icon={Share2}
+                    appearance="outline"
+                    disabled={!allowShare}
+                    aria-label={t("common.share")}
+                  />
+                }
+              />
               <PopoverContent align="end" sideOffset={4}>
                 <SharePopoverBody savedQuery={currentSavedQuery} />
               </PopoverContent>

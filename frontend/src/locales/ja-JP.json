@@ -1165,8 +1165,10 @@
       "node": {
         "add": "ノードの追加",
         "approver": "承認者",
-        "delete": "承認ノードの削除",
+        "delete": "ステップ {{step}} を削除",
         "description": "ノードに複数の承認者がいる場合、必要な承認は 1 つだけです。",
+        "move-down": "ステップ {{step}} を下に移動",
+        "move-up": "ステップ {{step}} を上に移動",
         "nodes": "承認ノード",
         "order": "順序"
       },
@@ -2862,7 +2864,9 @@
       "key-necessary": "キーを指定する必要があります",
       "max-value-length-exceeded": "値は {{length}} 文字を超えることはできません",
       "value-necessary": "値を指定する必要があります"
-    }
+    },
+    "remove-label": "ラベル {{key}} を削除",
+    "update-failed": "ラベルを更新できませんでした。変更内容は保持されています。もう一度お試しください。"
   },
   "landing": {
     "ai-placeholder": "このワークスペースについて質問するか、@ でリソースを選択",
@@ -4997,7 +5001,9 @@
     "plan-view": "プラン",
     "previous-row": "前の行",
     "query-context": {
-      "admin-data-source-is-disallowed-to-query": "管理者データ ソースはクエリできません。"
+      "admin-data-source-is-disallowed-to-query": "管理者データ ソースはクエリできません。",
+      "limit": "上限",
+      "settings": "クエリ設定"
     },
     "query-history-not-found": "クエリ履歴が見つからないか、アクセスできなくなりました",
     "query-plan-estimated": "たった今作成された新しいプランです。実行時のプランとは異なる場合があります。",

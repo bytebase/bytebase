@@ -30,9 +30,6 @@ export class SqlEditorPage {
     // .focus() on the ime-text-area is insufficient (Monaco's focus chain
     // does not fire) and the role="textbox" wrapper is not the input.
     this.codeEditor = page.getByRole("code");
-    // The Run button is rendered as an icon-only <button> with a
-    // lucide-play SVG. The visible label is the row-limit dropdown
-    // ("(limit 1000)"), not "Run" — so we locate by play icon.
     this.runButton = page.locator("button").filter({ has: page.locator("svg.lucide-play") }).first();
     this.saveButton = page.getByRole("button", { name: "Save", exact: true });
     // AdminModeButton has a lucide-wrench icon and renders only when

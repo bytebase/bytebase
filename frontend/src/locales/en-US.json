@@ -1165,8 +1165,10 @@
       "node": {
         "add": "Add node",
         "approver": "Approver",
-        "delete": "Delete approval node",
+        "delete": "Delete step {{step}}",
         "description": "Only one approval is required on this node when there are multiple approvers.",
+        "move-down": "Move step {{step}} down",
+        "move-up": "Move step {{step}} up",
         "nodes": "Approval nodes",
         "order": "Order"
       },
@@ -2862,7 +2864,9 @@
       "key-necessary": "Key is required",
       "max-value-length-exceeded": "Value's length cannot exceed {{length}} characters",
       "value-necessary": "Value is required"
-    }
+    },
+    "remove-label": "Remove label {{key}}",
+    "update-failed": "Couldn't update labels. Your changes are still here. Try again."
   },
   "landing": {
     "ai-placeholder": "Ask about this workspace or type @ to select a resource",
@@ -4997,7 +5001,9 @@
     "plan-view": "Plan",
     "previous-row": "Previous Row",
     "query-context": {
-      "admin-data-source-is-disallowed-to-query": "Querying the admin data source is not allowed."
+      "admin-data-source-is-disallowed-to-query": "Querying the admin data source is not allowed.",
+      "limit": "limit",
+      "settings": "Query settings"
     },
     "query-history-not-found": "Query history not found or no longer accessible",
     "query-plan-estimated": "A new plan, made just now. It may differ from the plan that ran.",

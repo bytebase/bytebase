@@ -2,10 +2,12 @@ import { create as createProto } from "@bufbuild/protobuf";
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { chunk, uniq } from "lodash-es";
 import { databaseServiceClientConnect } from "@/api";
-import { silentContextKey } from "@/api/context-key";
+import {
+  silentContextKey,
+  skipErrorNotificationContextKey,
+} from "@/api/context-key";
 import {
   BatchSyncDatabasesRequestSchema,
-  type BatchUpdateDatabasesRequest,
   BatchUpdateDatabasesRequestSchema,
   type Database,
   type DiffSchemaRequest,
@@ -360,7 +362,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
       );
     },
 
-    batchUpdateDatabases: async (params: BatchUpdateDatabasesRequest) => {
+    batchUpdateDatabases: async (params, options) => {
       const revision = get().activationRevision;
       const response = await databaseServiceClientConnect.batchUpdateDatabases(
         createProto(BatchUpdateDatabasesRequestSchema, {
@@ -369,7 +371,13 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
             database: req.database,
             updateMask: req.updateMask,
           })),
-        })
+        }),
+        {
+          contextValues: createContextValues().set(
+            skipErrorNotificationContextKey,
+            options?.skipErrorNotification ?? false
+          ),
+        }
       );
       return (
         (await upsertDatabases(revision, response.databases, {

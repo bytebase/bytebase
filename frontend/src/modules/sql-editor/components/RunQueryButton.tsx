@@ -1,8 +1,7 @@
 import { Play } from "lucide-react";
 import type { ComponentProps } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import { useSQLEditorEditorState } from "@/modules/sql-editor/store/editor";
 import { QueryContextSettingPopover } from "./QueryContextSettingPopover";
 
@@ -27,29 +26,26 @@ export function RunQueryButton({
   onExplain,
   explainDisabledReason,
 }: Props) {
+  const { t } = useTranslation();
   const resultRowsLimit = useSQLEditorEditorState((s) => s.resultRowsLimit);
 
   return (
-    <div className="inline-flex">
-      <Tooltip content="" side="bottom">
-        <Button
-          type={type}
-          variant="default"
-          size={size}
-          className={cn(
-            "px-1.5 gap-1 rounded-r-none text-sm",
-            size === "sm" && "h-7"
-          )}
-          disabled={disabled}
-          data-product-intro-target={productIntroTarget}
-          onClick={onClick}
-        >
-          <Play className="size-4 fill-current" />
-          <span className="inline-flex items-center">
-            (limit&nbsp;{resultRowsLimit})
-          </span>
-        </Button>
-      </Tooltip>
+    <div className="inline-flex shrink-0">
+      <Button
+        type={type}
+        variant="default"
+        size={size}
+        className="rounded-r-none focus-visible:relative"
+        disabled={disabled}
+        data-product-intro-target={productIntroTarget}
+        onClick={onClick}
+      >
+        <Play aria-hidden="true" className="size-4 fill-current" />
+        <span>
+          {t("common.run")} ({t("sql-editor.query-context.limit")}&nbsp;
+          {resultRowsLimit})
+        </span>
+      </Button>
       <QueryContextSettingPopover
         disabled={settingsDisabled}
         size={size}

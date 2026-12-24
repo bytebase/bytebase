@@ -1165,8 +1165,10 @@
       "node": {
         "add": "增加节点",
         "approver": "审批人",
-        "delete": "删除审批节点",
+        "delete": "删除第 {{step}} 步",
         "description": "当一个节点上有多个审批人时，只需要一次审批通过。",
+        "move-down": "下移第 {{step}} 步",
+        "move-up": "上移第 {{step}} 步",
         "nodes": "审批节点",
         "order": "顺序"
       },
@@ -2862,7 +2864,9 @@
       "key-necessary": "需要指定 Key",
       "max-value-length-exceeded": "值的长度不能超过 {{length}} 字符",
       "value-necessary": "需要指定值"
-    }
+    },
+    "remove-label": "移除标签 {{key}}",
+    "update-failed": "标签更新失败。已保留更改，请重试。"
   },
   "landing": {
     "ai-placeholder": "询问此工作区，或输入 @ 选择资源",
@@ -4997,7 +5001,9 @@
     "plan-view": "执行计划",
     "previous-row": "上一行",
     "query-context": {
-      "admin-data-source-is-disallowed-to-query": "禁止查询主数据源。"
+      "admin-data-source-is-disallowed-to-query": "禁止查询主数据源。",
+      "limit": "上限",
+      "settings": "查询设置"
     },
     "query-history-not-found": "查询历史记录不存在或已无法访问",
     "query-plan-estimated": "这是刚刚生成的新计划，可能与实际运行时的计划不同。",

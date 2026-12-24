@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MaxRowCountSelect } from "@/components/MaxRowCountSelect";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
   PopoverContent,
@@ -134,20 +135,23 @@ export function QueryContextSettingPopover({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button
-            variant="default"
+          <IconButton
+            tooltip
+            type="button"
+            icon={ChevronDown}
+            aria-label={t("sql-editor.query-context.settings")}
+            appearance="solid"
             size={size}
             disabled={disabled}
-            className={cn(
-              "px-1 gap-0 rounded-none rounded-r-xs",
-              size === "sm" && "h-7"
-            )}
+            className="rounded-l-none border-l border-primary-text/50 focus-visible:relative"
           />
         }
+      />
+      <PopoverContent
+        side="bottom"
+        align="end"
+        aria-label={t("sql-editor.query-context.settings")}
       >
-        <ChevronDown className="size-4" />
-      </PopoverTrigger>
-      <PopoverContent side="bottom" align="end">
         <div className="flex flex-col gap-1">
           {onExplain && (
             <Tooltip
@@ -160,6 +164,10 @@ export function QueryContextSettingPopover({
                 size="md"
                 className="flex-1 justify-between gap-4 font-normal"
                 disabled={explainDisabled || !!explainDisabledReason}
+                onKeyDown={(event) => {
+                  // The focused Explain hint otherwise consumes the first Escape.
+                  if (event.key === "Escape") setOpen(false);
+                }}
                 onClick={() => {
                   setOpen(false);
                   onExplain();

@@ -566,7 +566,8 @@ export type DatabaseSlice = {
   syncDatabase: (name: string, refresh?: boolean) => Promise<void>;
   batchSyncDatabases: (databases: string[]) => Promise<void>;
   batchUpdateDatabases: (
-    params: BatchUpdateDatabasesRequest
+    params: BatchUpdateDatabasesRequest,
+    options?: { skipErrorNotification?: boolean }
   ) => Promise<Database[]>;
   updateDatabase: (params: UpdateDatabaseRequest) => Promise<Database>;
   // Drops cached databases (and their schema metadata) for the given instance.
