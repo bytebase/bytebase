@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/bytebase/bytebase/action/result"

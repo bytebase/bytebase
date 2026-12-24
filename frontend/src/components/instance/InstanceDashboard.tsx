@@ -858,8 +858,9 @@ export function InstanceDashboard({
       )}
 
       {/* Header: Search + Create */}
-      <PageToolbar className={cn(layout === "workspace" && "px-4")}>
+      <PageToolbar>
         <AdvancedSearch
+          className="grow basis-64"
           params={searchParams}
           scopeOptions={scopeOptions}
           placeholder={t("instance.filter-instance-name")}

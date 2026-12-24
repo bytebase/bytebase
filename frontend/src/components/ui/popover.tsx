@@ -1,5 +1,6 @@
 import { Popover as BasePopover } from "@base-ui/react/popover";
 import type { ComponentProps } from "react";
+import { popoverBoundsClassName } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
 
@@ -44,6 +45,7 @@ function PopoverContent({
         <BasePopover.Popup
           ref={ref}
           className={cn(
+            popoverBoundsClassName,
             "rounded-sm border border-control-border bg-background p-3 shadow-md text-sm text-control",
             "focus:outline-hidden",
             className

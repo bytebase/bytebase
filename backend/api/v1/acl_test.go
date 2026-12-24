@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -18,7 +18,7 @@ import (
 
 func TestResourceResolutionConnectError(t *testing.T) {
 	t.Run("preserves connect error", func(t *testing.T) {
-		want := connect.NewError(connect.CodeNotFound, errors.New("missing resource"))
+		want := connect.NewError(connect.CodeNotFound, "missing resource")
 		require.Same(t, want, resourceResolutionConnectError(want))
 	})
 

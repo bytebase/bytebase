@@ -3,8 +3,7 @@ package v1
 import (
 	"context"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	"github.com/bytebase/bytebase/backend/common"
 
@@ -27,66 +26,66 @@ func NewSheetService(store *store.Store) *SheetService {
 }
 
 // CreateSheet creates a new sheet.
-func (s *SheetService) CreateSheet(ctx context.Context, request *connect.Request[v1pb.CreateSheetRequest]) (*connect.Response[v1pb.Sheet], error) {
-	if request.Msg.Sheet == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("sheet must be set"))
+func (s *SheetService) CreateSheet(ctx context.Context, request *v1pb.CreateSheetRequest) (*v1pb.Sheet, error) {
+	if request.Sheet == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "sheet must be set")
 	}
 
-	projectResourceID, err := common.GetProjectID(request.Msg.Parent)
+	projectResourceID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectResourceID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project with resource id %q", projectResourceID))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project with resource id %q: %v", projectResourceID, err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project with resource id %q not found", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project with resource id %q not found", projectResourceID)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project with resource id %q had deleted", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project with resource id %q had deleted", projectResourceID)
 	}
 
-	storeSheetCreate := convertToStoreSheetMessage(request.Msg.Sheet)
+	storeSheetCreate := convertToStoreSheetMessage(request.Sheet)
 	sheets, err := s.store.CreateSheets(ctx, project.ResourceID, storeSheetCreate)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create sheet"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create sheet: %v", err).WithCause(err)
 	}
 	sheet := sheets[0]
 	v1pbSheet := convertToAPISheetMessage(project.ResourceID, sheet)
-	return connect.NewResponse(v1pbSheet), nil
+	return v1pbSheet, nil
 }
 
-func (s *SheetService) BatchCreateSheets(ctx context.Context, request *connect.Request[v1pb.BatchCreateSheetsRequest]) (*connect.Response[v1pb.BatchCreateSheetsResponse], error) {
-	if len(request.Msg.Requests) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("requests must be set"))
+func (s *SheetService) BatchCreateSheets(ctx context.Context, request *v1pb.BatchCreateSheetsRequest) (*v1pb.BatchCreateSheetsResponse, error) {
+	if len(request.Requests) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "requests must be set")
 	}
 
-	projectResourceID, err := common.GetProjectID(request.Msg.Parent)
+	projectResourceID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectResourceID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project with resource id %q", projectResourceID))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project with resource id %q: %v", projectResourceID, err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project with resource id %q not found", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project with resource id %q not found", projectResourceID)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project with resource id %q had deleted", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project with resource id %q had deleted", projectResourceID)
 	}
 
 	var sheetCreates []*store.SheetMessage
-	for _, r := range request.Msg.Requests {
-		if r.Parent != "" && r.Parent != request.Msg.Parent {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("Sheet Parent %q does not match BatchCreateSheetsRequest.Parent %q", r.Parent, request.Msg.Parent))
+	for _, r := range request.Requests {
+		if r.Parent != "" && r.Parent != request.Parent {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "Sheet Parent %q does not match BatchCreateSheetsRequest.Parent %q", r.Parent, request.Parent)
 		}
 
 		storeSheetCreate := convertToStoreSheetMessage(r.Sheet)
@@ -96,24 +95,24 @@ func (s *SheetService) BatchCreateSheets(ctx context.Context, request *connect.R
 
 	sheets, err := s.store.CreateSheets(ctx, project.ResourceID, sheetCreates...)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create sheet"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create sheet: %v", err).WithCause(err)
 	}
 	response := &v1pb.BatchCreateSheetsResponse{}
 	for _, sheet := range sheets {
 		v1pbSheet := convertToAPISheetMessage(project.ResourceID, sheet)
 		response.Sheets = append(response.Sheets, v1pbSheet)
 	}
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // GetSheet returns the requested sheet, cutoff the content if the content is too long and the `raw` flag in request is false.
-func (s *SheetService) GetSheet(ctx context.Context, request *connect.Request[v1pb.GetSheetRequest]) (*connect.Response[v1pb.Sheet], error) {
-	projectResourceID, sheetSha256, err := common.GetProjectResourceIDSheetSha256(request.Msg.Name)
+func (s *SheetService) GetSheet(ctx context.Context, request *v1pb.GetSheetRequest) (*v1pb.Sheet, error) {
+	projectResourceID, sheetSha256, err := common.GetProjectResourceIDSheetSha256(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if sheetSha256 == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid sheet sha256, must be non-empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid sheet sha256, must be non-empty")
 	}
 
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -121,25 +120,25 @@ func (s *SheetService) GetSheet(ctx context.Context, request *connect.Request[v1
 		ResourceID: &projectResourceID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project with resource id %s not found", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project with resource id %s not found", projectResourceID)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project with resource id %s not found", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project with resource id %s not found", projectResourceID)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project with resource id %q had deleted", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project with resource id %q had deleted", projectResourceID)
 	}
 
-	sheet, err := s.store.GetSheetForProject(ctx, project.ResourceID, sheetSha256, request.Msg.Raw)
+	sheet, err := s.store.GetSheetForProject(ctx, project.ResourceID, sheetSha256, request.Raw)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get sheet"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get sheet: %v", err).WithCause(err)
 	}
 	if sheet == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the sheet"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the sheet")
 	}
 
 	v1pbSheet := convertToAPISheetMessage(project.ResourceID, sheet)
-	return connect.NewResponse(v1pbSheet), nil
+	return v1pbSheet, nil
 }
 
 func convertToAPISheetMessage(projectID string, sheet *store.SheetMessage) *v1pb.Sheet {

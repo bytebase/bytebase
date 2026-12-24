@@ -361,9 +361,9 @@ const renderIntoContainer = (element: ReactElement) => {
 function expectRegularAgentCommand(button: Element | null | undefined, compact = false) {
   if (compact) {
     expect(button).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
-    expect(button).not.toHaveClass("h-7", "min-h-9", "text-sm", "whitespace-nowrap");
+    expect(button).not.toHaveClass("h-7", "min-h-8", "text-compact", "whitespace-nowrap");
   } else {
-    expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+    expect(button).toHaveClass("h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere");
     expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
   }
   for (const icon of button?.querySelectorAll("svg") ?? []) {

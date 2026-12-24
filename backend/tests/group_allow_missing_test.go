@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -25,20 +25,20 @@ func TestUpdateGroupAllowMissingRequiresCreatePermission(t *testing.T) {
 	const password = "1024bytebase"
 
 	login := func(email string) string {
-		resp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+		resp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 			Email:    email,
 			Password: password,
-		}))
+		})
 		a.NoError(err)
-		return resp.Msg.Token
+		return resp.Token
 	}
 	createUserWithRole := func(prefix, role string) string {
 		email := fmt.Sprintf("%s-%s@example.com", prefix, generateRandomString("u"))
-		created, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+		created, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 			User: &v1pb.User{Email: email, Password: password, Title: prefix},
-		}))
+		})
 		a.NoError(err)
-		_, err = ctl.addMemberToWorkspaceIAM(ctx, created.Msg.Workspace, "user:"+email, role)
+		_, err = ctl.addMemberToWorkspaceIAM(ctx, created.Workspace, "user:"+email, role)
 		a.NoError(err)
 		return email
 	}
@@ -50,26 +50,26 @@ func TestUpdateGroupAllowMissingRequiresCreatePermission(t *testing.T) {
 	// Fixture check: if this ever passes, the role gained bb.groups.create and the
 	// denial below would prove nothing.
 	ctl.authInterceptor.token = dbaToken
-	_, err := ctl.groupServiceClient.CreateGroup(ctx, connect.NewRequest(&v1pb.CreateGroupRequest{
+	_, err := ctl.groupServiceClient.CreateGroup(ctx, &v1pb.CreateGroupRequest{
 		Group:      &v1pb.Group{Title: "Front door"},
 		GroupEmail: fmt.Sprintf("front-%s@example.com", generateRandomString("g")),
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err), "workspace DBA must not hold bb.groups.create")
 
 	// The regression: no back door to creation either.
 	deniedGroupEmail := fmt.Sprintf("denied-%s@example.com", generateRandomString("g"))
 	deniedGroupName := "groups/" + deniedGroupEmail
-	_, err = ctl.groupServiceClient.UpdateGroup(ctx, connect.NewRequest(&v1pb.UpdateGroupRequest{
+	_, err = ctl.groupServiceClient.UpdateGroup(ctx, &v1pb.UpdateGroupRequest{
 		Group:        &v1pb.Group{Name: deniedGroupName, Title: "Back door"},
 		AllowMissing: true,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err), "UpdateGroup(allow_missing) must require bb.groups.create")
 
 	// And nothing was written on the way to the denial.
 	ctl.authInterceptor.token = adminToken
-	_, err = ctl.groupServiceClient.GetGroup(ctx, connect.NewRequest(&v1pb.GetGroupRequest{Name: deniedGroupName}))
+	_, err = ctl.groupServiceClient.GetGroup(ctx, &v1pb.GetGroupRequest{Name: deniedGroupName})
 	a.Error(err)
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err), "the denied UpdateGroup must not have created the group")
 
@@ -80,10 +80,10 @@ func TestUpdateGroupAllowMissingRequiresCreatePermission(t *testing.T) {
 	ctl.authInterceptor.token = login(memberEmail)
 
 	allowedGroupEmail := fmt.Sprintf("allowed-%s@example.com", generateRandomString("g"))
-	created, err := ctl.groupServiceClient.UpdateGroup(ctx, connect.NewRequest(&v1pb.UpdateGroupRequest{
+	created, err := ctl.groupServiceClient.UpdateGroup(ctx, &v1pb.UpdateGroupRequest{
 		Group:        &v1pb.Group{Name: "groups/" + allowedGroupEmail, Title: "Allowed"},
 		AllowMissing: true,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(allowedGroupEmail, created.Msg.Email)
+	a.Equal(allowedGroupEmail, created.Email)
 }

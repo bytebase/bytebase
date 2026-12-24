@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -34,37 +33,37 @@ func NewServiceAccountService(store *store.Store, profile *config.Profile) *Serv
 }
 
 // CreateServiceAccount creates a new service account.
-func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, request *connect.Request[v1pb.CreateServiceAccountRequest]) (*connect.Response[v1pb.ServiceAccount], error) {
+func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, request *v1pb.CreateServiceAccountRequest) (*v1pb.ServiceAccount, error) {
 	// Parse parent to determine workspace vs project level
 	var projectID *string
-	parent := request.Msg.Parent
+	parent := request.Parent
 	switch {
 	case strings.HasPrefix(parent, common.ProjectNamePrefix):
 		// project-level service account: parent = "projects/{project}"
 		pid, err := common.GetProjectID(parent)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid parent %q", parent))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent %q: %v", parent, err).WithCause(err)
 		}
 		projectID = &pid
 	case strings.HasPrefix(parent, common.WorkspacePrefix):
 		// workspace-level service account: parent = "workspaces/{id}"
 		// projectID remains nil
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid parent format %q, expected projects/{project} or workspaces/{id}", parent))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent format %q, expected projects/{project} or workspaces/{id}", parent)
 	}
 
 	if projectID == nil && s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("donot support create workload identity in workspace"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "donot support create workload identity in workspace")
 	}
 
-	serviceAccountID := request.Msg.ServiceAccountId
+	serviceAccountID := request.ServiceAccountId
 	if serviceAccountID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("service_account_id is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "service_account_id is required")
 	}
 
-	sa := request.Msg.ServiceAccount
+	sa := request.ServiceAccount
 	if sa == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("service_account is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "service_account is required")
 	}
 
 	// Build email using helper function
@@ -74,29 +73,29 @@ func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, reques
 	}
 	email := common.BuildServiceAccountEmail(serviceAccountID, projectIDStr)
 	if err := validateServiceAccountEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err).Error())
 	}
 
 	// Check for duplicate email
 	existingSA, err := s.store.GetServiceAccount(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check for existing service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check for existing service account: %v", err).WithCause(err)
 	}
 	if existingSA != nil {
-		return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("service account with email %q already exists", email))
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "service account with email %q already exists", email)
 	}
 
 	// Generate service key
 	keyRandom, err := common.RandomString(20)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate service key"))
+		return nil, connect.NewError(connect.CodeInternal, "failed to generate service key")
 	}
 	serviceKey := fmt.Sprintf("%s%s", common.ServiceAccountAccessKeyPrefix, keyRandom)
 
 	// Hash the service key as password
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(serviceKey), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to hash service key"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to hash service key: %v", err).WithCause(err)
 	}
 
 	createdSA, err := s.store.CreateServiceAccount(ctx, &store.CreateServiceAccountMessage{
@@ -107,48 +106,48 @@ func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, reques
 		Project:        projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create service account: %v", err).WithCause(err)
 	}
 
 	// Convert to API response and include service key
 	result := convertToServiceAccount(createdSA)
 	result.ServiceKey = serviceKey
 
-	return connect.NewResponse(result), nil
+	return result, nil
 }
 
 // GetServiceAccount gets a service account by name.
-func (s *ServiceAccountService) GetServiceAccount(ctx context.Context, request *connect.Request[v1pb.GetServiceAccountRequest]) (*connect.Response[v1pb.ServiceAccount], error) {
-	email, err := common.GetServiceAccountEmail(request.Msg.Name)
+func (s *ServiceAccountService) GetServiceAccount(ctx context.Context, request *v1pb.GetServiceAccountRequest) (*v1pb.ServiceAccount, error) {
+	email, err := common.GetServiceAccountEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateServiceAccountEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err).Error())
 	}
 
 	sa, err := s.store.GetServiceAccount(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get service account: %v", err).WithCause(err)
 	}
 	if sa == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("service account %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "service account %q not found", email)
 	}
 
-	return connect.NewResponse(convertToServiceAccount(sa)), nil
+	return convertToServiceAccount(sa), nil
 }
 
 // ListServiceAccounts lists service accounts.
-func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, request *connect.Request[v1pb.ListServiceAccountsRequest]) (*connect.Response[v1pb.ListServiceAccountsResponse], error) {
+func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, request *v1pb.ListServiceAccountsRequest) (*v1pb.ListServiceAccountsResponse, error) {
 	// Parse parent to determine workspace vs project level
 	var projectID *string
-	parent := request.Msg.Parent
+	parent := request.Parent
 	switch {
 	case strings.HasPrefix(parent, common.ProjectNamePrefix):
 		// project-level service account: parent = "projects/{project}"
 		pid, err := common.GetProjectID(parent)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid parent %q", parent))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent %q: %v", parent, err).WithCause(err)
 		}
 		projectID = &pid
 	case strings.HasPrefix(parent, common.WorkspacePrefix):
@@ -156,12 +155,12 @@ func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, request
 		// use empty string to filter workspace-level SAs
 		projectID = new("")
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid parent format %q, expected projects/{project} or workspaces/{id}", parent))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent format %q, expected projects/{project} or workspaces/{id}", parent)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.PageToken,
-		limit:   int(request.Msg.PageSize),
+		token:   request.PageToken,
+		limit:   int(request.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -169,9 +168,9 @@ func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, request
 	}
 	limitPlusOne := offset.limit + 1
 
-	filterResult, err := store.GetAccountListFilter(request.Msg.Filter)
+	filterResult, err := store.GetAccountListFilter(request.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// List service accounts using the store method with project filtering
@@ -180,18 +179,18 @@ func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, request
 		Project:     projectID,
 		Limit:       &limitPlusOne,
 		Offset:      &offset.offset,
-		ShowDeleted: request.Msg.ShowDeleted,
+		ShowDeleted: request.ShowDeleted,
 		FilterQ:     filterResult.Query,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list service accounts"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list service accounts: %v", err).WithCause(err)
 	}
 
 	nextPageToken := ""
 	if len(sas) == limitPlusOne {
 		sas = sas[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to marshal next page token: %v", err).WithCause(err)
 		}
 	}
 
@@ -202,55 +201,55 @@ func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, request
 		response.ServiceAccounts = append(response.ServiceAccounts, convertToServiceAccount(sa))
 	}
 
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // UpdateServiceAccount updates a service account.
-func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, request *connect.Request[v1pb.UpdateServiceAccountRequest]) (*connect.Response[v1pb.ServiceAccount], error) {
-	if request.Msg.ServiceAccount == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("service_account is required"))
+func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, request *v1pb.UpdateServiceAccountRequest) (*v1pb.ServiceAccount, error) {
+	if request.ServiceAccount == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "service_account is required")
 	}
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask is required"))
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask is required")
 	}
 
-	email, err := common.GetServiceAccountEmail(request.Msg.ServiceAccount.Name)
+	email, err := common.GetServiceAccountEmail(request.ServiceAccount.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateServiceAccountEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err).Error())
 	}
 
 	sa, err := s.store.GetServiceAccount(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get service account: %v", err).WithCause(err)
 	}
 	if sa == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("service account %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "service account %q not found", email)
 	}
 	if sa.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("service account %q has been deleted", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "service account %q has been deleted", email)
 	}
 
 	var newServiceKey string
 	patch := &store.UpdateServiceAccountMessage{}
 
-	for _, path := range request.Msg.UpdateMask.Paths {
+	for _, path := range request.UpdateMask.Paths {
 		switch path {
 		case "title":
-			patch.Name = &request.Msg.ServiceAccount.Title
+			patch.Name = &request.ServiceAccount.Title
 		case "service_key":
 			// Rotate service key
 			keyRandom, err := common.RandomString(20)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate service key"))
+				return nil, connect.NewError(connect.CodeInternal, "failed to generate service key")
 			}
 			newServiceKey = fmt.Sprintf("%s%s", common.ServiceAccountAccessKeyPrefix, keyRandom)
 
 			passwordHash, err := bcrypt.GenerateFromPassword([]byte(newServiceKey), bcrypt.DefaultCost)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to hash service key"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to hash service key: %v", err).WithCause(err)
 			}
 			patch.ServiceKeyHash = new(string(passwordHash))
 		default:
@@ -260,7 +259,7 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 
 	updatedSA, err := s.store.UpdateServiceAccount(ctx, sa, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update service account: %v", err).WithCause(err)
 	}
 
 	result := convertToServiceAccount(updatedSA)
@@ -268,66 +267,66 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 		result.ServiceKey = newServiceKey
 	}
 
-	return connect.NewResponse(result), nil
+	return result, nil
 }
 
 // DeleteServiceAccount deletes a service account.
-func (s *ServiceAccountService) DeleteServiceAccount(ctx context.Context, request *connect.Request[v1pb.DeleteServiceAccountRequest]) (*connect.Response[emptypb.Empty], error) {
-	email, err := common.GetServiceAccountEmail(request.Msg.Name)
+func (s *ServiceAccountService) DeleteServiceAccount(ctx context.Context, request *v1pb.DeleteServiceAccountRequest) (*emptypb.Empty, error) {
+	email, err := common.GetServiceAccountEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateServiceAccountEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err).Error())
 	}
 
 	sa, err := s.store.GetServiceAccount(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get service account: %v", err).WithCause(err)
 	}
 	if sa == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("service account %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "service account %q not found", email)
 	}
 	if sa.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("service account %q has been deleted", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "service account %q has been deleted", email)
 	}
 
 	// Soft delete
 	if err := s.store.DeleteServiceAccount(ctx, sa); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to delete service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to delete service account: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // UndeleteServiceAccount restores a deleted service account.
-func (s *ServiceAccountService) UndeleteServiceAccount(ctx context.Context, request *connect.Request[v1pb.UndeleteServiceAccountRequest]) (*connect.Response[v1pb.ServiceAccount], error) {
-	email, err := common.GetServiceAccountEmail(request.Msg.Name)
+func (s *ServiceAccountService) UndeleteServiceAccount(ctx context.Context, request *v1pb.UndeleteServiceAccountRequest) (*v1pb.ServiceAccount, error) {
+	email, err := common.GetServiceAccountEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateServiceAccountEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("service account", email, err).Error())
 	}
 
 	sa, err := s.store.GetServiceAccount(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get service account: %v", err).WithCause(err)
 	}
 	if sa == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("service account %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "service account %q not found", email)
 	}
 	if !sa.MemberDeleted {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("service account %q is already active", email))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "service account %q is already active", email)
 	}
 
 	// Restore
 	restoredSA, err := s.store.UndeleteServiceAccount(ctx, sa)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to undelete service account"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to undelete service account: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(convertToServiceAccount(restoredSA)), nil
+	return convertToServiceAccount(restoredSA), nil
 }
 
 // convertToServiceAccount converts a store.ServiceAccountMessage to a v1pb.ServiceAccount.

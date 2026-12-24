@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -19,7 +18,7 @@ func TestDataSource(t *testing.T) {
 
 	pgContainer := provisionPgInstance(t)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:       "test",
@@ -28,20 +27,20 @@ func TestDataSource(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{pgContainer.dataSource(v1pb.DataSourceType_ADMIN, "admin-ds")},
 		},
-	}))
-	instance := instanceResp.Msg
+	})
+	instance := instanceResp
 	a.NoError(err)
 
 	err = ctl.removeLicense(ctx)
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name:         instance.Name,
 		DataSource:   pgContainer.dataSource(v1pb.DataSourceType_READ_ONLY, "readonly-validate-only"),
 		ValidateOnly: true,
-	}))
+	})
 	a.ErrorContains(err, "ENTERPRISE feature, please upgrade to access it")
 
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:       "readonly",
@@ -52,12 +51,12 @@ func TestDataSource(t *testing.T) {
 			SslCert:  "",
 			SslKey:   "",
 		},
-	}))
+	})
 	a.ErrorContains(err, "ENTERPRISE feature, please upgrade to access it")
 
 	err = ctl.setLicense(ctx)
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:       "readonly",
@@ -68,17 +67,17 @@ func TestDataSource(t *testing.T) {
 			SslCert:  "",
 			SslKey:   "",
 		},
-	}))
+	})
 	a.NoError(err)
 
-	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instance.Name}))
+	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instance.Name})
 	a.NoError(err)
-	instance = instanceResp.Msg
+	instance = instanceResp
 	a.Equal(2, len(instance.DataSources))
 	err = ctl.removeLicense(ctx)
 	a.NoError(err)
 
-	_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+	_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:   "readonly",
@@ -88,12 +87,12 @@ func TestDataSource(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"host", "port"},
 		},
-	}))
+	})
 	a.ErrorContains(err, "ENTERPRISE feature, please upgrade to access it")
 
 	err = ctl.setLicense(ctx)
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+	_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:   "readonly",
@@ -103,10 +102,10 @@ func TestDataSource(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"host", "port"},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:       "second-read-only-datasource",
@@ -117,10 +116,10 @@ func TestDataSource(t *testing.T) {
 			SslCert:  "",
 			SslKey:   "",
 		},
-	}))
+	})
 	a.ErrorContains(err, "require at most one read-only data source")
 
-	_, err = ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	_, err = ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:       "invalid",
@@ -133,10 +132,10 @@ func TestDataSource(t *testing.T) {
 				pgContainer.dataSource(v1pb.DataSourceType_READ_ONLY, "readonly-2"),
 			},
 		},
-	}))
+	})
 	a.ErrorContains(err, "require at most one read-only data source")
 
-	_, err = ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+	_, err = ctl.instanceServiceClient.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 		Instance: &v1pb.Instance{
 			Name: instance.Name,
 			DataSources: []*v1pb.DataSource{
@@ -146,13 +145,13 @@ func TestDataSource(t *testing.T) {
 			},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"data_sources"}},
-	}))
+	})
 	a.ErrorContains(err, "require at most one read-only data source")
 
-	_, err = ctl.instanceServiceClient.RemoveDataSource(ctx, connect.NewRequest(&v1pb.RemoveDataSourceRequest{
+	_, err = ctl.instanceServiceClient.RemoveDataSource(ctx, &v1pb.RemoveDataSourceRequest{
 		Name:       instance.Name,
 		DataSource: &v1pb.DataSource{Id: "readonly"},
-	}))
+	})
 	a.NoError(err)
 }
 
@@ -164,7 +163,7 @@ func TestDataSourceValidateOnly(t *testing.T) {
 
 	pgContainer := provisionPgInstance(t)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:       "test",
@@ -173,54 +172,54 @@ func TestDataSourceValidateOnly(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{pgContainer.dataSource(v1pb.DataSourceType_ADMIN, "admin-ds")},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
 	err = ctl.setLicense(ctx)
 	a.NoError(err)
 
-	addResp, err := ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	addResp, err := ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name:         instance.Name,
 		DataSource:   pgContainer.dataSource(v1pb.DataSourceType_READ_ONLY, "readonly-validate-only"),
 		ValidateOnly: true,
-	}))
+	})
 	a.NoError(err)
-	a.Len(addResp.Msg.DataSources, 2)
-	a.NotNil(findDataSource(addResp.Msg.DataSources, "readonly-validate-only"))
+	a.Len(addResp.DataSources, 2)
+	a.NotNil(findDataSource(addResp.DataSources, "readonly-validate-only"))
 
-	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instance.Name}))
+	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instance.Name})
 	a.NoError(err)
-	a.Len(instanceResp.Msg.DataSources, 1)
-	a.Nil(findDataSource(instanceResp.Msg.DataSources, "readonly-validate-only"))
+	a.Len(instanceResp.DataSources, 1)
+	a.Nil(findDataSource(instanceResp.DataSources, "readonly-validate-only"))
 
-	updateResp, err := ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+	updateResp, err := ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 		Name:         instance.Name,
 		DataSource:   pgContainer.dataSource(v1pb.DataSourceType_READ_ONLY, "readonly-allow-missing"),
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"host"}},
 		ValidateOnly: true,
 		AllowMissing: true,
-	}))
+	})
 	a.NoError(err)
-	a.Len(updateResp.Msg.DataSources, 2)
-	a.NotNil(findDataSource(updateResp.Msg.DataSources, "readonly-allow-missing"))
+	a.Len(updateResp.DataSources, 2)
+	a.NotNil(findDataSource(updateResp.DataSources, "readonly-allow-missing"))
 
-	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instance.Name}))
+	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instance.Name})
 	a.NoError(err)
-	a.Len(instanceResp.Msg.DataSources, 1)
-	a.Nil(findDataSource(instanceResp.Msg.DataSources, "readonly-allow-missing"))
+	a.Len(instanceResp.DataSources, 1)
+	a.Nil(findDataSource(instanceResp.DataSources, "readonly-allow-missing"))
 
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name:       instance.Name,
 		DataSource: pgContainer.dataSource(v1pb.DataSourceType_READ_ONLY, "readonly"),
-	}))
+	})
 	a.NoError(err)
 
 	// Create the role so the validate-only connection test with the updated username succeeds.
 	_, err = pgContainer.GetDB().Exec(`CREATE ROLE "updated-user" LOGIN PASSWORD 'root-password'`)
 	a.NoError(err)
 
-	updateResp, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+	updateResp, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:       "readonly",
@@ -228,15 +227,15 @@ func TestDataSourceValidateOnly(t *testing.T) {
 		},
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"username"}},
 		ValidateOnly: true,
-	}))
+	})
 	a.NoError(err)
-	updated := findDataSource(updateResp.Msg.DataSources, "readonly")
+	updated := findDataSource(updateResp.DataSources, "readonly")
 	a.NotNil(updated)
 	a.Equal("updated-user", updated.Username)
 
-	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instance.Name}))
+	instanceResp, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instance.Name})
 	a.NoError(err)
-	persisted := findDataSource(instanceResp.Msg.DataSources, "readonly")
+	persisted := findDataSource(instanceResp.DataSources, "readonly")
 	a.NotNil(persisted)
 	a.Equal("postgres", persisted.Username)
 }

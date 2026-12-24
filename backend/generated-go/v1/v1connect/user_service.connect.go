@@ -5,75 +5,177 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// UserServiceName is the fully-qualified name of the UserService service.
 	UserServiceName = "bytebase.v1.UserService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// UserServiceGetUserProcedure is the fully-qualified name of the UserService's GetUser RPC.
+	// UserServiceGetUserProcedure is the procedure name of the UserService's GetUser RPC.
 	UserServiceGetUserProcedure = "/bytebase.v1.UserService/GetUser"
-	// UserServiceBatchGetUsersProcedure is the fully-qualified name of the UserService's BatchGetUsers
-	// RPC.
+	// UserServiceBatchGetUsersProcedure is the procedure name of the UserService's BatchGetUsers RPC.
 	UserServiceBatchGetUsersProcedure = "/bytebase.v1.UserService/BatchGetUsers"
-	// UserServiceGetCurrentUserProcedure is the fully-qualified name of the UserService's
-	// GetCurrentUser RPC.
+	// UserServiceGetCurrentUserProcedure is the procedure name of the UserService's GetCurrentUser RPC.
 	UserServiceGetCurrentUserProcedure = "/bytebase.v1.UserService/GetCurrentUser"
-	// UserServiceListUsersProcedure is the fully-qualified name of the UserService's ListUsers RPC.
+	// UserServiceListUsersProcedure is the procedure name of the UserService's ListUsers RPC.
 	UserServiceListUsersProcedure = "/bytebase.v1.UserService/ListUsers"
-	// UserServiceCreateUserProcedure is the fully-qualified name of the UserService's CreateUser RPC.
+	// UserServiceCreateUserProcedure is the procedure name of the UserService's CreateUser RPC.
 	UserServiceCreateUserProcedure = "/bytebase.v1.UserService/CreateUser"
-	// UserServiceUpdateUserProcedure is the fully-qualified name of the UserService's UpdateUser RPC.
+	// UserServiceUpdateUserProcedure is the procedure name of the UserService's UpdateUser RPC.
 	UserServiceUpdateUserProcedure = "/bytebase.v1.UserService/UpdateUser"
-	// UserServiceDeleteUserProcedure is the fully-qualified name of the UserService's DeleteUser RPC.
+	// UserServiceDeleteUserProcedure is the procedure name of the UserService's DeleteUser RPC.
 	UserServiceDeleteUserProcedure = "/bytebase.v1.UserService/DeleteUser"
-	// UserServiceUndeleteUserProcedure is the fully-qualified name of the UserService's UndeleteUser
-	// RPC.
+	// UserServiceUndeleteUserProcedure is the procedure name of the UserService's UndeleteUser RPC.
 	UserServiceUndeleteUserProcedure = "/bytebase.v1.UserService/UndeleteUser"
-	// UserServiceUpdateEmailProcedure is the fully-qualified name of the UserService's UpdateEmail RPC.
+	// UserServiceUpdateEmailProcedure is the procedure name of the UserService's UpdateEmail RPC.
 	UserServiceUpdateEmailProcedure = "/bytebase.v1.UserService/UpdateEmail"
-	// UserServiceRequestReauthCodeProcedure is the fully-qualified name of the UserService's
+	// UserServiceRequestReauthCodeProcedure is the procedure name of the UserService's
 	// RequestReauthCode RPC.
 	UserServiceRequestReauthCodeProcedure = "/bytebase.v1.UserService/RequestReauthCode"
-	// UserServiceChangePasswordProcedure is the fully-qualified name of the UserService's
-	// ChangePassword RPC.
+	// UserServiceChangePasswordProcedure is the procedure name of the UserService's ChangePassword RPC.
 	UserServiceChangePasswordProcedure = "/bytebase.v1.UserService/ChangePassword"
-	// UserServiceStartMFAEnrollmentProcedure is the fully-qualified name of the UserService's
+	// UserServiceStartMFAEnrollmentProcedure is the procedure name of the UserService's
 	// StartMFAEnrollment RPC.
 	UserServiceStartMFAEnrollmentProcedure = "/bytebase.v1.UserService/StartMFAEnrollment"
-	// UserServiceEnableMFAProcedure is the fully-qualified name of the UserService's EnableMFA RPC.
+	// UserServiceEnableMFAProcedure is the procedure name of the UserService's EnableMFA RPC.
 	UserServiceEnableMFAProcedure = "/bytebase.v1.UserService/EnableMFA"
-	// UserServiceDisableMFAProcedure is the fully-qualified name of the UserService's DisableMFA RPC.
+	// UserServiceDisableMFAProcedure is the procedure name of the UserService's DisableMFA RPC.
 	UserServiceDisableMFAProcedure = "/bytebase.v1.UserService/DisableMFA"
-	// UserServiceRegenerateRecoveryCodesProcedure is the fully-qualified name of the UserService's
+	// UserServiceRegenerateRecoveryCodesProcedure is the procedure name of the UserService's
 	// RegenerateRecoveryCodes RPC.
 	UserServiceRegenerateRecoveryCodesProcedure = "/bytebase.v1.UserService/RegenerateRecoveryCodes"
-	// UserServiceConfirmRecoveryCodesProcedure is the fully-qualified name of the UserService's
+	// UserServiceConfirmRecoveryCodesProcedure is the procedure name of the UserService's
 	// ConfirmRecoveryCodes RPC.
 	UserServiceConfirmRecoveryCodesProcedure = "/bytebase.v1.UserService/ConfirmRecoveryCodes"
+)
+
+var (
+	userServiceGetUserSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("GetUser"),
+			Procedure:  UserServiceGetUserProcedure,
+		}
+	})
+	userServiceBatchGetUsersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("BatchGetUsers"),
+			Procedure:  UserServiceBatchGetUsersProcedure,
+		}
+	})
+	userServiceGetCurrentUserSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("GetCurrentUser"),
+			Procedure:  UserServiceGetCurrentUserProcedure,
+		}
+	})
+	userServiceListUsersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("ListUsers"),
+			Procedure:  UserServiceListUsersProcedure,
+		}
+	})
+	userServiceCreateUserSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("CreateUser"),
+			Procedure:  UserServiceCreateUserProcedure,
+		}
+	})
+	userServiceUpdateUserSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("UpdateUser"),
+			Procedure:  UserServiceUpdateUserProcedure,
+		}
+	})
+	userServiceDeleteUserSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("DeleteUser"),
+			Procedure:  UserServiceDeleteUserProcedure,
+		}
+	})
+	userServiceUndeleteUserSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("UndeleteUser"),
+			Procedure:  UserServiceUndeleteUserProcedure,
+		}
+	})
+	userServiceUpdateEmailSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("UpdateEmail"),
+			Procedure:  UserServiceUpdateEmailProcedure,
+		}
+	})
+	userServiceRequestReauthCodeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("RequestReauthCode"),
+			Procedure:  UserServiceRequestReauthCodeProcedure,
+		}
+	})
+	userServiceChangePasswordSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("ChangePassword"),
+			Procedure:  UserServiceChangePasswordProcedure,
+		}
+	})
+	userServiceStartMFAEnrollmentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("StartMFAEnrollment"),
+			Procedure:  UserServiceStartMFAEnrollmentProcedure,
+		}
+	})
+	userServiceEnableMFASpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("EnableMFA"),
+			Procedure:  UserServiceEnableMFAProcedure,
+		}
+	})
+	userServiceDisableMFASpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("DisableMFA"),
+			Procedure:  UserServiceDisableMFAProcedure,
+		}
+	})
+	userServiceRegenerateRecoveryCodesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("RegenerateRecoveryCodes"),
+			Procedure:  UserServiceRegenerateRecoveryCodesProcedure,
+		}
+	})
+	userServiceConfirmRecoveryCodesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_user_service_proto.Services().ByName("UserService").Methods().ByName("ConfirmRecoveryCodes"),
+			Procedure:  UserServiceConfirmRecoveryCodesProcedure,
+		}
+	})
 )
 
 // UserServiceClient is a client for the bytebase.v1.UserService service.
@@ -81,54 +183,54 @@ type UserServiceClient interface {
 	// Get the user.
 	// Any authenticated user can get the user.
 	// Permissions required: bb.users.get
-	GetUser(context.Context, *connect.Request[v1.GetUserRequest]) (*connect.Response[v1.User], error)
+	GetUser(context.Context, *v1.GetUserRequest) (*v1.User, error)
 	// Get the users in batch.
 	// Any authenticated user can batch get users.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.users.get
-	BatchGetUsers(context.Context, *connect.Request[v1.BatchGetUsersRequest]) (*connect.Response[v1.BatchGetUsersResponse], error)
+	BatchGetUsers(context.Context, *v1.BatchGetUsersRequest) (*v1.BatchGetUsersResponse, error)
 	// Get the current authenticated user.
 	// Permissions required: None
-	GetCurrentUser(context.Context, *connect.Request[emptypb.Empty]) (*connect.Response[v1.User], error)
+	GetCurrentUser(context.Context, *emptypb.Empty) (*v1.User, error)
 	// List all users.
 	// Any authenticated user can list users.
 	// Permissions required: bb.users.list
-	ListUsers(context.Context, *connect.Request[v1.ListUsersRequest]) (*connect.Response[v1.ListUsersResponse], error)
+	ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error)
 	// Creates a user in the caller's workspace (admin action, self-hosted only).
 	// In SaaS mode, admins should add users via workspace IAM policy instead.
 	// Permissions required: bb.users.create
-	CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.User], error)
+	CreateUser(context.Context, *v1.CreateUserRequest) (*v1.User, error)
 	// Updates a user. Users can update their own profile, or users with bb.users.update permission can update any user.
 	// Note: Email updates are not supported through this API. Use UpdateEmail instead.
 	// Permissions required: bb.users.update (or self)
-	UpdateUser(context.Context, *connect.Request[v1.UpdateUserRequest]) (*connect.Response[v1.User], error)
+	UpdateUser(context.Context, *v1.UpdateUserRequest) (*v1.User, error)
 	// Deletes a user. Requires bb.users.delete permission with additional validation: the last remaining workspace admin cannot be deleted.
 	// Permissions required: bb.users.delete
-	DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteUser(context.Context, *v1.DeleteUserRequest) (*emptypb.Empty, error)
 	// Restores a deleted user.
 	// Permissions required: bb.users.undelete
-	UndeleteUser(context.Context, *connect.Request[v1.UndeleteUserRequest]) (*connect.Response[v1.User], error)
+	UndeleteUser(context.Context, *v1.UndeleteUserRequest) (*v1.User, error)
 	// Updates a user's email address.
 	// Permissions required: bb.users.updateEmail
-	UpdateEmail(context.Context, *connect.Request[v1.UpdateEmailRequest]) (*connect.Response[v1.User], error)
+	UpdateEmail(context.Context, *v1.UpdateEmailRequest) (*v1.User, error)
 	// Sends a one-time code to the caller's own email, usable as
 	// CredentialProof.email_code. Bytebase Cloud only, and only while the
 	// account has no live MFA factor. Not AuthService.SendEmailLoginCode: that
 	// one starts a session, this one proves an existing one.
 	// Permissions required: None beyond being signed in as `name`.
-	RequestReauthCode(context.Context, *connect.Request[v1.RequestReauthCodeRequest]) (*connect.Response[emptypb.Empty], error)
+	RequestReauthCode(context.Context, *v1.RequestReauthCodeRequest) (*emptypb.Empty, error)
 	// Changes the caller's own password. An administrator resetting someone
 	// else's password uses UpdateUser with the `password` mask instead — that
 	// is a different operation with a different audit story, even though both
 	// end in a new password hash.
 	// Permissions required: None beyond being signed in as `name`.
-	ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.User], error)
+	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.User, error)
 	// Mints a pending TOTP secret and recovery codes for the caller's own
 	// account and returns them. Nothing goes live until ConfirmRecoveryCodes,
 	// so an abandoned enrollment leaves the account exactly as it was.
 	// Permissions required: None beyond being signed in as `name`.
-	StartMFAEnrollment(context.Context, *connect.Request[v1.StartMFAEnrollmentRequest]) (*connect.Response[v1.StartMFAEnrollmentResponse], error)
+	StartMFAEnrollment(context.Context, *v1.StartMFAEnrollmentRequest) (*v1.StartMFAEnrollmentResponse, error)
 	// Verifies an otp_code against the pending enrollment. Nothing is written:
 	// this is the step that catches a mistyped authenticator before the caller
 	// is shown recovery codes, and promotion happens at ConfirmRecoveryCodes so
@@ -137,233 +239,29 @@ type UserServiceClient interface {
 	// It writes nothing itself, but it is a required step of installing a
 	// factor on the account, which is why it is denied on the same grounds as
 	// the promotion it precedes.
-	EnableMFA(context.Context, *connect.Request[v1.EnableMFARequest]) (*connect.Response[v1.User], error)
+	EnableMFA(context.Context, *v1.EnableMFARequest) (*v1.User, error)
 	// Turns MFA off, clearing the entire MFA config — live and pending state
 	// alike. Callers may disable their own; an administrator may disable
 	// another user's with bb.users.update, which is how a locked-out user is
 	// recovered.
 	// Permissions required: bb.users.update, unless `name` is the caller's own.
-	DisableMFA(context.Context, *connect.Request[v1.DisableMFARequest]) (*connect.Response[v1.User], error)
+	DisableMFA(context.Context, *v1.DisableMFARequest) (*v1.User, error)
 	// Mints a pending recovery-code set beside the live one and returns it.
 	// The old codes keep working until ConfirmRecoveryCodes promotes these, so
 	// a caller who closes the page mid-way is not left without any.
 	// Permissions required: None beyond being signed in as `name`.
-	RegenerateRecoveryCodes(context.Context, *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error)
+	RegenerateRecoveryCodes(context.Context, *v1.RegenerateRecoveryCodesRequest) (*v1.RegenerateRecoveryCodesResponse, error)
 	// Promotes the pending recovery codes. During first-time enrollment this is
 	// also where the pending TOTP secret goes live, so the factor and the codes
 	// that recover it start existing in the same write.
 	// Permissions required: None beyond being signed in as `name`.
-	ConfirmRecoveryCodes(context.Context, *connect.Request[v1.ConfirmRecoveryCodesRequest]) (*connect.Response[v1.User], error)
+	ConfirmRecoveryCodes(context.Context, *v1.ConfirmRecoveryCodesRequest) (*v1.User, error)
 }
 
-// NewUserServiceClient constructs a client for the bytebase.v1.UserService service. By default, it
-// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
-// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
-// connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) UserServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	userServiceMethods := v1.File_v1_user_service_proto.Services().ByName("UserService").Methods()
-	return &userServiceClient{
-		getUser: connect.NewClient[v1.GetUserRequest, v1.User](
-			httpClient,
-			baseURL+UserServiceGetUserProcedure,
-			connect.WithSchema(userServiceMethods.ByName("GetUser")),
-			connect.WithClientOptions(opts...),
-		),
-		batchGetUsers: connect.NewClient[v1.BatchGetUsersRequest, v1.BatchGetUsersResponse](
-			httpClient,
-			baseURL+UserServiceBatchGetUsersProcedure,
-			connect.WithSchema(userServiceMethods.ByName("BatchGetUsers")),
-			connect.WithClientOptions(opts...),
-		),
-		getCurrentUser: connect.NewClient[emptypb.Empty, v1.User](
-			httpClient,
-			baseURL+UserServiceGetCurrentUserProcedure,
-			connect.WithSchema(userServiceMethods.ByName("GetCurrentUser")),
-			connect.WithClientOptions(opts...),
-		),
-		listUsers: connect.NewClient[v1.ListUsersRequest, v1.ListUsersResponse](
-			httpClient,
-			baseURL+UserServiceListUsersProcedure,
-			connect.WithSchema(userServiceMethods.ByName("ListUsers")),
-			connect.WithClientOptions(opts...),
-		),
-		createUser: connect.NewClient[v1.CreateUserRequest, v1.User](
-			httpClient,
-			baseURL+UserServiceCreateUserProcedure,
-			connect.WithSchema(userServiceMethods.ByName("CreateUser")),
-			connect.WithClientOptions(opts...),
-		),
-		updateUser: connect.NewClient[v1.UpdateUserRequest, v1.User](
-			httpClient,
-			baseURL+UserServiceUpdateUserProcedure,
-			connect.WithSchema(userServiceMethods.ByName("UpdateUser")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteUser: connect.NewClient[v1.DeleteUserRequest, emptypb.Empty](
-			httpClient,
-			baseURL+UserServiceDeleteUserProcedure,
-			connect.WithSchema(userServiceMethods.ByName("DeleteUser")),
-			connect.WithClientOptions(opts...),
-		),
-		undeleteUser: connect.NewClient[v1.UndeleteUserRequest, v1.User](
-			httpClient,
-			baseURL+UserServiceUndeleteUserProcedure,
-			connect.WithSchema(userServiceMethods.ByName("UndeleteUser")),
-			connect.WithClientOptions(opts...),
-		),
-		updateEmail: connect.NewClient[v1.UpdateEmailRequest, v1.User](
-			httpClient,
-			baseURL+UserServiceUpdateEmailProcedure,
-			connect.WithSchema(userServiceMethods.ByName("UpdateEmail")),
-			connect.WithClientOptions(opts...),
-		),
-		requestReauthCode: connect.NewClient[v1.RequestReauthCodeRequest, emptypb.Empty](
-			httpClient,
-			baseURL+UserServiceRequestReauthCodeProcedure,
-			connect.WithSchema(userServiceMethods.ByName("RequestReauthCode")),
-			connect.WithClientOptions(opts...),
-		),
-		changePassword: connect.NewClient[v1.ChangePasswordRequest, v1.User](
-			httpClient,
-			baseURL+UserServiceChangePasswordProcedure,
-			connect.WithSchema(userServiceMethods.ByName("ChangePassword")),
-			connect.WithClientOptions(opts...),
-		),
-		startMFAEnrollment: connect.NewClient[v1.StartMFAEnrollmentRequest, v1.StartMFAEnrollmentResponse](
-			httpClient,
-			baseURL+UserServiceStartMFAEnrollmentProcedure,
-			connect.WithSchema(userServiceMethods.ByName("StartMFAEnrollment")),
-			connect.WithClientOptions(opts...),
-		),
-		enableMFA: connect.NewClient[v1.EnableMFARequest, v1.User](
-			httpClient,
-			baseURL+UserServiceEnableMFAProcedure,
-			connect.WithSchema(userServiceMethods.ByName("EnableMFA")),
-			connect.WithClientOptions(opts...),
-		),
-		disableMFA: connect.NewClient[v1.DisableMFARequest, v1.User](
-			httpClient,
-			baseURL+UserServiceDisableMFAProcedure,
-			connect.WithSchema(userServiceMethods.ByName("DisableMFA")),
-			connect.WithClientOptions(opts...),
-		),
-		regenerateRecoveryCodes: connect.NewClient[v1.RegenerateRecoveryCodesRequest, v1.RegenerateRecoveryCodesResponse](
-			httpClient,
-			baseURL+UserServiceRegenerateRecoveryCodesProcedure,
-			connect.WithSchema(userServiceMethods.ByName("RegenerateRecoveryCodes")),
-			connect.WithClientOptions(opts...),
-		),
-		confirmRecoveryCodes: connect.NewClient[v1.ConfirmRecoveryCodesRequest, v1.User](
-			httpClient,
-			baseURL+UserServiceConfirmRecoveryCodesProcedure,
-			connect.WithSchema(userServiceMethods.ByName("ConfirmRecoveryCodes")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// userServiceClient implements UserServiceClient.
-type userServiceClient struct {
-	getUser                 *connect.Client[v1.GetUserRequest, v1.User]
-	batchGetUsers           *connect.Client[v1.BatchGetUsersRequest, v1.BatchGetUsersResponse]
-	getCurrentUser          *connect.Client[emptypb.Empty, v1.User]
-	listUsers               *connect.Client[v1.ListUsersRequest, v1.ListUsersResponse]
-	createUser              *connect.Client[v1.CreateUserRequest, v1.User]
-	updateUser              *connect.Client[v1.UpdateUserRequest, v1.User]
-	deleteUser              *connect.Client[v1.DeleteUserRequest, emptypb.Empty]
-	undeleteUser            *connect.Client[v1.UndeleteUserRequest, v1.User]
-	updateEmail             *connect.Client[v1.UpdateEmailRequest, v1.User]
-	requestReauthCode       *connect.Client[v1.RequestReauthCodeRequest, emptypb.Empty]
-	changePassword          *connect.Client[v1.ChangePasswordRequest, v1.User]
-	startMFAEnrollment      *connect.Client[v1.StartMFAEnrollmentRequest, v1.StartMFAEnrollmentResponse]
-	enableMFA               *connect.Client[v1.EnableMFARequest, v1.User]
-	disableMFA              *connect.Client[v1.DisableMFARequest, v1.User]
-	regenerateRecoveryCodes *connect.Client[v1.RegenerateRecoveryCodesRequest, v1.RegenerateRecoveryCodesResponse]
-	confirmRecoveryCodes    *connect.Client[v1.ConfirmRecoveryCodesRequest, v1.User]
-}
-
-// GetUser calls bytebase.v1.UserService.GetUser.
-func (c *userServiceClient) GetUser(ctx context.Context, req *connect.Request[v1.GetUserRequest]) (*connect.Response[v1.User], error) {
-	return c.getUser.CallUnary(ctx, req)
-}
-
-// BatchGetUsers calls bytebase.v1.UserService.BatchGetUsers.
-func (c *userServiceClient) BatchGetUsers(ctx context.Context, req *connect.Request[v1.BatchGetUsersRequest]) (*connect.Response[v1.BatchGetUsersResponse], error) {
-	return c.batchGetUsers.CallUnary(ctx, req)
-}
-
-// GetCurrentUser calls bytebase.v1.UserService.GetCurrentUser.
-func (c *userServiceClient) GetCurrentUser(ctx context.Context, req *connect.Request[emptypb.Empty]) (*connect.Response[v1.User], error) {
-	return c.getCurrentUser.CallUnary(ctx, req)
-}
-
-// ListUsers calls bytebase.v1.UserService.ListUsers.
-func (c *userServiceClient) ListUsers(ctx context.Context, req *connect.Request[v1.ListUsersRequest]) (*connect.Response[v1.ListUsersResponse], error) {
-	return c.listUsers.CallUnary(ctx, req)
-}
-
-// CreateUser calls bytebase.v1.UserService.CreateUser.
-func (c *userServiceClient) CreateUser(ctx context.Context, req *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.User], error) {
-	return c.createUser.CallUnary(ctx, req)
-}
-
-// UpdateUser calls bytebase.v1.UserService.UpdateUser.
-func (c *userServiceClient) UpdateUser(ctx context.Context, req *connect.Request[v1.UpdateUserRequest]) (*connect.Response[v1.User], error) {
-	return c.updateUser.CallUnary(ctx, req)
-}
-
-// DeleteUser calls bytebase.v1.UserService.DeleteUser.
-func (c *userServiceClient) DeleteUser(ctx context.Context, req *connect.Request[v1.DeleteUserRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteUser.CallUnary(ctx, req)
-}
-
-// UndeleteUser calls bytebase.v1.UserService.UndeleteUser.
-func (c *userServiceClient) UndeleteUser(ctx context.Context, req *connect.Request[v1.UndeleteUserRequest]) (*connect.Response[v1.User], error) {
-	return c.undeleteUser.CallUnary(ctx, req)
-}
-
-// UpdateEmail calls bytebase.v1.UserService.UpdateEmail.
-func (c *userServiceClient) UpdateEmail(ctx context.Context, req *connect.Request[v1.UpdateEmailRequest]) (*connect.Response[v1.User], error) {
-	return c.updateEmail.CallUnary(ctx, req)
-}
-
-// RequestReauthCode calls bytebase.v1.UserService.RequestReauthCode.
-func (c *userServiceClient) RequestReauthCode(ctx context.Context, req *connect.Request[v1.RequestReauthCodeRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.requestReauthCode.CallUnary(ctx, req)
-}
-
-// ChangePassword calls bytebase.v1.UserService.ChangePassword.
-func (c *userServiceClient) ChangePassword(ctx context.Context, req *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.User], error) {
-	return c.changePassword.CallUnary(ctx, req)
-}
-
-// StartMFAEnrollment calls bytebase.v1.UserService.StartMFAEnrollment.
-func (c *userServiceClient) StartMFAEnrollment(ctx context.Context, req *connect.Request[v1.StartMFAEnrollmentRequest]) (*connect.Response[v1.StartMFAEnrollmentResponse], error) {
-	return c.startMFAEnrollment.CallUnary(ctx, req)
-}
-
-// EnableMFA calls bytebase.v1.UserService.EnableMFA.
-func (c *userServiceClient) EnableMFA(ctx context.Context, req *connect.Request[v1.EnableMFARequest]) (*connect.Response[v1.User], error) {
-	return c.enableMFA.CallUnary(ctx, req)
-}
-
-// DisableMFA calls bytebase.v1.UserService.DisableMFA.
-func (c *userServiceClient) DisableMFA(ctx context.Context, req *connect.Request[v1.DisableMFARequest]) (*connect.Response[v1.User], error) {
-	return c.disableMFA.CallUnary(ctx, req)
-}
-
-// RegenerateRecoveryCodes calls bytebase.v1.UserService.RegenerateRecoveryCodes.
-func (c *userServiceClient) RegenerateRecoveryCodes(ctx context.Context, req *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error) {
-	return c.regenerateRecoveryCodes.CallUnary(ctx, req)
-}
-
-// ConfirmRecoveryCodes calls bytebase.v1.UserService.ConfirmRecoveryCodes.
-func (c *userServiceClient) ConfirmRecoveryCodes(ctx context.Context, req *connect.Request[v1.ConfirmRecoveryCodesRequest]) (*connect.Response[v1.User], error) {
-	return c.confirmRecoveryCodes.CallUnary(ctx, req)
+// NewUserServiceClient constructs a client for the bytebase.v1.UserService service. Multiple
+// service clients may share a single connect.Client.
+func NewUserServiceClient(client *connect.Client) UserServiceClient {
+	return &userServiceClient{client: client}
 }
 
 // UserServiceHandler is an implementation of the bytebase.v1.UserService service.
@@ -371,54 +269,54 @@ type UserServiceHandler interface {
 	// Get the user.
 	// Any authenticated user can get the user.
 	// Permissions required: bb.users.get
-	GetUser(context.Context, *connect.Request[v1.GetUserRequest]) (*connect.Response[v1.User], error)
+	GetUser(context.Context, *v1.GetUserRequest) (*v1.User, error)
 	// Get the users in batch.
 	// Any authenticated user can batch get users.
 	// One resource per requested name, in request order. The first name that
 	// does not resolve fails the whole call (AIP-231: no partial response).
 	// Permissions required: bb.users.get
-	BatchGetUsers(context.Context, *connect.Request[v1.BatchGetUsersRequest]) (*connect.Response[v1.BatchGetUsersResponse], error)
+	BatchGetUsers(context.Context, *v1.BatchGetUsersRequest) (*v1.BatchGetUsersResponse, error)
 	// Get the current authenticated user.
 	// Permissions required: None
-	GetCurrentUser(context.Context, *connect.Request[emptypb.Empty]) (*connect.Response[v1.User], error)
+	GetCurrentUser(context.Context, *emptypb.Empty) (*v1.User, error)
 	// List all users.
 	// Any authenticated user can list users.
 	// Permissions required: bb.users.list
-	ListUsers(context.Context, *connect.Request[v1.ListUsersRequest]) (*connect.Response[v1.ListUsersResponse], error)
+	ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error)
 	// Creates a user in the caller's workspace (admin action, self-hosted only).
 	// In SaaS mode, admins should add users via workspace IAM policy instead.
 	// Permissions required: bb.users.create
-	CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.User], error)
+	CreateUser(context.Context, *v1.CreateUserRequest) (*v1.User, error)
 	// Updates a user. Users can update their own profile, or users with bb.users.update permission can update any user.
 	// Note: Email updates are not supported through this API. Use UpdateEmail instead.
 	// Permissions required: bb.users.update (or self)
-	UpdateUser(context.Context, *connect.Request[v1.UpdateUserRequest]) (*connect.Response[v1.User], error)
+	UpdateUser(context.Context, *v1.UpdateUserRequest) (*v1.User, error)
 	// Deletes a user. Requires bb.users.delete permission with additional validation: the last remaining workspace admin cannot be deleted.
 	// Permissions required: bb.users.delete
-	DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteUser(context.Context, *v1.DeleteUserRequest) (*emptypb.Empty, error)
 	// Restores a deleted user.
 	// Permissions required: bb.users.undelete
-	UndeleteUser(context.Context, *connect.Request[v1.UndeleteUserRequest]) (*connect.Response[v1.User], error)
+	UndeleteUser(context.Context, *v1.UndeleteUserRequest) (*v1.User, error)
 	// Updates a user's email address.
 	// Permissions required: bb.users.updateEmail
-	UpdateEmail(context.Context, *connect.Request[v1.UpdateEmailRequest]) (*connect.Response[v1.User], error)
+	UpdateEmail(context.Context, *v1.UpdateEmailRequest) (*v1.User, error)
 	// Sends a one-time code to the caller's own email, usable as
 	// CredentialProof.email_code. Bytebase Cloud only, and only while the
 	// account has no live MFA factor. Not AuthService.SendEmailLoginCode: that
 	// one starts a session, this one proves an existing one.
 	// Permissions required: None beyond being signed in as `name`.
-	RequestReauthCode(context.Context, *connect.Request[v1.RequestReauthCodeRequest]) (*connect.Response[emptypb.Empty], error)
+	RequestReauthCode(context.Context, *v1.RequestReauthCodeRequest) (*emptypb.Empty, error)
 	// Changes the caller's own password. An administrator resetting someone
 	// else's password uses UpdateUser with the `password` mask instead — that
 	// is a different operation with a different audit story, even though both
 	// end in a new password hash.
 	// Permissions required: None beyond being signed in as `name`.
-	ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.User], error)
+	ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.User, error)
 	// Mints a pending TOTP secret and recovery codes for the caller's own
 	// account and returns them. Nothing goes live until ConfirmRecoveryCodes,
 	// so an abandoned enrollment leaves the account exactly as it was.
 	// Permissions required: None beyond being signed in as `name`.
-	StartMFAEnrollment(context.Context, *connect.Request[v1.StartMFAEnrollmentRequest]) (*connect.Response[v1.StartMFAEnrollmentResponse], error)
+	StartMFAEnrollment(context.Context, *v1.StartMFAEnrollmentRequest) (*v1.StartMFAEnrollmentResponse, error)
 	// Verifies an otp_code against the pending enrollment. Nothing is written:
 	// this is the step that catches a mistyped authenticator before the caller
 	// is shown recovery codes, and promotion happens at ConfirmRecoveryCodes so
@@ -427,231 +325,437 @@ type UserServiceHandler interface {
 	// It writes nothing itself, but it is a required step of installing a
 	// factor on the account, which is why it is denied on the same grounds as
 	// the promotion it precedes.
-	EnableMFA(context.Context, *connect.Request[v1.EnableMFARequest]) (*connect.Response[v1.User], error)
+	EnableMFA(context.Context, *v1.EnableMFARequest) (*v1.User, error)
 	// Turns MFA off, clearing the entire MFA config — live and pending state
 	// alike. Callers may disable their own; an administrator may disable
 	// another user's with bb.users.update, which is how a locked-out user is
 	// recovered.
 	// Permissions required: bb.users.update, unless `name` is the caller's own.
-	DisableMFA(context.Context, *connect.Request[v1.DisableMFARequest]) (*connect.Response[v1.User], error)
+	DisableMFA(context.Context, *v1.DisableMFARequest) (*v1.User, error)
 	// Mints a pending recovery-code set beside the live one and returns it.
 	// The old codes keep working until ConfirmRecoveryCodes promotes these, so
 	// a caller who closes the page mid-way is not left without any.
 	// Permissions required: None beyond being signed in as `name`.
-	RegenerateRecoveryCodes(context.Context, *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error)
+	RegenerateRecoveryCodes(context.Context, *v1.RegenerateRecoveryCodesRequest) (*v1.RegenerateRecoveryCodesResponse, error)
 	// Promotes the pending recovery codes. During first-time enrollment this is
 	// also where the pending TOTP secret goes live, so the factor and the codes
 	// that recover it start existing in the same write.
 	// Permissions required: None beyond being signed in as `name`.
-	ConfirmRecoveryCodes(context.Context, *connect.Request[v1.ConfirmRecoveryCodesRequest]) (*connect.Response[v1.User], error)
+	ConfirmRecoveryCodes(context.Context, *v1.ConfirmRecoveryCodesRequest) (*v1.User, error)
 }
 
-// NewUserServiceHandler builds an HTTP handler from the service implementation. It returns the path
-// on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	userServiceMethods := v1.File_v1_user_service_proto.Services().ByName("UserService").Methods()
-	userServiceGetUserHandler := connect.NewUnaryHandler(
-		UserServiceGetUserProcedure,
-		svc.GetUser,
-		connect.WithSchema(userServiceMethods.ByName("GetUser")),
-		connect.WithHandlerOptions(opts...),
+// RegisterUserServiceHandler registers svc as the bytebase.v1.UserService implementation on server.
+func RegisterUserServiceHandler(server *connect.Server, svc UserServiceHandler) {
+	adapter := userServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: userServiceGetUserSpec(), Handler: adapter.getUser},
+		connect.Method{Spec: userServiceBatchGetUsersSpec(), Handler: adapter.batchGetUsers},
+		connect.Method{Spec: userServiceGetCurrentUserSpec(), Handler: adapter.getCurrentUser},
+		connect.Method{Spec: userServiceListUsersSpec(), Handler: adapter.listUsers},
+		connect.Method{Spec: userServiceCreateUserSpec(), Handler: adapter.createUser},
+		connect.Method{Spec: userServiceUpdateUserSpec(), Handler: adapter.updateUser},
+		connect.Method{Spec: userServiceDeleteUserSpec(), Handler: adapter.deleteUser},
+		connect.Method{Spec: userServiceUndeleteUserSpec(), Handler: adapter.undeleteUser},
+		connect.Method{Spec: userServiceUpdateEmailSpec(), Handler: adapter.updateEmail},
+		connect.Method{Spec: userServiceRequestReauthCodeSpec(), Handler: adapter.requestReauthCode},
+		connect.Method{Spec: userServiceChangePasswordSpec(), Handler: adapter.changePassword},
+		connect.Method{Spec: userServiceStartMFAEnrollmentSpec(), Handler: adapter.startMFAEnrollment},
+		connect.Method{Spec: userServiceEnableMFASpec(), Handler: adapter.enableMFA},
+		connect.Method{Spec: userServiceDisableMFASpec(), Handler: adapter.disableMFA},
+		connect.Method{Spec: userServiceRegenerateRecoveryCodesSpec(), Handler: adapter.regenerateRecoveryCodes},
+		connect.Method{Spec: userServiceConfirmRecoveryCodesSpec(), Handler: adapter.confirmRecoveryCodes},
 	)
-	userServiceBatchGetUsersHandler := connect.NewUnaryHandler(
-		UserServiceBatchGetUsersProcedure,
-		svc.BatchGetUsers,
-		connect.WithSchema(userServiceMethods.ByName("BatchGetUsers")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceGetCurrentUserHandler := connect.NewUnaryHandler(
-		UserServiceGetCurrentUserProcedure,
-		svc.GetCurrentUser,
-		connect.WithSchema(userServiceMethods.ByName("GetCurrentUser")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceListUsersHandler := connect.NewUnaryHandler(
-		UserServiceListUsersProcedure,
-		svc.ListUsers,
-		connect.WithSchema(userServiceMethods.ByName("ListUsers")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceCreateUserHandler := connect.NewUnaryHandler(
-		UserServiceCreateUserProcedure,
-		svc.CreateUser,
-		connect.WithSchema(userServiceMethods.ByName("CreateUser")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceUpdateUserHandler := connect.NewUnaryHandler(
-		UserServiceUpdateUserProcedure,
-		svc.UpdateUser,
-		connect.WithSchema(userServiceMethods.ByName("UpdateUser")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceDeleteUserHandler := connect.NewUnaryHandler(
-		UserServiceDeleteUserProcedure,
-		svc.DeleteUser,
-		connect.WithSchema(userServiceMethods.ByName("DeleteUser")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceUndeleteUserHandler := connect.NewUnaryHandler(
-		UserServiceUndeleteUserProcedure,
-		svc.UndeleteUser,
-		connect.WithSchema(userServiceMethods.ByName("UndeleteUser")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceUpdateEmailHandler := connect.NewUnaryHandler(
-		UserServiceUpdateEmailProcedure,
-		svc.UpdateEmail,
-		connect.WithSchema(userServiceMethods.ByName("UpdateEmail")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceRequestReauthCodeHandler := connect.NewUnaryHandler(
-		UserServiceRequestReauthCodeProcedure,
-		svc.RequestReauthCode,
-		connect.WithSchema(userServiceMethods.ByName("RequestReauthCode")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceChangePasswordHandler := connect.NewUnaryHandler(
-		UserServiceChangePasswordProcedure,
-		svc.ChangePassword,
-		connect.WithSchema(userServiceMethods.ByName("ChangePassword")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceStartMFAEnrollmentHandler := connect.NewUnaryHandler(
-		UserServiceStartMFAEnrollmentProcedure,
-		svc.StartMFAEnrollment,
-		connect.WithSchema(userServiceMethods.ByName("StartMFAEnrollment")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceEnableMFAHandler := connect.NewUnaryHandler(
-		UserServiceEnableMFAProcedure,
-		svc.EnableMFA,
-		connect.WithSchema(userServiceMethods.ByName("EnableMFA")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceDisableMFAHandler := connect.NewUnaryHandler(
-		UserServiceDisableMFAProcedure,
-		svc.DisableMFA,
-		connect.WithSchema(userServiceMethods.ByName("DisableMFA")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceRegenerateRecoveryCodesHandler := connect.NewUnaryHandler(
-		UserServiceRegenerateRecoveryCodesProcedure,
-		svc.RegenerateRecoveryCodes,
-		connect.WithSchema(userServiceMethods.ByName("RegenerateRecoveryCodes")),
-		connect.WithHandlerOptions(opts...),
-	)
-	userServiceConfirmRecoveryCodesHandler := connect.NewUnaryHandler(
-		UserServiceConfirmRecoveryCodesProcedure,
-		svc.ConfirmRecoveryCodes,
-		connect.WithSchema(userServiceMethods.ByName("ConfirmRecoveryCodes")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.UserService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case UserServiceGetUserProcedure:
-			userServiceGetUserHandler.ServeHTTP(w, r)
-		case UserServiceBatchGetUsersProcedure:
-			userServiceBatchGetUsersHandler.ServeHTTP(w, r)
-		case UserServiceGetCurrentUserProcedure:
-			userServiceGetCurrentUserHandler.ServeHTTP(w, r)
-		case UserServiceListUsersProcedure:
-			userServiceListUsersHandler.ServeHTTP(w, r)
-		case UserServiceCreateUserProcedure:
-			userServiceCreateUserHandler.ServeHTTP(w, r)
-		case UserServiceUpdateUserProcedure:
-			userServiceUpdateUserHandler.ServeHTTP(w, r)
-		case UserServiceDeleteUserProcedure:
-			userServiceDeleteUserHandler.ServeHTTP(w, r)
-		case UserServiceUndeleteUserProcedure:
-			userServiceUndeleteUserHandler.ServeHTTP(w, r)
-		case UserServiceUpdateEmailProcedure:
-			userServiceUpdateEmailHandler.ServeHTTP(w, r)
-		case UserServiceRequestReauthCodeProcedure:
-			userServiceRequestReauthCodeHandler.ServeHTTP(w, r)
-		case UserServiceChangePasswordProcedure:
-			userServiceChangePasswordHandler.ServeHTTP(w, r)
-		case UserServiceStartMFAEnrollmentProcedure:
-			userServiceStartMFAEnrollmentHandler.ServeHTTP(w, r)
-		case UserServiceEnableMFAProcedure:
-			userServiceEnableMFAHandler.ServeHTTP(w, r)
-		case UserServiceDisableMFAProcedure:
-			userServiceDisableMFAHandler.ServeHTTP(w, r)
-		case UserServiceRegenerateRecoveryCodesProcedure:
-			userServiceRegenerateRecoveryCodesHandler.ServeHTTP(w, r)
-		case UserServiceConfirmRecoveryCodesProcedure:
-			userServiceConfirmRecoveryCodesHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedUserServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedUserServiceHandler struct{}
 
-func (UnimplementedUserServiceHandler) GetUser(context.Context, *connect.Request[v1.GetUserRequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.GetUser is not implemented"))
+func (UnimplementedUserServiceHandler) GetUser(context.Context, *v1.GetUserRequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.GetUser is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) BatchGetUsers(context.Context, *connect.Request[v1.BatchGetUsersRequest]) (*connect.Response[v1.BatchGetUsersResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.BatchGetUsers is not implemented"))
+func (UnimplementedUserServiceHandler) BatchGetUsers(context.Context, *v1.BatchGetUsersRequest) (*v1.BatchGetUsersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.BatchGetUsers is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) GetCurrentUser(context.Context, *connect.Request[emptypb.Empty]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.GetCurrentUser is not implemented"))
+func (UnimplementedUserServiceHandler) GetCurrentUser(context.Context, *emptypb.Empty) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.GetCurrentUser is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) ListUsers(context.Context, *connect.Request[v1.ListUsersRequest]) (*connect.Response[v1.ListUsersResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.ListUsers is not implemented"))
+func (UnimplementedUserServiceHandler) ListUsers(context.Context, *v1.ListUsersRequest) (*v1.ListUsersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.ListUsers is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) CreateUser(context.Context, *connect.Request[v1.CreateUserRequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.CreateUser is not implemented"))
+func (UnimplementedUserServiceHandler) CreateUser(context.Context, *v1.CreateUserRequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.CreateUser is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) UpdateUser(context.Context, *connect.Request[v1.UpdateUserRequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.UpdateUser is not implemented"))
+func (UnimplementedUserServiceHandler) UpdateUser(context.Context, *v1.UpdateUserRequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.UpdateUser is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) DeleteUser(context.Context, *connect.Request[v1.DeleteUserRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.DeleteUser is not implemented"))
+func (UnimplementedUserServiceHandler) DeleteUser(context.Context, *v1.DeleteUserRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.DeleteUser is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) UndeleteUser(context.Context, *connect.Request[v1.UndeleteUserRequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.UndeleteUser is not implemented"))
+func (UnimplementedUserServiceHandler) UndeleteUser(context.Context, *v1.UndeleteUserRequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.UndeleteUser is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) UpdateEmail(context.Context, *connect.Request[v1.UpdateEmailRequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.UpdateEmail is not implemented"))
+func (UnimplementedUserServiceHandler) UpdateEmail(context.Context, *v1.UpdateEmailRequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.UpdateEmail is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) RequestReauthCode(context.Context, *connect.Request[v1.RequestReauthCodeRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.RequestReauthCode is not implemented"))
+func (UnimplementedUserServiceHandler) RequestReauthCode(context.Context, *v1.RequestReauthCodeRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.RequestReauthCode is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.ChangePassword is not implemented"))
+func (UnimplementedUserServiceHandler) ChangePassword(context.Context, *v1.ChangePasswordRequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.ChangePassword is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) StartMFAEnrollment(context.Context, *connect.Request[v1.StartMFAEnrollmentRequest]) (*connect.Response[v1.StartMFAEnrollmentResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.StartMFAEnrollment is not implemented"))
+func (UnimplementedUserServiceHandler) StartMFAEnrollment(context.Context, *v1.StartMFAEnrollmentRequest) (*v1.StartMFAEnrollmentResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.StartMFAEnrollment is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) EnableMFA(context.Context, *connect.Request[v1.EnableMFARequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.EnableMFA is not implemented"))
+func (UnimplementedUserServiceHandler) EnableMFA(context.Context, *v1.EnableMFARequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.EnableMFA is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) DisableMFA(context.Context, *connect.Request[v1.DisableMFARequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.DisableMFA is not implemented"))
+func (UnimplementedUserServiceHandler) DisableMFA(context.Context, *v1.DisableMFARequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.DisableMFA is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) RegenerateRecoveryCodes(context.Context, *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.RegenerateRecoveryCodes is not implemented"))
+func (UnimplementedUserServiceHandler) RegenerateRecoveryCodes(context.Context, *v1.RegenerateRecoveryCodesRequest) (*v1.RegenerateRecoveryCodesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.RegenerateRecoveryCodes is not implemented")
 }
 
-func (UnimplementedUserServiceHandler) ConfirmRecoveryCodes(context.Context, *connect.Request[v1.ConfirmRecoveryCodesRequest]) (*connect.Response[v1.User], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.UserService.ConfirmRecoveryCodes is not implemented"))
+func (UnimplementedUserServiceHandler) ConfirmRecoveryCodes(context.Context, *v1.ConfirmRecoveryCodesRequest) (*v1.User, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.UserService.ConfirmRecoveryCodes is not implemented")
+}
+
+type userServiceClient struct {
+	client *connect.Client
+}
+
+func (c *userServiceClient) GetUser(ctx context.Context, req *v1.GetUserRequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceGetUserSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) BatchGetUsers(ctx context.Context, req *v1.BatchGetUsersRequest) (*v1.BatchGetUsersResponse, error) {
+	var res v1.BatchGetUsersResponse
+	if err := c.client.CallUnary(ctx, userServiceBatchGetUsersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) GetCurrentUser(ctx context.Context, req *emptypb.Empty) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceGetCurrentUserSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) ListUsers(ctx context.Context, req *v1.ListUsersRequest) (*v1.ListUsersResponse, error) {
+	var res v1.ListUsersResponse
+	if err := c.client.CallUnary(ctx, userServiceListUsersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) CreateUser(ctx context.Context, req *v1.CreateUserRequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceCreateUserSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) UpdateUser(ctx context.Context, req *v1.UpdateUserRequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceUpdateUserSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) DeleteUser(ctx context.Context, req *v1.DeleteUserRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, userServiceDeleteUserSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) UndeleteUser(ctx context.Context, req *v1.UndeleteUserRequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceUndeleteUserSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) UpdateEmail(ctx context.Context, req *v1.UpdateEmailRequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceUpdateEmailSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) RequestReauthCode(ctx context.Context, req *v1.RequestReauthCodeRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, userServiceRequestReauthCodeSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) ChangePassword(ctx context.Context, req *v1.ChangePasswordRequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceChangePasswordSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) StartMFAEnrollment(ctx context.Context, req *v1.StartMFAEnrollmentRequest) (*v1.StartMFAEnrollmentResponse, error) {
+	var res v1.StartMFAEnrollmentResponse
+	if err := c.client.CallUnary(ctx, userServiceStartMFAEnrollmentSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) EnableMFA(ctx context.Context, req *v1.EnableMFARequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceEnableMFASpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) DisableMFA(ctx context.Context, req *v1.DisableMFARequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceDisableMFASpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) RegenerateRecoveryCodes(ctx context.Context, req *v1.RegenerateRecoveryCodesRequest) (*v1.RegenerateRecoveryCodesResponse, error) {
+	var res v1.RegenerateRecoveryCodesResponse
+	if err := c.client.CallUnary(ctx, userServiceRegenerateRecoveryCodesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *userServiceClient) ConfirmRecoveryCodes(ctx context.Context, req *v1.ConfirmRecoveryCodesRequest) (*v1.User, error) {
+	var res v1.User
+	if err := c.client.CallUnary(ctx, userServiceConfirmRecoveryCodesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type userServiceHandler struct{ svc UserServiceHandler }
+
+func (h userServiceHandler) getUser(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetUserRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetUser(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) batchGetUsers(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchGetUsersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchGetUsers(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) getCurrentUser(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req emptypb.Empty
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetCurrentUser(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) listUsers(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListUsersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListUsers(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) createUser(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateUserRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateUser(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) updateUser(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateUserRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateUser(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) deleteUser(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteUserRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteUser(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) undeleteUser(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndeleteUserRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UndeleteUser(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) updateEmail(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateEmailRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateEmail(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) requestReauthCode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RequestReauthCodeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RequestReauthCode(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) changePassword(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ChangePasswordRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ChangePassword(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) startMFAEnrollment(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StartMFAEnrollmentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.StartMFAEnrollment(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) enableMFA(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.EnableMFARequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.EnableMFA(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) disableMFA(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DisableMFARequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DisableMFA(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) regenerateRecoveryCodes(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RegenerateRecoveryCodesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RegenerateRecoveryCodes(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h userServiceHandler) confirmRecoveryCodes(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ConfirmRecoveryCodesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ConfirmRecoveryCodes(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

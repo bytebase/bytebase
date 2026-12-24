@@ -16,11 +16,11 @@ const fullPressure = { ...pressure, reason: "budget" as const };
 function expectRegularCommand(command: Element, compact = true) {
   if (compact) {
     expect(command).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere");
-    expect(command).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-1", "gap-2");
+    expect(command).not.toHaveClass("h-7", "h-8", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1", "gap-2");
     return;
   }
-  expect(command).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
-  expect(command).not.toHaveClass("h-7", "h-9", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-1.5");
+  expect(command).toHaveClass("h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere");
+  expect(command).not.toHaveClass("h-7", "h-8", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1", "gap-2");
 }
 
 describe("AgentStorageStatus", () => {

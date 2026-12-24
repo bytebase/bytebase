@@ -3,8 +3,7 @@ package utils // nolint:revive
 import (
 	"context"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -29,13 +28,13 @@ func GetEffectiveExternalURL(ctx context.Context, stores externalURLStore, profi
 	if externalURL == "" {
 		setting, err := stores.GetWorkspaceProfileSetting(ctx, workspaceID)
 		if err != nil {
-			return "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace setting"))
+			return "", connect.Errorf(connect.CodeInternal, "failed to get workspace setting: %v", err).WithCause(err)
 		}
 		externalURL = setting.ExternalUrl
 	}
 
 	if externalURL == "" {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(setupExternalURLError))
+		return "", connect.Errorf(connect.CodeFailedPrecondition, setupExternalURLError)
 	}
 	return externalURL, nil
 }
@@ -51,14 +50,14 @@ func GetDiscoveryExternalURL(ctx context.Context, stores discoveryExternalURLSto
 	// can be resolved without authentication. SaaS cannot choose a workspace
 	// safely here because discovery requests are unauthenticated.
 	if profile.SaaS {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(setupExternalURLError))
+		return "", connect.Errorf(connect.CodeFailedPrecondition, setupExternalURLError)
 	}
 	workspaceID, err := stores.GetWorkspaceID(ctx)
 	if err != nil {
-		return "", connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get workspace"))
+		return "", connect.Errorf(connect.CodeInternal, "failed to get workspace: %v", err).WithCause(err)
 	}
 	if workspaceID == "" {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(setupExternalURLError))
+		return "", connect.Errorf(connect.CodeFailedPrecondition, setupExternalURLError)
 	}
 	return GetEffectiveExternalURL(ctx, stores, profile, workspaceID)
 }

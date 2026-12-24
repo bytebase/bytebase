@@ -142,7 +142,7 @@ export function ProjectDatabaseGroupDetailPage({
   if (!isValidDatabaseGroupName(databaseGroup.name)) return null;
 
   return (
-    <div className="min-h-full flex-1 relative flex flex-col gap-y-4 px-4 pt-4">
+    <div className="min-h-full flex-1 relative flex flex-col gap-y-4 px-4 lg:px-6 pt-4">
       <FeatureAttention feature={PlanFeature.FEATURE_DATABASE_GROUPS} />
 
       {hasDatabaseGroupFeature && !editing && (

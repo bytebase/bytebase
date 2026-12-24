@@ -520,7 +520,7 @@ function CodeBlock({
       </div>
       <pre
         className={cn(
-          "bg-control-bg p-3 font-mono text-sm leading-5 text-main",
+          "bg-control-bg p-3 font-mono text-compact text-main",
           wrap ? "wrap-anywhere whitespace-pre-wrap" : "overflow-x-auto"
         )}
       >

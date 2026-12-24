@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -182,20 +182,20 @@ func TestWebhookIntegration(t *testing.T) {
 		project := ctl.createTestProject(ctx, t, "webhook-redacted-test")
 		addWebhookForEvents(ctx, t, ctl, project, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_CREATED})
 
-		projectResp, err := ctl.projectServiceClient.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{
+		projectResp, err := ctl.projectServiceClient.GetProject(ctx, &v1pb.GetProjectRequest{
 			Name: project.Name,
-		}))
+		})
 		require.NoError(t, err)
-		require.Len(t, projectResp.Msg.Webhooks, 1)
-		saved := projectResp.Msg.Webhooks[0]
+		require.Len(t, projectResp.Webhooks, 1)
+		saved := projectResp.Webhooks[0]
 		require.Empty(t, saved.Url, "the read path must not hand the URL back")
 
-		result, err := ctl.projectServiceClient.TestWebhook(ctx, connect.NewRequest(&v1pb.TestWebhookRequest{
+		result, err := ctl.projectServiceClient.TestWebhook(ctx, &v1pb.TestWebhookRequest{
 			Project: project.Name,
 			Webhook: saved,
-		}))
+		})
 		require.NoError(t, err)
-		require.Empty(t, result.Msg.Error, "the test post has to reach the stored URL")
+		require.Empty(t, result.Error, "the test post has to reach the stored URL")
 		require.Eventually(t, func() bool {
 			for _, req := range collector.getRequests() {
 				if strings.Contains(string(req.Body), "Test webhook") {
@@ -207,16 +207,16 @@ func TestWebhookIntegration(t *testing.T) {
 
 		// A URL the caller typed is still tested as typed, which is what the
 		// create form does before there is anything saved to look up.
-		typed, err := ctl.projectServiceClient.TestWebhook(ctx, connect.NewRequest(&v1pb.TestWebhookRequest{
+		typed, err := ctl.projectServiceClient.TestWebhook(ctx, &v1pb.TestWebhookRequest{
 			Project: project.Name,
 			Webhook: &v1pb.Webhook{
 				Type:  v1pb.WebhookType_SLACK,
 				Title: "typed by hand",
 				Url:   webhookServer.URL,
 			},
-		}))
+		})
 		require.NoError(t, err)
-		require.Empty(t, typed.Msg.Error)
+		require.Empty(t, typed.Error)
 	})
 
 	t.Run("TestWebhookRefusesToLookUpAWebhookItWasNotGiven", func(t *testing.T) {
@@ -233,11 +233,11 @@ func TestWebhookIntegration(t *testing.T) {
 		other := ctl.createTestProject(ctx, t, "webhook-lookup-other")
 		addWebhookForEvents(ctx, t, ctl, other, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_CREATED})
 
-		otherResp, err := ctl.projectServiceClient.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{
+		otherResp, err := ctl.projectServiceClient.GetProject(ctx, &v1pb.GetProjectRequest{
 			Name: other.Name,
-		}))
+		})
 		require.NoError(t, err)
-		require.Len(t, otherResp.Msg.Webhooks, 1)
+		require.Len(t, otherResp.Webhooks, 1)
 
 		for _, tc := range []struct {
 			name    string
@@ -251,7 +251,7 @@ func TestWebhookIntegration(t *testing.T) {
 			},
 			{
 				name:    "a webhook belonging to another project",
-				webhook: &v1pb.Webhook{Name: otherResp.Msg.Webhooks[0].Name, Type: v1pb.WebhookType_SLACK, Title: "not mine"},
+				webhook: &v1pb.Webhook{Name: otherResp.Webhooks[0].Name, Type: v1pb.WebhookType_SLACK, Title: "not mine"},
 				code:    connect.CodeInvalidArgument,
 			},
 			{
@@ -265,10 +265,10 @@ func TestWebhookIntegration(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				_, err := ctl.projectServiceClient.TestWebhook(ctx, connect.NewRequest(&v1pb.TestWebhookRequest{
+				_, err := ctl.projectServiceClient.TestWebhook(ctx, &v1pb.TestWebhookRequest{
 					Project: project.Name,
 					Webhook: tc.webhook,
-				}))
+				})
 				require.Error(t, err)
 				require.Equal(t, tc.code, connect.CodeOf(err))
 			})
@@ -280,14 +280,14 @@ func TestWebhookIntegration(t *testing.T) {
 		// The caller picks the type the stored URL gets validated against, and
 		// the validator names the URL it rejects, so a deliberate mismatch was
 		// a way of reading back a URL the read path withholds.
-		_, err = ctl.projectServiceClient.TestWebhook(ctx, connect.NewRequest(&v1pb.TestWebhookRequest{
+		_, err = ctl.projectServiceClient.TestWebhook(ctx, &v1pb.TestWebhookRequest{
 			Project: other.Name,
 			Webhook: &v1pb.Webhook{
-				Name:  otherResp.Msg.Webhooks[0].Name,
+				Name:  otherResp.Webhooks[0].Name,
 				Type:  v1pb.WebhookType_GOOGLE_CHAT,
 				Title: "tell me where you post",
 			},
-		}))
+		})
 		require.Error(t, err)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 		require.NotContains(t, err.Error(), "127.0.0.1",
@@ -308,38 +308,38 @@ func TestWebhookIntegration(t *testing.T) {
 		project := ctl.createTestProject(ctx, t, "webhook-error-redaction")
 		addWebhookForEvents(ctx, t, ctl, project, deadURL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_CREATED})
 
-		projectResp, err := ctl.projectServiceClient.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{
+		projectResp, err := ctl.projectServiceClient.GetProject(ctx, &v1pb.GetProjectRequest{
 			Name: project.Name,
-		}))
+		})
 		require.NoError(t, err)
-		require.Len(t, projectResp.Msg.Webhooks, 1)
+		require.Len(t, projectResp.Webhooks, 1)
 
-		result, err := ctl.projectServiceClient.TestWebhook(ctx, connect.NewRequest(&v1pb.TestWebhookRequest{
+		result, err := ctl.projectServiceClient.TestWebhook(ctx, &v1pb.TestWebhookRequest{
 			Project: project.Name,
-			Webhook: projectResp.Msg.Webhooks[0],
-		}))
+			Webhook: projectResp.Webhooks[0],
+		})
 		require.NoError(t, err)
-		require.NotEmpty(t, result.Msg.Error, "the post has to have failed for this to be testing anything")
-		require.NotContains(t, result.Msg.Error, "unreachable-on-purpose",
+		require.NotEmpty(t, result.Error, "the post has to have failed for this to be testing anything")
+		require.NotContains(t, result.Error, "unreachable-on-purpose",
 			"the failure must not hand back the URL the read path withheld")
-		require.NotContains(t, result.Msg.Error, "127.0.0.1:1")
+		require.NotContains(t, result.Error, "127.0.0.1:1")
 		require.Equal(t, "the test notification could not be delivered to the stored webhook URL",
-			result.Msg.Error, "a transport failure has no status code to report")
+			result.Error, "a transport failure has no status code to report")
 
 		// The other half: a URL the caller typed comes back with the poster's
 		// message intact, because there is nothing to withhold from the person
 		// who supplied it.
-		typedFailure, err := ctl.projectServiceClient.TestWebhook(ctx, connect.NewRequest(&v1pb.TestWebhookRequest{
+		typedFailure, err := ctl.projectServiceClient.TestWebhook(ctx, &v1pb.TestWebhookRequest{
 			Project: project.Name,
 			Webhook: &v1pb.Webhook{
 				Type:  v1pb.WebhookType_SLACK,
 				Title: "typed by hand",
 				Url:   deadURL,
 			},
-		}))
+		})
 		require.NoError(t, err)
-		require.Contains(t, typedFailure.Msg.Error, "unreachable-on-purpose")
-		require.Contains(t, typedFailure.Msg.Error, "connection refused")
+		require.Contains(t, typedFailure.Error, "unreachable-on-purpose")
+		require.Contains(t, typedFailure.Error, "connection refused")
 	})
 
 	t.Run("IssueWithPlanWebhookPayload", func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestWebhookIntegration(t *testing.T) {
 		addWebhookForEvents(ctx, t, ctl, project, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_CREATED})
 
 		planDesc := "This plan creates a new database with important schema changes"
-		planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+		planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 			Parent: project.Name,
 			Plan: &v1pb.Plan{
 				Name:        "Database Migration Plan",
@@ -364,18 +364,18 @@ func TestWebhookIntegration(t *testing.T) {
 					},
 				}},
 			},
-		}))
+		})
 		require.NoError(t, err)
 
-		_, err = ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		_, err = ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: project.Name,
 			Issue: &v1pb.Issue{
 				Title:       "Test webhook issue",
 				Description: "",
 				Type:        v1pb.Issue_DATABASE_CHANGE,
-				Plan:        planResp.Msg.Name,
+				Plan:        planResp.Name,
 			},
-		}))
+		})
 		require.NoError(t, err)
 
 		// Deterministic wait — replaces the original time.Sleep(5*time.Second).
@@ -516,13 +516,13 @@ func TestWebhookIntegration(t *testing.T) {
 	t.Run("IssueApprovalRequested_ExcludesLastPlanEditor", func(t *testing.T) {
 		project := ctl.createTestProject(ctx, t, "bot121-last-editor")
 		require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, "bot121_last_editor_db", ""))
-		_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+		_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 			Project: &v1pb.Project{
 				Name:                        project.Name,
 				AllowLastPlanEditorApproval: false,
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_last_plan_editor_approval"}},
-		}))
+		})
 		require.NoError(t, err)
 
 		clearWorkspaceApprovalRules(ctx, t, ctl)
@@ -536,10 +536,10 @@ func TestWebhookIntegration(t *testing.T) {
 			{editor.Email, "+8613800000001"},
 			{other.Email, "+8613800000002"},
 		} {
-			_, err := ctl.userServiceClient.UpdateUser(ctx, connect.NewRequest(&v1pb.UpdateUserRequest{
+			_, err := ctl.userServiceClient.UpdateUser(ctx, &v1pb.UpdateUserRequest{
 				User:       &v1pb.User{Name: "users/" + user.email, Phone: user.phone},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"phone"}},
-			}))
+			})
 			require.NoError(t, err)
 		}
 
@@ -547,12 +547,12 @@ func TestWebhookIntegration(t *testing.T) {
 			{seedPassingSheet(ctx, t, ctl, project), dbTargetName(instance, "bot121_last_editor_db")},
 		})
 		withImpersonation(ctx, t, ctl, editor, func() {
-			resp, err := ctl.planServiceClient.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+			resp, err := ctl.planServiceClient.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 				Plan:       &v1pb.Plan{Name: plan.Name, Specs: plan.Specs},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-			}))
+			})
 			require.NoError(t, err)
-			plan = resp.Msg
+			plan = resp
 		})
 
 		dingtalkCollector := &webhookCollector{}
@@ -565,7 +565,7 @@ func TestWebhookIntegration(t *testing.T) {
 			_, _ = w.Write([]byte(`{"errcode":0}`))
 		}))
 		defer dingtalkServer.Close()
-		_, err = ctl.projectServiceClient.AddWebhook(ctx, connect.NewRequest(&v1pb.AddWebhookRequest{
+		_, err = ctl.projectServiceClient.AddWebhook(ctx, &v1pb.AddWebhookRequest{
 			Project: project.Name,
 			Webhook: &v1pb.Webhook{
 				Type:              v1pb.WebhookType_DINGTALK,
@@ -573,7 +573,7 @@ func TestWebhookIntegration(t *testing.T) {
 				Url:               dingtalkServer.URL,
 				NotificationTypes: []v1pb.Activity_Type{v1pb.Activity_ISSUE_APPROVAL_REQUESTED},
 			},
-		}))
+		})
 		require.NoError(t, err)
 
 		issue := createIssueForPlan(ctx, t, ctl, project, plan, "last editor webhook recipients")
@@ -592,7 +592,7 @@ func TestWebhookIntegration(t *testing.T) {
 		require.Contains(t, payload.Markdown.Text, "@13800000002")
 
 		dingtalkCollector.reset()
-		_, err = ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		_, err = ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: project.Name,
 			Issue: &v1pb.Issue{
 				Title: "planless webhook recipients",
@@ -602,7 +602,7 @@ func TestWebhookIntegration(t *testing.T) {
 					User: "users/" + editor.Email,
 				},
 			},
-		}))
+		})
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
 			return len(dingtalkCollector.getRequests()) == 1
@@ -653,7 +653,7 @@ func TestWebhookIntegration(t *testing.T) {
 			v1pb.Activity_ISSUE_APPROVED,
 		})
 
-		grant, err := ctl.accessGrantServiceClient.CreateAccessGrant(ctx, connect.NewRequest(&v1pb.CreateAccessGrantRequest{
+		grant, err := ctl.accessGrantServiceClient.CreateAccessGrant(ctx, &v1pb.CreateAccessGrantRequest{
 			Parent: project.Name,
 			AccessGrant: &v1pb.AccessGrant{
 				Targets:    []string{dbTargetName(instance, "access_grant_approval_db")},
@@ -661,22 +661,22 @@ func TestWebhookIntegration(t *testing.T) {
 				Reason:     "one read",
 				Expiration: &v1pb.AccessGrant_Ttl{Ttl: durationpb.New(time.Hour)},
 			},
-		}))
+		})
 		require.NoError(t, err)
-		require.Equal(t, v1pb.AccessGrant_PENDING, grant.Msg.Status)
+		require.Equal(t, v1pb.AccessGrant_PENDING, grant.Status)
 		waitForWebhookCount(t, collector, project.Name, "Approval required", 1)
 
-		issue, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: grant.Msg.Issue}))
+		issue, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: grant.Issue})
 		require.NoError(t, err)
-		approveIssueAs(ctx, t, ctl, issue.Msg, appr)
+		approveIssueAs(ctx, t, ctl, issue, appr)
 		// The approval's webhook is sent after CreateAccessGrant returned, so
 		// waiting for it gives a second "Approval required" time to arrive.
 		waitForWebhookCount(t, collector, project.Name, "Issue approved", 1)
 		requireWebhookCount(t, collector, project.Name, "Approval required", 1)
 
-		active, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, connect.NewRequest(&v1pb.GetAccessGrantRequest{Name: grant.Msg.Name}))
+		active, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: grant.Name})
 		require.NoError(t, err)
-		require.Equal(t, v1pb.AccessGrant_ACTIVE, active.Msg.Status)
+		require.Equal(t, v1pb.AccessGrant_ACTIVE, active.Status)
 	})
 
 	t.Run("IssueApproved_MultiStepOnlyFiresAtFinal", func(t *testing.T) {
@@ -759,10 +759,10 @@ func TestWebhookIntegration(t *testing.T) {
 	t.Run("BatchSkipTasks_RejectsEmptyTasks", func(t *testing.T) {
 		project := ctl.createTestProject(ctx, t, "byt9398-empty-skip")
 		// Parent format doesn't matter here; the empty-tasks guard fires first.
-		_, err := ctl.rolloutServiceClient.BatchSkipTasks(ctx, connect.NewRequest(&v1pb.BatchSkipTasksRequest{
+		_, err := ctl.rolloutServiceClient.BatchSkipTasks(ctx, &v1pb.BatchSkipTasksRequest{
 			Parent: project.Name + "/plans/-/rollouts/-/stages/-",
 			Tasks:  []string{},
-		}))
+		})
 		require.Error(t, err)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err),
 			"BatchSkipTasks must reject empty Tasks at the API boundary")

@@ -52,7 +52,7 @@ export function IssueLabelSelect({
   const getColor = (color?: Color) => (color ? colorToHex(color) : undefined);
 
   return (
-    <div className="flex flex-col gap-y-2">
+    <div className="flex flex-col gap-y-1.5">
       <label className="text-sm font-medium text-control">
         {t("issue.labels")}
         {required && <span className="text-error"> *</span>}
@@ -60,9 +60,9 @@ export function IssueLabelSelect({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           className={cn(
-            "w-full flex items-center justify-between gap-2 border border-control-border rounded-sm h-9 px-3 text-sm bg-background text-left transition-colors",
-            "hover:border-control-border",
-            open && "border-accent shadow-[0_0_0_1px_var(--color-accent)]"
+            "w-full flex items-center justify-between gap-1.5 border border-control-outline rounded-xs h-8 px-3 text-compact bg-background text-left transition-colors",
+            "field-focus",
+            open && "border-indicator"
           )}
         >
           {selected.length > 0 ? (
@@ -75,7 +75,7 @@ export function IssueLabelSelect({
                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs bg-control-bg text-xs"
                   >
                     <span
-                      className="size-2.5 rounded-sm shrink-0"
+                      className="size-2.5 rounded-xs shrink-0"
                       style={{ backgroundColor: getColor(label?.color) }}
                     />
                     {val}
@@ -102,10 +102,7 @@ export function IssueLabelSelect({
             )}
           />
         </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          className="w-(--anchor-width) p-0 overflow-hidden"
-        >
+        <PopoverContent align="start" className="w-(--anchor-width) p-0">
           <div className="max-h-60 overflow-y-auto">
             {labels.length === 0 ? (
               <div className="px-3 py-6 text-sm text-control-placeholder text-center">
@@ -125,7 +122,7 @@ export function IssueLabelSelect({
                   >
                     <Checkbox checked={isSelected} />
                     <span
-                      className="size-4 rounded-sm shrink-0"
+                      className="size-4 rounded-xs shrink-0"
                       style={{ backgroundColor: getColor(label.color) }}
                     />
                     <span

@@ -66,7 +66,7 @@ export function Navigator({ treeHeight }: NavigatorProps) {
       <div
         className={cn(
           "bb-schema-diagram--navigator--main h-full overflow-hidden border-y border-control-border flex flex-col transition-all bg-background",
-          expanded ? "w-72 shadow-sm border-l" : "w-0"
+          expanded ? "w-72 border-l" : "w-0"
         )}
       >
         <div className="p-1 flex flex-col gap-y-2 shrink-0">
@@ -114,7 +114,7 @@ export function Navigator({ treeHeight }: NavigatorProps) {
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
         className={cn(
-          "absolute z-10 rounded-full shadow-lg top-16 flex items-center justify-center bg-background hover:bg-control-bg cursor-pointer transition-all",
+          "absolute z-10 rounded-full border border-control-border top-16 flex items-center justify-center bg-background hover:bg-control-bg cursor-pointer transition-all",
           expanded ? "left-full -translate-x-3" : "left-1"
         )}
       >

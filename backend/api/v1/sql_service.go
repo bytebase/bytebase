@@ -15,12 +15,14 @@ import (
 
 	"log/slog"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
+	"github.com/pkg/errors"
+	"google.golang.org/protobuf/types/known/durationpb"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
 	"github.com/bytebase/omni/v1review/code"
-	"github.com/pkg/errors"
-	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
@@ -108,10 +110,11 @@ func (s *SQLService) acquireExportSlot(ctx context.Context) (func(), error) {
 	case s.exportSem <- struct{}{}:
 		return func() { <-s.exportSem }, nil
 	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, connect.NewError(connect.CodeDeadlineExceeded, ctx.Err())
+		err := ctx.Err()
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, connect.NewError(connect.CodeDeadlineExceeded, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeCanceled, ctx.Err())
+		return nil, connect.NewError(connect.CodeCanceled, err.Error()).WithCause(err)
 	}
 }
 
@@ -120,7 +123,7 @@ func (s *SQLService) queryEnv() query.Env {
 }
 
 // AdminExecute executes the SQL statement.
-func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStream[v1pb.AdminExecuteRequest, v1pb.AdminExecuteResponse]) error {
+func (s *SQLService) AdminExecute(ctx context.Context, stream v1connect.SQLServiceAdminExecuteServerStream) error {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_SQL_EDITOR_ADMIN_MODE); err != nil {
 		return featureAccessError(err)
 	}
@@ -139,7 +142,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 			if err == io.EOF {
 				return nil
 			}
-			return connect.NewError(connect.CodeInternal, errors.Errorf("failed to receive request: %v", err))
+			return connect.Errorf(connect.CodeInternal, "failed to receive request: %v", err)
 		}
 
 		user, instance, database, err := s.prepareRelatedMessage(ctx, request.Name)
@@ -156,7 +159,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 			connectionName = request.Name
 			driver, err = s.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{})
 			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database driver: %v", err))
+				return connect.Errorf(connect.CodeInternal, "failed to get database driver: %v", err)
 			}
 		}
 
@@ -193,7 +196,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream *connect.BidiStrea
 		}
 
 		if err := stream.Send(response); err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Errorf("failed to send response: %v", err))
+			return connect.Errorf(connect.CodeInternal, "failed to send response: %v", err)
 		}
 	}
 }
@@ -226,7 +229,7 @@ func checkRequestSchema(instance *store.InstanceMessage, schema *string) error {
 	if schema == nil || *schema == "" || engines.Supports(instance.Metadata.GetEngine(), engines.Schemas) {
 		return nil
 	}
-	return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%s databases have no schemas, so the request cannot set schema %q; query database %q instead", instance.Metadata.GetEngine(), *schema, *schema))
+	return connect.Errorf(connect.CodeInvalidArgument, "%s databases have no schemas, so the request cannot set schema %q; query database %q instead", instance.Metadata.GetEngine(), *schema, *schema)
 }
 
 // preCheckAccess returns the user's most capable active access grant matching
@@ -314,8 +317,8 @@ func selectBestAccessGrant(grants []*store.AccessGrantMessage) *store.AccessGran
 	return best
 }
 
-func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryRequest]) (*connect.Response[v1pb.QueryResponse], error) {
-	request := req.Msg
+func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.QueryResponse, error) {
+	request := req
 	// Prepare related message.
 	user, instance, database, err := s.prepareRelatedMessage(ctx, request.Name)
 	if err != nil {
@@ -417,7 +420,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		ReadOnly: clamped || dataSource.GetType() == storepb.DataSourceType_READ_ONLY,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database driver: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database driver: %v", err)
 	}
 	defer driver.Close(ctx)
 
@@ -487,7 +490,7 @@ func (s *SQLService) Query(ctx context.Context, req *connect.Request[v1pb.QueryR
 		response.AppliedAccessGrant = common.FormatAccessGrant(accessGrant.ProjectID, accessGrant.ID)
 	}
 
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 func getEffectiveQueryDataPolicy(
@@ -503,12 +506,12 @@ func getEffectiveQueryDataPolicy(
 	}
 	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	if entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		policy, err := stores.GetEffectiveQueryDataPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatProject(projectID))
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get the query data policy"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get the query data policy: %v", err).WithCause(err)
 		}
 		value = policy
 	}
@@ -538,7 +541,7 @@ func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, colu
 				DatabaseName: &databaseName,
 			})
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve linked database %q: %v", column.Database, err))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to resolve linked database %q: %v", column.Database, err)
 			}
 			targets[column.Database] = target
 		}
@@ -601,8 +604,8 @@ func remoteColumnRefusal(ctx context.Context, columns omnianalysis.ColumnSet, co
 }
 
 // Export exports the SQL query result.
-func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.ExportRequest]) (*connect.Response[v1pb.ExportResponse], error) {
-	request := req.Msg
+func (s *SQLService) Export(ctx context.Context, req *v1pb.ExportRequest) (*v1pb.ExportResponse, error) {
+	request := req
 	exportTime := time.Now()
 	// Prepare related message.
 	user, instance, database, err := s.prepareRelatedMessage(ctx, request.Name)
@@ -674,7 +677,7 @@ func (s *SQLService) Export(ctx context.Context, req *connect.Request[v1pb.Expor
 		exportResponse.AppliedAccessGrant = common.FormatAccessGrant(accessGrant.ProjectID, accessGrant.ID)
 	}
 
-	return connect.NewResponse(exportResponse), nil
+	return exportResponse, nil
 }
 
 // queryConnectError returns the connect error Query answers with when a run
@@ -687,7 +690,7 @@ func queryConnectError(err error) error {
 	if _, ok := err.(*connect.Error); ok {
 		return err
 	}
-	return connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+	return connect.NewError(connect.CodeInternal, err.Error())
 }
 
 // refusalConnectError returns the connect error (such as PERMISSION_DENIED) of
@@ -712,12 +715,12 @@ func exportConnectError(err error) *connect.Error {
 		return connectErr
 	}
 	if errors.Is(err, export.ErrExportLimitExceeded) {
-		return connect.NewError(connect.CodeResourceExhausted, err)
+		return connect.NewError(connect.CodeResourceExhausted, err.Error()).WithCause(err)
 	}
 	if errors.Is(err, context.Canceled) {
-		return connect.NewError(connect.CodeCanceled, err)
+		return connect.NewError(connect.CodeCanceled, err.Error()).WithCause(err)
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 }
 
 // doExport streams an SQL Editor export with masking applied directly into a
@@ -736,7 +739,7 @@ func (s *SQLService) doExport(
 	exportTime time.Time,
 ) (*v1pb.ExportResponse, time.Duration, error) {
 	if dataSource == nil {
-		return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot found valid data source"))
+		return nil, 0, connect.NewError(connect.CodeNotFound, "cannot found valid data source")
 	}
 	driver, err := s.dbFactory.GetDataSourceDriver(ctx, instance, dataSource, db.ConnectionContext{
 		DatabaseName: database.DatabaseName,
@@ -744,7 +747,7 @@ func (s *SQLService) doExport(
 		ReadOnly:     true,
 	})
 	if err != nil {
-		return nil, 0, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database driver: %v", err))
+		return nil, 0, connect.Errorf(connect.CodeInternal, "failed to get database driver: %v", err)
 	}
 	driverClosed := false
 	closeDriver := func() {
@@ -814,7 +817,7 @@ func (s *SQLService) doExport(
 	}
 	content, err := zipSink.finish()
 	if err != nil {
-		return nil, duration, connect.NewError(connect.CodeInternal, err)
+		return nil, duration, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return &v1pb.ExportResponse{Content: content}, duration, nil
 }
@@ -859,7 +862,7 @@ func (s *SQLService) createQueryHistory(instance *store.InstanceMessage, databas
 // QueryHistoryService.SearchQueryHistories, kept so gRPC/Connect callers of
 // the old method name keep working during upgrade. It will be removed in a
 // future release.
-func (s *SQLService) SearchQueryHistories(ctx context.Context, req *connect.Request[v1pb.SearchQueryHistoriesRequest]) (*connect.Response[v1pb.SearchQueryHistoriesResponse], error) {
+func (s *SQLService) SearchQueryHistories(ctx context.Context, req *v1pb.SearchQueryHistoriesRequest) (*v1pb.SearchQueryHistoriesResponse, error) {
 	return s.queryHistoryService.SearchQueryHistories(ctx, req)
 }
 
@@ -867,7 +870,7 @@ func (s *SQLService) SearchQueryHistories(ctx context.Context, req *connect.Requ
 // QueryHistoryService.ListQueryHistories, kept so gRPC/Connect callers of
 // the old method name keep working during upgrade. It will be removed in a
 // future release.
-func (s *SQLService) ListQueryHistories(ctx context.Context, req *connect.Request[v1pb.ListQueryHistoriesRequest]) (*connect.Response[v1pb.ListQueryHistoriesResponse], error) {
+func (s *SQLService) ListQueryHistories(ctx context.Context, req *v1pb.ListQueryHistoriesRequest) (*v1pb.ListQueryHistoriesResponse, error) {
 	return s.queryHistoryService.ListQueryHistories(ctx, req)
 }
 
@@ -875,7 +878,7 @@ func (s *SQLService) ListQueryHistories(ctx context.Context, req *connect.Reques
 // QueryHistoryService.GetQueryHistory, kept so gRPC/Connect callers of the
 // old method name keep working during upgrade. It will be removed in a
 // future release.
-func (s *SQLService) GetQueryHistory(ctx context.Context, req *connect.Request[v1pb.GetQueryHistoryRequest]) (*connect.Response[v1pb.QueryHistory], error) {
+func (s *SQLService) GetQueryHistory(ctx context.Context, req *v1pb.GetQueryHistoryRequest) (*v1pb.QueryHistory, error) {
 	return s.queryHistoryService.GetQueryHistory(ctx, req)
 }
 
@@ -932,15 +935,15 @@ func (s *SQLService) getQueryBindings(ctx context.Context, user *store.UserMessa
 		return nil, err
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "project %q not found", projectID)
 	}
 	workspacePolicy, err := s.store.GetWorkspaceIamPolicy(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace iam policy"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get workspace iam policy: %v", err).WithCause(err)
 	}
 	projectPolicy, err := s.store.GetProjectIamPolicy(ctx, workspaceID, project.ResourceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+		return nil, connect.NewError(connect.CodeInternal, err.Error())
 	}
 	// Each granted role request adds a binding, so many bindings can share a role.
 	rolePermissions := map[string]map[permission.Permission]bool{}
@@ -950,7 +953,7 @@ func (s *SQLService) getQueryBindings(ctx context.Context, user *store.UserMessa
 		if !ok {
 			permissions, err = s.iamManager.GetPermissions(ctx, workspaceID, binding.Role)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get permissions"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to get permissions: %v", err).WithCause(err)
 			}
 			rolePermissions[binding.Role] = permissions
 		}
@@ -1054,9 +1057,9 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			// audit interceptor.
 			common.SetPermissionDenied(ctx)
 			return &queryError{
-				err: connect.NewError(
+				err: connect.Errorf(
 					connect.CodePermissionDenied,
-					errors.Errorf("permission denied to access resources: %v", databaseFullName),
+					"permission denied to access resources: %v", databaseFullName,
 				),
 				resources:  []string{databaseFullName},
 				permission: perm,
@@ -1127,7 +1130,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 			}
 			targets, err := s.resolveWriteTargets(ctx, instance, target, stmtText, requestSchema)
 			if err != nil {
-				return connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve write targets: %v", err))
+				return connect.Errorf(connect.CodeInternal, "failed to resolve write targets: %v", err)
 			}
 			if len(targets) == 0 {
 				// No resolvable table target (non-table DDL, unsupported engine, parse failure) →
@@ -1230,7 +1233,7 @@ func (s *SQLService) sessionDatabase(ctx context.Context, instance *store.Instan
 		DatabaseName: &name,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get database %q: %v", name, err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database %q: %v", name, err)
 	}
 	if switched == nil || switched.ProjectID != database.ProjectID {
 		return nil, deniedResourcesError(ctx, []string{formatDatabaseResourceName(instance, &store.DatabaseMessage{InstanceID: instance.ResourceID, DatabaseName: name})}, perm)
@@ -1241,7 +1244,7 @@ func (s *SQLService) sessionDatabase(ctx context.Context, instance *store.Instan
 func deniedResourcesError(ctx context.Context, resources []string, perm permission.Permission) error {
 	common.SetPermissionDenied(ctx)
 	return &queryError{
-		err:        connect.NewError(connect.CodePermissionDenied, errors.Errorf("permission denied to access resources: %v", resources)),
+		err:        connect.Errorf(connect.CodePermissionDenied, "permission denied to access resources: %v", resources),
 		resources:  resources,
 		permission: perm,
 	}
@@ -1296,14 +1299,14 @@ func (s *SQLService) findDatabaseAsTyped(ctx context.Context, instance *store.In
 	workspace := common.GetWorkspaceIDFromContext(ctx)
 	database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID, DatabaseName: &name})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve database %q: %v", name, err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve database %q: %v", name, err)
 	}
 	if database != nil || store.IsDatabaseNameCaseSensitive(instance) {
 		return database, nil
 	}
 	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list databases of %q: %v", instance.ResourceID, err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list databases of %q: %v", instance.ResourceID, err)
 	}
 	for _, candidate := range databases {
 		if strings.EqualFold(candidate.DatabaseName, name) {
@@ -1402,7 +1405,7 @@ func (s *SQLService) authorizeWriteTargets(
 				DatabaseName: &targetName,
 			})
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve target database %q: %v", t.database, err))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to resolve target database %q: %v", t.database, err)
 			}
 			if targetDB == nil {
 				// Unknown target database → its environment can't be established → fail closed.
@@ -1589,12 +1592,12 @@ func schemaForWriteTargetResolution(engine storepb.Engine, databaseName, request
 func (s *SQLService) prepareRelatedMessage(ctx context.Context, requestName string) (*store.UserMessage, *store.InstanceMessage, *store.DatabaseMessage, error) {
 	user, err := s.getUser(ctx)
 	if err != nil {
-		return nil, nil, nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+		return nil, nil, nil, connect.NewError(connect.CodeInternal, err.Error())
 	}
 
 	targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(requestName)
 	if err != nil {
-		return nil, nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", requestName))
+		return nil, nil, nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", requestName, err).WithCause(err)
 	}
 	database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
@@ -1602,23 +1605,23 @@ func (s *SQLService) prepareRelatedMessage(ctx context.Context, requestName stri
 		DatabaseName: &databaseName,
 	})
 	if err != nil {
-		return nil, nil, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database"))
+		return nil, nil, nil, connect.Errorf(connect.CodeInternal, "failed to get database: %v", err).WithCause(err)
 	}
 	if database == nil {
-		return nil, nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", requestName))
+		return nil, nil, nil, connect.Errorf(connect.CodeNotFound, "database %q not found", requestName)
 	}
 	if targetProjectID != nil && database.ProjectID != *targetProjectID {
-		return nil, nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", requestName, *targetProjectID))
+		return nil, nil, nil, connect.Errorf(connect.CodeNotFound, "database %q not found in project %q", requestName, *targetProjectID)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &database.ProjectID,
 	})
 	if err != nil {
-		return nil, nil, nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %q", database.ProjectID))
+		return nil, nil, nil, connect.Errorf(connect.CodeInternal, "failed to get project %q: %v", database.ProjectID, err).WithCause(err)
 	}
 	if project == nil || project.Deleted {
-		return nil, nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", database.ProjectID))
+		return nil, nil, nil, connect.Errorf(connect.CodeNotFound, "project %q not found", database.ProjectID)
 	}
 
 	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
@@ -1626,17 +1629,17 @@ func (s *SQLService) prepareRelatedMessage(ctx context.Context, requestName stri
 		ResourceID: &database.InstanceID,
 	})
 	if err != nil {
-		return nil, nil, nil, connect.NewError(connect.CodeInternal, errors.New(err.Error()))
+		return nil, nil, nil, connect.NewError(connect.CodeInternal, err.Error())
 	}
 	if instance == nil {
-		return nil, nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", database.InstanceID))
+		return nil, nil, nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", database.InstanceID)
 	}
 	if instance.Deleted {
-		return nil, nil, nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", database.InstanceID))
+		return nil, nil, nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", database.InstanceID)
 	}
 	if (targetProjectID == nil) != (instance.ProjectID == nil) ||
 		targetProjectID != nil && *targetProjectID != *instance.ProjectID {
-		return nil, nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database name %q is not canonical for its instance", requestName))
+		return nil, nil, nil, connect.Errorf(connect.CodeInvalidArgument, "database name %q is not canonical for its instance", requestName)
 	}
 
 	return user, instance, database, nil
@@ -1656,7 +1659,7 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 	// above, on the understanding that the driver turns the statement into a
 	// plan.
 	if len(supported) == 0 {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%s does not support EXPLAIN", engine))
+		return connect.Errorf(connect.CodeInvalidArgument, "%s does not support EXPLAIN", engine)
 	}
 	if format == v1pb.QueryOption_EXPLAIN_FORMAT_UNSPECIFIED {
 		return nil
@@ -1668,7 +1671,7 @@ func validateExplainFormat(engine storepb.Engine, format v1pb.QueryOption_Explai
 	for _, f := range supported {
 		names = append(names, f.String())
 	}
-	return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%s does not support explain format %s, supported formats: %s", engine, format, strings.Join(names, ", ")))
+	return connect.Errorf(connect.CodeInvalidArgument, "%s does not support explain format %s, supported formats: %s", engine, format, strings.Join(names, ", "))
 }
 
 // validateExplainStatements refuses an explain request whose planned form would
@@ -1692,7 +1695,7 @@ func validateExplainStatements(ctx context.Context, instance *store.InstanceMess
 	for _, stmt := range splitStatements(engine, statement) {
 		planned, err := explainer.Explain(stmt.Text, db.ExplainFormat(format))
 		if err != nil {
-			return connect.NewError(connect.CodeInvalidArgument, err)
+			return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		if err := validateQueryRequest(ctx, instance, planned); err != nil {
 			return err
@@ -1706,8 +1709,8 @@ func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, 
 	verdict, _, err := classifyRead(ctx, instance.Metadata.GetEngine(), statement)
 	if err != nil {
 		if syntaxErr, ok := err.(*omnianalysis.SyntaxError); ok {
-			err := connect.NewError(connect.CodeInvalidArgument, syntaxErr)
-			if detail, detailErr := connect.NewErrorDetail(&v1pb.PlanCheckRun_Result{
+			err := connect.NewError(connect.CodeInvalidArgument, syntaxErr.Error()).WithCause(syntaxErr)
+			if detail, detailErr := connectproto.NewErrorDetail(&v1pb.PlanCheckRun_Result{
 				Code:    int32(code.StatementSyntaxError),
 				Content: syntaxErr.Message,
 				Title:   "Syntax error",
@@ -1718,7 +1721,7 @@ func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, 
 					},
 				},
 			}); detailErr == nil {
-				err.AddDetail(detail)
+				err = err.WithDetail(detail)
 			}
 			return err
 		}
@@ -1726,7 +1729,7 @@ func validateQueryRequest(ctx context.Context, instance *store.InstanceMessage, 
 	}
 	if verdict != verdictRead {
 		return &queryError{
-			err:         connect.NewError(connect.CodeInvalidArgument, errReadOnlyStatementsOnly),
+			err:         connect.NewError(connect.CodeInvalidArgument, errReadOnlyStatementsOnly.Error()).WithCause(errReadOnlyStatementsOnly),
 			commandType: v1pb.QueryResult_CommandError_NON_READ_ONLY,
 		}
 	}
@@ -1774,10 +1777,10 @@ func stripEnvironmentCondition(expression string) string {
 func (*SQLService) getUser(ctx context.Context) (*store.UserMessage, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	if user.MemberDeleted {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("the user has been deactivated"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "the user has been deactivated")
 	}
 	return user, nil
 }
@@ -1817,11 +1820,11 @@ func routeDataSource(instance *store.InstanceMessage, allowAdminDataSource bool,
 	case readOnlyCount == 1:
 		return readOnlyDataSourceID, nil
 	case readOnlyCount > 1:
-		return "", connect.NewError(connect.CodeFailedPrecondition, errMultipleReadOnlyDataSources)
+		return "", connect.NewError(connect.CodeFailedPrecondition, errMultipleReadOnlyDataSources.Error()).WithCause(errMultipleReadOnlyDataSources)
 	case adminDataSourceID != "":
 		return adminDataSourceID, nil
 	default:
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("instance has no admin data source"))
+		return "", connect.NewError(connect.CodeFailedPrecondition, "instance has no admin data source")
 	}
 }
 
@@ -1840,15 +1843,15 @@ func checkAndGetDataSourceQueriable(
 	dataSourceID string,
 ) (*storepb.DataSource, error) {
 	if dataSourceID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("data source id is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "data source id is required")
 	}
 
 	instance, err := storeInstance.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &database.InstanceID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get instance %v with error: %v", database.InstanceID, err.Error()))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance %v with error: %v", database.InstanceID, err.Error())
 	}
 	if instance == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", database.InstanceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", database.InstanceID)
 	}
 	dataSource := func() *storepb.DataSource {
 		for _, ds := range instance.Metadata.GetDataSources() {
@@ -1859,7 +1862,7 @@ func checkAndGetDataSourceQueriable(
 		return nil
 	}()
 	if dataSource == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("data source %q not found", dataSourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "data source %q not found", dataSourceID)
 	}
 
 	if dataSource.GetType() != storepb.DataSourceType_ADMIN {
@@ -1871,7 +1874,7 @@ func checkAndGetDataSourceQueriable(
 
 	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	if !entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		return dataSource, nil
@@ -1879,7 +1882,7 @@ func checkAndGetDataSourceQueriable(
 
 	queryDataPolicy, err := storeInstance.GetEffectiveQueryDataPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatProject(database.ProjectID))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get query data policy with error: %v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get query data policy with error: %v", err.Error())
 	}
 
 	if queryDataPolicy.AllowAdminDataSource {
@@ -1888,7 +1891,7 @@ func checkAndGetDataSourceQueriable(
 
 	ds := utils.DataSourceFromInstanceWithType(instance, storepb.DataSourceType_READ_ONLY)
 	if ds != nil {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("data source %q is not queryable", dataSourceID))
+		return nil, connect.Errorf(connect.CodePermissionDenied, "data source %q is not queryable", dataSourceID)
 	}
 	return dataSource, nil
 }

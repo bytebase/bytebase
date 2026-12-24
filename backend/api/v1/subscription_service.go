@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	stripego "github.com/stripe/stripe-go/v87"
 
@@ -49,33 +49,33 @@ func NewSubscriptionService(
 // Only a verified feature denial should prompt an upgrade or a permissions redirect.
 func featureAccessError(err error) error {
 	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
-	return connect.NewError(connect.CodePermissionDenied, err)
+	return connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
 }
 
 // GetSubscription gets the subscription.
-func (s *SubscriptionService) GetSubscription(ctx context.Context, _ *connect.Request[v1pb.GetSubscriptionRequest]) (*connect.Response[v1pb.Subscription], error) {
+func (s *SubscriptionService) GetSubscription(ctx context.Context, _ *v1pb.GetSubscriptionRequest) (*v1pb.Subscription, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	effective, err := s.licenseService.LoadEffectiveSubscription(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
-	return connect.NewResponse(s.licenseService.SubscriptionWithEntitlements(effective)), nil
+	return s.licenseService.SubscriptionWithEntitlements(effective), nil
 }
 
 // ExportVCSProviderUsers exports active VCS provider users as CSV.
-func (s *SubscriptionService) ExportVCSProviderUsers(ctx context.Context, _ *connect.Request[v1pb.ExportVCSProviderUsersRequest]) (*connect.Response[v1pb.ExportVCSProviderUsersResponse], error) {
+func (s *SubscriptionService) ExportVCSProviderUsers(ctx context.Context, _ *v1pb.ExportVCSProviderUsersRequest) (*v1pb.ExportVCSProviderUsersResponse, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	users, err := s.store.ListActiveVCSProviderUsers(ctx, workspaceID, vcsProviderUserActiveWindow)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list active VCS provider users"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list active VCS provider users: %v", err).WithCause(err)
 	}
 
 	var buf bytes.Buffer
 	writer := csv.NewWriter(&buf)
 	if err := writer.Write([]string{"vcs_type", "user_id", "user_name", "display_name", "last_seen_at"}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	for _, user := range users {
 		if err := writer.Write([]string{
@@ -85,17 +85,17 @@ func (s *SubscriptionService) ExportVCSProviderUsers(ctx context.Context, _ *con
 			escapeCSVFormula(user.Payload.GetDisplayName()),
 			user.LastSeenAt.UTC().Format(time.RFC3339),
 		}); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 	}
 	writer.Flush()
 	if err := writer.Error(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
-	return connect.NewResponse(&v1pb.ExportVCSProviderUsersResponse{
+	return &v1pb.ExportVCSProviderUsersResponse{
 		Content: buf.Bytes(),
-	}), nil
+	}, nil
 }
 
 func escapeCSVFormula(value string) string {
@@ -111,28 +111,28 @@ func escapeCSVFormula(value string) string {
 }
 
 // UploadLicense uploads an enterprise license (self-hosted only).
-func (s *SubscriptionService) UploadLicense(ctx context.Context, req *connect.Request[v1pb.UploadLicenseRequest]) (*connect.Response[v1pb.Subscription], error) {
+func (s *SubscriptionService) UploadLicense(ctx context.Context, req *v1pb.UploadLicenseRequest) (*v1pb.Subscription, error) {
 	if s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("use purchase APIs in SaaS mode"))
+		return nil, connect.NewError(connect.CodeUnimplemented, "use purchase APIs in SaaS mode")
 	}
 
-	if err := s.licenseService.StoreLicense(ctx, common.GetWorkspaceIDFromContext(ctx), req.Msg.License); err != nil {
+	if err := s.licenseService.StoreLicense(ctx, common.GetWorkspaceIDFromContext(ctx), req.License); err != nil {
 		if common.ErrorCode(err) == common.Invalid {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to store license"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to store license: %v", err).WithCause(err)
 	}
 
-	return s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+	return s.GetSubscription(ctx, &v1pb.GetSubscriptionRequest{})
 }
 
 func (s *SubscriptionService) cloudBilling(ctx context.Context) (*store.CapacityTerms, error) {
 	if !s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("subscription billing is only available in SaaS mode"))
+		return nil, connect.NewError(connect.CodeUnimplemented, "subscription billing is only available in SaaS mode")
 	}
 	terms, err := s.store.GetSaaSTerms(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	return terms, nil
 }
@@ -143,29 +143,29 @@ func (s *SubscriptionService) loadCloudBilling(ctx context.Context) (*store.Subs
 		return nil, err
 	}
 	if !terms.Cloud || terms.Manual {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace does not use Cloud billing"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "workspace does not use Cloud billing")
 	}
 	existing, err := s.store.GetSubscriptionByWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get subscription"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get subscription: %v", err).WithCause(err)
 	}
 	if !existing.AllowsCloudBilling() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("workspace has unresolved billing"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "workspace has unresolved billing")
 	}
 	return existing, nil
 }
 
 func (s *SubscriptionService) loadCloudPurchase(ctx context.Context, plan v1pb.PlanType) (*store.SubscriptionMessage, error) {
 	if plan != v1pb.PlanType_CLOUD {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("plan is not offered for this workspace"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "plan is not offered for this workspace")
 	}
 	return s.loadCloudBilling(ctx)
 }
 
 // CreatePurchase creates a Stripe Checkout session (SaaS only).
 // Only a confirmed Stripe payment grants capacity.
-func (s *SubscriptionService) CreatePurchase(ctx context.Context, req *connect.Request[v1pb.CreatePurchaseRequest]) (*connect.Response[v1pb.PurchaseResponse], error) {
-	existing, err := s.loadCloudPurchase(ctx, req.Msg.Plan)
+func (s *SubscriptionService) CreatePurchase(ctx context.Context, req *v1pb.CreatePurchaseRequest) (*v1pb.PurchaseResponse, error) {
+	existing, err := s.loadCloudPurchase(ctx, req.Plan)
 	if err != nil {
 		return nil, err
 	}
@@ -176,45 +176,45 @@ func (s *SubscriptionService) CreatePurchase(ctx context.Context, req *connect.R
 	if existing != nil && existing.Payload != nil {
 		switch existing.Payload.Status {
 		case storepb.SubscriptionPayload_ACTIVE:
-			return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("workspace already has an active subscription"))
+			return nil, connect.NewError(connect.CodeAlreadyExists, "workspace already has an active subscription")
 		case storepb.SubscriptionPayload_PAUSED:
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("subscription is paused due to a payment issue, please resolve it via the billing portal in Payment Info"))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "subscription is paused due to a payment issue, please resolve it via the billing portal in Payment Info")
 		}
 	}
 
-	return s.createCloudCheckout(ctx, workspaceID, existing, req.Msg)
+	return s.createCloudCheckout(ctx, workspaceID, existing, req)
 }
 
 // UpdatePurchase updates an existing subscription (SaaS only).
-func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *connect.Request[v1pb.UpdatePurchaseRequest]) (*connect.Response[v1pb.PurchaseResponse], error) {
-	existing, err := s.loadCloudPurchase(ctx, req.Msg.Plan)
+func (s *SubscriptionService) UpdatePurchase(ctx context.Context, req *v1pb.UpdatePurchaseRequest) (*v1pb.PurchaseResponse, error) {
+	existing, err := s.loadCloudPurchase(ctx, req.Plan)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.updateCloudSeats(ctx, existing, req.Msg)
+	return s.updateCloudSeats(ctx, existing, req)
 }
 
 // CancelPurchase cancels an active subscription (SaaS only).
-func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *connect.Request[v1pb.CancelPurchaseRequest]) (*connect.Response[v1pb.PurchaseResponse], error) {
+func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *v1pb.CancelPurchaseRequest) (*v1pb.PurchaseResponse, error) {
 	existing, err := s.loadCloudBilling(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !managedCloudPurchase(existing) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to cancel"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "no Cloud subscription to cancel")
 	}
-	if req.Msg.Etag == "" || req.Msg.Etag != existing.Etag {
+	if req.Etag == "" || req.Etag != existing.Etag {
 		return nil, cloudSubscriptionChanged()
 	}
 
-	feedback := req.Msg.Feedback
+	feedback := req.Feedback
 	if feedback == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("feedback is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "feedback is required")
 	}
 	// Silently truncate to Stripe's 500-char limit; the frontend already enforces this.
 	// Slice by runes (not bytes) so multibyte characters (CJK etc.) aren't split mid-codepoint.
-	comment := req.Msg.Comment
+	comment := req.Comment
 	if runes := []rune(comment); len(runes) > 500 {
 		comment = string(runes[:500])
 	}
@@ -223,13 +223,13 @@ func (s *SubscriptionService) CancelPurchase(ctx context.Context, req *connect.R
 }
 
 // GetPaymentInfo returns payment details (SaaS only).
-func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Request[v1pb.GetPaymentInfoRequest]) (*connect.Response[v1pb.PaymentInfo], error) {
+func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *v1pb.GetPaymentInfoRequest) (*v1pb.PaymentInfo, error) {
 	existing, err := s.loadCloudBilling(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if existing == nil || existing.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud subscription to manage"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "no Cloud subscription to manage")
 	}
 	now := time.Now()
 	info, err := cloudPaymentInfo(existing, now)
@@ -237,7 +237,7 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 		return nil, err
 	}
 	if !managedCloudPurchase(existing) {
-		return connect.NewResponse(info), nil
+		return info, nil
 	}
 
 	payload := existing.Payload
@@ -292,41 +292,41 @@ func (s *SubscriptionService) GetPaymentInfo(ctx context.Context, _ *connect.Req
 		}
 	}
 
-	return connect.NewResponse(info), nil
+	return info, nil
 }
 
 // VerifyCheckoutSession verifies a Stripe Checkout Session status (SaaS only).
-func (s *SubscriptionService) VerifyCheckoutSession(ctx context.Context, req *connect.Request[v1pb.VerifyCheckoutSessionRequest]) (*connect.Response[v1pb.VerifyCheckoutSessionResponse], error) {
+func (s *SubscriptionService) VerifyCheckoutSession(ctx context.Context, req *v1pb.VerifyCheckoutSessionRequest) (*v1pb.VerifyCheckoutSessionResponse, error) {
 	existing, err := s.loadCloudBilling(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if existing == nil || existing.Payload.GetPlan() != storepb.SubscriptionPayload_CLOUD || existing.Payload.GetCloudCheckoutId() == "" {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no Cloud checkout for this workspace"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "no Cloud checkout for this workspace")
 	}
 
-	if req.Msg.SessionId == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("session_id is required"))
+	if req.SessionId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "session_id is required")
 	}
 
-	info, err := stripeplugin.GetCheckoutSessionInfo(req.Msg.SessionId)
+	info, err := stripeplugin.GetCheckoutSessionInfo(req.SessionId)
 	if err != nil {
 		return nil, cloudBillingError(err)
 	}
 
 	if info.CloudCheckoutID != existing.Payload.CloudCheckoutId || info.Workspace != existing.Workspace {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("checkout session does not belong to this workspace"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "checkout session does not belong to this workspace")
 	}
 
-	return connect.NewResponse(&v1pb.VerifyCheckoutSessionResponse{
+	return &v1pb.VerifyCheckoutSessionResponse{
 		Status: info.Status,
-	}), nil
+	}, nil
 }
 
 // ListPurchasePlans returns available plans for self-service purchase.
-func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.Request[v1pb.ListPurchasePlansRequest]) (*connect.Response[v1pb.ListPurchasePlansResponse], error) {
+func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *v1pb.ListPurchasePlansRequest) (*v1pb.ListPurchasePlansResponse, error) {
 	if !s.profile.SaaS {
-		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
+		return &v1pb.ListPurchasePlansResponse{}, nil
 	}
 	terms, err := s.cloudBilling(ctx)
 	if err != nil {
@@ -334,14 +334,14 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 	}
 
 	if !terms.Cloud {
-		return connect.NewResponse(&v1pb.ListPurchasePlansResponse{}), nil
+		return &v1pb.ListPurchasePlansResponse{}, nil
 	}
 	limit := pricing.GetPlanLimit(storepb.SubscriptionPayload_CLOUD)
 	canPurchase := !terms.Manual && limit.SelfServicePurchase && s.cloudCheckoutEnabled()
 	if canPurchase {
 		existing, err := s.store.GetSubscriptionByWorkspace(ctx, common.GetWorkspaceIDFromContext(ctx))
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get subscription"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get subscription: %v", err).WithCause(err)
 		}
 		canPurchase = existing.AllowsCloudBilling()
 	}
@@ -357,5 +357,5 @@ func (s *SubscriptionService) ListPurchasePlans(ctx context.Context, _ *connect.
 		}},
 		BillingMethods: []*v1pb.PurchaseBillingMethod{{Interval: v1pb.BillingInterval_MONTH}},
 	}
-	return connect.NewResponse(&v1pb.ListPurchasePlansResponse{Plans: []*v1pb.PurchasePlan{plan}}), nil
+	return &v1pb.ListPurchasePlansResponse{Plans: []*v1pb.PurchasePlan{plan}}, nil
 }

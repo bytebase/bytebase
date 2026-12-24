@@ -6,8 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/masker"
@@ -29,56 +30,56 @@ type maskedWriteDoor struct {
 	procedure   string
 	methodClass v1pb.MCPMethodClass
 	refuse      func(context.Context, any) string
-	request     func(sql string) connect.AnyRequest
+	request     func(sql string) proto.Message
 }
 
 var maskedWriteDoors = []maskedWriteDoor{
 	{
 		name: "CreateSheet", procedure: v1connect.SheetServiceCreateSheetProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
 		refuse: refuseMaskedWriteSheet,
-		request: func(sql string) connect.AnyRequest {
-			return connect.NewRequest(&v1pb.CreateSheetRequest{Sheet: &v1pb.Sheet{Content: []byte(sql)}})
+		request: func(sql string) proto.Message {
+			return &v1pb.CreateSheetRequest{Sheet: &v1pb.Sheet{Content: []byte(sql)}}
 		},
 	},
 	{
 		name: "BatchCreateSheets", procedure: v1connect.SheetServiceBatchCreateSheetsProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
 		refuse: refuseMaskedWriteSheetBatch,
-		request: func(sql string) connect.AnyRequest {
-			return connect.NewRequest(&v1pb.BatchCreateSheetsRequest{Requests: []*v1pb.CreateSheetRequest{
+		request: func(sql string) proto.Message {
+			return &v1pb.BatchCreateSheetsRequest{Requests: []*v1pb.CreateSheetRequest{
 				{Sheet: &v1pb.Sheet{Content: []byte(cleanMaskedWriteSQL)}},
 				{Sheet: &v1pb.Sheet{Content: []byte(sql)}},
-			}})
+			}}
 		},
 	},
 	{
 		name: "CreateRelease", procedure: v1connect.ReleaseServiceCreateReleaseProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
 		refuse: refuseMaskedWriteRelease,
-		request: func(sql string) connect.AnyRequest {
-			return connect.NewRequest(&v1pb.CreateReleaseRequest{Release: &v1pb.Release{Files: []*v1pb.Release_File{{Statement: []byte(sql)}}}})
+		request: func(sql string) proto.Message {
+			return &v1pb.CreateReleaseRequest{Release: &v1pb.Release{Files: []*v1pb.Release_File{{Statement: []byte(sql)}}}}
 		},
 	},
 	{
 		name: "Query", procedure: v1connect.SQLServiceQueryProcedure, methodClass: v1pb.MCPMethodClass_READ,
 		refuse:  refuseMaskedWriteQuery,
-		request: func(sql string) connect.AnyRequest { return connect.NewRequest(&v1pb.QueryRequest{Statement: sql}) },
+		request: func(sql string) proto.Message { return &v1pb.QueryRequest{Statement: sql} },
 	},
 	{
 		name: "Export", procedure: v1connect.SQLServiceExportProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
 		refuse:  refuseMaskedWriteExport,
-		request: func(sql string) connect.AnyRequest { return connect.NewRequest(&v1pb.ExportRequest{Statement: sql}) },
+		request: func(sql string) proto.Message { return &v1pb.ExportRequest{Statement: sql} },
 	},
 	{
 		name: "CreateSavedQuery", procedure: v1connect.SavedQueryServiceCreateSavedQueryProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
 		refuse: refuseMaskedWriteSavedQuery,
-		request: func(sql string) connect.AnyRequest {
-			return connect.NewRequest(&v1pb.CreateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}})
+		request: func(sql string) proto.Message {
+			return &v1pb.CreateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}}
 		},
 	},
 	{
 		name: "UpdateSavedQuery", procedure: v1connect.SavedQueryServiceUpdateSavedQueryProcedure, methodClass: v1pb.MCPMethodClass_WRITE,
 		refuse: refuseMaskedWriteSavedQueryUpdate,
-		request: func(sql string) connect.AnyRequest {
-			return connect.NewRequest(&v1pb.UpdateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}})
+		request: func(sql string) proto.Message {
+			return &v1pb.UpdateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Content: []byte(sql)}}
 		},
 	},
 }
@@ -92,15 +93,15 @@ func TestMaskedWriteGuardRefusesTheSentinel(t *testing.T) {
 			t.Parallel()
 			session := mcpSessionContext()
 
-			reason := door.refuse(session, door.request(masked).Any())
+			reason := door.refuse(session, door.request(masked))
 			require.Contains(t, reason, masker.DefaultFullMaskSubstitution)
-			require.Empty(t, door.refuse(session, door.request(cleanMaskedWriteSQL).Any()))
+			require.Empty(t, door.refuse(session, door.request(cleanMaskedWriteSQL)))
 
 			unstamped := contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
-			require.NotEmpty(t, door.refuse(unstamped, door.request(masked).Any()))
+			require.NotEmpty(t, door.refuse(unstamped, door.request(masked)))
 
 			human := contextWithAuth(&common.AuthContext{})
-			require.Empty(t, door.refuse(human, door.request(masked).Any()))
+			require.Empty(t, door.refuse(human, door.request(masked)))
 
 			// Wiring mismatch fails closed with the expected message prefix.
 			wantPrefix := "its request could not be read as a "

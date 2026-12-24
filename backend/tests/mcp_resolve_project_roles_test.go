@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -24,16 +23,16 @@ func TestMCPResolvesDatabasesThroughProjectRoles(t *testing.T) {
 
 	instanceName, _, found := strings.Cut(f.database, "/databases/")
 	a.True(found)
-	instance, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instanceName}))
+	instance, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instanceName})
 	a.NoError(err)
 	otherProjectID := generateRandomString("other")
-	otherProject, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	otherProject, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		Project:   &v1pb.Project{Title: otherProjectID},
 		ProjectId: otherProjectID,
-	}))
+	})
 	a.NoError(err)
 	otherDatabase := generateRandomString("otherdb")
-	a.NoError(ctl.createDatabase(ctx, otherProject.Msg, instance.Msg, nil, otherDatabase, ""))
+	a.NoError(ctl.createDatabase(ctx, otherProject, instance, nil, otherDatabase, ""))
 
 	editorSession := openProjectRoleSession(ctx, t, ctl, "roles/sqlEditorUser")
 	own := queryDatabaseOnSession(ctx, t, editorSession, f.name, "SELECT name FROM employee")
@@ -55,7 +54,7 @@ func TestMCPResolvesDatabasesThroughProjectRoles(t *testing.T) {
 	}{
 		{project: ctl.project.Name, database: f.name, want: []string{"Bytebase"}},
 		// The refusal is JSON-encoded, so its quotes are escaped; match the parts.
-		{project: otherProject.Msg.Name, database: otherDatabase, failed: true, want: []string{"PERMISSION_DENIED", "bb.databases.list", otherProject.Msg.Name}},
+		{project: otherProject.Name, database: otherDatabase, failed: true, want: []string{"PERMISSION_DENIED", "bb.databases.list", otherProject.Name}},
 		{project: "projects/" + missingProjectID, database: f.name, failed: true, want: []string{`project "` + missingProjectID + `" not found`}},
 	} {
 		failed, text := callToolOnSession(ctx, t, editorSession, "query_database", map[string]any{

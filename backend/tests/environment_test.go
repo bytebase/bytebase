@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -25,7 +24,7 @@ func TestDatabaseEnvironment(t *testing.T) {
 	testEnvironment, err := ctl.getEnvironment(ctx, "test")
 	a.NoError(err)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:         "test",
@@ -35,18 +34,18 @@ func TestDatabaseEnvironment(t *testing.T) {
 			SyncDatabases: &v1pb.SyncDatabases{},
 			DataSources:   []*v1pb.DataSource{pgContainer.dataSource(v1pb.DataSourceType_ADMIN, "admin-ds")},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
 	db0Name := uniqueDB("db0")
 	err = ctl.createDatabaseByRollout(ctx, ctl.project, instance, testEnvironment /* environment */, db0Name)
 	a.NoError(err)
-	db0Resp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	db0Resp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, db0Name),
-	}))
+	})
 	a.NoError(err)
-	db0 := db0Resp.Msg
+	db0 := db0Resp
 	a.NotNil(db0.Environment)
 	a.Equal(testEnvironment.Name, *db0.Environment)
 	a.NotNil(db0.EffectiveEnvironment)
@@ -55,11 +54,11 @@ func TestDatabaseEnvironment(t *testing.T) {
 	db1Name := uniqueDB("db1")
 	err = ctl.createDatabaseByRollout(ctx, ctl.project, instance, nil /* environment */, db1Name)
 	a.NoError(err)
-	db1Resp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	db1Resp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, db1Name),
-	}))
+	})
 	a.NoError(err)
-	db1 := db1Resp.Msg
+	db1 := db1Resp
 	a.Nil(db1.Environment)
 	a.NotNil(db1.EffectiveEnvironment)
 	a.Equal(prodEnvironment.Name, *db1.EffectiveEnvironment)
@@ -67,14 +66,14 @@ func TestDatabaseEnvironment(t *testing.T) {
 	db2Name := uniqueDB("db2")
 	err = ctl.createDatabaseByRollout(ctx, ctl.project, instance, nil /* environment */, db2Name)
 	a.NoError(err)
-	db2Resp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	db2Resp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, db2Name),
-	}))
+	})
 	a.NoError(err)
-	db2 := db2Resp.Msg
+	db2 := db2Resp
 
 	// Update database environment for db2.
-	db2Resp, err = ctl.databaseServiceClient.UpdateDatabase(ctx, connect.NewRequest(&v1pb.UpdateDatabaseRequest{
+	db2Resp, err = ctl.databaseServiceClient.UpdateDatabase(ctx, &v1pb.UpdateDatabaseRequest{
 		Database: &v1pb.Database{
 			Name:        db2.Name,
 			Environment: new(testEnvironment.Name),
@@ -82,16 +81,16 @@ func TestDatabaseEnvironment(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"environment"},
 		},
-	}))
+	})
 	a.NoError(err)
-	db2 = db2Resp.Msg
+	db2 = db2Resp
 	a.NotNil(db2.Environment)
 	a.Equal(testEnvironment.Name, *db2.Environment)
 	a.NotNil(db2.EffectiveEnvironment)
 	a.Equal(testEnvironment.Name, *db2.EffectiveEnvironment)
 
 	// Unset database environment for db2.
-	db2Resp, err = ctl.databaseServiceClient.UpdateDatabase(ctx, connect.NewRequest(&v1pb.UpdateDatabaseRequest{
+	db2Resp, err = ctl.databaseServiceClient.UpdateDatabase(ctx, &v1pb.UpdateDatabaseRequest{
 		Database: &v1pb.Database{
 			Name:        db2.Name,
 			Environment: new(""),
@@ -99,9 +98,9 @@ func TestDatabaseEnvironment(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"environment"},
 		},
-	}))
+	})
 	a.NoError(err)
-	db2 = db2Resp.Msg
+	db2 = db2Resp
 	a.Nil(db2.Environment)
 	a.NotNil(db2.EffectiveEnvironment)
 	a.Equal(prodEnvironment.Name, *db2.EffectiveEnvironment)

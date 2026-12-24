@@ -448,6 +448,7 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
         <>
           <ProjectPageToolbar align="start">
             <AdvancedSearch
+              className="grow basis-64"
               params={searchParams}
               onParamsChange={setSearchParams}
               scopeOptions={scopeOptions}

@@ -67,20 +67,21 @@ The product spacing vocabulary is 4, 6, 8, 12, 16, 24, and 32px.
 
 | Relationship | Gap |
 | --- | ---: |
-| Icon and adjacent label | 4-6px, according to control size |
-| Sibling controls and buttons | 8px |
+| Icon and adjacent label | 6-8px, according to control size |
+| Sibling controls and buttons, including wrapped rows | 8px |
 | Field title and its direct description | 0px |
 | Section title and its direct description | 8px |
 | Form label/title and its control | 6px |
 | Controls within one field | 8px |
 | Related content within a section | 16px |
-| Fields in a form group | 24px |
+| Form groups, sections, and fields in a standard group | 24px |
 | Major page regions | 24-32px |
 
 - MUST use `gap-*`, `gap-x-*`, or `gap-y-*` for sibling spacing.
 - MUST NOT use `space-x-*` or `space-y-*`.
 - MUST NOT introduce arbitrary gap values such as `gap-[10px]`.
-- Page layouts use a 16px content rhythm. Use the padding variants provided by
+- Page layouts use a 16px content rhythm and 24px horizontal padding at
+  desktop widths (1024px and up), 16px below. Use the variants provided by
   `WorkspacePageLayout` and `ProjectPageLayout` rather than adding competing
   outer wrappers.
 
@@ -100,13 +101,21 @@ Do not replace the managed height with another fixed `h-*` or `size-*` value.
 | --- | ---: | ---: | --- | ---: | ---: |
 | `xs` | 24px | 6px | 12/16px | 14px | 6px |
 | `sm` | 28px | 8px | 12/16px | 16px | 6px |
-| `md` | 36px | 12px | 14/20px | 16px | 8px |
+| `md` | 32px | 12px | 13/20px | 16px | 6px |
 | `lg` | 40px | 16px | 14/20px | 20px | 8px |
 
 - Agent owners select the labeled or icon-only variant documented in
   [Agent Controls](#agent-controls). Consumers MUST NOT resize those icons
   independently to imitate another button group.
-- `md` is the default for ordinary forms and commands.
+- `md` is the default for ordinary forms and commands. The Button `default`
+  alias MUST match it. Fixed heights include borders. Icon-only buttons are
+  square with no inline padding. Multi-selects and wrapping actions grow from
+  the corresponding minimum. Multiline fields use 4/6/6/8px block padding
+  for `xs`/`sm`/`md`/`lg` respectively.
+- Match joined control heights and round only the outside corners. Keep one
+  divider between controls and leave keyboard focus visible.
+- Wrap ordinary action groups rather than shrinking controls. Preserve 44px
+  touch targets and keep the compact Agent composer actions on one row.
 - `sm` is for dense toolbars, table controls, and repeated row actions.
 - `xs` is for exceptional compact surfaces, not a way to fit too many actions.
 - `lg` is for prominent actions or spacious onboarding flows, not ordinary
@@ -125,13 +134,14 @@ fallbacks for unsupported scripts and offline font failures. Use
 | --- | --- | --- |
 | Caption, hint, error, secondary row text | 12/16px | Regular |
 | Badge, group label, table header | 12/16px | Medium |
+| Medium control text (including default buttons, `text-compact`) | 13/20px | Regular or medium |
+| Code blocks, SQL and query values outside Monaco (`text-compact`) | 13/20px | Regular mono |
 | Body, description, field value, breadcrumb, inactive navigation | 14/20px | Regular |
-| Label, row title, button, current navigation item | 14/20px | Medium |
+| Label, row title, large button, current navigation item | 14/20px | Medium |
 | Page name in the top bar | 14/20px | Semibold |
 | Compact section, field, empty state, issue in a list | 16/24px | Semibold, medium for issues in lists |
 | Dialog, sheet, panel or group above 16px subheadings | 18/28px | Semibold |
 | Page or resource title, page-level form section, key metric | 24/32px | Semibold |
-| Code, SQL, query values | 14/20px | Regular mono |
 | Monaco, including diff and placeholder | 14/24px | Regular mono |
 
 - MUST use the role that matches the information hierarchy.
@@ -143,7 +153,7 @@ fallbacks for unsupported scripts and offline font failures. Use
   Shared overlay titles, group labels and results use the `typography`
   recipes in `styles.stylex.ts`. Markdown retains heading levels, bold (700)
   and italic emphasis; inline code must not enlarge the line box.
-- Use `text-xs`, `text-sm`, `text-base`, `text-lg`, and `text-2xl` with
+- Use `text-xs`, `text-compact`, `text-sm`, `text-base`, `text-lg`, and `text-2xl` with
   their default line heights. Use `font-medium` for 500 and `font-semibold`
   for 600. Keep the same role when switching a title into edit mode.
 - Compact controls retain their shared size variant. Touch input text may
@@ -174,6 +184,13 @@ Use semantic utilities backed by CSS custom properties:
 
 - Use `solid` for a primary action and the quieter `selected` tint to
   indicate an active mode. A default `ghost` button is neutral.
+- Disabled buttons retain their resting colors on hover and press, including
+  when disabled with `aria-disabled`. Reserve space for the longer translated
+  label when an action switches to a pending state.
+- SQL Editor placeholders and secondary text must reach 4.5:1 on plain,
+  tinted and selected surfaces. Adjust rendered colors, not stored themes.
+- Mark SQL result selection independently of keyboard focus. Pair the tint
+  with a visible row or column edge, or an inset ring for a single cell.
 - Use `text-accent` for links. It resolves to a higher-contrast foreground
   than the selection fill on the default theme. Use `hover:text-main` for a
   color change; `hover:text-accent-hover` can match the resting color.
@@ -191,14 +208,15 @@ Use semantic utilities backed by CSS custom properties:
 
 ### Borders, Corners, Focus, And Layers
 
-- Use `rounded-xs` for compact controls and textual labels, including status
-  badges, tags, and selected tokens. Use `rounded-sm` for ordinary framed
-  surfaces, and `rounded-full` only for circular controls, avatars, and
-  lifecycle status stamps that must remain distinct from adjacent actions.
-  A comment card, and a group frame that holds comment cards, use
-  `rounded-lg`, so the card reads as laid on the statement rather than as a
-  panel of it. The scanner allows `rounded-lg` only in the files that draw
-  them; every other surface keeps the scale.
+- Use `rounded-xs` (4px) for controls, checkboxes, badges, tags, selected
+  tokens, menu items and tooltips, including Agent. Use `rounded-sm` (6px)
+  for panels, framed tables, popovers and menus. Reserve `rounded-lg` (8px)
+  for dialogs, comment cards and their group frames. Use `rounded-full`
+  only for circular controls, avatars and lifecycle status stamps.
+- Only menus, popovers and dialogs cast shadows. Use borders to separate
+  adjacent panels and sheets. Preserve focus and selection rings.
+- Bound menus to the available viewport and scroll long lists. Compact and
+  regular items have 32px and 36px minimum heights respectively.
 - Use `border-control-outline` when the boundary identifies a field, checkbox
   or radio. Essential boundaries and focus indicators need at least 3:1
   contrast on their surrounding surfaces. Keep keyboard focus visible on
@@ -210,9 +228,66 @@ Use semantic utilities backed by CSS custom properties:
   `border-block-border`.
 - Interactive elements MUST have a visible keyboard focus state. Prefer the
   focus behavior owned by the shared primitive.
+- Use `field-focus` for input-like controls and picker triggers. Strengthen
+  the 1px `control-outline` border on hover. Focus uses the theme's
+  `indicator` for the border and a 2px halo at 15% opacity. Keyboard navigation
+  adds a separate 1px outline with a 2px offset. Invalid fields use the
+  error color instead.
+- For composite inputs, apply `field-group` to the visible frame. Show one
+  indicator when editing, not a second ring inside it. Give embedded actions
+  their own keyboard indicator. Don't apply the field recipe to action
+  buttons, checkboxes, radio buttons, or selection highlights.
 - Use the `overlay`, `agent`, and `critical` semantic layer families described
   in `frontend/AGENTS.md`. Feature code MUST NOT establish global stacking with
   raw z-index values or portal directly to `document.body`.
+
+## Buttons And Icon Buttons
+
+Choose emphasis independently of size. Use the existing
+[`Button`](../../frontend/src/components/ui/button.tsx) appearances, not
+custom colors. Give a group at most one primary command. A row of utilities
+may have none.
+
+| Appearance | Use |
+| --- | --- |
+| `solid` | The main action in a group, such as Update or Run. |
+| `outline` | A supporting command that needs a visible boundary, such as Add label beside a field. |
+| `secondary` | A quiet companion such as Cancel or a repeated row utility. |
+| `ghost` | A borderless action on an existing surface, such as contextual help. It has the same emphasis as `secondary`. |
+| `soft`, `soft-accent` | A persistent tint for a contextual action. Reserve the accent treatment for emphasis within that context, such as an Agent suggestion. |
+| `selected` | A persistent choice, not an invitation to act. Expose the state, for example with `aria-pressed` on a toggle button. |
+| `link` | An inline command in prose. Use an actual link for navigation. |
+
+- **Intent:** Use `variant="destructive"` independently of appearance.
+  Name the operation in the final confirmation. Keep reversible removal
+  of an unsaved draft row neutral. Follow
+  [Dialogs And Destructive Actions](#dialogs-and-destructive-actions).
+- **Labels:** Keep a visible verb for primary, consequential or ambiguous
+  commands. For a familiar action in a compact group, use
+  [`IconButton`](../../frontend/src/components/ui/icon-button.tsx) rather
+  than placing a lone icon inside a padded `Button`. Supply a localized
+  `aria-label` and a matching tooltip available on hover and keyboard focus.
+  Include the target for repeated actions. A tooltip alone is not a name.
+- **Sizing:** Use the shared [control sizes](#controls). Match the field's
+  size for a suffix and use the same square targets for peer row tools.
+  When space is tight, wrap between commands or move supporting actions
+  into overflow. Do not shrink targets or hide essential labels.
+- **Split commands:** Use a split only when the main command works without
+  opening the menu. Give each half its own accessible name, focus indicator
+  and enabled state. The trigger opens options without invoking the command
+  or submitting the surrounding form.
+  Escape closes the popup and returns focus to the trigger. Match heights,
+  round only the outside corners and keep a visible divider. Neither focus
+  ring may be clipped. Wrap the pair as a unit.
+- **Pending:** Prevent duplicate activation, including keyboard submission.
+  Distinguish progress from unavailability with a progress label or spinner
+  and an accessible status. Reserve space for the longer localized state
+  so other targets do not move. Disable conflicting actions, not unrelated
+  tools. Preserve input on failure and restore available actions.
+
+Keep the specific [Copy](#copy-controls), [Agent](#agent-controls) and
+[alert](#alerts-and-recovery-messages) patterns. See the
+[button mockups](../design/product-ui-redesign.md#button-and-iconbutton).
 
 ## SQL Editor Entry
 
@@ -246,7 +321,7 @@ or icon size at the caller.
 
 The owning surface selects density; the presence of a Copy label does not.
 For example, Data Explorer keeps a regular `md` Copy split command beside its
-36px search field, while the SQL result view uses a compact `sm` action group.
+32px search field, while the SQL result view uses a compact `sm` action group.
 Measure the entire group, including borders and wrappers, against neighboring
 controls. Its local bordered view selector has a 28px outer minimum while
 retaining compact segment content; this is not a global segmented-control size
@@ -259,13 +334,13 @@ contract. Keep square tool dimensions stable when their emphasis changes.
 | --- | --- |
 | Inline identifier, value, or dense metadata/gutter utility | Icon-only CopyButton defaults to `xs`: 24px square, zero inline padding, and a 14px icon. The compact history-metadata pair and document gutter use this contract; standalone row/block toolbars use `sm` instead. |
 | Toolbar, row, message, or block utility | Icon-only `sm`: 28px square, zero inline padding, and a 16px icon. Use neutral `secondary` appearance and match adjacent tools. |
-| Form field suffix | Icon-only `md`: 36px square with a 16px icon when paired with a 36px field. Read-only content does not justify a smaller Copy target. |
-| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 36px height, 12px padding, 14/20px text, a 16px icon, and an 8px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
+| Form field suffix | Icon-only `md`: 32px square with a 16px icon when paired with a 32px field. Read-only content does not justify a smaller Copy target. |
+| Standalone labeled or split Copy | Dense action groups use `sm`: 28px high, 8px inline padding, 12/16px text, a 14px icon, and a 6px icon-label gap. Regular toolbars may select the full `md` contract: 32px height, 12px padding, 13/20px text, a 16px icon, and a 6px gap. A neutral utility may use the labeled CopyButton's default `outline`; preserve explicit primary emphasis for the main artifact action, such as copying a GitOps setup file. A split format trigger MUST share the command's density and height and use the shared menu. |
 | Inline selection-help group | Use `xs`: 24px high, 12/16px text, 14px icons, 6px inline padding on labeled commands, and a 6px icon-label gap. The Copy/caret split retains primary `solid` emphasis, with a subtle contrasting divider; Cancel remains neutral `secondary`. Both commands and the keyboard hint MUST share the 24px height. Keep 16px menu icons; standalone Copy all follows its owning toolbar's density instead. |
 | Menu or context-menu command | Use the shared menu row and a 16px leading icon where an icon is present. Keep copied scope and format explicit in the visible label; a format trigger names the choice, not just Copy. |
-| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than stretching every joined field to 36px. |
-| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 36px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
-| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 14/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
+| Compact joined field | The Share link's 28px input and 28px Copy inside a 32px group are a legitimate aligned composition. Preserve this compact contract rather than applying the ordinary field suffix size to its inner controls. |
+| Dialog footer | The 2FA Copy command keeps primary `solid` emphasis and the `md` contract: 32px high with a 16px icon, beside neutral-outline Close. Do not shrink it to the compact labeled default or flatten the footer's action hierarchy. |
+| Inline copy link | Preserve a quiet, content-sized `link` matching the surrounding text and line box, with no control padding. The workload-identity email field uses 13/20px text and a 14px icon; its Copy link must fit that line box rather than increase the field's height. Do not introduce a bordered or padded command solely because the action copies text. |
 | Diagram image capture | Keep the canvas-owned toolbar contract. Image capture/download is not an ordinary text-copy utility; do not replace its role or geometry with the text-copy default. |
 
 - Icon-only Copy commands MUST have a localized, contextual accessible name
@@ -514,10 +589,18 @@ Forms MUST use the shared form primitives when they support the required
 behavior:
 
 ```tsx
-<FormSection title={...}>
+<FormSection title={sectionTitle}>
   <FormFieldGroup>
-    <FormField title={...} description={...}>
-      <Input ... />
+    <FormField
+      title={<label htmlFor={nameId}>{nameLabel}</label>}
+      description={<span id={hintId}>{nameHint}</span>}
+    >
+      <Input
+        id={nameId}
+        aria-invalid={!!nameError}
+        aria-describedby={nameError ? `${hintId} ${errorId}` : hintId}
+      />
+      {nameError && <FormError id={errorId}>{nameError}</FormError>}
     </FormField>
   </FormFieldGroup>
 </FormSection>
@@ -554,47 +637,159 @@ behavior:
 - Required fields, disabled state, pending state, and server errors MUST remain
   understandable without color alone.
 
+### Select And Combobox
+
+- Use `Select` for a list users can scan, such as export formats. Use
+  `Combobox` when users need to search by name or context, including remote
+  or paginated resources. Search filters options; it does not create a value.
+- Both controls support `multiple`. Choose it when more than one value is
+  allowed, independently of whether users need search.
+- **Single selection:** Show one value on one line and a trailing checkmark
+  on the selected option. Picking a value replaces the previous choice and
+  closes the list. Keep the chevron and any clear action visible when text
+  truncates.
+- **Multiple selection:** Show a leading checkbox indicator on each option.
+  The row is one selection target, not a button containing another control.
+  Toggling an option keeps the list open. Wrap chips onto new lines without
+  shrinking their remove targets. Removing a chip MUST NOT open the list or
+  clear other values. Keep any clear-all action distinct from chip removal.
+- **Identity:** Track selections by stable value, not label or list position.
+  Show enough context to distinguish resources in options, selected values,
+  chips and accessible removal names. For databases, use `instance / database`.
+  If display names collide, use a unique resource identifier. Keep the
+  distinguishing text visible when a long name truncates.
+- **Search and paging:** Keep selected values and their labels when the
+  result set changes. Show the resource identifier while a name is unresolved.
+  Distinguish loading, an empty source, no matches and a failed request.
+  Allow retry without losing existing selections.
+- **Keyboard and labels:** Give the field a persistent accessible name.
+  In the open list, arrow keys move focus without changing the selection.
+  Enter selects or toggles. Escape closes the list and returns focus to the
+  trigger without undoing committed choices. Keep focus distinct from
+  selection. Name each remove action with its target and keep focus in the
+  field after removal. Disabled or read-only fields MUST NOT offer removal
+  or clearing.
+
+See the [single and multiple selection mockups](../design/product-ui-redesign.md#select-and-combobox).
+
 ### Choice Controls
 
-- Choose the control from the decision, not merely the number of options.
-  First ask whether users need to see the alternatives together to understand
-  or compare the choice. If they do, use a visible `RadioGroup`; if they do
-  not, use `Select` to keep the form compact. A small option count alone does
-  not make either control correct.
+- For a list of options, choose by the decision, not the option count.
+  If users need to compare alternatives, show radio buttons for one choice
+  or checkboxes for several. Otherwise, choose [Select or Combobox](#select-and-combobox)
+  based on how users find a value.
 - Use the shared `Switch` for one stateful binary setting, regardless of
   whether the surrounding form saves it immediately or later. Its label names
   the enabled behavior or state, such as "Use SSH tunnel", "Production
   environment", or "Sync all databases". The off state MUST have a clear,
-  meaningful result.
-- Put a switch's label before the switch, because text after a switch reads as
-  its current state. The label stays the same in both states, and no "On" or
-  "Off" text accompanies the switch. When the result of a state is not obvious,
-  say it in a line below the label; that line MAY change with the state.
-  Reference: [NN/g toggle-switch guidelines](https://www.nngroup.com/articles/toggle-switch-guidelines/),
-  which warn that a lone state word can be mistaken for the label.
-- The switch directly follows its label; do not align it to the far end of the
-  row. In a `FormField`, the field title is the label and the switch is the
-  field's control; do not repeat the label beside it.
+  meaningful result. See [Switch Patterns](#switch-patterns) for placement.
 - Use `Checkbox` for selection or acknowledgement: selecting one or more
   items, including an optional item in a submission, accepting terms, or
-  confirming a destructive action. A grouped set of independent requirements,
-  such as password-character requirements, MAY also use checkboxes. Do not use
-  a single checkbox for a standalone enabled or disabled setting.
-- Use `RadioGroup` for a small set of peer values where users need to compare
-  the alternatives, their descriptions, consequences, or availability. Use
-  choice-card styling when that supporting context matters, such as onboarding
-  goals, cancellation reasons, access scope, and security modes.
+  confirming a destructive action. Start required acknowledgments unchecked
+  and state what the user accepts. Use a switch for a standalone setting and
+  text or a named status icon for a read-only fact, not a disabled checkbox.
+- **Independent choices:** When users compare options that can be combined,
+  such as password requirements, show one checkbox per option. Reserve
+  `RadioGroup` for mutually exclusive alternatives.
+- **Checkbox groups:** Space toggles the focused checkbox. For a parent or
+  select-all checkbox, count only selectable items in its stated scope.
+  Show unchecked for none, `indeterminate` (minus, `aria-checked="mixed"`)
+  for some and checked for all. Disable the parent if none are eligible.
+  Activating an unchecked or mixed parent selects all eligible items;
+  activating a checked parent clears them. Leave disabled items and items
+  outside the scope unchanged. Expanding a tree node MUST NOT change selection.
+- **Radio groups:** Keep the radio visible in every `RadioGroup` layout.
+  Use inline options for short labels. Stack options when they have
+  descriptions or no longer fit together. Use choice cards to compare
+  consequential outcomes side by side, such as access policies. Stack cards
+  as space narrows. Keep option order and selection stable across layouts.
+- **Choice cards:** Use a `rounded-sm` frame with 12px padding, 8px between
+  cards and no shadow. Reinforce selection with
+  `bg-selected` and an `indicator` border of unchanged width. Keyboard focus
+  MUST remain distinct from selection. Make the entire card one label, with
+  no nested actions. Put dependent controls outside the label.
+- **Labels:** Put the checkbox or radio 8px before the text,
+  aligned with the first line. Wrap text under the label, not the indicator.
+  Give each group a visible, associated title. Use the option title as its
+  accessible name and associate descriptions and disabled reasons separately.
+  Clicking the label activates its control once. See the
+  [checkbox and radio mockups](../design/product-ui-redesign.md#checkbox-and-radiogroup).
+- **Radio keyboard behavior:** Tab enters the group at the selected option
+  if enabled, otherwise at the first enabled option.
+  Arrow keys move and select among enabled peers; Space selects the focused
+  option. Selecting it again MUST NOT clear it.
 - Do not replace a consequential first-step choice with a dropdown solely
   because it has a small number of options. For example, identity-provider
   types need visible descriptions and feature availability so users can choose
   the integration model before they enter a configuration flow.
-- Use the shared `Select` dropdown for many, familiar, or low-context mutually
-  exclusive options where compactness is more useful than comparison, such as
-  themes, export formats, environments, and webhook destinations. It MAY also
-  be used for two peer values when space is constrained and comparison is
-  unnecessary.
 - Do not use `SegmentedControl` for ordinary form values. Reserve it for
   compact view or mode controls outside forms.
+
+### Switch Patterns
+
+- **Control pattern (default):** For a standalone setting in a form, dialog,
+  sheet, or toolbar, put the switch first, 8px before its label. Align any
+  description under the label. In a dense horizontal form with a separate
+  label column, keep the switch at the start of the control column and do
+  not repeat the field title.
+- **Layout pattern (settings list):** For a list of independent settings,
+  place each title and description together at the start of the row. Align
+  switches in one trailing column, with at least 16px between text and
+  control. The list owns the 16px vertical padding per side and the 1px
+  `block-border` divider between rows. Do not position each switch immediately
+  after a variable-length title.
+- Keep the pattern at all widths. When the switch and label share a row,
+  align the switch with the first line of the label. Let text wrap without
+  shrinking the switch or reducing thumb travel.
+- Use one visible label as the accessible name. For a separate title, use
+  `aria-labelledby`; associate help text with `aria-describedby`. Keep the
+  label stable in both states. Do not add "On" or "Off" beside the switch.
+  If the outcome needs explanation, the description MAY change with the state.
+
+See the [control and layout mockup](../design/product-ui-redesign.md#switch-patterns).
+
+### Input And Textarea
+
+Use [`Input`](../../frontend/src/components/ui/input.tsx) for a single line
+and [`Textarea`](../../frontend/src/components/ui/textarea.tsx) for multiline
+text. Follow [Shared Form Anatomy](#shared-form-anatomy) for layout.
+
+- **Label:** Use a visible `FormLabel` or a label in `FormField title` with
+  `htmlFor` matching the control's unique `id`. A plain title is not a label.
+  If the title names a group, name each control separately. Use
+  `aria-labelledby` to reference existing visible text when a native label
+  isn't possible. Mark required editable fields visibly and with `required`.
+  Omit the marker for read-only and disabled values. Use placeholders for
+  examples, never for the only label or instruction.
+- **Help and errors:** Keep essential hints below the label. Show a blocking
+  error in `FormError` below the affected control, explain how to correct it,
+  and set `aria-invalid`. Reference the hint and any current error with
+  `aria-describedby`. Remove stale references when an error clears. Preserve
+  the draft and let messages wrap without clipping the focus indicator.
+- **Limits:** When a limit affects what people write, show the current count
+  and limit below the field, aligned to the end. Count in the same units as
+  validation. Keep the limit accessible without announcing every keystroke.
+  Let the count move below a long error rather than squeezing the message.
+- **State:** Use `readOnly` for values people can inspect and copy. Use
+  `control-bg` with full-contrast text and retain keyboard focus and selection.
+  Reserve `disabled` and the shared muted treatment for unavailable controls.
+  Keep any explanation outside the disabled control.
+
+Choose the initial height by the writing task. `size` controls typography
+and padding; it does not determine how many lines fit.
+
+| Multiline use | Initial rows | Behavior |
+| --- | ---: | --- |
+| Short reason or note | 2–3 | Grow with wrapped or pasted text up to 6 rows, then scroll vertically. Shrink back to the initial rows as text is removed. |
+| Description or comment | 4–5 | Allow vertical resizing. Keep long content scrollable. |
+| Plain SQL or configuration | 8 or more | Use monospace and vertical resizing. Use the dedicated editor when editing tools are needed. |
+
+The shared control owns these measurements. Do not override its minimum
+height per page or disable resizing without another way to reach the full
+text. Recalculate growth when the available width changes. Keep specialized
+editors and the [Agent composer](#compact-composer) on their own sizing rules.
+
+See the [field mockups](../design/product-ui-redesign.md#input-and-textarea).
 
 ### Dense Horizontal Forms
 
@@ -691,7 +886,8 @@ The required structure is:
 </SheetContent>
 ```
 
-- `SheetHeader` and `SheetFooter` remain visible. Only `SheetBody` scrolls.
+- Cap sheet widths at the viewport. `SheetHeader` and `SheetFooter` remain
+  visible. Only `SheetBody` scrolls.
 - Header, body, and footer use 24px horizontal padding and 16px vertical
   padding. Footer buttons use an 8px gap.
 - Every sheet has an accessible `SheetTitle`. Use a visually hidden title only
@@ -788,6 +984,7 @@ needs a new reusable size.
   authorization check. Do not stack another confirmation over an existing
   workflow that already reviews and acknowledges the same action.
 - Dialog content has 24px padding by default. Do not add an inner padding shell.
+  Leave 16px viewport gutters, allow vertical scrolling and wrap footer actions.
 - The primary action is last in reading order. A destructive action uses the
   destructive variant and names the operation precisely.
 - Dialog and alert-dialog content MUST have an accessible title and a concise
@@ -915,7 +1112,10 @@ A resource table is composed in this order:
 
 ### Selection And Row Actions
 
-- Use the shared `Checkbox` for row and select-all controls.
+- Use the shared `Checkbox` for row and select-all controls. Name each row
+  checkbox with its target. Keep checkbox clicks separate from row navigation.
+  The header and bulk action bar MUST reflect the same [mixed selection
+  state](#choice-controls) when they control the same set of rows.
 - Select-all semantics MUST be explicit: visible page, loaded rows, or entire
   filtered result. Do not imply selection beyond what the API can act on.
 - Use the shared selection action bar for bulk operations.
@@ -932,6 +1132,9 @@ A resource table is composed in this order:
   usefulness.
 - Use horizontal scrolling for genuinely tabular comparisons; do not turn an
   operational data table into unrelated cards solely for mobile.
+- Keep horizontal scrolling local to the table and row actions reachable in
+  every view. Center loading and empty states in the visible scroll area, not
+  across offscreen columns.
 - Sticky headers and columns MAY be used when they materially improve long or
   wide comparisons. Their layers remain local to the table and below semantic
   overlays.

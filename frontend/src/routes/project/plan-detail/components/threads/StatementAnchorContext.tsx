@@ -256,7 +256,7 @@ function SqlExcerpt({
     // An overlay scrollbar reserves no space, so the padding keeps it off the
     // last line.
     <pre
-      className="group/excerpt m-0 overflow-x-auto bg-control-bg py-2 font-mono text-sm leading-6"
+      className="group/excerpt m-0 overflow-x-auto bg-control-bg py-2 font-mono text-compact"
       data-scrolled={scrolled || undefined}
       onScroll={(event) => setScrolled(event.currentTarget.scrollLeft > 0)}
     >

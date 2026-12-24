@@ -6,6 +6,13 @@
   --font-sans: "Zalando Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono:
     "Roboto Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-lg: 8px;
+
+  --text-compact: 13px;
+  --text-compact--line-height: 20px;
   --radius-full: 9999px;
   --animate-progress-indeterminate: progress-indeterminate 1.2s ease-in-out
     infinite;
@@ -50,6 +57,59 @@
   Only used by Web Terminal now
 */
 @config "../../../tailwind.config.js";
+
+@layer utilities {
+  /* Only the visible field owns the halo. Nested actions keep their own focus. */
+  .field-focus,
+  .field-group {
+    --field-ink: var(--color-indicator);
+
+    &:hover:where(
+        :not(
+          :disabled,
+          [aria-disabled="true"],
+          [readonly],
+          [data-disabled],
+          :has(input:disabled, textarea:disabled)
+        )
+      ) {
+      border-color: color-mix(
+        in srgb,
+        rgb(var(--color-control-outline)),
+        rgb(var(--color-control)) 25%
+      );
+    }
+
+    &:is([aria-expanded="true"], [data-popup-open], [aria-pressed="true"]) {
+      border-color: rgb(var(--field-ink));
+    }
+
+    &:is([aria-invalid="true"], .border-error, [data-invalid]),
+    &.field-group:has([aria-invalid="true"]) {
+      --field-ink: var(--color-error);
+      border-color: rgb(var(--field-ink));
+    }
+  }
+
+  .field-focus:focus,
+  .field-group:has(:is(input, textarea):focus) {
+    border-color: rgb(var(--field-ink));
+    box-shadow: 0 0 0 2px rgb(var(--field-ink) / 15%);
+    outline: 1px solid transparent;
+    outline-offset: 2px;
+  }
+
+  [data-keyboard-navigation] .field-focus:focus-visible,
+  [data-keyboard-navigation]
+    .field-group:has(:is(input, textarea):focus-visible) {
+    outline-color: rgb(var(--field-ink));
+  }
+
+  .field-group :is(input, textarea):focus {
+    box-shadow: none;
+    outline: none;
+  }
+}
 
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
@@ -243,11 +303,11 @@
 
 @layer utilities {
   .btn-primary {
-    @apply select-none inline-flex border border-transparent rounded-sm text-accent-text bg-accent hover:bg-accent-hover disabled:bg-accent disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply select-none inline-flex border border-transparent rounded-xs text-accent-text bg-accent hover:bg-accent-hover disabled:bg-accent disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .btn-normal {
-    @apply select-none inline-flex border border-control-border rounded-sm text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply select-none inline-flex border border-control-border rounded-xs text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .btn-secondary {
@@ -255,15 +315,15 @@
   }
 
   .btn-small {
-    @apply select-none inline-flex border border-control-border rounded-sm text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-2 text-xs leading-5 focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply select-none inline-flex border border-control-border rounded-xs text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-2 text-xs leading-5 focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .btn-select {
-    @apply text-sm select-none text-main bg-white border border-control-border disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed rounded-sm shadow-xs text-left cursor-default focus:outline-hidden focus:ring-1 focus:ring-control focus:border-control;
+    @apply text-sm select-none text-main bg-white border border-control-border disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed rounded-xs text-left cursor-default focus:outline-hidden focus:ring-1 focus:ring-control focus:border-control;
   }
 
   .btn-cancel {
-    @apply select-none inline-flex text-control rounded-sm hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply select-none inline-flex text-control rounded-xs hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .btn-icon {
@@ -275,19 +335,19 @@
   }
 
   .btn-danger {
-    @apply select-none inline-flex border border-transparent rounded-sm text-accent-text bg-error hover:bg-error-hover disabled:bg-error disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply select-none inline-flex border border-transparent rounded-xs text-accent-text bg-error hover:bg-error-hover disabled:bg-error disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .btn-success {
-    @apply select-none inline-flex border border-transparent rounded-sm text-accent-text bg-success hover:bg-success-hover disabled:bg-success disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm leading-5 font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply select-none inline-flex border border-transparent rounded-xs text-accent-text bg-success hover:bg-success-hover disabled:bg-success disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .tab {
-    @apply rounded-sm text-control font-normal text-sm focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
+    @apply rounded-xs text-control font-normal text-sm focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }
 
   .control {
-    @apply focus:ring-control focus:border-control border-control-border rounded-sm select-none;
+    @apply focus:ring-control focus:border-control border-control-border rounded-xs select-none;
   }
 
   .textlabel {
@@ -303,11 +363,11 @@
   }
 
   .textfield {
-    @apply text-main disabled:text-control disabled:bg-control-bg disabled:cursor-not-allowed disabled:opacity-70 focus:ring-control focus:border-control sm:text-sm border-control-border rounded-sm;
+    @apply text-main disabled:text-control disabled:bg-control-bg disabled:cursor-not-allowed disabled:opacity-70 focus:ring-control focus:border-control sm:text-sm border-control-border rounded-xs;
   }
 
   .textarea {
-    @apply text-main focus:ring-control focus:border-control sm:text-sm border-control-border shadow-xs;
+    @apply text-main focus:ring-control focus:border-control sm:text-sm border-control-border;
   }
 
   .radio-set-row {

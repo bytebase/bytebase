@@ -20,6 +20,7 @@ import { Select, SelectTrigger } from "./select";
 import {
   controlMinHeightStyle,
   controlMultilineSizeStyle,
+  controlSize,
   controlSizeStyle,
   formControlGroupStyle,
   formControlRowStyle,
@@ -32,6 +33,7 @@ import {
   menuRowStateClassName,
   menuRowStyle,
   overlaySurfaceClassName,
+  segmentStyle,
   stickyActionFooterContentStyle,
   stickyActionFooterRightStyle,
   stickyActionFooterSideStyle,
@@ -76,6 +78,19 @@ describe("StyleX common UI style contracts", () => {
     document.body.innerHTML = "";
   });
 
+  test.each([
+    ["xs", 24, 6, 4, "xs", 14, 6],
+    ["sm", 28, 8, 6, "xs", 16, 6],
+    ["md", 32, 12, 6, "compact", 16, 6],
+    ["lg", 40, 16, 8, "sm", 20, 8],
+  ] as const)("keeps the %s control measurements together", (size, height, paddingInline, paddingBlock, text, iconSize, gap) => {
+    expect(controlSize[size]).toEqual({
+      height, minHeight: height, paddingInline, paddingBlock, iconSize, gap,
+      fontSize: `var(--text-${text})`,
+      lineHeight: `var(--text-${text}--line-height)`,
+    });
+  });
+
   test("returns StyleX props for shared control and row styles", () => {
     expectStyleXClass(stylex.props(controlSizeStyle("sm")).className);
     expectStyleXClass(stylex.props(controlMinHeightStyle("lg")).className);
@@ -92,7 +107,7 @@ describe("StyleX common UI style contracts", () => {
     expectStyleXClass(stylex.props(menuRowStyle("md")).className);
     expectClasses(
       menuRowStateClassName,
-      "data-highlighted:bg-control-bg data-disabled:pointer-events-none data-disabled:opacity-50 data-selected:bg-accent/5 aria-selected:bg-accent/5 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+      "rounded-xs data-highlighted:bg-control-bg data-disabled:pointer-events-none data-disabled:opacity-50 data-selected:bg-accent/5 aria-selected:bg-accent/5 aria-disabled:pointer-events-none aria-disabled:opacity-50"
     );
     expectStyleXClass(stylex.props(stickyActionFooterStyle()).className);
     expectStyleXClass(stylex.props(stickyActionFooterContentStyle()).className);
@@ -100,7 +115,7 @@ describe("StyleX common UI style contracts", () => {
     expectStyleXClass(stylex.props(stickyActionFooterRightStyle()).className);
     expectClasses(
       overlaySurfaceClassName,
-      "max-h-60 overflow-y-auto overflow-x-hidden rounded-sm border border-control-border bg-background py-1 shadow-md focus:outline-hidden"
+      "max-w-[var(--available-width,calc(100vw-1rem))] wrap-anywhere max-h-[min(15rem,var(--available-height,calc(100dvh-1rem)))] overflow-y-auto overflow-x-hidden rounded-sm border border-control-border bg-background py-1 shadow-md focus:outline-hidden"
     );
   });
 
@@ -166,7 +181,7 @@ describe("StyleX common UI style contracts", () => {
     );
     expectClasses(
       button.container.querySelector("button")?.className,
-      "h-7 px-2 text-xs leading-4 gap-1"
+      "h-7 px-2 text-xs leading-4 gap-1.5"
     );
     expectClasses(
       input.container.querySelector("input")?.className,
@@ -174,11 +189,11 @@ describe("StyleX common UI style contracts", () => {
     );
     expectClasses(
       segmentedControl.container.querySelector("label")?.className,
-      stylex.props(controlMinHeightStyle("lg")).className ?? ""
+      stylex.props(segmentStyle("lg")).className ?? ""
     );
     expectClasses(
       select.container.querySelector("button")?.className,
-      stylex.props(controlSizeStyle("lg")).className ?? ""
+      stylex.props(controlSizeStyle("lg", { gap: true })).className ?? ""
     );
     expectClasses(
       numberInput.container.querySelector("input")?.className,
@@ -237,26 +252,30 @@ describe("StyleX common UI style contracts", () => {
 
     const trigger = combobox.container.firstElementChild?.firstElementChild;
     expect(trigger).not.toBeNull();
+    expectClasses(
+      trigger?.className,
+      stylex.props(controlSizeStyle("md", { gap: true })).className ?? ""
+    );
 
     act(() => {
       trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
     const option = Array.from(
-      document.body.querySelectorAll("button")
-    ).find((button) => button.textContent?.includes("Alpha"));
+      document.body.querySelectorAll('[role="option"]')
+    ).find((row) => row.textContent?.includes("Alpha"));
     expect(option).not.toBeUndefined();
     expectClasses(
       option?.className,
       stylex.props(menuRowStyle("sm")).className ?? ""
     );
     expectClasses(option?.className, menuRowStateClassName);
-    expect(option?.getAttribute("data-selected")).toBe("true");
+    expect(option?.getAttribute("aria-selected")).toBe("true");
 
     const disabledOption = Array.from(
-      document.body.querySelectorAll("button")
-    ).find((button) => button.textContent?.includes("Disabled"));
-    expect(disabledOption?.disabled).toBe(true);
+      document.body.querySelectorAll('[role="option"]')
+    ).find((row) => row.textContent?.includes("Disabled"));
+    expect(disabledOption?.getAttribute("aria-disabled")).toBe("true");
     expectClasses(disabledOption?.className, menuRowStateClassName);
 
     combobox.unmount();

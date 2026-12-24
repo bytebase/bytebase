@@ -4,9 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"connectrpc.com/connect"
-	metadatapb "github.com/bytebase/omni/metadata"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
+
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/query"
@@ -65,17 +66,17 @@ func (s *DatabaseCatalogService) findDatabaseForResource(
 }
 
 // GetDatabaseCatalog gets a database catalog.
-func (s *DatabaseCatalogService) GetDatabaseCatalog(ctx context.Context, req *connect.Request[v1pb.GetDatabaseCatalogRequest]) (*connect.Response[v1pb.DatabaseCatalog], error) {
-	projectID, instanceID, databaseID, err := common.GetDatabaseResourceNameWithSuffix(req.Msg.Name, common.CatalogSuffix)
+func (s *DatabaseCatalogService) GetDatabaseCatalog(ctx context.Context, req *v1pb.GetDatabaseCatalogRequest) (*v1pb.DatabaseCatalog, error) {
+	projectID, instanceID, databaseID, err := common.GetDatabaseResourceNameWithSuffix(req.Name, common.CatalogSuffix)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", req.Name, err).WithCause(err)
 	}
 	database, instance, err := s.findDatabaseForResource(ctx, projectID, instanceID, databaseID, true)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database: %v", err).WithCause(err)
 	}
 	if database == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", req.Name)
 	}
 	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
@@ -83,29 +84,29 @@ func (s *DatabaseCatalogService) GetDatabaseCatalog(ctx context.Context, req *co
 		DatabaseName: database.DatabaseName,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if dbMetadata == nil {
-		return connect.NewResponse(&v1pb.DatabaseCatalog{
+		return &v1pb.DatabaseCatalog{
 			Name: formatDatabaseResourceName(instance, database) + common.CatalogSuffix,
-		}), nil
+		}, nil
 	}
 
-	return connect.NewResponse(convertDatabaseConfig(instance, database, dbMetadata.GetConfig())), nil
+	return convertDatabaseConfig(instance, database, dbMetadata.GetConfig()), nil
 }
 
 // UpdateDatabaseCatalog updates a database catalog.
-func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req *connect.Request[v1pb.UpdateDatabaseCatalogRequest]) (*connect.Response[v1pb.DatabaseCatalog], error) {
-	projectID, instanceID, databaseID, err := common.GetDatabaseResourceNameWithSuffix(req.Msg.GetCatalog().GetName(), common.CatalogSuffix)
+func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req *v1pb.UpdateDatabaseCatalogRequest) (*v1pb.DatabaseCatalog, error) {
+	projectID, instanceID, databaseID, err := common.GetDatabaseResourceNameWithSuffix(req.GetCatalog().GetName(), common.CatalogSuffix)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", req.Msg.GetCatalog().GetName()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", req.GetCatalog().GetName(), err).WithCause(err)
 	}
 	database, instance, err := s.findDatabaseForResource(ctx, projectID, instanceID, databaseID, false)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database: %v", err).WithCause(err)
 	}
 	if database == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", req.Msg.GetCatalog().GetName()))
+		return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", req.GetCatalog().GetName())
 	}
 
 	dbMetadata, err := s.store.GetDBSchema(ctx, &store.FindDBSchemaMessage{
@@ -114,31 +115,31 @@ func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req 
 		DatabaseName: database.DatabaseName,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if dbMetadata == nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("database schema metadata not found"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "database schema metadata not found")
 	}
 
-	databaseConfig := convertDatabaseCatalog(req.Msg.GetCatalog())
+	databaseConfig := convertDatabaseCatalog(req.GetCatalog())
 
 	semanticTypesSetting, err := query.SemanticTypesSetting(ctx, s.store)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get semantic types setting"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get semantic types setting: %v", err).WithCause(err)
 	}
 
 	if err := validateCatalogSchemaNames(databaseConfig, dbMetadata.GetProto()); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateCatalogSemanticTypeIDs(databaseConfig, semanticTypesSetting); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	if err := s.store.UpdateDBSchema(ctx, database.InstanceID, database.DatabaseName, &store.UpdateDBSchemaMessage{Config: databaseConfig}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
-	return connect.NewResponse(convertDatabaseConfig(instance, database, databaseConfig)), nil
+	return convertDatabaseConfig(instance, database, databaseConfig), nil
 }
 
 func convertDatabaseConfig(instance *store.InstanceMessage, database *store.DatabaseMessage, config *storepb.DatabaseConfig) *v1pb.DatabaseCatalog {

@@ -25,7 +25,7 @@ afterEach(() => {
 
 function expectResponseCommand(action: Element) {
   expect(action).toHaveClass("h-auto", "min-h-7", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5");
-  expect(action).not.toHaveClass("h-7", "h-9", "min-h-9", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2");
+  expect(action).not.toHaveClass("h-7", "h-8", "min-h-8", "px-3", "py-1.5", "text-compact", "leading-5", "gap-2");
 }
 
 function expectTrailingIcon(action: Element, iconClass: string) {

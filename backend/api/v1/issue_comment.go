@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -16,11 +16,11 @@ import (
 // Only new roots require a current spec; replies may reference a deleted spec.
 func (s *IssueService) validateStatementAnchorSpec(ctx context.Context, issue *store.IssueMessage, anchor *v1pb.StatementAnchor) error {
 	if issue.PlanUID == nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("statement_anchor requires an issue with a plan"))
+		return connect.NewError(connect.CodeInvalidArgument, "statement_anchor requires an issue with a plan")
 	}
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{ProjectID: issue.ProjectID, UID: issue.PlanUID})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get plan"))
+		return connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan != nil {
 		for _, spec := range plan.Config.GetSpecs() {
@@ -28,24 +28,24 @@ func (s *IssueService) validateStatementAnchorSpec(ctx context.Context, issue *s
 				continue
 			}
 			if spec.GetChangeDatabaseConfig() == nil {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("statement_anchor.spec %q does not have a statement-bearing configuration", anchor.Spec))
+				return connect.Errorf(connect.CodeInvalidArgument, "statement_anchor.spec %q does not have a statement-bearing configuration", anchor.Spec)
 			}
 			return nil
 		}
 	}
-	return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("statement_anchor.spec %q is not a spec of the issue's plan", anchor.Spec))
+	return connect.Errorf(connect.CodeInvalidArgument, "statement_anchor.spec %q is not a spec of the issue's plan", anchor.Spec)
 }
 
 func (s *IssueService) validateStatementAnchor(ctx context.Context, issue *store.IssueMessage, anchor *v1pb.StatementAnchor) error {
 	sheet, err := s.store.GetSheetForProject(ctx, issue.ProjectID, anchor.SheetSha256, true)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get anchor sheet"))
+		return connect.Errorf(connect.CodeInternal, "failed to get anchor sheet: %v", err).WithCause(err)
 	}
 	if sheet == nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("statement_anchor.sheet_sha256 %q is not a sheet of project %s", anchor.SheetSha256, issue.ProjectID))
+		return connect.Errorf(connect.CodeInvalidArgument, "statement_anchor.sheet_sha256 %q is not a sheet of project %s", anchor.SheetSha256, issue.ProjectID)
 	}
 	if err := validateStatementAnchorBounds(anchor, sheet.Statement); err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return nil
 }
@@ -91,7 +91,7 @@ func issueCommentError(err error) error {
 		code = connect.CodeFailedPrecondition
 	default:
 	}
-	return connect.NewError(code, err)
+	return connect.NewError(code, err.Error()).WithCause(err)
 }
 
 func convertToStoreThreadState(state v1pb.IssueComment_ThreadState) (store.ThreadState, error) {
@@ -101,6 +101,6 @@ func convertToStoreThreadState(state v1pb.IssueComment_ThreadState) (store.Threa
 	case v1pb.IssueComment_RESOLVED:
 		return store.ThreadStateResolved, nil
 	default:
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.New("thread_state must be OPEN or RESOLVED"))
+		return "", connect.NewError(connect.CodeInvalidArgument, "thread_state must be OPEN or RESOLVED")
 	}
 }

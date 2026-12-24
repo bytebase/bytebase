@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
@@ -141,11 +141,11 @@ func TestImportParallelOrderingAndOutcomes(t *testing.T) {
 			}
 			return &importTarget{engine: v1pb.Engine_POSTGRES, vendor: v1pb.Vendor_NEON, dataSource: &v1pb.DataSource{Host: "ep.neon.tech"}}, nil
 		},
-		create: func(_ context.Context, req *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
-			if !req.Msg.ValidateOnly && req.Msg.InstanceId == "three" {
+		create: func(_ context.Context, req *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
+			if !req.ValidateOnly && req.InstanceId == "three" {
 				return nil, instanceWriteError(&store.InstanceCommitError{Err: errors.New("commit response lost")})
 			}
-			return connect.NewResponse(&v1pb.Instance{Name: "instances/" + req.Msg.InstanceId}), nil
+			return &v1pb.Instance{Name: "instances/" + req.InstanceId}, nil
 		},
 	}
 	done := make(chan []*v1pb.InstanceImportResult, 1)
@@ -208,12 +208,12 @@ func TestImportBuildsInstanceFromResolvedSource(t *testing.T) {
 			resolve: func(context.Context, *v1pb.InstanceImport) (*importTarget, error) {
 				return &importTarget{engine: v1pb.Engine_POSTGRES, vendor: v1pb.Vendor_NEON, dataSource: &v1pb.DataSource{Id: "admin", Host: "ep.example.com", Username: "owner"}}, nil
 			},
-			create: func(_ context.Context, req *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
-				instance := req.Msg.Instance
+			create: func(_ context.Context, req *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
+				instance := req.Instance
 				require.Equal(t, v1pb.Engine_POSTGRES, instance.Engine)
 				require.Equal(t, v1pb.Vendor_NEON, instance.Vendor)
 				require.Equal(t, activation, instance.Activation)
-				if req.Msg.InstanceId == "one" {
+				if req.InstanceId == "one" {
 					require.Equal(t, "environments/prod", instance.GetEnvironment())
 					require.Equal(t, "https://console.example.com", instance.ExternalLink)
 					require.Equal(t, 6*time.Hour, instance.SyncInterval.AsDuration())
@@ -221,10 +221,10 @@ func TestImportBuildsInstanceFromResolvedSource(t *testing.T) {
 					require.Nil(t, instance.SyncInterval)
 				}
 				require.Equal(t, "ep.example.com", instance.DataSources[0].Host)
-				if !req.Msg.ValidateOnly {
+				if !req.ValidateOnly {
 					created.Add(1)
 				}
-				return connect.NewResponse(&v1pb.Instance{Name: "instances/" + req.Msg.InstanceId, Activation: instance.Activation}), nil
+				return &v1pb.Instance{Name: "instances/" + req.InstanceId, Activation: instance.Activation}, nil
 			},
 		}
 		results := runImport(context.Background(), neonImportRequest(entry, neonImportEntry("two", "two")), activation, operations)
@@ -271,8 +271,7 @@ func TestImportInstanceFieldRoles(t *testing.T) {
 }
 
 func TestImportEntryErrorModel(t *testing.T) {
-	connectionFailure := connect.NewError(connect.CodeInvalidArgument, errors.New("failed to connect to database: password authentication failed for user \"owner\""))
-	connectionFailure.Meta().Set(connectionCategoryHeader, connectionCategoryAuthFailed)
+	connectionFailure := newConnectionTestError(connect.CodeInvalidArgument, errors.New("password authentication failed for user \"owner\""), "failed to connect to database")
 	for _, tc := range []struct {
 		name string
 		// The validation pass fails when validate is set; otherwise the create pass does.
@@ -284,35 +283,35 @@ func TestImportEntryErrorModel(t *testing.T) {
 		metadata map[string]string
 	}{
 		{name: "connection test", validate: true, err: connectionFailure, code: connect.CodeFailedPrecondition, reason: reasonInstanceConnectionFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED, metadata: map[string]string{"category": connectionCategoryAuthFailed}},
-		{name: "settings rejected", validate: true, err: connect.NewError(connect.CodeInvalidArgument, errors.New("invalid label")), code: connect.CodeInvalidArgument, reason: reasonInstanceSettingsInvalid, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "environment missing", validate: true, err: connect.NewError(connect.CodeNotFound, &environmentNotFoundError{id: "nope"}), code: connect.CodeInvalidArgument, reason: reasonInstanceSettingsInvalid, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "destination deleted", validate: true, err: connect.NewError(connect.CodeNotFound, errors.New("project not found")), code: connect.CodeNotFound, reason: reasonDestinationNotFound, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "validation hit a server error", validate: true, err: connect.NewError(connect.CodeInternal, errors.New("metadata read failed")), code: connect.CodeInternal, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "canceled during validation", validate: true, err: connect.NewError(connect.CodeCanceled, context.Canceled), code: connect.CodeCanceled, reason: reasonRequestCanceled, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "settings rejected", validate: true, err: connect.NewError(connect.CodeInvalidArgument, "invalid label"), code: connect.CodeInvalidArgument, reason: reasonInstanceSettingsInvalid, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "environment missing", validate: true, err: connect.NewError(connect.CodeNotFound, "environment not found").WithCause(&environmentNotFoundError{id: "nope"}), code: connect.CodeInvalidArgument, reason: reasonInstanceSettingsInvalid, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "destination deleted", validate: true, err: connect.NewError(connect.CodeNotFound, "project not found"), code: connect.CodeNotFound, reason: reasonDestinationNotFound, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "validation hit a server error", validate: true, err: connect.NewError(connect.CodeInternal, "metadata read failed"), code: connect.CodeInternal, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "canceled during validation", validate: true, err: connect.NewError(connect.CodeCanceled, context.Canceled.Error()).WithCause(context.Canceled), code: connect.CodeCanceled, reason: reasonRequestCanceled, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{
 			name: "instance limit",
 			err:  instanceWriteError(&store.CapacityError{Resource: store.CapacityInstances, Count: 10, Limit: 10, Increase: 1}),
 			code: connect.CodeResourceExhausted, reason: reasonInstanceLimitExceeded, outcome: v1pb.InstanceImportFailure_NOT_CREATED,
 			metadata: map[string]string{"resource": "instances", "count": "10", "limit": "10", "increase": "1"},
 		},
-		{name: "instance ID taken", err: connect.NewError(connect.CodeAlreadyExists, errors.New("exists")), code: connect.CodeAlreadyExists, reason: reasonInstanceIDExists, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "instance ID taken", err: connect.NewError(connect.CodeAlreadyExists, "exists"), code: connect.CodeAlreadyExists, reason: reasonInstanceIDExists, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "activation limit", err: instanceWriteError(&store.CapacityError{Resource: store.CapacityActivatedInstances, Count: 3, Limit: 3, Increase: 1}), code: connect.CodeResourceExhausted, reason: reasonInstanceLimitExceeded, outcome: v1pb.InstanceImportFailure_NOT_CREATED, metadata: map[string]string{"resource": "activatedInstances", "count": "3", "limit": "3", "increase": "1"}},
 		{name: "policy unavailable before commit", err: instanceWriteError(enterprise.ErrPolicyUnavailable), code: connect.CodeUnavailable, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "insert failed", err: instanceWriteError(errors.New("owner")), code: connect.CodeInternal, reason: reasonInstanceValidationFailed, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
-		{name: "canceled before commit", err: connect.NewError(connect.CodeCanceled, context.Canceled), code: connect.CodeCanceled, reason: reasonRequestCanceled, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
+		{name: "canceled before commit", err: connect.NewError(connect.CodeCanceled, context.Canceled.Error()).WithCause(context.Canceled), code: connect.CodeCanceled, reason: reasonRequestCanceled, outcome: v1pb.InstanceImportFailure_NOT_CREATED},
 		{name: "commit response lost", err: instanceWriteError(&store.InstanceCommitError{Err: errors.New("connection reset")}), code: connect.CodeInternal, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
-		{name: "deadline during commit", err: connect.NewError(connect.CodeDeadlineExceeded, &store.InstanceCommitError{Err: context.DeadlineExceeded}), code: connect.CodeDeadlineExceeded, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
+		{name: "deadline during commit", err: connect.NewError(connect.CodeDeadlineExceeded, "commit timed out").WithCause(&store.InstanceCommitError{Err: context.DeadlineExceeded}), code: connect.CodeDeadlineExceeded, reason: reasonInstanceCreationFailed, outcome: v1pb.InstanceImportFailure_UNKNOWN},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			operations := importOperations{
 				resolve: func(context.Context, *v1pb.InstanceImport) (*importTarget, error) {
 					return &importTarget{dataSource: &v1pb.DataSource{}}, nil
 				},
-				create: func(_ context.Context, req *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
-					if req.Msg.ValidateOnly == tc.validate {
+				create: func(_ context.Context, req *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
+					if req.ValidateOnly == tc.validate {
 						return nil, tc.err
 					}
-					return connect.NewResponse(&v1pb.Instance{}), nil
+					return &v1pb.Instance{}, nil
 				},
 			}
 			failure := runImport(context.Background(), neonImportRequest(neonImportEntry("one", "one")), true, operations)[0].GetFailure()
@@ -331,14 +330,14 @@ func TestImportEntryErrorModel(t *testing.T) {
 }
 
 func TestImportDestinationError(t *testing.T) {
-	missing := importDestinationError(connect.NewError(connect.CodeNotFound, errors.New("project \"projects/gone\" not found")))
+	missing := importDestinationError(connect.NewError(connect.CodeNotFound, "project \"projects/gone\" not found"))
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(missing))
 	require.Equal(t, reasonDestinationNotFound, statusErrorInfo(t, importStatus(missing)).Reason)
 
-	malformed := importDestinationError(connect.NewError(connect.CodeInvalidArgument, errors.New("invalid instance parent")))
+	malformed := importDestinationError(connect.NewError(connect.CodeInvalidArgument, "invalid instance parent"))
 	require.Equal(t, []string{"parent"}, violatedFields(t, malformed))
 
-	internal := connect.NewError(connect.CodeInternal, errors.New("store failure"))
+	internal := connect.NewError(connect.CodeInternal, "store failure")
 	require.Same(t, internal, importDestinationError(internal))
 }
 
@@ -368,13 +367,13 @@ func TestCreateInstanceRejectsMissingEnvironment(t *testing.T) {
 	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Workspace: "default", Name: storepb.SettingName_ENVIRONMENT, Value: &storepb.EnvironmentSetting{Environments: []*storepb.EnvironmentSetting_Environment{{Id: "prod", Title: "Prod"}}}})
 	require.NoError(t, err)
 	service := &InstanceService{store: stores, profile: &config.Profile{}, licenseService: newInstanceServiceTestLicenseService(t, stores)}
-	request := func(id, environment string) *connect.Request[v1pb.CreateInstanceRequest] {
-		return connect.NewRequest(&v1pb.CreateInstanceRequest{InstanceId: id, Instance: &v1pb.Instance{
+	request := func(id, environment string) *v1pb.CreateInstanceRequest {
+		return &v1pb.CreateInstanceRequest{InstanceId: id, Instance: &v1pb.Instance{
 			Title:       id,
 			Engine:      v1pb.Engine_POSTGRES,
 			Environment: new(environment),
 			DataSources: []*v1pb.DataSource{{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "db.example.com"}},
-		}})
+		}}
 	}
 
 	_, err = service.createInstanceWithSync(ctx, request("missing-env", "environments/nope"), false)
@@ -387,11 +386,11 @@ func TestCreateInstanceRejectsMissingEnvironment(t *testing.T) {
 
 	created, err := service.createInstanceWithSync(ctx, request("known-env", "environments/prod"), false)
 	require.NoError(t, err)
-	require.Equal(t, "environments/prod", created.Msg.GetEnvironment())
+	require.Equal(t, "environments/prod", created.GetEnvironment())
 
 	unset, err := service.createInstanceWithSync(ctx, request("no-env", ""), false)
 	require.NoError(t, err)
-	require.Empty(t, unset.Msg.GetEnvironment())
+	require.Empty(t, unset.GetEnvironment())
 }
 
 func TestSampleQuotaFailureStatus(t *testing.T) {
@@ -434,23 +433,23 @@ func TestSignedInstanceCapacityBypassesStalePolicy(t *testing.T) {
 			policy, err := service.licenseService.FeaturePolicy(ctx, tc.name)
 			require.NoError(t, err)
 			require.Equal(t, 2, policy.InstanceLimit)
-			_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("first")), false)
+			_, err = service.createInstanceWithSync(ctx, instanceCapacityRequest("first"), false)
 			require.NoError(t, err)
 
 			setLimit(1)
-			_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("second")), false)
+			_, err = service.createInstanceWithSync(ctx, instanceCapacityRequest("second"), false)
 			require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 			policy, err = service.licenseService.FeaturePolicy(ctx, tc.name)
 			require.NoError(t, err)
 			require.Equal(t, 1, policy.InstanceLimit)
 			setLimit(2)
-			_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("second")), false)
+			_, err = service.createInstanceWithSync(ctx, instanceCapacityRequest("second"), false)
 			require.NoError(t, err)
 			setLimit(1)
-			_, err = service.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+			_, err = service.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 				Instance:   &v1pb.Instance{Name: "instances/second", Title: "Renamed"},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-			}))
+			})
 			require.NoError(t, err)
 			_, err = service.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: tc.name, ResourceID: new("second"), Deleted: new(true)})
 			require.NoError(t, err)
@@ -477,25 +476,25 @@ func TestCloudInstanceCapacity(t *testing.T) {
 		if i%2 == 0 {
 			req.Parent = new("projects/project-a")
 		}
-		_, err := service.createInstanceWithSync(ctx, connect.NewRequest(req), false)
+		_, err := service.createInstanceWithSync(ctx, req, false)
 		require.NoError(t, err)
 	}
 	_, err = db.ExecContext(ctx, `UPDATE project SET deleted = TRUE WHERE resource_id = 'project-a' AND workspace = 'cloud'`)
 	require.NoError(t, err)
-	_, err = service.createInstanceWithSync(ctx, connect.NewRequest(instanceCapacityRequest("excess")), false)
+	_, err = service.createInstanceWithSync(ctx, instanceCapacityRequest("excess"), false)
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 	info := statusErrorInfo(t, importStatus(err))
 	require.Equal(t, "CAPACITY_EXCEEDED", info.Reason)
 	require.Equal(t, map[string]string{"resource": "instances", "count": "10", "limit": "10", "increase": "1"}, info.Metadata)
 	projects := &ProjectService{store: stores}
-	_, err = projects.UndeleteProject(ctx, connect.NewRequest(&v1pb.UndeleteProjectRequest{Name: "projects/project-a"}))
+	_, err = projects.UndeleteProject(ctx, &v1pb.UndeleteProjectRequest{Name: "projects/project-a"})
 	require.NoError(t, err)
 
 	missing := instanceCapacityRequest("missing").Instance
 	missing.Name = "instances/missing"
-	_, err = service.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+	_, err = service.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 		Instance: missing, AllowMissing: true, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
+	})
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: "cloud", ResourceID: new("instance-1"), Deleted: new(true)})
 	require.NoError(t, err)
@@ -505,10 +504,10 @@ func TestCloudInstanceCapacity(t *testing.T) {
 				Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "ep.neon.tech", UseSsl: true, VerifyTlsCertificate: true,
 			}}, nil
 		},
-		create: func(ctx context.Context, req *connect.Request[v1pb.CreateInstanceRequest]) (*connect.Response[v1pb.Instance], error) {
-			if req.Msg.ValidateOnly {
+		create: func(ctx context.Context, req *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
+			if req.ValidateOnly {
 				// Bypass only the remote connection test; register against real metadata.
-				return connect.NewResponse(req.Msg.Instance), nil
+				return req.Instance, nil
 			}
 			return service.createInstanceWithSync(ctx, req, false)
 		},
@@ -528,7 +527,7 @@ func TestCloudInstanceCapacity(t *testing.T) {
 		require.Equal(t, info.Metadata, detail.Metadata)
 	}
 	require.Equal(t, 1, imported)
-	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: "instances/instance-1"}))
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: "instances/instance-1"})
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 	count, err := stores.CountActiveInstances(ctx, "cloud")
 	require.NoError(t, err)
@@ -553,25 +552,25 @@ func TestInstanceGrowthPolicyUnavailable(t *testing.T) {
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, true, "")
 	require.NoError(t, err)
 	service := &InstanceService{store: stores, profile: &config.Profile{SaaS: true}, licenseService: licenses}
-	_, err = service.ImportInstances(ctx, connect.NewRequest(neonImportRequest(neonImportEntry("one", "branch"))))
+	_, err = service.ImportInstances(ctx, neonImportRequest(neonImportEntry("one", "branch")))
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	request.InstanceId = "another"
-	_, err = service.CreateInstance(ctx, connect.NewRequest(request))
+	_, err = service.CreateInstance(ctx, request)
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	patch := &v1pb.UpdateInstanceRequest{
 		Instance:   &v1pb.Instance{Name: "instances/test", Title: "Updated"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
 	}
-	_, err = service.UpdateInstance(ctx, connect.NewRequest(patch))
+	_, err = service.UpdateInstance(ctx, patch)
 	require.NoError(t, err)
 	patch.UpdateMask.Paths = []string{"activation"}
-	_, err = service.UpdateInstance(ctx, connect.NewRequest(patch))
+	_, err = service.UpdateInstance(ctx, patch)
 	require.NoError(t, err)
 	patch.Instance.Activation = true
-	_, err = service.UpdateInstance(ctx, connect.NewRequest(patch))
+	_, err = service.UpdateInstance(ctx, patch)
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	_, err = stores.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: "unknown", ResourceID: new("test"), Deleted: new(true)})
 	require.NoError(t, err)
-	_, err = service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: "instances/test"}))
+	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: "instances/test"})
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 }

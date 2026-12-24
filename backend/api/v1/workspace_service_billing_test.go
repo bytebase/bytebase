@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	stripego "github.com/stripe/stripe-go/v87"
@@ -186,7 +186,7 @@ func TestDeleteCloudWorkspaceBilling(t *testing.T) {
 				billing := NewSubscriptionService(profile, stores, licenses)
 				row, err := stores.GetSubscriptionByWorkspace(ctx, tc.id)
 				require.NoError(t, err)
-				_, err = billing.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: row.Etag}))
+				_, err = billing.CancelPurchase(ctx, &v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: row.Etag})
 				if tc.wantErr == 0 {
 					require.NoError(t, err)
 				} else {
@@ -201,7 +201,7 @@ func TestDeleteCloudWorkspaceBilling(t *testing.T) {
 				require.Equal(t, edit.CloudOrder.Buyer, row.Payload.CloudOrder.Buyer)
 				require.Equal(t, edit.PreviousCloudOrder.Id, row.Payload.PreviousCloudOrder.Id)
 			}
-			_, err = s.DeleteWorkspace(ctx, connect.NewRequest(&v1pb.DeleteWorkspaceRequest{Name: common.FormatWorkspace(tc.id)}))
+			_, err = newWorkspaceClient(s).DeleteWorkspace(ctx, &v1pb.DeleteWorkspaceRequest{Name: common.FormatWorkspace(tc.id)})
 			require.Equal(t, tc.wantCalls, calls.Load())
 			if tc.wantErr != 0 {
 				require.Equal(t, tc.wantErr, connect.CodeOf(err))

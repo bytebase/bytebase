@@ -80,7 +80,7 @@ function Switch({
     >
       <BaseSwitch.Thumb
         className={cn(
-          "block rounded-full bg-background shadow-sm transition-transform",
+          "block rounded-full bg-background transition-transform",
           sizeClasses.thumb
         )}
       />

@@ -931,7 +931,7 @@ function SingleResultViewInner({
               {/* Floating buttons */}
               <div className="absolute bottom-2 right-4 flex items-end gap-x-2">
                 {searchCandidateRowIndexes.length > 0 && (
-                  <div className="flex flex-row gap-x-2 border shadow rounded-sm bg-background py-1 px-2">
+                  <div className="flex flex-row gap-x-2 border rounded-sm bg-background py-1 px-2">
                     <Button
                       size="sm"
                       appearance="secondary"
@@ -966,11 +966,11 @@ function SingleResultViewInner({
 
                 <div className="flex flex-col gap-y-2 result-scroll-buttons">
                   <Tooltip content={t("sql-editor.scroll-to-top")}>
-                    <div className="rounded-full shadow bg-background">
+                    <div className="rounded-full bg-background">
                       <Button
                         size="md"
                         appearance="secondary"
-                        className="w-9 p-0 rounded-full"
+                        className="w-8 p-0 rounded-full"
                         onClick={() => scrollToRow(0)}
                       >
                         <ArrowUpIcon className="size-4" />
@@ -978,11 +978,11 @@ function SingleResultViewInner({
                     </div>
                   </Tooltip>
                   <Tooltip content={t("sql-editor.scroll-to-bottom")}>
-                    <div className="rounded-full shadow bg-background">
+                    <div className="rounded-full bg-background">
                       <Button
                         size="md"
                         appearance="secondary"
-                        className="w-9 p-0 rounded-full"
+                        className="w-8 p-0 rounded-full"
                         onClick={() => scrollToRow(rows.length - 1)}
                       >
                         <ArrowDownIcon className="size-4" />

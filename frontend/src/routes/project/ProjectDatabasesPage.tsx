@@ -702,6 +702,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
     <ProjectPageLayout>
       <ProjectPageToolbar className="flex-col items-start gap-2 sm:flex-row sm:items-end">
         <AdvancedSearch
+          className="sm:grow sm:basis-64"
           params={searchParams}
           onParamsChange={setSearchParams}
           placeholder={t("database.filter-database")}

@@ -14,10 +14,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 
@@ -75,7 +76,7 @@ func (m *confirmingQueryMock) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	m.queries = append(m.queries, queryCall{Statement: body.Statement, Confirmed: confirmed})
 	m.mu.Unlock()
 	if (!confirmed || m.refusesConfirmed) && strings.HasPrefix(body.Statement, "INSERT") {
-		_ = connect.NewErrorWriter().Write(w, r, confirmationRequiredError(m.environment, body.Schema))
+		_ = connecthttp.NewErrorWriter().Write(w, r, confirmationRequiredError(m.environment, body.Schema))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -104,13 +105,13 @@ func (m *confirmingQueryMock) calls() []queryCall {
 // confirmationRequiredError is SQLService/Query's refusal of an unconfirmed
 // possible write.
 func confirmationRequiredError(environment, schema string) error {
-	err := connect.NewError(connect.CodeFailedPrecondition, errors.New("this statement may write"))
-	if detail, detailErr := connect.NewErrorDetail(&errdetails.ErrorInfo{
+	err := connect.NewError(connect.CodeFailedPrecondition, "this statement may write")
+	if detail, detailErr := connectproto.NewErrorDetail(&errdetails.ErrorInfo{
 		Reason:   auth.MCPConfirmationReason,
 		Domain:   auth.MCPConfirmationDomain,
 		Metadata: map[string]string{"environment": environment, "schema": schema},
 	}); detailErr == nil {
-		err.AddDetail(detail)
+		err = err.WithDetail(detail)
 	}
 	return err
 }
@@ -702,20 +703,19 @@ func TestConfirmationRequiredIn(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Connect-Protocol-Version", "1")
 		recorder := httptest.NewRecorder()
-		require.NoError(t, connect.NewErrorWriter().Write(recorder, req, err))
+		require.NoError(t, connecthttp.NewErrorWriter().Write(recorder, req, err))
 		return recorder.Body.Bytes()
 	}
 	require.Equal(t, &confirmationRequired{environment: "prod", schema: "app"}, confirmationRequiredIn(body(confirmationRequiredError("prod", "app"))))
-	require.Nil(t, confirmationRequiredIn(body(connect.NewError(connect.CodeFailedPrecondition, errors.New("another refusal")))))
+	require.Nil(t, confirmationRequiredIn(body(connect.NewError(connect.CodeFailedPrecondition, "another refusal"))))
 
 	for _, info := range []*errdetails.ErrorInfo{
 		{Reason: "OTHER", Domain: auth.MCPConfirmationDomain},
 		{Reason: auth.MCPConfirmationReason, Domain: "example.com"},
 	} {
-		other := connect.NewError(connect.CodeFailedPrecondition, errors.New("another refusal"))
-		detail, err := connect.NewErrorDetail(info)
+		detail, err := connectproto.NewErrorDetail(info)
 		require.NoError(t, err)
-		other.AddDetail(detail)
+		other := connect.NewError(connect.CodeFailedPrecondition, "another refusal").WithDetail(detail)
 		require.Nil(t, confirmationRequiredIn(body(other)), "%s from %s", info.GetReason(), info.GetDomain())
 	}
 }

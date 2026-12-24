@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -40,20 +40,20 @@ func NewSavedQueryService(store *store.Store, iamManager *iam.Manager) *SavedQue
 // project to be active when it validates the insert.
 func (s *SavedQueryService) CreateSavedQuery(
 	ctx context.Context,
-	req *connect.Request[v1pb.CreateSavedQueryRequest],
-) (*connect.Response[v1pb.SavedQuery], error) {
-	request := req.Msg
+	req *v1pb.CreateSavedQueryRequest,
+) (*v1pb.SavedQuery, error) {
+	request := req
 	if request.SavedQuery == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("saved query must be set"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "saved query must be set")
 	}
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	projectResourceID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// Resource resolution returns archived projects (GetProject reports a
@@ -64,10 +64,10 @@ func (s *SavedQueryService) CreateSavedQuery(
 		ResourceID: &projectResourceID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %q", projectResourceID))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project %q: %v", projectResourceID, err).WithCause(err)
 	}
 	if project == nil || project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectResourceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectResourceID)
 	}
 
 	// The interceptor already checked bb.savedQueries.create, but it evaluates
@@ -87,32 +87,32 @@ func (s *SavedQueryService) CreateSavedQuery(
 	}
 	folder, err := store.NormalizeSavedQueryFolder(request.SavedQuery.Folder)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	savedQuery, err := s.store.CreateSavedQuery(ctx, convertToStoreSavedQueryMessage(projectResourceID, database, user.Email, folder, request.SavedQuery))
 	if err != nil {
 		if common.ErrorCode(err) == common.NotFound {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Wrapf(err, "project %q not found", projectResourceID))
+			return nil, connect.Errorf(connect.CodeNotFound, "project %q not found: %v", projectResourceID, err).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to create saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create saved query: %v", err)
 	}
-	return connect.NewResponse(convertToAPISavedQuery(savedQuery)), nil
+	return convertToAPISavedQuery(savedQuery), nil
 }
 
 // GetSavedQuery returns the requested saved query with its full content —
 // only Search truncates.
 func (s *SavedQueryService) GetSavedQuery(
 	ctx context.Context,
-	req *connect.Request[v1pb.GetSavedQueryRequest],
-) (*connect.Response[v1pb.SavedQuery], error) {
-	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(req.Msg.Name)
+	req *v1pb.GetSavedQueryRequest,
+) (*v1pb.SavedQuery, error) {
+	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	savedQuery, err := s.store.GetSavedQuery(ctx, &store.FindSavedQueryMessage{
 		ProjectIDs:     []string{projectID},
@@ -122,10 +122,10 @@ func (s *SavedQueryService) GetSavedQuery(
 		PrincipalEmail: user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err)
 	}
 	if savedQuery == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	canGet, err := s.hasSavedQueryPermission(ctx, user, savedQuery, permission.SavedQueriesGet)
@@ -135,26 +135,26 @@ func (s *SavedQueryService) GetSavedQuery(
 	if !canGet {
 		// Same answer as a name that does not exist: a saved query the caller
 		// cannot read must not be probeable, by existence or by title.
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	v1pbSavedQuery := convertToAPISavedQuery(savedQuery)
-	return connect.NewResponse(v1pbSavedQuery), nil
+	return v1pbSavedQuery, nil
 }
 
 // ListSavedQueries returns a list of saved queries.
 func (s *SavedQueryService) ListSavedQueries(
 	ctx context.Context,
-	req *connect.Request[v1pb.ListSavedQueriesRequest],
-) (*connect.Response[v1pb.ListSavedQueriesResponse], error) {
-	request := req.Msg
+	req *v1pb.ListSavedQueriesRequest,
+) (*v1pb.ListSavedQueriesResponse, error) {
+	request := req
 	if request.PageSize < 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("page size must be non-negative: %d", request.PageSize))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "page size must be non-negative: %d", request.PageSize)
 	}
 
 	projectID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	projectIDs := []string{projectID}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -164,7 +164,7 @@ func (s *SavedQueryService) ListSavedQueries(
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	// Same source re-check as CreateSavedQuery: bb.savedQueries.list reads
@@ -185,11 +185,11 @@ func (s *SavedQueryService) ListSavedQueries(
 
 	filterQ, err := store.GetListSavedQueryFilter(request.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	orderByKeys, err := store.GetSavedQueryOrders(request.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	savedQueryList, err := s.store.ListSavedQueries(ctx, &store.FindSavedQueryMessage{
@@ -207,14 +207,14 @@ func (s *SavedQueryService) ListSavedQueries(
 		OrderByKeys: orderByKeys,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list saved queries: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list saved queries: %v", err)
 	}
 
 	var nextPageToken string
 	if len(savedQueryList) == limitPlusOne {
 		savedQueryList = savedQueryList[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 	}
 
@@ -223,30 +223,30 @@ func (s *SavedQueryService) ListSavedQueries(
 		v1pbSavedQuery := convertToAPISavedQuery(savedQuery)
 		v1pbSavedQueries = append(v1pbSavedQueries, v1pbSavedQuery)
 	}
-	return connect.NewResponse(&v1pb.ListSavedQueriesResponse{
+	return &v1pb.ListSavedQueriesResponse{
 		SavedQueries:  v1pbSavedQueries,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // SearchSavedQueryFolders returns the caller's saved query folder paths in a
 // project, including every ancestor prefix.
 func (s *SavedQueryService) SearchSavedQueryFolders(
 	ctx context.Context,
-	req *connect.Request[v1pb.SearchSavedQueryFoldersRequest],
-) (*connect.Response[v1pb.SearchSavedQueryFoldersResponse], error) {
-	request := req.Msg
+	req *v1pb.SearchSavedQueryFoldersRequest,
+) (*v1pb.SearchSavedQueryFoldersResponse, error) {
+	request := req
 	projectID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if projectID == "-" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`SearchSavedQueryFolders does not support parent "projects/-"`))
+		return nil, connect.NewError(connect.CodeInvalidArgument, `SearchSavedQueryFolders does not support parent "projects/-"`)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	// Folders inherit the rows' read rule, exactly as SearchSavedQueries does.
 	members, access, err := s.searchScope(ctx, user, projectID)
@@ -256,7 +256,7 @@ func (s *SavedQueryService) SearchSavedQueryFolders(
 
 	filterQ, err := store.GetSearchSavedQueryFilter(ctx, s.store, user.Email, members, request.Filter, false /* allowTitleContains */)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// The filter is what splits My (creator == me) from Shared (shared ==
@@ -266,7 +266,7 @@ func (s *SavedQueryService) SearchSavedQueryFolders(
 	// about.
 	paths, err := s.store.ListSavedQueryFolderPaths(ctx, common.GetWorkspaceIDFromContext(ctx), projectID, user.Email, access, filterQ)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to search saved query folders: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to search saved query folders: %v", err)
 	}
 
 	// Expand every ancestor prefix so the tree can render intermediate
@@ -284,28 +284,28 @@ func (s *SavedQueryService) SearchSavedQueryFolders(
 	}
 	slices.Sort(folders)
 
-	return connect.NewResponse(&v1pb.SearchSavedQueryFoldersResponse{
+	return &v1pb.SearchSavedQueryFoldersResponse{
 		Folders: folders,
-	}), nil
+	}, nil
 }
 
 // SearchSavedQueries returns a list of saved queries based on the search filters.
 func (s *SavedQueryService) SearchSavedQueries(
 	ctx context.Context,
-	req *connect.Request[v1pb.SearchSavedQueriesRequest],
-) (*connect.Response[v1pb.SearchSavedQueriesResponse], error) {
-	request := req.Msg
+	req *v1pb.SearchSavedQueriesRequest,
+) (*v1pb.SearchSavedQueriesResponse, error) {
+	request := req
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	projectID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if projectID == "-" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`SearchSavedQueries does not support parent "projects/-"`))
+		return nil, connect.NewError(connect.CodeInvalidArgument, `SearchSavedQueries does not support parent "projects/-"`)
 	}
 	// Search returns the saved queries the caller can read, the same rule as
 	// GetSavedQuery.
@@ -314,7 +314,7 @@ func (s *SavedQueryService) SearchSavedQueries(
 		return nil, err
 	}
 	if request.PageSize < 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("page size cannot be negative"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "page size cannot be negative")
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
@@ -344,18 +344,18 @@ func (s *SavedQueryService) SearchSavedQueries(
 
 	filterQ, err := store.GetSearchSavedQueryFilter(ctx, s.store, user.Email, members, request.Filter, true /* allowTitleContains */)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	savedQueryFind.FilterQ = filterQ
 
 	savedQueryList, err := s.store.ListSavedQueries(ctx, savedQueryFind)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list saved queries: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list saved queries: %v", err)
 	}
 	nextPageToken := ""
 	if len(savedQueryList) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate next page token: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to generate next page token: %v", err)
 		}
 		savedQueryList = savedQueryList[:offset.limit]
 	}
@@ -364,38 +364,38 @@ func (s *SavedQueryService) SearchSavedQueries(
 	for _, savedQuery := range savedQueryList {
 		v1pbSavedQueries = append(v1pbSavedQueries, convertToAPISavedQuery(savedQuery))
 	}
-	return connect.NewResponse(&v1pb.SearchSavedQueriesResponse{
+	return &v1pb.SearchSavedQueriesResponse{
 		SavedQueries:  v1pbSavedQueries,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // UpdateSavedQuery updates a saved query.
 func (s *SavedQueryService) UpdateSavedQuery(
 	ctx context.Context,
-	req *connect.Request[v1pb.UpdateSavedQueryRequest],
-) (*connect.Response[v1pb.SavedQuery], error) {
-	request := req.Msg
+	req *v1pb.UpdateSavedQueryRequest,
+) (*v1pb.SavedQuery, error) {
+	request := req
 	if request.SavedQuery == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("saved query cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "saved query cannot be empty")
 	}
 	// An empty mask would touch nothing yet still return the full saved query
 	// — a read in update's clothing, which an update-only role must not get.
 	if request.UpdateMask == nil || len(request.UpdateMask.Paths) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask must name at least one field"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update mask must name at least one field")
 	}
 	if request.SavedQuery.Name == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("saved query name cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "saved query name cannot be empty")
 	}
 
 	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(request.SavedQuery.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	savedQuery, err := s.store.GetSavedQuery(ctx, &store.FindSavedQueryMessage{
 		ProjectIDs:     []string{projectID},
@@ -404,17 +404,17 @@ func (s *SavedQueryService) UpdateSavedQuery(
 		PrincipalEmail: user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err)
 	}
 	if savedQuery == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 	canUpdate, err := s.hasSavedQueryPermission(ctx, user, savedQuery, permission.SavedQueriesUpdate)
 	if err != nil {
 		return nil, err
 	}
 	if !canUpdate {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	savedQueryPatch := &store.PatchSavedQueryMessage{
@@ -431,7 +431,7 @@ func (s *SavedQueryService) UpdateSavedQuery(
 		case "folder":
 			folder, err := store.NormalizeSavedQueryFolder(request.SavedQuery.Folder)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
 			savedQueryPatch.Folder = &folder
 		case "database":
@@ -453,11 +453,11 @@ func (s *SavedQueryService) UpdateSavedQuery(
 				savedQueryPatch.Database = &database
 			}
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %q", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %q", path)
 		}
 	}
 	if err := s.store.PatchSavedQuery(ctx, savedQueryPatch); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to update saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update saved query: %v", err)
 	}
 
 	savedQuery, err = s.store.GetSavedQuery(ctx, &store.FindSavedQueryMessage{
@@ -471,28 +471,28 @@ func (s *SavedQueryService) UpdateSavedQuery(
 		LoadFull: true,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err)
 	}
 	if savedQuery == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("saved query %q not found", request.SavedQuery.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "saved query %q not found", request.SavedQuery.Name)
 	}
 	v1pbSavedQuery := convertToAPISavedQuery(savedQuery)
-	return connect.NewResponse(v1pbSavedQuery), nil
+	return v1pbSavedQuery, nil
 }
 
 // DeleteSavedQuery deletes a saved query.
 func (s *SavedQueryService) DeleteSavedQuery(
 	ctx context.Context,
-	req *connect.Request[v1pb.DeleteSavedQueryRequest],
-) (*connect.Response[emptypb.Empty], error) {
-	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(req.Msg.Name)
+	req *v1pb.DeleteSavedQueryRequest,
+) (*emptypb.Empty, error) {
+	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	savedQuery, err := s.store.GetSavedQuery(ctx, &store.FindSavedQueryMessage{
 		ProjectIDs:     []string{projectID},
@@ -501,10 +501,10 @@ func (s *SavedQueryService) DeleteSavedQuery(
 		PrincipalEmail: user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err)
 	}
 	if savedQuery == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 	// Bindings never carry deletion, so sharing a saved query for editing
 	// cannot cost its owner the saved query.
@@ -513,20 +513,20 @@ func (s *SavedQueryService) DeleteSavedQuery(
 		return nil, err
 	}
 	if !canDelete {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	deleted, err := s.store.DeleteSavedQuery(ctx, savedQuery.ProjectID, savedQuery.ResourceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to delete saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to delete saved query: %v", err)
 	}
 	if !deleted {
 		// Gone — or reassigned by a purge — between the read above and the
 		// delete.
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // UpdateSavedQueryStar stars or unstars a saved query for the caller. Stars
@@ -534,17 +534,17 @@ func (s *SavedQueryService) DeleteSavedQuery(
 // invisible to everyone else.
 func (s *SavedQueryService) UpdateSavedQueryStar(
 	ctx context.Context,
-	req *connect.Request[v1pb.UpdateSavedQueryStarRequest],
-) (*connect.Response[v1pb.SavedQuery], error) {
-	request := req.Msg
+	req *v1pb.UpdateSavedQueryStarRequest,
+) (*v1pb.SavedQuery, error) {
+	request := req
 	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	// Truncated read: the permission check needs only creator and bindings,
 	// and no consumer reads the star response's content.
@@ -555,10 +555,10 @@ func (s *SavedQueryService) UpdateSavedQueryStar(
 		PrincipalEmail: user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err)
 	}
 	if savedQuery == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 	// Starring takes read access. NotFound rather than PermissionDenied: the
 	// star surface only concerns saved queries you can use, and answering
@@ -568,20 +568,20 @@ func (s *SavedQueryService) UpdateSavedQueryStar(
 		return nil, err
 	}
 	if !canGet {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	applied, err := s.store.SetSavedQueryStar(ctx, savedQuery.ProjectID, savedQuery.ResourceID, user.Email, request.Starred)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to update star: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update star: %v", err)
 	}
 	if !applied {
 		// Deleted between the read above and the star write.
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	savedQuery.Starred = request.Starred
-	return connect.NewResponse(convertToAPISavedQuery(savedQuery)), nil
+	return convertToAPISavedQuery(savedQuery), nil
 }
 
 // MoveMySavedQueries moves the caller's saved queries filed under one folder.
@@ -589,52 +589,52 @@ func (s *SavedQueryService) UpdateSavedQueryStar(
 // to the caller's own rows and anything else is simply not selected.
 func (s *SavedQueryService) MoveMySavedQueries(
 	ctx context.Context,
-	req *connect.Request[v1pb.MoveMySavedQueriesRequest],
-) (*connect.Response[v1pb.MoveMySavedQueriesResponse], error) {
-	request := req.Msg
+	req *v1pb.MoveMySavedQueriesRequest,
+) (*v1pb.MoveMySavedQueriesResponse, error) {
+	request := req
 	projectID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if projectID == "-" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`projects/- is not supported`))
+		return nil, connect.NewError(connect.CodeInvalidArgument, `projects/- is not supported`)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	target, err := store.NormalizeSavedQueryFolder(request.TargetFolder)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	source, err := store.NormalizeSavedQueryFolder(request.SourceFolder)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if source == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("source_folder cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "source_folder cannot be empty")
 	}
 	if source == target {
-		return connect.NewResponse(&v1pb.MoveMySavedQueriesResponse{}), nil
+		return &v1pb.MoveMySavedQueriesResponse{}, nil
 	}
 	if strings.HasPrefix(target, source+"/") {
 		// "a/b" into "a/b/c" would rewrite the rows it just moved.
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("cannot move a folder into itself"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "cannot move a folder into itself")
 	}
 	moved, err := s.store.MoveSavedQueryFolder(ctx, projectID, user.Email, source, target)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to move folder: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to move folder: %v", err)
 	}
 
-	return connect.NewResponse(&v1pb.MoveMySavedQueriesResponse{MovedCount: int32(moved)}), nil
+	return &v1pb.MoveMySavedQueriesResponse{MovedCount: int32(moved)}, nil
 }
 
 func (s *SavedQueryService) checkProjectWide(ctx context.Context, user *store.UserMessage, p permission.Permission, projectIDs ...string) error {
 	ok, err := s.iamManager.CheckProjectWidePermission(ctx, p, user, common.GetWorkspaceIDFromContext(ctx), projectIDs...)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err))
+		return connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err)
 	}
 	if !ok {
 		return permissionDeniedError(ctx, errors.Errorf("permission denied: %s", p))
@@ -660,7 +660,7 @@ func (s *SavedQueryService) searchScope(ctx context.Context, user *store.UserMes
 	members = append([]string{callerMember(user)}, groups...)
 	canGet, err := s.iamManager.CheckProjectWidePermission(ctx, permission.SavedQueriesGet, user, common.GetWorkspaceIDFromContext(ctx), projectID)
 	if err != nil {
-		return nil, nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err))
+		return nil, nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err)
 	}
 	if canGet {
 		return members, nil, nil
@@ -677,10 +677,10 @@ func (s *SavedQueryService) searchScope(ctx context.Context, user *store.UserMes
 func (s *SavedQueryService) validateSavedQueryDatabase(ctx context.Context, projectID, name string) (string, error) {
 	targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(name)
 	if err != nil {
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", name))
+		return "", connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", name, err).WithCause(err)
 	}
 	if targetProjectID != nil && *targetProjectID != projectID {
-		return "", connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", name, projectID))
+		return "", connect.Errorf(connect.CodeNotFound, "database %q not found in project %q", name, projectID)
 	}
 	database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
@@ -688,24 +688,24 @@ func (s *SavedQueryService) validateSavedQueryDatabase(ctx context.Context, proj
 		DatabaseName: &databaseName,
 	})
 	if err != nil {
-		return "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database"))
+		return "", connect.Errorf(connect.CodeInternal, "failed to get database: %v", err).WithCause(err)
 	}
 	if database == nil || database.ProjectID != projectID {
-		return "", connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", name, projectID))
+		return "", connect.Errorf(connect.CodeNotFound, "database %q not found in project %q", name, projectID)
 	}
 	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &instanceID,
 	})
 	if err != nil {
-		return "", connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance %q", instanceID))
+		return "", connect.Errorf(connect.CodeInternal, "failed to get instance %q: %v", instanceID, err).WithCause(err)
 	}
 	if instance == nil || instance.Deleted {
-		return "", connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceID))
+		return "", connect.Errorf(connect.CodeNotFound, "instance %q not found", instanceID)
 	}
 	if (targetProjectID == nil) != (instance.ProjectID == nil) ||
 		targetProjectID != nil && *targetProjectID != *instance.ProjectID {
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("database name %q is not canonical for its instance", name))
+		return "", connect.Errorf(connect.CodeInvalidArgument, "database name %q is not canonical for its instance", name)
 	}
 	return name, nil
 }
@@ -714,16 +714,16 @@ func (s *SavedQueryService) validateSavedQueryDatabase(ctx context.Context, proj
 // getIamPolicy, so a grantee can always learn their own level.
 func (s *SavedQueryService) GetSavedQueryPolicy(
 	ctx context.Context,
-	req *connect.Request[v1pb.GetSavedQueryPolicyRequest],
-) (*connect.Response[v1pb.SavedQueryPolicy], error) {
-	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(req.Msg.Resource)
+	req *v1pb.GetSavedQueryPolicyRequest,
+) (*v1pb.SavedQueryPolicy, error) {
+	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(req.Resource)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	savedQuery, err := s.store.GetSavedQuery(ctx, &store.FindSavedQueryMessage{
 		ProjectIDs:     []string{projectID},
@@ -732,43 +732,43 @@ func (s *SavedQueryService) GetSavedQueryPolicy(
 		PrincipalEmail: user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err)
 	}
 	if savedQuery == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 	canGetIamPolicy, err := s.hasSavedQueryPermission(ctx, user, savedQuery, permission.SavedQueriesGetIamPolicy)
 	if err != nil {
 		return nil, err
 	}
 	if !canGetIamPolicy {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	policy, err := convertToAPISavedQueryPolicy(savedQuery.Bindings)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to build policy: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to build policy: %v", err)
 	}
-	return connect.NewResponse(policy), nil
+	return policy, nil
 }
 
 // SetSavedQueryPolicy replaces a saved query's grants under compare-and-swap.
 func (s *SavedQueryService) SetSavedQueryPolicy(
 	ctx context.Context,
-	req *connect.Request[v1pb.SetSavedQueryPolicyRequest],
-) (*connect.Response[v1pb.SavedQueryPolicy], error) {
-	request := req.Msg
+	req *v1pb.SetSavedQueryPolicyRequest,
+) (*v1pb.SavedQueryPolicy, error) {
+	request := req
 	if request.Policy == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("policy cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "policy cannot be empty")
 	}
 	projectID, savedQueryID, err := common.GetProjectIDSavedQueryID(request.Resource)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	savedQuery, err := s.store.GetSavedQuery(ctx, &store.FindSavedQueryMessage{
 		ProjectIDs:     []string{projectID},
@@ -777,10 +777,10 @@ func (s *SavedQueryService) SetSavedQueryPolicy(
 		PrincipalEmail: user.Email,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get saved query: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err)
 	}
 	if savedQuery == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 	// No binding and no predefined role carries setIamPolicy, so sharing is
 	// the creator's unless a custom role grants it deliberately.
@@ -789,12 +789,12 @@ func (s *SavedQueryService) SetSavedQueryPolicy(
 		return nil, err
 	}
 	if !canSetIamPolicy {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	bindings, err := convertToStoreSavedQueryBindings(request.Policy.Bindings)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	applied, err := s.store.SetSavedQueryBindings(ctx, projectID, savedQuery.ResourceID, bindings, request.Policy.Etag)
@@ -802,19 +802,19 @@ func (s *SavedQueryService) SetSavedQueryPolicy(
 		if errors.Is(err, store.ErrSavedQueryEtagMismatch) {
 			// The policy moved under this write. Aborted tells the caller to
 			// refetch and reapply rather than clobber a concurrent revocation.
-			return nil, connect.NewError(connect.CodeAborted, errors.Errorf("the saved query policy was modified; refetch and retry"))
+			return nil, connect.NewError(connect.CodeAborted, "the saved query policy was modified; refetch and retry")
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to set policy: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to set policy: %v", err)
 	}
 	if !applied {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot find the saved query"))
+		return nil, connect.NewError(connect.CodeNotFound, "cannot find the saved query")
 	}
 
 	policy, err := convertToAPISavedQueryPolicy(bindings)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to build policy: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to build policy: %v", err)
 	}
-	return connect.NewResponse(policy), nil
+	return policy, nil
 }
 
 // convertToAPISavedQueryPolicy converts stored bindings to the API shape,
@@ -951,7 +951,7 @@ func (s *SavedQueryService) callerGroups(ctx context.Context, user *store.UserMe
 	}
 	groups, err := s.store.GetUserGroups(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatUserEmail(user.Email))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to resolve groups: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve groups: %v", err)
 	}
 	return groups, nil
 }
@@ -999,7 +999,7 @@ func (s *SavedQueryService) hasSavedQueryPermission(ctx context.Context, user *s
 	}
 	ok, err := s.iamManager.CheckProjectWidePermission(ctx, p, user, common.GetWorkspaceIDFromContext(ctx), savedQuery.ProjectID)
 	if err != nil {
-		return false, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err))
+		return false, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err)
 	}
 	if !ok {
 		// Callers answer NotFound to hide the saved query's existence, so the

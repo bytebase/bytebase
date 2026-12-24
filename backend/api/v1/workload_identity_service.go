@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -34,16 +34,16 @@ func NewWorkloadIdentityService(store *store.Store, profile *config.Profile) *Wo
 }
 
 // CreateWorkloadIdentity creates a new workload identity.
-func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, request *connect.Request[v1pb.CreateWorkloadIdentityRequest]) (*connect.Response[v1pb.WorkloadIdentity], error) {
+func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, request *v1pb.CreateWorkloadIdentityRequest) (*v1pb.WorkloadIdentity, error) {
 	// Parse parent to determine workspace vs project level
 	var projectID *string
-	parent := request.Msg.Parent
+	parent := request.Parent
 	switch {
 	case strings.HasPrefix(parent, common.ProjectNamePrefix):
 		// project-level workload identity: parent = "projects/{project}"
 		pid, err := common.GetProjectID(parent)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid parent %q", parent))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent %q: %v", parent, err).WithCause(err)
 		}
 		if err := s.checkActiveProject(ctx, pid); err != nil {
 			return nil, err
@@ -53,27 +53,27 @@ func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, re
 		// workspace-level workload identity: parent = "workspaces/{id}"
 		// projectID remains nil
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid parent format %q, expected projects/{project} or workspaces/{id}", parent))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent format %q, expected projects/{project} or workspaces/{id}", parent)
 	}
 
 	if projectID == nil && s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("donot support create workload identity in workspace"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "donot support create workload identity in workspace")
 	}
 
-	workloadIdentityID := request.Msg.WorkloadIdentityId
+	workloadIdentityID := request.WorkloadIdentityId
 	if workloadIdentityID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workload_identity_id is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "workload_identity_id is required")
 	}
 	// The identity's name, workloadIdentities/{email}, is split on "/", so an
 	// identity whose ID holds one could be signed in as but never read, updated
 	// or deleted.
 	if strings.Contains(workloadIdentityID, "/") {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workload_identity_id %q must not contain \"/\"", workloadIdentityID))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "workload_identity_id %q must not contain \"/\"", workloadIdentityID)
 	}
 
-	wi := request.Msg.WorkloadIdentity
+	wi := request.WorkloadIdentity
 	if wi == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workload_identity is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "workload_identity is required")
 	}
 
 	// Build email using helper function
@@ -83,25 +83,25 @@ func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, re
 	}
 	email := common.BuildWorkloadIdentityEmail(workloadIdentityID, projectIDStr)
 	if err := validateWorkloadIdentityEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err).Error())
 	}
 
 	// Check for duplicate email
 	existingWI, err := s.store.GetWorkloadIdentity(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check for existing workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check for existing workload identity: %v", err).WithCause(err)
 	}
 	if existingWI != nil {
-		return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("workload identity with email %q already exists", email))
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "workload identity with email %q already exists", email)
 	}
 
 	// Convert API workload identity config to store workload identity config
 	if wi.WorkloadIdentityConfig == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workload_identity_config is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "workload_identity_config is required")
 	}
 	storeConfig := convertToStoreWorkloadIdentityConfig(wi.WorkloadIdentityConfig)
 	if err := validateWorkloadIdentityConfig(storeConfig); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid workload_identity_config"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid workload_identity_config: %v", err).WithCause(err)
 	}
 
 	// Create the workload identity
@@ -113,10 +113,10 @@ func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, re
 		Config:    storeConfig,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create workload identity: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(convertToWorkloadIdentity(createdWI)), nil
+	return convertToWorkloadIdentity(createdWI), nil
 }
 
 // checkActiveProject refuses a project that is missing or archived. The ACL
@@ -129,46 +129,46 @@ func (s *WorkloadIdentityService) checkActiveProject(ctx context.Context, projec
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %q", projectID))
+		return connect.Errorf(connect.CodeInternal, "failed to get project %q: %v", projectID, err).WithCause(err)
 	}
 	if project == nil || project.Deleted {
-		return connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", common.FormatProject(projectID)))
+		return connect.Errorf(connect.CodeNotFound, "project %q not found", common.FormatProject(projectID))
 	}
 	return nil
 }
 
 // GetWorkloadIdentity gets a workload identity by name.
-func (s *WorkloadIdentityService) GetWorkloadIdentity(ctx context.Context, request *connect.Request[v1pb.GetWorkloadIdentityRequest]) (*connect.Response[v1pb.WorkloadIdentity], error) {
-	email, err := common.GetWorkloadIdentityEmail(request.Msg.Name)
+func (s *WorkloadIdentityService) GetWorkloadIdentity(ctx context.Context, request *v1pb.GetWorkloadIdentityRequest) (*v1pb.WorkloadIdentity, error) {
+	email, err := common.GetWorkloadIdentityEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateWorkloadIdentityEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err).Error())
 	}
 
 	wi, err := s.store.GetWorkloadIdentity(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get workload identity: %v", err).WithCause(err)
 	}
 	if wi == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("workload identity %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q not found", email)
 	}
 
-	return connect.NewResponse(convertToWorkloadIdentity(wi)), nil
+	return convertToWorkloadIdentity(wi), nil
 }
 
 // ListWorkloadIdentities lists workload identities.
-func (s *WorkloadIdentityService) ListWorkloadIdentities(ctx context.Context, request *connect.Request[v1pb.ListWorkloadIdentitiesRequest]) (*connect.Response[v1pb.ListWorkloadIdentitiesResponse], error) {
+func (s *WorkloadIdentityService) ListWorkloadIdentities(ctx context.Context, request *v1pb.ListWorkloadIdentitiesRequest) (*v1pb.ListWorkloadIdentitiesResponse, error) {
 	// Parse parent to determine workspace vs project level
 	var projectID *string
-	parent := request.Msg.Parent
+	parent := request.Parent
 	switch {
 	case strings.HasPrefix(parent, common.ProjectNamePrefix):
 		// project-level workload identity: parent = "projects/{project}"
 		pid, err := common.GetProjectID(parent)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid parent %q", parent))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent %q: %v", parent, err).WithCause(err)
 		}
 		projectID = &pid
 	case strings.HasPrefix(parent, common.WorkspacePrefix):
@@ -176,12 +176,12 @@ func (s *WorkloadIdentityService) ListWorkloadIdentities(ctx context.Context, re
 		// use empty string to filter workspace-level WIs
 		projectID = new("")
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid parent format %q, expected projects/{project} or workspaces/{id}", parent))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent format %q, expected projects/{project} or workspaces/{id}", parent)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.PageToken,
-		limit:   int(request.Msg.PageSize),
+		token:   request.PageToken,
+		limit:   int(request.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -189,9 +189,9 @@ func (s *WorkloadIdentityService) ListWorkloadIdentities(ctx context.Context, re
 	}
 	limitPlusOne := offset.limit + 1
 
-	filterResult, err := store.GetAccountListFilter(request.Msg.Filter)
+	filterResult, err := store.GetAccountListFilter(request.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// List workload identities using the store method with project filtering
@@ -200,18 +200,18 @@ func (s *WorkloadIdentityService) ListWorkloadIdentities(ctx context.Context, re
 		Project:     projectID,
 		Limit:       &limitPlusOne,
 		Offset:      &offset.offset,
-		ShowDeleted: request.Msg.ShowDeleted,
+		ShowDeleted: request.ShowDeleted,
 		FilterQ:     filterResult.Query,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list workload identities"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list workload identities: %v", err).WithCause(err)
 	}
 
 	nextPageToken := ""
 	if len(wis) == limitPlusOne {
 		wis = wis[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to marshal next page token: %v", err).WithCause(err)
 		}
 	}
 
@@ -222,51 +222,51 @@ func (s *WorkloadIdentityService) ListWorkloadIdentities(ctx context.Context, re
 		response.WorkloadIdentities = append(response.WorkloadIdentities, convertToWorkloadIdentity(wi))
 	}
 
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // UpdateWorkloadIdentity updates a workload identity.
-func (s *WorkloadIdentityService) UpdateWorkloadIdentity(ctx context.Context, request *connect.Request[v1pb.UpdateWorkloadIdentityRequest]) (*connect.Response[v1pb.WorkloadIdentity], error) {
-	if request.Msg.WorkloadIdentity == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workload_identity is required"))
+func (s *WorkloadIdentityService) UpdateWorkloadIdentity(ctx context.Context, request *v1pb.UpdateWorkloadIdentityRequest) (*v1pb.WorkloadIdentity, error) {
+	if request.WorkloadIdentity == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "workload_identity is required")
 	}
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask is required"))
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask is required")
 	}
 
-	email, err := common.GetWorkloadIdentityEmail(request.Msg.WorkloadIdentity.Name)
+	email, err := common.GetWorkloadIdentityEmail(request.WorkloadIdentity.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateWorkloadIdentityEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err).Error())
 	}
 
 	wi, err := s.store.GetWorkloadIdentity(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get workload identity: %v", err).WithCause(err)
 	}
 	if wi == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("workload identity %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q not found", email)
 	}
 	if wi.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("workload identity %q has been deleted", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q has been deleted", email)
 	}
 
 	patch := &store.UpdateWorkloadIdentityMessage{}
 
-	for _, path := range request.Msg.UpdateMask.Paths {
+	for _, path := range request.UpdateMask.Paths {
 		switch path {
 		case "title":
-			patch.Name = &request.Msg.WorkloadIdentity.Title
+			patch.Name = &request.WorkloadIdentity.Title
 		case "workload_identity_config":
 			// An empty config is an identity nothing can authenticate as.
-			if request.Msg.WorkloadIdentity.WorkloadIdentityConfig == nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("workload_identity_config is required"))
+			if request.WorkloadIdentity.WorkloadIdentityConfig == nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, "workload_identity_config is required")
 			}
-			storeConfig := convertToStoreWorkloadIdentityConfig(request.Msg.WorkloadIdentity.WorkloadIdentityConfig)
+			storeConfig := convertToStoreWorkloadIdentityConfig(request.WorkloadIdentity.WorkloadIdentityConfig)
 			if err := validateWorkloadIdentityConfig(storeConfig); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid workload_identity_config"))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid workload_identity_config: %v", err).WithCause(err)
 			}
 			patch.Config = storeConfig
 		default:
@@ -276,69 +276,69 @@ func (s *WorkloadIdentityService) UpdateWorkloadIdentity(ctx context.Context, re
 
 	updatedWI, err := s.store.UpdateWorkloadIdentity(ctx, wi, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update workload identity: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(convertToWorkloadIdentity(updatedWI)), nil
+	return convertToWorkloadIdentity(updatedWI), nil
 }
 
 // DeleteWorkloadIdentity deletes a workload identity.
-func (s *WorkloadIdentityService) DeleteWorkloadIdentity(ctx context.Context, request *connect.Request[v1pb.DeleteWorkloadIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
-	email, err := common.GetWorkloadIdentityEmail(request.Msg.Name)
+func (s *WorkloadIdentityService) DeleteWorkloadIdentity(ctx context.Context, request *v1pb.DeleteWorkloadIdentityRequest) (*emptypb.Empty, error) {
+	email, err := common.GetWorkloadIdentityEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateWorkloadIdentityEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err).Error())
 	}
 
 	wi, err := s.store.GetWorkloadIdentity(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get workload identity: %v", err).WithCause(err)
 	}
 	if wi == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("workload identity %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q not found", email)
 	}
 	if wi.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("workload identity %q has been deleted", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q has been deleted", email)
 	}
 
 	// Soft delete
 	if err := s.store.DeleteWorkloadIdentity(ctx, wi); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to delete workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to delete workload identity: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // UndeleteWorkloadIdentity restores a deleted workload identity.
-func (s *WorkloadIdentityService) UndeleteWorkloadIdentity(ctx context.Context, request *connect.Request[v1pb.UndeleteWorkloadIdentityRequest]) (*connect.Response[v1pb.WorkloadIdentity], error) {
-	email, err := common.GetWorkloadIdentityEmail(request.Msg.Name)
+func (s *WorkloadIdentityService) UndeleteWorkloadIdentity(ctx context.Context, request *v1pb.UndeleteWorkloadIdentityRequest) (*v1pb.WorkloadIdentity, error) {
+	email, err := common.GetWorkloadIdentityEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateWorkloadIdentityEmail(email); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err))
+		return nil, connect.NewError(connect.CodeInvalidArgument, invalidAccountEmailError("workload identity", email, err).Error())
 	}
 
 	wi, err := s.store.GetWorkloadIdentity(ctx, common.GetWorkspaceIDFromContext(ctx), email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get workload identity: %v", err).WithCause(err)
 	}
 	if wi == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("workload identity %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q not found", email)
 	}
 	if !wi.MemberDeleted {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workload identity %q is already active", email))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "workload identity %q is already active", email)
 	}
 
 	// Restore
 	restoredWI, err := s.store.UndeleteWorkloadIdentity(ctx, wi)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to undelete workload identity"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to undelete workload identity: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(convertToWorkloadIdentity(restoredWI)), nil
+	return convertToWorkloadIdentity(restoredWI), nil
 }
 
 // validateWorkloadIdentityConfig judges the configuration as it will be

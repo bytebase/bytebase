@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -34,25 +34,25 @@ func TestUnresolvedBillingIsNotManagedAsCloud(t *testing.T) {
 			ctx := context.WithValue(create(t, tc.name), common.UserContextKey, &store.UserMessage{Email: "buyer@example.com"})
 			before, err := s.store.UpsertSubscription(ctx, tc.name, tc.payload)
 			require.NoError(t, err)
-			current, err := s.GetSubscription(ctx, connect.NewRequest(&v1pb.GetSubscriptionRequest{}))
+			current, err := s.GetSubscription(ctx, &v1pb.GetSubscriptionRequest{})
 			require.NoError(t, err)
-			require.Equal(t, v1pb.PlanType_CLOUD, current.Msg.Plan)
-			require.Equal(t, int32(10), current.Msg.Seats)
-			offers, err := s.ListPurchasePlans(ctx, connect.NewRequest(&v1pb.ListPurchasePlansRequest{}))
+			require.Equal(t, v1pb.PlanType_CLOUD, current.Plan)
+			require.Equal(t, int32(10), current.Seats)
+			offers, err := s.ListPurchasePlans(ctx, &v1pb.ListPurchasePlansRequest{})
 			require.NoError(t, err)
-			require.Len(t, offers.Msg.Plans, 1)
-			require.False(t, offers.Msg.Plans[0].SelfServicePurchase)
+			require.Len(t, offers.Plans, 1)
+			require.False(t, offers.Plans[0].SelfServicePurchase)
 			for _, plan := range []v1pb.PlanType{v1pb.PlanType_TEAM, v1pb.PlanType_CLOUD} {
-				_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{Plan: plan, Interval: v1pb.BillingInterval_MONTH, Seats: 12}))
+				_, err = s.CreatePurchase(ctx, &v1pb.CreatePurchaseRequest{Plan: plan, Interval: v1pb.BillingInterval_MONTH, Seats: 12})
 				require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-				_, err = s.UpdatePurchase(ctx, connect.NewRequest(&v1pb.UpdatePurchaseRequest{Plan: plan, Interval: v1pb.BillingInterval_MONTH, Seats: 12, Etag: before.Etag}))
+				_, err = s.UpdatePurchase(ctx, &v1pb.UpdatePurchaseRequest{Plan: plan, Interval: v1pb.BillingInterval_MONTH, Seats: 12, Etag: before.Etag})
 				require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 			}
-			_, err = s.CancelPurchase(ctx, connect.NewRequest(&v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: before.Etag}))
+			_, err = s.CancelPurchase(ctx, &v1pb.CancelPurchaseRequest{Feedback: "unused", Etag: before.Etag})
 			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-			_, err = s.GetPaymentInfo(ctx, connect.NewRequest(&v1pb.GetPaymentInfoRequest{}))
+			_, err = s.GetPaymentInfo(ctx, &v1pb.GetPaymentInfoRequest{})
 			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-			_, err = s.VerifyCheckoutSession(ctx, connect.NewRequest(&v1pb.VerifyCheckoutSessionRequest{SessionId: "cs_old"}))
+			_, err = s.VerifyCheckoutSession(ctx, &v1pb.VerifyCheckoutSessionRequest{SessionId: "cs_old"})
 			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 			after, err := s.store.GetSubscriptionByWorkspace(ctx, tc.name)
 			require.NoError(t, err)
@@ -102,9 +102,9 @@ func TestUnresolvedCheckoutAcrossTrialExpiry(t *testing.T) {
 			require.Equal(t, v1pb.PlanType_CLOUD, sub.Plan)
 			require.Equal(t, int32(10), sub.Seats)
 		}
-		_, err = s.CreatePurchase(ctx, connect.NewRequest(&v1pb.CreatePurchaseRequest{
+		_, err = s.CreatePurchase(ctx, &v1pb.CreatePurchaseRequest{
 			Plan: v1pb.PlanType_CLOUD, Interval: v1pb.BillingInterval_MONTH, Seats: 12,
-		}))
+		})
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	}
 }

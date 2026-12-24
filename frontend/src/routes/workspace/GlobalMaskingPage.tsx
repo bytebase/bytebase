@@ -329,7 +329,7 @@ function MaskingRuleRowOverlay({
   return (
     <div
       style={gridStyle}
-      className="grid min-h-12 items-center rounded-sm border border-accent/40 bg-background text-sm shadow-md"
+      className="grid min-h-12 items-center rounded-sm border border-accent/40 bg-background text-sm"
     >
       <div className="flex items-center gap-1 px-2 py-2">
         {canEdit && (

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/cel-go/cel"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
@@ -63,16 +63,16 @@ func NewIssueService(
 }
 
 // GetIssue gets a issue.
-func (s *IssueService) GetIssue(ctx context.Context, req *connect.Request[v1pb.GetIssueRequest]) (*connect.Response[v1pb.Issue], error) {
-	issue, err := s.getIssueMessage(ctx, req.Msg.Name)
+func (s *IssueService) GetIssue(ctx context.Context, req *v1pb.GetIssueRequest) (*v1pb.Issue, error) {
+	issue, err := s.getIssueMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
 	issueV1, err := s.convertToIssue(issue)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(issueV1), nil
+	return issueV1, nil
 }
 
 // getIssueFind translates the CEL filter into a store query. It returns the user
@@ -99,7 +99,7 @@ func (s *IssueService) getIssueFind(
 
 	ast, err := common.ParseCELFilter(filter)
 	if err != nil {
-		return nil, nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	var approver *store.UserMessage
@@ -118,13 +118,13 @@ func (s *IssueService) getIssueFind(
 				case "status":
 					issueStatus, err := convertToAPIIssueStatus(v1pb.IssueStatus(v1pb.IssueStatus_value[value.(string)]))
 					if err != nil {
-						return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to convert to issue status, err: %v", err))
+						return "", connect.Errorf(connect.CodeInvalidArgument, "failed to convert to issue status, err: %v", err)
 					}
 					issueFind.StatusList = append(issueFind.StatusList, issueStatus)
 				case "type":
 					issueType, err := convertToAPIIssueType(v1pb.Issue_Type(v1pb.Issue_Type_value[value.(string)]))
 					if err != nil {
-						return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to convert to issue type, err: %v", err))
+						return "", connect.Errorf(connect.CodeInvalidArgument, "failed to convert to issue type, err: %v", err)
 					}
 					issueFind.Types = &[]storepb.Issue_Type{issueType}
 				case "labels":
@@ -132,13 +132,13 @@ func (s *IssueService) getIssueFind(
 				case "approval_status":
 					approvalStatusValue, ok := v1pb.ApprovalStatus_value[value.(string)]
 					if !ok {
-						return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`invalid approval_status %q`, value))
+						return "", connect.Errorf(connect.CodeInvalidArgument, `invalid approval_status %q`, value)
 					}
 					issueFind.ApprovalStatus = new(v1pb.ApprovalStatus(approvalStatusValue).String())
 				case "current_approver", "creator":
 					user, err := s.getUserByIdentifier(ctx, value.(string))
 					if err != nil {
-						return "", connect.NewError(connect.CodeInternal, errors.Errorf("failed to get user %v with error %v", value, err.Error()))
+						return "", connect.Errorf(connect.CodeInternal, "failed to get user %v with error %v", value, err.Error())
 					}
 					if variable == "current_approver" {
 						approver = user
@@ -146,7 +146,7 @@ func (s *IssueService) getIssueFind(
 						issueFind.CreatorID = &user.Email
 					}
 				default:
-					return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupport variable %q with %v operator", variable, celoperators.Equals))
+					return "", connect.Errorf(connect.CodeInvalidArgument, "unsupport variable %q with %v operator", variable, celoperators.Equals)
 				}
 			case celoperators.GreaterEquals, celoperators.LessEquals:
 				variable, rawValue := getVariableAndValueFromExpr(expr)
@@ -170,10 +170,10 @@ func (s *IssueService) getIssueFind(
 				variable, value := getVariableAndValueFromExpr(expr)
 				rawList, ok := value.([]any)
 				if !ok {
-					return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid list value %q for %v", value, variable))
+					return "", connect.Errorf(connect.CodeInvalidArgument, "invalid list value %q for %v", value, variable)
 				}
 				if len(rawList) == 0 {
-					return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("empty list value for filter %v", variable))
+					return "", connect.Errorf(connect.CodeInvalidArgument, "empty list value for filter %v", variable)
 				}
 
 				switch variable {
@@ -181,7 +181,7 @@ func (s *IssueService) getIssueFind(
 					for _, raw := range rawList {
 						newStatus, err := convertToAPIIssueStatus(v1pb.IssueStatus(v1pb.IssueStatus_value[raw.(string)]))
 						if err != nil {
-							return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to convert to issue status, err: %v", err))
+							return "", connect.Errorf(connect.CodeInvalidArgument, "failed to convert to issue status, err: %v", err)
 						}
 						issueFind.StatusList = append(issueFind.StatusList, newStatus)
 					}
@@ -190,7 +190,7 @@ func (s *IssueService) getIssueFind(
 					for _, raw := range rawList {
 						issueType, err := convertToAPIIssueType(v1pb.Issue_Type(v1pb.Issue_Type_value[raw.(string)]))
 						if err != nil {
-							return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to convert to issue type, err: %v", err))
+							return "", connect.Errorf(connect.CodeInvalidArgument, "failed to convert to issue type, err: %v", err)
 						}
 						types = append(types, issueType)
 					}
@@ -199,7 +199,7 @@ func (s *IssueService) getIssueFind(
 					for _, label := range rawList {
 						issueLabel, ok := label.(string)
 						if !ok {
-							return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`label should be string`))
+							return "", connect.NewError(connect.CodeInvalidArgument, `label should be string`)
 						}
 						issueFind.LabelList = append(issueFind.LabelList, issueLabel)
 					}
@@ -207,15 +207,15 @@ func (s *IssueService) getIssueFind(
 					for _, raw := range rawList {
 						riskLevel, err := convertToAPIRiskLevel(v1pb.RiskLevel(v1pb.RiskLevel_value[raw.(string)]))
 						if err != nil {
-							return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to convert to risk level, err: %v", err))
+							return "", connect.Errorf(connect.CodeInvalidArgument, "failed to convert to risk level, err: %v", err)
 						}
 						issueFind.RiskLevelList = append(issueFind.RiskLevelList, riskLevel)
 					}
 				default:
-					return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupport variable %q with %v operator", variable, celoperators.In))
+					return "", connect.Errorf(connect.CodeInvalidArgument, "unsupport variable %q with %v operator", variable, celoperators.In)
 				}
 			default:
-				return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported function %q", functionName))
+				return "", connect.Errorf(connect.CodeInvalidArgument, "unsupported function %q", functionName)
 			}
 		default:
 			return "", errors.Errorf("unexpected expr kind %v", expr.Kind())
@@ -224,7 +224,7 @@ func (s *IssueService) getIssueFind(
 	}
 
 	if _, err := parseFilter(ast.NativeRep().Expr()); err != nil {
-		return nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse filter"))
+		return nil, nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse filter: %v", err).WithCause(err)
 	}
 	return issueFind, approver, nil
 }
@@ -265,19 +265,19 @@ func (s *IssueService) setNextApproverRoles(ctx context.Context, issueFind *stor
 	return nil
 }
 
-func (s *IssueService) ListIssues(ctx context.Context, req *connect.Request[v1pb.ListIssuesRequest]) (*connect.Response[v1pb.ListIssuesResponse], error) {
-	if req.Msg.PageSize < 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("page size must be non-negative: %d", req.Msg.PageSize))
+func (s *IssueService) ListIssues(ctx context.Context, req *v1pb.ListIssuesRequest) (*v1pb.ListIssuesResponse, error) {
+	if req.PageSize < 0 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "page size must be non-negative: %d", req.PageSize)
 	}
 
-	projectID, err := common.GetProjectID(req.Msg.Parent)
+	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err.Error())
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.PageToken,
-		limit:   int(req.Msg.PageSize),
+		token:   req.PageToken,
+		limit:   int(req.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -285,58 +285,58 @@ func (s *IssueService) ListIssues(ctx context.Context, req *connect.Request[v1pb
 	}
 	limitPlusOne := offset.limit + 1
 
-	issueFind, approver, err := s.getIssueFind(ctx, req.Msg.Filter, req.Msg.Query, &limitPlusOne, &offset.offset)
+	issueFind, approver, err := s.getIssueFind(ctx, req.Filter, req.Query, &limitPlusOne, &offset.offset)
 	if err != nil {
 		return nil, err
 	}
 	issueFind.ProjectIDs = []string{projectID}
 	issueFind.ExcludeDraft = true
 	if err := s.setNextApproverRoles(ctx, issueFind, approver); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
-	orderByKeys, err := store.GetIssueOrders(req.Msg.OrderBy)
+	orderByKeys, err := store.GetIssueOrders(req.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	issueFind.OrderByKeys = orderByKeys
 
 	issues, err := s.store.ListIssues(ctx, issueFind)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to search issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to search issue: %v", err).WithCause(err)
 	}
 
 	var nextPageToken string
 	if len(issues) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		issues = issues[:offset.limit]
 	}
 
 	converted, err := s.convertToIssues(issues)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(&v1pb.ListIssuesResponse{
+	return &v1pb.ListIssuesResponse{
 		Issues:        converted,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
-func (s *IssueService) SearchIssues(ctx context.Context, req *connect.Request[v1pb.SearchIssuesRequest]) (*connect.Response[v1pb.SearchIssuesResponse], error) {
-	if req.Msg.PageSize < 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("page size must be non-negative: %d", req.Msg.PageSize))
+func (s *IssueService) SearchIssues(ctx context.Context, req *v1pb.SearchIssuesRequest) (*v1pb.SearchIssuesResponse, error) {
+	if req.PageSize < 0 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "page size must be non-negative: %d", req.PageSize)
 	}
 
-	projectID, err := common.GetProjectID(req.Msg.Parent)
+	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err.Error())
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.PageToken,
-		limit:   int(req.Msg.PageSize),
+		token:   req.PageToken,
+		limit:   int(req.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -344,20 +344,20 @@ func (s *IssueService) SearchIssues(ctx context.Context, req *connect.Request[v1
 	}
 	limitPlusOne := offset.limit + 1
 
-	issueFind, approver, err := s.getIssueFind(ctx, req.Msg.Filter, req.Msg.Query, &limitPlusOne, &offset.offset)
+	issueFind, approver, err := s.getIssueFind(ctx, req.Filter, req.Query, &limitPlusOne, &offset.offset)
 	if err != nil {
 		return nil, err
 	}
 
-	orderByKeys, err := store.GetIssueOrders(req.Msg.OrderBy)
+	orderByKeys, err := store.GetIssueOrders(req.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	issueFind.OrderByKeys = orderByKeys
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	// This RPC uses CUSTOM auth, so the ACL interceptor performs no permission
@@ -368,7 +368,7 @@ func (s *IssueService) SearchIssues(ctx context.Context, req *connect.Request[v1
 		// the permission. An empty set makes the store return zero rows.
 		projectIDsFilter, err := getProjectIDsSearchFilter(ctx, user, permission.IssuesGet, s.iamManager, s.store)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get projectIDs"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get projectIDs: %v", err).WithCause(err)
 		}
 		if projectIDsFilter != nil {
 			projectIDs = *projectIDsFilter
@@ -382,57 +382,57 @@ func (s *IssueService) SearchIssues(ctx context.Context, req *connect.Request[v1
 			ResourceID: &projectID,
 		})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 		}
 		if project == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project not found for id: %v", projectID))
+			return nil, connect.Errorf(connect.CodeNotFound, "project not found for id: %v", projectID)
 		}
 		ok, err := s.iamManager.CheckPermission(ctx, permission.IssuesGet, user, common.GetWorkspaceIDFromContext(ctx), projectID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission %q", permission.IssuesGet))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check permission %q: %v", permission.IssuesGet, err).WithCause(err)
 		}
 		if !ok {
-			return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q in %q", permission.IssuesGet, req.Msg.Parent))
+			return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q in %q", permission.IssuesGet, req.Parent))
 		}
 		projectIDs = append(projectIDs, projectID)
 	}
 	issueFind.ProjectIDs = projectIDs
 	issueFind.ExcludeDraft = true
 	if err := s.setNextApproverRoles(ctx, issueFind, approver); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	issues, err := s.store.ListIssues(ctx, issueFind)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to search issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to search issue: %v", err).WithCause(err)
 	}
 
 	var nextPageToken string
 	if len(issues) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		issues = issues[:offset.limit]
 	}
 
 	converted, err := s.convertToIssues(issues)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(&v1pb.SearchIssuesResponse{
+	return &v1pb.SearchIssuesResponse{
 		Issues:        converted,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 func (s *IssueService) getUserByIdentifier(ctx context.Context, identifier string) (*store.UserMessage, error) {
 	email := strings.TrimPrefix(identifier, "users/")
 	if email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid empty creator identifier"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid empty creator identifier")
 	}
 	account, err := s.store.GetAccountByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf(`failed to find user "%s" with error: %v`, email, err.Error()))
+		return nil, connect.Errorf(connect.CodeInternal, `failed to find user "%s" with error: %v`, email, err.Error())
 	}
 	if account == nil {
 		return nil, errors.Errorf("cannot found user %s", email)
@@ -446,28 +446,28 @@ func (s *IssueService) getUserByIdentifier(ctx context.Context, identifier strin
 }
 
 // CreateIssue creates a issue.
-func (s *IssueService) CreateIssue(ctx context.Context, req *connect.Request[v1pb.CreateIssueRequest]) (*connect.Response[v1pb.Issue], error) {
-	if err := rejectMCPOriginatedGrantIssue(ctx, req.Msg.GetIssue().GetType()); err != nil {
+func (s *IssueService) CreateIssue(ctx context.Context, req *v1pb.CreateIssueRequest) (*v1pb.Issue, error) {
+	if err := rejectMCPOriginatedGrantIssue(ctx, req.GetIssue().GetType()); err != nil {
 		return nil, err
 	}
-	projectID, err := common.GetProjectID(req.Msg.Parent)
+	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err.Error())
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project not found for id: %v", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project not found for id: %v", projectID)
 	}
 
-	issueLabels := store.CanonicalizeIssueLabels(req.Msg.Issue.Labels)
-	if !req.Msg.Issue.GetDraft() && project.Setting.ForceIssueLabels && len(issueLabels) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("require issue labels"))
+	issueLabels := store.CanonicalizeIssueLabels(req.Issue.Labels)
+	if !req.Issue.GetDraft() && project.Setting.ForceIssueLabels && len(issueLabels) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "require issue labels")
 	}
 
 	// enforceIssueTitle is enforced on CreatePlan (plan.Name is gated there). Issues
@@ -476,10 +476,10 @@ func (s *IssueService) CreateIssue(ctx context.Context, req *connect.Request[v1p
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	issue, err := s.buildIssueMessage(ctx, project, user.Email, req.Msg, issueLabels)
+	issue, err := s.buildIssueMessage(ctx, project, user.Email, req, issueLabels)
 	if err != nil {
 		return nil, err
 	}
@@ -510,7 +510,7 @@ func (s *IssueService) CreateIssue(ctx context.Context, req *connect.Request[v1p
 					return nil, lookupErr
 				}
 				if existing == nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create issue"))
+					return nil, connect.Errorf(connect.CodeInternal, "failed to create issue: %v", err).WithCause(err)
 				}
 				issue = existing
 			} else {
@@ -527,34 +527,34 @@ func (s *IssueService) CreateIssue(ctx context.Context, req *connect.Request[v1p
 	if created && !issue.Payload.GetDraft() {
 		issue, err = startIssueWorkflow(ctx, s.store, s.webhookManager, s.licenseService, s.bus, project, user.Name, user.Email, issue)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 	}
 
 	converted, err := s.convertToIssue(issue)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(converted), nil
+	return converted, nil
 }
 
 func mapDraftCreationError(err error) error {
 	var workflowErr *review.Error
 	if !errors.As(err, &workflowErr) {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	switch workflowErr.Code {
 	case review.ErrorNotFound:
-		return connect.NewError(connect.CodeNotFound, workflowErr)
+		return connect.NewError(connect.CodeNotFound, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorInvalidAction:
-		return connect.NewError(connect.CodeInvalidArgument, workflowErr)
+		return connect.NewError(connect.CodeInvalidArgument, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorFailedPrecondition:
-		return connect.NewError(connect.CodeFailedPrecondition, workflowErr)
+		return connect.NewError(connect.CodeFailedPrecondition, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorConflict:
-		return connect.NewError(connect.CodeAlreadyExists, workflowErr)
+		return connect.NewError(connect.CodeAlreadyExists, workflowErr.Error()).WithCause(workflowErr)
 	default:
-		return connect.NewError(connect.CodeInternal, workflowErr)
+		return connect.NewError(connect.CodeInternal, workflowErr.Error()).WithCause(workflowErr)
 	}
 }
 
@@ -569,7 +569,7 @@ func (s *IssueService) findLinkedIssueForCreate(ctx context.Context, issue *stor
 		PlanUID:    issue.PlanUID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to find issue by plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find issue by plan: %v", err).WithCause(err)
 	}
 	return linkedIssueForCreate(*issue.PlanUID, existing, issue)
 }
@@ -583,13 +583,13 @@ func linkedIssueForCreate(planUID int64, existing, issue *store.IssueMessage) (*
 		return nil, nil
 	}
 	if !existing.Payload.GetDraft() {
-		return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("plan %d already has a non-draft issue", planUID))
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "plan %d already has a non-draft issue", planUID)
 	}
 	if !issue.Payload.GetDraft() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("plan %d already has a draft issue; update or submit the existing draft instead of creating another issue", planUID))
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "plan %d already has a draft issue; update or submit the existing draft instead of creating another issue", planUID)
 	}
 	if existing.CreatorEmail != issue.CreatorEmail {
-		return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("plan %d already has a draft issue", planUID))
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "plan %d already has a draft issue", planUID)
 	}
 	return existing, nil
 }
@@ -612,17 +612,17 @@ func rejectMCPOriginatedGrantIssue(ctx context.Context, issueType v1pb.Issue_Typ
 func (s *IssueService) validateRequestedRole(ctx context.Context, name string) error {
 	roleID, err := common.GetRoleID(name)
 	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("role %q must be in the form roles/{role}", name))
+		return connect.Errorf(connect.CodeInvalidArgument, "role %q must be in the form roles/{role}", name)
 	}
 	role, err := s.store.GetRole(ctx, &store.FindRoleMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &roleID})
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get role %q", name))
+		return connect.Errorf(connect.CodeInternal, "failed to get role %q: %v", name, err).WithCause(err)
 	}
 	if role == nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("role %q does not exist", name))
+		return connect.Errorf(connect.CodeInvalidArgument, "role %q does not exist", name)
 	}
 	if store.IsWorkspaceRole(roleID) {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%q is a workspace role and cannot be requested in a project; request a project role or a custom role", name))
+		return connect.Errorf(connect.CodeInvalidArgument, "%q is a workspace role and cannot be requested in a project; request a project role or a custom role", name)
 	}
 	return nil
 }
@@ -633,7 +633,7 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 	var title, description string
 
 	if request.Issue.GetDraft() && request.Issue.Type != v1pb.Issue_DATABASE_CHANGE {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("draft issues must be database change issues"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "draft issues must be database change issues")
 	}
 
 	// Type-specific validation and preparation
@@ -641,7 +641,7 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 	case v1pb.Issue_ROLE_GRANT:
 		// Title is required for role grant requests.
 		if strings.TrimSpace(request.Issue.Title) == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("issue title is required"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "issue title is required")
 		}
 
 		// Check if role grant workflow feature is enabled.
@@ -651,10 +651,10 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 
 		// Validate role grant fields.
 		if request.Issue.RoleGrant.GetRole() == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("expect role grant role"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "expect role grant role")
 		}
 		if request.Issue.RoleGrant.GetUser() == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("expect role grant user"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "expect role grant user")
 		}
 		if err := s.validateRequestedRole(ctx, request.Issue.RoleGrant.GetRole()); err != nil {
 			return nil, err
@@ -664,10 +664,10 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 		if expression := request.Issue.RoleGrant.GetCondition().GetExpression(); expression != "" {
 			e, err := cel.NewEnv(common.IAMPolicyConditionCELAttributes...)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create cel environment"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to create cel environment: %v", err).WithCause(err)
 			}
 			if _, issues := e.Compile(expression); issues != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("found issues in role grant condition expression, issues: %v", issues.String()))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "found issues in role grant condition expression, issues: %v", issues.String())
 			}
 		}
 
@@ -678,25 +678,25 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 		if request.Issue.RoleGrant.GetRole() != fmt.Sprintf("roles/%s", store.ProjectOwnerRole) {
 			workspaceProfileSetting, err := s.store.GetWorkspaceProfileSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get workspace profile setting"))
+				return nil, connect.NewError(connect.CodeInternal, "failed to get workspace profile setting")
 			}
 			if maximumRoleExpiration := workspaceProfileSetting.GetMaximumRoleExpiration(); maximumRoleExpiration != nil {
 				if err := validateExpirationInExpression(request.Issue.RoleGrant.GetCondition().GetExpression(), maximumRoleExpiration); err != nil {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to validate role expiration"))
+					return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to validate role expiration: %v", err).WithCause(err)
 				}
 			}
 		}
 
 		roleGrantUserEmail, err := common.GetUserEmail(request.Issue.RoleGrant.User)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user email from %q", request.Issue.RoleGrant.User))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get user email from %q: %v", request.Issue.RoleGrant.User, err).WithCause(err)
 		}
 		roleGrantUser, err := s.store.GetUserByEmail(ctx, roleGrantUserEmail)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user by email %q", roleGrantUserEmail))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get user by email %q: %v", roleGrantUserEmail, err).WithCause(err)
 		}
 		if roleGrantUser == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", request.Issue.RoleGrant.User))
+			return nil, connect.Errorf(connect.CodeNotFound, "user %q not found", request.Issue.RoleGrant.User)
 		}
 		roleGrant = &storepb.RoleGrant{
 			Role:       request.Issue.RoleGrant.Role,
@@ -711,20 +711,20 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 	case v1pb.Issue_DATABASE_CHANGE:
 		// Validate and fetch plan (shared logic for both types)
 		if request.Issue.Plan == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("plan is required"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "plan is required")
 		}
 
 		_, planID, err := common.GetProjectIDPlanID(request.Issue.Plan)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err.Error())
 		}
 
 		plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), UID: &planID, ProjectID: project.ResourceID})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 		}
 		if plan == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", planID, project.ResourceID))
+			return nil, connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", planID, project.ResourceID)
 		}
 		planUID = &plan.UID
 
@@ -738,13 +738,13 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 			description = plan.Description
 		}
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unknown issue type %q", request.Issue.Type))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "unknown issue type %q", request.Issue.Type)
 	}
 
 	// Convert v1pb.Issue_Type to storepb.Issue_Type
 	issueType, err := convertToAPIIssueType(request.Issue.Type)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to convert issue type"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to convert issue type: %v", err).WithCause(err)
 	}
 
 	// Build the issue message (common structure)
@@ -777,7 +777,7 @@ func (s *IssueService) getSubmittedIssueForApprovalAction(ctx context.Context, n
 		return nil, err
 	}
 	if issue.Payload.GetDraft() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("draft issue must be submitted before approval actions are allowed"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "draft issue must be submitted before approval actions are allowed")
 	}
 	return issue, nil
 }
@@ -797,18 +797,18 @@ func (s *IssueService) getSubmittedIssueForApprovalAction(ctx context.Context, n
 //
 // Idempotent: returns the existing issue unchanged when approval-finding
 // has already completed.
-func (s *IssueService) RetryIssueApproval(ctx context.Context, req *connect.Request[v1pb.RetryIssueApprovalRequest]) (*connect.Response[v1pb.Issue], error) {
-	issue, err := s.getSubmittedIssueForApprovalAction(ctx, req.Msg.Name)
+func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIssueApprovalRequest) (*v1pb.Issue, error) {
+	issue, err := s.getSubmittedIssueForApprovalAction(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	if !canRequestIssue(issue.CreatorEmail, user) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only the issue creator can retry approval finding"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "only the issue creator can retry approval finding")
 	}
 
 	approvalFindingCurrent := true
@@ -816,10 +816,10 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *connect.Requ
 	if issue.Type == storepb.Issue_DATABASE_CHANGE && issue.PlanUID != nil {
 		plan, err = s.store.GetPlan(ctx, &store.FindPlanMessage{ProjectID: issue.ProjectID, UID: issue.PlanUID})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get plan"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 		}
 		if plan == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("plan not found"))
+			return nil, connect.NewError(connect.CodeNotFound, "plan not found")
 		}
 		approvalFindingCurrent = issue.Payload.GetApproval().GetApprovalInputVersion() == plan.Config.GetApprovalInputVersion()
 	}
@@ -828,16 +828,16 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *connect.Requ
 	if issue.Payload.GetApproval().GetApprovalFindingDone() && approvalFindingCurrent {
 		issueV1, err := s.convertToIssue(issue)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to issue"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 		}
-		return connect.NewResponse(issueV1), nil
+		return issueV1, nil
 	}
 
 	approvalResult, err := review.FindAndApplyApprovalTemplate(ctx, s.store, s.licenseService, issue)
 	if err != nil {
 		// Surface the underlying cause (e.g. CEL error in the workspace
 		// approval rule) so the operator can fix it.
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Wrap(err, "approval finding still failing"))
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
 	}
 	review.DispatchApprovalEvents(ctx, s.store, s.webhookManager, approvalResult)
 
@@ -848,10 +848,10 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *connect.Requ
 		UID:        &uid,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to refresh issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to refresh issue: %v", err).WithCause(err)
 	}
 	if refreshed == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("issue not found after retry"))
+		return nil, connect.NewError(connect.CodeNotFound, "issue not found after retry")
 	}
 
 	// Mirror the post-approval side effects that `postCreateIssue` and the
@@ -864,15 +864,15 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *connect.Requ
 	if plan == nil && refreshed.Type == storepb.Issue_DATABASE_CHANGE && refreshed.PlanUID != nil {
 		plan, err = s.store.GetPlan(ctx, &store.FindPlanMessage{ProjectID: refreshed.ProjectID, UID: refreshed.PlanUID})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get plan"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 		}
 		if plan == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("plan not found"))
+			return nil, connect.NewError(connect.CodeNotFound, "plan not found")
 		}
 	}
 	approved, err := utils.CheckIssueApprovedForPlan(refreshed, plan)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check approval state"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check approval state: %v", err).WithCause(err)
 	}
 	if approved {
 		switch refreshed.Type {
@@ -892,67 +892,67 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *connect.Requ
 
 	issueV1, err := s.convertToIssue(refreshed)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to convert to issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(issueV1), nil
+	return issueV1, nil
 }
 
 // UpdateIssue updates the issue.
-func (s *IssueService) UpdateIssue(ctx context.Context, req *connect.Request[v1pb.UpdateIssueRequest]) (*connect.Response[v1pb.Issue], error) {
+func (s *IssueService) UpdateIssue(ctx context.Context, req *v1pb.UpdateIssueRequest) (*v1pb.Issue, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
-	if req.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask must be set"))
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
 	}
 
-	issue, err := s.getIssueMessage(ctx, req.Msg.Issue.Name)
+	issue, err := s.getIssueMessage(ctx, req.Issue.Name)
 	if err != nil {
-		if connect.CodeOf(err) == connect.CodeNotFound && req.Msg.AllowMissing {
+		if connect.CodeOf(err) == connect.CodeNotFound && req.AllowMissing {
 			// When allow_missing is true and issue doesn't exist, create a new one
 			ok, err := s.iamManager.CheckPermission(ctx, permission.IssuesCreate, user, common.GetWorkspaceIDFromContext(ctx))
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 			}
 			if !ok {
 				return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.IssuesCreate))
 			}
 
 			// Extract project ID from the issue name (format: projects/{project}/issues/{issue})
-			parts := strings.Split(req.Msg.Issue.Name, "/")
+			parts := strings.Split(req.Issue.Name, "/")
 			if len(parts) < 4 || parts[0] != "projects" || parts[2] != "issues" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid issue name format: %q", req.Msg.Issue.Name))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid issue name format: %q", req.Issue.Name)
 			}
 			projectID := parts[1]
 
-			return s.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+			return s.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 				Parent: fmt.Sprintf("projects/%s", projectID),
-				Issue:  req.Msg.Issue,
-			}))
+				Issue:  req.Issue,
+			})
 		}
 		return nil, err
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %s not found", issue.ProjectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %s not found", issue.ProjectID)
 	}
 
 	submitting := false
 	labelsForSubmission := store.CanonicalizeIssueLabels(issue.Payload.GetLabels())
 	labelsSetForSubmission := false
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "labels":
-			labelsForSubmission = store.CanonicalizeIssueLabels(req.Msg.Issue.Labels)
+			labelsForSubmission = store.CanonicalizeIssueLabels(req.Issue.Labels)
 			labelsSetForSubmission = true
 		case "draft":
-			if req.Msg.Issue.GetDraft() {
+			if req.Issue.GetDraft() {
 				if !issue.Payload.GetDraft() {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a submitted issue cannot be changed back to draft"))
+					return nil, connect.NewError(connect.CodeInvalidArgument, "a submitted issue cannot be changed back to draft")
 				}
 			} else if issue.Payload.GetDraft() {
 				submitting = true
@@ -971,26 +971,26 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *connect.Request[v1p
 	}
 	hasMetadataPatch := false
 	var issueCommentCreates []*store.IssueCommentMessage
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		if issue.Payload.GetDraft() && (path == "title" || path == "description") {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("draft issue %s metadata must be updated through its Plan", req.Msg.Issue.Name))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "draft issue %s metadata must be updated through its Plan", req.Issue.Name)
 		}
 		switch path {
 		case "title":
-			trimmed := strings.TrimSpace(req.Msg.Issue.Title)
+			trimmed := strings.TrimSpace(req.Issue.Title)
 			if trimmed == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("title cannot be empty"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "title cannot be empty")
 			}
 			metadataInput.Title = &trimmed
 			hasMetadataPatch = true
 
 		case "description":
-			metadataInput.Description = &req.Msg.Issue.Description
+			metadataInput.Description = &req.Issue.Description
 			hasMetadataPatch = true
 
 		case "labels":
 			if !submitting {
-				labels := append([]string(nil), req.Msg.Issue.Labels...)
+				labels := append([]string(nil), req.Issue.Labels...)
 				metadataInput.Labels = &labels
 				hasMetadataPatch = true
 			}
@@ -1000,7 +1000,7 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *connect.Request[v1p
 			// status moves through BatchUpdateIssuesStatus and approvals through
 			// ApproveIssue/RejectIssue, so those paths are not silently dropped
 			// here — they are not this method's to apply.
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`unsupported update_mask "%s"`, path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, `unsupported update_mask "%s"`, path)
 		}
 	}
 
@@ -1012,7 +1012,7 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *connect.Request[v1p
 		issue = result.Issue
 		comments, approvalCheck, err := issueCommentsForMetadataEvents(issue.UID, result.Events)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		issueCommentCreates = append(issueCommentCreates, comments...)
 		if approvalCheck {
@@ -1055,16 +1055,16 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *connect.Request[v1p
 			case review.ApprovalCheckEvent:
 				s.bus.ApprovalCheckChan <- bus.IssueRef{ProjectID: issue.ProjectID, UID: issue.UID}
 			default:
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("unexpected submission event %T", event))
+				return nil, connect.Errorf(connect.CodeInternal, "unexpected submission event %T", event)
 			}
 		}
 	}
 
 	issueV1, err := s.convertToIssue(issue)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(issueV1), nil
+	return issueV1, nil
 }
 
 func newIssueLabelsUpdateComment(issueUID int64, fromLabels, toLabels []string) *store.IssueCommentMessage {
@@ -1117,54 +1117,54 @@ func issueCommentsForMetadataEvents(issueUID int64, events []review.Event) ([]*s
 func mapIssueSubmissionError(err error) error {
 	var workflowErr *review.Error
 	if !errors.As(err, &workflowErr) {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	switch workflowErr.Code {
 	case review.ErrorNotFound:
-		return connect.NewError(connect.CodeNotFound, workflowErr)
+		return connect.NewError(connect.CodeNotFound, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorInvalidAction:
-		return connect.NewError(connect.CodeInvalidArgument, workflowErr)
+		return connect.NewError(connect.CodeInvalidArgument, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorFailedPrecondition:
-		return connect.NewError(connect.CodeFailedPrecondition, workflowErr)
+		return connect.NewError(connect.CodeFailedPrecondition, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorPermissionDenied:
-		return connect.NewError(connect.CodePermissionDenied, workflowErr)
+		return connect.NewError(connect.CodePermissionDenied, workflowErr.Error()).WithCause(workflowErr)
 	case review.ErrorConflict:
-		return connect.NewError(connect.CodeAborted, workflowErr)
+		return connect.NewError(connect.CodeAborted, workflowErr.Error()).WithCause(workflowErr)
 	default:
-		return connect.NewError(connect.CodeInternal, workflowErr)
+		return connect.NewError(connect.CodeInternal, workflowErr.Error()).WithCause(workflowErr)
 	}
 }
 
 // BatchUpdateIssuesStatus batch updates issues status.
-func (s *IssueService) BatchUpdateIssuesStatus(ctx context.Context, req *connect.Request[v1pb.BatchUpdateIssuesStatusRequest]) (*connect.Response[v1pb.BatchUpdateIssuesStatusResponse], error) {
+func (s *IssueService) BatchUpdateIssuesStatus(ctx context.Context, req *v1pb.BatchUpdateIssuesStatusRequest) (*v1pb.BatchUpdateIssuesStatusResponse, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	if len(req.Msg.Issues) == 0 {
-		return connect.NewResponse(&v1pb.BatchUpdateIssuesStatusResponse{}), nil
+	if len(req.Issues) == 0 {
+		return &v1pb.BatchUpdateIssuesStatusResponse{}, nil
 	}
 
-	newStatus, err := convertToAPIIssueStatus(req.Msg.Status)
+	newStatus, err := convertToAPIIssueStatus(req.Status)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to convert to issue status, err: %v", err))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to convert to issue status, err: %v", err)
 	}
 
 	// Parse issue names and validate all issues belong to the same project.
 	var projectID string
-	issueUIDs := make([]int64, 0, len(req.Msg.Issues))
-	for i, issueName := range req.Msg.Issues {
+	issueUIDs := make([]int64, 0, len(req.Issues))
+	for i, issueName := range req.Issues {
 		issueProjectID, issueUID, err := common.GetProjectIDIssueUID(issueName)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid issue name %q: %v", issueName, err))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid issue name %q: %v", issueName, err)
 		}
 
 		// Ensure all issues belong to the same project.
 		if i == 0 {
 			projectID = issueProjectID
 		} else if issueProjectID != projectID {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("all issues must belong to the same project, found %q and %q", projectID, issueProjectID))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "all issues must belong to the same project, found %q and %q", projectID, issueProjectID)
 		}
 
 		issueUIDs = append(issueUIDs, issueUID)
@@ -1176,19 +1176,19 @@ func (s *IssueService) BatchUpdateIssuesStatus(ctx context.Context, req *connect
 	// Get project early for webhooks.
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &projectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get project: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 
 	// Batch update issue statuses. This validates project membership, DONE status, and returns old statuses.
 	oldIssueStatuses, err := s.store.BatchUpdateIssueStatuses(ctx, projectID, issueUIDs, newStatus)
 	if err != nil {
 		if common.ErrorCode(err) == common.Invalid {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to batch update issues, err: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to batch update issues, err: %v", err)
 	}
 
 	// Batch create issue comments.
@@ -1198,7 +1198,7 @@ func (s *IssueService) BatchUpdateIssuesStatus(ctx context.Context, req *connect
 			ProjectID: projectID,
 			IssueUID:  issueUID,
 			Payload: &storepb.IssueCommentPayload{
-				Comment: req.Msg.Reason,
+				Comment: req.Reason,
 				Event: &storepb.IssueCommentPayload_IssueUpdate_{
 					IssueUpdate: &storepb.IssueCommentPayload_IssueUpdate{
 						FromStatus: new(oldIssueStatuses[issueUID]),
@@ -1212,20 +1212,20 @@ func (s *IssueService) BatchUpdateIssuesStatus(ctx context.Context, req *connect
 		slog.Error("failed to batch create issue comments", log.BBError(err))
 	}
 
-	return connect.NewResponse(&v1pb.BatchUpdateIssuesStatusResponse{}), nil
+	return &v1pb.BatchUpdateIssuesStatusResponse{}, nil
 }
 
-func (s *IssueService) ListIssueComments(ctx context.Context, req *connect.Request[v1pb.ListIssueCommentsRequest]) (*connect.Response[v1pb.ListIssueCommentsResponse], error) {
-	if req.Msg.PageSize < 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("page size must be non-negative: %d", req.Msg.PageSize))
+func (s *IssueService) ListIssueComments(ctx context.Context, req *v1pb.ListIssueCommentsRequest) (*v1pb.ListIssueCommentsResponse, error) {
+	if req.PageSize < 0 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "page size must be non-negative: %d", req.PageSize)
 	}
-	projectID, issueUID, err := common.GetProjectIDIssueUID(req.Msg.Parent)
+	projectID, issueUID, err := common.GetProjectIDIssueUID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("%v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%v", err.Error())
 	}
-	find, err := store.GetIssueCommentListFilter(req.Msg.Filter, projectID, issueUID)
+	find, err := store.GetIssueCommentListFilter(req.Filter, projectID, issueUID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
@@ -1234,15 +1234,15 @@ func (s *IssueService) ListIssueComments(ctx context.Context, req *connect.Reque
 		ProjectIDs: []string{projectID},
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get issue, err: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get issue, err: %v", err)
 	}
 	if issue == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("issue %q not found", req.Msg.Parent))
+		return nil, connect.Errorf(connect.CodeNotFound, "issue %q not found", req.Parent)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.PageToken,
-		limit:   int(req.Msg.PageSize),
+		token:   req.PageToken,
+		limit:   int(req.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -1254,27 +1254,27 @@ func (s *IssueService) ListIssueComments(ctx context.Context, req *connect.Reque
 	find.Offset = &offset.offset
 	issueComments, err := s.store.ListIssueComment(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list issue comments, err: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list issue comments, err: %v", err)
 	}
 	var nextPageToken string
 	if len(issueComments) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		issueComments = issueComments[:offset.limit]
 	}
 
-	return connect.NewResponse(&v1pb.ListIssueCommentsResponse{
-		IssueComments: convertToIssueComments(req.Msg.Parent, issueComments),
+	return &v1pb.ListIssueCommentsResponse{
+		IssueComments: convertToIssueComments(req.Parent, issueComments),
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // GetIssueComment gets an event, a root comment, or a reply by name.
-func (s *IssueService) GetIssueComment(ctx context.Context, req *connect.Request[v1pb.GetIssueCommentRequest]) (*connect.Response[v1pb.IssueComment], error) {
-	projectID, issueUID, issueCommentID, err := common.GetProjectIDIssueUIDIssueCommentID(req.Msg.Name)
+func (s *IssueService) GetIssueComment(ctx context.Context, req *v1pb.GetIssueCommentRequest) (*v1pb.IssueComment, error) {
+	projectID, issueUID, issueCommentID, err := common.GetProjectIDIssueUIDIssueCommentID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid comment name %q: %v", req.Msg.Name, err))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid comment name %q: %v", req.Name, err)
 	}
 	issueName := common.FormatIssue(projectID, issueUID)
 	issue, err := s.getIssueMessage(ctx, issueName)
@@ -1290,42 +1290,42 @@ func (s *IssueService) GetIssueComment(ctx context.Context, req *connect.Request
 		ResourceID: &issueCommentID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get issue comment"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get issue comment: %v", err).WithCause(err)
 	}
 	if issueComment == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("issue comment %q not found", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "issue comment %q not found", req.Name)
 	}
 
-	return connect.NewResponse(convertToIssueComment(issueName, issueComment)), nil
+	return convertToIssueComment(issueName, issueComment), nil
 }
 
 // CreateIssueComment creates the issue comment.
-func (s *IssueService) CreateIssueComment(ctx context.Context, req *connect.Request[v1pb.CreateIssueCommentRequest]) (*connect.Response[v1pb.IssueComment], error) {
-	if req.Msg.IssueComment.GetComment() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("issue comment is empty"))
+func (s *IssueService) CreateIssueComment(ctx context.Context, req *v1pb.CreateIssueCommentRequest) (*v1pb.IssueComment, error) {
+	if req.IssueComment.GetComment() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "issue comment is empty")
 	}
-	comment := req.Msg.IssueComment
+	comment := req.IssueComment
 	// The store never sees the v1 event, so this is the one rule it cannot
 	// enforce; every thread invariant is the store's.
 	if comment.Event != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("events cannot be created through CreateIssueComment"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "events cannot be created through CreateIssueComment")
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	issue, err := s.getIssueMessage(ctx, req.Msg.Parent)
+	issue, err := s.getIssueMessage(ctx, req.Parent)
 	if err != nil {
 		return nil, err
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %s not found", issue.ProjectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %s not found", issue.ProjectID)
 	}
 
 	create := &store.IssueCommentMessage{
@@ -1336,7 +1336,7 @@ func (s *IssueService) CreateIssueComment(ctx context.Context, req *connect.Requ
 	if comment.Root != nil {
 		p, uid, id, err := common.GetProjectIDIssueUIDIssueCommentID(comment.GetRoot())
 		if err != nil || p != issue.ProjectID || uid != issue.UID {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("root must name a comment in the same issue"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "root must name a comment in the same issue")
 		}
 		create.ParentID = &id
 	}
@@ -1373,7 +1373,7 @@ func (s *IssueService) CreateIssueComment(ctx context.Context, req *connect.Requ
 		// root is a request field, not the requested resource: a missing
 		// root is a bad request, not a missing parent.
 		if err != nil && common.ErrorCode(err) == common.NotFound {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	} else {
 		ic, err = s.store.CreateIssueComments(ctx, user.Email, create)
@@ -1382,79 +1382,79 @@ func (s *IssueService) CreateIssueComment(ctx context.Context, req *connect.Requ
 		return nil, issueCommentError(err)
 	}
 
-	return connect.NewResponse(convertToIssueComment(req.Msg.Parent, ic)), nil
+	return convertToIssueComment(req.Parent, ic), nil
 }
 
 // UpdateIssueComment updates the issue comment.
-func (s *IssueService) UpdateIssueComment(ctx context.Context, req *connect.Request[v1pb.UpdateIssueCommentRequest]) (*connect.Response[v1pb.IssueComment], error) {
-	if len(req.Msg.UpdateMask.GetPaths()) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask is required"))
+func (s *IssueService) UpdateIssueComment(ctx context.Context, req *v1pb.UpdateIssueCommentRequest) (*v1pb.IssueComment, error) {
+	if len(req.UpdateMask.GetPaths()) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask is required")
 	}
 
-	if req.Msg.IssueComment == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("issue_comment is required"))
+	if req.IssueComment == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "issue_comment is required")
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	parentProjectID, parentIssueUID, err := common.GetProjectIDIssueUID(req.Msg.Parent)
+	parentProjectID, parentIssueUID, err := common.GetProjectIDIssueUID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid parent %q: %v", req.Msg.Parent, err))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid parent %q: %v", req.Parent, err)
 	}
 
-	commentProjectID, commentIssueUID, issueCommentID, err := common.GetProjectIDIssueUIDIssueCommentID(req.Msg.IssueComment.Name)
+	commentProjectID, commentIssueUID, issueCommentID, err := common.GetProjectIDIssueUIDIssueCommentID(req.IssueComment.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid comment name %q: %v", req.Msg.IssueComment.Name, err))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid comment name %q: %v", req.IssueComment.Name, err)
 	}
 	if parentProjectID != commentProjectID || parentIssueUID != commentIssueUID {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("issue comment %q does not belong to parent %q", req.Msg.IssueComment.Name, req.Msg.Parent))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "issue comment %q does not belong to parent %q", req.IssueComment.Name, req.Parent)
 	}
 	issueComment, err := s.store.GetIssueComment(ctx, &store.FindIssueCommentMessage{ProjectID: parentProjectID, ResourceID: &issueCommentID, IssueUID: &parentIssueUID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get issue comment: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get issue comment: %v", err)
 	}
 	if issueComment == nil {
-		if req.Msg.AllowMissing {
+		if req.AllowMissing {
 			ok, err := s.iamManager.CheckPermission(ctx, permission.IssueCommentsCreate, user, common.GetWorkspaceIDFromContext(ctx))
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check permission"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 			}
 			if !ok {
 				return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.IssueCommentsCreate))
 			}
 			// Creation applies the complete resource regardless of the update mask.
-			return s.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
-				Parent:       req.Msg.Parent,
-				IssueComment: req.Msg.IssueComment,
-			}))
+			return s.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
+				Parent:       req.Parent,
+				IssueComment: req.IssueComment,
+			})
 		}
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("issue comment not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "issue comment not found")
 	}
 	update := &store.UpdateIssueCommentMessage{
 		ProjectID:  parentProjectID,
 		ResourceID: issueCommentID,
 	}
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "comment":
-			if req.Msg.IssueComment.GetComment() == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("issue comment is empty"))
+			if req.IssueComment.GetComment() == "" {
+				return nil, connect.NewError(connect.CodeInvalidArgument, "issue comment is empty")
 			}
-			update.Comment = &req.Msg.IssueComment.Comment
+			update.Comment = &req.IssueComment.Comment
 		case "thread_state":
 			if issueComment.ThreadState == nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("only thread roots can be resolved or reopened"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "only thread roots can be resolved or reopened")
 			}
-			state, err := convertToStoreThreadState(req.Msg.IssueComment.GetThreadState())
+			state, err := convertToStoreThreadState(req.IssueComment.GetThreadState())
 			if err != nil {
 				return nil, err
 			}
 			update.ThreadState = &state
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`unsupport update_mask: "%s"`, path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, `unsupport update_mask: "%s"`, path)
 		}
 	}
 
@@ -1466,19 +1466,19 @@ func (s *IssueService) UpdateIssueComment(ctx context.Context, req *connect.Requ
 	}
 	issueComment, err = s.store.GetIssueComment(ctx, &store.FindIssueCommentMessage{ProjectID: parentProjectID, ResourceID: &issueCommentID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get issue comment: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get issue comment: %v", err)
 	}
 	if issueComment == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("issue comment not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "issue comment not found")
 	}
 
-	return connect.NewResponse(convertToIssueComment(req.Msg.Parent, issueComment)), nil
+	return convertToIssueComment(req.Parent, issueComment), nil
 }
 
 func (s *IssueService) getIssueMessage(ctx context.Context, name string) (*store.IssueMessage, error) {
 	projectID, issueUID, err := common.GetProjectIDIssueUID(name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
@@ -1486,10 +1486,10 @@ func (s *IssueService) getIssueMessage(ctx context.Context, name string) (*store
 		ProjectIDs: []string{projectID},
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
 	}
 	if issue == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("issue %d not found in project %s", issueUID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "issue %d not found in project %s", issueUID, projectID)
 	}
 	return issue, nil
 }

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -89,7 +88,7 @@ func setupMCPClampFixture(ctx context.Context, t *testing.T, ctl *controller) *m
 	a := require.New(t)
 
 	container := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("mcp-clamp"),
 		Instance: &v1pb.Instance{
 			SyncDatabases: &v1pb.SyncDatabases{},
@@ -99,11 +98,11 @@ func setupMCPClampFixture(ctx context.Context, t *testing.T, ctl *controller) *m
 			Activation:    true,
 			DataSources:   []*v1pb.DataSource{container.adminDataSource()},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	databaseName := generateRandomString("clampdb")
-	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instanceResp.Msg, databaseName)
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instanceResp, databaseName)
 
 	ctl.changeDatabase(ctx, t, ctl.project, database,
 		`CREATE TABLE employee(id INT PRIMARY KEY, name TEXT); INSERT INTO employee VALUES (1, 'Bytebase'); CREATE SEQUENCE employee_seq;`)
@@ -129,14 +128,14 @@ func setupMCPClampFixture(ctx context.Context, t *testing.T, ctl *controller) *m
 // that was supposed to refuse it.
 func (f *mcpClampFixture) employeeCount(t *testing.T) int {
 	t.Helper()
-	resp, err := f.ctl.sqlServiceClient.Query(f.ctx, connect.NewRequest(&v1pb.QueryRequest{
+	resp, err := f.ctl.sqlServiceClient.Query(f.ctx, &v1pb.QueryRequest{
 		Name:      f.database,
 		Statement: "SELECT count(*) FROM employee",
-	}))
+	})
 	require.NoError(t, err)
-	require.Len(t, resp.Msg.Results, 1)
-	require.Empty(t, resp.Msg.Results[0].Error)
-	return int(resp.Msg.Results[0].Rows[0].Values[0].GetInt64Value())
+	require.Len(t, resp.Results, 1)
+	require.Empty(t, resp.Results[0].Error)
+	return int(resp.Results[0].Rows[0].Values[0].GetInt64Value())
 }
 
 // TestMCPReadOnlyCeilingRefusesAWrite is the exit criterion of the whole
@@ -186,13 +185,13 @@ func TestMCPReadOnlyCeilingRefusesAWrite(t *testing.T) {
 	// statement failure inside the result rather than as an RPC error, so the
 	// advancing sequence is what actually distinguishes the two.
 	before := f.sequenceValue(t)
-	human, err := f.ctl.sqlServiceClient.Query(f.ctx, connect.NewRequest(&v1pb.QueryRequest{
+	human, err := f.ctl.sqlServiceClient.Query(f.ctx, &v1pb.QueryRequest{
 		Name:      f.database,
 		Statement: "SELECT nextval('employee_seq')",
-	}))
+	})
 	a.NoError(err)
-	a.Len(human.Msg.Results, 1)
-	a.Empty(human.Msg.Results[0].Error,
+	a.Len(human.Results, 1)
+	a.Empty(human.Results[0].Error,
 		"a person in the console runs the same statement without a read-only session")
 	a.Greater(f.sequenceValue(t), before, "the human's nextval must actually have advanced the sequence")
 
@@ -236,17 +235,17 @@ func TestMCPReadOnlyCeilingRefusesAWrite(t *testing.T) {
 // employeeCount does.
 func (f *mcpClampFixture) sequenceValue(t *testing.T) int64 {
 	t.Helper()
-	resp, err := f.ctl.sqlServiceClient.Query(f.ctx, connect.NewRequest(&v1pb.QueryRequest{
+	resp, err := f.ctl.sqlServiceClient.Query(f.ctx, &v1pb.QueryRequest{
 		Name: f.database,
 		// last_value alone is 1 both before and after the first nextval; the
 		// is_called flag is what separates them, so this counts calls: 0
 		// before any, N after N.
 		Statement: "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM employee_seq",
-	}))
+	})
 	require.NoError(t, err)
-	require.Len(t, resp.Msg.Results, 1)
-	require.Empty(t, resp.Msg.Results[0].Error)
-	return resp.Msg.Results[0].Rows[0].Values[0].GetInt64Value()
+	require.Len(t, resp.Results, 1)
+	require.Empty(t, resp.Results[0].Error)
+	return resp.Results[0].Rows[0].Values[0].GetInt64Value()
 }
 
 // TestMCPReadOnlyCeilingRefusesASessionRewrite is the escape the two layers
@@ -329,25 +328,25 @@ func TestMCPReadOnlyCeilingLeavesTheHumanPathAlone(t *testing.T) {
 	a.True(refused.isError)
 
 	before := f.sequenceValue(t)
-	human, err := f.ctl.sqlServiceClient.Query(f.ctx, connect.NewRequest(&v1pb.QueryRequest{
+	human, err := f.ctl.sqlServiceClient.Query(f.ctx, &v1pb.QueryRequest{
 		Name:      f.database,
 		Statement: "INSERT INTO employee VALUES (4, 'human'); SELECT nextval('employee_seq');",
-	}))
+	})
 	a.NoError(err, "a workspace ceiling of READ_ONLY must not bind a person in the console")
-	for _, result := range human.Msg.Results {
+	for _, result := range human.Results {
 		a.Empty(result.Error, "no statement of the human's request may fail")
 	}
 	a.Equal(2, f.employeeCount(t))
 	a.Greater(f.sequenceValue(t), before,
 		"the nextval half must have run too: a leaked read-only session would stop it while the INSERT still counted")
 
-	humanRead, err := f.ctl.sqlServiceClient.Query(f.ctx, connect.NewRequest(&v1pb.QueryRequest{
+	humanRead, err := f.ctl.sqlServiceClient.Query(f.ctx, &v1pb.QueryRequest{
 		Name:      f.database,
 		Statement: "SELECT id FROM employee",
-	}))
+	})
 	a.NoError(err)
-	a.Len(humanRead.Msg.Results, 1)
-	a.Empty(humanRead.Msg.Results[0].Error, "a person's read is untouched by the ceiling")
+	a.Len(humanRead.Results, 1)
+	a.Empty(humanRead.Results[0].Error, "a person's read is untouched by the ceiling")
 }
 
 // TestMCPReadOnlyTighteningBitesAnOpenSession is the half of matrix row 7 the
@@ -432,16 +431,16 @@ func TestMCPCutoverAdmitsReadOnlyAndNothingElse(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceID := strings.TrimPrefix(workspace.Msg.Name, "workspaces/")
+	workspaceID := strings.TrimPrefix(workspace.Name, "workspaces/")
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-cutover",
 		Project:   &v1pb.Project{Title: "MCP cutover"},
-	}))
+	})
 	a.NoError(err)
 
 	token, _ := mintMCPOAuthToken(t, ctl, ctl.authInterceptor.token)
@@ -457,7 +456,7 @@ func TestMCPCutoverAdmitsReadOnlyAndNothingElse(t *testing.T) {
 		"a READ method is what a read-only ceiling serves")
 
 	sheet := callAPIOnSession(ctx, t, session, "SheetService/CreateSheet", map[string]any{
-		"parent": project.Msg.Name,
+		"parent": project.Name,
 		"sheet":  map[string]any{"content": base64.StdEncoding.EncodeToString([]byte("SELECT 1;"))},
 	})
 	a.Equal(http.StatusForbidden, sheet.Status, "a WRITE method must stay refused under READ_ONLY")
@@ -523,20 +522,20 @@ func TestMCPReadOnlyRoleDowngradeBitesTheNextRequest(t *testing.T) {
 
 	const readerEmail = "clamp-reader@example.com"
 	const readerPassword = "1024bytebase"
-	reader, err := f.ctl.userServiceClient.CreateUser(f.ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	reader, err := f.ctl.userServiceClient.CreateUser(f.ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Title: "clamp reader", Email: readerEmail, Password: readerPassword},
-	}))
+	})
 	a.NoError(err)
-	_, err = f.ctl.addMemberToWorkspaceIAM(f.ctx, reader.Msg.Workspace, "user:"+readerEmail, "roles/workspaceMember")
+	_, err = f.ctl.addMemberToWorkspaceIAM(f.ctx, reader.Workspace, "user:"+readerEmail, "roles/workspaceMember")
 	a.NoError(err)
 
 	setProjectRole := func(roles ...string) {
-		policy, err := f.ctl.projectServiceClient.GetIamPolicy(f.ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+		policy, err := f.ctl.projectServiceClient.GetIamPolicy(f.ctx, &v1pb.GetIamPolicyRequest{
 			Resource: f.ctl.project.Name,
-		}))
+		})
 		a.NoError(err)
 		var kept []*v1pb.Binding
-		for _, binding := range policy.Msg.Bindings {
+		for _, binding := range policy.Bindings {
 			var members []string
 			for _, member := range binding.Members {
 				if !strings.Contains(member, readerEmail) {
@@ -551,20 +550,20 @@ func TestMCPReadOnlyRoleDowngradeBitesTheNextRequest(t *testing.T) {
 		for _, role := range roles {
 			kept = append(kept, &v1pb.Binding{Role: role, Members: []string{"user:" + readerEmail}})
 		}
-		policy.Msg.Bindings = kept
-		_, err = f.ctl.projectServiceClient.SetIamPolicy(f.ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+		policy.Bindings = kept
+		_, err = f.ctl.projectServiceClient.SetIamPolicy(f.ctx, &v1pb.SetIamPolicyRequest{
 			Resource: f.ctl.project.Name,
-			Policy:   policy.Msg,
-		}))
+			Policy:   policy,
+		})
 		a.NoError(err)
 	}
 
 	setProjectRole("roles/sqlEditorUser")
-	login, err := f.ctl.authServiceClient.Login(f.ctx, connect.NewRequest(&v1pb.LoginRequest{
+	login, err := f.ctl.authServiceClient.Login(f.ctx, &v1pb.LoginRequest{
 		Email: readerEmail, Password: readerPassword,
-	}))
+	})
 	a.NoError(err)
-	readerToken, _ := mintMCPOAuthToken(t, f.ctl, login.Msg.Token)
+	readerToken, _ := mintMCPOAuthToken(t, f.ctl, login.Token)
 	session := openMCPSession(f.ctx, t, f.ctl, readerToken)
 	defer session.Close()
 

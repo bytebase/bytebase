@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -54,7 +54,7 @@ func TestSCIMGroupDeleteExposingLegacyIDExceedsSeatLimit(t *testing.T) {
 	})
 
 	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "owner@example.com"})
-	_, err = v1api.NewGroupService(stores, nil, nil).DeleteGroup(ctx, connect.NewRequest(&v1pb.DeleteGroupRequest{Name: name}))
+	_, err = v1api.NewGroupService(stores, nil, nil).DeleteGroup(ctx, &v1pb.DeleteGroupRequest{Name: name})
 	require.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 
 	req := httptest.NewRequest(http.MethodDelete, "/workspaces/ws/Groups/"+current.Email, nil)

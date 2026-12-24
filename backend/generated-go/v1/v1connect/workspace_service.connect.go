@@ -5,58 +5,108 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// WorkspaceServiceName is the fully-qualified name of the WorkspaceService service.
 	WorkspaceServiceName = "bytebase.v1.WorkspaceService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// WorkspaceServiceGetWorkspaceProcedure is the fully-qualified name of the WorkspaceService's
+	// WorkspaceServiceGetWorkspaceProcedure is the procedure name of the WorkspaceService's
 	// GetWorkspace RPC.
 	WorkspaceServiceGetWorkspaceProcedure = "/bytebase.v1.WorkspaceService/GetWorkspace"
-	// WorkspaceServiceListWorkspacesProcedure is the fully-qualified name of the WorkspaceService's
+	// WorkspaceServiceListWorkspacesProcedure is the procedure name of the WorkspaceService's
 	// ListWorkspaces RPC.
 	WorkspaceServiceListWorkspacesProcedure = "/bytebase.v1.WorkspaceService/ListWorkspaces"
-	// WorkspaceServiceUpdateWorkspaceProcedure is the fully-qualified name of the WorkspaceService's
+	// WorkspaceServiceUpdateWorkspaceProcedure is the procedure name of the WorkspaceService's
 	// UpdateWorkspace RPC.
 	WorkspaceServiceUpdateWorkspaceProcedure = "/bytebase.v1.WorkspaceService/UpdateWorkspace"
-	// WorkspaceServiceGetIamPolicyProcedure is the fully-qualified name of the WorkspaceService's
+	// WorkspaceServiceGetIamPolicyProcedure is the procedure name of the WorkspaceService's
 	// GetIamPolicy RPC.
 	WorkspaceServiceGetIamPolicyProcedure = "/bytebase.v1.WorkspaceService/GetIamPolicy"
-	// WorkspaceServiceDeleteWorkspaceProcedure is the fully-qualified name of the WorkspaceService's
+	// WorkspaceServiceDeleteWorkspaceProcedure is the procedure name of the WorkspaceService's
 	// DeleteWorkspace RPC.
 	WorkspaceServiceDeleteWorkspaceProcedure = "/bytebase.v1.WorkspaceService/DeleteWorkspace"
-	// WorkspaceServiceLeaveWorkspaceProcedure is the fully-qualified name of the WorkspaceService's
+	// WorkspaceServiceLeaveWorkspaceProcedure is the procedure name of the WorkspaceService's
 	// LeaveWorkspace RPC.
 	WorkspaceServiceLeaveWorkspaceProcedure = "/bytebase.v1.WorkspaceService/LeaveWorkspace"
-	// WorkspaceServiceSetIamPolicyProcedure is the fully-qualified name of the WorkspaceService's
+	// WorkspaceServiceSetIamPolicyProcedure is the procedure name of the WorkspaceService's
 	// SetIamPolicy RPC.
 	WorkspaceServiceSetIamPolicyProcedure = "/bytebase.v1.WorkspaceService/SetIamPolicy"
-	// WorkspaceServiceRotateDirectorySyncTokenProcedure is the fully-qualified name of the
-	// WorkspaceService's RotateDirectorySyncToken RPC.
+	// WorkspaceServiceRotateDirectorySyncTokenProcedure is the procedure name of the WorkspaceService's
+	// RotateDirectorySyncToken RPC.
 	WorkspaceServiceRotateDirectorySyncTokenProcedure = "/bytebase.v1.WorkspaceService/RotateDirectorySyncToken"
+)
+
+var (
+	workspaceServiceGetWorkspaceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("GetWorkspace"),
+			Procedure:  WorkspaceServiceGetWorkspaceProcedure,
+		}
+	})
+	workspaceServiceListWorkspacesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("ListWorkspaces"),
+			Procedure:  WorkspaceServiceListWorkspacesProcedure,
+		}
+	})
+	workspaceServiceUpdateWorkspaceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("UpdateWorkspace"),
+			Procedure:  WorkspaceServiceUpdateWorkspaceProcedure,
+		}
+	})
+	workspaceServiceGetIamPolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("GetIamPolicy"),
+			Procedure:  WorkspaceServiceGetIamPolicyProcedure,
+		}
+	})
+	workspaceServiceDeleteWorkspaceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("DeleteWorkspace"),
+			Procedure:  WorkspaceServiceDeleteWorkspaceProcedure,
+		}
+	})
+	workspaceServiceLeaveWorkspaceSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("LeaveWorkspace"),
+			Procedure:  WorkspaceServiceLeaveWorkspaceProcedure,
+		}
+	})
+	workspaceServiceSetIamPolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("SetIamPolicy"),
+			Procedure:  WorkspaceServiceSetIamPolicyProcedure,
+		}
+	})
+	workspaceServiceRotateDirectorySyncTokenSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods().ByName("RotateDirectorySyncToken"),
+			Procedure:  WorkspaceServiceRotateDirectorySyncTokenProcedure,
+		}
+	})
 )
 
 // WorkspaceServiceClient is a client for the bytebase.v1.WorkspaceService service.
@@ -66,145 +116,37 @@ type WorkspaceServiceClient interface {
 	// - Authenticated: uses the workspace from JWT context
 	// - Self-hosted unauthenticated: returns the single workspace
 	// - SaaS unauthenticated: returns minimal response
-	GetWorkspace(context.Context, *connect.Request[v1.GetWorkspaceRequest]) (*connect.Response[v1.Workspace], error)
+	GetWorkspace(context.Context, *v1.GetWorkspaceRequest) (*v1.Workspace, error)
 	// Lists all workspaces the current user is a member of.
-	ListWorkspaces(context.Context, *connect.Request[v1.ListWorkspacesRequest]) (*connect.Response[v1.ListWorkspacesResponse], error)
+	ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error)
 	// Updates a workspace. Currently only title can be updated.
-	UpdateWorkspace(context.Context, *connect.Request[v1.UpdateWorkspaceRequest]) (*connect.Response[v1.Workspace], error)
+	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.Workspace, error)
 	// Retrieves IAM policy for the workspace.
 	// Permissions required: bb.workspaces.getIamPolicy
-	GetIamPolicy(context.Context, *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	GetIamPolicy(context.Context, *v1.GetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Deletes a workspace. SaaS only. Cancels any active subscription and
 	// soft-deletes the workspace so all associated data becomes inaccessible.
 	// Requires workspace admin permission.
-	DeleteWorkspace(context.Context, *connect.Request[v1.DeleteWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error)
+	DeleteWorkspace(context.Context, *v1.DeleteWorkspaceRequest) (*v1.LoginResponse, error)
 	// Removes the calling user from a workspace and switches to the next
 	// available workspace. Available to any workspace member. Fails if the
 	// caller is the last workspace admin.
-	LeaveWorkspace(context.Context, *connect.Request[v1.LeaveWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error)
+	LeaveWorkspace(context.Context, *v1.LeaveWorkspaceRequest) (*v1.LoginResponse, error)
 	// Sets IAM policy for the workspace.
 	// Permissions required: bb.workspaces.setIamPolicy
-	SetIamPolicy(context.Context, *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	SetIamPolicy(context.Context, *v1.SetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Mints a new directory sync (SCIM) token, immediately invalidating the
 	// previous one. The plaintext token is returned exactly once and cannot be
 	// retrieved afterwards; only its hash is stored. Callers that lose it must
 	// rotate again and update their identity provider.
 	// Permissions required: bb.workspaces.rotateDirectorySyncToken
-	RotateDirectorySyncToken(context.Context, *connect.Request[v1.RotateDirectorySyncTokenRequest]) (*connect.Response[v1.RotateDirectorySyncTokenResponse], error)
+	RotateDirectorySyncToken(context.Context, *v1.RotateDirectorySyncTokenRequest) (*v1.RotateDirectorySyncTokenResponse, error)
 }
 
-// NewWorkspaceServiceClient constructs a client for the bytebase.v1.WorkspaceService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewWorkspaceServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) WorkspaceServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	workspaceServiceMethods := v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods()
-	return &workspaceServiceClient{
-		getWorkspace: connect.NewClient[v1.GetWorkspaceRequest, v1.Workspace](
-			httpClient,
-			baseURL+WorkspaceServiceGetWorkspaceProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("GetWorkspace")),
-			connect.WithClientOptions(opts...),
-		),
-		listWorkspaces: connect.NewClient[v1.ListWorkspacesRequest, v1.ListWorkspacesResponse](
-			httpClient,
-			baseURL+WorkspaceServiceListWorkspacesProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("ListWorkspaces")),
-			connect.WithClientOptions(opts...),
-		),
-		updateWorkspace: connect.NewClient[v1.UpdateWorkspaceRequest, v1.Workspace](
-			httpClient,
-			baseURL+WorkspaceServiceUpdateWorkspaceProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("UpdateWorkspace")),
-			connect.WithClientOptions(opts...),
-		),
-		getIamPolicy: connect.NewClient[v1.GetIamPolicyRequest, v1.IamPolicy](
-			httpClient,
-			baseURL+WorkspaceServiceGetIamPolicyProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("GetIamPolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteWorkspace: connect.NewClient[v1.DeleteWorkspaceRequest, v1.LoginResponse](
-			httpClient,
-			baseURL+WorkspaceServiceDeleteWorkspaceProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("DeleteWorkspace")),
-			connect.WithClientOptions(opts...),
-		),
-		leaveWorkspace: connect.NewClient[v1.LeaveWorkspaceRequest, v1.LoginResponse](
-			httpClient,
-			baseURL+WorkspaceServiceLeaveWorkspaceProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("LeaveWorkspace")),
-			connect.WithClientOptions(opts...),
-		),
-		setIamPolicy: connect.NewClient[v1.SetIamPolicyRequest, v1.IamPolicy](
-			httpClient,
-			baseURL+WorkspaceServiceSetIamPolicyProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("SetIamPolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		rotateDirectorySyncToken: connect.NewClient[v1.RotateDirectorySyncTokenRequest, v1.RotateDirectorySyncTokenResponse](
-			httpClient,
-			baseURL+WorkspaceServiceRotateDirectorySyncTokenProcedure,
-			connect.WithSchema(workspaceServiceMethods.ByName("RotateDirectorySyncToken")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// workspaceServiceClient implements WorkspaceServiceClient.
-type workspaceServiceClient struct {
-	getWorkspace             *connect.Client[v1.GetWorkspaceRequest, v1.Workspace]
-	listWorkspaces           *connect.Client[v1.ListWorkspacesRequest, v1.ListWorkspacesResponse]
-	updateWorkspace          *connect.Client[v1.UpdateWorkspaceRequest, v1.Workspace]
-	getIamPolicy             *connect.Client[v1.GetIamPolicyRequest, v1.IamPolicy]
-	deleteWorkspace          *connect.Client[v1.DeleteWorkspaceRequest, v1.LoginResponse]
-	leaveWorkspace           *connect.Client[v1.LeaveWorkspaceRequest, v1.LoginResponse]
-	setIamPolicy             *connect.Client[v1.SetIamPolicyRequest, v1.IamPolicy]
-	rotateDirectorySyncToken *connect.Client[v1.RotateDirectorySyncTokenRequest, v1.RotateDirectorySyncTokenResponse]
-}
-
-// GetWorkspace calls bytebase.v1.WorkspaceService.GetWorkspace.
-func (c *workspaceServiceClient) GetWorkspace(ctx context.Context, req *connect.Request[v1.GetWorkspaceRequest]) (*connect.Response[v1.Workspace], error) {
-	return c.getWorkspace.CallUnary(ctx, req)
-}
-
-// ListWorkspaces calls bytebase.v1.WorkspaceService.ListWorkspaces.
-func (c *workspaceServiceClient) ListWorkspaces(ctx context.Context, req *connect.Request[v1.ListWorkspacesRequest]) (*connect.Response[v1.ListWorkspacesResponse], error) {
-	return c.listWorkspaces.CallUnary(ctx, req)
-}
-
-// UpdateWorkspace calls bytebase.v1.WorkspaceService.UpdateWorkspace.
-func (c *workspaceServiceClient) UpdateWorkspace(ctx context.Context, req *connect.Request[v1.UpdateWorkspaceRequest]) (*connect.Response[v1.Workspace], error) {
-	return c.updateWorkspace.CallUnary(ctx, req)
-}
-
-// GetIamPolicy calls bytebase.v1.WorkspaceService.GetIamPolicy.
-func (c *workspaceServiceClient) GetIamPolicy(ctx context.Context, req *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return c.getIamPolicy.CallUnary(ctx, req)
-}
-
-// DeleteWorkspace calls bytebase.v1.WorkspaceService.DeleteWorkspace.
-func (c *workspaceServiceClient) DeleteWorkspace(ctx context.Context, req *connect.Request[v1.DeleteWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return c.deleteWorkspace.CallUnary(ctx, req)
-}
-
-// LeaveWorkspace calls bytebase.v1.WorkspaceService.LeaveWorkspace.
-func (c *workspaceServiceClient) LeaveWorkspace(ctx context.Context, req *connect.Request[v1.LeaveWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return c.leaveWorkspace.CallUnary(ctx, req)
-}
-
-// SetIamPolicy calls bytebase.v1.WorkspaceService.SetIamPolicy.
-func (c *workspaceServiceClient) SetIamPolicy(ctx context.Context, req *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return c.setIamPolicy.CallUnary(ctx, req)
-}
-
-// RotateDirectorySyncToken calls bytebase.v1.WorkspaceService.RotateDirectorySyncToken.
-func (c *workspaceServiceClient) RotateDirectorySyncToken(ctx context.Context, req *connect.Request[v1.RotateDirectorySyncTokenRequest]) (*connect.Response[v1.RotateDirectorySyncTokenResponse], error) {
-	return c.rotateDirectorySyncToken.CallUnary(ctx, req)
+// NewWorkspaceServiceClient constructs a client for the bytebase.v1.WorkspaceService service.
+// Multiple service clients may share a single connect.Client.
+func NewWorkspaceServiceClient(client *connect.Client) WorkspaceServiceClient {
+	return &workspaceServiceClient{client: client}
 }
 
 // WorkspaceServiceHandler is an implementation of the bytebase.v1.WorkspaceService service.
@@ -214,143 +156,246 @@ type WorkspaceServiceHandler interface {
 	// - Authenticated: uses the workspace from JWT context
 	// - Self-hosted unauthenticated: returns the single workspace
 	// - SaaS unauthenticated: returns minimal response
-	GetWorkspace(context.Context, *connect.Request[v1.GetWorkspaceRequest]) (*connect.Response[v1.Workspace], error)
+	GetWorkspace(context.Context, *v1.GetWorkspaceRequest) (*v1.Workspace, error)
 	// Lists all workspaces the current user is a member of.
-	ListWorkspaces(context.Context, *connect.Request[v1.ListWorkspacesRequest]) (*connect.Response[v1.ListWorkspacesResponse], error)
+	ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error)
 	// Updates a workspace. Currently only title can be updated.
-	UpdateWorkspace(context.Context, *connect.Request[v1.UpdateWorkspaceRequest]) (*connect.Response[v1.Workspace], error)
+	UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.Workspace, error)
 	// Retrieves IAM policy for the workspace.
 	// Permissions required: bb.workspaces.getIamPolicy
-	GetIamPolicy(context.Context, *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	GetIamPolicy(context.Context, *v1.GetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Deletes a workspace. SaaS only. Cancels any active subscription and
 	// soft-deletes the workspace so all associated data becomes inaccessible.
 	// Requires workspace admin permission.
-	DeleteWorkspace(context.Context, *connect.Request[v1.DeleteWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error)
+	DeleteWorkspace(context.Context, *v1.DeleteWorkspaceRequest) (*v1.LoginResponse, error)
 	// Removes the calling user from a workspace and switches to the next
 	// available workspace. Available to any workspace member. Fails if the
 	// caller is the last workspace admin.
-	LeaveWorkspace(context.Context, *connect.Request[v1.LeaveWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error)
+	LeaveWorkspace(context.Context, *v1.LeaveWorkspaceRequest) (*v1.LoginResponse, error)
 	// Sets IAM policy for the workspace.
 	// Permissions required: bb.workspaces.setIamPolicy
-	SetIamPolicy(context.Context, *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error)
+	SetIamPolicy(context.Context, *v1.SetIamPolicyRequest) (*v1.IamPolicy, error)
 	// Mints a new directory sync (SCIM) token, immediately invalidating the
 	// previous one. The plaintext token is returned exactly once and cannot be
 	// retrieved afterwards; only its hash is stored. Callers that lose it must
 	// rotate again and update their identity provider.
 	// Permissions required: bb.workspaces.rotateDirectorySyncToken
-	RotateDirectorySyncToken(context.Context, *connect.Request[v1.RotateDirectorySyncTokenRequest]) (*connect.Response[v1.RotateDirectorySyncTokenResponse], error)
+	RotateDirectorySyncToken(context.Context, *v1.RotateDirectorySyncTokenRequest) (*v1.RotateDirectorySyncTokenResponse, error)
 }
 
-// NewWorkspaceServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewWorkspaceServiceHandler(svc WorkspaceServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	workspaceServiceMethods := v1.File_v1_workspace_service_proto.Services().ByName("WorkspaceService").Methods()
-	workspaceServiceGetWorkspaceHandler := connect.NewUnaryHandler(
-		WorkspaceServiceGetWorkspaceProcedure,
-		svc.GetWorkspace,
-		connect.WithSchema(workspaceServiceMethods.ByName("GetWorkspace")),
-		connect.WithHandlerOptions(opts...),
+// RegisterWorkspaceServiceHandler registers svc as the bytebase.v1.WorkspaceService implementation
+// on server.
+func RegisterWorkspaceServiceHandler(server *connect.Server, svc WorkspaceServiceHandler) {
+	adapter := workspaceServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: workspaceServiceGetWorkspaceSpec(), Handler: adapter.getWorkspace},
+		connect.Method{Spec: workspaceServiceListWorkspacesSpec(), Handler: adapter.listWorkspaces},
+		connect.Method{Spec: workspaceServiceUpdateWorkspaceSpec(), Handler: adapter.updateWorkspace},
+		connect.Method{Spec: workspaceServiceGetIamPolicySpec(), Handler: adapter.getIamPolicy},
+		connect.Method{Spec: workspaceServiceDeleteWorkspaceSpec(), Handler: adapter.deleteWorkspace},
+		connect.Method{Spec: workspaceServiceLeaveWorkspaceSpec(), Handler: adapter.leaveWorkspace},
+		connect.Method{Spec: workspaceServiceSetIamPolicySpec(), Handler: adapter.setIamPolicy},
+		connect.Method{Spec: workspaceServiceRotateDirectorySyncTokenSpec(), Handler: adapter.rotateDirectorySyncToken},
 	)
-	workspaceServiceListWorkspacesHandler := connect.NewUnaryHandler(
-		WorkspaceServiceListWorkspacesProcedure,
-		svc.ListWorkspaces,
-		connect.WithSchema(workspaceServiceMethods.ByName("ListWorkspaces")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workspaceServiceUpdateWorkspaceHandler := connect.NewUnaryHandler(
-		WorkspaceServiceUpdateWorkspaceProcedure,
-		svc.UpdateWorkspace,
-		connect.WithSchema(workspaceServiceMethods.ByName("UpdateWorkspace")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workspaceServiceGetIamPolicyHandler := connect.NewUnaryHandler(
-		WorkspaceServiceGetIamPolicyProcedure,
-		svc.GetIamPolicy,
-		connect.WithSchema(workspaceServiceMethods.ByName("GetIamPolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workspaceServiceDeleteWorkspaceHandler := connect.NewUnaryHandler(
-		WorkspaceServiceDeleteWorkspaceProcedure,
-		svc.DeleteWorkspace,
-		connect.WithSchema(workspaceServiceMethods.ByName("DeleteWorkspace")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workspaceServiceLeaveWorkspaceHandler := connect.NewUnaryHandler(
-		WorkspaceServiceLeaveWorkspaceProcedure,
-		svc.LeaveWorkspace,
-		connect.WithSchema(workspaceServiceMethods.ByName("LeaveWorkspace")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workspaceServiceSetIamPolicyHandler := connect.NewUnaryHandler(
-		WorkspaceServiceSetIamPolicyProcedure,
-		svc.SetIamPolicy,
-		connect.WithSchema(workspaceServiceMethods.ByName("SetIamPolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	workspaceServiceRotateDirectorySyncTokenHandler := connect.NewUnaryHandler(
-		WorkspaceServiceRotateDirectorySyncTokenProcedure,
-		svc.RotateDirectorySyncToken,
-		connect.WithSchema(workspaceServiceMethods.ByName("RotateDirectorySyncToken")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.WorkspaceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case WorkspaceServiceGetWorkspaceProcedure:
-			workspaceServiceGetWorkspaceHandler.ServeHTTP(w, r)
-		case WorkspaceServiceListWorkspacesProcedure:
-			workspaceServiceListWorkspacesHandler.ServeHTTP(w, r)
-		case WorkspaceServiceUpdateWorkspaceProcedure:
-			workspaceServiceUpdateWorkspaceHandler.ServeHTTP(w, r)
-		case WorkspaceServiceGetIamPolicyProcedure:
-			workspaceServiceGetIamPolicyHandler.ServeHTTP(w, r)
-		case WorkspaceServiceDeleteWorkspaceProcedure:
-			workspaceServiceDeleteWorkspaceHandler.ServeHTTP(w, r)
-		case WorkspaceServiceLeaveWorkspaceProcedure:
-			workspaceServiceLeaveWorkspaceHandler.ServeHTTP(w, r)
-		case WorkspaceServiceSetIamPolicyProcedure:
-			workspaceServiceSetIamPolicyHandler.ServeHTTP(w, r)
-		case WorkspaceServiceRotateDirectorySyncTokenProcedure:
-			workspaceServiceRotateDirectorySyncTokenHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedWorkspaceServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedWorkspaceServiceHandler struct{}
 
-func (UnimplementedWorkspaceServiceHandler) GetWorkspace(context.Context, *connect.Request[v1.GetWorkspaceRequest]) (*connect.Response[v1.Workspace], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.GetWorkspace is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) GetWorkspace(context.Context, *v1.GetWorkspaceRequest) (*v1.Workspace, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.GetWorkspace is not implemented")
 }
 
-func (UnimplementedWorkspaceServiceHandler) ListWorkspaces(context.Context, *connect.Request[v1.ListWorkspacesRequest]) (*connect.Response[v1.ListWorkspacesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.ListWorkspaces is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.ListWorkspaces is not implemented")
 }
 
-func (UnimplementedWorkspaceServiceHandler) UpdateWorkspace(context.Context, *connect.Request[v1.UpdateWorkspaceRequest]) (*connect.Response[v1.Workspace], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.UpdateWorkspace is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) UpdateWorkspace(context.Context, *v1.UpdateWorkspaceRequest) (*v1.Workspace, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.UpdateWorkspace is not implemented")
 }
 
-func (UnimplementedWorkspaceServiceHandler) GetIamPolicy(context.Context, *connect.Request[v1.GetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.GetIamPolicy is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) GetIamPolicy(context.Context, *v1.GetIamPolicyRequest) (*v1.IamPolicy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.GetIamPolicy is not implemented")
 }
 
-func (UnimplementedWorkspaceServiceHandler) DeleteWorkspace(context.Context, *connect.Request[v1.DeleteWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.DeleteWorkspace is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) DeleteWorkspace(context.Context, *v1.DeleteWorkspaceRequest) (*v1.LoginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.DeleteWorkspace is not implemented")
 }
 
-func (UnimplementedWorkspaceServiceHandler) LeaveWorkspace(context.Context, *connect.Request[v1.LeaveWorkspaceRequest]) (*connect.Response[v1.LoginResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.LeaveWorkspace is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) LeaveWorkspace(context.Context, *v1.LeaveWorkspaceRequest) (*v1.LoginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.LeaveWorkspace is not implemented")
 }
 
-func (UnimplementedWorkspaceServiceHandler) SetIamPolicy(context.Context, *connect.Request[v1.SetIamPolicyRequest]) (*connect.Response[v1.IamPolicy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.SetIamPolicy is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) SetIamPolicy(context.Context, *v1.SetIamPolicyRequest) (*v1.IamPolicy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.SetIamPolicy is not implemented")
 }
 
-func (UnimplementedWorkspaceServiceHandler) RotateDirectorySyncToken(context.Context, *connect.Request[v1.RotateDirectorySyncTokenRequest]) (*connect.Response[v1.RotateDirectorySyncTokenResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.WorkspaceService.RotateDirectorySyncToken is not implemented"))
+func (UnimplementedWorkspaceServiceHandler) RotateDirectorySyncToken(context.Context, *v1.RotateDirectorySyncTokenRequest) (*v1.RotateDirectorySyncTokenResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.WorkspaceService.RotateDirectorySyncToken is not implemented")
+}
+
+type workspaceServiceClient struct {
+	client *connect.Client
+}
+
+func (c *workspaceServiceClient) GetWorkspace(ctx context.Context, req *v1.GetWorkspaceRequest) (*v1.Workspace, error) {
+	var res v1.Workspace
+	if err := c.client.CallUnary(ctx, workspaceServiceGetWorkspaceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) ListWorkspaces(ctx context.Context, req *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error) {
+	var res v1.ListWorkspacesResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceListWorkspacesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) UpdateWorkspace(ctx context.Context, req *v1.UpdateWorkspaceRequest) (*v1.Workspace, error) {
+	var res v1.Workspace
+	if err := c.client.CallUnary(ctx, workspaceServiceUpdateWorkspaceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) GetIamPolicy(ctx context.Context, req *v1.GetIamPolicyRequest) (*v1.IamPolicy, error) {
+	var res v1.IamPolicy
+	if err := c.client.CallUnary(ctx, workspaceServiceGetIamPolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) DeleteWorkspace(ctx context.Context, req *v1.DeleteWorkspaceRequest) (*v1.LoginResponse, error) {
+	var res v1.LoginResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceDeleteWorkspaceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) LeaveWorkspace(ctx context.Context, req *v1.LeaveWorkspaceRequest) (*v1.LoginResponse, error) {
+	var res v1.LoginResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceLeaveWorkspaceSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) SetIamPolicy(ctx context.Context, req *v1.SetIamPolicyRequest) (*v1.IamPolicy, error) {
+	var res v1.IamPolicy
+	if err := c.client.CallUnary(ctx, workspaceServiceSetIamPolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) RotateDirectorySyncToken(ctx context.Context, req *v1.RotateDirectorySyncTokenRequest) (*v1.RotateDirectorySyncTokenResponse, error) {
+	var res v1.RotateDirectorySyncTokenResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceRotateDirectorySyncTokenSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type workspaceServiceHandler struct{ svc WorkspaceServiceHandler }
+
+func (h workspaceServiceHandler) getWorkspace(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetWorkspaceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetWorkspace(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) listWorkspaces(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListWorkspacesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListWorkspaces(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) updateWorkspace(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateWorkspaceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateWorkspace(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) getIamPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetIamPolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetIamPolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) deleteWorkspace(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteWorkspaceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteWorkspace(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) leaveWorkspace(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.LeaveWorkspaceRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.LeaveWorkspace(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) setIamPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetIamPolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetIamPolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) rotateDirectorySyncToken(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RotateDirectorySyncTokenRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RotateDirectorySyncToken(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

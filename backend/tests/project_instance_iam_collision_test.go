@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -23,12 +23,12 @@ func TestProjectInstanceIAM(t *testing.T) {
 	ownerToken := ctl.authInterceptor.token
 	pgContainer := provisionPgInstance(t)
 
-	otherProjectResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	otherProjectResp, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: generateRandomString("instance-other-project"),
 		Project:   &v1pb.Project{Title: "Other project", AllowSelfApproval: true},
-	}))
+	})
 	a.NoError(err)
-	otherProject := otherProjectResp.Msg
+	otherProject := otherProjectResp
 
 	instanceAID := generateRandomString("project-instance-a")
 	instanceB := bot35CreateProjectInstance(ctx, t, ctl, otherProject.Name, generateRandomString("project-instance-b"), "Project B instance", pgContainer.adminDataSource(), true)
@@ -37,17 +37,17 @@ func TestProjectInstanceIAM(t *testing.T) {
 	ctl.authInterceptor.token = projectOwnerToken
 	instanceA := bot35CreateProjectInstance(ctx, t, ctl, ctl.project.Name, instanceAID, "Project A instance", pgContainer.adminDataSource(), true)
 
-	listA, err := ctl.instanceServiceClient.ListInstances(ctx, connect.NewRequest(&v1pb.ListInstancesRequest{
+	listA, err := ctl.instanceServiceClient.ListInstances(ctx, &v1pb.ListInstancesRequest{
 		Parent: new(ctl.project.Name),
-	}))
+	})
 	a.NoError(err)
-	a.Len(listA.Msg.Instances, 1)
-	a.Equal(instanceA.Name, listA.Msg.Instances[0].Name)
+	a.Len(listA.Instances, 1)
+	a.Equal(instanceA.Name, listA.Instances[0].Name)
 
-	_, err = ctl.instanceServiceClient.ListInstances(ctx, connect.NewRequest(&v1pb.ListInstancesRequest{Parent: new(otherProject.Name)}))
+	_, err = ctl.instanceServiceClient.ListInstances(ctx, &v1pb.ListInstancesRequest{Parent: new(otherProject.Name)})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
-	_, err = ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	_, err = ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		Parent:     new(otherProject.Name),
 		InstanceId: generateRandomString("other-project-instance"),
 		Instance: &v1pb.Instance{
@@ -56,48 +56,48 @@ func TestProjectInstanceIAM(t *testing.T) {
 			Environment: new("environments/prod"),
 			DataSources: []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
-	gotA, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instanceA.Name}))
+	gotA, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instanceA.Name})
 	a.NoError(err)
-	a.Equal(instanceA.Name, gotA.Msg.Name)
+	a.Equal(instanceA.Name, gotA.Name)
 
-	_, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instanceB.Name}))
+	_, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instanceB.Name})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
-	updatedA, err := ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+	updatedA, err := ctl.instanceServiceClient.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 		Instance:   &v1pb.Instance{Name: instanceA.Name, Title: "Project A instance updated"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
+	})
 	a.NoError(err)
-	a.Equal("Project A instance updated", updatedA.Msg.Title)
+	a.Equal("Project A instance updated", updatedA.Title)
 
-	_, err = ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+	_, err = ctl.instanceServiceClient.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 		Instance:   &v1pb.Instance{Name: instanceB.Name, Title: "must not update"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
-	_, err = ctl.instanceServiceClient.SyncInstance(ctx, connect.NewRequest(&v1pb.SyncInstanceRequest{Name: instanceA.Name}))
+	_, err = ctl.instanceServiceClient.SyncInstance(ctx, &v1pb.SyncInstanceRequest{Name: instanceA.Name})
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.SyncInstance(ctx, connect.NewRequest(&v1pb.SyncInstanceRequest{Name: instanceB.Name}))
+	_, err = ctl.instanceServiceClient.SyncInstance(ctx, &v1pb.SyncInstanceRequest{Name: instanceB.Name})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: instanceA.Name}))
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instanceA.Name})
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: instanceB.Name}))
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instanceB.Name})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
-	undeletedA, err := ctl.instanceServiceClient.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: instanceA.Name}))
+	undeletedA, err := ctl.instanceServiceClient.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instanceA.Name})
 	a.NoError(err)
-	a.Equal(instanceA.Name, undeletedA.Msg.Name)
-	_, err = ctl.instanceServiceClient.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: instanceB.Name}))
+	a.Equal(instanceA.Name, undeletedA.Name)
+	_, err = ctl.instanceServiceClient.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instanceB.Name})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
@@ -105,19 +105,19 @@ func TestProjectInstanceIAM(t *testing.T) {
 	// its project, rather than inheriting project-owner permissions.
 	ctl.authInterceptor.token = ownerToken
 	roleID := generateRandomString("instance-reader")
-	_, err = ctl.roleServiceClient.CreateRole(ctx, connect.NewRequest(&v1pb.CreateRoleRequest{
+	_, err = ctl.roleServiceClient.CreateRole(ctx, &v1pb.CreateRoleRequest{
 		RoleId: roleID,
 		Role: &v1pb.Role{
 			Title:       "Project instance reader",
 			Permissions: []string{"bb.instances.get"},
 		},
-	}))
+	})
 	a.NoError(err)
 	readerToken := bot35CreateProjectUser(ctx, t, ctl, ctl.project.Name, fmt.Sprintf("roles/%s", roleID), "project-instance-reader")
 	ctl.authInterceptor.token = readerToken
-	_, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instanceA.Name}))
+	_, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instanceA.Name})
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.ListInstances(ctx, connect.NewRequest(&v1pb.ListInstancesRequest{Parent: new(ctl.project.Name)}))
+	_, err = ctl.instanceServiceClient.ListInstances(ctx, &v1pb.ListInstancesRequest{Parent: new(ctl.project.Name)})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
@@ -127,11 +127,11 @@ func TestProjectInstanceIAM(t *testing.T) {
 		ctl.authInterceptor.token = ownerToken
 		workspaceToken := bot35CreateWorkspaceUser(ctx, t, ctl, role, "project-instance-workspace")
 		ctl.authInterceptor.token = workspaceToken
-		_, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: instanceA.Name}))
+		_, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: instanceA.Name})
 		a.NoError(err, "%s gets project instance", role)
-		workspaceList, err := ctl.instanceServiceClient.ListInstances(ctx, connect.NewRequest(&v1pb.ListInstancesRequest{Parent: new(ctl.project.Name)}))
+		workspaceList, err := ctl.instanceServiceClient.ListInstances(ctx, &v1pb.ListInstancesRequest{Parent: new(ctl.project.Name)})
 		a.NoError(err, "%s lists project instances", role)
-		a.Len(workspaceList.Msg.Instances, 1)
+		a.Len(workspaceList.Instances, 1)
 	}
 }
 
@@ -143,19 +143,19 @@ func TestProjectInstanceCollisionIsolation(t *testing.T) {
 	ctl, ctx := startProject(ctx, t)
 
 	pgContainer := provisionPgInstance(t)
-	projectBResp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	projectBResp, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: generateRandomString("instance-collision-project"),
 		Project:   &v1pb.Project{Title: "Instance collision project", AllowSelfApproval: true},
-	}))
+	})
 	a.NoError(err)
-	projectB := projectBResp.Msg
+	projectB := projectBResp
 
 	instanceAID := generateRandomString("project-instance-a")
 	instanceA := bot35CreateProjectInstance(ctx, t, ctl, ctl.project.Name, instanceAID, "Collision instance A", pgContainer.adminDataSource(), false)
 
 	// Instance IDs are workspace-global, even though their resource names are
 	// project nested. Reusing a local ID in another project is rejected.
-	_, err = ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	_, err = ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		Parent:     new(projectB.Name),
 		InstanceId: instanceAID,
 		Instance: &v1pb.Instance{
@@ -164,7 +164,7 @@ func TestProjectInstanceCollisionIsolation(t *testing.T) {
 			Environment: new("environments/prod"),
 			DataSources: []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeAlreadyExists, connect.CodeOf(err))
 
@@ -176,30 +176,30 @@ func TestProjectInstanceCollisionIsolation(t *testing.T) {
 	// prefix and must not permit a project A request to mutate B.
 	const databaseID = "postgres"
 	databaseBName := instanceB.Name + "/databases/" + databaseID
-	databaseB, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: databaseBName}))
+	databaseB, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: databaseBName})
 	a.NoError(err)
 
 	// The top-level form cannot resolve a project-owned instance either.
-	_, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{
+	_, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{
 		Name: "instances/" + instanceAID,
-	}))
+	})
 	a.Error(err)
 
 	// Pointing project A at B's instance ID is rejected before it can select
 	// B's identically named descendant.
 	wrongPrefixInstanceName := ctl.project.Name + "/instances/" + instanceBID
-	_, err = ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{Name: wrongPrefixInstanceName}))
+	_, err = ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{Name: wrongPrefixInstanceName})
 	a.Error(err)
 	wrongPrefixDatabaseName := wrongPrefixInstanceName + "/databases/" + databaseID
-	_, err = ctl.databaseServiceClient.UpdateDatabase(ctx, connect.NewRequest(&v1pb.UpdateDatabaseRequest{
+	_, err = ctl.databaseServiceClient.UpdateDatabase(ctx, &v1pb.UpdateDatabaseRequest{
 		Database:   &v1pb.Database{Name: wrongPrefixDatabaseName, Labels: map[string]string{"bot35": "wrong-project"}},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"labels"}},
-	}))
+	})
 	a.Error(err)
 
-	databaseBAfter, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: databaseBName}))
+	databaseBAfter, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: databaseBName})
 	a.NoError(err)
-	a.Equal(databaseB.Msg.Labels, databaseBAfter.Msg.Labels, "project B database snapshot must remain untouched")
+	a.Equal(databaseB.Labels, databaseBAfter.Labels, "project B database snapshot must remain untouched")
 
 	// Keep a positive assertion for the correctly scoped sibling: otherwise a
 	// broken setup that never created B's instance/database could still pass.
@@ -226,13 +226,13 @@ func bot35CreateProjectInstance(
 	if skipDatabaseSync {
 		instance.SyncDatabases = &v1pb.SyncDatabases{}
 	}
-	resp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	resp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		Parent:     new(projectName),
 		InstanceId: instanceID,
 		Instance:   instance,
-	}))
+	})
 	a.NoError(err)
-	return resp.Msg
+	return resp
 }
 
 func bot35CreateProjectUser(ctx context.Context, t *testing.T, ctl *controller, projectName, role, prefix string) string {
@@ -240,23 +240,23 @@ func bot35CreateProjectUser(ctx context.Context, t *testing.T, ctl *controller, 
 	a := require.New(t)
 	email := fmt.Sprintf("%s-%s@example.com", prefix, generateRandomString("user"))
 	const password = "1024bytebase"
-	user, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	user, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Email: email, Password: password, Title: prefix},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, user.Msg.Workspace, fmt.Sprintf("user:%s", email), "roles/workspaceMember")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, user.Workspace, fmt.Sprintf("user:%s", email), "roles/workspaceMember")
 	a.NoError(err)
 
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{Resource: projectName}))
+	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{Resource: projectName})
 	a.NoError(err)
-	policy := policyResp.Msg
+	policy := policyResp
 	policy.Bindings = append(policy.Bindings, &v1pb.Binding{Role: role, Members: []string{fmt.Sprintf("user:%s", email)}})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{Resource: projectName, Policy: policy}))
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{Resource: projectName, Policy: policy})
 	a.NoError(err)
 
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: password}))
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: password})
 	a.NoError(err)
-	return login.Msg.Token
+	return login.Token
 }
 
 func bot35CreateWorkspaceUser(ctx context.Context, t *testing.T, ctl *controller, role, prefix string) string {
@@ -264,13 +264,13 @@ func bot35CreateWorkspaceUser(ctx context.Context, t *testing.T, ctl *controller
 	a := require.New(t)
 	email := fmt.Sprintf("%s-%s@example.com", prefix, generateRandomString("user"))
 	const password = "1024bytebase"
-	user, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	user, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Email: email, Password: password, Title: prefix},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, user.Msg.Workspace, fmt.Sprintf("user:%s", email), role)
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, user.Workspace, fmt.Sprintf("user:%s", email), role)
 	a.NoError(err)
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: password}))
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: password})
 	a.NoError(err)
-	return login.Msg.Token
+	return login.Token
 }

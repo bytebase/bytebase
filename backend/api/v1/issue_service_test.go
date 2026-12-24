@@ -6,7 +6,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -132,14 +132,14 @@ func TestCreateRoleRequestChecksRole(t *testing.T) {
 			_, err := stores.GetDB().ExecContext(ctx, "INSERT INTO project (resource_id, workspace, name) VALUES ($1, 'default', $1)", tc.projectID)
 			require.NoError(t, err)
 
-			_, err = service.CreateIssue(tc.ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+			_, err = service.CreateIssue(tc.ctx, &v1pb.CreateIssueRequest{
 				Parent: common.FormatProject(tc.projectID),
 				Issue: &v1pb.Issue{
 					Title:     "request a role",
 					Type:      v1pb.Issue_ROLE_GRANT,
 					RoleGrant: &v1pb.RoleGrant{Role: tc.role, User: "users/creator@example.com"},
 				},
-			}))
+			})
 
 			policy, policyErr := stores.GetProjectIamPolicy(ctx, "default", tc.projectID)
 			require.NoError(t, policyErr)
@@ -226,9 +226,9 @@ func TestApproveIssueRefusesWhenIAMLookupFails(t *testing.T) {
 		Email: "reviewer@example.com",
 		Name:  "reviewer",
 	})
-	_, err = service.ApproveIssue(reviewerCtx, connect.NewRequest(&v1pb.ApproveIssueRequest{
+	_, err = service.ApproveIssue(reviewerCtx, &v1pb.ApproveIssueRequest{
 		Name: common.FormatIssue(issue.ProjectID, issue.UID),
-	}))
+	})
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 
 	after, err := stores.GetIssue(ctx, &store.FindIssueMessage{

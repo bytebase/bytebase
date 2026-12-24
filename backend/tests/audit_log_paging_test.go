@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -23,22 +22,22 @@ func TestAuditLogSearchPagesTerminate(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	require.NoError(t, err)
 
 	search := func(t *testing.T, orderBy, token string) *v1pb.SearchAuditLogsResponse {
 		t.Helper()
-		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
-			Parent:    workspace.Msg.Name,
+		resp, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
+			Parent:    workspace.Name,
 			Filter:    `method == "` + v1connect.AuditLogServiceSearchAuditLogsProcedure + `"`,
 			OrderBy:   orderBy,
 			PageSize:  1,
 			PageToken: token,
-		}))
+		})
 		require.NoError(t, err)
-		return resp.Msg
+		return resp
 	}
 
 	// Two searches to seed the set these traversals page over.

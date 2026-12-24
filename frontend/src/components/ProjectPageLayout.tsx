@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { Alert, type AlertProps } from "./ui/alert";
+import { pageStyles } from "./ui/styles.stylex";
 
 const styles = stylex.create({
   root: {
@@ -9,7 +10,6 @@ const styles = stylex.create({
     flexDirection: "column",
     overflowX: "clip",
     paddingBlock: 16,
-    paddingInline: 16,
     rowGap: 16,
     width: "100%",
   },
@@ -18,12 +18,6 @@ const styles = stylex.create({
   },
   footer: {
     marginTop: 16,
-  },
-  toolbar: {
-    alignItems: "center",
-    columnGap: 8,
-    display: "flex",
-    justifyContent: "space-between",
   },
   toolbarStart: {
     justifyContent: "flex-start",
@@ -42,7 +36,7 @@ function ProjectPageLayout({
   style,
   ...props
 }: ComponentProps<"div">) {
-  const stylexProps = stylex.props(styles.root);
+  const stylexProps = stylex.props(styles.root, pageStyles.padding);
   return (
     <div
       ref={ref}
@@ -66,7 +60,7 @@ function ProjectPageToolbar({
   ...props
 }: ProjectPageToolbarProps) {
   const stylexProps = stylex.props(
-    styles.toolbar,
+    pageStyles.toolbar,
     align === "start" && styles.toolbarStart,
     align === "end" && styles.toolbarEnd,
     align === "between" && styles.toolbarBetween

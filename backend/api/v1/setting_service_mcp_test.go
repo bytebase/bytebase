@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -49,7 +49,7 @@ func settingCallerContext(email string, mcp bool) context.Context {
 }
 
 func updateSemanticTypes(callerCtx context.Context, service *SettingService, types ...*v1pb.SemanticTypeSetting_SemanticType) error {
-	_, err := service.UpdateSetting(callerCtx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := service.UpdateSetting(callerCtx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: common.SettingNamePrefix + v1pb.Setting_SEMANTIC_TYPES.String(),
@@ -59,7 +59,7 @@ func updateSemanticTypes(callerCtx context.Context, service *SettingService, typ
 				},
 			},
 		},
-	}))
+	})
 	return err
 }
 
@@ -95,13 +95,13 @@ func TestGetSettingForMCPSessions(t *testing.T) {
 	}
 
 	get := func(email string, mcp bool, name v1pb.Setting_SettingName) (*v1pb.Setting, error) {
-		resp, err := service.GetSetting(settingCallerContext(email, mcp), connect.NewRequest(&v1pb.GetSettingRequest{
+		resp, err := service.GetSetting(settingCallerContext(email, mcp), &v1pb.GetSettingRequest{
 			Name: common.SettingNamePrefix + name.String(),
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 
 	t.Run("each reader holds the permission the console asks for", func(t *testing.T) {
@@ -184,11 +184,11 @@ func TestSemanticTypesSettingV11ValidationAndTerraformRoundTrip(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	got, err := service.GetSetting(callerCtx, connect.NewRequest(&v1pb.GetSettingRequest{
+	got, err := service.GetSetting(callerCtx, &v1pb.GetSettingRequest{
 		Name: common.SettingNamePrefix + v1pb.Setting_SEMANTIC_TYPES.String(),
-	}))
+	})
 	require.NoError(t, err)
-	gotTypes := got.Msg.GetValue().GetSemanticType().GetTypes()
+	gotTypes := got.GetValue().GetSemanticType().GetTypes()
 	require.Len(t, gotTypes, 2)
 	require.Equal(t, "customer_id", gotTypes[0].GetId())
 	require.Nil(t, gotTypes[0].GetAlgorithm())
@@ -234,11 +234,11 @@ func TestSemanticTypesSettingV0BackwardCompatibility(t *testing.T) {
 	require.NoError(t, updateSemanticTypes(callerCtx, service,
 		v0LongFull, v0LongInner, v0EmptyRange, v0OuterZero, st("empty_alg", "Empty Algorithm", &v1pb.Algorithm{}),
 	))
-	got, err := service.GetSetting(callerCtx, connect.NewRequest(&v1pb.GetSettingRequest{
+	got, err := service.GetSetting(callerCtx, &v1pb.GetSettingRequest{
 		Name: common.SettingNamePrefix + v1pb.Setting_SEMANTIC_TYPES.String(),
-	}))
+	})
 	require.NoError(t, err)
-	gotTypes := got.Msg.GetValue().GetSemanticType().GetTypes()
+	gotTypes := got.GetValue().GetSemanticType().GetTypes()
 	require.Len(t, gotTypes, 5)
 	require.Equal(t, "empty_alg", gotTypes[4].GetId())
 	require.Nil(t, gotTypes[4].GetAlgorithm())
@@ -264,14 +264,14 @@ func TestUpdateMCPSettingAuditsTheLockedRow(t *testing.T) {
 	callerCtx := withSetServiceData(settingCallerContext("admin@example.com", false), func(a *anypb.Any) { audited = append(audited, a) })
 	save := func(capability v1pb.MCPSetting_Capability) {
 		t.Helper()
-		_, err := service.UpdateSetting(callerCtx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		_, err := service.UpdateSetting(callerCtx, &v1pb.UpdateSettingRequest{
 			AllowMissing: true,
 			Setting: &v1pb.Setting{
 				Name:  common.SettingNamePrefix + v1pb.Setting_MCP.String(),
 				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{Capability: capability}}},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability"}},
-		}))
+		})
 		require.NoError(t, err)
 	}
 
@@ -299,18 +299,18 @@ func TestUpdateMCPSettingProjectScope(t *testing.T) {
 	require.NoError(t, err)
 	callerCtx := settingCallerContext("admin@example.com", false)
 	save := func(setting *v1pb.MCPSetting, paths ...string) (*v1pb.MCPSetting, error) {
-		resp, err := service.UpdateSetting(callerCtx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		resp, err := service.UpdateSetting(callerCtx, &v1pb.UpdateSettingRequest{
 			AllowMissing: true,
 			Setting: &v1pb.Setting{
 				Name:  common.SettingNamePrefix + v1pb.Setting_MCP.String(),
 				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: setting}},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: paths},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg.GetValue().GetMcp(), nil
+		return resp.GetValue().GetMcp(), nil
 	}
 
 	_, err = save(&v1pb.MCPSetting{})

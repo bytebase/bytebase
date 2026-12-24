@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/alexmullins/zip"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
@@ -37,7 +37,7 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	_, err = pgContainer.GetDB().Exec("CREATE ROLE export_ro LOGIN PASSWORD 'export_ro_password'")
 	a.NoError(err)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:       "pgInstance",
@@ -46,9 +46,9 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: pgContainer.GetHost(), Port: pgContainer.GetPort(), Username: "postgres", Password: "root-password", Id: "admin"}},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
 	const databaseName = "ExportDataSourceResolution"
 	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instance, databaseName)
@@ -71,18 +71,18 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	}
 
 	assertExportContent := func() {
-		exportResp, err := ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+		exportResp, err := ctl.sqlServiceClient.Export(ctx, &v1pb.ExportRequest{
 			Name:      database.Name,
 			Format:    v1pb.ExportFormat_CSV,
 			Statement: "SELECT name FROM books;",
-		}))
+		})
 		a.NoError(err)
-		a.Equal("name\n\"Bytebase\"", getExportResultContent(t, exportResp.Msg.Content, ".result.csv"))
+		a.Equal("name\n\"Bytebase\"", getExportResultContent(t, exportResp.Content, ".result.csv"))
 	}
 
 	assertExportContent()
 
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 		Name: instance.Name,
 		DataSource: &v1pb.DataSource{
 			Id:       "readonly",
@@ -92,7 +92,7 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 			Username: "export_ro",
 			Password: "export_ro_password",
 		},
-	}))
+	})
 	a.NoError(err)
 
 	assertExportContent()
@@ -124,11 +124,11 @@ func TestSQLExportDataSourceResolution(t *testing.T) {
 	})
 	a.NoError(err)
 
-	_, err = ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err = ctl.sqlServiceClient.Export(ctx, &v1pb.ExportRequest{
 		Name:      database.Name,
 		Format:    v1pb.ExportFormat_CSV,
 		Statement: "SELECT name FROM books;",
-	}))
+	})
 	a.Error(err)
 	var connectErr *connect.Error
 	a.True(errors.As(err, &connectErr))

@@ -3,7 +3,6 @@ package v1
 import (
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -62,7 +61,7 @@ func TestBatchCreateRevisionsFromReleases(t *testing.T) {
 		_, err := stores.GetDB().ExecContext(ctx, `DELETE FROM revision`)
 		require.NoError(t, err, tc.name)
 
-		_, err = service.BatchCreateRevisions(ctx, connect.NewRequest(&v1pb.BatchCreateRevisionsRequest{
+		_, err = service.BatchCreateRevisions(ctx, &v1pb.BatchCreateRevisionsRequest{
 			Parent: prodApp,
 			Requests: []*v1pb.CreateRevisionRequest{
 				create("1", first, "1.sql", sheetA),
@@ -70,7 +69,7 @@ func TestBatchCreateRevisionsFromReleases(t *testing.T) {
 				create("3", first, "2.sql", sheetB),
 				tc.rejected,
 			},
-		}))
+		})
 		require.EqualError(t, err, tc.wantErr, tc.name)
 
 		stored, err := stores.ListRevisions(ctx, &store.FindRevisionMessage{InstanceID: "prod"})

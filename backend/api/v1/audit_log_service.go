@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -31,29 +30,29 @@ func NewAuditLogService(store *store.Store, licenseService *enterprise.LicenseSe
 	}
 }
 
-func (s *AuditLogService) SearchAuditLogs(ctx context.Context, request *connect.Request[v1pb.SearchAuditLogsRequest]) (*connect.Response[v1pb.SearchAuditLogsResponse], error) {
+func (s *AuditLogService) SearchAuditLogs(ctx context.Context, request *v1pb.SearchAuditLogsRequest) (*v1pb.SearchAuditLogsResponse, error) {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	retentionCutoff, err := s.licenseService.GetAuditLogRetentionCutoff(ctx, workspaceID)
 	if err != nil {
 		return nil, featureAccessError(err)
 	}
-	filterQ, err := store.GetSearchAuditLogsFilter(request.Msg.Filter)
+	filterQ, err := store.GetSearchAuditLogsFilter(request.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	if retentionCutoff != nil {
 		filterQ = store.ApplyRetentionFilter(filterQ, retentionCutoff)
 	}
 
-	orderByKeys, err := store.GetAuditLogOrders(request.Msg.OrderBy)
+	orderByKeys, err := store.GetAuditLogOrders(request.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.PageToken,
-		limit:   int(request.Msg.PageSize),
+		token:   request.PageToken,
+		limit:   int(request.PageSize),
 		maximum: 5000,
 	})
 	if err != nil {
@@ -68,15 +67,15 @@ func (s *AuditLogService) SearchAuditLogs(ctx context.Context, request *connect.
 	if offset.createTimeUpperBound == nil {
 		traversalStart, err := s.store.AuditLogTraversalStart(ctx)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		offset.createTimeUpperBound = timestamppb.New(traversalStart)
 	}
 	filterQ = store.ApplyCreateTimeUpperBound(filterQ, offset.createTimeUpperBound.AsTime())
 
 	var project *string
-	if request.Msg.Parent != "" && request.Msg.Parent != "projects/-" {
-		project = &request.Msg.Parent
+	if request.Parent != "" && request.Parent != "projects/-" {
+		project = &request.Parent
 	}
 	auditLogFind := &store.AuditLogFind{
 		Workspace:   common.GetWorkspaceIDFromContext(ctx),
@@ -88,35 +87,35 @@ func (s *AuditLogService) SearchAuditLogs(ctx context.Context, request *connect.
 	}
 	auditLogs, err := s.store.SearchAuditLogs(ctx, auditLogFind)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	var nextPageToken string
 	if len(auditLogs) == limitPlusOne {
 		auditLogs = auditLogs[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 	}
 
 	v1AuditLogs := convertToAuditLogs(auditLogs)
-	return connect.NewResponse(&v1pb.SearchAuditLogsResponse{
+	return &v1pb.SearchAuditLogsResponse{
 		AuditLogs:     v1AuditLogs,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
-func (s *AuditLogService) ExportAuditLogs(ctx context.Context, request *connect.Request[v1pb.ExportAuditLogsRequest]) (*connect.Response[v1pb.ExportAuditLogsResponse], error) {
-	if request.Msg.Filter == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("filter is required to export audit logs"))
+func (s *AuditLogService) ExportAuditLogs(ctx context.Context, request *v1pb.ExportAuditLogsRequest) (*v1pb.ExportAuditLogsResponse, error) {
+	if request.Filter == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "filter is required to export audit logs")
 	}
-	searchAuditLogsResult, err := s.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
-		Parent:    request.Msg.Parent,
-		Filter:    request.Msg.Filter,
-		OrderBy:   request.Msg.OrderBy,
-		PageSize:  request.Msg.PageSize,
-		PageToken: request.Msg.PageToken,
-	}))
+	searchAuditLogsResult, err := s.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
+		Parent:    request.Parent,
+		Filter:    request.Filter,
+		OrderBy:   request.OrderBy,
+		PageSize:  request.PageSize,
+		PageToken: request.PageToken,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +123,7 @@ func (s *AuditLogService) ExportAuditLogs(ctx context.Context, request *connect.
 	result := &v1pb.QueryResult{
 		ColumnNames: []string{"time", "actor", "method", "severity", "resource", "request", "response", "status"},
 	}
-	for _, auditLog := range searchAuditLogsResult.Msg.AuditLogs {
+	for _, auditLog := range searchAuditLogsResult.AuditLogs {
 		queryRow := &v1pb.QueryRow{Values: []*v1pb.RowValue{
 			{Kind: &v1pb.RowValue_StringValue{StringValue: auditLog.CreateTime.AsTime().Format(time.RFC3339)}},
 			{Kind: &v1pb.RowValue_StringValue{StringValue: auditLog.Actor}},
@@ -143,7 +142,7 @@ func (s *AuditLogService) ExportAuditLogs(ctx context.Context, request *connect.
 	}
 
 	var content []byte
-	switch request.Msg.Format {
+	switch request.Format {
 	case v1pb.ExportFormat_CSV:
 		if content, err = export.CSV(result); err != nil {
 			return nil, err
@@ -157,10 +156,10 @@ func (s *AuditLogService) ExportAuditLogs(ctx context.Context, request *connect.
 			return nil, err
 		}
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported export format: %s", request.Msg.Format.String()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported export format: %s", request.Format.String())
 	}
 
-	return connect.NewResponse(&v1pb.ExportAuditLogsResponse{Content: content, NextPageToken: searchAuditLogsResult.Msg.NextPageToken}), nil
+	return &v1pb.ExportAuditLogsResponse{Content: content, NextPageToken: searchAuditLogsResult.NextPageToken}, nil
 }
 
 func convertToAuditLogs(auditLogs []*store.AuditLog) []*v1pb.AuditLog {

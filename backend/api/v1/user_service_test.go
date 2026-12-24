@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -60,20 +60,20 @@ func TestUserReadsLoadGroupsOncePerRequest(t *testing.T) {
 		"users/carol@example.com": nil,
 	}
 
-	listed, err := service.ListUsers(ctx, connect.NewRequest(&v1pb.ListUsersRequest{}))
+	listed, err := service.ListUsers(ctx, &v1pb.ListUsersRequest{})
 	require.NoError(t, err)
 	gotGroups := map[string][]string{}
-	for _, user := range listed.Msg.Users {
+	for _, user := range listed.Users {
 		gotGroups[user.Name] = user.Groups
 	}
 	require.Equal(t, wantGroups, gotGroups)
 	require.Equal(t, 1, groupLoads())
 
 	names := []string{"users/carol@example.com", "users/bob@example.com", "users/alice@example.com", "users/bob@example.com"}
-	batch, err := service.BatchGetUsers(ctx, connect.NewRequest(&v1pb.BatchGetUsersRequest{Names: names}))
+	batch, err := service.BatchGetUsers(ctx, &v1pb.BatchGetUsersRequest{Names: names})
 	require.NoError(t, err)
-	require.Len(t, batch.Msg.Users, len(names))
-	for i, user := range batch.Msg.Users {
+	require.Len(t, batch.Users, len(names))
+	for i, user := range batch.Users {
 		require.Equal(t, names[i], user.Name)
 		require.Equal(t, wantGroups[user.Name], user.Groups)
 	}
@@ -133,29 +133,29 @@ func TestListUsersByEmail(t *testing.T) {
 			iamManager := iam.NewManager(stores, tc.saas)
 			service := NewUserService(stores, "", nil, &config.Profile{SaaS: tc.saas}, iamManager)
 
-			listed, err := service.ListUsers(ctx, connect.NewRequest(&v1pb.ListUsersRequest{
+			listed, err := service.ListUsers(ctx, &v1pb.ListUsersRequest{
 				Filter: filter, PageSize: int32(len(asked)), ShowDeleted: true,
-			}))
+			})
 			require.NoError(t, err)
 			got := map[string]v1pb.State{}
-			for _, user := range listed.Msg.Users {
+			for _, user := range listed.Users {
 				got[user.Name] = user.State
 			}
 			require.Equal(t, tc.want, got)
-			require.Empty(t, listed.Msg.NextPageToken)
+			require.Empty(t, listed.NextPageToken)
 
 			for _, email := range asked {
-				batch, err := service.BatchGetUsers(ctx, connect.NewRequest(&v1pb.BatchGetUsersRequest{Names: []string{common.FormatUserEmail(email)}}))
+				batch, err := service.BatchGetUsers(ctx, &v1pb.BatchGetUsersRequest{Names: []string{common.FormatUserEmail(email)}})
 				state, ok := tc.want[common.FormatUserEmail(email)]
 				if !ok {
 					require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), email)
 					continue
 				}
 				require.NoError(t, err)
-				require.Equal(t, state, batch.Msg.Users[0].State, email)
+				require.Equal(t, state, batch.Users[0].State, email)
 			}
 
-			_, err = service.ListUsers(ctx, connect.NewRequest(&v1pb.ListUsersRequest{Filter: `email in []`}))
+			_, err = service.ListUsers(ctx, &v1pb.ListUsersRequest{Filter: `email in []`})
 			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 		})
 	}

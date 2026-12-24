@@ -23,6 +23,7 @@ describe("getPortalDropdownStyle", () => {
       left: 80,
       width: 220,
       bottom: 104,
+      "--available-height": "692px",
     });
   });
 
@@ -43,6 +44,7 @@ describe("getPortalDropdownStyle", () => {
       left: 24,
       width: 180,
       top: 160,
+      "--available-height": "636px",
     });
   });
 
@@ -67,7 +69,16 @@ describe("getPortalDropdownStyle", () => {
       left: 724,
       width: 192,
       top: 160,
+      "--available-height": "636px",
     });
+  });
+
+  test("updates the available height when only the viewport height changes", () => {
+    const rect = { top: 112, bottom: 144, left: 16, width: 240 };
+    const before = getPortalDropdownStyle(rect, 240, 400);
+    const after = getPortalDropdownStyle(rect, 240, 300);
+    expect(after["--available-height"]).toBe("148px");
+    expect(isPortalDropdownStyleEqual(before, after)).toBe(false);
   });
 
   test("ignores scroll events that originate from the dropdown itself", () => {

@@ -337,7 +337,66 @@ with the matching exception in `check-ui-guideline.mjs`.
 
 ## 6. Shared components (D)
 
+### Button and IconButton
+
+**Choose emphasis by what the action does.** In Edit Labels, the plus adds a label to the
+draft. Update saves the draft. Use an outlined [IconButton](../../frontend/src/components/ui/icon-button.tsx)
+beside the fields and a solid [Button](../../frontend/src/components/ui/button.tsx) for Update.
+The plus matches the fields' height without competing with Update. Keep Cancel quiet.
+
+While saving, show progress in the space reserved for Update. Keep the footer in place and
+prevent a second submission. On failure, keep the draft and make it possible to try again.
+
+![Edit Labels: a square Add label action beside the fields and an Update button that keeps its width while saving](product-ui-redesign/button-actions.webp)
+
+**Choose the label by what people can recognize.** In a repeated row, an arrow can mean
+move up or down. Name the target too, for example "Move step 2 up". Keep visible verbs for
+commands such as Run and Copy all. A play icon and a row limit alone don't name the action.
+
+**A split button has two targets.** Run executes the query; its arrow opens query settings.
+If the query cannot run but settings are still available, disable only Run. Copy all and its
+format menu use the same layout with quieter emphasis. Keep the command and arrow together
+when the toolbar wraps.
+
+![Approval step actions with equal square targets and SQL Editor split buttons for Run, query settings and Copy all](product-ui-redesign/button-tools.webp)
+
+See the [button guidelines](../agents/frontend-ux.md#buttons-and-icon-buttons) for appearance,
+accessible names, focus and pending states.
+
+### Component reference
+
 ![Components](product-ui-redesign/components.webp)
+
+### Select and Combobox
+
+Choose by how people find a value, then decide how many values they can pick. Both controls
+support single and multiple selection.
+
+| How people choose | One value | Multiple values |
+| --- | --- | --- |
+| Scan a familiar list with [`Select`](../../frontend/src/components/ui/select.tsx) | Export format | Columns to mask in a short list |
+| Search by name or context with [`Combobox`](../../frontend/src/components/ui/combobox.tsx) | A database to query | Databases to deploy to |
+
+**One value.** The field shows the selected value. A checkmark at the end of the row marks
+the current choice. Picking another value replaces it and closes the list. Typing in the
+Combobox filters the list without changing the selection.
+
+![Single-selection mockup: an export format Select and a searchable database Combobox with one checked option each](product-ui-redesign/select-single.webp)
+
+**Multiple values.** Keep the list open so people can pick several items. Show a checkbox
+at the start of each row and a removable chip for each selection. In the mockup below,
+`west / inventory` stays selected while the user searches for `orders`.
+
+**Keep the target recognizable.** Two instances can both have a database named `orders`.
+Show `east / orders` and `west / orders` in the list and in the field, even when the search
+only returns one of them. Removing a chip must never require guessing which target it represents.
+
+![Multi-selection mockup: checked columns and database chips that distinguish east and west instances and retain a selection outside the search results](product-ui-redesign/select-multiple.webp)
+
+See the [selection guidelines](../agents/frontend-ux.md#select-and-combobox) for keyboard
+behavior, long labels and loading states.
+
+### Component changes
 
 | Component | Change |
 | --- | --- |
@@ -347,11 +406,11 @@ with the matching exception in `check-ui-guideline.mjs`.
 | [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with the 2px accent line it has now. |
 | [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |
 | `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
-| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | The off track is `control-light`, so it can be seen. |
+| [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Use `control-light` for the off track and `indicator` for the on track. See [Switch patterns](#switch-patterns) for placement. |
 | [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Borderless, with a bot icon and the word "Agent". With a border it looked like one more step above Deploy. |
 | [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own icon wherever one instance or database is named. Keep the line icon for the category, such as the Databases menu item. |
 
-Buttons, checkboxes, radios, focus rings, fields, selects and menus pick up their new look from A and
+Buttons, checkboxes, radios, focus rings, fields and menus pick up their new look from A and
 C. Compare them with the picture, and change them only where they differ.
 
 **One filter row for lists.** Issues, Releases and Audit logs share a table header that holds a status
@@ -359,13 +418,98 @@ switch and filter menus, and turns into bulk actions when rows are ticked. Build
 [`AdvancedSearch.tsx`](../../frontend/src/components/AdvancedSearch.tsx), whose search scopes already
 map to API filters. Put it in `src/components/`.
 
+### Checkbox and RadioGroup
+
+When people need to see the options together, ask whether choosing one rules out the others.
+Use [Checkbox](../../frontend/src/components/ui/checkbox.tsx) for independent choices and
+[RadioGroup](../../frontend/src/components/ui/radio-group.tsx) for mutually exclusive ones.
+
+**Checkbox.** Each password requirement can be selected independently. A single checkbox can
+also acknowledge a consequence before submission. Name the consequence, not just the action.
+Keep the box beside the first line so a wrapped label still points to the right control.
+
+In the Projects table, one of three selectable projects is selected. The header shows a
+minus, not an empty box. Selecting it adds the other two projects; selecting it again clears
+the three. The unavailable project never counts toward the total. The same rule applies to
+a parent in a database, schema and table tree, within that parent's scope.
+
+![Checkbox mockup: independent password requirements, a deployment acknowledgment and a partially selected Projects table](product-ui-redesign/choice-checkbox.webp)
+
+**RadioGroup.** Keep the radio visible in all three layouts. Change the layout according to
+what people need to compare, not the number of options.
+
+| Layout | When to use it | Example |
+| --- | --- | --- |
+| Inline | Short labels make the difference clear. | Connect using a service name or SID |
+| Stacked | Each choice needs an explanation. | Default landing page |
+| Choice cards | People need to compare consequential outcomes side by side. | MCP access policy |
+
+On a card, the radio marks the current choice even when keyboard focus moves away. The whole
+card selects that option. When space is tight, stack the cards without hiding the descriptions
+or changing the selection.
+
+![RadioGroup mockup: inline connection options, stacked landing pages and three access policy cards with Read-only selected](product-ui-redesign/choice-radio.webp)
+
+See the [choice control guidelines](../agents/frontend-ux.md#choice-controls) for interaction,
+labeling and selection scope.
+
+### Component checks
+
 **Leftovers.** The `.btn-*` classes in `tailwind.css` have no users in `src`. Confirm and delete them.
 
-**Contract:** "Agent Controls" (the dashboard header entry is no longer outlined) and "Table
-Measurements" (header fill, no stripes).
+**Contract:** "Agent Controls" (the dashboard header entry is no longer outlined), "Table
+Measurements" (header fill, no stripes) and "Switch Patterns" (forms and settings lists).
 
 **Done when:** every component matches the picture in its default, hover, focus, disabled and error
 states, and the SQL Editor's dark themes still read well.
+
+### Switch patterns
+
+Use the same switch in both patterns. Choose the layout by what surrounds the setting, not by
+screen width.
+
+- **Control pattern (default).** In a form, put the switch immediately before its label. The
+  switch stays close to its label even in a wide form, and labels of different lengths do not
+  move the switches.
+- **Layout pattern (settings list).** For a list of independent preferences, put the title and
+  description at the start of each row and align the switches in one column at the end.
+  Dividers between rows help the eye follow a short title to its switch across a wide list.
+  The list owns the columns and dividers, not the switch.
+
+![Mockup: the same SQL Editor settings with switches before their labels and at the end of divided rows](product-ui-redesign/switch-patterns.webp)
+
+Keep the same order on narrow screens. Check that a wrapped title keeps its switch aligned
+with the first line. See the [switch guidelines](../agents/frontend-ux.md#switch-patterns)
+for spacing and accessible labels.
+
+### Input and Textarea
+
+Use [Input](../../frontend/src/components/ui/input.tsx) for one line and
+[Textarea](../../frontend/src/components/ui/textarea.tsx) when line breaks matter.
+Keep the existing field shape, type and focus treatment. The same state should mean the
+same thing across both controls.
+
+**Can I edit this value?** An editable field uses the form surface. A read-only value
+has a subtle fill but keeps its full text contrast. People can still focus it and copy
+the value. Dim the control only when it is disabled. Explain why an unavailable field
+cannot be used if the surrounding form doesn't make that clear.
+
+![Role title and description in editable, read-only and disabled states](product-ui-redesign/field-states.webp)
+
+**What should I enter?** Keep the label visible while typing. In the role editor, put
+the error under the missing title, not on the description or in a toast. Keep the draft
+description and its character count visible. A description starts with room for a
+paragraph and can be resized vertically.
+
+**How much space do I need?** A reason for requesting access often fits in two lines.
+Start there and grow as the text wraps, up to six lines. A longer reason then scrolls
+inside the field. Keep the prompt above the answer so it doesn't disappear on the
+first keystroke.
+
+![Role title validation and description limit beside a short access reason that grows as more text is entered](product-ui-redesign/field-usage.webp)
+
+See the [field guidelines](../agents/frontend-ux.md#input-and-textarea) for label and
+error associations, character limits and multiline sizing.
 
 ## 7. Left sidebar and top bar (E)
 

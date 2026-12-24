@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -71,17 +71,17 @@ func checkStoredWorkspaceLogo(t *testing.T, currentID string) {
 		"workspaces/future-number": "",
 	}
 	for name, want := range wantLogos {
-		ws, err := service.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: name}))
+		ws, err := service.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: name})
 		require.NoError(t, err)
-		require.Equal(t, want, ws.Msg.Logo, name)
+		require.Equal(t, want, ws.Logo, name)
 	}
-	current, err := service.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	current, err := service.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	require.NoError(t, err)
-	require.Empty(t, current.Msg.Logo)
-	list, err := service.ListWorkspaces(ctx, connect.NewRequest(&v1pb.ListWorkspacesRequest{}))
+	require.Empty(t, current.Logo)
+	list, err := service.ListWorkspaces(ctx, &v1pb.ListWorkspacesRequest{})
 	require.NoError(t, err)
 	logos := make(map[string]string)
-	for _, ws := range list.Msg.Workspaces {
+	for _, ws := range list.Workspaces {
 		logos[ws.Name] = ws.Logo
 	}
 	require.Equal(t, wantLogos, logos)
@@ -97,12 +97,12 @@ func checkStoredWorkspaceLogo(t *testing.T, currentID string) {
 		Workspace:  &v1pb.Workspace{Name: common.FormatWorkspace(currentID), Title: "Updated"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
 	}
-	updated, err := service.UpdateWorkspace(ctx, connect.NewRequest(patch))
+	updated, err := service.UpdateWorkspace(ctx, patch)
 	require.NoError(t, err)
-	require.Equal(t, "Updated", updated.Msg.Title)
-	require.Empty(t, updated.Msg.Logo)
+	require.Equal(t, "Updated", updated.Title)
+	require.Empty(t, updated.Logo)
 	patch.UpdateMask.Paths = []string{"logo"}
-	_, err = service.UpdateWorkspace(ctx, connect.NewRequest(patch))
+	_, err = service.UpdateWorkspace(ctx, patch)
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	stored, err := stores.GetWorkspaceByID(ctx, currentID)
 	require.NoError(t, err)

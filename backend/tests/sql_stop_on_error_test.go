@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -60,16 +59,16 @@ func TestSQLQueryStopOnError(t *testing.T) {
 
 	for _, tt := range tests {
 		// Execute the query using the Query API (not AdminExecute)
-		queryResp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+		queryResp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 			Name:      database.Name,
 			Statement: tt.query,
-		}))
+		})
 		// Service returns SUCCESS but one or more results contain errors
 		a.NoError(err, tt.name)
-		a.Len(queryResp.Msg.Results, tt.wantResults, tt.name)
+		a.Len(queryResp.Results, tt.wantResults, tt.name)
 
 		var errorResult *v1pb.QueryResult
-		for _, result := range queryResp.Msg.Results {
+		for _, result := range queryResp.Results {
 			if result.Error != "" {
 				errorResult = result
 				break

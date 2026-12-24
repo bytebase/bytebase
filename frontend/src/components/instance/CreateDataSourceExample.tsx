@@ -428,7 +428,7 @@ export function CreateDataSourceExample({
             userName={userName}
           />
           <div className="mt-2 flex flex-row items-start gap-x-2">
-            <pre className="flex-1 min-w-0 w-full inline-flex items-center px-3 py-2 border border-control-border bg-control-bg/50 text-sm whitespace-pre-line rounded-xs font-mono overflow-auto">
+            <pre className="flex-1 min-w-0 w-full inline-flex items-center px-3 py-2 border border-control-border bg-control-bg/50 text-compact whitespace-pre-line rounded-xs font-mono overflow-auto">
               {grantStatement}
             </pre>
             <CopyButton

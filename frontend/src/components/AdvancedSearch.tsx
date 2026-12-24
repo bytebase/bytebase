@@ -2,7 +2,7 @@ import { Filter, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -57,6 +57,7 @@ export function getValueFromScopes(params: SearchParams, id: string): string {
 // ============================================================
 
 interface AdvancedSearchProps {
+  className?: string;
   params: SearchParams;
   scopeOptions?: ScopeOption[];
   placeholder?: string;
@@ -155,6 +156,7 @@ function ScrollFade({
 }
 
 export function AdvancedSearch({
+  className,
   params,
   scopeOptions = [],
   placeholder,
@@ -682,10 +684,13 @@ export function AdvancedSearch({
   }, [menuIndex, menuView]);
 
   return (
-    <div ref={containerRef} className="w-full min-w-0 relative">
+    <div
+      ref={containerRef}
+      className={cn("relative w-full min-w-0", className)}
+    >
       {/* Input container */}
       <div
-        className="flex min-w-0 items-center h-9 overflow-hidden border border-control-border rounded-xs bg-background transition-colors"
+        className="flex min-w-0 items-center h-8 overflow-hidden border border-control-outline rounded-xs bg-background transition-colors field-group"
         onClick={() => inputRef.current?.focus()}
       >
         {/*
@@ -734,18 +739,19 @@ export function AdvancedSearch({
                   >
                     {renderTagValue(scope)}
                   </span>
-                  <Button
+                  <IconButton
                     type="button"
+                    icon={X}
+                    aria-label={`${t("common.remove")} ${scope.id}: ${scope.value}`}
+                    title={t("common.remove")}
                     appearance="secondary"
                     size="xs"
-                    className="ml-0.5 shrink-0 hover:text-error"
+                    className="ml-0.5 hover:text-error focus-visible:ring-inset focus-visible:ring-offset-0"
                     onClick={(e) => {
                       e.stopPropagation();
                       removeScope(originalIndex);
                     }}
-                  >
-                    <X className="h-3 w-3" />
-                  </Button>
+                  />
                 </span>
               ))}
             </div>
@@ -777,10 +783,10 @@ export function AdvancedSearch({
          *     AccessPane.
          */}
         <Input
-          size="xs"
+          size="md"
           ref={inputRef}
           className={cn(
-            "flex-1 bg-transparent border-none px-2 text-sm text-main placeholder:text-control-placeholder focus:outline-none focus:border-none focus:ring-0 focus:shadow-none",
+            "h-full! flex-1 border-none px-2!",
             visibleTags.length > 0 ? "min-w-[40px]" : "min-w-[120px]"
           )}
           autoComplete="off"
@@ -795,18 +801,19 @@ export function AdvancedSearch({
 
         {/* Clear button */}
         {clearable && (
-          <Button
+          <IconButton
             type="button"
+            icon={X}
+            aria-label={t("common.clear")}
+            title={t("common.clear")}
             appearance="secondary"
             size="xs"
-            className="mr-1 shrink-0 rounded-full hover:bg-control-bg"
+            className="mr-1 rounded-full text-control-placeholder hover:bg-control-bg focus-visible:ring-inset focus-visible:ring-offset-0"
             onClick={(e) => {
               e.stopPropagation();
               handleClear();
             }}
-          >
-            <X className="h-3 w-3 text-control-placeholder" />
-          </Button>
+          />
         )}
       </div>
 
@@ -821,15 +828,15 @@ export function AdvancedSearch({
           sideOffset={2}
           initialFocus={false}
           finalFocus={false}
-          className="relative w-(--anchor-width) overflow-hidden rounded-sm border-0 bg-control-bg p-0 shadow-xl"
+          className="relative flex w-(--anchor-width) flex-col overflow-x-hidden rounded-sm border-0 bg-control-bg p-0 shadow-xl"
           onMouseDown={(e) => e.preventDefault()}
         >
           {/* Scope menu */}
           {menuView === "scope" && visibleScopeOptions.length > 0 && (
-            <div className="relative">
+            <div className="relative flex min-h-0 flex-col">
               <div
                 ref={scopeMenuListRef}
-                className="max-h-[480px] overflow-auto"
+                className="min-h-0 max-h-[480px] overflow-y-auto"
               >
                 {visibleScopeOptions.map((option, index) => (
                   <div
@@ -875,8 +882,8 @@ export function AdvancedSearch({
 
           {/* Value menu */}
           {menuView === "value" && currentScopeOption && (
-            <div className="flex flex-col overflow-hidden">
-              <div className="px-3 py-2">
+            <div className="flex min-h-0 flex-col">
+              <div className="shrink-0 px-3 py-2">
                 <div className="text-sm text-control font-semibold">
                   {currentScopeOption.title}
                 </div>
@@ -890,10 +897,10 @@ export function AdvancedSearch({
                 )}
               </div>
               {visibleValueOptions.length > 0 ? (
-                <div className="relative">
+                <div className="relative flex min-h-10 flex-col">
                   <div
                     ref={valueMenuListRef}
-                    className="max-h-[240px] overflow-auto"
+                    className="min-h-0 max-h-60 overflow-y-auto"
                   >
                     {visibleValueOptions.map((option, index) => (
                       <div
@@ -925,6 +932,18 @@ export function AdvancedSearch({
                       </div>
                     ))}
                   </div>
+                  {valueMenuFade.showStart && (
+                    <ScrollFade
+                      edge="top"
+                      className="from-control-bg to-transparent"
+                    />
+                  )}
+                  {valueMenuFade.showEnd && (
+                    <ScrollFade
+                      edge="bottom"
+                      className="from-control-bg to-transparent"
+                    />
+                  )}
                 </div>
               ) : asyncLoading ? (
                 <div className="py-4 text-center text-sm text-control-placeholder">
@@ -939,18 +958,6 @@ export function AdvancedSearch({
                 <div className="py-4 text-center text-sm text-control-placeholder">
                   {t("common.search-no-result")}
                 </div>
-              )}
-              {valueMenuFade.showStart && (
-                <ScrollFade
-                  edge="top"
-                  className="top-[41px] from-control-bg to-transparent"
-                />
-              )}
-              {valueMenuFade.showEnd && (
-                <ScrollFade
-                  edge="bottom"
-                  className="from-control-bg to-transparent"
-                />
               )}
             </div>
           )}

@@ -8,9 +8,8 @@ import (
 	"strings"
 	"unicode"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	celast "github.com/google/cel-go/common/ast"
-	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -208,48 +207,50 @@ type mcpProjectLimitInterceptor struct {
 
 // NewMCPProjectLimitInterceptor returns the project limit for the internal MCP
 // chain.
-func NewMCPProjectLimitInterceptor(stores *store.Store) connect.Interceptor {
-	return &mcpProjectLimitInterceptor{store: stores}
+func NewMCPProjectLimitInterceptor(stores *store.Store) connect.ServerInterceptor {
+	return (&mcpProjectLimitInterceptor{store: stores}).intercept
 }
 
-func (in *mcpProjectLimitInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+func (in *mcpProjectLimitInterceptor) intercept(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		limit, err := mcpProjectLimitFromContext(ctx)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if limit == nil {
-			return next(ctx, req)
+			return next(ctx, spec, stream)
 		}
-		entry, err := in.check(ctx, limit, req.Spec().Procedure, req.Any())
-		if err != nil {
-			if connect.CodeOf(err) == connect.CodePermissionDenied {
-				common.SetPermissionDenied(ctx)
-			}
-			return nil, err
-		}
-		resp, err := next(ctx, req)
-		if err != nil || entry.filter == nil {
-			return resp, err
-		}
-		for _, name := range entry.filter(resp.Any(), limit.allows) {
-			resp.Header().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
-			resp.Header().Set(auth.MCPHiddenCauseHeader, strconv.Itoa(int(limit.cause)))
-		}
-		if note := limit.listNote(entry, req.Any()); note != "" {
-			resp.Header().Set(auth.MCPProjectLimitNoteHeader, note)
-		}
-		return resp, nil
+		var entry mcpProjectLimitEntry
+		var request any
+		return next(ctx, spec, &common.HookedStream{
+			ServerStream: stream,
+			OnReceive: func(msg any) error {
+				var err error
+				entry, err = in.check(ctx, limit, spec.Procedure, msg)
+				if connect.CodeOf(err) == connect.CodePermissionDenied {
+					common.SetPermissionDenied(ctx)
+				}
+				request = msg
+				return err
+			},
+			OnSend: func(resp any) error {
+				if entry.filter == nil {
+					return nil
+				}
+				hidden := entry.filter(resp, limit.allows)
+				if info, ok := connect.CallInfoForServerContext(ctx); ok {
+					for _, name := range hidden {
+						info.ResponseHeader().Add(auth.MCPHiddenNameHeader, url.PathEscape(name))
+						info.ResponseHeader().Set(auth.MCPHiddenCauseHeader, strconv.Itoa(int(limit.cause)))
+					}
+					if note := limit.listNote(entry, request); note != "" {
+						info.ResponseHeader().Set(auth.MCPProjectLimitNoteHeader, note)
+					}
+				}
+				return nil
+			},
+		})
 	}
-}
-
-func (*mcpProjectLimitInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return next
-}
-
-// WrapStreamingHandler passes through: the MCP gate refuses every stream.
-func (*mcpProjectLimitInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return next
 }
 
 // mcpProjectLimit is the set of projects a request may reach: the ones both the
@@ -292,8 +293,8 @@ func (l *mcpProjectLimit) allows(projectID string) bool {
 func mcpProjectLimitFromContext(ctx context.Context) (*mcpProjectLimit, error) {
 	settings, ok := mcpSettingsFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New(
-			"this MCP request cannot be checked against the projects MCP may reach, so it fails closed"))
+		return nil, connect.NewError(connect.CodeInternal,
+			"this MCP request cannot be checked against the projects MCP may reach, so it fails closed")
 	}
 	return newMCPProjectLimit(common.GetWorkspaceIDFromContext(ctx), settings, mcpGrantProjects(ctx)), nil
 }
@@ -331,9 +332,9 @@ func (l *mcpProjectLimit) refusal(procedure string) error {
 // refusalBecause takes a reason that ends in a project, which the limit's cause
 // completes.
 func (l *mcpProjectLimit) refusalBecause(procedure, reason, wayOut string) error {
-	return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
+	return connect.Errorf(connect.CodePermissionDenied,
 		"%s is not available to this MCP session because %s %s. %s",
-		procedure, reason, l.cause.KeptOut(), wayOut))
+		procedure, reason, l.cause.KeptOut(), wayOut)
 }
 
 func (in *mcpProjectLimitInterceptor) check(ctx context.Context, limit *mcpProjectLimit, procedure string, msg any) (mcpProjectLimitEntry, error) {
@@ -410,13 +411,13 @@ func (in *mcpProjectLimitInterceptor) checkSyncedInstances(ctx context.Context, 
 			instanceID = id
 			defaultProjectID, err := in.store.GetDefaultProjectID(ctx, limit.workspace)
 			if err != nil {
-				return connect.NewError(connect.CodeInternal, err)
+				return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 			}
 			if !limit.allows(defaultProjectID) {
 				return limit.refusal(procedure)
 			}
 		} else {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid instance name %q", name))
+			return connect.Errorf(connect.CodeInvalidArgument, "invalid instance name %q", name)
 		}
 		instances = append(instances, instanceID)
 	}

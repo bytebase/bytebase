@@ -1,4 +1,5 @@
 const DROPDOWN_OFFSET = 4;
+type DropdownStyle = React.CSSProperties & { "--available-height"?: string };
 
 function shouldIgnorePortalDropdownScroll(
   target: EventTarget | null,
@@ -15,7 +16,7 @@ function getPortalDropdownStyle(
     minWidth?: number;
     viewportWidth?: number;
   }
-): React.CSSProperties {
+): DropdownStyle {
   const availableBelow = viewportHeight - triggerRect.bottom - DROPDOWN_OFFSET;
   const availableAbove = triggerRect.top - DROPDOWN_OFFSET;
   const shouldOpenUpward =
@@ -41,6 +42,7 @@ function getPortalDropdownStyle(
 
   return {
     position: "fixed",
+    "--available-height": `${Math.max(0, (shouldOpenUpward ? availableAbove : availableBelow) - DROPDOWN_OFFSET)}px`,
     left,
     width,
     ...(shouldOpenUpward
@@ -50,13 +52,14 @@ function getPortalDropdownStyle(
 }
 
 function isPortalDropdownStyleEqual(
-  previous: React.CSSProperties,
-  next: React.CSSProperties
+  previous: DropdownStyle,
+  next: DropdownStyle
 ): boolean {
   return (
     previous.position === next.position &&
     previous.left === next.left &&
     previous.width === next.width &&
+    previous["--available-height"] === next["--available-height"] &&
     previous.top === next.top &&
     previous.bottom === next.bottom
   );

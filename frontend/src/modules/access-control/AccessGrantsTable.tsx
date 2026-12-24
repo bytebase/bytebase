@@ -352,7 +352,9 @@ function TruncatedQuery({ query }: { query: string }) {
   return (
     <BlockTooltip
       content={
-        <pre className="max-w-lg whitespace-pre-wrap font-mono">{query}</pre>
+        <pre className="text-compact max-w-lg whitespace-pre-wrap font-mono">
+          {query}
+        </pre>
       }
       delayDuration={300}
       open={isTruncated && open}

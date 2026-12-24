@@ -389,11 +389,23 @@ export function PagedTableFooter({
         <Button
           appearance="secondary"
           size="sm"
+          aria-busy={isFetchingMore}
           disabled={isFetchingMore}
           onClick={onLoadMore}
         >
-          <span className="text-sm text-control-light">
-            {isFetchingMore ? t("common.loading") : t("common.load-more")}
+          <span className="grid text-control-light">
+            <span
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+              aria-hidden={isFetchingMore}
+            >
+              {t("common.load-more")}
+            </span>
+            <span
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+              aria-hidden={!isFetchingMore}
+            >
+              {t("common.loading")}
+            </span>
           </span>
         </Button>
       )}

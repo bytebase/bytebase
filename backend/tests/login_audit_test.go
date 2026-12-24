@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -29,11 +29,11 @@ func TestLoginFailureLockout(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspaceResp, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspaceResp, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspace := workspaceResp.Msg.Name
+	workspace := workspaceResp.Name
 	a.NotEmpty(workspace)
 	workspaceID, err := common.GetWorkspaceID(workspace)
 	a.NoError(err)
@@ -42,37 +42,37 @@ func TestLoginFailureLockout(t *testing.T) {
 	a.NoError(err)
 	defer metadataDB.Close()
 	userName := common.FormatUserEmail("demo@example.com")
-	mfaSetup, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+	mfaSetup, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
-	validOTP, err := totp.GenerateCode(mfaSetup.Msg.OtpSecret, time.Now())
+	validOTP, err := totp.GenerateCode(mfaSetup.OtpSecret, time.Now())
 	a.NoError(err)
 	passwordProof := &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: "1024bytebase"}}
-	_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+	_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 		Name:           userName,
 		OtpCode:        validOTP,
 		Credential:     passwordProof,
-		PendingVersion: mfaSetup.Msg.PendingVersion,
-	}))
+		PendingVersion: mfaSetup.PendingVersion,
+	})
 	a.NoError(err)
-	confirmOTP, err := totp.GenerateCode(mfaSetup.Msg.OtpSecret, time.Now())
+	confirmOTP, err := totp.GenerateCode(mfaSetup.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		Credential:     passwordProof,
-		PendingVersion: mfaSetup.Msg.PendingVersion,
+		PendingVersion: mfaSetup.PendingVersion,
 		OtpCode:        confirmOTP,
-	}))
+	})
 	a.NoError(err)
 
 	// A second account and an unreachable LDAP provider for the arms below;
 	// both need the admin session the login attempts run without.
-	_, err = ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	_, err = ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Title: "clearing", Email: "clearing@example.com", Password: "1024bytebase"},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.identityProviderServiceClient.CreateIdentityProvider(ctx, connect.NewRequest(&v1pb.CreateIdentityProviderRequest{
+	_, err = ctl.identityProviderServiceClient.CreateIdentityProvider(ctx, &v1pb.CreateIdentityProviderRequest{
 		IdentityProviderId: "ldap-lockout",
 		IdentityProvider: &v1pb.IdentityProvider{
 			Title: "Unreachable directory",
@@ -87,7 +87,7 @@ func TestLoginFailureLockout(t *testing.T) {
 				FieldMapping: &v1pb.FieldMapping{Identifier: "uid"},
 			}}},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	adminToken := ctl.authInterceptor.token
@@ -97,18 +97,18 @@ func TestLoginFailureLockout(t *testing.T) {
 	// identity, so a new token must not buy new guesses.
 	var mfaTempTokens []string
 	mfaLogin := func(otpCode *string) error {
-		start, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+		start, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 			Email:    "demo@example.com",
 			Password: "1024bytebase",
-		}))
+		})
 		a.NoError(err)
-		mfaTempToken := start.Msg.GetMfaTempToken()
+		mfaTempToken := start.GetMfaTempToken()
 		a.NotEmpty(mfaTempToken)
 		mfaTempTokens = append(mfaTempTokens, mfaTempToken)
-		_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+		_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 			OtpCode:      otpCode,
 			MfaTempToken: &mfaTempToken,
-		}))
+		})
 		return err
 	}
 	// A request carrying no code is not a guess: nothing is compared, so no
@@ -128,7 +128,7 @@ func TestLoginFailureLockout(t *testing.T) {
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
 	a.ErrorContains(err, "too many failed MFA attempts")
 	// A locked identity is refused before the TOTP comparison.
-	lockedOTP, err := totp.GenerateCode(mfaSetup.Msg.OtpSecret, time.Now())
+	lockedOTP, err := totp.GenerateCode(mfaSetup.OtpSecret, time.Now())
 	a.NoError(err)
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(mfaLogin(&lockedOTP)))
 	mfaTempToken := mfaTempTokens[len(mfaTempTokens)-1]
@@ -137,28 +137,28 @@ func TestLoginFailureLockout(t *testing.T) {
 	// bucket, so the lock demo's guesses earned holds there too: the first
 	// wrong code is refused as exhausted, before any TOTP comparison.
 	ctl.authInterceptor.token = adminToken
-	_, err = ctl.authServiceClient.SwitchWorkspace(ctx, connect.NewRequest(&v1pb.SwitchWorkspaceRequest{
+	_, err = ctl.authServiceClient.SwitchWorkspace(ctx, &v1pb.SwitchWorkspaceRequest{
 		Workspace:    workspace,
 		MfaTempToken: &mfaTempToken,
 		OtpCode:      &invalidOTP,
-	}))
+	})
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
 	a.ErrorContains(err, "too many failed MFA attempts")
 	ctl.authInterceptor.token = ""
 
 	for _, email := range []string{" Demo@Example.com ", " Unknown@Example.com "} {
 		for range 5 {
-			_, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+			_, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 				Email:    email,
 				Password: "wrong-password",
-			}))
+			})
 			a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 			a.ErrorContains(err, "invalid email or password")
 		}
-		_, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+		_, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 			Email:    email,
 			Password: "wrong-password",
-		}))
+		})
 		a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
 		a.ErrorContains(err, "too many failed login attempts")
 	}
@@ -166,20 +166,20 @@ func TestLoginFailureLockout(t *testing.T) {
 	// A locked identity is refused before bcrypt: the correct password must
 	// not slip through the lock, or the lock would only slow a guesser down
 	// until the right guess.
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    "demo@example.com",
 		Password: "1024bytebase",
-	}))
+	})
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
 
 	// Success clears the counter: three wrong guesses, the right password,
 	// then the full allowance again before the lock engages — the forgotten
 	// failures must not count against the fresh window.
 	clearingLogin := func(password string) error {
-		_, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+		_, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 			Email:    "clearing@example.com",
 			Password: password,
-		}))
+		})
 		return err
 	}
 	for range 3 {
@@ -194,11 +194,11 @@ func TestLoginFailureLockout(t *testing.T) {
 	// LDAP logins claim under a provider-scoped key before the bind, so an
 	// unreachable directory still counts guesses and locks at the same attempt.
 	ldapLogin := func() error {
-		_, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+		_, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 			IdpName:  "idps/ldap-lockout",
 			Email:    "Alice",
 			Password: "wrong",
-		}))
+		})
 		return err
 	}
 	for range 5 {
@@ -216,27 +216,27 @@ func TestLoginFailureLockout(t *testing.T) {
 	// self-hosted alike.
 	wrongCode := "000000"
 	for range 5 {
-		_, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+		_, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 			Email:     "code-victim@example.com",
 			EmailCode: &wrongCode,
-		}))
+		})
 		a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 		a.ErrorContains(err, "invalid or expired code")
 	}
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:     "code-victim@example.com",
 		EmailCode: &wrongCode,
-	}))
+	})
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
 	a.ErrorContains(err, "too many attempts, please try again later")
 
 	ctl.authInterceptor.token = adminToken
-	search, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	search, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent:   workspace,
 		Filter:   `method == "/bytebase.v1.AuthService/Login"`,
 		OrderBy:  "create_time desc",
 		PageSize: 100,
-	}))
+	})
 	a.NoError(err)
 
 	invalidPasswordCount := map[string]int{}
@@ -245,7 +245,7 @@ func TestLoginFailureLockout(t *testing.T) {
 	mfaLockoutCount := 0
 	invalidEmailCodeCount := 0
 	emailCodeLockoutCount := 0
-	for _, auditLog := range search.Msg.AuditLogs {
+	for _, auditLog := range search.AuditLogs {
 		if auditLog.Status == nil {
 			continue
 		}
@@ -320,26 +320,26 @@ func TestAuditLogFormat(t *testing.T) {
 	adminToken := ctl.authInterceptor.token
 	ctl.authInterceptor.token = ""
 
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loginResp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    "demo@example.com",
 		Password: "1024bytebase",
-	}))
+	})
 	a.NoError(err)
-	workspace := loginResp.Msg.GetUser().GetWorkspace()
+	workspace := loginResp.GetUser().GetWorkspace()
 	a.NotEmpty(workspace, "login response should carry the user's workspace")
 
 	// Restore the token so the SearchAuditLogs call below authenticates.
 	ctl.authInterceptor.token = adminToken
 
-	loginAuditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	loginAuditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent:  workspace,
 		Filter:  `method == "/bytebase.v1.AuthService/Login"`,
 		OrderBy: "create_time desc",
-	}))
+	})
 	a.NoError(err)
-	a.NotEmpty(loginAuditLogs.Msg.AuditLogs, "Login must produce an audit entry under the caller's workspace (regression guard for 3.17.0)")
+	a.NotEmpty(loginAuditLogs.AuditLogs, "Login must produce an audit entry under the caller's workspace (regression guard for 3.17.0)")
 
-	entry := loginAuditLogs.Msg.AuditLogs[0]
+	entry := loginAuditLogs.AuditLogs[0]
 	// Name: "workspaces/{id}/auditLogs/{uid}" — the resource name format is
 	// part of the API contract and also the parent users filter on.
 	a.Regexp(regexp.MustCompile(`^workspaces/[^/]+/auditLogs/[^/]+$`), entry.Name,
@@ -372,18 +372,18 @@ func TestAuditLogFormat(t *testing.T) {
 	a.Equal("users/demo@example.com", gotResp.GetUser().GetName())
 	a.Equal("demo@example.com", gotResp.GetUser().GetEmail())
 	a.Empty(gotResp.Token, "token must be redacted from the Response payload")
-	a.NotContains(entry.Response, loginResp.Msg.Token,
+	a.NotContains(entry.Response, loginResp.Token,
 		"actual access token must never appear in audit Response")
 
 	// Project creation happens during fixture setup. Select by resource because
 	// setup and future fixtures may create more than one project.
-	createProjectLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	createProjectLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.ProjectService/CreateProject"`,
-	}))
+	})
 	a.NoError(err)
 	createProjectMatches := 0
-	for _, auditLog := range createProjectLogs.Msg.AuditLogs {
+	for _, auditLog := range createProjectLogs.AuditLogs {
 		if auditLog.Resource == ctl.project.Name {
 			createProjectMatches++
 			a.True(strings.HasPrefix(auditLog.Name, workspace+"/auditLogs/"))
@@ -392,23 +392,23 @@ func TestAuditLogFormat(t *testing.T) {
 	a.Equal(1, createProjectMatches, "fixture project creation must produce exactly one matching workspace audit row")
 
 	updatedTitle := ctl.project.Title + " updated"
-	updatedProject, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	updatedProject, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:  ctl.project.Name,
 			Title: updatedTitle,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
-	}))
+	})
 	a.NoError(err)
-	ctl.project = updatedProject.Msg
+	ctl.project = updatedProject
 
-	updateProjectLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	updateProjectLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: ctl.project.Name,
 		Filter: `method == "/bytebase.v1.ProjectService/UpdateProject"`,
-	}))
+	})
 	a.NoError(err)
-	a.Len(updateProjectLogs.Msg.AuditLogs, 1)
-	a.Equal(ctl.project.Name, updateProjectLogs.Msg.AuditLogs[0].Resource)
+	a.Len(updateProjectLogs.AuditLogs, 1)
+	a.Equal(ctl.project.Name, updateProjectLogs.AuditLogs[0].Resource)
 
 	webhookSecretURL := "https://hooks.slack.com/services/audit-status-secret"
 	missingWebhookName := ctl.project.Name + "/webhooks/missing-webhook"
@@ -419,18 +419,18 @@ func TestAuditLogFormat(t *testing.T) {
 		{
 			method: "/bytebase.v1.ProjectService/UpdateWebhook",
 			call: func() error {
-				_, err := ctl.projectServiceClient.UpdateWebhook(ctx, connect.NewRequest(&v1pb.UpdateWebhookRequest{
+				_, err := ctl.projectServiceClient.UpdateWebhook(ctx, &v1pb.UpdateWebhookRequest{
 					Webhook: &v1pb.Webhook{Name: missingWebhookName, Url: webhookSecretURL},
-				}))
+				})
 				return err
 			},
 		},
 		{
 			method: "/bytebase.v1.ProjectService/RemoveWebhook",
 			call: func() error {
-				_, err := ctl.projectServiceClient.RemoveWebhook(ctx, connect.NewRequest(&v1pb.RemoveWebhookRequest{
+				_, err := ctl.projectServiceClient.RemoveWebhook(ctx, &v1pb.RemoveWebhookRequest{
 					Webhook: &v1pb.Webhook{Name: missingWebhookName, Url: webhookSecretURL},
-				}))
+				})
 				return err
 			},
 		},
@@ -442,54 +442,54 @@ func TestAuditLogFormat(t *testing.T) {
 			a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 			a.NotContains(err.Error(), webhookSecretURL)
 
-			auditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+			auditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 				Parent: ctl.project.Name,
 				Filter: fmt.Sprintf("method == %q", test.method),
-			}))
+			})
 			a.NoError(err)
-			a.Len(auditLogs.Msg.AuditLogs, 1)
-			a.NotNil(auditLogs.Msg.AuditLogs[0].Status)
-			a.NotContains(auditLogs.Msg.AuditLogs[0].Status.Message, webhookSecretURL)
+			a.Len(auditLogs.AuditLogs, 1)
+			a.NotNil(auditLogs.AuditLogs[0].Status)
+			a.NotContains(auditLogs.AuditLogs[0].Status.Message, webhookSecretURL)
 		})
 	}
 
 	malformedWebhookURL := "https://hooks.slack.com/services/audit-status-secret/%zz"
-	_, err = ctl.projectServiceClient.AddWebhook(ctx, connect.NewRequest(&v1pb.AddWebhookRequest{
+	_, err = ctl.projectServiceClient.AddWebhook(ctx, &v1pb.AddWebhookRequest{
 		Project: ctl.project.Name,
 		Webhook: &v1pb.Webhook{
 			Type:  v1pb.WebhookType_SLACK,
 			Title: "Malformed audit webhook",
 			Url:   malformedWebhookURL,
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 	a.NotContains(err.Error(), malformedWebhookURL)
 
-	validWebhook, err := ctl.projectServiceClient.AddWebhook(ctx, connect.NewRequest(&v1pb.AddWebhookRequest{
+	validWebhook, err := ctl.projectServiceClient.AddWebhook(ctx, &v1pb.AddWebhookRequest{
 		Project: ctl.project.Name,
 		Webhook: &v1pb.Webhook{
 			Type:  v1pb.WebhookType_SLACK,
 			Title: "Webhook audit status update",
 			Url:   "https://hooks.slack.com/services/audit-status-update",
 		},
-	}))
+	})
 	a.NoError(err)
 	var validWebhookName string
-	for _, webhook := range validWebhook.Msg.Webhooks {
+	for _, webhook := range validWebhook.Webhooks {
 		if webhook.Title == "Webhook audit status update" {
 			validWebhookName = webhook.Name
 			break
 		}
 	}
 	a.NotEmpty(validWebhookName)
-	_, err = ctl.projectServiceClient.UpdateWebhook(ctx, connect.NewRequest(&v1pb.UpdateWebhookRequest{
+	_, err = ctl.projectServiceClient.UpdateWebhook(ctx, &v1pb.UpdateWebhookRequest{
 		Webhook: &v1pb.Webhook{
 			Name: validWebhookName,
 			Url:  malformedWebhookURL,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"url"}},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 	a.NotContains(err.Error(), malformedWebhookURL)
@@ -498,13 +498,13 @@ func TestAuditLogFormat(t *testing.T) {
 		"/bytebase.v1.ProjectService/AddWebhook",
 		"/bytebase.v1.ProjectService/UpdateWebhook",
 	} {
-		auditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+		auditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 			Parent: ctl.project.Name,
 			Filter: fmt.Sprintf("method == %q", method),
-		}))
+		})
 		a.NoError(err)
 		foundInvalidArgument := false
-		for _, auditLog := range auditLogs.Msg.AuditLogs {
+		for _, auditLog := range auditLogs.AuditLogs {
 			if auditLog.GetStatus().GetCode() == int32(connect.CodeInvalidArgument) {
 				foundInvalidArgument = true
 				a.NotContains(auditLog.GetStatus().GetMessage(), malformedWebhookURL)
@@ -514,55 +514,55 @@ func TestAuditLogFormat(t *testing.T) {
 	}
 
 	savedQueryContent := "SELECT secret_audit_saved_query_content;"
-	savedQuery, err := ctl.savedQueryServiceClient.CreateSavedQuery(ctx, connect.NewRequest(&v1pb.CreateSavedQueryRequest{
+	savedQuery, err := ctl.savedQueryServiceClient.CreateSavedQuery(ctx, &v1pb.CreateSavedQueryRequest{
 		Parent: ctl.project.Name,
 		SavedQuery: &v1pb.SavedQuery{
 			Title:   "Audit saved query",
 			Content: []byte(savedQueryContent),
 		},
-	}))
+	})
 	a.NoError(err)
 
-	createSavedQueryLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	createSavedQueryLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: ctl.project.Name,
 		Filter: `method == "/bytebase.v1.SavedQueryService/CreateSavedQuery"`,
-	}))
+	})
 	a.NoError(err)
-	a.Len(createSavedQueryLogs.Msg.AuditLogs, 1)
-	a.Equal(ctl.project.Name, createSavedQueryLogs.Msg.AuditLogs[0].Resource)
-	a.True(strings.HasPrefix(createSavedQueryLogs.Msg.AuditLogs[0].Name, ctl.project.Name+"/auditLogs/"))
+	a.Len(createSavedQueryLogs.AuditLogs, 1)
+	a.Equal(ctl.project.Name, createSavedQueryLogs.AuditLogs[0].Resource)
+	a.True(strings.HasPrefix(createSavedQueryLogs.AuditLogs[0].Name, ctl.project.Name+"/auditLogs/"))
 	auditedCreateSavedQueryRequest := &v1pb.CreateSavedQueryRequest{}
-	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(createSavedQueryLogs.Msg.AuditLogs[0].Request), auditedCreateSavedQueryRequest))
+	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(createSavedQueryLogs.AuditLogs[0].Request), auditedCreateSavedQueryRequest))
 	a.Empty(auditedCreateSavedQueryRequest.GetSavedQuery().GetContent())
 	auditedSavedQuery := &v1pb.SavedQuery{}
-	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(createSavedQueryLogs.Msg.AuditLogs[0].Response), auditedSavedQuery))
+	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(createSavedQueryLogs.AuditLogs[0].Response), auditedSavedQuery))
 	a.Empty(auditedSavedQuery.Content)
 
-	_, err = ctl.savedQueryServiceClient.DeleteSavedQuery(ctx, connect.NewRequest(&v1pb.DeleteSavedQueryRequest{
-		Name: savedQuery.Msg.Name,
-	}))
+	_, err = ctl.savedQueryServiceClient.DeleteSavedQuery(ctx, &v1pb.DeleteSavedQueryRequest{
+		Name: savedQuery.Name,
+	})
 	a.NoError(err)
 
-	deleteSavedQueryLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	deleteSavedQueryLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: ctl.project.Name,
 		Filter: `method == "/bytebase.v1.SavedQueryService/DeleteSavedQuery"`,
-	}))
+	})
 	a.NoError(err)
-	a.Len(deleteSavedQueryLogs.Msg.AuditLogs, 1)
-	a.Equal(savedQuery.Msg.Name, deleteSavedQueryLogs.Msg.AuditLogs[0].Resource)
-	a.True(strings.HasPrefix(deleteSavedQueryLogs.Msg.AuditLogs[0].Name, ctl.project.Name+"/auditLogs/"))
+	a.Len(deleteSavedQueryLogs.AuditLogs, 1)
+	a.Equal(savedQuery.Name, deleteSavedQueryLogs.AuditLogs[0].Resource)
+	a.True(strings.HasPrefix(deleteSavedQueryLogs.AuditLogs[0].Name, ctl.project.Name+"/auditLogs/"))
 
 	// --- Part 2: Signup (workspace-scoped, allow_without_credential) ---
 	//
 	// The initial `signupAndLogin` in setup already produced a Signup audit
 	// entry; just assert it landed with the expected parent and method.
-	signupAuditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	signupAuditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.AuthService/Signup"`,
-	}))
+	})
 	a.NoError(err)
-	a.NotEmpty(signupAuditLogs.Msg.AuditLogs, "Signup must produce an audit entry under the caller's workspace")
-	signupEntry := signupAuditLogs.Msg.AuditLogs[0]
+	a.NotEmpty(signupAuditLogs.AuditLogs, "Signup must produce an audit entry under the caller's workspace")
+	signupEntry := signupAuditLogs.AuditLogs[0]
 	a.True(strings.HasPrefix(signupEntry.Name, workspace+"/auditLogs/"))
 	a.Equal("/bytebase.v1.AuthService/Signup", signupEntry.Method)
 	a.Equal(v1pb.AuditLog_INFO, signupEntry.Severity)
@@ -578,35 +578,35 @@ func TestAuditLogFormat(t *testing.T) {
 	a.NoError(err)
 
 	ctl.authInterceptor.token = ""
-	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, connect.NewRequest(&v1pb.SendEmailLoginCodeRequest{
+	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, &v1pb.SendEmailLoginCodeRequest{
 		Email:     " Demo@Example.com ",
 		Workspace: &workspaceName,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, connect.NewRequest(&v1pb.SendEmailLoginCodeRequest{
+	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, &v1pb.SendEmailLoginCodeRequest{
 		Email:     invitedEmail,
 		Workspace: &workspaceName,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 
 	ctl.authInterceptor.token = adminToken
-	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, connect.NewRequest(&v1pb.SendEmailLoginCodeRequest{
+	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, &v1pb.SendEmailLoginCodeRequest{
 		Email:     "unknown-authenticated-email-code@example.com",
 		Workspace: &workspaceName,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err))
 
-	emailCodeLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	emailCodeLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.AuthService/SendEmailLoginCode"`,
-	}))
+	})
 	a.NoError(err)
-	a.Len(emailCodeLogs.Msg.AuditLogs, 1)
+	a.Len(emailCodeLogs.AuditLogs, 1)
 	emailCodeByResource := make(map[string]*v1pb.AuditLog)
-	for _, auditLog := range emailCodeLogs.Msg.AuditLogs {
+	for _, auditLog := range emailCodeLogs.AuditLogs {
 		emailCodeByResource[auditLog.Resource] = auditLog
 	}
 	a.Contains(emailCodeByResource, "demo@example.com")
@@ -618,20 +618,20 @@ func TestAuditLogFormat(t *testing.T) {
 	// --- Part 2.5: Password reset security events ---
 	// Only active end users with a validated workspace are auditable. The
 	// endpoint still returns success for every target to prevent enumeration.
-	deletedUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	deletedUser, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Email: "deleted-reset@example.com", Title: "Deleted reset user", Password: "1024bytebase"},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.userServiceClient.DeleteUser(ctx, connect.NewRequest(&v1pb.DeleteUserRequest{Name: deletedUser.Msg.Name}))
+	_, err = ctl.userServiceClient.DeleteUser(ctx, &v1pb.DeleteUserRequest{Name: deletedUser.Name})
 	a.NoError(err)
 
-	serviceAccount, err := ctl.serviceAccountServiceClient.CreateServiceAccount(ctx, connect.NewRequest(&v1pb.CreateServiceAccountRequest{
+	serviceAccount, err := ctl.serviceAccountServiceClient.CreateServiceAccount(ctx, &v1pb.CreateServiceAccountRequest{
 		Parent:           workspace,
 		ServiceAccountId: "audit-reset",
 		ServiceAccount:   &v1pb.ServiceAccount{Title: "Audit reset service account"},
-	}))
+	})
 	a.NoError(err)
-	workloadIdentity, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{
+	workloadIdentity, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, &v1pb.CreateWorkloadIdentityRequest{
 		Parent:             workspace,
 		WorkloadIdentityId: "audit-reset",
 		WorkloadIdentity: &v1pb.WorkloadIdentity{
@@ -643,7 +643,7 @@ func TestAuditLogFormat(t *testing.T) {
 				SubjectPattern:   "repo:bytebase/bytebase:*",
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	_, err = ctl.addMemberToWorkspaceIAM(ctx, workspace, common.AllUsers, "roles/workspaceMember")
@@ -652,42 +652,42 @@ func TestAuditLogFormat(t *testing.T) {
 	passwordResetTargets := []string{
 		"demo@example.com",
 		"unknown-reset@example.com",
-		deletedUser.Msg.Email,
-		serviceAccount.Msg.Email,
-		workloadIdentity.Msg.Email,
+		deletedUser.Email,
+		serviceAccount.Email,
+		workloadIdentity.Email,
 	}
 	ctl.authInterceptor.token = ""
 	for _, email := range passwordResetTargets {
-		_, err := ctl.authServiceClient.RequestPasswordReset(ctx, connect.NewRequest(&v1pb.RequestPasswordResetRequest{
+		_, err := ctl.authServiceClient.RequestPasswordReset(ctx, &v1pb.RequestPasswordResetRequest{
 			Email:     email,
 			Workspace: &workspaceName,
-		}))
+		})
 		a.NoError(err, "password-reset request must not reveal target validity")
 	}
-	_, err = ctl.authServiceClient.RequestPasswordReset(ctx, connect.NewRequest(&v1pb.RequestPasswordResetRequest{
+	_, err = ctl.authServiceClient.RequestPasswordReset(ctx, &v1pb.RequestPasswordResetRequest{
 		Email: "demo@example.com",
-	}))
+	})
 	a.NoError(err, "no-workspace password-reset request must preserve existing behavior")
 	ctl.authInterceptor.token = adminToken
 	for _, email := range passwordResetTargets[1:] {
-		_, err := ctl.authServiceClient.RequestPasswordReset(ctx, connect.NewRequest(&v1pb.RequestPasswordResetRequest{
+		_, err := ctl.authServiceClient.RequestPasswordReset(ctx, &v1pb.RequestPasswordResetRequest{
 			Email:     email,
 			Workspace: &workspaceName,
-		}))
+		})
 		a.NoError(err, "authenticated password-reset request must not reveal target validity")
 	}
-	_, err = ctl.authServiceClient.RequestPasswordReset(ctx, connect.NewRequest(&v1pb.RequestPasswordResetRequest{
+	_, err = ctl.authServiceClient.RequestPasswordReset(ctx, &v1pb.RequestPasswordResetRequest{
 		Email: "demo@example.com",
-	}))
+	})
 	a.NoError(err, "authenticated no-workspace request must preserve existing behavior")
 
-	requestResetLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	requestResetLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.AuthService/RequestPasswordReset"`,
-	}))
+	})
 	a.NoError(err)
 	requestResetByEmail := make(map[string][]*v1pb.AuditLog)
-	for _, auditLog := range requestResetLogs.Msg.AuditLogs {
+	for _, auditLog := range requestResetLogs.AuditLogs {
 		requestResetByEmail[auditLog.Resource] = append(requestResetByEmail[auditLog.Resource], auditLog)
 	}
 	a.Len(requestResetByEmail["demo@example.com"], 1,
@@ -719,7 +719,7 @@ func TestAuditLogFormat(t *testing.T) {
 	}
 
 	var invitedUserCount int
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_EMAIL.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Email{Email: &v1pb.EmailSetting{
@@ -739,9 +739,9 @@ func TestAuditLogFormat(t *testing.T) {
 			"value.email.type",
 			"value.email.smtp",
 		}},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_WORKSPACE_PROFILE.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_WorkspaceProfile{WorkspaceProfile: &v1pb.WorkspaceProfileSetting{
@@ -751,28 +751,28 @@ func TestAuditLogFormat(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{
 			"value.workspace_profile.allow_email_code_signin",
 		}},
-	}))
+	})
 	a.NoError(err)
 	loginCode := "765432"
 	insertVerificationCode(invitedEmail, "LOGIN", loginCode)
 	ctl.authInterceptor.token = ""
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:     invitedEmail,
 		EmailCode: &loginCode,
 		Workspace: &workspaceName,
-	}))
+	})
 	a.NoError(err)
 	ctl.authInterceptor.token = adminToken
 	a.NoError(metadataDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM principal WHERE email = $1`, invitedEmail).Scan(&invitedUserCount))
 	a.Equal(1, invitedUserCount)
-	loginAuditLogs, err = ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	loginAuditLogs, err = ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent:  workspace,
 		Filter:  `method == "/bytebase.v1.AuthService/Login"`,
 		OrderBy: "create_time desc",
-	}))
+	})
 	a.NoError(err)
 	var invitedLoginAudit *v1pb.AuditLog
-	for _, auditLog := range loginAuditLogs.Msg.AuditLogs {
+	for _, auditLog := range loginAuditLogs.AuditLogs {
 		if auditLog.Resource == invitedEmail {
 			invitedLoginAudit = auditLog
 			break
@@ -783,7 +783,7 @@ func TestAuditLogFormat(t *testing.T) {
 	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(invitedLoginAudit.Request), invitedLoginRequest))
 	a.Equal(invitedEmail, invitedLoginRequest.Email)
 	a.NotEqual(loginCode, invitedLoginRequest.GetEmailCode())
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name:  "settings/" + v1pb.Setting_WORKSPACE_PROFILE.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_WorkspaceProfile{WorkspaceProfile: &v1pb.WorkspaceProfileSetting{}}},
@@ -791,55 +791,55 @@ func TestAuditLogFormat(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{
 			"value.workspace_profile.allow_email_code_signin",
 		}},
-	}))
+	})
 	a.NoError(err)
 
 	resetCode := "123456"
 	newPassword := "new-password-1024"
 	insertVerificationCode("demo@example.com", "PASSWORD_RESET", resetCode)
 	ctl.authInterceptor.token = ""
-	_, err = ctl.authServiceClient.ResetPassword(ctx, connect.NewRequest(&v1pb.ResetPasswordRequest{
+	_, err = ctl.authServiceClient.ResetPassword(ctx, &v1pb.ResetPasswordRequest{
 		Email:       "demo@example.com",
 		Code:        resetCode,
 		NewPassword: newPassword,
-	}))
+	})
 	a.NoError(err)
 	ctl.authInterceptor.token = adminToken
 
-	resetLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	resetLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.AuthService/ResetPassword"`,
-	}))
+	})
 	a.NoError(err)
-	a.Len(resetLogs.Msg.AuditLogs, 1)
-	a.Equal("demo@example.com", resetLogs.Msg.AuditLogs[0].Resource)
+	a.Len(resetLogs.AuditLogs, 1)
+	a.Equal("demo@example.com", resetLogs.AuditLogs[0].Resource)
 	resetPayload := &v1pb.ResetPasswordRequest{}
-	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(resetLogs.Msg.AuditLogs[0].Request), resetPayload))
+	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(resetLogs.AuditLogs[0].Request), resetPayload))
 	a.Equal("demo@example.com", resetPayload.Email)
 	a.Empty(resetPayload.Code)
 	a.Empty(resetPayload.NewPassword)
-	a.NotContains(resetLogs.Msg.AuditLogs[0].Request, resetCode)
-	a.NotContains(resetLogs.Msg.AuditLogs[0].Request, newPassword)
+	a.NotContains(resetLogs.AuditLogs[0].Request, resetCode)
+	a.NotContains(resetLogs.AuditLogs[0].Request, newPassword)
 
 	failedResetCode := "654321"
 	failedPassword := "short"
 	insertVerificationCode("demo@example.com", "PASSWORD_RESET", failedResetCode)
 	ctl.authInterceptor.token = ""
-	_, resetErr := ctl.authServiceClient.ResetPassword(ctx, connect.NewRequest(&v1pb.ResetPasswordRequest{
+	_, resetErr := ctl.authServiceClient.ResetPassword(ctx, &v1pb.ResetPasswordRequest{
 		Email:       "demo@example.com",
 		Code:        failedResetCode,
 		NewPassword: failedPassword,
-	}))
+	})
 	a.Error(resetErr, "password policy must reject a short password")
 	ctl.authInterceptor.token = adminToken
-	resetLogs, err = ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	resetLogs, err = ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.AuthService/ResetPassword"`,
-	}))
+	})
 	a.NoError(err)
-	a.Len(resetLogs.Msg.AuditLogs, 2, "post-verification failures retain the validated workspace audit parent")
+	a.Len(resetLogs.AuditLogs, 2, "post-verification failures retain the validated workspace audit parent")
 	var failedResetLog *v1pb.AuditLog
-	for _, auditLog := range resetLogs.Msg.AuditLogs {
+	for _, auditLog := range resetLogs.AuditLogs {
 		if auditLog.Status != nil {
 			failedResetLog = auditLog
 			break
@@ -853,32 +853,32 @@ func TestAuditLogFormat(t *testing.T) {
 	// Reset requests carry no workspace context at all: the audit workspace is
 	// resolved from the user's own memberships (here via the allUsers grant), so
 	// these rows land under the workspace even though the caller named none.
-	noWorkspaceUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	noWorkspaceUser, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Email: "no-workspace-reset@example.com", Title: "No workspace reset", Password: "1024bytebase"},
-	}))
+	})
 	a.NoError(err)
-	insertVerificationCode(noWorkspaceUser.Msg.Email, "PASSWORD_RESET", resetCode)
+	insertVerificationCode(noWorkspaceUser.Email, "PASSWORD_RESET", resetCode)
 	ctl.authInterceptor.token = ""
-	_, err = ctl.authServiceClient.ResetPassword(ctx, connect.NewRequest(&v1pb.ResetPasswordRequest{
-		Email:       noWorkspaceUser.Msg.Email,
+	_, err = ctl.authServiceClient.ResetPassword(ctx, &v1pb.ResetPasswordRequest{
+		Email:       noWorkspaceUser.Email,
 		Code:        resetCode,
 		NewPassword: newPassword,
-	}))
+	})
 	a.NoError(err, "no-workspace reset must preserve existing API behavior")
 	ctl.authInterceptor.token = adminToken
-	insertVerificationCode(noWorkspaceUser.Msg.Email, "PASSWORD_RESET", resetCode)
-	_, err = ctl.authServiceClient.ResetPassword(ctx, connect.NewRequest(&v1pb.ResetPasswordRequest{
-		Email:       noWorkspaceUser.Msg.Email,
+	insertVerificationCode(noWorkspaceUser.Email, "PASSWORD_RESET", resetCode)
+	_, err = ctl.authServiceClient.ResetPassword(ctx, &v1pb.ResetPasswordRequest{
+		Email:       noWorkspaceUser.Email,
 		Code:        resetCode,
 		NewPassword: "another-new-password-1024",
-	}))
+	})
 	a.NoError(err, "authenticated no-workspace reset must preserve existing API behavior")
-	resetLogs, err = ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	resetLogs, err = ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.AuthService/ResetPassword"`,
-	}))
+	})
 	a.NoError(err)
-	a.Len(resetLogs.Msg.AuditLogs, 4, "resets resolve their audit workspace from the user's membership, not the request")
+	a.Len(resetLogs.AuditLogs, 4, "resets resolve their audit workspace from the user's membership, not the request")
 
 	// --- Part 2.5: Denied Signup is still audited ---
 	//
@@ -887,7 +887,7 @@ func TestAuditLogFormat(t *testing.T) {
 	// DisallowSignup denial on invited/self-hosted signups) must still land
 	// in audit. Signup uses a defer'd SetAuditWorkspaceID so every exit
 	// path announces the resolved workspace.
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_WORKSPACE_PROFILE.String(),
 			Value: &v1pb.SettingValue{
@@ -901,29 +901,29 @@ func TestAuditLogFormat(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"value.workspace_profile.disallow_signup"},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	// Signup is allow_without_credential; clear token for cleanliness.
 	savedToken := ctl.authInterceptor.token
 	ctl.authInterceptor.token = ""
-	_, signupErr := ctl.authServiceClient.Signup(ctx, connect.NewRequest(&v1pb.SignupRequest{
+	_, signupErr := ctl.authServiceClient.Signup(ctx, &v1pb.SignupRequest{
 		Email:    "denied@example.com",
 		Password: "1024bytebase",
 		Title:    "denied",
-	}))
+	})
 	a.Error(signupErr, "DisallowSignup must reject the new-user signup")
 	ctl.authInterceptor.token = savedToken
 
-	deniedSignupLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	deniedSignupLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent:  workspace,
 		Filter:  `method == "/bytebase.v1.AuthService/Signup"`,
 		OrderBy: "create_time desc",
-	}))
+	})
 	a.NoError(err)
 
 	var deniedEntry *v1pb.AuditLog
-	for _, e := range deniedSignupLogs.Msg.AuditLogs {
+	for _, e := range deniedSignupLogs.AuditLogs {
 		if e.Resource == "denied@example.com" {
 			deniedEntry = e
 			break
@@ -943,32 +943,32 @@ func TestAuditLogFormat(t *testing.T) {
 	// the workspace). This is what compliance tooling filters on.
 	projectResource := ctl.project.Name // "projects/test-project"
 
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: projectResource,
-	}))
+	})
 	a.NoError(err)
-	policy := policyResp.Msg
+	policy := policyResp
 	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
 		Role:    "roles/projectDeveloper",
 		Members: []string{"user:demo@example.com"},
 	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Etag:     policy.Etag,
 		Policy:   policy,
 		Resource: projectResource,
-	}))
+	})
 	a.NoError(err)
 
-	projectAuditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	projectAuditLogs, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent:  projectResource,
 		Filter:  `method == "/bytebase.v1.ProjectService/SetIamPolicy"`,
 		OrderBy: "create_time desc",
-	}))
+	})
 	a.NoError(err)
-	a.NotEmpty(projectAuditLogs.Msg.AuditLogs,
+	a.NotEmpty(projectAuditLogs.AuditLogs,
 		"SetIamPolicy must produce an audit entry under projects/{id}")
 
-	projEntry := projectAuditLogs.Msg.AuditLogs[0]
+	projEntry := projectAuditLogs.AuditLogs[0]
 	a.Regexp(regexp.MustCompile(`^projects/[^/]+/auditLogs/[^/]+$`), projEntry.Name,
 		"project audit log name must match projects/{id}/auditLogs/{uid}")
 	a.True(strings.HasPrefix(projEntry.Name, projectResource+"/auditLogs/"),
@@ -1005,12 +1005,12 @@ func TestAuditLogFormat(t *testing.T) {
 
 	// A project audit entry must NOT appear when searching under the
 	// workspace — verifies parent scoping is strict.
-	workspaceSearch, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	workspaceSearch, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent: workspace,
 		Filter: `method == "/bytebase.v1.ProjectService/SetIamPolicy"`,
-	}))
+	})
 	a.NoError(err)
-	a.Empty(workspaceSearch.Msg.AuditLogs,
+	a.Empty(workspaceSearch.AuditLogs,
 		"project-scoped SetIamPolicy audit must not leak into the workspace-scoped log stream")
 }
 
@@ -1026,48 +1026,48 @@ func TestLoginAuditsTheRequestedWorkspace(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspaceResp, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	workspaceResp, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	a.NoError(err)
-	workspace := workspaceResp.Msg.Name
+	workspace := workspaceResp.Name
 
 	adminToken := ctl.authInterceptor.token
 	ctl.authInterceptor.token = ""
 
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:     "stranger@example.com",
 		Password:  "wrong-password",
 		Workspace: &workspace,
-	}))
+	})
 	a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 
 	missing := "workspaces/missing"
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:     "stranger@example.com",
 		Password:  "wrong-password",
 		Workspace: &missing,
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	info, err := ctl.authServiceClient.GetAuthenticationInfo(ctx, connect.NewRequest(&v1pb.GetAuthenticationInfoRequest{}))
+	info, err := ctl.authServiceClient.GetAuthenticationInfo(ctx, &v1pb.GetAuthenticationInfoRequest{})
 	a.NoError(err)
 	var populated []string
-	info.Msg.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+	info.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
 		populated = append(populated, string(field.Name()))
 		return true
 	})
 	slices.Sort(populated)
 	a.Equal([]string{"restriction", "workspace"}, populated, "nothing but the restriction and the workspace is disclosed before authentication")
-	a.Equal(workspace, info.Msg.Workspace)
+	a.Equal(workspace, info.Workspace)
 
 	ctl.authInterceptor.token = adminToken
-	search, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
+	search, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
 		Parent:   workspace,
 		Filter:   `method == "/bytebase.v1.AuthService/Login"`,
 		PageSize: 100,
-	}))
+	})
 	a.NoError(err)
 	strangerRows := 0
-	for _, auditLog := range search.Msg.AuditLogs {
+	for _, auditLog := range search.AuditLogs {
 		if auditLog.Resource == "stranger@example.com" {
 			strangerRows++
 			a.True(strings.HasPrefix(auditLog.Name, workspace+"/auditLogs/"))
@@ -1089,14 +1089,14 @@ func TestLoginEnforcesWorkspaceDomains(t *testing.T) {
 	// The blocked admin exists before the domains are enforced, as an account
 	// created under a looser policy would.
 	const blockedAdmin = "admin@blocked.example"
-	created, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	created, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Title: "Blocked admin", Email: blockedAdmin, Password: "1024bytebase"},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, created.Msg.Workspace, "user:"+blockedAdmin, "roles/workspaceAdmin")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, created.Workspace, "user:"+blockedAdmin, "roles/workspaceAdmin")
 	a.NoError(err)
 
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_WORKSPACE_PROFILE.String(),
@@ -1109,27 +1109,27 @@ func TestLoginEnforcesWorkspaceDomains(t *testing.T) {
 			"value.workspace_profile.domains",
 			"value.workspace_profile.enforce_identity_domain",
 		}},
-	}))
+	})
 	a.NoError(err)
 
 	adminToken := ctl.authInterceptor.token
 	ctl.authInterceptor.token = ""
 	defer func() { ctl.authInterceptor.token = adminToken }()
 
-	_, err = ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	_, err = ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    blockedAdmin,
 		Password: "1024bytebase",
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
 	a.ErrorContains(err, "does not belong to allowed domains")
 
 	// The code request names the workspace, as the login page does: an
 	// address nobody has seen resolves to no workspace on its own, and the
 	// domain gate is the named workspace's.
-	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, connect.NewRequest(&v1pb.SendEmailLoginCodeRequest{
+	_, err = ctl.authServiceClient.SendEmailLoginCode(ctx, &v1pb.SendEmailLoginCodeRequest{
 		Email:     "new@blocked.example",
-		Workspace: &created.Msg.Workspace,
-	}))
+		Workspace: &created.Workspace,
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err), "%v", err)
 	a.ErrorContains(err, "does not belong to allowed domains")
 }

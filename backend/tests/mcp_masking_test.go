@@ -23,7 +23,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/alexmullins/zip"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -72,16 +71,16 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 	a := require.New(t)
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
 
 	// The substitution is spelled out rather than left to the default, because
 	// the masked-write guard recognizes this one string: a workspace that
 	// configured any other substitution is outside what the guard can detect,
 	// and pinning the recognizable one is what makes the guard testable.
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_SEMANTIC_TYPES.String(),
@@ -103,11 +102,11 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	container := sharedPgTarget(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("mcp-masking"),
 		Instance: &v1pb.Instance{
 			SyncDatabases: &v1pb.SyncDatabases{},
@@ -117,11 +116,11 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 			Activation:    true,
 			DataSources:   []*v1pb.DataSource{container.adminDataSource()},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	databaseName := generateRandomString("maskdb")
-	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instanceResp.Msg, databaseName)
+	database := createPgDatabaseOn(ctx, t, ctl, ctl.project, instanceResp, databaseName)
 
 	ctl.changeDatabase(ctx, t, ctl.project, database, fmt.Sprintf(
 		`CREATE TABLE employee(id INT PRIMARY KEY, name TEXT, secret TEXT); INSERT INTO employee VALUES (1, 'Bytebase', '%s');`,
@@ -130,7 +129,7 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 	// Postgres puts the table in `public`; the catalog is keyed by the schema
 	// the query span resolves, so an empty schema name here would attach the
 	// semantic type to nothing and every mask assertion below would be vacuous.
-	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, connect.NewRequest(&v1pb.UpdateDatabaseCatalogRequest{
+	_, err = ctl.databaseCatalogServiceClient.UpdateDatabaseCatalog(ctx, &v1pb.UpdateDatabaseCatalogRequest{
 		Catalog: &v1pb.DatabaseCatalog{
 			Name: fmt.Sprintf("%s/catalog", database.Name),
 			Schemas: []*v1pb.SchemaCatalog{
@@ -151,7 +150,7 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	// READ_WRITE rather than READ_ONLY: Export and the masked-write guard's
@@ -167,7 +166,7 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 		ctx:         ctx,
 		database:    database.Name,
 		name:        databaseName,
-		workspaceID: strings.TrimPrefix(workspace.Msg.Name, "workspaces/"),
+		workspaceID: strings.TrimPrefix(workspace.Name, "workspaces/"),
 		session:     session,
 	}
 
@@ -185,16 +184,16 @@ func setupMCPMaskingFixture(ctx context.Context, t *testing.T) *mcpMaskingFixtur
 // the same statement the agent runs.
 func (f *mcpMaskingFixture) consoleReadsSecret(t *testing.T) string {
 	t.Helper()
-	resp, err := f.ctl.sqlServiceClient.Query(f.ctx, connect.NewRequest(&v1pb.QueryRequest{
+	resp, err := f.ctl.sqlServiceClient.Query(f.ctx, &v1pb.QueryRequest{
 		Name:      f.database,
 		Statement: secretQuery,
-	}))
+	})
 	require.NoError(t, err)
-	require.Len(t, resp.Msg.Results, 1)
-	require.Empty(t, resp.Msg.Results[0].Error)
-	require.Len(t, resp.Msg.Results[0].Rows, 1)
-	require.Len(t, resp.Msg.Results[0].Rows[0].Values, 1)
-	return resp.Msg.Results[0].Rows[0].Values[0].GetStringValue()
+	require.Len(t, resp.Results, 1)
+	require.Empty(t, resp.Results[0].Error)
+	require.Len(t, resp.Results[0].Rows, 1)
+	require.Len(t, resp.Results[0].Rows[0].Values, 1)
+	return resp.Results[0].Rows[0].Values[0].GetStringValue()
 }
 
 // agentReadsSecret is the same read through query_database, the tool an agent
@@ -215,7 +214,7 @@ func (f *mcpMaskingFixture) agentReadsSecret(t *testing.T, session *mcp.ClientSe
 // no expiration, which keeps the exemption's CEL out of what is under test.
 func (f *mcpMaskingFixture) exemptFromMasking(t *testing.T, member string) string {
 	t.Helper()
-	policy, err := f.ctl.orgPolicyServiceClient.CreatePolicy(f.ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	policy, err := f.ctl.orgPolicyServiceClient.CreatePolicy(f.ctx, &v1pb.CreatePolicyRequest{
 		Parent: f.ctl.project.Name,
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_MASKING_EXEMPTION,
@@ -227,9 +226,9 @@ func (f *mcpMaskingFixture) exemptFromMasking(t *testing.T, member string) strin
 				},
 			},
 		},
-	}))
+	})
 	require.NoError(t, err)
-	return policy.Msg.Name
+	return policy.Name
 }
 
 // grantUnmask creates and activates an access grant that unmasks exactly
@@ -247,7 +246,7 @@ func (f *mcpMaskingFixture) grantUnmask(t *testing.T, export bool) {
 	a := require.New(t)
 	a.NoError(f.ctl.allowJustInTimeAccess(f.ctx, f.ctl.project))
 
-	created, err := f.ctl.accessGrantServiceClient.CreateAccessGrant(f.ctx, connect.NewRequest(&v1pb.CreateAccessGrantRequest{
+	created, err := f.ctl.accessGrantServiceClient.CreateAccessGrant(f.ctx, &v1pb.CreateAccessGrantRequest{
 		Parent: f.ctl.project.Name,
 		AccessGrant: &v1pb.AccessGrant{
 			Creator:    f.ctl.principalName,
@@ -258,15 +257,15 @@ func (f *mcpMaskingFixture) grantUnmask(t *testing.T, export bool) {
 			Export:     export,
 			Expiration: &v1pb.AccessGrant_ExpireTime{ExpireTime: timestamppb.New(time.Now().Add(time.Hour))},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	active, err := f.ctl.accessGrantServiceClient.ActivateAccessGrant(f.ctx, connect.NewRequest(&v1pb.ActivateAccessGrantRequest{
-		Name: created.Msg.Name,
-	}))
+	active, err := f.ctl.accessGrantServiceClient.ActivateAccessGrant(f.ctx, &v1pb.ActivateAccessGrantRequest{
+		Name: created.Name,
+	})
 	a.NoError(err)
-	a.Equal(v1pb.AccessGrant_ACTIVE, active.Msg.Status)
-	a.True(active.Msg.GetExpireTime().AsTime().After(time.Now()),
+	a.Equal(v1pb.AccessGrant_ACTIVE, active.Status)
+	a.True(active.GetExpireTime().AsTime().After(time.Now()),
 		"the grant has to be live, or preCheckAccess filters it out and the test proves nothing")
 }
 
@@ -309,13 +308,13 @@ func (f *mcpMaskingFixture) agentExportsCSV(t *testing.T, session *mcp.ClientSes
 
 func (f *mcpMaskingFixture) consoleExportsCSV(t *testing.T) string {
 	t.Helper()
-	resp, err := f.ctl.sqlServiceClient.Export(f.ctx, connect.NewRequest(&v1pb.ExportRequest{
+	resp, err := f.ctl.sqlServiceClient.Export(f.ctx, &v1pb.ExportRequest{
 		Name:      f.database,
 		Statement: secretQuery,
 		Format:    v1pb.ExportFormat_CSV,
-	}))
+	})
 	require.NoError(t, err)
-	return exportedCSV(t, resp.Msg.Content)
+	return exportedCSV(t, resp.Content)
 }
 
 // exportedCSV returns the result entries of an export payload. An export is a
@@ -406,9 +405,9 @@ func TestMCPMaskingFollowsTheCallersProvisioning(t *testing.T) {
 
 	// While the exemption is live every read is real, so the grant is checked
 	// with it gone.
-	_, err := f.ctl.orgPolicyServiceClient.DeletePolicy(f.ctx, connect.NewRequest(&v1pb.DeletePolicyRequest{
+	_, err := f.ctl.orgPolicyServiceClient.DeletePolicy(f.ctx, &v1pb.DeletePolicyRequest{
 		Name: exemption,
-	}))
+	})
 	a.NoError(err)
 	masked := queryDatabaseOnSession(f.ctx, t, f.session, f.name, secretQuery)
 	a.False(masked.isError, masked.text)
@@ -547,12 +546,12 @@ func TestMCPMaskedWriteIsRefused(t *testing.T) {
 	// A person in the console writes whatever they like: the guard lives on the
 	// MCP chain, and a human who reads the real value has no placeholder to
 	// write back by accident.
-	created, err := f.ctl.sheetServiceClient.CreateSheet(f.ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+	created, err := f.ctl.sheetServiceClient.CreateSheet(f.ctx, &v1pb.CreateSheetRequest{
 		Parent: f.ctl.project.Name,
 		Sheet:  &v1pb.Sheet{Content: []byte(maskedWrite)},
-	}))
+	})
 	a.NoError(err, "the console path must be untouched by the mask guard")
-	a.NotEmpty(created.Msg.Name)
+	a.NotEmpty(created.Name)
 
 	// And the door really is open, which "refused" alone cannot show. An MCP
 	// session writes only through query_database, so the clean write goes there

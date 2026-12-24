@@ -21,7 +21,7 @@ export function InstancesPage() {
   );
 
   return (
-    <WorkspacePageLayout padding="flush">
+    <WorkspacePageLayout>
       <InstanceDashboard
         layout="workspace"
         onCreate={() => router.push({ name: INSTANCE_ROUTE_CREATE })}
