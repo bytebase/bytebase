@@ -8,7 +8,12 @@ import { ExprEditor } from "@/components/ExprEditor";
 import { usePermissionCheck } from "@/components/PermissionGuard";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
+import {
+  FormError,
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -295,12 +300,15 @@ export function RuleEditSheet({
     [source]
   );
 
+  const [titleTouched, setTitleTouched] = useState(false);
+  const titleError = allowAdmin && titleTouched && !title.trim();
   const allowSave =
     title.trim() !== "" &&
     validateSimpleExpr(conditionExpr) === true &&
     isApprovalFlowValid(flow.roles, noApprovalRequired);
 
   useEffect(() => {
+    setTitleTouched(false);
     helpChat.current = undefined;
     setHelpChatId(undefined);
     savedRule.current = undefined;
@@ -760,32 +768,42 @@ export function RuleEditSheet({
 
             {/* Title field */}
             <FormField>
-              <FormTitle id="approval-rule-title-title">
-                {t("common.title")} <span className="text-error">*</span>
-              </FormTitle>
+              <FormLabel htmlFor="approval-rule-title">
+                {t("common.title")}
+                {allowAdmin && (
+                  <span aria-hidden="true" className="ml-0.5 text-error">
+                    *
+                  </span>
+                )}
+              </FormLabel>
               <Input
                 id="approval-rule-title"
-                aria-labelledby="approval-rule-title-title"
                 value={title}
-                placeholder={t("common.title")}
-                disabled={!allowAdmin}
+                readOnly={!allowAdmin}
+                required={allowAdmin}
+                aria-invalid={titleError || undefined}
+                aria-describedby={
+                  titleError ? "approval-rule-title-error" : undefined
+                }
+                onBlur={() => setTitleTouched(true)}
                 onChange={(e) => updateFields({ title: e.target.value })}
               />
+              {titleError && (
+                <FormError id="approval-rule-title-error">
+                  {t("custom-approval.title-required")}
+                </FormError>
+              )}
             </FormField>
 
             {/* Description field */}
             <FormField>
-              <FormTitle id="approval-rule-description-title">
+              <FormLabel htmlFor="approval-rule-description">
                 {t("common.description")}
-              </FormTitle>
+              </FormLabel>
               <Textarea
                 id="approval-rule-description"
-                aria-labelledby="approval-rule-description-title"
                 value={description}
-                placeholder={t("common.description")}
-                disabled={!allowAdmin}
-                rows={2}
-                className="min-h-0 resize-none"
+                readOnly={!allowAdmin}
                 onChange={(e) => updateFields({ description: e.target.value })}
               />
             </FormField>

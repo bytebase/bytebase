@@ -821,6 +821,8 @@
   "common": {
     "Default": "Predeterminado",
     "access-denied": "Acceso denegado",
+    "access-reason-hint": "Indica la tarea y durante cuánto tiempo necesitas acceso.",
+    "access-reason-required": "Indica el motivo de la solicitud de acceso.",
     "action-outcome-unknown": "Es posible que la operación se haya completado. Actualiza esta página antes de volver a intentarlo.",
     "action-required": "Acción requerida",
     "actions": "Acciones",
@@ -940,6 +942,7 @@
     },
     "filter": "Filtrar",
     "filter-by-name": "Filtrar por nombre",
+    "filter-results": "Filtrar resultados",
     "fork": "Bifurcación",
     "from": "Desde",
     "general": "General",
@@ -1082,6 +1085,7 @@
     "statement": "Declaración",
     "status": "Estado",
     "submit": "Enviar",
+    "submitting": "Enviando",
     "succeed": "Tener éxito",
     "success": "Éxito",
     "system": "Sistema",
@@ -1249,7 +1253,8 @@
       "first-match-wins": "Las reglas se evalúan en orden. Se aplica la primera regla coincidente.",
       "self": "Regla de aprobación personalizada"
     },
-    "self": "Aprobación personalizada"
+    "self": "Aprobación personalizada",
+    "title-required": "Escribe un título para la regla de aprobación."
   },
   "data-source": {
     "additional-node-addresses": "Direcciones de nodos adicionales",
@@ -3847,8 +3852,8 @@
     "self": "Rol",
     "setting": {
       "description": "Definición de roles personalizados. \nPuede aplicarlos a los miembros del proyecto y utilizarlos en un flujo de aprobación personalizado.",
-      "description-placeholder": "Ingrese la descripción del rol",
-      "title-placeholder": "Ingrese el título del rol"
+      "title-placeholder": "p. ej., Revisor de cambios",
+      "title-required": "Escribe un título para el rol."
     },
     "sql-editor-exporter": {
       "description": "Consultar bases de datos y exportar resultados, sin acceso DDL o DML.",

@@ -434,6 +434,50 @@ describe("AccessGrantRequestDrawer", () => {
     unmount();
   });
 
+  test("locks a pending grant and ignores its result after the drawer is replaced", async () => {
+    const pending = Promise.withResolvers<{ status: number; name: string }>();
+    mocks.createAccessGrant.mockReturnValueOnce(pending.promise);
+    const onClose = vi.fn();
+    const onCreated = vi.fn();
+    const props = {
+      project: "projects/explicit",
+      targets: ["instances/inst1/databases/db1"],
+      query: "SELECT 1",
+      onCreated,
+      onClose,
+    };
+    const { container, render, unmount } = renderIntoContainer(
+      <AccessGrantRequestDrawer key="first" {...props} reason="Review" />
+    );
+    await render();
+    const submit =
+      container.querySelector<HTMLButtonElement>("[data-submit-btn]")!;
+    act(() => submit.click());
+    expect(submit.disabled).toBe(true);
+    expect(submit.getAttribute("aria-busy")).toBe("true");
+    expect(
+      container.querySelector<HTMLTextAreaElement>('[data-testid="textarea"]')
+        ?.readOnly
+    ).toBe(true);
+    act(() =>
+      container.querySelector<HTMLElement>('[data-testid="sheet"]')!.click()
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    await render(
+      <AccessGrantRequestDrawer key="second" {...props} reason="New draft" />
+    );
+    await act(async () =>
+      pending.resolve({ status: 1, name: "projects/explicit/accessGrants/first" })
+    );
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      container.querySelector<HTMLTextAreaElement>('[data-testid="textarea"]')
+        ?.value
+    ).toBe("New draft");
+    unmount();
+  });
+
   test("opens a pending request issue after manual submission and reports creation", async () => {
     const response = { status: 1, issue: "projects/explicit/issues/123", name: "projects/explicit/accessGrants/new" };
     mocks.createAccessGrant.mockResolvedValue(response);

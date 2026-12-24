@@ -15,6 +15,30 @@ vi.mock("react-i18next", () => {
 describe("ResourceIdField", () => {
   afterEach(cleanup);
 
+  test("leaves empty title feedback to the parent until the ID is edited", async () => {
+    const onValidationChange = vi.fn();
+    const view = render(
+      <ResourceIdField
+        resourceName="Role"
+        resourceTitle=""
+        value=""
+        suffix
+        onValidationChange={onValidationChange}
+      />
+    );
+    await waitFor(() => expect(onValidationChange).toHaveBeenCalledWith(false));
+    expect(view.queryByRole("alert")).toBeNull();
+    fireEvent.click(view.getByRole("button"));
+    const field = view.getByRole("textbox", { name: "resource-id.self" });
+    expect(field).toBeRequired();
+    expect(field).toHaveAccessibleDescription("resource-id.description resource-id.validation.empty");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(field, { target: { value: "reviewer" } });
+    await waitFor(() => expect(onValidationChange).toHaveBeenLastCalledWith(true));
+    expect(field).toHaveAccessibleDescription("resource-id.description");
+    expect(field).not.toHaveAttribute("aria-invalid");
+  });
+
   test("forwards autocomplete to the editable input", () => {
     const { container } = render(
       <ResourceIdField

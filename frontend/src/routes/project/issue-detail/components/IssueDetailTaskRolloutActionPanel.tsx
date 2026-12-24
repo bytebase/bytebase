@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
 import { listAllTaskRuns } from "@/api/taskRun";
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
+import { TaskSkipReasonField } from "@/components/TaskSkipReasonField";
 import { TaskStatusIcon } from "@/components/TaskStatusIcon";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import {
@@ -426,16 +426,7 @@ export function IssueDetailTaskRolloutActionPanel({
             )}
 
             {action === "SKIP" && page.issue && (
-              <div className="flex shrink-0 flex-col gap-y-1">
-                <p className="font-medium text-control">{t("common.reason")}</p>
-                <Textarea
-                  className="min-h-28"
-                  maxLength={1000}
-                  onChange={(event) => setComment(event.target.value)}
-                  placeholder={t("issue.leave-a-comment")}
-                  value={comment}
-                />
-              </div>
+              <TaskSkipReasonField value={comment} onChange={setComment} />
             )}
           </div>
 

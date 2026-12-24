@@ -729,6 +729,7 @@ function SingleResultViewInner({
                 <AdvancedSearch
                   params={searchParams}
                   scopeOptions={searchScopeOptions}
+                  aria-label={t("common.filter-results")}
                   placeholder=""
                   onParamsChange={setSearchParams}
                   onEnter={scrollToNextCandidate}

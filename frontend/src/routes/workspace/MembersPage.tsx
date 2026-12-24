@@ -14,6 +14,7 @@ import {
 import React, {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -46,7 +47,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
-import { FormError, FormField } from "@/components/ui/form";
+import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SearchInput } from "@/components/ui/search-input";
@@ -1164,6 +1165,7 @@ function ProjectRoleBindingForm({
     });
   };
 
+  const reasonId = useId();
   const handleReasonChange = (reason: string) => {
     onChange({ ...form, reason });
   };
@@ -1232,18 +1234,18 @@ function ProjectRoleBindingForm({
       {/* Reason */}
       <FormField
         title={
-          <>
+          <FormLabel htmlFor={reasonId}>
             {t("common.reason")}{" "}
             <span className="text-control-light font-normal">
               ({t("common.optional")})
             </span>
-          </>
+          </FormLabel>
         }
       >
         <Textarea
+          id={reasonId}
           size="sm"
-          className="resize-none"
-          rows={2}
+          usage="reason"
           value={form.reason}
           onChange={(e) => handleReasonChange(e.target.value)}
         />

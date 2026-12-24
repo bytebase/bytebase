@@ -1,7 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { DurationSchema, TimestampSchema } from "@bufbuild/protobuf/wkt";
 import dayjs from "dayjs";
-import { Loader2 } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -17,7 +16,6 @@ import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_ISSUE_DETAIL } from "@/app/router/handles";
 import { DatabaseSelect } from "@/components/DatabaseSelect";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
@@ -26,11 +24,9 @@ import {
   Sheet,
   SheetBody,
   SheetContent,
-  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import {
   monacoThemeName,
   themeColorScheme,
@@ -51,6 +47,8 @@ import {
   extractIssueUID,
   extractProjectResourceName,
 } from "@/utils";
+import { AccessReasonField } from "./AccessReasonField";
+import { RequestActions, useRequestSubmission } from "./RequestActions";
 
 const MonacoEditor = lazy(() =>
   import("@/components/monaco/MonacoEditor").then((module) => ({
@@ -74,12 +72,14 @@ interface Props {
 
 interface AccessGrantRequestDrawerInnerProps {
   readonly stableProps: Props;
+  readonly submission: ReturnType<typeof useRequestSubmission>;
   readonly theme?: SQLEditorTheme;
   readonly onClose: () => void;
 }
 
 function AccessGrantRequestDrawerInner({
   stableProps,
+  submission,
   theme: active,
   onClose,
 }: AccessGrantRequestDrawerInnerProps) {
@@ -101,7 +101,7 @@ function AccessGrantRequestDrawerInner({
     undefined
   );
   const [reason, setReason] = useState(stableProps.reason ?? "");
-  const [isRequesting, setIsRequesting] = useState(false);
+  const { pending: isRequesting } = submission;
 
   const autoCompleteContext = useMemo(() => {
     const db = targets[0];
@@ -214,8 +214,7 @@ function AccessGrantRequestDrawerInner({
 
   const handleSubmit = async () => {
     if (isRequesting || !allowSubmit) return;
-    setIsRequesting(true);
-    try {
+    await submission.run(async (isCurrent) => {
       const expiration =
         duration === -1 && customExpireTime
           ? (() => {
@@ -253,6 +252,7 @@ function AccessGrantRequestDrawerInner({
         })
       );
 
+      if (!isCurrent()) return;
       useAppStore.getState().notify({
         module: "bytebase",
         style: "SUCCESS",
@@ -271,17 +271,15 @@ function AccessGrantRequestDrawerInner({
       }
       stableProps.onCreated?.(response);
       onClose();
-    } finally {
-      setIsRequesting(false);
-    }
+    });
   };
 
   return (
     <>
-      <SheetHeader>
+      <SheetHeader closeDisabled={isRequesting}>
         <SheetTitle>{t("sql-editor.request-access-grant")}</SheetTitle>
       </SheetHeader>
-      <SheetBody>
+      <SheetBody inert={isRequesting}>
         <div className="flex flex-col gap-y-6">
           {/* Databases */}
           <FormField
@@ -399,37 +397,20 @@ function AccessGrantRequestDrawerInner({
           </FormField>
 
           {/* Reason */}
-          <FormField
-            title={
-              <>
-                {t("common.reason")}
-                <span className="text-error ml-0.5">*</span>
-              </>
-            }
-          >
-            <Textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              rows={3}
-              placeholder=""
-            />
-          </FormField>
+          <AccessReasonField
+            required
+            readOnly={isRequesting}
+            value={reason}
+            onChange={setReason}
+          />
         </div>
       </SheetBody>
-      <SheetFooter data-slot="sticky-action-footer">
-        <Button appearance="outline" onClick={onClose} disabled={isRequesting}>
-          {t("common.cancel")}
-        </Button>
-        <Button
-          variant="default"
-          disabled={!allowSubmit || isRequesting}
-          onClick={() => void handleSubmit()}
-          data-submit-btn
-        >
-          {isRequesting && <Loader2 className="size-4 mr-1 animate-spin" />}
-          {t("common.submit")}
-        </Button>
-      </SheetFooter>
+      <RequestActions
+        pending={isRequesting}
+        canSubmit={allowSubmit}
+        onClose={onClose}
+        onSubmit={handleSubmit}
+      />
     </>
   );
 }
@@ -462,6 +443,7 @@ export function AccessGrantRequestDrawer({
   });
   // Freeze props while drawer is open so inner form stays stable during close animation
   const stableProps = propsRef.current;
+  const submission = useRequestSubmission(true, stableProps.project);
 
   const sheetStyle = useMemo(
     () =>
@@ -479,13 +461,17 @@ export function AccessGrantRequestDrawer({
   const content = (
     <AccessGrantRequestDrawerInner
       stableProps={stableProps}
+      submission={submission}
       theme={theme}
       onClose={onClose}
     />
   );
 
   return (
-    <Sheet open={true} onOpenChange={(next) => !next && onClose()}>
+    <Sheet
+      open={true}
+      onOpenChange={(next) => !next && !submission.pending && onClose()}
+    >
       {/* text-main gives the drawer a themed default text color (it portals
           outside the SQL Editor wrapper that sets one), so un-classed text like
           checkbox labels and selected values follow the theme. */}

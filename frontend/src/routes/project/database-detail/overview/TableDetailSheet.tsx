@@ -477,8 +477,10 @@ function NoSQLCatalogEditor({
       </div>
       <Textarea
         data-testid="nosql-catalog-editor"
-        className="min-h-80 font-mono"
-        disabled={readonly}
+        usage="code"
+        rows={16}
+        aria-label={t("common.catalog")}
+        readOnly={readonly}
         value={catalogText}
         onChange={(event) => setCatalogText(event.target.value)}
       />

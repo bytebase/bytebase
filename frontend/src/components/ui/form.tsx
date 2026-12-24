@@ -576,7 +576,27 @@ function FormError({
   );
 }
 
+function FormCharacterCount({
+  id,
+  value,
+  limit,
+}: {
+  id: string;
+  value: string;
+  limit: number;
+}) {
+  return (
+    <span
+      id={id}
+      className="block text-end text-xs tabular-nums text-control-light"
+    >
+      {value.length.toLocaleString()} / {limit.toLocaleString()}
+    </span>
+  );
+}
+
 export {
+  FormCharacterCount,
   FormControlGroup,
   FormControlRow,
   FormError,

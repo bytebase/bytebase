@@ -821,6 +821,8 @@
   "common": {
     "Default": "Mặc định",
     "access-denied": "Truy cập bị từ chối",
+    "access-reason-hint": "Nêu công việc và thời gian bạn cần quyền truy cập.",
+    "access-reason-required": "Nhập lý do yêu cầu quyền truy cập.",
     "action-outcome-unknown": "Thao tác có thể đã hoàn tất. Hãy tải lại trang này trước khi thử lại.",
     "action-required": "Cần thực hiện hành động",
     "actions": "Hành động",
@@ -940,6 +942,7 @@
     },
     "filter": "Bộ lọc",
     "filter-by-name": "Lọc theo tên",
+    "filter-results": "Lọc kết quả",
     "fork": "Bản sao",
     "from": "Từ",
     "general": "Chung",
@@ -1082,6 +1085,7 @@
     "statement": "Câu lệnh",
     "status": "Trạng thái",
     "submit": "Gửi",
+    "submitting": "Đang gửi",
     "succeed": "Thành công",
     "success": "Thành công",
     "system": "Hệ thống",
@@ -1249,7 +1253,8 @@
       "first-match-wins": "Các quy tắc được đánh giá theo thứ tự. Quy tắc phù hợp đầu tiên sẽ được áp dụng.",
       "self": "Quy tắc phê duyệt tùy chỉnh"
     },
-    "self": "Phê duyệt tùy chỉnh"
+    "self": "Phê duyệt tùy chỉnh",
+    "title-required": "Nhập tiêu đề quy tắc phê duyệt."
   },
   "data-source": {
     "additional-node-addresses": "Địa chỉ nút bổ sung",
@@ -3847,8 +3852,8 @@
     "self": "Vai trò",
     "setting": {
       "description": "Xác định vai trò tùy chỉnh. Bạn có thể áp dụng chúng cho các thành viên dự án và được sử dụng trong phê duyệt tùy chỉnh.",
-      "description-placeholder": "Nhập mô tả vai trò",
-      "title-placeholder": "Nhập tiêu đề vai trò"
+      "title-placeholder": "Ví dụ: Người duyệt thay đổi",
+      "title-required": "Nhập tiêu đề vai trò."
     },
     "sql-editor-exporter": {
       "description": "Truy vấn cơ sở dữ liệu và xuất kết quả, không có quyền DDL hoặc DML.",

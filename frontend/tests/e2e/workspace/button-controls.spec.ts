@@ -106,6 +106,13 @@ for (const width of [390, 1440]) {
     await expect(run).toBeDisabled();
     await expect(settings).toBeEnabled();
     await editor.runPreparedQuery("SELECT 1 AS button_test;");
+    const filter = page.getByRole("textbox", {
+      name: "Filter results",
+      exact: true,
+    });
+    await expect(filter).toBeInViewport({ ratio: 1 });
+    await filter.press("Tab");
+    await expect(page.getByRole("radio", { name: "Table view" })).toBeFocused();
     await run.focus();
     await page.keyboard.press("Tab");
     await expect(settings).toBeFocused();

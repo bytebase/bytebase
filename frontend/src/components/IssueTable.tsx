@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
+import { FormField, FormLabel } from "@/components/ui/form";
 import {
   Sheet,
   SheetBody,
@@ -1078,18 +1079,16 @@ export function BatchIssueStatusActionDrawer({
             </ul>
           </div>
 
-          <div className="flex flex-col gap-y-1">
-            <div className="font-medium text-control">
+          <FormField>
+            <FormLabel htmlFor="issue-batch-comment">
               {t("common.comment")}
-            </div>
+            </FormLabel>
             <Textarea
-              size="md"
-              className="min-h-[6rem] resize-y"
+              id="issue-batch-comment"
               value={comment}
-              placeholder={t("issue.leave-a-comment")}
               onChange={(e) => setComment(e.target.value)}
             />
-          </div>
+          </FormField>
         </SheetBody>
 
         <SheetFooter>

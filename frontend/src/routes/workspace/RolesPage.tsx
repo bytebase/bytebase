@@ -18,7 +18,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { FormField, FormFieldGroup, FormTitle } from "@/components/ui/form";
+import {
+  FormCharacterCount,
+  FormError,
+  FormField,
+  FormFieldGroup,
+  FormLabel,
+  FormTitle,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -389,6 +396,9 @@ function RoleSheet({
   const upsertRole = useAppStore((state) => state.upsertRole);
   const roleList = useAppStore((state) => state.roleList);
 
+  const titleLimit = 200;
+  const descriptionLimit = 1000;
+  const [titleTouched, setTitleTouched] = useState(false);
   const [editRole, setEditRole] = useState<Role>(
     create(RoleSchema, { permissions: [...BASIC_WORKSPACE_PERMISSIONS] })
   );
@@ -414,9 +424,12 @@ function RoleSheet({
 
   const canCreate = hasWorkspacePermissionV2("bb.roles.create");
   const canUpdate = hasWorkspacePermissionV2("bb.roles.update");
+  const readOnly = isBuiltin || (mode === "EDIT" && !canUpdate);
+  const missingTitle = !editRole.title.trim();
+  const titleError = !readOnly && titleTouched && missingTitle;
   const allowSave = useMemo(() => {
     if (!dirty) return false;
-    if (!editRole.title || editRole.title.length === 0) return false;
+    if (missingTitle) return false;
     if (mode === "ADD") {
       if (!resourceId) return false;
       if (!resourceIdValid) return false;
@@ -425,7 +438,7 @@ function RoleSheet({
     return true;
   }, [
     dirty,
-    editRole.title,
+    missingTitle,
     editRole.permissions,
     mode,
     resourceId,
@@ -456,6 +469,7 @@ function RoleSheet({
       if (!cloned.title) {
         cloned.title = extractRoleResourceName(cloned.name);
       }
+      setTitleTouched(false);
       setEditRole(cloned);
       setResourceId(extractRoleResourceName(cloned.name));
       setResourceIdValid(true);
@@ -466,6 +480,7 @@ function RoleSheet({
   }, [role]);
 
   const handleTitleChange = (title: string) => {
+    setTitleTouched(true);
     setEditRole((prev) => {
       const next = cloneDeep(prev);
       next.title = title;
@@ -551,22 +566,51 @@ function RoleSheet({
           <FormFieldGroup>
             {/* Title */}
             <FormField>
-              <FormTitle id="role-sheet-title-title">
+              <FormLabel htmlFor="role-sheet-title">
                 {t("role.title")}
-                <span className="ml-0.5 text-error">*</span>
-              </FormTitle>
+                {!readOnly && (
+                  <span aria-hidden="true" className="ml-0.5 text-error">
+                    *
+                  </span>
+                )}
+              </FormLabel>
               <Input
                 id="role-sheet-title"
-                aria-labelledby="role-sheet-title-title"
-                value={editRole.title}
-                onChange={(e) => handleTitleChange(e.target.value)}
-                placeholder={t("role.setting.title-placeholder")}
-                maxLength={200}
-                disabled={isBuiltin}
-                className={
-                  dirty && editRole.title?.length === 0 ? "border-error" : ""
+                required={!readOnly}
+                readOnly={readOnly}
+                aria-invalid={titleError || undefined}
+                aria-describedby={
+                  readOnly
+                    ? undefined
+                    : titleError
+                      ? "role-sheet-title-error role-sheet-title-count"
+                      : "role-sheet-title-count"
                 }
+                value={
+                  isBuiltin
+                    ? displayRoleTitleFromList(editRole.name, roleList)
+                    : editRole.title
+                }
+                onChange={(e) => handleTitleChange(e.target.value)}
+                onBlur={() => setTitleTouched(true)}
+                placeholder={
+                  readOnly ? undefined : t("role.setting.title-placeholder")
+                }
+                maxLength={titleLimit}
               />
+              {titleError && (
+                <FormError id="role-sheet-title-error">
+                  {t("role.setting.title-required")}
+                </FormError>
+              )}
+
+              {!readOnly && (
+                <FormCharacterCount
+                  id="role-sheet-title-count"
+                  value={editRole.title}
+                  limit={titleLimit}
+                />
+              )}
 
               {/* Resource ID — inline below title */}
               {mode === "ADD" && (
@@ -574,7 +618,7 @@ function RoleSheet({
                   ref={resourceIdFieldRef}
                   value={resourceId}
                   resourceName={t("role.self")}
-                  resourceTitle={editRole.title}
+                  resourceTitle={editRole.title.trim()}
                   suffix
                   validate={validateResourceId}
                   onChange={handleResourceIdChange}
@@ -592,19 +636,33 @@ function RoleSheet({
 
             {/* Description */}
             <FormField>
-              <FormTitle id="role-sheet-description-title">
+              <FormLabel htmlFor="role-sheet-description">
                 {t("common.description")}
-              </FormTitle>
+              </FormLabel>
               <Textarea
                 id="role-sheet-description"
-                aria-labelledby="role-sheet-description-title"
-                value={editRole.description}
+                aria-describedby={
+                  readOnly ? undefined : "role-sheet-description-count"
+                }
+                value={
+                  isBuiltin
+                    ? (displayRoleDescriptionFromList(
+                        editRole.name,
+                        roleList
+                      ) ?? "")
+                    : editRole.description
+                }
                 onChange={(e) => handleDescriptionChange(e.target.value)}
-                placeholder={t("role.setting.description-placeholder")}
-                maxLength={1000}
-                disabled={isBuiltin}
-                className="min-h-[80px]"
+                maxLength={descriptionLimit}
+                readOnly={readOnly}
               />
+              {!readOnly && (
+                <FormCharacterCount
+                  id="role-sheet-description-count"
+                  value={editRole.description}
+                  limit={descriptionLimit}
+                />
+              )}
             </FormField>
 
             {/* Permissions */}
@@ -613,9 +671,13 @@ function RoleSheet({
                 <div className="flex items-center justify-between gap-x-4">
                   <span>
                     {t("common.permissions")}
-                    <span className="ml-0.5 text-error">*</span>
+                    {!readOnly && (
+                      <span aria-hidden="true" className="ml-0.5 text-error">
+                        *
+                      </span>
+                    )}
                   </span>
-                  {!isBuiltin && (
+                  {!readOnly && (
                     <Button
                       appearance="outline"
                       size="sm"
@@ -627,7 +689,7 @@ function RoleSheet({
                   )}
                 </div>
               </FormTitle>
-              {missedBasicPermissions.length > 0 && !isBuiltin && (
+              {missedBasicPermissions.length > 0 && !readOnly && (
                 <Alert
                   variant="error"
                   title={t("common.missing-permission")}
@@ -658,13 +720,13 @@ function RoleSheet({
               <PermissionTransfer
                 value={editRole.permissions}
                 onChange={handlePermissionsChange}
-                disabled={isBuiltin}
+                disabled={readOnly}
               />
             </FormField>
           </FormFieldGroup>
         </SheetBody>
 
-        {!isBuiltin && (
+        {!readOnly && (
           <SheetFooter>
             <Button appearance="outline" onClick={onClose}>
               {t("common.cancel")}

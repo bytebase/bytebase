@@ -821,6 +821,8 @@
   "common": {
     "Default": "デフォルト",
     "access-denied": "アクセスが拒否されました",
+    "access-reason-hint": "作業内容とアクセスが必要な期間を記入してください。",
+    "access-reason-required": "アクセスを申請する理由を入力してください。",
     "action-outcome-unknown": "操作が完了している可能性があります。再試行する前に、このページを再読み込みしてください。",
     "action-required": "対応が必要",
     "actions": "アクション",
@@ -940,6 +942,7 @@
     },
     "filter": "フィルター",
     "filter-by-name": "名前でフィルタリングする",
+    "filter-results": "結果を絞り込む",
     "fork": "フォーク",
     "from": "開始",
     "general": "全般",
@@ -1082,6 +1085,7 @@
     "statement": "ステートメント",
     "status": "ステータス",
     "submit": "送信",
+    "submitting": "送信中",
     "succeed": "成功する",
     "success": "成功",
     "system": "システム",
@@ -1249,7 +1253,8 @@
       "first-match-wins": "ルールは順番に評価されます。最初に一致するルールが適用されます。",
       "self": "カスタム承認ルール"
     },
-    "self": "カスタム承認"
+    "self": "カスタム承認",
+    "title-required": "承認ルールのタイトルを入力してください。"
   },
   "data-source": {
     "additional-node-addresses": "追加のノードアドレス",
@@ -3847,8 +3852,8 @@
     "self": "ロール",
     "setting": {
       "description": "プロジェクトメンバーとカスタム承認に適用できるカスタムロールを定義します。",
-      "description-placeholder": "ロールの説明を入力してください",
-      "title-placeholder": "ロールのタイトルを入力してください"
+      "title-placeholder": "例：変更のレビュー担当者",
+      "title-required": "ロールのタイトルを入力してください。"
     },
     "sql-editor-exporter": {
       "description": "DDLまたはDMLアクセスなしで、データベースをクエリして結果をエクスポートできます。",

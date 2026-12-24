@@ -54,6 +54,33 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+test("links the title error and description count without losing the draft", async () => {
+  mocks.role = create(RoleSchema, {
+    name: "roles/example",
+    title: "Reviewer",
+    permissions: [...BASIC_WORKSPACE_PERMISSIONS],
+  });
+  window.history.replaceState(null, "", "/?role=roles/example");
+  render(<RolesPage />);
+  const title = await screen.findByRole("textbox", { name: "role.title" });
+  const description = screen.getByRole("textbox", { name: "common.description" });
+  expect(title).toBeRequired();
+  expect(title).not.toHaveAttribute("aria-invalid");
+  fireEvent.change(description, { target: { value: "Review\nSQL" } });
+  expect(description).toHaveAttribute("maxlength", "1000");
+  expect(description).toHaveAccessibleDescription(`10 / ${(1000).toLocaleString()}`);
+  fireEvent.change(title, { target: { value: "  " } });
+  expect(title).toHaveAttribute("aria-invalid", "true");
+  expect(title).toHaveAccessibleDescription("role.setting.title-required 2 / 200");
+  expect(screen.getByRole("button", { name: "common.update" })).toBeDisabled();
+  expect(description).not.toHaveAttribute("aria-invalid");
+  expect(description).toHaveValue("Review\nSQL");
+  fireEvent.change(title, { target: { value: "Reviewer" } });
+  expect(title).toHaveAccessibleDescription("8 / 200");
+  expect(screen.queryByText("role.setting.title-required")).toBeNull();
+  expect(description).toHaveValue("Review\nSQL");
+});
+
 test("keeps missing-permission recovery content-aligned with a 12px top gap", async () => {
   mocks.role = create(RoleSchema, {
     name: "roles/example",
@@ -98,5 +125,14 @@ test.each([
       screen.queryByRole("button", { name: "common.add-permissions" })
     ).not.toBeInTheDocument();
     expect(screen.queryByText("common.missing-permission")).not.toBeInTheDocument();
+    if (name === "roles/workspaceAdmin") {
+      for (const label of ["role.title", "common.description"]) {
+        const field = screen.getByRole("textbox", { name: label });
+        expect(field).toHaveAttribute("readonly");
+        expect(field).not.toBeDisabled();
+        expect(field).not.toBeRequired();
+        expect(field).toHaveClass("read-only:bg-control-bg");
+      }
+    }
   }
 );

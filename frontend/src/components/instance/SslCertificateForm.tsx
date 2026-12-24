@@ -121,7 +121,7 @@ function DroppableTextarea({
       onDragOver={handleDragOver}
       disabled={disabled}
       placeholder={placeholder}
-      className="w-full whitespace-pre-wrap resize-none"
+      usage="code"
     />
   );
 }

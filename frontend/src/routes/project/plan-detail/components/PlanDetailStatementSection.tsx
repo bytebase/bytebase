@@ -1141,8 +1141,7 @@ export function PlanDetailStatementSection({
           aria-label={statementTitle}
           autoComplete="off"
           spellCheck={false}
-          className="font-mono"
-          rows={8}
+          usage="code"
           value={draftStatement}
           readOnly={sourceStale || isSaving}
           onChange={(event) => setDraftStatement(event.currentTarget.value)}

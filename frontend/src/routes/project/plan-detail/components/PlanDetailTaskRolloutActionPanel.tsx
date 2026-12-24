@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rolloutServiceClientConnect } from "@/api";
 import { listAllTaskRuns } from "@/api/taskRun";
+import { TaskSkipReasonField } from "@/components/TaskSkipReasonField";
 import {
   firstLineOf,
   parseReleaseFileError,
@@ -13,7 +14,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import {
   Sheet,
   SheetBody,
@@ -23,7 +23,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { pushNotification } from "@/stores";
@@ -464,23 +463,11 @@ export function PlanDetailTaskRolloutActionPanel({
             )}
 
             {action === "SKIP" && (
-              <FormField data-testid="skip-reason-field">
-                <FormLabel htmlFor="skip-reason">
-                  {t("common.reason")}
-                  {reasonRequired && <span className="text-error"> *</span>}
-                </FormLabel>
-                <Textarea
-                  id="skip-reason"
-                  className="min-h-28"
-                  maxLength={1000}
-                  onChange={(event) => setComment(event.target.value)}
-                  placeholder={t("issue.leave-a-comment")}
-                  value={comment}
-                />
-                {reasonRequired && !comment.trim() && (
-                  <FormError>{t("task.skip-reason-required")}</FormError>
-                )}
-              </FormField>
+              <TaskSkipReasonField
+                required={reasonRequired}
+                value={comment}
+                onChange={setComment}
+              />
             )}
           </div>
 

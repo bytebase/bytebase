@@ -27,7 +27,7 @@ import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import type { AccessGrantDisplayStatus } from "@/utils";
 import { getDefaultPagination } from "@/utils";
 import { AccessGrantItem } from "./AccessGrantItem";
-import { AccessGrantRequestDrawer } from "./AccessGrantRequestDrawer";
+import { useRequestDrawerHost } from "./RequestDrawerHost";
 
 const PAGE_SIZE = getDefaultPagination();
 
@@ -57,11 +57,8 @@ export function AccessPane() {
     (s) => s.setHighlightAccessGrantName
   );
 
-  const [showDrawer, setShowDrawer] = useState(false);
+  const drawerHost = useRequestDrawerHost();
   const [loading, setLoading] = useState(false);
-  const [pendingCreate, setPendingCreate] = useState<AccessGrant | undefined>(
-    undefined
-  );
   const [accessGrantList, setAccessGrantList] = useState<AccessGrant[]>([]);
   const [nextPageToken, setNextPageToken] = useState("");
   const nextPageTokenRef = useRef(nextPageToken);
@@ -312,16 +309,22 @@ export function AccessPane() {
     return () => observer.disconnect();
   }, []);
 
-  const handleDrawerClose = useCallback(() => {
-    setShowDrawer(false);
-    setPendingCreate(undefined);
-    void fetchAccessGrants(true);
-  }, [fetchAccessGrants]);
-
-  const handleRequest = useCallback((grant: AccessGrant) => {
-    setPendingCreate(grant);
-    setShowDrawer(true);
-  }, []);
+  const handleRequest = useCallback(
+    (grant?: AccessGrant) => {
+      drawerHost?.openAccessGrantDrawer({
+        query: grant?.query,
+        unmask: grant?.unmask,
+        export: grant?.export,
+        schema: grant?.schema,
+        container: grant?.container,
+        targets: grant?.targets ?? [],
+        onClose: () => {
+          if (containerRef.current) void fetchAccessGrants(true);
+        },
+      });
+    },
+    [drawerHost, fetchAccessGrants]
+  );
 
   const handleRun = useCallback(
     async (grant: AccessGrant) => {
@@ -364,7 +367,7 @@ export function AccessPane() {
               size="sm"
               style={{ width: useSmallLayout ? "100%" : "auto" }}
               disabled={!hasJITFeature || disabled}
-              onClick={() => setShowDrawer(true)}
+              onClick={() => handleRequest()}
               className="ml-auto"
             >
               {!hasJITFeature && (
@@ -418,18 +421,6 @@ export function AccessPane() {
             {t("sql-editor.no-access-grants")}
           </div>
         ))}
-
-      {showDrawer && (
-        <AccessGrantRequestDrawer
-          query={pendingCreate?.query}
-          unmask={pendingCreate?.unmask}
-          export={pendingCreate?.export}
-          schema={pendingCreate?.schema}
-          container={pendingCreate?.container}
-          targets={pendingCreate?.targets}
-          onClose={handleDrawerClose}
-        />
-      )}
     </div>
   );
 }

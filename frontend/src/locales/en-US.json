@@ -821,6 +821,8 @@
   "common": {
     "Default": "Default",
     "access-denied": "Access denied",
+    "access-reason-hint": "Include the task and how long you need access.",
+    "access-reason-required": "Enter a reason for requesting access.",
     "action-outcome-unknown": "The operation may have completed. Refresh this page before trying again.",
     "action-required": "Action Required",
     "actions": "Actions",
@@ -940,6 +942,7 @@
     },
     "filter": "Filter",
     "filter-by-name": "Filter by name",
+    "filter-results": "Filter results",
     "fork": "Fork",
     "from": "From",
     "general": "General",
@@ -1082,6 +1085,7 @@
     "statement": "Statement",
     "status": "Status",
     "submit": "Submit",
+    "submitting": "Submitting",
     "succeed": "Succeed",
     "success": "Success",
     "system": "System",
@@ -1249,7 +1253,8 @@
       "first-match-wins": "Rules are evaluated in order. First matching rule applies.",
       "self": "Custom Approval Rule"
     },
-    "self": "Custom Approval"
+    "self": "Custom Approval",
+    "title-required": "Enter an approval rule title."
   },
   "data-source": {
     "additional-node-addresses": "Additional Node Addresses",
@@ -3847,8 +3852,8 @@
     "self": "Role",
     "setting": {
       "description": "Define custom roles, assign them to project members, and use them in custom approval.",
-      "description-placeholder": "Input role description",
-      "title-placeholder": "Input role title"
+      "title-placeholder": "e.g. Change reviewer",
+      "title-required": "Enter a role title."
     },
     "sql-editor-exporter": {
       "description": "Query databases and export results, without DDL or DML access.",
