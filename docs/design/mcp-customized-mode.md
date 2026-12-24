@@ -45,8 +45,10 @@ nineteen: each already holds actions that an admin who allows one would allow wi
 Listing an instance's database roles moves from the first split row to "Read workspace basics:
 projects, instances and databases", because reading an instance already returns them.
 
-Other people's query history and unshared saved queries are in no row. Wider Read-write refuses them
-in every mode (its decision 25), so Customized has nothing to add.
+Other people's query history is in no row: wider Read-write refuses it in every mode. Saved queries
+follow the console (Peter Zhu). A search finds the person's own and those shared with them, and a
+role that can open an unshared one from its link can open it by name over MCP. The page does not
+mention that case.
 
 ### Rows that work with another row
 
@@ -71,8 +73,8 @@ workspace basics.
   read table and column names."
 - **A Bytebase tool does not fail over an extra.** The approval rule tool notes the person's open
   issues, and leaves that note out when "Read plans, rollouts, issues and access grants" is off.
-- **Workspace basics are the exception, and always on.** An agent finds everything else through them.
-  A policy that allows nothing is Disabled.
+- **Workspace basics are the exception, and always on** (Peter Zhu). An agent finds everything
+  else through them. A policy that allows nothing is Disabled.
 
 ## Rules
 
@@ -276,9 +278,3 @@ Read-write is on `main`.
 | Settings API, `backend/api/v1` | A list without the row that is always on, or under another mode, is refused. A list with a row but not the ones it works with is saved. A save of the projects alone keeps the list |
 | Components, `frontend` | A switch that changes its own row only, the line that names a row it works with, the locked row and its reason, the starting switches from each mode, coming back to a stored list, and each row of the consent table |
 | Browser, `frontend/tests/e2e` | An admin allows proposing without direct writes. A connection approved after that files a change, and its direct write is refused |
-
-## Question for Peter
-
-**Keep "Read workspace basics" always on?** The design above takes the recommended answer, yes. With
-any other row off, the rest still works. Without this one, an agent cannot find a project or a
-database, so nothing works. The other choice is an ordinary switch with the same kind of advice.
