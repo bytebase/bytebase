@@ -163,6 +163,7 @@ function SecretInputControl({
       {multiline ? (
         <Textarea
           {...inputProps}
+          usage="code"
           className={inputPadding}
           onDragOver={(event) => event.preventDefault()}
           onDrop={onDrop}

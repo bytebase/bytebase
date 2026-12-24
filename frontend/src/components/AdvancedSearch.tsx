@@ -61,6 +61,7 @@ interface AdvancedSearchProps {
   params: SearchParams;
   scopeOptions?: ScopeOption[];
   placeholder?: string;
+  "aria-label"?: string;
   onParamsChange: (params: SearchParams) => void;
   /**
    * Fires on Enter while no scope/value dropdown is active. Hosts use this
@@ -160,6 +161,7 @@ export function AdvancedSearch({
   params,
   scopeOptions = [],
   placeholder,
+  "aria-label": ariaLabel,
   onParamsChange,
   onEnter,
 }: AdvancedSearchProps) {
@@ -785,6 +787,7 @@ export function AdvancedSearch({
         <Input
           size="md"
           ref={inputRef}
+          aria-label={ariaLabel ?? (placeholder || t("common.filter"))}
           className={cn(
             "h-full! flex-1 border-none px-2!",
             visibleTags.length > 0 ? "min-w-[40px]" : "min-w-[120px]"

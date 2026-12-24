@@ -1087,7 +1087,12 @@ test.each([true, false])("previews a saved rule with allowAdmin=%s without setti
   expect(await getApprovalRuleEditorSnapshot(scope)).toEqual(before);
   if (!allowAdmin) {
     expect(screen.queryByRole("button", { name: "Add node" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: /Title/ })).toBeDisabled();
+    for (const name of ["Title", "Description"]) {
+      const field = screen.getByRole("textbox", { name });
+      expect(field).toHaveAttribute("readonly");
+      expect(field).not.toBeDisabled();
+      expect(field).not.toBeRequired();
+    }
   }
   expect(props.onSave).not.toHaveBeenCalled();
 });

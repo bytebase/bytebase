@@ -3,6 +3,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -10,7 +11,9 @@ import {
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
+import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import type { ValidatedMessage } from "@/types";
 import { randomString } from "@/utils";
 
@@ -81,6 +84,7 @@ export const ResourceIdField = forwardRef<
   ref
 ) {
   const { t } = useTranslation();
+  const id = useId();
   const [manualEdit, setManualEdit] = useState(false);
   const [messages, setMessages] = useState<ValidatedMessage[]>([]);
   const randomSuffixRef = useRef(randomString(4).toLowerCase());
@@ -165,7 +169,7 @@ export const ResourceIdField = forwardRef<
 
     onChangeRef.current?.(name);
     validateId(name).then((msgs) => {
-      if (!initializedRef.current && msgs.length > 0) {
+      if (name && !initializedRef.current && msgs.length > 0) {
         const fallback = name + "-" + randomString(4).toLowerCase();
         onChangeRef.current?.(fallback);
         validateId(fallback).then(updateMessages);
@@ -203,78 +207,108 @@ export const ResourceIdField = forwardRef<
     [value, messages]
   );
 
+  const invalid = messages.some((message) => message.type === "error");
+  const editing = manualEdit && !readonly;
+  const showMessages =
+    messages.length > 0 &&
+    (editing ||
+      !!value ||
+      resourceTitle === undefined ||
+      !!resourceTitle.trim());
   const visible = readonly ? !!value : true;
   if (!visible) return null;
 
   return (
-    <div>
-      {readonly || !manualEdit ? (
-        <div className="textinfolabel text-sm flex items-start flex-wrap gap-x-1">
-          <div className="flex items-center gap-x-1">
-            {t("resource-id.self", { resource: resourceName })}:
-            {value ? (
-              <span className="text-control font-medium mr-1 inline-flex items-center gap-x-1">
-                {value}
-                {readonly && (
-                  <CopyButton
-                    content={value}
-                    label={t("common.copy-resource-id")}
-                  />
-                )}
-              </span>
-            ) : (
-              <span className="text-control-placeholder italic">-</span>
+    <FormField
+      layout="vertical"
+      title={
+        editing ? (
+          <FormLabel htmlFor={id}>
+            {t("resource-id.self", { resource: resourceName })}
+            <span aria-hidden="true" className="ml-0.5 text-error">
+              *
+            </span>
+          </FormLabel>
+        ) : undefined
+      }
+      description={
+        editing ? (
+          <span id={`${id}-hint`}>
+            {t("resource-id.description", { resource: resourceName })}
+          </span>
+        ) : undefined
+      }
+    >
+      {!editing ? (
+        <div className="textinfolabel text-sm flex flex-wrap items-baseline gap-x-2">
+          <div
+            className={cn(
+              "flex min-w-0 gap-x-2",
+              readonly ? "items-center" : "items-baseline"
             )}
-          </div>
-          {!readonly && (
-            <div>
-              <span>{t("resource-id.cannot-be-changed-later")}</span>
+          >
+            <span className="min-w-0 wrap-anywhere">
+              {value ? (
+                <>
+                  {t("resource-id.self", { resource: resourceName })}:{" "}
+                  <span className="text-control font-medium">{value}</span>
+                </>
+              ) : (
+                t("resource-id.generation-hint", { resource: resourceName })
+              )}
+            </span>
+            {readonly ? (
+              <CopyButton
+                content={value}
+                label={t("common.copy-resource-id")}
+              />
+            ) : (
               <Button
                 type="button"
                 appearance="link"
-                size="md"
-                className="ml-1 h-auto p-0 font-medium hover:opacity-80"
+                size="lg"
+                className="h-auto shrink-0 p-0"
                 onClick={() => setManualEdit(true)}
               >
-                {t("common.edit")}
+                {value ? t("common.edit") : t("resource-id.set-manually")}
               </Button>
-            </div>
+            )}
+          </div>
+          {!readonly && value && (
+            <span className="text-xs wrap-anywhere">
+              {t("resource-id.cannot-be-changed-later")}
+            </span>
           )}
         </div>
       ) : (
-        <div className="mt-3">
-          <label className="textlabel flex items-center">
-            {t("resource-id.self", { resource: resourceName })}
-            <span className="ml-0.5 text-error">*</span>
-          </label>
-          <p className="textinfolabel mb-2 mt-1">
-            {t("resource-id.description", { resource: resourceName })}
-          </p>
-          <Input
-            value={value}
-            autoComplete={autoComplete}
-            onChange={(e) => handleManualInput(e.target.value)}
-            placeholder={t("resource-id.self", { resource: resourceName })}
-            className={
-              messages.some((m) => m.type === "error") ? "border-error" : ""
-            }
-          />
+        <Input
+          id={id}
+          required
+          aria-invalid={invalid || undefined}
+          aria-describedby={
+            showMessages ? `${id}-hint ${id}-messages` : `${id}-hint`
+          }
+          value={value}
+          autoComplete={autoComplete}
+          onChange={(e) => handleManualInput(e.target.value)}
+        />
+      )}
+      {showMessages && (
+        <div id={`${id}-messages`}>
+          {messages.map((msg) =>
+            msg.type === "error" ? (
+              <FormError key={msg.message}>{msg.message}</FormError>
+            ) : (
+              <p
+                key={msg.message}
+                className="text-xs text-warning wrap-anywhere"
+              >
+                {msg.message}
+              </p>
+            )
+          )}
         </div>
       )}
-      {messages.length > 0 && (
-        <ul className="w-full my-2 flex flex-col gap-y-2 list-disc list-outside pl-4">
-          {messages.map((msg) => (
-            <li
-              key={msg.message}
-              className={`break-words w-full text-xs ${
-                msg.type === "warning" ? "text-warning" : "text-error"
-              }`}
-            >
-              {msg.message}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    </FormField>
   );
 });

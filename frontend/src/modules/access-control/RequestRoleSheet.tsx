@@ -14,7 +14,6 @@ import { RoleSelect } from "@/components/RoleSelect";
 import { DirectExecutionField } from "@/components/role-grant/DirectExecutionField";
 import { RoleDescription } from "@/components/role-grant/RoleDescription";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
 import { FormError, FormField } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -22,11 +21,9 @@ import {
   Sheet,
   SheetBody,
   SheetContent,
-  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser, useEnvironmentList } from "@/hooks/useAppState";
 import {
   type DirectExecutionValue,
@@ -83,6 +80,8 @@ import {
   stringifyConditionExpression,
 } from "@/utils/issue/cel";
 import { formatList } from "@/utils/string";
+import { AccessReasonField } from "./AccessReasonField";
+import { RequestActions, useRequestSubmission } from "./RequestActions";
 import type { DatabaseMode } from "./types";
 
 export interface RequestRoleSheetProps {
@@ -134,6 +133,7 @@ const databaseModeLabelKey = (mode: DatabaseMode): string => {
 
 export function RequestRoleSheet(props: Readonly<RequestRoleSheetProps>) {
   const { open, project, theme, onClose } = props;
+  const submission = useRequestSubmission(open, project.name);
   // The Sheet portals to the app-global overlay root, so a SQL-Editor theme
   // scope's CSS vars don't cascade in via the DOM — apply them inline on
   // SheetContent instead, and ONLY when a `theme` is explicitly passed (by the
@@ -153,7 +153,10 @@ export function RequestRoleSheet(props: Readonly<RequestRoleSheetProps>) {
     [theme]
   );
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+    <Sheet
+      open={open}
+      onOpenChange={(next) => !next && !submission.pending && onClose()}
+    >
       <SheetContent
         width="standard"
         style={sheetStyle}
@@ -163,7 +166,11 @@ export function RequestRoleSheet(props: Readonly<RequestRoleSheetProps>) {
             so the inner form mounts/unmounts with the Sheet's lifecycle
             without needing an explicit {open && ...} guard. The `key`
             forces a fresh mount if the project switches while open. */}
-        <RequestRoleForm key={project.name} {...props} />
+        <RequestRoleForm
+          key={project.name}
+          {...props}
+          submission={submission}
+        />
       </SheetContent>
     </Sheet>
   );
@@ -175,7 +182,12 @@ function RequestRoleForm({
   initialRole = "",
   initialDatabaseResources = EMPTY_DATABASE_RESOURCES,
   onClose,
-}: Readonly<Omit<RequestRoleSheetProps, "open">>) {
+  submission,
+}: Readonly<
+  Omit<RequestRoleSheetProps, "open"> & {
+    submission: ReturnType<typeof useRequestSubmission>;
+  }
+>) {
   const { t, i18n } = useTranslation();
   const currentUser = useCurrentUser();
   // Theming is handled by the outer RequestRoleSheet (inline vars on
@@ -205,7 +217,7 @@ function RequestRoleForm({
   const [directExecution, setDirectExecution] = useState<DirectExecutionValue>(
     EMPTY_DIRECT_EXECUTION
   );
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting } = submission;
 
   const roleList = useAppStore((state) => state.roleList);
   const environmentList = useEnvironmentList();
@@ -325,8 +337,7 @@ function RequestRoleForm({
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
-    setSubmitting(true);
-    try {
+    await submission.run(async (isCurrent) => {
       const trimmedReason = normalizeTitle(reason);
       const expirationTimestampInMS = expirationTimestamp
         ? dayjs(expirationTimestamp).valueOf()
@@ -459,12 +470,14 @@ function RequestRoleForm({
         roleGrant,
         labels,
       });
+      if (!isCurrent()) return;
       const response = await issueServiceClientConnect.createIssue(
         create(CreateIssueRequestSchema, {
           parent: project.name,
           issue: newIssue,
         })
       );
+      if (!isCurrent()) return;
       const route = router.resolve({
         name: PROJECT_V1_ROUTE_ISSUE_DETAIL,
         params: {
@@ -474,11 +487,7 @@ function RequestRoleForm({
       });
       window.open(route.fullPath, "_blank", "noopener,noreferrer");
       onClose();
-    } catch {
-      // Error notification is pushed by the client middleware.
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
   const showLabelSelect =
@@ -486,10 +495,10 @@ function RequestRoleForm({
 
   return (
     <>
-      <SheetHeader>
+      <SheetHeader closeDisabled={submitting}>
         <SheetTitle>{t("issue.title.request-role")}</SheetTitle>
       </SheetHeader>
-      <SheetBody>
+      <SheetBody inert={submitting}>
         <div className="flex flex-col gap-y-4">
           {labelsMisconfigured && (
             <Alert
@@ -546,21 +555,12 @@ function RequestRoleForm({
               </FormError>
             )}
           </FormField>
-          <FormField
-            title={
-              <>
-                {t("common.reason")}
-                {reasonRequired && <span className="text-error ml-0.5">*</span>}
-              </>
-            }
-          >
-            <Textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder={t("common.reason")}
-              rows={3}
-            />
-          </FormField>
+          <AccessReasonField
+            required={reasonRequired}
+            readOnly={submitting}
+            value={reason}
+            onChange={setReason}
+          />
           {showDatabases && (
             <FormField
               title={
@@ -656,14 +656,12 @@ function RequestRoleForm({
           )}
         </div>
       </SheetBody>
-      <SheetFooter>
-        <Button appearance="outline" onClick={onClose} disabled={submitting}>
-          {t("common.cancel")}
-        </Button>
-        <Button disabled={!canSubmit} onClick={handleSubmit}>
-          {t("common.submit")}
-        </Button>
-      </SheetFooter>
+      <RequestActions
+        pending={submitting}
+        canSubmit={canSubmit}
+        onClose={onClose}
+        onSubmit={handleSubmit}
+      />
     </>
   );
 }
