@@ -1185,12 +1185,10 @@ function OptionsSection({
               !showTransactionMode && "hidden"
             )}
           >
-            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
-              {t("issue.transaction-mode.label")}
-            </span>
             <Tooltip content={oversizeTooltip}>
-              <div>
+              <div className="flex min-w-0 text-sm text-control-placeholder">
                 <Switch
+                  label={t("issue.transaction-mode.label")}
                   checked={transactionModeChecked}
                   disabled={!allowChange || isSheetOversize}
                   onCheckedChange={(checked) => {
@@ -1264,12 +1262,10 @@ function OptionsSection({
               !showPreBackup && "hidden"
             )}
           >
-            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
-              {t("task.prior-backup")}
-            </span>
             <Tooltip content={preBackupTooltip ?? ""}>
-              <div>
+              <div className="flex min-w-0 text-sm text-control-placeholder">
                 <Switch
+                  label={t("task.prior-backup")}
                   checked={preBackupEnabled}
                   disabled={
                     !allowChange ||
@@ -1289,12 +1285,10 @@ function OptionsSection({
               !showGhost && "hidden"
             )}
           >
-            <span className="inline-flex min-h-8 min-w-0 items-center wrap-anywhere text-sm text-control-placeholder">
-              {t("task.online-migration.self")}
-            </span>
             <Tooltip content={ghostTooltip ?? ""}>
-              <div>
+              <div className="flex min-w-0 text-sm text-control-placeholder">
                 <Switch
+                  label={t("task.online-migration.self")}
                   checked={ghostEnabled}
                   disabled={
                     !allowChange ||

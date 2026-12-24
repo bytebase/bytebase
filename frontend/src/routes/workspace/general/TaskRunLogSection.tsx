@@ -95,18 +95,14 @@ export const TaskRunLogSection = forwardRef<
               inputClassName="pr-14"
               suffix={t("settings.general.workspace.maximum-expiration.days")}
             />
-            <label className="flex items-center gap-x-2">
-              <Switch
-                checked={keepForever}
-                disabled={!allowEdit}
-                onCheckedChange={(checked) =>
-                  setDraft({ keepForever: checked, days })
-                }
-              />
-              <span>
-                {t("settings.general.workspace.task-run-log.keep-forever")}
-              </span>
-            </label>
+            <Switch
+              label={t("settings.general.workspace.task-run-log.keep-forever")}
+              checked={keepForever}
+              disabled={!allowEdit}
+              onCheckedChange={(checked) =>
+                setDraft({ keepForever: checked, days })
+              }
+            />
           </div>
         </FormField>
       </FormFieldGroup>

@@ -457,15 +457,13 @@ export function DatabaseChangelogDetailPage({
 
             <div className="flex items-center justify-between gap-x-2">
               <div className="flex items-center gap-x-2">
-                <div className="flex items-center gap-x-1">
+                <div className="flex text-sm font-semibold">
                   <Switch
+                    label={t("changelog.show-diff")}
                     checked={showDiff}
                     onCheckedChange={setShowDiff}
                     size="sm"
                   />
-                  <span className="text-sm font-semibold">
-                    {t("changelog.show-diff")}
-                  </span>
                 </div>
                 <div className="textinfolabel">
                   {t("changelog.schema-snapshot-after-change")}

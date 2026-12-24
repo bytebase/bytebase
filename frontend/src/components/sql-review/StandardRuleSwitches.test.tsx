@@ -53,6 +53,9 @@ describe("StandardRuleSwitches", () => {
       "sql-review.standard-rules.supported-engines"
     );
     const where = rowOf("require-where");
+    expect(ruleSwitch("require-where")).toHaveAccessibleDescription(
+      "sql-review.standard-rules.rule.require-where.description"
+    );
     expect(codesOf(where)).toEqual(["WH101"]);
     expect(
       where.querySelector("[data-testid='standard-rule-rule-engines']")

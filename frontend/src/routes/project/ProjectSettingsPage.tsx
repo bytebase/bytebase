@@ -2,14 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
 import { ShieldCheck, TriangleAlert, X } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router, useCurrentRoute } from "@/app/router";
 import {
@@ -44,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
+import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
@@ -837,6 +831,7 @@ export function ProjectSettingsPage() {
                         {pendingReviewPolicy ? (
                           <FormControlRow>
                             <Switch
+                              aria-label={pendingReviewPolicy.name}
                               checked={enforceReview}
                               onCheckedChange={setEnforceReview}
                               disabled={
@@ -939,41 +934,43 @@ export function ProjectSettingsPage() {
               error={exportDestinationError}
             />
 
-            {/* Allow Request Role */}
-            <ToggleRow
-              checked={allowRequestRole}
-              onCheckedChange={setAllowRequestRole}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.allow-request-role.self"
-              )}
-              description={t(
-                "project.settings.issue-related.allow-request-role.description"
-              )}
-              trailing={
-                <ApprovalFlowIndicator
-                  source={WorkspaceApprovalSetting_Rule_Source.REQUEST_ROLE}
-                />
-              }
-            />
+            <SwitchList>
+              {/* Allow Request Role */}
+              <SwitchField
+                checked={allowRequestRole}
+                onCheckedChange={setAllowRequestRole}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.allow-request-role.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.allow-request-role.description"
+                )}
+                extra={
+                  <ApprovalFlowIndicator
+                    source={WorkspaceApprovalSetting_Rule_Source.REQUEST_ROLE}
+                  />
+                }
+              />
 
-            {/* Allow access grants */}
-            <ToggleRow
-              checked={allowJustInTimeAccess}
-              onCheckedChange={setAllowJustInTimeAccess}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.allow-access-grants.self"
-              )}
-              description={t(
-                "project.settings.issue-related.allow-access-grants.description"
-              )}
-              trailing={
-                <ApprovalFlowIndicator
-                  source={WorkspaceApprovalSetting_Rule_Source.REQUEST_ACCESS}
-                />
-              }
-            />
+              {/* Allow access grants */}
+              <SwitchField
+                checked={allowJustInTimeAccess}
+                onCheckedChange={setAllowJustInTimeAccess}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.allow-access-grants.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.allow-access-grants.description"
+                )}
+                extra={
+                  <ApprovalFlowIndicator
+                    source={WorkspaceApprovalSetting_Rule_Source.REQUEST_ACCESS}
+                  />
+                }
+              />
+            </SwitchList>
           </FormFieldGroup>
         </FormSection>
 
@@ -1051,49 +1048,55 @@ export function ProjectSettingsPage() {
               </div>
             </FormField>
 
-            {/* Boolean toggles */}
-            <ToggleRow
-              checked={forceIssueLabels}
-              onCheckedChange={setForceIssueLabels}
-              disabled={!canUpdateProject || issueLabels.length === 0}
-              label={t(
-                "project.settings.issue-related.labels.force-issue-labels.self"
-              )}
-              description={t(
-                "project.settings.issue-related.labels.force-issue-labels.description"
-              )}
-              warning={
-                canUpdateProject && issueLabels.length === 0
-                  ? t(
-                      "project.settings.issue-related.labels.force-issue-labels.warning"
-                    )
-                  : undefined
-              }
-            />
-            <ToggleRow
-              checked={enforceIssueTitle}
-              onCheckedChange={setEnforceIssueTitle}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.enforce-issue-title.self"
-              )}
-              description={t(
-                "project.settings.issue-related.enforce-issue-title.description"
-              )}
-            />
-            {!sqlReviewV2 && (
-              <ToggleRow
-                checked={enforceSqlReview}
-                onCheckedChange={setEnforceSqlReview}
-                disabled={!canUpdateProject}
+            <SwitchList>
+              {/* Boolean toggles */}
+              <SwitchField
+                checked={forceIssueLabels}
+                onCheckedChange={setForceIssueLabels}
+                disabled={!canUpdateProject || issueLabels.length === 0}
                 label={t(
-                  "project.settings.issue-related.enforce-sql-review.self"
+                  "project.settings.issue-related.labels.force-issue-labels.self"
                 )}
                 description={t(
-                  "project.settings.issue-related.enforce-sql-review.description"
+                  "project.settings.issue-related.labels.force-issue-labels.description"
+                )}
+                extra={
+                  canUpdateProject && issueLabels.length === 0 ? (
+                    <Tooltip
+                      content={t(
+                        "project.settings.issue-related.labels.force-issue-labels.warning"
+                      )}
+                    >
+                      <TriangleAlert className="size-4 text-warning" />
+                    </Tooltip>
+                  ) : undefined
+                }
+              />
+              <SwitchField
+                checked={enforceIssueTitle}
+                onCheckedChange={setEnforceIssueTitle}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.enforce-issue-title.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.enforce-issue-title.description"
                 )}
               />
-            )}
+              {!sqlReviewV2 && (
+                <SwitchField
+                  checked={enforceSqlReview}
+                  onCheckedChange={setEnforceSqlReview}
+                  disabled={!canUpdateProject}
+                  label={t(
+                    "project.settings.issue-related.enforce-sql-review.self"
+                  )}
+                  description={t(
+                    "project.settings.issue-related.enforce-sql-review.description"
+                  )}
+                />
+              )}
+            </SwitchList>
             <FormField
               title={t(
                 "project.settings.issue-related.approval-permissions.self"
@@ -1102,61 +1105,63 @@ export function ProjectSettingsPage() {
                 "project.settings.issue-related.approval-permissions.description"
               )}
             />
-            <ToggleRow
-              checked={allowSelfApproval}
-              onCheckedChange={setAllowSelfApproval}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.allow-self-approval.self"
-              )}
-              description={t(
-                "project.settings.issue-related.allow-self-approval.description"
-              )}
-            />
-            <ToggleRow
-              checked={allowLastPlanEditorApproval}
-              onCheckedChange={setAllowLastPlanEditorApproval}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.allow-last-plan-editor-approval.self"
-              )}
-              description={t(
-                "project.settings.issue-related.allow-last-plan-editor-approval.description"
-              )}
-            />
-            <ToggleRow
-              checked={requireIssueApproval}
-              onCheckedChange={setRequireIssueApproval}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.require-issue-approval.self"
-              )}
-              description={t(
-                "project.settings.issue-related.require-issue-approval.description"
-              )}
-            />
-            <ToggleRow
-              checked={requirePlanCheckNoError}
-              onCheckedChange={setRequirePlanCheckNoError}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.require-plan-check-no-error.self"
-              )}
-              description={t(
-                "project.settings.issue-related.require-plan-check-no-error.description"
-              )}
-            />
-            <ToggleRow
-              checked={postgresDatabaseTenantMode}
-              onCheckedChange={setPostgresDatabaseTenantMode}
-              disabled={!canUpdateProject}
-              label={t(
-                "project.settings.issue-related.postgres-database-tenant-mode.self"
-              )}
-              description={t(
-                "project.settings.issue-related.postgres-database-tenant-mode.description"
-              )}
-            />
+            <SwitchList>
+              <SwitchField
+                checked={allowSelfApproval}
+                onCheckedChange={setAllowSelfApproval}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.allow-self-approval.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.allow-self-approval.description"
+                )}
+              />
+              <SwitchField
+                checked={allowLastPlanEditorApproval}
+                onCheckedChange={setAllowLastPlanEditorApproval}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.allow-last-plan-editor-approval.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.allow-last-plan-editor-approval.description"
+                )}
+              />
+              <SwitchField
+                checked={requireIssueApproval}
+                onCheckedChange={setRequireIssueApproval}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.require-issue-approval.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.require-issue-approval.description"
+                )}
+              />
+              <SwitchField
+                checked={requirePlanCheckNoError}
+                onCheckedChange={setRequirePlanCheckNoError}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.require-plan-check-no-error.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.require-plan-check-no-error.description"
+                )}
+              />
+              <SwitchField
+                checked={postgresDatabaseTenantMode}
+                onCheckedChange={setPostgresDatabaseTenantMode}
+                disabled={!canUpdateProject}
+                label={t(
+                  "project.settings.issue-related.postgres-database-tenant-mode.self"
+                )}
+                description={t(
+                  "project.settings.issue-related.postgres-database-tenant-mode.description"
+                )}
+              />
+            </SwitchList>
 
             {/* Numeric inputs */}
             <NumericRow
@@ -1445,46 +1450,6 @@ export function ProjectSettingsPage() {
 // ---------------------------------------------------------------------------
 // Helper components
 // ---------------------------------------------------------------------------
-
-function ToggleRow({
-  checked,
-  onCheckedChange,
-  disabled,
-  label,
-  description,
-  trailing,
-  warning,
-}: {
-  checked: boolean;
-  onCheckedChange: (v: boolean) => void;
-  disabled: boolean;
-  label: string;
-  description: string;
-  trailing?: ReactNode;
-  warning?: string;
-}) {
-  return (
-    <FormField
-      title={
-        <FormControlRow>
-          <Switch
-            checked={checked}
-            onCheckedChange={onCheckedChange}
-            disabled={disabled}
-          />
-          <span className="text-sm font-medium">{label}</span>
-          {trailing}
-          {warning && (
-            <Tooltip content={warning}>
-              <TriangleAlert className="size-4 text-warning" />
-            </Tooltip>
-          )}
-        </FormControlRow>
-      }
-      description={description}
-    />
-  );
-}
 
 function NumericRow({
   label,

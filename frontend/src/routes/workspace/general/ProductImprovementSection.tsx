@@ -8,8 +8,8 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
-import { Switch } from "@/components/ui/switch";
+import { FormFieldGroup, FormSection } from "@/components/ui/form";
+import { SwitchField } from "@/components/ui/switch-field";
 import { useAppStore } from "@/stores/app";
 import type { SectionHandle } from "./useSettingSection";
 
@@ -70,22 +70,17 @@ export const ProductImprovementSection = forwardRef<
   return (
     <FormSection id="product-improvement" title={title}>
       <FormFieldGroup>
-        <FormField
-          title={
-            <span className="flex items-start gap-x-3">
-              <Switch
-                checked={state.enableMetricCollection}
-                className="mt-1"
-                disabled={!allowEdit}
-                onCheckedChange={(checked) =>
-                  setState((s) => ({
-                    ...s,
-                    enableMetricCollection: checked,
-                  }))
-                }
-              />
-              {t("settings.general.workspace.product-improvement.participate")}
-            </span>
+        <SwitchField
+          label={t(
+            "settings.general.workspace.product-improvement.participate"
+          )}
+          checked={state.enableMetricCollection}
+          disabled={!allowEdit}
+          onCheckedChange={(checked) =>
+            setState((s) => ({
+              ...s,
+              enableMetricCollection: checked,
+            }))
           }
           description={t(
             "settings.general.workspace.product-improvement.description"

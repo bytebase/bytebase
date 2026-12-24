@@ -797,14 +797,12 @@ function SingleResultViewInner({
                   size="xs"
                 />
               ) : supportsTableViewToggle ? (
-                <div className="flex items-center gap-x-1">
+                <div className="flex whitespace-nowrap text-sm text-control-light">
                   <Switch
+                    label={t("sql-editor.table-view")}
                     checked={noSQLTableView}
                     onCheckedChange={setNoSQLTableView}
                   />
-                  <span className="whitespace-nowrap text-sm text-control-light">
-                    {t("sql-editor.table-view")}
-                  </span>
                 </div>
               ) : null}
               {sqlLayoutSwitch ? (
@@ -819,16 +817,14 @@ function SingleResultViewInner({
                 />
               ) : (
                 !isJSONView && (
-                  <div className="flex items-center gap-x-1">
+                  <div className="flex whitespace-nowrap text-sm text-control-light">
                     <Switch
+                      label={t("sql-editor.vertical-display")}
                       checked={vertical}
                       onCheckedChange={(checked) =>
                         setLayout(checked ? "VERTICAL" : "TABLE")
                       }
                     />
-                    <span className="whitespace-nowrap text-sm text-control-light">
-                      {t("sql-editor.vertical-display")}
-                    </span>
                   </div>
                 )
               )}

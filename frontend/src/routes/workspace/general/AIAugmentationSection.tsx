@@ -29,7 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+import { SwitchField } from "@/components/ui/switch-field";
 import { useServerState } from "@/hooks/useAppState";
 import {
   AI_ASSISTANT_PRODUCT_INTRO,
@@ -304,19 +304,13 @@ export const AIAugmentationSection = forwardRef<
             ) : (
               <>
                 {/* Enable toggle */}
-                <FormField
-                  title={
-                    <span className="flex items-center gap-x-2">
-                      <Switch
-                        checked={state.enabled}
-                        disabled={!canEdit}
-                        onCheckedChange={(checked) => toggleEnabled(checked)}
-                      />
-                      {t(
-                        "settings.general.workspace.ai-assistant.enable-ai-assistant"
-                      )}
-                    </span>
-                  }
+                <SwitchField
+                  label={t(
+                    "settings.general.workspace.ai-assistant.enable-ai-assistant"
+                  )}
+                  checked={state.enabled}
+                  disabled={!canEdit}
+                  onCheckedChange={(checked) => toggleEnabled(checked)}
                   description={
                     <>
                       {t("settings.general.workspace.ai-assistant.description")}{" "}

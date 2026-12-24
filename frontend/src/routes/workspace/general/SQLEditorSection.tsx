@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { usePlanFeature, useWorkspaceResourceName } from "@/hooks/useAppState";
 import {
   deriveThemeFromAnchors,
@@ -422,70 +422,59 @@ export const SQLEditorSection = forwardRef<
   return (
     <FormSection id="security" title={title}>
       <FormFieldGroup>
-        {/* Allow Download toggle */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
-          <FormField
-            title={
-              <span className="w-full inline-flex items-center gap-x-2">
-                <Switch
-                  checked={!state.disableDownload}
-                  disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
-                  onCheckedChange={(checked) =>
-                    handleToggle("disableDownload", !checked)
-                  }
-                />
-                {t("settings.general.workspace.allow-download.self")}
+        <SwitchList>
+          <PermissionGuard permissions={["bb.policies.update"]} display="block">
+            <SwitchField
+              label={t("settings.general.workspace.allow-download.self")}
+              checked={!state.disableDownload}
+              disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
+              onCheckedChange={(checked) =>
+                handleToggle("disableDownload", !checked)
+              }
+              description={t(
+                "settings.general.workspace.allow-download.description"
+              )}
+              extra={
                 <FeatureBadge feature={PlanFeature.FEATURE_QUERY_POLICY} />
-              </span>
-            }
-            description={t(
-              "settings.general.workspace.allow-download.description"
-            )}
-          />
-        </PermissionGuard>
+              }
+            />
+          </PermissionGuard>
 
-        {/* Data Copy toggle */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
-          <FormField
-            title={
-              <span className="w-full inline-flex items-center gap-x-2">
-                <Switch
-                  checked={!state.disableCopyData}
-                  disabled={!canUpdatePolicy || !hasRestrictCopyingDataFeature}
-                  onCheckedChange={(checked) =>
-                    handleToggle("disableCopyData", !checked)
-                  }
-                />
-                {t("settings.general.workspace.data-copy")}
+          <PermissionGuard permissions={["bb.policies.update"]} display="block">
+            <SwitchField
+              label={t("settings.general.workspace.data-copy")}
+              checked={!state.disableCopyData}
+              disabled={!canUpdatePolicy || !hasRestrictCopyingDataFeature}
+              onCheckedChange={(checked) =>
+                handleToggle("disableCopyData", !checked)
+              }
+              extra={
                 <FeatureBadge
                   feature={PlanFeature.FEATURE_RESTRICT_COPYING_DATA}
                 />
-              </span>
-            }
-          />
-        </PermissionGuard>
+              }
+            />
+          </PermissionGuard>
 
-        {/* Allow Admin Data Source toggle */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
-          <FormField
-            title={
-              <span className="w-full inline-flex items-center gap-x-2">
-                <Switch
-                  checked={state.allowAdminDataSource}
-                  disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
-                  onCheckedChange={(checked) =>
-                    handleToggle("allowAdminDataSource", checked)
-                  }
-                />
-                {t("settings.general.workspace.allow-admin-data-source.self")}
+          <PermissionGuard permissions={["bb.policies.update"]} display="block">
+            <SwitchField
+              label={t(
+                "settings.general.workspace.allow-admin-data-source.self"
+              )}
+              checked={state.allowAdminDataSource}
+              disabled={!canUpdatePolicy || !hasQueryPolicyFeature}
+              onCheckedChange={(checked) =>
+                handleToggle("allowAdminDataSource", checked)
+              }
+              description={t(
+                "settings.general.workspace.allow-admin-data-source.description"
+              )}
+              extra={
                 <FeatureBadge feature={PlanFeature.FEATURE_QUERY_POLICY} />
-              </span>
-            }
-            description={t(
-              "settings.general.workspace.allow-admin-data-source.description"
-            )}
-          />
-        </PermissionGuard>
+              }
+            />
+          </PermissionGuard>
+        </SwitchList>
 
         {/* Maximum SQL Result Size (MB) */}
         {canGetWorkspaceProfile && (

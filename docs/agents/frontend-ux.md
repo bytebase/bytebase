@@ -227,7 +227,9 @@ Use semantic utilities backed by CSS custom properties:
   its edge shows on the gray statement without a shadow. A group frame keeps
   `border-block-border`.
 - Interactive elements MUST have a visible keyboard focus state. Prefer the
-  focus behavior owned by the shared primitive.
+  focus behavior owned by the shared primitive. Use the contrast-adjusted
+  `indicator` for control focus, not a saved theme's raw accent. Match the
+  ring offset to the themed background.
 - Use `field-focus` for input-like controls and picker triggers. Strengthen
   the 1px `control-outline` border on hover. Focus uses the theme's
   `indicator` for the border and a 2px halo at 15% opacity. Keyboard navigation
@@ -723,9 +725,18 @@ See the [single and multiple selection mockups](../design/product-ui-redesign.md
   types need visible descriptions and feature availability so users can choose
   the integration model before they enter a configuration flow.
 - Do not use `SegmentedControl` for ordinary form values. Reserve it for
-  compact view or mode controls outside forms.
+  compact view or mode controls outside forms. Keep the selected state
+  distinct from keyboard focus for both solid and soft appearances.
+  Changing selection must not resize the group.
 
 ### Switch Patterns
+
+Use [`Switch`](../../frontend/src/components/ui/switch.tsx) with `label`
+for an inline control. Use
+[`SwitchField`](../../frontend/src/components/ui/switch-field.tsx) for a
+setting with a title and optional help or badge. Group independent fields
+in `SwitchList` for the trailing layout. Both patterns use a `control-light`
+off track and an `indicator` on track.
 
 - **Control pattern (default):** For a standalone setting in a form, dialog,
   sheet, or toolbar, put the switch first, 8px before its label. Align any
