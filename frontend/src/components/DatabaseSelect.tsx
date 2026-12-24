@@ -109,6 +109,8 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
     items: databases,
     search,
     hasMore,
+    loading,
+    loadError,
     loadingMore,
     loadMore,
   } = usePaginatedSelect({ fetchPage, initialPage });
@@ -140,58 +142,84 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
     [getDatabaseByName]
   );
 
-  const buildOption = useCallback(
-    (database: Database): ComboboxOption => {
-      const { databaseName, instance } = extractDatabaseResourceName(
-        database.name
-      );
-      const noEnvironment =
-        requireEnvironment === true && !database.effectiveEnvironment;
-      return {
-        value: database.name,
-        label: databaseName,
-        description: instance,
-        disabled: noEnvironment,
-        render: (keyword) => (
-          <DatabaseSelectOption
-            database={database}
-            keyword={keyword}
-            disabledReason={
-              noEnvironment ? t("database.select-no-environment") : undefined
-            }
-          />
-        ),
-      };
-    },
-    [requireEnvironment, t]
-  );
+  // A search can hide the other database without resolving the ambiguity.
+  const selectedCollisions = useRef(new Map<string, string>());
+  const { options, instanceLabels, committedCollisions } = useMemo(() => {
+    const page = new Map(databases.map((db) => [db.name, db]));
+    const selected = new Set(selectedValues.filter(Boolean));
+    const names = new Set([...page.keys(), ...selected]);
+    const committedCollisions = new Map<string, string>();
+    const instanceLabels = new Map<string, string>();
+    const seen = new Set<string>();
+    const collisions = new Set<string>();
+    const targets = Array.from(names, (name) => {
+      const database = page.get(name) ?? resolveDatabase(name);
+      const { instance, instanceName, databaseName } =
+        extractDatabaseResourceName(name);
+      const title = database?.instanceResource?.title || instanceName;
+      const label = `${title} / ${databaseName}`;
+      if (seen.has(label)) collisions.add(label);
+      seen.add(label);
+      return { name, database, instance, title, label, databaseName };
+    });
 
-  // Deduped union: current results + any selected value not on the page
-  // (resolved from the cache, else a label-only synthesized option from the
-  // name) — so a selected chip never loses its label after a search narrows
-  // the page or for a pre-filled value that was never fetched.
-  const options: ComboboxOption[] = useMemo(() => {
-    const present = new Set(databases.map((d) => d.name));
-    const opts = databases.map(buildOption);
-    for (const name of selectedValues) {
-      if (!name || present.has(name)) continue;
-      present.add(name);
-      const resolved = resolveDatabase(name);
-      if (resolved) {
-        opts.push(buildOption(resolved));
-      } else {
-        const { databaseName, instance } = extractDatabaseResourceName(name);
-        opts.push({ value: name, label: databaseName, description: instance });
+    const options = targets.map(
+      ({
+        name,
+        database,
+        instance,
+        title,
+        label,
+        databaseName,
+      }): ComboboxOption => {
+        // An instance ID alone can repeat under different project parents.
+        const ambiguous =
+          collisions.has(label) ||
+          (selected.has(name) &&
+            selectedCollisions.current.get(name) === label);
+        if (ambiguous && selected.has(name)) {
+          committedCollisions.set(name, label);
+        }
+        const instanceLabel = ambiguous ? instance : title;
+        instanceLabels.set(name, instanceLabel);
+        const noEnvironment =
+          requireEnvironment === true && !database?.effectiveEnvironment;
+        return {
+          value: name,
+          label: database ? `${instanceLabel} / ${databaseName}` : name,
+          selectedOnly: !page.has(name),
+          disabled: noEnvironment,
+          render: database
+            ? (keyword) => (
+                <DatabaseSelectOption
+                  database={database}
+                  instanceLabel={instanceLabel}
+                  keyword={keyword}
+                  disabledReason={
+                    noEnvironment
+                      ? t("database.select-no-environment")
+                      : undefined
+                  }
+                />
+              )
+            : undefined,
+        };
       }
-    }
-    return opts;
-  }, [databases, selectedValues, buildOption, resolveDatabase]);
+    );
+    return { options, instanceLabels, committedCollisions };
+  }, [databases, selectedValues, requireEnvironment, resolveDatabase, t]);
+
+  useEffect(() => {
+    selectedCollisions.current = committedCollisions;
+  }, [committedCollisions]);
 
   const commonProps = {
     placeholder: placeholder ?? t("database.select"),
     noResultsText: t("common.no-data"),
     onSearch: search,
     hasMore,
+    loading,
+    loadError,
     loadingMore,
     onLoadMore: loadMore,
     disabled,
@@ -205,6 +233,17 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
       <Combobox
         {...commonProps}
         multiple
+        renderValue={({ value }) => (
+          <span className="flex min-w-0 gap-1">
+            <span className="min-w-0 shrink-[2] truncate" dir="rtl">
+              <bdi>{instanceLabels.get(value)}</bdi>
+            </span>
+            <span className="shrink-0 text-control-light">/</span>
+            <span className="min-w-0 truncate">
+              {extractDatabaseResourceName(value).databaseName}
+            </span>
+          </span>
+        )}
         value={props.value}
         onChange={(values) => {
           // Index-aligned with `values`; unresolved entries are undefined.
@@ -226,7 +265,12 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
       renderValue={(opt) => {
         const database = resolveDatabase(opt.value);
         if (!database) return <DatabaseTargetDisplay target={opt.value} />;
-        return <DatabaseTargetDisplay database={database} />;
+        return (
+          <DatabaseTargetDisplay
+            database={database}
+            instanceLabel={instanceLabels.get(opt.value)}
+          />
+        );
       }}
     />
   );

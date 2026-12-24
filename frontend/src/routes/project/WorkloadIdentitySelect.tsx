@@ -70,6 +70,8 @@ export function WorkloadIdentitySelect({
     items: workloadIdentities,
     search,
     hasMore,
+    loading,
+    loadError,
     loadingMore,
     loadMore,
   } = usePaginatedSelect({ fetchPage: listPage, initialPage });
@@ -98,7 +100,10 @@ export function WorkloadIdentitySelect({
         (identity) => identity.name === selectedWorkloadIdentity.name
       )
     ) {
-      options.push(toOption(selectedWorkloadIdentity));
+      options.push({
+        ...toOption(selectedWorkloadIdentity),
+        selectedOnly: true,
+      });
     }
     return options;
   }, [selectedWorkloadIdentity, workloadIdentities, describe, disabledReason]);
@@ -114,6 +119,8 @@ export function WorkloadIdentitySelect({
       }
       onSearch={search}
       hasMore={hasMore}
+      loading={loading}
+      loadError={loadError}
       loadingMore={loadingMore}
       onLoadMore={loadMore}
       disabled={disabled}
