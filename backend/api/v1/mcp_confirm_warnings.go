@@ -34,7 +34,6 @@ var mcpWarnings = map[string]mcpFormOf{
 	v1connect.ProjectServiceCreateProjectProcedure:                     formOf(warnNewProject),
 	v1connect.ProjectServiceUpdateProjectProcedure:                     formOf(warnProjectUpdate),
 	v1connect.SettingServiceUpdateSettingProcedure:                     formOf(warnSetting),
-	v1connect.SettingServiceTestEmailSettingProcedure:                  formOf(warnTestEmail),
 	v1connect.IdentityProviderServiceCreateIdentityProviderProcedure:   formOf(warnNewProvider),
 	v1connect.IdentityProviderServiceUpdateIdentityProviderProcedure:   formOf(warnProviderUpdate),
 	v1connect.IdentityProviderServiceTestIdentityProviderProcedure:     formOf(warnTestProvider),

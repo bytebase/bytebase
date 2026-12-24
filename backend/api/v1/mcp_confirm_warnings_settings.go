@@ -121,10 +121,8 @@ func warnSetting(ctx context.Context, b *mcpFormBuilder, r *v1pb.UpdateSettingRe
 		}
 	case storepb.SettingName_EMAIL:
 		before := messageAs[*storepb.EmailSetting](stored)
-		smtp := value.GetEmail().GetSmtp()
-		if address := smtpAddress(smtp); slices.Contains(paths, "value.email.smtp") && address != smtpAddress(before.GetSmtp()) {
+		if slices.Contains(paths, "value.email.smtp") && smtpAddress(value.GetEmail().GetSmtp()) != smtpAddress(before.GetSmtp()) {
 			b.lead("This server gets everyone's sign-in codes and password reset codes.")
-			b.warnStoredSecret(before.GetSmtp().GetPassword(), smtp.GetPassword(), address)
 		}
 	case storepb.SettingName_AI:
 		before := messageAs[*storepb.AISetting](stored)
@@ -410,21 +408,6 @@ func (b *mcpFormBuilder) warnChatApps(before *storepb.AppIMSetting, sent *v1pb.A
 			}
 		}
 	}
-}
-
-func warnTestEmail(ctx context.Context, b *mcpFormBuilder, r *v1pb.TestEmailSettingRequest) error {
-	setting, err := b.store.GetSetting(ctx, common.GetWorkspaceIDFromContext(ctx), storepb.SettingName_EMAIL)
-	if err != nil {
-		return connect.Errorf(connect.CodeInternal, "failed to get the mail server: %v", err).WithCause(err)
-	}
-	if setting == nil {
-		return nil
-	}
-	if stored, ok := setting.Value.(*storepb.EmailSetting); ok {
-		smtp := r.GetEmailSetting().GetSmtp()
-		b.warnStoredSecret(stored.GetSmtp().GetPassword(), smtp.GetPassword(), smtpAddress(smtp))
-	}
-	return nil
 }
 
 const mcpProviderWarning = "Whoever runs it can sign in as any member, admins too, without 2FA."

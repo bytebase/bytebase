@@ -624,7 +624,8 @@ further: a connection signed in through Bytebase's consent page is tied to the e
 changing it disconnects them all, and a sign-in provider sends people back to it. What happens to a
 stored secret differs:
 
-- **Mail and export** keep the stored secret when the request leaves it empty.
+- **Mail and export** keep the stored secret when the request leaves it empty, mail only for the
+  server it was saved for.
 - **AI** keeps the key unless the mask names it. A new provider must come with its own key.
 - **A chat app** is replaced whole, and its credentials are checked with the provider. So the
   request carries them all, since a read returns none. One that the mask names and the request
@@ -907,10 +908,10 @@ happens unseen.
   confirmations do not apply. The directory sync token can create users and change a user's email,
   which MCP itself refuses. Nothing here limits a credential afterwards, so the form says what it
   can do.
-- **Stored secrets sent to a new address.** An update to a data source, a sign-in provider, the AI
-  setting or the mail setting that changes the host and sends no secret keeps the stored one.
-  Testing an LDAP provider or the mail setting does the same. The form names the host that will
-  receive it.
+- **Stored secrets sent to a new address.** An update to a data source, a sign-in provider or the AI
+  setting that changes the host and sends no secret keeps the stored one. Testing an LDAP provider
+  does the same. The form names the host that will receive it. The mail setting is stricter for
+  every caller: Bytebase refuses to save or test another server without its password.
 - **Instructions hidden in data.** An agent reads query results and issue text that others wrote,
   and such text can now ask for more. The confirmation is the defense, so it shows what the request
   does, taken from the request and never from the agent's description. An action that an admin lets

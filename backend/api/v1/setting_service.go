@@ -510,7 +510,7 @@ func auditSettingBefore(ctx context.Context, before *store.SettingMessage) {
 }
 
 // mergeEmailSetting applies the update mask to a copy of stored and validates
-// the result. An empty SMTP password keeps the stored one.
+// the result.
 func mergeEmailSetting(stored, payload *storepb.EmailSetting, paths []string) (*storepb.EmailSetting, error) {
 	merged := proto.CloneOf(stored)
 	for _, path := range paths {

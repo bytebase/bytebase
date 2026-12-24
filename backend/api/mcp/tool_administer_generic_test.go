@@ -659,7 +659,7 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 		UPDATE setting SET value = '{"externalUrl": "https://bb.example.com"}' WHERE workspace = 'ws-test' AND name = 'WORKSPACE_PROFILE';
 		INSERT INTO setting (workspace, name, value) VALUES
 			('ws-test', 'APP_IM', '{"settings": [{"type": "FEISHU", "feishu": {"appId": "a", "appSecret": "s"}}]}'),
-			('ws-test', 'EMAIL', '{"from": "bb@example.com", "type": "SMTP", "smtp": {"host": "smtp.example.com", "port": 587, "username": "u", "password": "p"}}'),
+			('ws-test', 'EMAIL', '{"from": "bb@example.com", "type": "SMTP", "smtp": {"host": "smtp.example.com", "port": 587, "username": "u", "password": "p", "encryption": "STARTTLS", "authentication": "PLAIN"}}'),
 			('ws-test', 'DATA_CLASSIFICATION', '{}'),
 			('ws-test', 'EXPORT', '{"sharepoint": {"tenantId": "t", "clientId": "c", "clientSecret": "s"}}'),
 			('ws-test', 'AI', '{"enabled": true, "provider": "OPEN_AI", "endpoint": "https://ai.example.com/v1", "apiKey": "k", "model": "m"}');`)
@@ -741,10 +741,9 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 		{"an app without its secret", "SettingService/UpdateSetting", setting("APP_IM", "value.app_im.feishu", map[string]any{"appIm": map[string]any{"settings": []any{map[string]any{"type": "FEISHU", "feishu": map[string]any{"appId": "b"}}}}}), []string{"Feishu loses its stored app secret, which the request leaves out."}, nil},
 		{"an app with all it needs", "SettingService/UpdateSetting", setting("APP_IM", "value.app_im.feishu", map[string]any{"appIm": map[string]any{"settings": []any{map[string]any{"type": "FEISHU", "feishu": map[string]any{"appId": "b", "appSecret": "t"}}}}}), nil, []string{"loses"}},
 		{"no SharePoint", "SettingService/UpdateSetting", setting("EXPORT", "value.export.sharepoint.tenant_id,value.export.sharepoint.client_id", map[string]any{"export": map[string]any{}}), []string{"1 project can no longer export to SharePoint."}, nil},
-		{"another mail server", "SettingService/UpdateSetting", email("smtp.new.example.com", ""), []string{mail, `The stored secret goes to "smtp.new.example.com:587".`}, nil},
-		{"another mail server with its password", "SettingService/UpdateSetting", email("smtp.new.example.com", "q"), []string{mail}, []string{"stored secret"}},
+		{"another mail server", "SettingService/UpdateSetting", email("smtp.new.example.com", "q"), []string{mail}, []string{"stored secret"}},
 		{"the same mail server", "SettingService/UpdateSetting", email("smtp.example.com", "q"), nil, []string{mail, "stored secret"}},
-		{"a test email", "SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": smtp("smtp.example.com", "")}, []string{`The stored secret goes to "smtp.example.com:587".`}, nil},
+		{"a test email", "SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": smtp("smtp.example.com", "")}, nil, []string{"stored secret"}},
 		{"another AI address", "SettingService/UpdateSetting", ai("value.ai.endpoint", "https://ai.new.example.com/v1"), []string{`The stored secret goes to "ai.new.example.com".`}, nil},
 		{"another AI address with its key", "SettingService/UpdateSetting", ai("value.ai.endpoint,value.ai.api_key", "https://ai.new.example.com/v1"), nil, []string{"stored secret"}},
 		{"another path of the AI address", "SettingService/UpdateSetting", ai("value.ai.endpoint", "https://ai.example.com/v2"), nil, []string{"stored secret"}},
@@ -1312,7 +1311,7 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		INSERT INTO plan (id, project, creator, name, description) VALUES (1, 'hr', 'alice@example.com', 'P', '');
 		INSERT INTO task (id, project, plan_id, instance, db_name, type) VALUES (1, 'hr', 1, 'busy', 'a', 'DATABASE_MIGRATE');
 		INSERT INTO task_run (id, project, task_id, attempt, status) VALUES (1, 'hr', 1, 0, 'PENDING');
-		INSERT INTO setting (workspace, name, value) VALUES ('ws-test', 'APP_IM', '{}');
+		INSERT INTO setting (workspace, name, value) VALUES ('ws-test', 'APP_IM', '{}'), ('ws-test', 'EMAIL', '{"from": "bb@example.com", "type": "SMTP", "smtp": {"host": "smtp.example.com", "port": 587, "username": "u", "password": "p"}}');
 		INSERT INTO db_group (project, resource_id, name, expression) VALUES ('hr', 'all', 'All', '{"expression": "true"}');
 		INSERT INTO review_config (id, workspace, name, payload) VALUES ('main', 'ws-test', 'Main', '{}');
 		INSERT INTO project_webhook (resource_id, project, payload) VALUES ('w1', 'hr', '{"type": "SLACK", "title": "S", "url": "https://hooks.slack.com/x", "activities": ["ISSUE_CREATED"]}');`)
@@ -1324,6 +1323,7 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		return map[string]any{"title": "X", "engine": "POSTGRES", "environment": environment, "dataSources": []any{map[string]any{"id": "admin", "type": "ADMIN", "host": "db.example.com"}}}
 	}
 	account := map[string]any{"title": "CI"}
+	otherMail := map[string]any{"from": "bb@example.com", "type": "SMTP", "smtp": map[string]any{"host": "smtp.new.example.com", "port": 587, "username": "u"}}
 	provider := map[string]any{"title": "Okta", "type": "OIDC"}
 	role := map[string]any{"title": "Auditor", "permissions": []any{"bb.projects.get"}}
 	grant := func(role, member string) map[string]any {
@@ -1421,15 +1421,17 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		"a repository's identity ID with a slash": {"WorkloadIdentityService/CreateWorkloadIdentity", map[string]any{"parent": "projects/hr", "workloadIdentityId": "ci/bot", "workloadIdentity": map[string]any{
 			"title": "CI", "workloadIdentityConfig": map[string]any{"providerType": "GITHUB", "subjectPattern": "repo:example/app:*"},
 		}}, "must not contain"},
-		"a group with no update mask":          {"GroupService/UpdateGroup", map[string]any{"group": map[string]any{"name": "groups/dba@example.com", "title": "X"}}, "update_mask"},
-		"a database group with no update mask": {"DatabaseGroupService/UpdateDatabaseGroup", map[string]any{"databaseGroup": map[string]any{"name": "projects/hr/databaseGroups/all", "title": "X"}}, "update_mask"},
-		"a review config with no update mask":  {"ReviewConfigService/UpdateReviewConfig", map[string]any{"reviewConfig": map[string]any{"name": "reviewConfigs/main", "title": "X"}}, "update_mask"},
-		"a webhook with no update mask":        {"ProjectService/UpdateWebhook", map[string]any{"webhook": map[string]any{"name": "projects/hr/webhooks/w1", "title": "X"}}, "update_mask"},
-		"a chat app of no known kind":          {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/APP_IM", "value": map[string]any{"appIm": map[string]any{}}}, "updateMask": "value.app_im.irc"}, "invalid update mask"},
-		"an export folder with no SharePoint":  {"ProjectService/UpdateProject", export("https://example.sharepoint.com/sites/hr/Shared%20Documents/Exports"), "SharePoint is not configured"},
-		"an export folder that is not one":     {"ProjectService/UpdateProject", export("not a url"), "SharePoint"},
-		"a test email with no server":          {"SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": map[string]any{"from": "bb@example.com", "type": "SMTP"}}, "smtp config is nil"},
-		"a sign-in test with no settings":      {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "Okta", "type": "OIDC"}}, "OIDC configuration is required"},
+		"a group with no update mask":                    {"GroupService/UpdateGroup", map[string]any{"group": map[string]any{"name": "groups/dba@example.com", "title": "X"}}, "update_mask"},
+		"a database group with no update mask":           {"DatabaseGroupService/UpdateDatabaseGroup", map[string]any{"databaseGroup": map[string]any{"name": "projects/hr/databaseGroups/all", "title": "X"}}, "update_mask"},
+		"a review config with no update mask":            {"ReviewConfigService/UpdateReviewConfig", map[string]any{"reviewConfig": map[string]any{"name": "reviewConfigs/main", "title": "X"}}, "update_mask"},
+		"a webhook with no update mask":                  {"ProjectService/UpdateWebhook", map[string]any{"webhook": map[string]any{"name": "projects/hr/webhooks/w1", "title": "X"}}, "update_mask"},
+		"a chat app of no known kind":                    {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/APP_IM", "value": map[string]any{"appIm": map[string]any{}}}, "updateMask": "value.app_im.irc"}, "invalid update mask"},
+		"an export folder with no SharePoint":            {"ProjectService/UpdateProject", export("https://example.sharepoint.com/sites/hr/Shared%20Documents/Exports"), "SharePoint is not configured"},
+		"an export folder that is not one":               {"ProjectService/UpdateProject", export("not a url"), "SharePoint"},
+		"a test email with no server":                    {"SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": map[string]any{"from": "bb@example.com", "type": "SMTP"}}, "smtp config is nil"},
+		"a test of another mail server with no password": {"SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": otherMail}, "SMTP password is required"},
+		"another mail server with no password":           {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/EMAIL", "value": map[string]any{"email": otherMail}}, "updateMask": "value.email.smtp"}, "SMTP password is required"},
+		"a sign-in test with no settings":                {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "Okta", "type": "OIDC"}}, "OIDC configuration is required"},
 		"a sign-in test with no user mapping": {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "LDAP", "type": "LDAP", "config": map[string]any{"ldapConfig": map[string]any{
 			"host": "ldap.example.com", "port": 389, "bindDn": "cn=b", "bindPassword": "p", "baseDn": "dc=example", "userFilter": "(uid=%s)",
 		}}}}, "field_mapping.identifier"},
