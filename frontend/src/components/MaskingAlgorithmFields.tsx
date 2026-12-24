@@ -18,7 +18,6 @@ import {
   getMaskingType,
   type MaskingType,
 } from "@/lib/sensitive-data/components-utils";
-import { cn } from "@/lib/utils";
 import type { Algorithm } from "@/types/proto-es/v1/setting_service_pb";
 import {
   Algorithm_FullMaskSchema,
@@ -495,7 +494,7 @@ export function MaskingAlgorithmFields({
           aria-label={t(
             "settings.sensitive-data.algorithms.table.masking-type"
           )}
-          className="grid grid-cols-2 items-stretch gap-2"
+          className="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-2"
           disabled={disabled}
           value={maskingType}
           onValueChange={(value) =>
@@ -507,16 +506,11 @@ export function MaskingAlgorithmFields({
               key={opt.value}
               value={opt.value}
               disabled={disabled}
-              className={cn(
-                "rounded-sm border border-control-border px-3 py-2.5 select-none transition-colors",
-                "has-[>[role=radio]:not([data-checked])]:hover:bg-control-bg",
-                "has-[[data-checked]]:border-accent has-[[data-checked]]:bg-accent/10"
-              )}
+              card
+              aria-label={opt.label}
               contentClassName="flex min-w-0 flex-1 items-center gap-2"
             >
-              <span className="truncate font-medium text-main">
-                {opt.label}
-              </span>
+              <span className="min-w-0 font-medium text-main">{opt.label}</span>
               {opt.legacy && (
                 <Badge variant="attention" className="ml-auto shrink-0">
                   {t("settings.sensitive-data.algorithms.legacy")}

@@ -16,11 +16,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { ValidatedMessage } from "@/types";
 import type { SetupSource } from "./draft";
 import { FinishStatus, type SetupFinishFailure } from "./FinishStatus";
-import {
-  choiceCardClassName,
-  SetupNote,
-  SetupScreenFrame,
-} from "./SetupScreenFrame";
+import { SetupNote, SetupScreenFrame } from "./SetupScreenFrame";
 
 // The sample is single-use per workspace, and a server may not offer one.
 export type SampleOffer = "offered" | "used" | "unavailable";
@@ -218,9 +214,13 @@ export function ProjectScreen({
             {showSample && (
               <RadioGroupItem
                 value="sample"
-                className={choiceCardClassName(source === "sample")}
-                radioClassName="mt-0.5"
-                contentClassName="min-w-0"
+                card
+                aria-label={t("workspace-setup.project.sample.title")}
+                description={
+                  isSaaS
+                    ? t("workspace-setup.project.sample.description")
+                    : t("workspace-setup.project.sample.description-self-host")
+                }
               >
                 <div className="flex flex-wrap items-center gap-x-2 font-medium text-main">
                   {t("workspace-setup.project.sample.title")}
@@ -228,27 +228,16 @@ export function ProjectScreen({
                     {t("workspace-setup.project.sample.recommended")}
                   </Badge>
                 </div>
-                <div className="mt-1 text-control-light">
-                  {isSaaS
-                    ? t("workspace-setup.project.sample.description")
-                    : t("workspace-setup.project.sample.description-self-host")}
-                </div>
               </RadioGroupItem>
             )}
             <RadioGroupItem
               value="own"
-              className={choiceCardClassName(source === "own")}
-              radioClassName="mt-0.5"
-              contentClassName="min-w-0"
+              card
+              description={t("workspace-setup.project.own.description", {
+                project: projectLabel,
+              })}
             >
-              <div className="font-medium text-main">
-                {t("workspace-setup.project.own.title")}
-              </div>
-              <div className="mt-1 text-control-light">
-                {t("workspace-setup.project.own.description", {
-                  project: projectLabel,
-                })}
-              </div>
+              {t("workspace-setup.project.own.title")}
             </RadioGroupItem>
           </RadioGroup>
           {samplePrepared ? (

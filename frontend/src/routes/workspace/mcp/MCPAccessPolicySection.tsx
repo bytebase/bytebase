@@ -8,7 +8,6 @@ import {
   isMCPMode,
   isServingMode,
   MCP_CAPABILITY_CHOICES,
-  MCP_MODE_PRESENTATION,
   mcpModeKey,
 } from "@/components/mcp/mcpPolicy";
 import { PermissionGuard } from "@/components/PermissionGuard";
@@ -18,7 +17,6 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { settingNamePrefix } from "@/lib/resourceName";
-import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
@@ -372,52 +370,16 @@ export function MCPAccessPolicySection() {
                 }
               }}
             >
-              {MCP_CAPABILITY_CHOICES.map((capability) => {
-                const { icon: Icon } = MCP_MODE_PRESENTATION[capability];
-                const picked = pick === capability;
-                return (
-                  <RadioGroupItem
-                    key={capability}
-                    value={String(capability)}
-                    // The item wraps the whole card in a label, so without this
-                    // the radio's name absorbs the caption too.
-                    aria-label={modeLabel(capability)}
-                    className={cn(
-                      "h-full rounded-sm border px-3 py-2",
-                      "has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:focus-visible]:ring-offset-2",
-                      picked
-                        ? // Border, tint and ring are all color, and forced
-                          // colors resolves every one of them to the same
-                          // system value; the outline is what still separates
-                          // the selected card from the other two.
-                          "border-accent bg-accent/5 ring-1 ring-accent forced-colors:outline-2"
-                        : "border-control-border",
-                      !picked &&
-                        !saving &&
-                        "hover:border-accent/50 hover:bg-control-bg"
-                    )}
-                    contentClassName="flex min-w-0 items-center gap-x-2"
-                    // Hidden rather than placed: the card is the control, and
-                    // the label carries the focus ring for it.
-                    radioClassName="sr-only"
-                  >
-                    <Icon
-                      className={cn(
-                        "size-5 shrink-0",
-                        picked ? "text-accent" : "text-control-light"
-                      )}
-                    />
-                    <span className="flex min-w-0 flex-col">
-                      <span className="text-sm font-medium text-main">
-                        {modeLabel(capability)}
-                      </span>
-                      <span className="text-xs text-control-light">
-                        {t(mcpModeKey(capability, "caption"))}
-                      </span>
-                    </span>
-                  </RadioGroupItem>
-                );
-              })}
+              {MCP_CAPABILITY_CHOICES.map((capability) => (
+                <RadioGroupItem
+                  key={capability}
+                  value={String(capability)}
+                  card
+                  description={t(mcpModeKey(capability, "caption"))}
+                >
+                  {modeLabel(capability)}
+                </RadioGroupItem>
+              ))}
             </RadioGroup>
 
             {pick === undefined ? (

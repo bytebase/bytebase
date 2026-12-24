@@ -248,6 +248,7 @@ function ProviderConfigForm({
             <span className="text-error">*</span>
           </label>
           <RadioGroup
+            aria-label={t("settings.sso.form.authentication-style")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForOAuth2.authStyle)}
             onValueChange={(value) =>
@@ -259,31 +260,15 @@ function ProviderConfigForm({
           >
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_PARAMS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-parameters-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-parameters")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-parameters-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-parameters")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_HEADER)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-header-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-header")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-header-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-header")}
             </RadioGroupItem>
           </RadioGroup>
         </div>
@@ -388,6 +373,7 @@ function ProviderConfigForm({
             <span className="text-error">*</span>
           </label>
           <RadioGroup
+            aria-label={t("settings.sso.form.authentication-style")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForOIDC.authStyle)}
             onValueChange={(value) =>
@@ -399,31 +385,15 @@ function ProviderConfigForm({
           >
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_PARAMS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-parameters-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-parameters")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-parameters-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-parameters")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(OAuth2AuthStyle.IN_HEADER)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.in-header-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.in-header")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.in-header-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.in-header")}
             </RadioGroupItem>
           </RadioGroup>
         </div>
@@ -567,6 +537,7 @@ function ProviderConfigForm({
             <span className="text-error">*</span>
           </label>
           <RadioGroup
+            aria-label={t("settings.sso.form.security-protocol")}
             className="flex-col items-stretch gap-y-3"
             value={String(configForLDAP.securityProtocol)}
             onValueChange={(value) =>
@@ -582,45 +553,23 @@ function ProviderConfigForm({
               value={String(
                 LDAPIdentityProviderConfig_SecurityProtocol.START_TLS
               )}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.starttls-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.starttls")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.starttls-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.starttls")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(LDAPIdentityProviderConfig_SecurityProtocol.LDAPS)}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.ldaps-description")}
             >
-              <div>
-                <div className="font-medium">
-                  {t("settings.sso.form.ldaps")}
-                </div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.ldaps-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.ldaps")}
             </RadioGroupItem>
             <RadioGroupItem
               value={String(
                 LDAPIdentityProviderConfig_SecurityProtocol.SECURITY_PROTOCOL_UNSPECIFIED
               )}
-              className="items-start gap-x-3"
-              radioClassName="mt-1"
+              description={t("settings.sso.form.none-description")}
             >
-              <div>
-                <div className="font-medium">{t("settings.sso.form.none")}</div>
-                <div className="text-sm text-control-light">
-                  {t("settings.sso.form.none-description")}
-                </div>
-              </div>
+              {t("settings.sso.form.none")}
             </RadioGroupItem>
           </RadioGroup>
         </div>

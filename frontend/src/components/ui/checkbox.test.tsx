@@ -1,7 +1,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Checkbox } from "./checkbox";
+import { Checkbox, CheckboxLabel } from "./checkbox";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -38,6 +38,20 @@ const getCheckbox = (container: HTMLElement) => {
 describe("Checkbox", () => {
   afterEach(() => {
     document.body.innerHTML = "";
+  });
+
+  test("an acknowledgment starts unchecked and its label toggles it only once", () => {
+    const onCheckedChange = vi.fn();
+    const { container, unmount } = renderIntoContainer(
+      <CheckboxLabel checked={false} onCheckedChange={onCheckedChange}>
+        Proceed despite the listed warnings
+      </CheckboxLabel>
+    );
+    expect(getCheckbox(container)).toHaveAccessibleName("Proceed despite the listed warnings");
+    expect(getCheckbox(container)).toHaveAttribute("aria-checked", "false");
+    act(() => container.querySelector("label")!.click());
+    expect(onCheckedChange).toHaveBeenCalledExactlyOnceWith(true);
+    unmount();
   });
 
   test("renders unchecked by default", () => {

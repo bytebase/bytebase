@@ -77,6 +77,37 @@ describe("ProjectTable", () => {
     vi.clearAllMocks();
   });
 
+  test("selects only eligible rows on this page and never drops out-of-scope selections", () => {
+    const other = { ...project, name: "projects/other", title: "Other" };
+    const locked = { ...project, name: "projects/default", title: "Unassigned" };
+    const offPage = "projects/elsewhere";
+    const onSelectedChange = vi.fn();
+    const draw = (names: string[], rows = [project, other, locked]) => {
+      act(() => root.render(
+        <ProjectTable showSelection projectList={rows}
+          selectedProjectNames={names} onSelectedChange={onSelectedChange} />
+      ));
+      return within(container).getByRole("checkbox", {name:"common.select-all"});
+    };
+    const header = draw([offPage, locked.name]);
+    expect(header).toHaveAttribute("aria-checked", "false");
+    expect(within(container).getByRole("checkbox", {name:/Unassigned/})).toHaveAttribute("aria-disabled","true");
+    act(() => within(container).getByRole("checkbox", {name:/Sample Project/}).click());
+    expect(onSelectedChange).toHaveBeenCalledTimes(1);
+    draw(onSelectedChange.mock.calls[0][0]);
+    expect(header).toHaveAttribute("aria-checked", "mixed");
+    act(() => header.click());
+    expect(onSelectedChange).toHaveBeenLastCalledWith([offPage, locked.name, project.name, other.name]);
+    draw(onSelectedChange.mock.calls[1][0]);
+    expect(header).toHaveAttribute("aria-checked", "true");
+    act(() => header.click());
+    expect(onSelectedChange).toHaveBeenLastCalledWith([offPage, locked.name]);
+    const disabled = draw([offPage], [locked]);
+    expect(disabled).toHaveAttribute("aria-disabled","true");
+    act(() => disabled.click());
+    expect(onSelectedChange).toHaveBeenCalledTimes(3);
+  });
+
   test("renders project ID as text and title as a settings table link", () => {
     act(() => {
       root.render(<ProjectTable projectList={[project]} showActions />);

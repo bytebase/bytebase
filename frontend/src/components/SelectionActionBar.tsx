@@ -54,6 +54,8 @@ export interface SelectionActionBarProps {
    * the checkbox's checked vs. indeterminate state.
    */
   allSelected: boolean;
+  /** Override when the count includes selections outside the visible page. */
+  pageSelection?: { checked: boolean | "indeterminate"; disabled: boolean };
   /**
    * Toggles between "select every visible item" and "clear selection".
    * Called by the leading checkbox.
@@ -153,6 +155,7 @@ export function SelectionActionBar({
   count,
   label,
   allSelected,
+  pageSelection,
   onToggleSelectAll,
   actions,
   maxVisibleActions,
@@ -173,16 +176,16 @@ export function SelectionActionBar({
   const inlineActions = visibleActions.slice(0, maxVisible);
   const overflowActions = visibleActions.slice(maxVisible);
   const compact = density === "compact";
-  let checkboxState: boolean | "indeterminate" = false;
-  if (count > 0) {
-    checkboxState = allSelected ? true : "indeterminate";
-  }
+  const checkboxState =
+    pageSelection?.checked ??
+    (count > 0 ? allSelected || "indeterminate" : false);
   const showLabel = !hideLabel;
   const showSeparator =
     showLabel && (inlineActions.length > 0 || overflowActions.length > 0);
   const checkbox = (
     <Checkbox
-      aria-label={hideLabel ? label : undefined}
+      aria-label={hideLabel ? label : t("common.select-all")}
+      disabled={pageSelection?.disabled}
       checked={checkboxState}
       onCheckedChange={() => onToggleSelectAll()}
     />

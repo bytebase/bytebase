@@ -17,7 +17,7 @@ import {
   PermissionGuard,
   usePermissionCheck,
 } from "@/components/PermissionGuard";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxLabel } from "@/components/ui/checkbox";
 import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
@@ -410,8 +410,14 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                     </span>
                   }
                 >
-                  <div className="flex flex-col gap-y-3 wrap-anywhere">
-                    <div className="flex flex-wrap items-center gap-y-2">
+                  <div
+                    role="group"
+                    aria-label={t(
+                      "settings.general.workspace.password-restriction.self"
+                    )}
+                    className="flex flex-col gap-y-2 wrap-anywhere"
+                  >
+                    <label className="flex flex-wrap items-center gap-y-2">
                       <Input
                         type="number"
                         className="w-24 mr-2"
@@ -436,138 +442,130 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                           }
                         )}
                       </span>
-                    </div>
-                    <label className="flex items-center gap-x-2">
-                      <Checkbox
-                        checked={passwordState.requireNumber}
-                        disabled={disabled || !hasPasswordFeature}
-                        onCheckedChange={(checked) =>
-                          updatePasswordField({
-                            requireNumber: checked,
-                          })
-                        }
-                      />
+                    </label>
+                    <CheckboxLabel
+                      checked={passwordState.requireNumber}
+                      disabled={disabled || !hasPasswordFeature}
+                      onCheckedChange={(checked) =>
+                        updatePasswordField({
+                          requireNumber: checked,
+                        })
+                      }
+                    >
                       {t(
                         "settings.general.workspace.password-restriction.require-number"
                       )}
-                    </label>
-                    <label className="flex items-center gap-x-2">
-                      <Checkbox
-                        checked={passwordState.requireLetter}
-                        disabled={disabled || !hasPasswordFeature}
-                        onCheckedChange={(checked) =>
-                          updatePasswordField({
-                            requireLetter: checked,
-                          })
-                        }
-                      />
+                    </CheckboxLabel>
+                    <CheckboxLabel
+                      checked={passwordState.requireLetter}
+                      disabled={disabled || !hasPasswordFeature}
+                      onCheckedChange={(checked) =>
+                        updatePasswordField({
+                          requireLetter: checked,
+                        })
+                      }
+                    >
                       {t(
                         "settings.general.workspace.password-restriction.require-letter"
                       )}
-                    </label>
-                    <label className="flex items-center gap-x-2">
-                      <Checkbox
-                        checked={passwordState.requireUppercaseLetter}
-                        disabled={disabled || !hasPasswordFeature}
-                        onCheckedChange={(checked) =>
-                          updatePasswordField({
-                            requireUppercaseLetter: checked,
-                          })
-                        }
-                      />
+                    </CheckboxLabel>
+                    <CheckboxLabel
+                      checked={passwordState.requireUppercaseLetter}
+                      disabled={disabled || !hasPasswordFeature}
+                      onCheckedChange={(checked) =>
+                        updatePasswordField({
+                          requireUppercaseLetter: checked,
+                        })
+                      }
+                    >
                       {t(
                         "settings.general.workspace.password-restriction.require-uppercase-letter"
                       )}
-                    </label>
-                    <label className="flex items-center gap-x-2">
-                      <Checkbox
-                        checked={passwordState.requireSpecialCharacter}
-                        disabled={disabled || !hasPasswordFeature}
-                        onCheckedChange={(checked) =>
-                          updatePasswordField({
-                            requireSpecialCharacter: checked,
-                          })
-                        }
-                      />
+                    </CheckboxLabel>
+                    <CheckboxLabel
+                      checked={passwordState.requireSpecialCharacter}
+                      disabled={disabled || !hasPasswordFeature}
+                      onCheckedChange={(checked) =>
+                        updatePasswordField({
+                          requireSpecialCharacter: checked,
+                        })
+                      }
+                    >
                       {t(
                         "settings.general.workspace.password-restriction.require-special-character"
                       )}
-                    </label>
-                    <label className="flex items-center gap-x-2">
-                      <Checkbox
-                        checked={
-                          passwordState.requireResetPasswordForFirstLogin
-                        }
-                        disabled={disabled || !hasPasswordFeature}
-                        onCheckedChange={(checked) =>
-                          updatePasswordField({
-                            requireResetPasswordForFirstLogin: checked,
-                          })
-                        }
-                      />
+                    </CheckboxLabel>
+                    <CheckboxLabel
+                      checked={passwordState.requireResetPasswordForFirstLogin}
+                      disabled={disabled || !hasPasswordFeature}
+                      onCheckedChange={(checked) =>
+                        updatePasswordField({
+                          requireResetPasswordForFirstLogin: checked,
+                        })
+                      }
+                    >
                       {t(
                         "settings.general.workspace.password-restriction.require-reset-password-for-first-login"
                       )}
-                    </label>
-                    <label className="flex items-center gap-x-2">
-                      <Checkbox
-                        checked={!!passwordState.passwordRotation}
-                        disabled={disabled || !hasPasswordFeature}
-                        onCheckedChange={(checked) => {
-                          if (checked) {
-                            updatePasswordField({
-                              passwordRotation: create(DurationSchema, {
-                                seconds: BigInt(7 * 24 * 60 * 60),
-                                nanos: 0,
-                              }),
-                            });
-                          } else {
-                            setPasswordState((prev) => ({
-                              ...prev,
-                              passwordRotation: undefined,
-                            }));
-                          }
-                        }}
-                      />
-                      <span className="flex flex-wrap items-center gap-2">
+                    </CheckboxLabel>
+                    <CheckboxLabel
+                      checked={!!passwordState.passwordRotation}
+                      disabled={disabled || !hasPasswordFeature}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          updatePasswordField({
+                            passwordRotation: create(DurationSchema, {
+                              seconds: BigInt(7 * 24 * 60 * 60),
+                              nanos: 0,
+                            }),
+                          });
+                        } else {
+                          setPasswordState((prev) => ({
+                            ...prev,
+                            passwordRotation: undefined,
+                          }));
+                        }
+                      }}
+                    >
+                      {t(
+                        "settings.general.workspace.password-restriction.rotate"
+                      )}
+                    </CheckboxLabel>
+                    {passwordState.passwordRotation && (
+                      <label className="ml-6 flex flex-wrap items-center gap-2">
                         {
                           t(
                             "settings.general.workspace.password-restriction.password-rotation"
                           ).split("{{day}}")[0]
                         }
-                        {passwordState.passwordRotation ? (
-                          <Input
-                            type="number"
-                            className="w-24 mx-2"
-                            value={passwordRotationDays}
-                            min={1}
-                            disabled={disabled || !hasPasswordFeature}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              const val = parseInt(e.target.value, 10);
-                              updatePasswordField({
-                                passwordRotation: create(DurationSchema, {
-                                  seconds: BigInt(
-                                    (Number.isNaN(val) || val < 1 ? 1 : val) *
-                                      24 *
-                                      60 *
-                                      60
-                                  ),
-                                  nanos: 0,
-                                }),
-                              });
-                            }}
-                          />
-                        ) : (
-                          <span className="mx-1">N</span>
-                        )}
+                        <Input
+                          type="number"
+                          className="w-24"
+                          value={passwordRotationDays}
+                          min={1}
+                          disabled={disabled || !hasPasswordFeature}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10);
+                            updatePasswordField({
+                              passwordRotation: create(DurationSchema, {
+                                seconds: BigInt(
+                                  (Number.isNaN(val) || val < 1 ? 1 : val) *
+                                    24 *
+                                    60 *
+                                    60
+                                ),
+                                nanos: 0,
+                              }),
+                            });
+                          }}
+                        />
                         {
                           t(
                             "settings.general.workspace.password-restriction.password-rotation"
                           ).split("{{day}}")[1]
                         }
-                      </span>
-                    </label>
+                      </label>
+                    )}
                   </div>
                 </FormField>
 
@@ -720,6 +718,9 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                   }
                 />
                 <RadioGroup
+                  aria-label={t(
+                    "settings.general.workspace.refresh-token-duration.self"
+                  )}
                   className="gap-x-4"
                   value={tokenState.refreshTokenTimeFormat}
                   onValueChange={(value) =>

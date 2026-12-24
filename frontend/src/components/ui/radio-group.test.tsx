@@ -1,6 +1,6 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { RadioGroup, RadioGroupItem } from "./radio-group";
 
 (
@@ -33,6 +33,44 @@ const getRadio = (container: HTMLElement) => {
 describe("RadioGroupItem", () => {
   afterEach(() => {
     document.body.innerHTML = "";
+  });
+
+  test("the whole card selects once and exposes its caption and reason separately", () => {
+    const change = vi.fn();
+    const { container, unmount } = renderIntoContainer(
+      <RadioGroup aria-label="Access policy" defaultValue="off" onValueChange={change}>
+        <RadioGroupItem card value="off">Disabled</RadioGroupItem>
+        <RadioGroupItem card value="read" description="Explore and query">Read-only</RadioGroupItem>
+        <RadioGroupItem card value="write" disabled description="Administrator required">Read-write</RadioGroupItem>
+      </RadioGroup>
+    );
+    const [, read, write] = container.querySelectorAll<HTMLElement>('[role="radio"]');
+    expect(read).toHaveAccessibleName("Read-only");
+    expect(read).toHaveAccessibleDescription("Explore and query");
+    expect(write).toHaveAccessibleDescription("Administrator required");
+    const card = read!.closest("label")!;
+    expect(card).toHaveClass("rounded-sm", "p-3", "border");
+    expect(read).not.toHaveClass("sr-only");
+    act(() => card.click());
+    expect(read).toHaveAttribute("aria-checked", "true");
+    act(() => card.click());
+    act(() => write!.closest("label")!.click());
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(read).toHaveAttribute("aria-checked", "true");
+    unmount();
+  });
+
+  test("a disabled selection leaves the first enabled peer reachable by Tab", () => {
+    const { container, unmount } = renderIntoContainer(
+      <RadioGroup aria-label="Mode" defaultValue="locked">
+        <RadioGroupItem value="locked" disabled>Locked</RadioGroupItem>
+        <RadioGroupItem value="read">Read</RadioGroupItem>
+        <RadioGroupItem value="write">Write</RadioGroupItem>
+      </RadioGroup>
+    );
+    const radios = container.querySelectorAll<HTMLElement>('[role="radio"]');
+    expect([...radios].map((radio) => radio.tabIndex)).toEqual([-1, 0, -1]);
+    unmount();
   });
 
   test("prevents the radio control from shrinking in long option labels", () => {
@@ -68,7 +106,7 @@ describe("RadioGroupItem", () => {
     );
 
     expect(getRadio(container)).toHaveClass(
-      "border-control-outline", "data-[checked]:border-indicator", "focus-visible:ring-accent"
+      "border-control-outline", "data-[checked]:border-indicator", "focus-visible:ring-indicator"
     );
 
     unmount();

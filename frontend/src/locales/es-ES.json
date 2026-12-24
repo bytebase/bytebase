@@ -902,7 +902,6 @@
     "delete-resource-description": "Una vez que elimine \"{{name}}\", no habrá vuelta atrás. Por favor, esté seguro.",
     "deleted": "Eliminado",
     "description": "Descripción",
-    "deselect-all": "Deseleccionar todo",
     "detail": "Detalle",
     "detailed-guide": "guía detallada",
     "dingtalk": "DingTalk",
@@ -3255,7 +3254,7 @@
         "auto-rollout-after-approval": "el despliegue se crea automáticamente tras la aprobación",
         "blocked-by-rejection": "Bloqueado por la revisión rechazada — atiende los comentarios de arriba para continuar",
         "bypass-and-deploy": "Omitir y desplegar",
-        "confirm-acknowledge": "Omitir",
+        "confirm-acknowledge": "Entiendo que el despliegue continuará a pesar de las advertencias indicadas.",
         "confirm-bypass-title": "Esto omitirá:",
         "confirm-checks-failed_one": "{{count}} comprobación del plan fallida",
         "confirm-checks-failed_other": "{{count}} comprobaciones del plan fallidas",
@@ -4193,6 +4192,7 @@
           "require-reset-password-for-first-login": "Requerir que los usuarios restablezcan su contraseña después del primer inicio de sesión",
           "require-special-character": "Requiere que la contraseña contenga al menos un carácter especial",
           "require-uppercase-letter": "Requiere que la contraseña contenga al menos una letra mayúscula",
+          "rotate": "Exigir cambios periódicos de contraseña",
           "self": "Restricción de contraseña"
         },
         "product-improvement": {

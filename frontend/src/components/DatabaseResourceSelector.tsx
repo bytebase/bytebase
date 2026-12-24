@@ -26,7 +26,7 @@ import {
 import { DatabaseTargetDisplay } from "@/components/DatabaseTargetDisplay";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxLabel } from "@/components/ui/checkbox";
 import { normalizeInstanceName } from "@/lib/resourceName";
 import { useAppStore } from "@/stores/app";
 import type { DatabaseResource } from "@/types";
@@ -47,16 +47,19 @@ import {
 } from "@/utils";
 
 interface TableSelection {
+  allColumnsSelected?: boolean;
   wholeTableSelected: boolean;
   columns: Set<string>;
 }
 
 interface SchemaSelection {
+  allTablesSelected?: boolean;
   wholeSchemaSelected: boolean;
   tables: Map<string, TableSelection>;
 }
 
 interface DatabaseSelection {
+  allSchemasSelected?: boolean;
   wholeDatabaseSelected: boolean;
   schemas: Map<string, SchemaSelection>;
 }
@@ -395,13 +398,43 @@ export function DatabaseResourceSelector({
         tableEntry.wholeTableSelected = true;
       }
     }
+    // Derive the visual state from loaded descendants without turning
+    // explicit column or table grants into broader wildcard grants.
+    for (const [name, database] of map) {
+      const metadata = metadataMap.get(name);
+      if (!metadata || database.wholeDatabaseSelected) continue;
+      let selectedSchemas = 0;
+      for (const schema of metadata.schemas) {
+        const entry = database.schemas.get(schema.name);
+        if (!entry) continue;
+        if (!entry.wholeSchemaSelected) {
+          let selectedTables = 0;
+          for (const table of schema.tables) {
+            const target = entry.tables.get(table.name);
+            if (!target) continue;
+            target.allColumnsSelected =
+              includeColumns &&
+              table.columns.length > 0 &&
+              table.columns.every((column) => target.columns.has(column.name));
+            if (target.wholeTableSelected || target.allColumnsSelected)
+              selectedTables++;
+          }
+          entry.allTablesSelected =
+            selectedTables > 0 && selectedTables === schema.tables.length;
+        }
+        if (entry.wholeSchemaSelected || entry.allTablesSelected)
+          selectedSchemas++;
+      }
+      database.allSchemasSelected =
+        selectedSchemas > 0 && selectedSchemas === metadata.schemas.length;
+    }
     return map;
-  }, [value]);
+  }, [value, metadataMap, includeColumns]);
 
   const isDatabaseChecked = useCallback(
     (dbName: string): boolean => {
       const entry = selectedResourceMap.get(dbName);
-      return entry?.wholeDatabaseSelected === true;
+      return !!(entry?.wholeDatabaseSelected || entry?.allSchemasSelected);
     },
     [selectedResourceMap]
   );
@@ -421,7 +454,8 @@ export function DatabaseResourceSelector({
       const entry = selectedResourceMap.get(dbName);
       if (!entry) return false;
       if (entry.wholeDatabaseSelected) return true;
-      return entry.schemas.get(schemaName)?.wholeSchemaSelected === true;
+      const schema = entry.schemas.get(schemaName);
+      return !!(schema?.wholeSchemaSelected || schema?.allTablesSelected);
     },
     [selectedResourceMap]
   );
@@ -445,7 +479,8 @@ export function DatabaseResourceSelector({
       const schemaEntry = entry.schemas.get(schemaName);
       if (!schemaEntry) return false;
       if (schemaEntry.wholeSchemaSelected) return true;
-      return schemaEntry.tables.get(tableName)?.wholeTableSelected === true;
+      const table = schemaEntry.tables.get(tableName);
+      return !!(table?.wholeTableSelected || table?.allColumnsSelected);
     },
     [selectedResourceMap]
   );
@@ -849,24 +884,18 @@ export function DatabaseResourceSelector({
     return databases.every((db) => isDatabaseChecked(db.name));
   }, [databases, isDatabaseChecked]);
 
-  const toggleSelectAll = useCallback(() => {
-    if (isAllSelected) {
-      const filteredNames = new Set(databases.map((db) => db.name));
-      onChange(value.filter((r) => !filteredNames.has(r.databaseFullName)));
-    } else {
-      const existing = new Set(
-        value
-          .filter((r) => r.schema === undefined && !r.table)
-          .map((r) => r.databaseFullName)
-      );
-      const filteredNames = new Set(databases.map((db) => db.name));
-      const kept = value.filter((r) => !filteredNames.has(r.databaseFullName));
-      const toAdd = databases
-        .filter((db) => !existing.has(db.name))
-        .map((db) => ({ databaseFullName: db.name }));
-      onChange([...kept, ...toAdd]);
-    }
-  }, [isAllSelected, databases, value, onChange]);
+  const hasSelection = databases.some((db) => selectedResourceMap.has(db.name));
+  const toggleSelectAll = () => {
+    const visible = new Set(databases.map((db) => db.name));
+    const kept = value.filter(
+      (resource) => !visible.has(resource.databaseFullName)
+    );
+    onChange(
+      isAllSelected
+        ? kept
+        : [...kept, ...databases.map((db) => ({ databaseFullName: db.name }))]
+    );
+  };
 
   const removeResource = useCallback(
     (resource: DatabaseResource) => {
@@ -977,18 +1006,15 @@ export function DatabaseResourceSelector({
       <div className="flex" style={{ height: "min(24rem, 60vh)" }}>
         <div className="flex-1 flex flex-col border-r border-control-border min-w-0">
           <div className="flex items-center justify-between px-3 py-1.5 bg-control-bg border-b border-control-border text-xs text-control-light">
-            <Button
-              appearance="secondary"
-              size="xs"
-              type="button"
-              className="text-accent hover:underline cursor-pointer disabled:text-control-light disabled:no-underline disabled:cursor-not-allowed"
-              onClick={toggleSelectAll}
-              disabled={readonly}
+            <CheckboxLabel
+              checked={
+                isAllSelected ? true : hasSelection ? "indeterminate" : false
+              }
+              onCheckedChange={toggleSelectAll}
+              disabled={readonly || databases.length === 0}
             >
-              {isAllSelected
-                ? t("common.deselect-all")
-                : t("common.select-all")}
-            </Button>
+              {t("common.select-all")}
+            </CheckboxLabel>
             <span>
               {nextPageToken
                 ? `${databases.length}+`
@@ -1012,6 +1038,8 @@ export function DatabaseResourceSelector({
                       appearance="secondary"
                       size="xs"
                       type="button"
+                      aria-expanded={isExpanded}
+                      aria-label={db.name}
                       className="shrink-0 flex items-center justify-center text-control-light hover:text-control cursor-pointer"
                       onClick={() => toggleExpandDatabase(db.name)}
                     >
@@ -1021,8 +1049,7 @@ export function DatabaseResourceSelector({
                         <ChevronRight className="w-3.5 h-3.5" />
                       )}
                     </Button>
-                    <Checkbox
-                      className="shrink-0"
+                    <CheckboxLabel
                       disabled={readonly}
                       checked={
                         dbChecked
@@ -1032,13 +1059,16 @@ export function DatabaseResourceSelector({
                             : false
                       }
                       onCheckedChange={() => toggleDatabase(db)}
-                    />
-                    <DatabaseTargetDisplay
-                      database={db}
-                      keyword={searchParams.query}
-                      showEnvironment
-                      className="min-w-0"
-                    />
+                    >
+                      <span className="flex min-w-0 items-center gap-1">
+                        <DatabaseTargetDisplay
+                          database={db}
+                          keyword={searchParams.query}
+                          showEnvironment
+                          className="min-w-0"
+                        />
+                      </span>
+                    </CheckboxLabel>
                   </div>
                   {isExpanded && (
                     <div className="pl-6">
@@ -1076,6 +1106,8 @@ export function DatabaseResourceSelector({
                                     appearance="secondary"
                                     size="xs"
                                     type="button"
+                                    aria-expanded={schemaExpanded}
+                                    aria-label={schema.name}
                                     className="shrink-0 flex items-center justify-center text-control-light hover:text-control cursor-pointer"
                                     onClick={() =>
                                       toggleExpandSchema(schemaKey)
@@ -1087,8 +1119,7 @@ export function DatabaseResourceSelector({
                                       <ChevronRight className="w-3.5 h-3.5" />
                                     )}
                                   </Button>
-                                  <Checkbox
-                                    className="shrink-0"
+                                  <CheckboxLabel
                                     disabled={readonly}
                                     checked={
                                       schemaChecked
@@ -1100,11 +1131,14 @@ export function DatabaseResourceSelector({
                                     onCheckedChange={() =>
                                       toggleSchema(db.name, schema.name)
                                     }
-                                  />
-                                  <Layers className="w-3.5 h-3.5 text-control-light shrink-0" />
-                                  <span className="text-sm truncate">
-                                    {schema.name}
-                                  </span>
+                                  >
+                                    <span className="flex min-w-0 items-center gap-1">
+                                      <Layers className="w-3.5 h-3.5 text-control-light shrink-0" />
+                                      <span className="text-sm truncate">
+                                        {schema.name}
+                                      </span>
+                                    </span>
+                                  </CheckboxLabel>
                                 </div>
                                 {schemaExpanded && (
                                   <div className="pl-6">
@@ -1215,6 +1249,8 @@ function TableNode({
             appearance="secondary"
             size="xs"
             type="button"
+            aria-expanded={expanded}
+            aria-label={tableName}
             className="shrink-0 flex items-center justify-center text-control-light hover:text-control cursor-pointer"
             onClick={onToggleExpand}
           >
@@ -1227,14 +1263,16 @@ function TableNode({
         ) : (
           <span className="shrink-0 w-4" />
         )}
-        <Checkbox
-          className="shrink-0"
+        <CheckboxLabel
           disabled={readonly}
           checked={checked ? true : indeterminate ? "indeterminate" : false}
           onCheckedChange={() => onChange()}
-        />
-        <Table2 className="w-3.5 h-3.5 text-control-light shrink-0" />
-        <span className="text-sm truncate">{tableName}</span>
+        >
+          <span className="flex min-w-0 items-center gap-1">
+            <Table2 className="w-3.5 h-3.5 text-control-light shrink-0" />
+            <span className="text-sm truncate">{tableName}</span>
+          </span>
+        </CheckboxLabel>
       </div>
       {includeColumns && expanded && columns.length > 0 && (
         <div className="pl-6">
@@ -1244,14 +1282,16 @@ function TableNode({
               className="flex items-center gap-x-1 px-2 py-1 hover:bg-control-bg"
             >
               <span className="shrink-0 w-4" />
-              <Checkbox
-                className="shrink-0"
+              <CheckboxLabel
                 disabled={readonly}
                 checked={isColumnChecked(column.name)}
                 onCheckedChange={() => onColumnChange(column.name)}
-              />
-              <Columns3 className="w-3.5 h-3.5 text-control-light shrink-0" />
-              <span className="text-sm truncate">{column.name}</span>
+              >
+                <span className="flex min-w-0 items-center gap-1">
+                  <Columns3 className="w-3.5 h-3.5 text-control-light shrink-0" />
+                  <span className="text-sm truncate">{column.name}</span>
+                </span>
+              </CheckboxLabel>
             </div>
           ))}
         </div>

@@ -49,7 +49,7 @@ function Checkbox({
         "border-control-outline not-data-disabled:hover:border-indicator",
         "data-[checked]:bg-indicator data-[checked]:border-indicator",
         "data-[indeterminate]:bg-indicator data-[indeterminate]:border-indicator",
-        "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2",
+        "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         "data-disabled:cursor-not-allowed data-disabled:[&>span]:text-background",
         // Disabled + checked: render in a muted gray instead of the
         // accent so it reads as "locked-on". Base UI sets the
@@ -87,4 +87,17 @@ function Checkbox({
 }
 
 export type { CheckboxProps, CheckboxSize };
-export { Checkbox };
+
+function CheckboxLabel({
+  children,
+  ...props
+}: CheckboxProps & { children: React.ReactNode }) {
+  return (
+    <label className="flex min-w-0 cursor-pointer items-start gap-2 text-sm has-[[data-disabled]]:cursor-not-allowed">
+      <Checkbox {...props} className={cn("mt-0.5", props.className)} />
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+    </label>
+  );
+}
+
+export { Checkbox, CheckboxLabel };

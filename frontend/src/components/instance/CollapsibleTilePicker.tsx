@@ -118,7 +118,7 @@ export function CollapsibleTilePicker({
               collapse();
             }
           }}
-          className="grid w-full grid-cols-2 items-stretch gap-2 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))]"
+          className="grid w-full grid-cols-1 items-stretch gap-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]"
         >
           {children}
         </RadioGroup>
@@ -156,21 +156,12 @@ export function TileRadioItem({
       <RadioGroupItem
         value={value}
         disabled={disabled}
-        radioClassName="sr-only"
+        card
         contentClassName="flex min-w-0 flex-1 items-center gap-2"
-        className={cn(
-          "min-h-9 rounded-sm border border-control-border px-3 py-2 select-none",
-          "transition-[color,background-color,border-color,box-shadow,transform] duration-150 ease-out motion-reduce:transition-none",
-          "has-[>[role=radio]:not([data-checked]):not([data-disabled])]:hover:border-accent/50 has-[>[role=radio]:not([data-checked]):not([data-disabled])]:hover:bg-control-bg",
-          "has-[>[role=radio]:not([data-disabled])]:active:scale-[0.98] motion-reduce:active:scale-100",
-          "has-[[data-checked]]:border-accent has-[[data-checked]]:bg-accent/5 has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-inset has-[[data-checked]]:ring-accent",
-          "has-[[role=radio]:focus-visible]:ring-2 has-[[role=radio]:focus-visible]:ring-accent has-[[role=radio]:focus-visible]:ring-offset-2",
-          "has-[>[data-disabled]]:opacity-50",
-          className
-        )}
+        className={cn("min-h-9", className)}
       >
         {icon}
-        <span className="truncate font-medium text-main">{children}</span>
+        <span className="min-w-0 font-medium text-main">{children}</span>
       </RadioGroupItem>
     </div>
   );
