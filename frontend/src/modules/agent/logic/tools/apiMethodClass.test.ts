@@ -105,6 +105,10 @@ describe("apiCallNeedsConfirmation", () => {
 
   it.each([
     "RolloutService/GetTaskRunSession",
+    "SavedQueryService/GetSavedQuery",
+    "SavedQueryService/GetSavedQueryPolicy",
+    "SavedQueryService/SearchSavedQueries",
+    "SavedQueryService/SearchSavedQueryFolders",
     "SettingService/GetSetting",
     "SettingService/ListSettings",
   ])("requires confirmation for %s despite its READ class", (operationId) => {

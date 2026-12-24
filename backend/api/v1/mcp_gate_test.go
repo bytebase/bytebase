@@ -1445,6 +1445,25 @@ func TestMCPGateFallsBackToGenericWording(t *testing.T) {
 	})
 }
 
+func TestMCPGateSendsNobodyToAConsoleListThatDoesNotExist(t *testing.T) {
+	t.Parallel()
+	for reason, inConsole := range map[v1pb.MCPDenialReason]bool{
+		v1pb.MCPDenialReason_READS_OTHER_USERS_SQL: false,
+		v1pb.MCPDenialReason_MANAGES_BILLING:       true,
+	} {
+		got := invokeMCPGate(t, readWriteCeiling(), &common.AuthContext{
+			MCPMethodClass: v1pb.MCPMethodClass_EXCLUDED, MCPDenialReason: reason,
+		}, v1connect.SavedQueryServiceListSavedQueriesProcedure, &v1pb.ListSavedQueriesRequest{})
+		require.Error(t, got.err)
+		if inConsole {
+			require.Contains(t, got.err.Error(), mcpConsoleWayOut)
+			continue
+		}
+		require.NotContains(t, got.err.Error(), mcpConsoleWayOut)
+		require.Contains(t, got.err.Error(), "SearchSavedQueries")
+	}
+}
+
 // TestMCPGateFailsClosedWithoutAnAuthContext pins that the gate does not guess.
 func TestMCPGateFailsClosedWithoutAnAuthContext(t *testing.T) {
 	t.Parallel()

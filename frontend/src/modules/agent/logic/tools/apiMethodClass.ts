@@ -140,14 +140,19 @@ export const getApiMethodClass = (
 // GetSetting, ListSettings, GetPolicy, and ListPolicies are READ because the MCP gate narrows
 // access and the handlers strip masking MD5 salts only for MCP sessions. This
 // agent calls with the console session, which reaches neither, so it asks
-// first, as it does for Query. It also asks before GetTaskRunSession, which shows
-// the live queries of the database.
+// first, as it does for Query. The saved query reads leave out other people's
+// unshared ones only for MCP sessions too. It also asks before GetTaskRunSession,
+// which shows the live queries of the database.
 export const apiCallNeedsConfirmation = (operationId: string): boolean => {
   const path = getEndpointPath(operationId);
   return (
     !path ||
     path === "/bytebase.v1.SQLService/Query" ||
     path === "/bytebase.v1.RolloutService/GetTaskRunSession" ||
+    path === "/bytebase.v1.SavedQueryService/GetSavedQuery" ||
+    path === "/bytebase.v1.SavedQueryService/GetSavedQueryPolicy" ||
+    path === "/bytebase.v1.SavedQueryService/SearchSavedQueries" ||
+    path === "/bytebase.v1.SavedQueryService/SearchSavedQueryFolders" ||
     path === "/bytebase.v1.SettingService/GetSetting" ||
     path === "/bytebase.v1.SettingService/ListSettings" ||
     path === "/bytebase.v1.OrgPolicyService/GetPolicy" ||

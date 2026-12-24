@@ -1688,7 +1688,9 @@ func TestAdministerWorkspaceCountsActivationsTogetherBeforeItAsks(t *testing.T) 
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	res := w.administer(t, user, update, batch(set("pg1", false), set("pg2", true), set("pg3", true)))
 	require.False(t, res.IsError, resultText(t, res))
-	require.Equal(t, "pg2,pg3", w.one(t, `SELECT string_agg(resource_id, ',' ORDER BY resource_id) FROM instance WHERE (metadata->>'activation')::boolean`))
+	res = w.administer(t, user, update, batch(set("pg2", false), set("pg1", true)))
+	require.False(t, res.IsError, "an update may use what an earlier one frees: %s", resultText(t, res))
+	require.Equal(t, "pg1,pg3", w.one(t, `SELECT string_agg(resource_id, ',' ORDER BY resource_id) FROM instance WHERE (metadata->>'activation')::boolean`))
 }
 
 func neonImport(environment string, ids ...string) map[string]any {

@@ -120,3 +120,13 @@ func MCPDenialSentence(class v1pb.MCPMethodClass, reason v1pb.MCPDenialReason) s
 	}
 	return reasonExcludedClass
 }
+
+// MCPDenialWayOut is what to do instead of a method refused for this reason, or
+// "" when the user can do it in the console.
+func MCPDenialWayOut(reason v1pb.MCPDenialReason) string {
+	if reason == v1pb.MCPDenialReason_READS_OTHER_USERS_SQL {
+		return "The console has no such list either. SearchQueryHistories returns the user's own queries, " +
+			"SearchSavedQueries their own saved queries and the ones shared with them, and SearchAuditLogs what people ran"
+	}
+	return ""
+}

@@ -70,6 +70,6 @@ func TestRefusedEndpointsAreNotAdvertised(t *testing.T) {
 }
 
 func refused(path string) bool {
-	_, ok := mcpRefusal(path)
+	_, _, ok := mcpRefusal(path)
 	return ok
 }

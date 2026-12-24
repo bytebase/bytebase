@@ -484,8 +484,6 @@ func TestAdministerIdentityRefusesBeforeAsking(t *testing.T) {
 	}
 }
 
-// A shorter identity ID is advised only when one gets a form. The question's
-// rows alone do not tell: the repository's line needs rows too.
 // The form promises a role, so it is asked only if both writes can be made.
 func TestAdministerIdentityChecksTheGrantBeforeAsking(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -517,6 +515,8 @@ func TestAdministerIdentityChecksTheGrantBeforeAsking(t *testing.T) {
 	require.True(t, proto.Equal(sentPolicy(grants[0]), mock.grantChecks[0]), "the grant is checked as it is made")
 }
 
+// A shorter identity ID is advised only when one gets a form. The question's
+// rows alone do not tell: the repository's line needs rows too.
 func TestAdministerIdentityOffersAShorterIDOnlyWhenOneFits(t *testing.T) {
 	repository := func(path int) string {
 		return "repo:" + strings.Repeat("o", 39) + "/" + strings.Repeat("r", path-40) + ":*"

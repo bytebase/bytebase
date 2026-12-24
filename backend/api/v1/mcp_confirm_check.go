@@ -75,6 +75,18 @@ var (
 	})
 )
 
+// checkBatchedInstanceUpdate passes over the limits, the last check of the save:
+// BatchUpdateInstances counts its items together, and one item may free what
+// another uses.
+func checkBatchedInstanceUpdate(ctx context.Context, f *mcpForms, request proto.Message) error {
+	err := checkInstanceUpdate(ctx, f, request)
+	var limit *store.CapacityError
+	if errors.As(err, &limit) {
+		return errChecksPassed
+	}
+	return err
+}
+
 // mcpSaveChecks holds the check of every method with a form.
 var mcpSaveChecks = map[string]mcpSaveCheck{
 	v1connect.ProjectServiceCreateProjectProcedure: checkOf(func(f *mcpForms) func(context.Context, *v1pb.CreateProjectRequest) (*v1pb.Project, error) {
@@ -123,7 +135,7 @@ var mcpSaveChecks = map[string]mcpSaveCheck{
 	}),
 	v1connect.InstanceServiceBatchUpdateInstancesProcedure: eachItem(checkOf(func(f *mcpForms) func(context.Context, *v1pb.BatchUpdateInstancesRequest) (*v1pb.BatchUpdateInstancesResponse, error) {
 		return f.instances.BatchUpdateInstances
-	}), checkInstanceUpdate),
+	}), checkBatchedInstanceUpdate),
 
 	v1connect.DatabaseServiceUpdateDatabaseProcedure: checkDatabaseUpdate,
 	v1connect.DatabaseServiceBatchUpdateDatabasesProcedure: eachItem(checkOf(func(f *mcpForms) func(context.Context, *v1pb.BatchUpdateDatabasesRequest) (*v1pb.BatchUpdateDatabasesResponse, error) {

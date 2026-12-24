@@ -131,9 +131,9 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
   read. This holds for every form that saves a setting or a resource, whichever tool shows it.
   The checks before the form are the save's own: the save runs up to its first write, or its write
   is rolled back, so the two cannot differ. A request that saves several things is checked as a
-  whole: its items count together against a limit, and a tool that makes a second write checks that
-  one too. Only a check that contacts another server, such as a chat app's credentials, waits for the
-  answer.
+  whole: its items count together against a limit, in their order, so one may use what an earlier one
+  frees, and a tool that makes a second write checks that one too. Only a check that contacts another
+  server, such as a chat app's credentials, waits for the answer.
 - **W12 A "no" ends the call.** The answer is read before the request is sent again, since what asked
   a moment ago may no longer ask. The result then points to nothing that would make the change.
 
@@ -832,7 +832,8 @@ The user's own permission decides which log they read, `bb.auditLogs.search` or
   under selected projects, an allowed project's log can show what a batch did in a project left out.
 
 The console has no page that lists other people's query history or their unshared saved queries, so
-by decision 25 MCP shows neither. The three methods that list them stay refused. The methods for one
+by decision 25 MCP shows neither. The three methods that list them stay refused, and the refusal
+names the reads that MCP does serve instead of sending the user to the console. The methods for one
 saved query, and the search, answer an MCP session only about the user's own saved queries and those
 shared with them or with a group of theirs. An unshared one is not found, as for a user without the
 role. Without this, `bb.savedQueries.get` on the project, which its owner has, would show them all.
@@ -917,7 +918,7 @@ happens unseen.
 - **A confirmation is not a limit.** The user's own client answers the form. An admin who wants no
   agent to do something uses Read-only now, and Customized later.
 - **Upgrade.** The plan says an upgrade changes nothing by itself, and this is an exception. A
-  Read-write workspace gains every action here, and a Read-only one gains the fifteen reads, on
+  Read-write workspace gains every action here, and a Read-only one gains the 13 reads, on
   connections already approved, unless a connection is itself Read only. Until Customized, Read-only
   is the only way to refuse the writes. Running a rollout starts to ask, so an agent that works
   alone waits there until an admin lets people skip it. The release note says both. During a rolling
@@ -956,9 +957,10 @@ One pull request, by the plan's rule. It changes:
   page changes as above.
 - **In-console agent.** It runs every READ method without asking, through the user's own session,
   where MCP's narrowing does not apply. `apiCallNeedsConfirmation` in
-  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains two exceptions: for
-  `ListSettings`, as it has for `GetSetting`, and for `GetTaskRunSession`, which it asked about
-  before this pull request. The other new reads return the same to both.
+  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains six exceptions: for
+  `ListSettings`, as it has for `GetSetting`; for `GetTaskRunSession`, which it asked about before
+  this pull request; and for `GetSavedQuery`, `GetSavedQueryPolicy`, `SearchSavedQueries` and
+  `SearchSavedQueryFolders`, which leave out other people's unshared queries only over MCP. The other new reads return the same to both.
 - **Allowed projects.** [mcp-allowed-projects.md](mcp-allowed-projects.md) says that `UpdateSetting`
   over MCP changes only the approval rules, and that MCP refuses a rollout with no issue. It gains
   the new entries.

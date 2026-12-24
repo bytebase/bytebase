@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -162,15 +163,16 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, procedure stri
 			"MCP method classification unavailable: no auth context")
 	}
 
+	wayOut := cmp.Or(auth.MCPDenialWayOut(authCtx.MCPDenialReason), mcpConsoleWayOut)
 	switch authCtx.MCPMethodClass {
 	case v1pb.MCPMethodClass_FORBIDDEN:
 		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
 			"%s is not available to MCP sessions because %s. %s",
-			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut)
+			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), wayOut)
 	case v1pb.MCPMethodClass_EXCLUDED:
 		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
 			"%s is served by no MCP capability ceiling because %s. %s",
-			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut)
+			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), wayOut)
 	case v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE:
 	default:
 		return ctx, true, connect.Errorf(connect.CodePermissionDenied,

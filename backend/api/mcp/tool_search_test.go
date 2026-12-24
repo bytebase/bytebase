@@ -353,6 +353,20 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 		require.NotContains(t, text, "Unknown operationId")
 	})
 
+	t.Run("a list the console does not have either is not sent there", func(t *testing.T) {
+		for _, input := range []SearchInput{
+			{OperationID: "SavedQueryService/ListSavedQueries"},
+			{OperationID: "QueryHistoryService/ListQueryHistories"},
+			{Service: "SavedQueryService"},
+		} {
+			text := searchText(t, s, input)
+			require.Contains(t, text, "The console has no such list either")
+			require.Contains(t, text, "SearchSavedQueries")
+			require.NotContains(t, text, mcpUnavailableWayOut)
+		}
+		require.Contains(t, searchText(t, s, SearchInput{Service: "SubscriptionService"}), billing+". "+mcpUnavailableWayOut)
+	})
+
 	t.Run("the setting read names the one setting it leaves out", func(t *testing.T) {
 		detail := searchText(t, s, SearchInput{OperationID: "SettingService/GetSetting"})
 		require.Contains(t, detail, "every setting but the MCP access policy")
@@ -433,4 +447,24 @@ func TestSearchAPIShowsBytesAsBase64(t *testing.T) {
 	text := searchText(t, s, SearchInput{Schema: "Release.File"})
 	require.Contains(t, text, `"statement": string (base64-encoded bytes)`)
 	require.Contains(t, text, `"path": string //`, "other strings keep their plain type")
+}
+
+func TestSearchAPIShowsEveryFieldOfAOneof(t *testing.T) {
+	s := newSearchServer(t)
+	for _, tc := range []struct {
+		schema string
+		want   []string
+	}{
+		{"ImportInstancesRequest", []string{`"neonCredential": bytebase.v1.NeonCredential`, `"imports": array<bytebase.v1.InstanceImport> (required)`}},
+		// These have no field outside the oneof.
+		{"IdentityProviderConfig", []string{`"ldapConfig": bytebase.v1.LDAPIdentityProviderConfig`, `"oidcConfig": bytebase.v1.OIDCIdentityProviderConfig`, `"oauth2Config": bytebase.v1.OAuth2IdentityProviderConfig (oneof)`}},
+		{"SettingValue", []string{`"semanticType": bytebase.v1.SemanticTypeSetting`, `"workspaceProfile": bytebase.v1.WorkspaceProfileSetting`}},
+	} {
+		text := searchText(t, s, SearchInput{Schema: tc.schema})
+		for _, want := range tc.want {
+			require.Contains(t, text, want, tc.schema)
+		}
+	}
+	require.Contains(t, searchText(t, s, SearchInput{OperationID: "InstanceService/ImportInstances"}), `"neonCredential": bytebase.v1.NeonCredential`)
+	require.Contains(t, searchText(t, s, SearchInput{Schema: "Instance"}), `"state": bytebase.v1.State`, "a field names its type")
 }

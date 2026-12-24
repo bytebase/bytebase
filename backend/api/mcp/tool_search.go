@@ -118,14 +118,13 @@ func (s *Server) formatService(service string) string {
 	switch {
 	case len(endpoints) > 0 && len(unavailable) > 0:
 		return s.formatEndpoints(endpoints) + "## Not available over MCP\n\n" +
-			"These exist in Bytebase, but no MCP session can call them, whatever the user's permissions. " +
-			mcpUnavailableWayOut + "\n\n" + formatRefusals(unavailable)
+			"These exist in Bytebase, but no MCP session can call them, whatever the user's permissions.\n\n" +
+			formatRefusals(unavailable)
 	case len(endpoints) > 0:
 		return s.formatEndpoints(endpoints)
 	case len(unavailable) > 0:
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "%s is not available over MCP: no MCP session can call its operations, whatever the user's permissions. %s\n\n",
-			service, mcpUnavailableWayOut)
+		fmt.Fprintf(&sb, "%s is not available over MCP: no MCP session can call its operations, whatever the user's permissions.\n\n", service)
 		if description := s.describeService(service); description != "" {
 			fmt.Fprintf(&sb, "%s: %s\n\n", service, description)
 		}
@@ -161,13 +160,15 @@ func formatRefusals(endpoints []*EndpointInfo) string {
 	var sb strings.Builder
 	for _, reason := range refusalReasons(endpoints) {
 		var operations []string
+		var wayOut string
 		for _, ep := range endpoints {
 			if ep.Refusal == reason {
 				operations = append(operations, ep.Service+"/"+ep.Method)
+				wayOut = ep.RefusalWayOut
 			}
 		}
 		slices.Sort(operations)
-		fmt.Fprintf(&sb, "- %s: refused because %s.\n", strings.Join(operations, ", "), reason)
+		fmt.Fprintf(&sb, "- %s: refused because %s. %s\n", strings.Join(operations, ", "), reason, wayOut)
 	}
 	return sb.String()
 }
@@ -279,7 +280,7 @@ func (s *Server) formatEndpointDetail(operationID string) string {
 
 	if ep.Refusal != "" {
 		fmt.Fprintf(&sb, "Not available over MCP: no MCP session can call this operation, whatever the user's permissions, because %s. %s\n",
-			ep.Refusal, mcpUnavailableWayOut)
+			ep.Refusal, ep.RefusalWayOut)
 		return sb.String()
 	}
 
@@ -352,6 +353,9 @@ func (*Server) formatProperty(sb *strings.Builder, prop PropertyInfo) {
 	required := ""
 	if prop.Required {
 		required = " (required)"
+	}
+	if prop.OneOf {
+		required += " (oneof)"
 	}
 
 	desc := ""
