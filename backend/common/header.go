@@ -1,3 +1,4 @@
+//nolint:revive
 package common
 
 // HeaderReader reads request headers. An [net/http.Header] and a Connect call's
