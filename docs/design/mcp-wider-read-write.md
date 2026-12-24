@@ -3,7 +3,7 @@
 Status: implemented in this pull request · 2026-12-23 · part of the [MCP enhancement
 plan](https://github.com/bytebase/bytebase/pull/22430), pull request 17
 
-MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 69 of them, so that
+MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 71 of them, so that
 an agent can do what its user may do in the console, except six groups of actions and the MCP
 access policy. A risky action asks the user to confirm first.** 32 methods stay refused.
 
