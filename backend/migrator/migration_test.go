@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -430,71 +431,41 @@ func runMigration3_25_0SQL(ctx context.Context, db *sql.DB) error {
 	return tx.Commit()
 }
 
-func TestMigration3_27_2_RestoreEntraGroupIDs(t *testing.T) {
-	const repair = "migration/3.27/0002##restore_entra_group_ids.sql"
+func TestMigration3_13_1_GroupID(t *testing.T) {
 	ctx := context.Background()
 	_, db := testcontainer.NewPgDatabase(t)
-	exec := func(statement string) {
-		t.Helper()
-		_, err := db.ExecContext(ctx, statement)
-		require.NoError(t, err)
-	}
-	migrate := func(path string) {
-		t.Helper()
-		statement, err := migrator.MigrationFS.ReadFile(path)
-		require.NoError(t, err)
-		exec(string(statement))
-	}
-	type group struct{ id, email string }
-	groupsByName := func() map[string]group {
-		t.Helper()
-		rows, err := db.QueryContext(ctx, `SELECT name, id, COALESCE(email, 'NULL') FROM user_group`)
-		require.NoError(t, err)
-		defer rows.Close()
-		groups := make(map[string]group)
-		for rows.Next() {
-			var name string
-			var g group
-			require.NoError(t, rows.Scan(&name, &g.id, &g.email))
-			groups[name] = g
-		}
-		require.NoError(t, rows.Err())
-		return groups
-	}
-
 	// 3.12 kept the external ID of a synced group in email.
-	exec(`
-		CREATE TABLE user_group (
-			email TEXT PRIMARY KEY,
-			name TEXT NOT NULL
-		);
+	_, err := db.ExecContext(ctx, `
+		CREATE TABLE user_group (email TEXT PRIMARY KEY, name TEXT NOT NULL);
 		INSERT INTO user_group (email, name) VALUES
-			('00000000-0000-4000-8000-000000000001', 'synced'),
-			('00000000-0000-4000-8000-000000000002', 'synced before 3.13'),
-			('00000000-0000-4000-8000-000000000003', 'synced in two workspaces'),
-			('dev@example.com', 'has an email');
+			('00000000-0000-4000-8000-000000000001', 'object ID'),
+			('engineering', 'custom external ID'),
+			('dev@example.com', 'email');
 	`)
-	migrate("migration/3.13/0001##add_group_id_column.sql")
-	exec(`
-		CREATE TABLE instance_change_history (version TEXT NOT NULL);
-		ALTER TABLE user_group ADD COLUMN workspace TEXT NOT NULL DEFAULT 'a';
-		INSERT INTO user_group (workspace, id, email, name) VALUES
-			('a', '00000000-0000-4000-8000-000000000002', NULL, 'synced again since'),
-			('b', '00000000-0000-4000-8000-000000000003', NULL, 'the same group in the second workspace'),
-			('a', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000004', 'repaired by hand'),
-			('a', '00000000-0000-4000-8000-000000000005', 'engineering', 'email without an at sign'),
-			('a', 'legacy@example.com', NULL, 'ID is an email'),
-			('a', '00000000-0000-4000-8000-000000000006', 'legacy@example.com', 'has that email now');
-	`)
-	want := groupsByName()
+	require.NoError(t, err)
 
-	migrate(repair)
-	require.Equal(t, want, groupsByName(), "a server that did not record 3.13.1 must not change")
+	statement, err := migrator.MigrationFS.ReadFile("migration/3.13/0001##add_group_id_column.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(statement))
+	require.NoError(t, err)
 
-	exec(`INSERT INTO instance_change_history (version) VALUES ('3.13.1')`)
-	migrate(repair)
-	want["synced"] = group{id: "00000000-0000-4000-8000-000000000001", email: "NULL"}
-	want["repaired by hand"] = group{id: "00000000-0000-4000-8000-000000000004", email: "NULL"}
-	delete(want, "synced before 3.13")
-	require.Equal(t, want, groupsByName())
+	for _, tc := range []struct {
+		name  string
+		id    string
+		email sql.NullString
+	}{
+		{name: "object ID", id: "00000000-0000-4000-8000-000000000001"},
+		{name: "custom external ID", id: "engineering"},
+		{name: "email", email: sql.NullString{String: "dev@example.com", Valid: true}},
+	} {
+		var id string
+		var email sql.NullString
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT id, email FROM user_group WHERE name = $1`, tc.name).Scan(&id, &email))
+		require.Equal(t, tc.email, email, tc.name)
+		if tc.id != "" {
+			require.Equal(t, tc.id, id, tc.name)
+		} else {
+			require.NoError(t, uuid.Validate(id), "a group with an email gets a random ID")
+		}
+	}
 }

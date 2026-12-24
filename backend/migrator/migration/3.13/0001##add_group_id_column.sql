@@ -1,22 +1,7 @@
 -- Add id column with UUID default for new rows
 ALTER TABLE user_group ADD COLUMN IF NOT EXISTS id TEXT DEFAULT gen_random_uuid()::text;
 
--- Backfill existing rows:
--- 1. If email doesn't contain '@', it's likely an Azure object ID (legacy mapping: objectId -> externalId -> email)
---    Move the value to id column and set email to NULL
--- 2. Otherwise, generate a new UUID for id
-UPDATE user_group SET
-    id = CASE
-        WHEN email IS NOT NULL AND email NOT LIKE '%@%' THEN email
-        ELSE gen_random_uuid()::text
-    END,
-    email = CASE
-        WHEN email IS NOT NULL AND email NOT LIKE '%@%' THEN NULL
-        ELSE email
-    END
-WHERE id IS NULL OR id = '';
-
--- Set NOT NULL constraint after backfill
+-- Set NOT NULL constraint
 ALTER TABLE user_group ALTER COLUMN id SET NOT NULL;
 
 -- Drop the primary key constraint on email if it exists
@@ -35,6 +20,10 @@ END $$;
 
 -- Make email nullable
 ALTER TABLE user_group ALTER COLUMN email DROP NOT NULL;
+
+-- An email without '@' is the external ID of a synced group, by default its Entra object ID. Such a
+-- group is looked up by id, so replace the random id that the column default gave it.
+UPDATE user_group SET id = email, email = NULL WHERE email NOT LIKE '%@%';
 
 -- Create unique index on email (only for non-null values)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_group_unique_email ON user_group(email) WHERE email IS NOT NULL;
