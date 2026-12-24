@@ -119,23 +119,26 @@ func (s *Store) ListTaskRunLogs(ctx context.Context, projectID string, taskRunUI
 }
 
 // PurgeExpiredCommandLogs permanently deletes the statement and transaction
-// entries in the logs of some finished task runs that are older than their
-// workspace's log retention period, and marks those task runs. It returns how
-// many it marked, which is 0 once none are left. Concurrent calls skip each
-// other's task runs.
-func (s *Store) PurgeExpiredCommandLogs(ctx context.Context) (int64, error) {
-	// The age is compared as an interval, because subtracting a very long period
-	// from now() is out of range and would fail the query for every workspace.
-	expired := qb.Q().Space(`
-		SELECT task_run.project, task_run.id
-		FROM task_run
-		JOIN project ON project.resource_id = task_run.project
-		JOIN setting ON setting.workspace = project.workspace AND setting.name = ?
-		WHERE task_run.status IN (?, ?, ?)
-			AND task_run.payload->'commandLogPurged' IS NULL
-			AND (setting.value->>'taskRunLogRetentionDays')::INTEGER > 0
-			AND now() - task_run.updated_at > make_interval(days => (setting.value->>'taskRunLogRetentionDays')::INTEGER)
-	`, storepb.SettingName_WORKSPACE_PROFILE.String(),
+// entries in the logs of some finished task runs that are older than the log
+// retention period, and marks those task runs. The period is systemRetentionDays
+// for every workspace, or each workspace's own setting when that is 0. It
+// returns how many it marked, which is 0 once none are left. Concurrent calls
+// skip each other's task runs.
+func (s *Store) PurgeExpiredCommandLogs(ctx context.Context, systemRetentionDays int32) (int64, error) {
+	expired := qb.Q().Space("SELECT task_run.project, task_run.id FROM task_run")
+	if systemRetentionDays > 0 {
+		expired.Space("WHERE now() - task_run.updated_at > make_interval(days => ?)", systemRetentionDays)
+	} else {
+		// The age is compared as an interval, because subtracting a very long period
+		// from now() is out of range and would fail the query for every workspace.
+		expired.Space(`
+			JOIN project ON project.resource_id = task_run.project
+			JOIN setting ON setting.workspace = project.workspace AND setting.name = ?
+			WHERE (setting.value->>'taskRunLogRetentionDays')::INTEGER > 0
+				AND now() - task_run.updated_at > make_interval(days => (setting.value->>'taskRunLogRetentionDays')::INTEGER)
+		`, storepb.SettingName_WORKSPACE_PROFILE.String())
+	}
+	expired.Space("AND task_run.status IN (?, ?, ?) AND task_run.payload->'commandLogPurged' IS NULL",
 		storepb.TaskRun_DONE.String(), storepb.TaskRun_FAILED.String(), storepb.TaskRun_CANCELED.String())
 
 	projectIDs, taskRunUIDs, err := s.listTaskRunKeys(ctx, qb.Q().Space("? LIMIT ?", expired, commandLogPurgeListSize))

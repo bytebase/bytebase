@@ -283,7 +283,7 @@ func TestTaskRunLogRetentionKeepsRollback(t *testing.T) {
 	`, projectID, taskRunUID)
 	require.NoError(t, err)
 	updateTime := onlyTaskRun(ctx, t, ctl, rollout).UpdateTime.AsTime()
-	_, err = metadata.PurgeExpiredCommandLogs(ctx)
+	_, err = metadata.PurgeExpiredCommandLogs(ctx, 0)
 	require.NoError(t, err)
 
 	after := taskRunLog(ctx, t, ctl, taskRun)

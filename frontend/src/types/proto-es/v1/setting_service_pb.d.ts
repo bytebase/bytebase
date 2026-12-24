@@ -756,7 +756,8 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   /**
    * The number of days to keep the executed statements in the logs of
    * finished task runs. Older ones are deleted permanently, including those
-   * logged before this was set. 0 keeps them forever.
+   * logged before this was set. 0 keeps them forever. It cannot be changed on
+   * Bytebase Cloud, which ignores it and keeps them for 90 days.
    *
    * @generated from field: int32 task_run_log_retention_days = 28;
    */

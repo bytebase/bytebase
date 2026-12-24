@@ -742,7 +742,7 @@ type WorkspaceProfileSetting struct {
 	DirectorySyncTokenHash string `protobuf:"bytes,27,opt,name=directory_sync_token_hash,json=directorySyncTokenHash,proto3" json:"directory_sync_token_hash,omitempty"`
 	// The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
 	// TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task
-	// runs. 0 keeps them forever.
+	// runs. 0 keeps them forever. Bytebase Cloud ignores it.
 	TaskRunLogRetentionDays int32 `protobuf:"varint,28,opt,name=task_run_log_retention_days,json=taskRunLogRetentionDays,proto3" json:"task_run_log_retention_days,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
