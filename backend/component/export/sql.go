@@ -149,7 +149,7 @@ func literalWriter(engine storepb.Engine) (omnianalysis.LiteralWriter, error) {
 }
 
 func sqlLiteral(writer omnianalysis.LiteralWriter, value *v1pb.RowValue) (string, error) {
-	if text, quoted, ok := scalarText(value); ok {
+	if text, quoted, ok := valueText(value); ok {
 		if quoted {
 			return writer.StringLiteral(text)
 		}
@@ -160,8 +160,6 @@ func sqlLiteral(writer omnianalysis.LiteralWriter, value *v1pb.RowValue) (string
 		return writer.BytesLiteral(kind.BytesValue), nil
 	case *v1pb.RowValue_NullValue:
 		return "NULL", nil
-	case *v1pb.RowValue_ValueValue:
-		return structText(kind.ValueValue), nil
 	default:
 		return "", nil
 	}

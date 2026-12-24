@@ -209,7 +209,7 @@ func (e *jsonEncoder) writeValue(value *v1pb.RowValue) error {
 	case *v1pb.RowValue_BytesValue:
 		return e.writeBase64(kind.BytesValue)
 	case *v1pb.RowValue_ValueValue:
-		return e.writeString(kind.ValueValue.String())
+		return e.writeString(structuredText(kind.ValueValue))
 	case *v1pb.RowValue_StringValue:
 		return e.writeString(kind.StringValue)
 	case *v1pb.RowValue_TimestampValue:

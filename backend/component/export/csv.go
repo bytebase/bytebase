@@ -4,13 +4,9 @@ import (
 	"bufio"
 	"encoding/hex"
 	"io"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	"google.golang.org/protobuf/types/known/structpb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
@@ -138,8 +134,7 @@ func (e *csvEncoder) writeCell(value *v1pb.RowValue) error {
 		}
 		return e.bw.WriteByte('"')
 	case *v1pb.RowValue_ValueValue:
-		_, err := e.bw.WriteString(structText(kind.ValueValue))
-		return err
+		return writeCSVQuoted(e.bw, structuredText(kind.ValueValue))
 	default:
 		return nil
 	}
@@ -176,30 +171,4 @@ func writeCSVQuoted(bw *bufio.Writer, s string) error {
 		s = s[idx+1:]
 	}
 	return bw.WriteByte('"')
-}
-
-func structText(value *structpb.Value) string {
-	switch kind := value.GetKind().(type) {
-	case *structpb.Value_StringValue:
-		return `"` + kind.StringValue + `"`
-	case *structpb.Value_NumberValue:
-		return strconv.FormatFloat(kind.NumberValue, 'f', -1, 64)
-	case *structpb.Value_BoolValue:
-		return strconv.FormatBool(kind.BoolValue)
-	case *structpb.Value_ListValue:
-		var items []string
-		for _, item := range kind.ListValue.GetValues() {
-			items = append(items, structText(item))
-		}
-		return `"[` + strings.Join(items, ",") + `]"`
-	case *structpb.Value_StructValue:
-		fields := kind.StructValue.GetFields()
-		var items []string
-		for _, key := range slices.Sorted(maps.Keys(fields)) {
-			items = append(items, key+":"+structText(fields[key]))
-		}
-		return `"` + strings.Join(items, ",") + `"`
-	default:
-		return ""
-	}
 }
