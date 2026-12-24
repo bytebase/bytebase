@@ -265,13 +265,11 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 //     and then talks to the token URL the caller supplied. The secret leaves on
 //     the caller's chosen wire; nothing comes back in the body, which is why
 //     the response assertions above cannot be the test for it.
-//   - TestEmailSetting is that method's twin, found by sweeping for the shape
-//     rather than by being reported: it substitutes the stored SMTP password
-//     the same way (setting_service.go, `smtp.Password == ""`) and then
-//     authenticates to the host and port the caller named. SMTP is not
-//     incidental infrastructure here — it is the channel that delivers password
-//     resets and email login codes, which is the credential-reset flow #21152
-//     already put out of an agent's reach.
+//   - TestEmailSetting sends the stored SMTP password when the request omits
+//     it, though only to the server it was saved for (setting_service.go,
+//     fillStoredSMTPPassword). SMTP is not incidental infrastructure here — it
+//     is the channel that delivers password resets and email login codes, which
+//     is the credential-reset flow #21152 already put out of an agent's reach.
 //
 // The reads of both services stay served on purpose, and this test pins that:
 // every read conversion blanks the secrets, and ListIdentityProviders is the

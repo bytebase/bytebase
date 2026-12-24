@@ -405,11 +405,8 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 				if newSMTP == nil {
 					return nil, connect.NewError(connect.CodeInvalidArgument, "smtp config is required when updating smtp")
 				}
-				// Preserve existing password if new password is empty.
-				if newSMTP.Password == "" {
-					if oldSMTP := oldEmailSetting.GetSmtp(); oldSMTP != nil {
-						newSMTP.Password = oldSMTP.Password
-					}
+				if err := fillStoredSMTPPassword(newSMTP, oldEmailSetting.GetSmtp()); err != nil {
+					return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 				}
 				oldEmailSetting.Config = &storepb.EmailSetting_Smtp{Smtp: newSMTP}
 			default:
@@ -1135,6 +1132,10 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 					return featureAccessError(err)
 				}
 			}
+		case "value.workspace_profile.enable_metric_collection":
+			if s.profile.SaaS {
+				return connect.NewError(connect.CodeInvalidArgument, "the enable_metric_collection cannot be changed in SaaS mode")
+			}
 		case "value.workspace_profile.watermark":
 			if payload.Watermark {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_WATERMARK); err != nil {
@@ -1146,6 +1147,9 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 				return featureAccessError(err)
 			}
 		case "value.workspace_profile.password_restriction":
+			if s.profile.SaaS {
+				return connect.NewError(connect.CodeInvalidArgument, "the password_restriction cannot be changed in SaaS mode")
+			}
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS); err != nil {
 				return featureAccessError(err)
 			}
@@ -1251,19 +1255,26 @@ func mergeWorkspaceProfilePaths(request *v1pb.UpdateSettingRequest, payload *sto
 
 // TestEmailSetting sends a test email using the provided config.
 func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEmailSettingRequest) (*v1pb.TestEmailSettingResponse, error) {
+	if s.profile.SaaS {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email setting cannot be tested in SaaS mode")
+	}
 	emailSetting := convertEmailSetting(req.EmailSetting)
 	if emailSetting == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "email_setting is required")
 	}
 
-	// Substitute stored password if not provided.
 	if smtp := emailSetting.GetSmtp(); smtp != nil && smtp.Password == "" {
-		workspaceID := common.GetWorkspaceIDFromContext(ctx)
-		if existing, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_EMAIL); err == nil && existing != nil {
-			if oldEmail, ok := existing.Value.(*storepb.EmailSetting); ok {
-				if oldSMTP := oldEmail.GetSmtp(); oldSMTP != nil {
-					smtp.Password = oldSMTP.Password
-				}
+		existing, err := s.store.GetSetting(ctx, common.GetWorkspaceIDFromContext(ctx), storepb.SettingName_EMAIL)
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get email setting: %v", err).WithCause(err)
+		}
+		if existing != nil {
+			stored, ok := existing.Value.(*storepb.EmailSetting)
+			if !ok {
+				return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", storepb.SettingName_EMAIL)
+			}
+			if err := fillStoredSMTPPassword(smtp, stored.GetSmtp()); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
 		}
 	}
@@ -1291,6 +1302,22 @@ func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEma
 	return &v1pb.TestEmailSettingResponse{
 		Success: true,
 	}, nil
+}
+
+// fillStoredSMTPPassword completes a request that omits the password, which the
+// API never returns. The stored password goes only to the server, account and
+// encryption it was saved for, so a caller cannot have it sent elsewhere.
+func fillStoredSMTPPassword(requested, stored *storepb.EmailSetting_SMTPConfig) error {
+	if requested.Password != "" || stored.GetPassword() == "" || requested.Authentication == storepb.EmailSetting_SMTPConfig_AUTHENTICATION_NONE {
+		return nil
+	}
+	saved := proto.CloneOf(stored)
+	saved.Password = ""
+	if !proto.Equal(saved, requested) {
+		return errors.New("the SMTP password is required when the SMTP config differs from the saved one")
+	}
+	requested.Password = stored.Password
+	return nil
 }
 
 func (s *SettingService) checkSettingPermission(ctx context.Context, perm permission.Permission) error {

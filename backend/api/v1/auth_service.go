@@ -541,7 +541,7 @@ func (s *AuthService) clearSessionAndSetCookies(ctx context.Context, info *conne
 	}
 	origin := info.RequestHeader().Get("Origin")
 	respHeaders := info.ResponseHeader()
-	respHeaders.Add(setCookieHeader, auth.GetTokenCookie(ctx, s.store, s.licenseService, workspaceID, origin, "").String())
+	respHeaders.Add(setCookieHeader, auth.GetTokenCookie(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID, origin, "").String())
 	respHeaders.Add(setCookieHeader, auth.GetRefreshTokenCookie(origin, "", 0).String())
 }
 
@@ -1087,7 +1087,7 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 		}
 		sessionExpiresAt := oldStored.ExpiresAt
 		if sessionExpiresAt.IsZero() {
-			sessionExpiresAt = time.Now().Add(auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, workspaceID))
+			sessionExpiresAt = time.Now().Add(auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID))
 		}
 
 		if err := s.issueSessionCookies(ctx, info.ResponseHeader(), info.RequestHeader().Get("Origin"), user.Email, workspaceID, token, sessionExpiresAt); err != nil {
@@ -1117,7 +1117,7 @@ func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo,
 
 	if web {
 		// A fresh session: the refresh token gets the full refresh duration.
-		d := auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, workspaceID)
+		d := auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
 		if err := s.issueSessionCookies(ctx, info.ResponseHeader(), info.RequestHeader().Get("Origin"), user.Email, workspaceID, token, time.Now().Add(d)); err != nil {
 			return nil, err
 		}
@@ -1154,7 +1154,7 @@ func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo,
 // The refresh cookie lives until that same expiry (its max age truncates to
 // whole seconds).
 func (s *AuthService) issueSessionCookies(ctx context.Context, respHeader *connect.Header, origin, userEmail, workspaceID, accessToken string, refreshExpiresAt time.Time) error {
-	respHeader.Add(setCookieHeader, auth.GetTokenCookie(ctx, s.store, s.licenseService, workspaceID, origin, accessToken).String())
+	respHeader.Add(setCookieHeader, auth.GetTokenCookie(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID, origin, accessToken).String())
 	refreshToken, err := auth.GenerateOpaqueToken()
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
@@ -1292,6 +1292,7 @@ func getAccountRestriction(
 		restriction.DisallowSignup = true
 		restriction.DisallowPasswordSignin = true
 		restriction.AllowEmailCodeSignin = true
+		restriction.PasswordRestriction = defaultPasswordRestriction
 	}
 
 	if !restriction.DisallowPasswordSignin {
