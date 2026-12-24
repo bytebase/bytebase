@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/action/world"
@@ -122,10 +122,8 @@ func TestCustomHeadersAreSentOnLoginRequest(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(client.close)
-	refreshToken := getTokenRefresher(client.httpClient, "sa@example.com", "secret", "https://example.com")
 
-	_, err = refreshToken(t.Context())
-	require.Error(t, err)
+	require.Error(t, client.signIn(t.Context()))
 }
 
 func TestNewClientDoesNotMutateProvidedHTTPClientTransport(t *testing.T) {

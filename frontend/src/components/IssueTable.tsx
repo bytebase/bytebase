@@ -571,7 +571,7 @@ export function useIssueSearchScopeOptions(
           render: () => (
             <div className="flex items-center gap-x-2">
               <div
-                className="size-4 rounded-sm"
+                className="size-4 rounded-xs"
                 style={{
                   backgroundColor: label.color
                     ? colorToHex(label.color)
@@ -751,7 +751,7 @@ export const IssueListItem = memo(function IssueListItem({
                     className="inline-flex items-center gap-x-1 px-1.5 py-0.5 rounded-xs text-xs whitespace-nowrap border shrink-0"
                   >
                     <span
-                      className="size-2.5 rounded-sm shrink-0"
+                      className="size-2.5 rounded-xs shrink-0"
                       style={{
                         backgroundColor: label.color
                           ? colorToHex(label.color)
@@ -1084,7 +1084,7 @@ export function BatchIssueStatusActionDrawer({
             </div>
             <Textarea
               size="md"
-              className="w-full border border-control-border rounded-sm px-3 py-2 text-sm focus:outline-none focus:border-accent min-h-[6rem] resize-y"
+              className="min-h-[6rem] resize-y"
               value={comment}
               placeholder={t("issue.leave-a-comment")}
               onChange={(e) => setComment(e.target.value)}

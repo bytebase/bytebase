@@ -12,7 +12,6 @@ import (
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -27,14 +26,14 @@ import (
 // applies to.
 func countRows(ctx context.Context, t *testing.T, ctl *controller, database, table string) int {
 	t.Helper()
-	resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{
+	resp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{
 		Name:      database,
 		Statement: fmt.Sprintf("SELECT count(*) FROM %s", table),
-	}))
+	})
 	require.NoError(t, err)
-	require.Len(t, resp.Msg.Results, 1)
-	require.Empty(t, resp.Msg.Results[0].Error)
-	value := resp.Msg.Results[0].Rows[0].Values[0]
+	require.Len(t, resp.Results, 1)
+	require.Empty(t, resp.Results[0].Error)
+	value := resp.Results[0].Rows[0].Values[0]
 	if s := value.GetStringValue(); s != "" {
 		n, err := strconv.Atoi(s)
 		require.NoError(t, err)
@@ -54,7 +53,7 @@ func TestMCPQueryDatabaseRoutesWritesAsWrites(t *testing.T) {
 	pg := provisionPgInstance(t)
 	_, err := pg.GetDB().Exec("CREATE ROLE mcp_write_ro LOGIN PASSWORD 'mcp_write_ro_password'")
 	a.NoError(err)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("mcp-write"),
 		Instance: &v1pb.Instance{
 			Title:       "MCP write",
@@ -63,14 +62,14 @@ func TestMCPQueryDatabaseRoutesWritesAsWrites(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{pg.adminDataSource()},
 		},
-	}))
+	})
 	a.NoError(err)
 	const databaseName = "mcpwritedb"
-	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp.Msg, nil, databaseName, "postgres"))
-	database := fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, databaseName)
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: database}))
+	a.NoError(ctl.createDatabase(ctx, ctl.project, instanceResp, nil, databaseName, "postgres"))
+	database := fmt.Sprintf("%s/databases/%s", instanceResp.Name, databaseName)
+	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: database})
 	a.NoError(err)
-	ctl.changeDatabase(ctx, t, ctl.project, databaseResp.Msg, `CREATE TABLE employee(id INT PRIMARY KEY, name TEXT); INSERT INTO employee VALUES (1, 'Bytebase');`)
+	ctl.changeDatabase(ctx, t, ctl.project, databaseResp, `CREATE TABLE employee(id INT PRIMARY KEY, name TEXT); INSERT INTO employee VALUES (1, 'Bytebase');`)
 
 	grants, err := sql.Open("pgx", fmt.Sprintf("postgresql://postgres:root-password@%s:%s/%s?sslmode=disable", pg.GetHost(), pg.GetPort(), databaseName))
 	a.NoError(err)
@@ -83,8 +82,8 @@ func TestMCPQueryDatabaseRoutesWritesAsWrites(t *testing.T) {
 		_, err = grants.Exec(statement)
 		a.NoError(err)
 	}
-	_, err = ctl.instanceServiceClient.AddDataSource(ctx, connect.NewRequest(&v1pb.AddDataSourceRequest{
-		Name: instanceResp.Msg.Name,
+	_, err = ctl.instanceServiceClient.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
+		Name: instanceResp.Name,
 		DataSource: &v1pb.DataSource{
 			Id:       "readonly",
 			Type:     v1pb.DataSourceType_READ_ONLY,
@@ -93,17 +92,17 @@ func TestMCPQueryDatabaseRoutesWritesAsWrites(t *testing.T) {
 			Username: "mcp_write_ro",
 			Password: "mcp_write_ro_password",
 		},
-	}))
+	})
 	a.NoError(err)
 	workspaceID, err := getStore(t, ctl.server).GetWorkspaceID(ctx)
 	a.NoError(err)
-	_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 		Parent: common.FormatWorkspace(workspaceID),
 		Policy: &v1pb.Policy{
 			Type:   v1pb.PolicyType_DATA_QUERY,
 			Policy: &v1pb.Policy_QueryDataPolicy{QueryDataPolicy: &v1pb.QueryDataPolicy{AllowAdminDataSource: true}},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
@@ -272,10 +271,10 @@ func TestMCPExportRunsOnlyReads(t *testing.T) {
 	a.Contains(refused.Error, "exports only statements Bytebase can show are reads")
 	a.Equal(1, countRows(ctx, t, ctl, database.Name, "employee"))
 
-	_, err := ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+	_, err := ctl.sqlServiceClient.Export(ctx, &v1pb.ExportRequest{
 		Name:      database.Name,
 		Statement: "SET @n = 1; SELECT id FROM employee",
 		Format:    v1pb.ExportFormat_JSON,
-	}))
+	})
 	a.NoError(err, "the console still exports a request the verdict cannot show is a read")
 }

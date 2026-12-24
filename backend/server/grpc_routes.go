@@ -3,26 +3,24 @@ package server
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"connectrpc.com/connect"
-	"connectrpc.com/grpcreflect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/grpcreflect/v2"
 	"connectrpc.com/validate"
 	grpcruntime "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/labstack/echo/v5"
-	"github.com/pkg/errors"
 	"github.com/tmc/grpc-websocket-proxy/wsproxy"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
-	"github.com/bytebase/bytebase/backend/common/log"
-	"github.com/bytebase/bytebase/backend/common/stacktrace"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
@@ -35,6 +33,10 @@ import (
 	"github.com/bytebase/bytebase/backend/runner/schemasync"
 	"github.com/bytebase/bytebase/backend/store"
 )
+
+// unlimitedRead lifts Connect's 4 MiB limit on a request message, which a sheet
+// or a release can exceed.
+var unlimitedRead = connecthttp.WithReadMaxBytes(0)
 
 func configureGrpcRouters(
 	ctx context.Context,
@@ -83,7 +85,7 @@ func configureGrpcRouters(
 		grpcruntime.WithRoutingErrorHandler(func(ctx context.Context, sm *grpcruntime.ServeMux, m grpcruntime.Marshaler, w http.ResponseWriter, r *http.Request, httpStatus int) {
 			err := &grpcruntime.HTTPStatusError{
 				HTTPStatus: httpStatus,
-				Err:        connect.NewError(connect.CodeNotFound, errors.Errorf("gateway routing error %d: request method %v, URI %v", httpStatus, r.Method, r.RequestURI)),
+				Err:        connect.Errorf(connect.CodeNotFound, "gateway routing error %d: request method %v, URI %v", httpStatus, r.Method, r.RequestURI),
 			}
 			grpcruntime.DefaultHTTPErrorHandler(ctx, sm, m, w, r, err)
 		}),
@@ -122,76 +124,61 @@ func configureGrpcRouters(
 	savedQueryService := apiv1.NewSavedQueryService(stores, iamManager)
 	workspaceService := apiv1.NewWorkspaceService(stores, iamManager, profile, licenseService, authService)
 
-	onPanic := func(_ context.Context, s connect.Spec, _ http.Header, p any) error {
-		stack := stacktrace.TakeStacktrace(20 /* n */, 5 /* skip */)
-		// keep a multiline stack
-		slog.Error("v1 server panic error", "method", s.Procedure, log.BBError(errors.Errorf("error: %v\n%s", p, stack)))
-		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	// registerServices registers every v1 service on server. Called twice: once
+	// for the public chain and once for the internal MCP chain — same service
+	// instances, different interceptors.
+	registerServices := func(server *connect.Server) {
+		v1connect.RegisterAIServiceHandler(server, aiService)
+		v1connect.RegisterAccessGrantServiceHandler(server, accessGrantService)
+		v1connect.RegisterActuatorServiceHandler(server, actuatorService)
+		v1connect.RegisterAuditLogServiceHandler(server, auditLogService)
+		v1connect.RegisterAuthServiceHandler(server, authService)
+		v1connect.RegisterCelServiceHandler(server, celService)
+		v1connect.RegisterChangelogServiceHandler(server, changelogService)
+		v1connect.RegisterDatabaseCatalogServiceHandler(server, databaseCatalogService)
+		v1connect.RegisterDatabaseGroupServiceHandler(server, databaseGroupService)
+		v1connect.RegisterDatabaseServiceHandler(server, databaseService)
+		v1connect.RegisterGroupServiceHandler(server, groupService)
+		v1connect.RegisterIdentityProviderServiceHandler(server, identityProviderService)
+		v1connect.RegisterInstanceRoleServiceHandler(server, instanceRoleService)
+		v1connect.RegisterInstanceServiceHandler(server, instanceService)
+		v1connect.RegisterIssueServiceHandler(server, issueService)
+		v1connect.RegisterOrgPolicyServiceHandler(server, orgPolicyService)
+		v1connect.RegisterPlanServiceHandler(server, planService)
+		v1connect.RegisterProjectServiceHandler(server, projectService)
+		v1connect.RegisterQueryHistoryServiceHandler(server, queryHistoryService)
+		v1connect.RegisterReleaseServiceHandler(server, releaseService)
+		v1connect.RegisterReviewConfigServiceHandler(server, reviewConfigService)
+		v1connect.RegisterRevisionServiceHandler(server, revisionService)
+		v1connect.RegisterRoleServiceHandler(server, roleService)
+		v1connect.RegisterRolloutServiceHandler(server, rolloutService)
+		v1connect.RegisterSettingServiceHandler(server, settingService)
+		v1connect.RegisterSheetServiceHandler(server, sheetService)
+		v1connect.RegisterSQLServiceHandler(server, sqlService)
+		v1connect.RegisterSubscriptionServiceHandler(server, subscriptionService)
+		v1connect.RegisterUserServiceHandler(server, userService)
+		v1connect.RegisterServiceAccountServiceHandler(server, serviceAccountService)
+		v1connect.RegisterWorkloadIdentityServiceHandler(server, workloadIdentityService)
+		v1connect.RegisterSavedQueryServiceHandler(server, savedQueryService)
+		v1connect.RegisterWorkspaceServiceHandler(server, workspaceService)
 	}
 
-	// Create validation interceptor.
-	validateInterceptor := validate.NewInterceptor()
+	validateInterceptor := validate.NewServerInterceptor()
 
 	// The first-listed interceptor is outermost. Audit wraps ACL, so a call ACL
 	// refuses is still streamed to the stdout audit log. Auth stays outside
-	// audit: it populates the identity and workspace every row needs. ACL stays
-	// last on both chains, because its admission is what the audit interceptor
-	// reads as the call reaching its handler.
-	handlerOpts := connect.WithHandlerOptions(
-		connect.WithRecover(onPanic),
-		connect.WithInterceptors(
-			validateInterceptor,
-			auth.New(stores, secret, licenseService, bus, profile),
-			apiv1.NewAuditInterceptor(stores, secret, profile),
-			apiv1.NewACLInterceptor(stores, secret, iamManager, profile),
-		),
+	// audit: it populates the identity and workspace every row needs. Validation
+	// stays inside audit, so the row of a refused call keeps a request that is
+	// also invalid. ACL stays last on both chains, because its admission is what
+	// the audit interceptor reads as the call reaching its handler.
+	connectServer := connect.NewServer(
+		apiv1.ErrorInterceptor,
+		auth.New(stores, secret, licenseService, bus, profile).Intercept,
+		apiv1.NewAuditInterceptor(stores, secret, profile).Intercept,
+		validateInterceptor,
+		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
 	)
-
-	// registerServiceHandlers builds one connect handler per v1 service with the
-	// given interceptor chain. Called twice: once for the public chain and once
-	// for the internal MCP chain — same service instances, different auth.
-	registerServiceHandlers := func(opts connect.HandlerOption) map[string]http.Handler {
-		handlers := make(map[string]http.Handler)
-		add := func(path string, handler http.Handler) {
-			handlers[path] = handler
-		}
-		add(v1connect.NewAIServiceHandler(aiService, opts))
-		add(v1connect.NewAccessGrantServiceHandler(accessGrantService, opts))
-		add(v1connect.NewActuatorServiceHandler(actuatorService, opts))
-		add(v1connect.NewAuditLogServiceHandler(auditLogService, opts))
-		add(v1connect.NewAuthServiceHandler(authService, opts))
-		add(v1connect.NewCelServiceHandler(celService, opts))
-		add(v1connect.NewChangelogServiceHandler(changelogService, opts))
-		add(v1connect.NewDatabaseCatalogServiceHandler(databaseCatalogService, opts))
-		add(v1connect.NewDatabaseGroupServiceHandler(databaseGroupService, opts))
-		add(v1connect.NewDatabaseServiceHandler(databaseService, opts))
-		add(v1connect.NewGroupServiceHandler(groupService, opts))
-		add(v1connect.NewIdentityProviderServiceHandler(identityProviderService, opts))
-		add(v1connect.NewInstanceRoleServiceHandler(instanceRoleService, opts))
-		add(v1connect.NewInstanceServiceHandler(instanceService, opts))
-		add(v1connect.NewIssueServiceHandler(issueService, opts))
-		add(v1connect.NewOrgPolicyServiceHandler(orgPolicyService, opts))
-		add(v1connect.NewPlanServiceHandler(planService, opts))
-		add(v1connect.NewProjectServiceHandler(projectService, opts))
-		add(v1connect.NewQueryHistoryServiceHandler(queryHistoryService, opts))
-		add(v1connect.NewReleaseServiceHandler(releaseService, opts))
-		add(v1connect.NewReviewConfigServiceHandler(reviewConfigService, opts))
-		add(v1connect.NewRevisionServiceHandler(revisionService, opts))
-		add(v1connect.NewRoleServiceHandler(roleService, opts))
-		add(v1connect.NewRolloutServiceHandler(rolloutService, opts))
-		add(v1connect.NewSettingServiceHandler(settingService, opts))
-		add(v1connect.NewSheetServiceHandler(sheetService, opts))
-		add(v1connect.NewSQLServiceHandler(sqlService, opts))
-		add(v1connect.NewSubscriptionServiceHandler(subscriptionService, opts))
-		add(v1connect.NewUserServiceHandler(userService, opts))
-		add(v1connect.NewServiceAccountServiceHandler(serviceAccountService, opts))
-		add(v1connect.NewWorkloadIdentityServiceHandler(workloadIdentityService, opts))
-		add(v1connect.NewSavedQueryServiceHandler(savedQueryService, opts))
-		add(v1connect.NewWorkspaceServiceHandler(workspaceService, opts))
-		return handlers
-	}
-
-	connectHandlers := registerServiceHandlers(handlerOpts)
+	registerServices(connectServer)
 
 	// The internal MCP handler chain: the same service handlers behind an auth
 	// interceptor that accepts ONLY the delegated credential minted at the /mcp
@@ -205,63 +192,24 @@ func configureGrpcRouters(
 	// limit, which sit inside audit, so their refusals are streamed like ACL's,
 	// and outside ACL, because they refuse whatever the caller's RBAC would have
 	// allowed. The limit reads the setting the gate stamps.
-	internalHandlerOpts := connect.WithHandlerOptions(
-		connect.WithRecover(onPanic),
-		connect.WithInterceptors(
-			validateInterceptor,
-			auth.NewInternalMCPAuthInterceptor(stores, secret, profile),
-			apiv1.NewAuditInterceptor(stores, secret, profile),
-			apiv1.NewInternalMCPGateInterceptor(stores),
-			apiv1.NewMCPProjectLimitInterceptor(stores),
-			apiv1.NewACLInterceptor(stores, secret, iamManager, profile),
-		),
+	internalMCPServer := connect.NewServer(
+		apiv1.ErrorInterceptor,
+		auth.NewInternalMCPAuthInterceptor(stores, secret, profile).Intercept,
+		apiv1.NewAuditInterceptor(stores, secret, profile).Intercept,
+		validateInterceptor,
+		apiv1.NewInternalMCPGateInterceptor(stores),
+		apiv1.NewMCPProjectLimitInterceptor(stores),
+		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
 	)
+	registerServices(internalMCPServer)
 	internalMCPMux := http.NewServeMux()
-	for path, handler := range registerServiceHandlers(internalHandlerOpts) {
-		internalMCPMux.Handle(path, handler)
-	}
+	connecthttp.Mount(internalMCPMux, internalMCPServer, unlimitedRead)
 
-	// grpc reflection handlers.
-	reflector := grpcreflect.NewStaticReflector(
-		v1connect.AIServiceName,
-		v1connect.AccessGrantServiceName,
-		v1connect.ActuatorServiceName,
-		v1connect.AuditLogServiceName,
-		v1connect.AuthServiceName,
-		v1connect.CelServiceName,
-		v1connect.ChangelogServiceName,
-		v1connect.DatabaseCatalogServiceName,
-		v1connect.DatabaseGroupServiceName,
-		v1connect.DatabaseServiceName,
-		v1connect.GroupServiceName,
-		v1connect.IdentityProviderServiceName,
-		v1connect.InstanceRoleServiceName,
-		v1connect.InstanceServiceName,
-		v1connect.IssueServiceName,
-		v1connect.OrgPolicyServiceName,
-		v1connect.PlanServiceName,
-		v1connect.ProjectServiceName,
-		v1connect.QueryHistoryServiceName,
-		v1connect.ReleaseServiceName,
-		v1connect.ReviewConfigServiceName,
-		v1connect.RevisionServiceName,
-		v1connect.RoleServiceName,
-		v1connect.RolloutServiceName,
-		v1connect.SettingServiceName,
-		v1connect.ServiceAccountServiceName,
-		v1connect.SheetServiceName,
-		v1connect.SQLServiceName,
-		v1connect.SubscriptionServiceName,
-		v1connect.UserServiceName,
-		v1connect.WorkloadIdentityServiceName,
-		v1connect.SavedQueryServiceName,
-		v1connect.WorkspaceServiceName,
-	)
-	reflectPath, reflectHandler := grpcreflect.NewHandlerV1(reflector)
-	connectHandlers[reflectPath] = reflectHandler
-
-	reflectAlphaPath, reflectAlphaHandler := grpcreflect.NewHandlerV1Alpha(reflector)
-	connectHandlers[reflectAlphaPath] = reflectAlphaHandler
+	// Reflection describes the public services without authentication, so it runs
+	// on a server of its own with no interceptors.
+	services := serviceNames(connectServer)
+	reflectionServer := connect.NewServer()
+	grpcreflect.Register(reflectionServer, grpcreflect.WithNamer(grpcreflect.NamerFunc(func() []string { return services })))
 
 	// REST gateway proxy.
 	grpcEndpoint := fmt.Sprintf(":%d", profile.Port)
@@ -385,9 +333,26 @@ func configureGrpcRouters(
 	e.Any("/v1/*", echo.WrapHandler(mux))
 
 	// Register Connect RPC handlers
-	for path, handler := range connectHandlers {
-		e.Any(path+"*", echo.WrapHandler(handler))
+	connectMux := http.NewServeMux()
+	connecthttp.Mount(connectMux, connectServer, unlimitedRead)
+	connecthttp.Mount(connectMux, reflectionServer)
+	for _, server := range []*connect.Server{connectServer, reflectionServer} {
+		for _, service := range serviceNames(server) {
+			e.Any("/"+service+"/*", echo.WrapHandler(connectMux))
+		}
 	}
 
 	return internalMCPMux, nil
+}
+
+// serviceNames returns the names of the services registered on server.
+func serviceNames(server *connect.Server) []string {
+	var names []string
+	for spec := range server.Specs() {
+		service, _, _ := strings.Cut(strings.TrimPrefix(spec.Procedure, "/"), "/")
+		if !slices.Contains(names, service) {
+			names = append(names, service)
+		}
+	}
+	return names
 }

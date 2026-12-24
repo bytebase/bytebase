@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
 	"github.com/pquerna/otp/totp"
@@ -52,10 +52,10 @@ func NewUserService(store *store.Store, secret string, licenseService *enterpris
 }
 
 // GetUser gets a user. Only returns the user if they are a member of the caller's workspace.
-func (s *UserService) GetUser(ctx context.Context, request *connect.Request[v1pb.GetUserRequest]) (*connect.Response[v1pb.User], error) {
-	email, err := common.GetUserEmail(request.Msg.Name)
+func (s *UserService) GetUser(ctx context.Context, request *v1pb.GetUserRequest) (*v1pb.User, error) {
+	email, err := common.GetUserEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateEndUserEmail(email); err != nil {
 		return nil, err
@@ -69,26 +69,26 @@ func (s *UserService) GetUser(ctx context.Context, request *connect.Request[v1pb
 	}
 	users, err := s.store.BatchGetUsersByEmails(ctx, workspace, []string{email})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
 	if len(users) == 0 {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "user %q not found", email)
 	}
 	v1User, err := convertToUser(ctx, s.store, users[0])
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert user: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(v1User), nil
+	return v1User, nil
 }
 
 // BatchGetUsers get users in batch.
-func (s *UserService) BatchGetUsers(ctx context.Context, request *connect.Request[v1pb.BatchGetUsersRequest]) (*connect.Response[v1pb.BatchGetUsersResponse], error) {
+func (s *UserService) BatchGetUsers(ctx context.Context, request *v1pb.BatchGetUsersRequest) (*v1pb.BatchGetUsersResponse, error) {
 	// Extract and validate emails from names.
-	emails := make([]string, 0, len(request.Msg.Names))
-	for _, name := range request.Msg.Names {
+	emails := make([]string, 0, len(request.Names))
+	for _, name := range request.Names {
 		email, err := common.GetUserEmail(name)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		if err := validateEndUserEmail(email); err != nil {
 			return nil, err
@@ -103,7 +103,7 @@ func (s *UserService) BatchGetUsers(ctx context.Context, request *connect.Reques
 	}
 	users, err := s.store.BatchGetUsersByEmails(ctx, workspace, emails)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to batch get users"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to batch get users: %v", err).WithCause(err)
 	}
 	// The store returns its own order; answer in request order.
 	userByEmail := make(map[string]*store.UserMessage, len(users))
@@ -111,40 +111,40 @@ func (s *UserService) BatchGetUsers(ctx context.Context, request *connect.Reques
 		userByEmail[strings.ToLower(user.Email)] = user
 	}
 
-	orderedUsers := make([]*store.UserMessage, 0, len(request.Msg.Names))
-	for i, name := range request.Msg.Names {
+	orderedUsers := make([]*store.UserMessage, 0, len(request.Names))
+	for i, name := range request.Names {
 		user, ok := userByEmail[strings.ToLower(emails[i])]
 		if !ok {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", name))
+			return nil, connect.Errorf(connect.CodeNotFound, "user %q not found", name)
 		}
 		orderedUsers = append(orderedUsers, user)
 	}
 	v1Users, err := convertToUsers(ctx, s.store, orderedUsers)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert users"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert users: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&v1pb.BatchGetUsersResponse{Users: v1Users}), nil
+	return &v1pb.BatchGetUsersResponse{Users: v1Users}, nil
 }
 
 // GetCurrentUser gets the current authenticated user.
-func (s *UserService) GetCurrentUser(ctx context.Context, _ *connect.Request[emptypb.Empty]) (*connect.Response[v1pb.User], error) {
+func (s *UserService) GetCurrentUser(ctx context.Context, _ *emptypb.Empty) (*v1pb.User, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok || user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("authenticated user not found"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "authenticated user not found")
 	}
 	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert user: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(v1User), nil
+	return v1User, nil
 }
 
 // ListUsers lists all users.
-func (s *UserService) ListUsers(ctx context.Context, request *connect.Request[v1pb.ListUsersRequest]) (*connect.Response[v1pb.ListUsersResponse], error) {
+func (s *UserService) ListUsers(ctx context.Context, request *v1pb.ListUsersRequest) (*v1pb.ListUsersResponse, error) {
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   request.Msg.PageToken,
-		limit:   int(request.Msg.PageSize),
+		token:   request.PageToken,
+		limit:   int(request.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -155,11 +155,11 @@ func (s *UserService) ListUsers(ctx context.Context, request *connect.Request[v1
 	find := &store.FindUserMessage{
 		Limit:       &limitPlusOne,
 		Offset:      &offset.offset,
-		ShowDeleted: request.Msg.ShowDeleted,
+		ShowDeleted: request.ShowDeleted,
 	}
-	filterResult, err := store.GetAccountListFilter(request.Msg.Filter)
+	filterResult, err := store.GetAccountListFilter(request.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.FilterQ = filterResult.Query
 	find.ProjectID = filterResult.ProjectID
@@ -172,11 +172,11 @@ func (s *UserService) ListUsers(ctx context.Context, request *connect.Request[v1
 
 		user, ok := GetUserFromContext(ctx)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+			return nil, connect.NewError(connect.CodeInternal, "user not found")
 		}
 		hasPermission, err := s.iamManager.CheckPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), *find.ProjectID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check user permission"))
+			return nil, connect.NewError(connect.CodeInternal, "failed to check user permission")
 		}
 		if !hasPermission {
 			return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.ProjectsGet))
@@ -187,51 +187,51 @@ func (s *UserService) ListUsers(ctx context.Context, request *connect.Request[v1
 
 	users, err := s.store.ListUsers(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list user: %v", err).WithCause(err)
 	}
 
 	nextPageToken := ""
 	if len(users) == limitPlusOne {
 		users = users[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to marshal next page token: %v", err).WithCause(err)
 		}
 	}
 
 	v1Users, err := convertToUsers(ctx, s.store, users)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert users"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert users: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(&v1pb.ListUsersResponse{
+	return &v1pb.ListUsersResponse{
 		Users:         v1Users,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // CreateUser creates a user in the caller's workspace (admin action, self-hosted only).
 // In SaaS mode, admins should add users via workspace IAM policy instead.
-func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v1pb.CreateUserRequest]) (*connect.Response[v1pb.User], error) {
+func (s *UserService) CreateUser(ctx context.Context, request *v1pb.CreateUserRequest) (*v1pb.User, error) {
 	if s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("CreateUser is not available in SaaS mode, add users via workspace IAM policy instead"))
+		return nil, connect.NewError(connect.CodeUnimplemented, "CreateUser is not available in SaaS mode, add users via workspace IAM policy instead")
 	}
 
-	if request.Msg.User == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("user must be set"))
+	if request.User == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "user must be set")
 	}
-	if request.Msg.User.Email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email must be set"))
+	if request.User.Email == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email must be set")
 	}
-	if request.Msg.User.Title == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("user title must be set"))
+	if request.User.Title == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "user title must be set")
 	}
-	if request.Msg.User.Phone != "" {
-		if err := common.ValidatePhone(request.Msg.User.Phone); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid phone %q", request.Msg.User.Phone))
+	if request.User.Phone != "" {
+		if err := common.ValidatePhone(request.User.Phone); err != nil {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid phone %q: %v", request.User.Phone, err).WithCause(err)
 		}
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
-	email := request.Msg.User.Email
+	email := request.User.Email
 
 	if err := validateEmailWithDomains(ctx, s.licenseService, s.store, workspaceID, email, false); err != nil {
 		return nil, err
@@ -239,14 +239,14 @@ func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v
 
 	existingUser, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find user by email"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find user by email: %v", err).WithCause(err)
 	}
 	if existingUser != nil {
-		return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("email %s exists", email))
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "email %s exists", email)
 	}
 
 	// Validate password.
-	password := request.Msg.User.Password
+	password := request.User.Password
 	if password != "" {
 		if err := s.validatePassword(ctx, workspaceID, password); err != nil {
 			return nil, err
@@ -254,19 +254,19 @@ func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v
 	} else {
 		pwd, err := common.RandomString(20)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate random password for user"))
+			return nil, connect.NewError(connect.CodeInternal, "failed to generate random password for user")
 		}
 		password = pwd
 	}
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate password hash"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to generate password hash: %v", err).WithCause(err)
 	}
 
 	user, err := s.store.CreateUser(ctx, &store.UserMessage{
 		Email:        email,
-		Name:         request.Msg.User.Title,
-		Phone:        request.Msg.User.Phone,
+		Name:         request.User.Title,
+		Phone:        request.User.Phone,
 		PasswordHash: string(passwordHash),
 		Profile:      &storepb.UserProfile{},
 	})
@@ -276,10 +276,10 @@ func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v
 
 	userResponse, err := convertToUser(ctx, s.store, user)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert user: %v", err).WithCause(err)
 	}
 	userResponse.Workspace = common.FormatWorkspace(workspaceID)
-	return connect.NewResponse(userResponse), nil
+	return userResponse, nil
 }
 
 func (s *UserService) validatePassword(ctx context.Context, workspaceID, password string) error {
@@ -299,63 +299,63 @@ func (s *UserService) validatePassword(ctx context.Context, workspaceID, passwor
 
 func validatePasswordWithRestriction(password string, passwordRestriction *storepb.WorkspaceProfileSetting_PasswordRestriction) error {
 	if err := common.ValidatePassword(password, passwordRestriction); err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return nil
 }
 
 // UpdateUser updates a user.
-func (s *UserService) UpdateUser(ctx context.Context, request *connect.Request[v1pb.UpdateUserRequest]) (*connect.Response[v1pb.User], error) {
+func (s *UserService) UpdateUser(ctx context.Context, request *v1pb.UpdateUserRequest) (*v1pb.User, error) {
 	callerUser, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("failed to get caller user"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "failed to get caller user")
 	}
-	if request.Msg.User == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("user must be set"))
+	if request.User == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "user must be set")
 	}
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask must be set"))
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
 	}
 
-	email, err := common.GetUserEmail(request.Msg.User.Name)
+	email, err := common.GetUserEmail(request.User.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateEndUserEmail(email); err != nil {
 		return nil, err
 	}
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
 	if user == nil {
-		if request.Msg.AllowMissing {
+		if request.AllowMissing {
 			ok, err := s.iamManager.CheckPermission(ctx, permission.UsersCreate, callerUser, common.GetWorkspaceIDFromContext(ctx))
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 			}
 			if !ok {
 				return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.UsersCreate))
 			}
-			return s.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
-				User: request.Msg.User,
-			}))
+			return s.CreateUser(ctx, &v1pb.CreateUserRequest{
+				User: request.User,
+			})
 		}
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "user %q not found", email)
 	}
 	if user.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q has been deleted", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "user %q has been deleted", email)
 	}
 
 	if callerUser.ID != user.ID {
 		// In SaaS mode, only self-updates are allowed. A workspace admin should not
 		// edit another user's profile since the principal is global.
 		if s.profile.SaaS {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("updating other users is not allowed in SaaS mode"))
+			return nil, connect.NewError(connect.CodePermissionDenied, "updating other users is not allowed in SaaS mode")
 		}
 		ok, err := s.iamManager.CheckPermission(ctx, permission.UsersUpdate, callerUser, common.GetWorkspaceIDFromContext(ctx))
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 		}
 		if !ok {
 			return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.UsersUpdate))
@@ -364,48 +364,48 @@ func (s *UserService) UpdateUser(ctx context.Context, request *connect.Request[v
 
 	var newPassword *string
 	patch := &store.UpdateUserMessage{}
-	for _, path := range request.Msg.UpdateMask.Paths {
+	for _, path := range request.UpdateMask.Paths {
 		switch path {
 		case "email":
 			// Email updates are not supported through UpdateUser. Use UpdateEmail API instead.
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email updates are not supported through UpdateUser, use UpdateEmail API instead"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "email updates are not supported through UpdateUser, use UpdateEmail API instead")
 		case "title":
-			patch.Name = &request.Msg.User.Title
+			patch.Name = &request.User.Title
 		case "password":
 			// Admin-assisted reset only: an admin recovering a locked-out user
 			// cannot know the credential being replaced, and bb.users.update
 			// plus the audit log are the control there. A caller changing
 			// their own password must prove the current one via ChangePassword.
 			if callerUser.ID == user.ID {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("use ChangePassword to change your own password"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "use ChangePassword to change your own password")
 			}
 			if user.Type != storepb.PrincipalType_END_USER {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("password can be mutated for end users only"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "password can be mutated for end users only")
 			}
-			if err := s.validatePassword(ctx, common.GetWorkspaceIDFromContext(ctx), request.Msg.User.Password); err != nil {
+			if err := s.validatePassword(ctx, common.GetWorkspaceIDFromContext(ctx), request.User.Password); err != nil {
 				return nil, err
 			}
-			newPassword = &request.Msg.User.Password
+			newPassword = &request.User.Password
 		case "mfa_enabled":
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("mfa_enabled is output only, use EnableMFA or DisableMFA instead"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "mfa_enabled is output only, use EnableMFA or DisableMFA instead")
 		case "phone":
-			if request.Msg.User.Phone != "" {
-				if err := common.ValidatePhone(request.Msg.User.Phone); err != nil {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid phone number %q", request.Msg.User.Phone))
+			if request.User.Phone != "" {
+				if err := common.ValidatePhone(request.User.Phone); err != nil {
+					return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid phone number %q: %v", request.User.Phone, err).WithCause(err)
 				}
 			}
-			patch.Phone = &request.Msg.User.Phone
+			patch.Phone = &request.User.Phone
 		default:
 		}
 	}
 	if newPassword != nil {
 		if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(*newPassword)); err == nil {
 			// return bad request if the passwords match
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("password cannot be the same"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "password cannot be the same")
 		}
 		passwordHash, err := bcrypt.GenerateFromPassword([]byte(*newPassword), bcrypt.DefaultCost)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate password hash"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to generate password hash: %v", err).WithCause(err)
 		}
 
 		patch.PasswordHash = new(string(passwordHash))
@@ -419,50 +419,50 @@ func (s *UserService) UpdateUser(ctx context.Context, request *connect.Request[v
 
 	user, err = s.store.UpdateUser(ctx, user, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
 
 	userResponse, err := convertToUser(ctx, s.store, user)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert user: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(userResponse), nil
+	return userResponse, nil
 }
 
 // DeleteUser deletes a user.
-func (s *UserService) DeleteUser(ctx context.Context, request *connect.Request[v1pb.DeleteUserRequest]) (*connect.Response[emptypb.Empty], error) {
+func (s *UserService) DeleteUser(ctx context.Context, request *v1pb.DeleteUserRequest) (*emptypb.Empty, error) {
 	if s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("DeleteUser is not available in SaaS mode, remove users from the workspace IAM policy instead"))
+		return nil, connect.NewError(connect.CodeUnimplemented, "DeleteUser is not available in SaaS mode, remove users from the workspace IAM policy instead")
 	}
 
 	callerUser, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("failed to get caller user"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "failed to get caller user")
 	}
 	ok, err := s.iamManager.CheckPermission(ctx, permission.UsersDelete, callerUser, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 	}
 	if !ok {
 		return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.UsersDelete))
 	}
 
-	email, err := common.GetUserEmail(request.Msg.Name)
+	email, err := common.GetUserEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateEndUserEmail(email); err != nil {
 		return nil, err
 	}
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
 	if user == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "user %q not found", email)
 	}
 	if user.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q has been deleted", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "user %q has been deleted", email)
 	}
 
 	// Check if there is still workspace admin if the current user is deleted.
@@ -475,13 +475,13 @@ func (s *UserService) DeleteUser(ctx context.Context, request *connect.Request[v
 		return nil, err
 	}
 	if !hasExtraWorkspaceAdmin {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("workspace must have at least one admin"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "workspace must have at least one admin")
 	}
 
 	if _, err := s.store.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, s.profile.SaaS); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 func (s *UserService) hasExtraWorkspaceAdmin(ctx context.Context, policy *storepb.IamPolicy, user *store.UserMessage) (bool, error) {
@@ -517,40 +517,40 @@ func (s *UserService) hasExtraWorkspaceAdmin(ctx context.Context, policy *storep
 }
 
 // UndeleteUser undeletes a user.
-func (s *UserService) UndeleteUser(ctx context.Context, request *connect.Request[v1pb.UndeleteUserRequest]) (*connect.Response[v1pb.User], error) {
+func (s *UserService) UndeleteUser(ctx context.Context, request *v1pb.UndeleteUserRequest) (*v1pb.User, error) {
 	if s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("UndeleteUser is not available in SaaS mode, add users back to the workspace IAM policy instead"))
+		return nil, connect.NewError(connect.CodeUnimplemented, "UndeleteUser is not available in SaaS mode, add users back to the workspace IAM policy instead")
 	}
 
 	callerUser, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("failed to get caller user"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "failed to get caller user")
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	ok, err := s.iamManager.CheckPermission(ctx, permission.UsersUndelete, callerUser, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 	}
 	if !ok {
 		return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.UsersUndelete))
 	}
 
-	email, err := common.GetUserEmail(request.Msg.Name)
+	email, err := common.GetUserEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateEndUserEmail(email); err != nil {
 		return nil, err
 	}
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
 	if user == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "user %q not found", email)
 	}
 	if !user.MemberDeleted {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("user %q is already active", email))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "user %q is already active", email)
 	}
 
 	user, err = s.store.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
@@ -560,75 +560,75 @@ func (s *UserService) UndeleteUser(ctx context.Context, request *connect.Request
 
 	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert user: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(v1User), nil
+	return v1User, nil
 }
 
 // UpdateEmail updates a user's email address.
-func (s *UserService) UpdateEmail(ctx context.Context, request *connect.Request[v1pb.UpdateEmailRequest]) (*connect.Response[v1pb.User], error) {
+func (s *UserService) UpdateEmail(ctx context.Context, request *v1pb.UpdateEmailRequest) (*v1pb.User, error) {
 	if s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("CreateUser is not available in SaaS mode, add users via workspace IAM policy instead"))
+		return nil, connect.NewError(connect.CodeUnimplemented, "CreateUser is not available in SaaS mode, add users via workspace IAM policy instead")
 	}
 
 	callerUser, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("failed to get caller user"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "failed to get caller user")
 	}
 	ok, err := s.iamManager.CheckPermission(ctx, permission.UsersUpdateEmail, callerUser, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 	}
 	if !ok {
 		return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.UsersUpdateEmail))
 	}
 
 	// Get user by email from the name field
-	email, err := common.GetUserEmail(request.Msg.Name)
+	email, err := common.GetUserEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
 	if user == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "user not found")
 	}
 	if user.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user has been deleted"))
+		return nil, connect.NewError(connect.CodeNotFound, "user has been deleted")
 	}
 
 	// Check if new email is the same as current email (no-op)
-	if user.Email == request.Msg.Email {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("new email is the same as current email"))
+	if user.Email == request.Email {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "new email is the same as current email")
 	}
 
 	// Validate email format and domain restrictions
-	if err := validateEmailWithDomains(ctx, s.licenseService, s.store, common.GetWorkspaceIDFromContext(ctx), request.Msg.Email, false); err != nil {
+	if err := validateEmailWithDomains(ctx, s.licenseService, s.store, common.GetWorkspaceIDFromContext(ctx), request.Email, false); err != nil {
 		return nil, err
 	}
 
 	// Check if email already exists
-	existedUser, err := s.store.GetUserByEmail(ctx, request.Msg.Email)
+	existedUser, err := s.store.GetUserByEmail(ctx, request.Email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find user by email"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find user by email: %v", err).WithCause(err)
 	}
 	if existedUser != nil && existedUser.ID != user.ID {
-		return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("email %s already exists", request.Msg.Email))
+		return nil, connect.Errorf(connect.CodeAlreadyExists, "email %s already exists", request.Email)
 	}
 
 	// Update the email
-	user, err = s.store.UpdateUserEmail(ctx, user, request.Msg.Email)
+	user, err = s.store.UpdateUserEmail(ctx, user, request.Email)
 	if err != nil {
 		return nil, membershipWriteError(errors.Wrap(err, "failed to update user email"))
 	}
 
 	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert user: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(v1User), nil
+	return v1User, nil
 }
 
 // Self-service credential changes (docs/design/reauthenticate-credential-changes.md).
@@ -648,7 +648,7 @@ func (s *UserService) UpdateEmail(ctx context.Context, request *connect.Request[
 // password proves it directly, while an SSO-provisioned one holds a random
 // password nobody was ever told and needs an administrator to reset it first.
 var errFirstTimeEnrollmentNeedsPassword = connect.NewError(connect.CodeFailedPrecondition,
-	errors.New("enrolling MFA requires your current password; if you sign in through SSO and never chose one, ask a workspace admin to reset your password, then enroll with it"))
+	"enrolling MFA requires your current password; if you sign in through SSO and never chose one, ask a workspace admin to reset your password, then enroll with it")
 
 // RequestReauthCode sends a one-time REAUTH code to the caller's own email,
 // usable as CredentialProof.email_code. Bytebase Cloud only: self-hosted
@@ -659,8 +659,8 @@ var errFirstTimeEnrollmentNeedsPassword = connect.NewError(connect.CodeFailedPre
 // that one gets a caller into an account and is unauthenticated, this one
 // proves the caller already holds the account. Same mail machinery, different
 // purpose row — a LOGIN code is not spendable here, and vice versa.
-func (s *UserService) RequestReauthCode(ctx context.Context, request *connect.Request[v1pb.RequestReauthCodeRequest]) (*connect.Response[emptypb.Empty], error) {
-	caller, err := s.resolveSelfUser(ctx, request.Msg.Name)
+func (s *UserService) RequestReauthCode(ctx context.Context, request *v1pb.RequestReauthCodeRequest) (*emptypb.Empty, error) {
+	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -691,17 +691,17 @@ func (s *UserService) RequestReauthCode(ctx context.Context, request *connect.Re
 		// at a recipient list.
 		"", 0,
 	); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // ChangePassword changes the caller's own password after verifying a
 // CredentialProof, and ends the account's web sessions — the caller's own
 // included. OAuth grants deliberately survive: widening revocation to MCP
 // grants is a separate change with its own blast radius.
-func (s *UserService) ChangePassword(ctx context.Context, request *connect.Request[v1pb.ChangePasswordRequest]) (*connect.Response[v1pb.User], error) {
-	caller, err := s.resolveSelfUser(ctx, request.Msg.Name)
+func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePasswordRequest) (*v1pb.User, error) {
+	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -710,17 +710,17 @@ func (s *UserService) ChangePassword(ctx context.Context, request *connect.Reque
 		return nil, err
 	}
 	if restriction.DisallowPasswordSignin {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("password sign-in is disabled for this workspace"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "password sign-in is disabled for this workspace")
 	}
-	if err := s.validatePassword(ctx, common.GetWorkspaceIDFromContext(ctx), request.Msg.NewPassword); err != nil {
+	if err := s.validatePassword(ctx, common.GetWorkspaceIDFromContext(ctx), request.NewPassword); err != nil {
 		return nil, err
 	}
-	newPasswordHash, err := bcrypt.GenerateFromPassword([]byte(request.Msg.NewPassword), bcrypt.DefaultCost)
+	newPasswordHash, err := bcrypt.GenerateFromPassword([]byte(request.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate password hash"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to generate password hash: %v", err).WithCause(err)
 	}
 
-	claimed, err := s.claimCredentialProof(ctx, caller.Email, request.Msg.Credential, false)
+	claimed, err := s.claimCredentialProof(ctx, caller.Email, request.Credential, false)
 	if err != nil {
 		return nil, err
 	}
@@ -728,7 +728,7 @@ func (s *UserService) ChangePassword(ctx context.Context, request *connect.Reque
 	// current_password is acceptable with or without live MFA. A recovery-code
 	// proof is spent by the verify itself, so nothing about mfa_config is
 	// rewritten here from a read taken before it.
-	if err := s.verifyCredentialProof(ctx, caller, request.Msg.Credential, false); err != nil {
+	if err := s.verifyCredentialProof(ctx, caller, request.Credential, false); err != nil {
 		return nil, err
 	}
 	// Proven, so its bucket has done its job. Every refusal below this line is
@@ -737,7 +737,7 @@ func (s *UserService) ChangePassword(ctx context.Context, request *connect.Reque
 	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 	claimed = nil
 
-	if bcrypt.CompareHashAndPassword([]byte(caller.PasswordHash), []byte(request.Msg.NewPassword)) == nil {
+	if bcrypt.CompareHashAndPassword([]byte(caller.PasswordHash), []byte(request.NewPassword)) == nil {
 		// Not just UX: any PasswordHash write moves the password-rotation
 		// deadline, which a same-password "change" must not reset.
 		//
@@ -746,7 +746,7 @@ func (s *UserService) ChangePassword(ctx context.Context, request *connect.Reque
 		// oracle: a stolen session exhausts the lockout bucket, then reads the
 		// answer off which error comes back for each candidate new_password.
 		//
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("password cannot be the same"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "password cannot be the same")
 	}
 
 	profile := caller.Profile
@@ -756,7 +756,7 @@ func (s *UserService) ChangePassword(ctx context.Context, request *connect.Reque
 		Profile:      profile,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
 	// Every session of this account, the caller's own included, has to be
 	// re-established with the new password.
@@ -773,18 +773,18 @@ func (s *UserService) ChangePassword(ctx context.Context, request *connect.Reque
 // rather than writing back a whole config assembled from this read — a
 // read-modify-write here would resurrect codes a concurrent confirmation
 // rotated away.
-func (s *UserService) StartMFAEnrollment(ctx context.Context, request *connect.Request[v1pb.StartMFAEnrollmentRequest]) (*connect.Response[v1pb.StartMFAEnrollmentResponse], error) {
-	caller, err := s.resolveSelfUser(ctx, request.Msg.Name)
+func (s *UserService) StartMFAEnrollment(ctx context.Context, request *v1pb.StartMFAEnrollmentRequest) (*v1pb.StartMFAEnrollmentResponse, error) {
+	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
 		return nil, err
 	}
 	tempSecret, err := generateRandSecret(caller.Email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate MFA secret"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to generate MFA secret: %v", err).WithCause(err)
 	}
 	tempRecoveryCodes, err := generateRecoveryCodes(10)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate recovery codes"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to generate recovery codes: %v", err).WithCause(err)
 	}
 	// Microseconds, not nanoseconds: this value is handed to the caller,
 	// stored, and later matched as a Postgres timestamptz, which cannot hold
@@ -795,15 +795,15 @@ func (s *UserService) StartMFAEnrollment(ctx context.Context, request *connect.R
 	// The live factor is carried forward untouched: minting an enrollment
 	// changes nothing about how the account signs in today.
 	if err := s.store.SetPendingMFAState(ctx, caller.ID, tempSecret, tempRecoveryCodes, version.AsTime()); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&v1pb.StartMFAEnrollmentResponse{
+	return &v1pb.StartMFAEnrollmentResponse{
 		OtpSecret:      tempSecret,
 		RecoveryCodes:  tempRecoveryCodes,
 		ExpireTime:     timestamppb.New(version.AsTime().Add(mfaTempSecretExpiration)),
 		PendingVersion: version,
-	}), nil
+	}, nil
 }
 
 // EnableMFA verifies the pending enrollment's otp_code and writes nothing —
@@ -812,29 +812,29 @@ func (s *UserService) StartMFAEnrollment(ctx context.Context, request *connect.R
 // codes that recover it, so an account is never MFA-required with none saved
 // and a rotation is not half-applied if the user abandons the download step.
 // Nothing is revoked either: MFA gates minting a session, not using one.
-func (s *UserService) EnableMFA(ctx context.Context, request *connect.Request[v1pb.EnableMFARequest]) (*connect.Response[v1pb.User], error) {
-	caller, err := s.resolveSelfUser(ctx, request.Msg.Name)
+func (s *UserService) EnableMFA(ctx context.Context, request *v1pb.EnableMFARequest) (*v1pb.User, error) {
+	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
 		return nil, err
 	}
-	if request.Msg.PendingVersion == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("pending_version is required"))
+	if request.PendingVersion == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "pending_version is required")
 	}
 	// Non-guess refusals run before the lockout claim: an argument or state
 	// error is not a guess (the SwitchWorkspace MFA step states the same
 	// rule), and a stale-tab retry against an expired enrollment must not
 	// consume slots from the bucket real MFA logins draw from.
-	if err := checkEnableMFAConfirmable(caller, request.Msg.PendingVersion); err != nil {
+	if err := checkEnableMFAConfirmable(caller, request.PendingVersion); err != nil {
 		return nil, err
 	}
-	if err := s.checkEnableMFACredentialShape(caller, request.Msg.Credential); err != nil {
+	if err := s.checkEnableMFACredentialShape(caller, request.Credential); err != nil {
 		return nil, err
 	}
 
 	// The enrollment otp_code claims the MFA bucket even when no
 	// CredentialProof is present at all, so verifying against the pending
 	// TOTP seed is never an unbounded guessing oracle.
-	claimed, err := s.claimCredentialProof(ctx, caller.Email, request.Msg.Credential, true)
+	claimed, err := s.claimCredentialProof(ctx, caller.Email, request.Credential, true)
 	if err != nil {
 		return nil, err
 	}
@@ -842,10 +842,10 @@ func (s *UserService) EnableMFA(ctx context.Context, request *connect.Request[v1
 	// The shape check above admits a credential exactly when one is required:
 	// replacing a live factor is proven with the factor, and a first-time
 	// enrollment on self-hosted with the password.
-	if request.Msg.Credential != nil {
+	if request.Credential != nil {
 		rotation := caller.MFAConfig.GetOtpSecret() != ""
-		if err := s.verifyCredentialProof(ctx, caller, request.Msg.Credential, true); err != nil {
-			return nil, firstTimeEnrollmentProofError(err, rotation, request.Msg.Credential)
+		if err := s.verifyCredentialProof(ctx, caller, request.Credential, true); err != nil {
+			return nil, firstTimeEnrollmentProofError(err, rotation, request.Credential)
 		}
 		// Proven, so its bucket has done its job. Releasing it here rather
 		// than at the end keeps a mistyped new-device code below from
@@ -857,8 +857,8 @@ func (s *UserService) EnableMFA(ctx context.Context, request *connect.Request[v1
 	// The enrollment code proves the caller configured the new device
 	// correctly; skipping it would leave a typo'd authenticator undetected
 	// until the user is locked out at their next login.
-	if !totp.Validate(request.Msg.OtpCode, caller.MFAConfig.GetTempOtpSecret()) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid OTP code"))
+	if !totp.Validate(request.OtpCode, caller.MFAConfig.GetTempOtpSecret()) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid OTP code")
 	}
 
 	// Verification only, so this writes nothing: promotion belongs to
@@ -873,24 +873,24 @@ func (s *UserService) EnableMFA(ctx context.Context, request *connect.Request[v1
 // Self-service requires proof by the factor itself; the admin path
 // (self-hosted only) requires bb.users.update and no proof, since an admin
 // recovering a locked-out user cannot know the factor being removed.
-func (s *UserService) DisableMFA(ctx context.Context, request *connect.Request[v1pb.DisableMFARequest]) (*connect.Response[v1pb.User], error) {
+func (s *UserService) DisableMFA(ctx context.Context, request *v1pb.DisableMFARequest) (*v1pb.User, error) {
 	callerUser, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("failed to get caller user"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "failed to get caller user")
 	}
-	email, err := common.GetUserEmail(request.Msg.Name)
+	email, err := common.GetUserEmail(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateEndUserEmail(email); err != nil {
 		return nil, err
 	}
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
 	if user == nil || user.MemberDeleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user %q not found", email))
+		return nil, connect.Errorf(connect.CodeNotFound, "user %q not found", email)
 	}
 
 	selfService := callerUser.ID == user.ID
@@ -898,11 +898,11 @@ func (s *UserService) DisableMFA(ctx context.Context, request *connect.Request[v
 		// Same cross-user gate as UpdateUser: the principal is global, so a
 		// SaaS workspace admin gets no cross-user reach here either.
 		if s.profile.SaaS {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("updating other users is not allowed in SaaS mode"))
+			return nil, connect.NewError(connect.CodePermissionDenied, "updating other users is not allowed in SaaS mode")
 		}
 		hasPermission, err := s.iamManager.CheckPermission(ctx, permission.UsersUpdate, callerUser, common.GetWorkspaceIDFromContext(ctx))
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 		}
 		if !hasPermission {
 			return nil, permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", permission.UsersUpdate))
@@ -913,15 +913,15 @@ func (s *UserService) DisableMFA(ctx context.Context, request *connect.Request[v
 	// self-service or admin-assisted alike — unchanged from UpdateUser.
 	setting, err := s.store.GetWorkspaceProfileSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find workspace setting"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find workspace setting: %v", err).WithCause(err)
 	}
 	if setting.Require_2Fa {
 		isWorkspaceAdmin, err := isUserWorkspaceAdmin(ctx, s.store, callerUser, common.GetWorkspaceIDFromContext(ctx))
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check user roles"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check user roles: %v", err).WithCause(err)
 		}
 		if !isWorkspaceAdmin {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("2FA is required and cannot be disabled"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "2FA is required and cannot be disabled")
 		}
 	}
 
@@ -930,13 +930,13 @@ func (s *UserService) DisableMFA(ctx context.Context, request *connect.Request[v
 	// requiring a factor here would strand a user who abandoned an enrollment.
 	var claimed []storepb.LoginAttemptKind
 	if selfService && user.MFAConfig.GetOtpSecret() != "" {
-		if request.Msg.Credential == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("credential is required"))
+		if request.Credential == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "credential is required")
 		}
-		if err := s.checkFactorProofShape(user, request.Msg.Credential); err != nil {
+		if err := s.checkFactorProofShape(user, request.Credential); err != nil {
 			return nil, err
 		}
-		claimed, err = s.claimCredentialProof(ctx, user.Email, request.Msg.Credential, false)
+		claimed, err = s.claimCredentialProof(ctx, user.Email, request.Credential, false)
 		if err != nil {
 			return nil, err
 		}
@@ -944,7 +944,7 @@ func (s *UserService) DisableMFA(ctx context.Context, request *connect.Request[v
 		// can be minted from mailbox possession alone (ResetPassword), so
 		// accepting one here would let a stolen session plus a mailbox strip
 		// the second factor.
-		if err := s.verifyCredentialProof(ctx, user, request.Msg.Credential, true); err != nil {
+		if err := s.verifyCredentialProof(ctx, user, request.Credential, true); err != nil {
 			return nil, err
 		}
 		// See ChangePassword: released the moment it is proven, so a failed
@@ -960,7 +960,7 @@ func (s *UserService) DisableMFA(ctx context.Context, request *connect.Request[v
 		MFAConfig: &storepb.MFAConfig{},
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
 	s.clearCredentialProofClaims(ctx, user.Email, claimed)
 	return s.convertUserResponse(ctx, updatedUser)
@@ -969,19 +969,19 @@ func (s *UserService) DisableMFA(ctx context.Context, request *connect.Request[v
 // RegenerateRecoveryCodes mints a pending recovery-code set alongside the
 // still-live old one. Nothing goes live, so no proof — same as
 // StartMFAEnrollment, and locked for the same reason.
-func (s *UserService) RegenerateRecoveryCodes(ctx context.Context, request *connect.Request[v1pb.RegenerateRecoveryCodesRequest]) (*connect.Response[v1pb.RegenerateRecoveryCodesResponse], error) {
-	caller, err := s.resolveSelfUser(ctx, request.Msg.Name)
+func (s *UserService) RegenerateRecoveryCodes(ctx context.Context, request *v1pb.RegenerateRecoveryCodesRequest) (*v1pb.RegenerateRecoveryCodesResponse, error) {
+	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
 		return nil, err
 	}
 	tempRecoveryCodes, err := generateRecoveryCodes(10)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate recovery codes"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to generate recovery codes: %v", err).WithCause(err)
 	}
 	version := timestamppb.New(time.Now().Truncate(time.Microsecond))
 
 	if caller.MFAConfig.GetOtpSecret() == "" {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("MFA is not enabled"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "MFA is not enabled")
 	}
 	// Minting into the shared temp state supersedes any in-flight TOTP
 	// rotation; its EnableMFA fails the pending_version check rather than
@@ -989,13 +989,13 @@ func (s *UserService) RegenerateRecoveryCodes(ctx context.Context, request *conn
 	// deliberate: these codes belong to the live factor, so confirming them
 	// must not also promote a secret an abandoned enrollment left behind.
 	if err := s.store.SetPendingMFAState(ctx, caller.ID, "", tempRecoveryCodes, version.AsTime()); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&v1pb.RegenerateRecoveryCodesResponse{
+	return &v1pb.RegenerateRecoveryCodesResponse{
 		RecoveryCodes:  tempRecoveryCodes,
 		PendingVersion: version,
-	}), nil
+	}, nil
 }
 
 // ConfirmRecoveryCodes promotes the exact pending set named by
@@ -1003,20 +1003,20 @@ func (s *UserService) RegenerateRecoveryCodes(ctx context.Context, request *conn
 // first-time enrollment it promotes the TOTP secret and recovery codes
 // together, gated on a fresh otp_code. Both branches change live credential
 // material, so both revoke sessions.
-func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *connect.Request[v1pb.ConfirmRecoveryCodesRequest]) (*connect.Response[v1pb.User], error) {
-	caller, err := s.resolveSelfUser(ctx, request.Msg.Name)
+func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *v1pb.ConfirmRecoveryCodesRequest) (*v1pb.User, error) {
+	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
 		return nil, err
 	}
-	if request.Msg.Credential == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("credential is required"))
+	if request.Credential == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "credential is required")
 	}
-	if request.Msg.PendingVersion == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("pending_version is required"))
+	if request.PendingVersion == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "pending_version is required")
 	}
 	// Non-guess refusals before the claim, same rule as EnableMFA.
 	firstTime := caller.MFAConfig.GetOtpSecret() == ""
-	if err := checkRecoveryCodesConfirmable(caller, request.Msg.PendingVersion, request.Msg.OtpCode, firstTime); err != nil {
+	if err := checkRecoveryCodesConfirmable(caller, request.PendingVersion, request.OtpCode, firstTime); err != nil {
 		return nil, err
 	}
 
@@ -1031,17 +1031,17 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *connect
 	// secret, and only there does the live factor survive untouched.
 	if pendingSecret := caller.MFAConfig.GetTempOtpSecret(); pendingSecret != "" {
 		if isMFATempSecretExpired(caller.MFAConfig) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("MFA setup has expired, please restart the enrollment"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "MFA setup has expired, please restart the enrollment")
 		}
 		mfaConfig.OtpSecret = pendingSecret
 	} else if mfaConfig.OtpSecret == "" {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("no MFA enrollment in progress, call StartMFAEnrollment first"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "no MFA enrollment in progress, call StartMFAEnrollment first")
 	}
 
-	if err := s.checkFactorProofShape(caller, request.Msg.Credential); err != nil {
+	if err := s.checkFactorProofShape(caller, request.Credential); err != nil {
 		return nil, err
 	}
-	claimed, err := s.claimCredentialProof(ctx, caller.Email, request.Msg.Credential, request.Msg.OtpCode != "")
+	claimed, err := s.claimCredentialProof(ctx, caller.Email, request.Credential, request.OtpCode != "")
 	if err != nil {
 		return nil, err
 	}
@@ -1051,18 +1051,18 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *connect
 		// live, so this is where the proof binds. A fresh otp_code, not a
 		// replay of EnableMFA's — promotion is the moment MFA starts gating
 		// logins.
-		if err := s.verifyCredentialProof(ctx, caller, request.Msg.Credential, true); err != nil {
-			return nil, firstTimeEnrollmentProofError(err, false, request.Msg.Credential)
+		if err := s.verifyCredentialProof(ctx, caller, request.Credential, true); err != nil {
+			return nil, firstTimeEnrollmentProofError(err, false, request.Credential)
 		}
 		// Released once proven, so a mistyped new-device code costs the user
 		// nothing but a retry. See EnableMFA.
 		s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 		claimed = nil
-		if !totp.Validate(request.Msg.OtpCode, caller.MFAConfig.GetTempOtpSecret()) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid OTP code"))
+		if !totp.Validate(request.OtpCode, caller.MFAConfig.GetTempOtpSecret()) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "invalid OTP code")
 		}
 	} else {
-		if err := s.verifyCredentialProof(ctx, caller, request.Msg.Credential, true); err != nil {
+		if err := s.verifyCredentialProof(ctx, caller, request.Credential, true); err != nil {
 			return nil, err
 		}
 		// Same release as the first-time branch above: the compare-and-set
@@ -1081,9 +1081,9 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *connect
 	//
 	// Turning MFA on, or rotating the codes, is not a reason to sign the
 	// account out of its other devices.
-	user, err := s.store.UpdateUserMFAConfigIfPending(ctx, caller.ID, request.Msg.PendingVersion.AsTime(), mfaConfig)
+	user, err := s.store.UpdateUserMFAConfigIfPending(ctx, caller.ID, request.PendingVersion.AsTime(), mfaConfig)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
 	if user == nil {
 		return nil, errSupersededPendingMFAState
@@ -1098,17 +1098,17 @@ func (s *UserService) ConfirmRecoveryCodes(ctx context.Context, request *connect
 func (*UserService) resolveSelfUser(ctx context.Context, name string) (*store.UserMessage, error) {
 	caller, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("failed to get caller user"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "failed to get caller user")
 	}
 	email, err := common.GetUserEmail(name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if err := validateEndUserEmail(email); err != nil {
 		return nil, err
 	}
 	if caller.Email != email {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("name must be the caller's own account"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "name must be the caller's own account")
 	}
 	return caller, nil
 }
@@ -1161,7 +1161,7 @@ func credentialProofKind(credential *v1pb.CredentialProof) (storepb.LoginAttempt
 	case *v1pb.CredentialProof_EmailCode:
 		return storepb.LoginAttemptKind_EMAIL_CODE, nil
 	default:
-		return storepb.LoginAttemptKind_LOGIN_ATTEMPT_KIND_UNSPECIFIED, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("credential must set exactly one proof"))
+		return storepb.LoginAttemptKind_LOGIN_ATTEMPT_KIND_UNSPECIFIED, connect.NewError(connect.CodeInvalidArgument, "credential must set exactly one proof")
 	}
 }
 
@@ -1182,32 +1182,32 @@ func (s *UserService) verifyCredentialProof(ctx context.Context, user *store.Use
 	switch proof := credential.GetProof().(type) {
 	case *v1pb.CredentialProof_CurrentPassword:
 		if touchesFactor && liveMFA {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("changing the MFA factor requires an OTP or recovery code, not the password"))
+			return connect.NewError(connect.CodeInvalidArgument, "changing the MFA factor requires an OTP or recovery code, not the password")
 		}
 		if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(proof.CurrentPassword)) != nil {
-			return connect.NewError(connect.CodeUnauthenticated, errors.Errorf("invalid password"))
+			return connect.NewError(connect.CodeUnauthenticated, "invalid password")
 		}
 		return nil
 	case *v1pb.CredentialProof_OtpCode:
 		if !liveMFA {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("MFA is not enabled"))
+			return connect.NewError(connect.CodeInvalidArgument, "MFA is not enabled")
 		}
 		if !totp.Validate(proof.OtpCode, user.MFAConfig.GetOtpSecret()) {
-			return connect.NewError(connect.CodeUnauthenticated, errors.Errorf(errMsgInvalidMFACode))
+			return connect.Errorf(connect.CodeUnauthenticated, errMsgInvalidMFACode)
 		}
 		return nil
 	case *v1pb.CredentialProof_RecoveryCode:
 		if !liveMFA {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("MFA is not enabled"))
+			return connect.NewError(connect.CodeInvalidArgument, "MFA is not enabled")
 		}
 		// The row decides, not the list read into memory: the spend is the
 		// predicate on the UPDATE, so a code cannot be accepted twice.
 		consumed, err := s.store.ConsumeRecoveryCode(ctx, user.ID, proof.RecoveryCode)
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to verify recovery code"))
+			return connect.Errorf(connect.CodeInternal, "failed to verify recovery code: %v", err).WithCause(err)
 		}
 		if !consumed {
-			return connect.NewError(connect.CodeUnauthenticated, errors.Errorf(errMsgInvalidRecoveryCode))
+			return connect.Errorf(connect.CodeUnauthenticated, errMsgInvalidRecoveryCode)
 		}
 		return nil
 	case *v1pb.CredentialProof_EmailCode:
@@ -1220,15 +1220,15 @@ func (s *UserService) verifyCredentialProof(ctx context.Context, user *store.Use
 		// other had already used to authorize a credential change.
 		consumed, err := s.store.ConsumeEmailVerificationCode(ctx, user.Email, storepb.EmailVerificationCodePurpose_REAUTH, hashEmailCode(s.secret, proof.EmailCode))
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to verify code"))
+			return connect.Errorf(connect.CodeInternal, "failed to verify code: %v", err).WithCause(err)
 		}
 		if !consumed {
 			// Wrong, already spent, or expired — indistinguishable on purpose.
-			return connect.NewError(connect.CodeUnauthenticated, errors.Errorf(errMsgInvalidEmailCode))
+			return connect.Errorf(connect.CodeUnauthenticated, errMsgInvalidEmailCode)
 		}
 		return nil
 	default:
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("credential must set exactly one proof"))
+		return connect.NewError(connect.CodeInvalidArgument, "credential must set exactly one proof")
 	}
 }
 
@@ -1245,10 +1245,10 @@ func (s *UserService) verifyCredentialProof(ctx context.Context, user *store.Use
 // errFirstTimeEnrollmentNeedsPassword names.
 func (s *UserService) checkEmailCodeEligible(user *store.UserMessage) error {
 	if !s.profile.SaaS {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("email verification codes are only available on Bytebase Cloud"))
+		return connect.NewError(connect.CodeFailedPrecondition, "email verification codes are only available on Bytebase Cloud")
 	}
 	if user.MFAConfig.GetOtpSecret() != "" {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("this account has MFA enabled; prove it with an OTP or recovery code"))
+		return connect.NewError(connect.CodeInvalidArgument, "this account has MFA enabled; prove it with an OTP or recovery code")
 	}
 	return nil
 }
@@ -1257,7 +1257,7 @@ func (s *UserService) checkEmailCodeEligible(user *store.UserMessage) error {
 // matches the account's pending MFA state — a later mint superseded the set
 // this request thinks it is confirming, or a DisableMFA wiped it.
 var errSupersededPendingMFAState = connect.NewError(connect.CodeFailedPrecondition,
-	errors.New("the pending MFA state has been superseded; restart from the mint step"))
+	"the pending MFA state has been superseded; restart from the mint step")
 
 func checkPendingMFAState(user *store.UserMessage, pendingVersion *timestamppb.Timestamp) error {
 	stored := user.MFAConfig.GetTempOtpSecretCreatedTime()
@@ -1275,10 +1275,10 @@ func checkEnableMFAConfirmable(user *store.UserMessage, pendingVersion *timestam
 		return err
 	}
 	if user.MFAConfig.GetTempOtpSecret() == "" {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("no MFA enrollment in progress, call StartMFAEnrollment first"))
+		return connect.NewError(connect.CodeFailedPrecondition, "no MFA enrollment in progress, call StartMFAEnrollment first")
 	}
 	if isMFATempSecretExpired(user.MFAConfig) {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("MFA setup has expired, please restart the enrollment"))
+		return connect.NewError(connect.CodeInvalidArgument, "MFA setup has expired, please restart the enrollment")
 	}
 	return nil
 }
@@ -1306,7 +1306,7 @@ func (s *UserService) checkEnableMFACredentialShape(user *store.UserMessage, cre
 		// ConfirmRecoveryCodes, where the mutation actually happens. This
 		// call writes nothing for this account shape, so it needs no proof
 		// at all.
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("credential must be omitted for first-time enrollment on an account without a password"))
+		return connect.NewError(connect.CodeInvalidArgument, "credential must be omitted for first-time enrollment on an account without a password")
 	}
 	return nil
 }
@@ -1325,7 +1325,7 @@ func (s *UserService) checkFactorProofShape(user *store.UserMessage, credential 
 		case *v1pb.CredentialProof_OtpCode, *v1pb.CredentialProof_RecoveryCode:
 			return nil
 		default:
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("changing the MFA factor requires an OTP or recovery code, not the password"))
+			return connect.NewError(connect.CodeInvalidArgument, "changing the MFA factor requires an OTP or recovery code, not the password")
 		}
 	}
 	// No live factor, so exactly one channel can succeed and it is decided by
@@ -1333,12 +1333,12 @@ func (s *UserService) checkFactorProofShape(user *store.UserMessage, credential 
 	// accounts an emailed code because they never have a caller-chosen one.
 	if !s.profile.SaaS {
 		if _, ok := credential.GetProof().(*v1pb.CredentialProof_CurrentPassword); !ok {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("this account has no MFA factor; prove it with your current password"))
+			return connect.NewError(connect.CodeInvalidArgument, "this account has no MFA factor; prove it with your current password")
 		}
 		return nil
 	}
 	if _, ok := credential.GetProof().(*v1pb.CredentialProof_EmailCode); !ok {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("this account has no MFA factor or password; prove it with an emailed code"))
+		return connect.NewError(connect.CodeInvalidArgument, "this account has no MFA factor or password; prove it with an emailed code")
 	}
 	return nil
 }
@@ -1350,13 +1350,13 @@ func checkRecoveryCodesConfirmable(user *store.UserMessage, pendingVersion *time
 		return err
 	}
 	if len(user.MFAConfig.GetTempRecoveryCodes()) == 0 {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("no pending recovery codes to confirm"))
+		return connect.NewError(connect.CodeFailedPrecondition, "no pending recovery codes to confirm")
 	}
 	if !firstTime {
 		// The live factor is the proof for a rotation or a replacement; the
 		// new device was already validated by EnableMFA.
 		if otpCode != "" {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("otp_code is only for first-time enrollment; use credential to prove the existing factor"))
+			return connect.NewError(connect.CodeInvalidArgument, "otp_code is only for first-time enrollment; use credential to prove the existing factor")
 		}
 		return nil
 	}
@@ -1364,7 +1364,7 @@ func checkRecoveryCodesConfirmable(user *store.UserMessage, pendingVersion *time
 	// window and the download screen in between routinely takes longer — and
 	// promotion is exactly the moment MFA goes live.
 	if otpCode == "" {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("otp_code is required to complete first-time enrollment"))
+		return connect.NewError(connect.CodeInvalidArgument, "otp_code is required to complete first-time enrollment")
 	}
 	return nil
 }
@@ -1383,15 +1383,15 @@ func firstTimeEnrollmentProofError(err error, rotation bool, credential *v1pb.Cr
 	if _, ok := credential.GetProof().(*v1pb.CredentialProof_CurrentPassword); !ok {
 		return err
 	}
-	return connect.NewError(connect.CodeUnauthenticated, errors.Errorf("invalid password; if you sign in through SSO and never chose a password, ask a workspace admin to reset your password, then enroll with it"))
+	return connect.NewError(connect.CodeUnauthenticated, "invalid password; if you sign in through SSO and never chose a password, ask a workspace admin to reset your password, then enroll with it")
 }
 
-func (s *UserService) convertUserResponse(ctx context.Context, user *store.UserMessage) (*connect.Response[v1pb.User], error) {
+func (s *UserService) convertUserResponse(ctx context.Context, user *store.UserMessage) (*v1pb.User, error) {
 	v1User, err := convertToUser(ctx, s.store, user)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert user: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(v1User), nil
+	return v1User, nil
 }
 
 func convertToUser(ctx context.Context, stores *store.Store, user *store.UserMessage) (*v1pb.User, error) {
@@ -1443,14 +1443,14 @@ func convertToUsers(ctx context.Context, stores *store.Store, users []*store.Use
 
 func validateEndUserEmail(email string) error {
 	if common.IsServiceAccountEmail(email) {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email for end users cannot end with %v", common.ServiceAccountSuffix))
+		return connect.Errorf(connect.CodeInvalidArgument, "email for end users cannot end with %v", common.ServiceAccountSuffix)
 	}
 	if common.IsWorkloadIdentityEmail(email) {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email for end users cannot end with %v", common.WorkloadIdentitySuffix))
+		return connect.Errorf(connect.CodeInvalidArgument, "email for end users cannot end with %v", common.WorkloadIdentitySuffix)
 	}
 	// Check if the email is valid.
 	if err := common.ValidateEmail(email); err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid email: %v", err.Error()))
+		return connect.Errorf(connect.CodeInvalidArgument, "invalid email: %v", err.Error())
 	}
 	return nil
 }
@@ -1461,14 +1461,14 @@ func validateEmailWithDomains(ctx context.Context, licenseService *enterprise.Li
 	}
 	policy, err := licenseService.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
-		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	if !policy.HasFeature(v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION) {
 		return nil
 	}
 	setting, err := stores.GetWorkspaceProfileSetting(ctx, workspaceID)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find workspace setting"))
+		return connect.Errorf(connect.CodeInternal, "failed to find workspace setting: %v", err).WithCause(err)
 	}
 
 	var allowedDomains []string
@@ -1486,7 +1486,7 @@ func validateEmailWithDomains(ctx context.Context, licenseService *enterprise.Li
 			}
 		}
 		if !ok {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email %q does not belong to allowed domains", email))
+			return connect.Errorf(connect.CodeInvalidArgument, "email %q does not belong to allowed domains", email)
 		}
 	}
 	return nil
@@ -1556,7 +1556,7 @@ func membershipWriteError(err error) error {
 	if quotaErr := capacityError(err); quotaErr != nil {
 		return quotaErr
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 }
 
 func isUserWorkspaceAdmin(ctx context.Context, stores *store.Store, user *store.UserMessage, workspaceID string) (bool, error) {

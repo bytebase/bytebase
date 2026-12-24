@@ -8,6 +8,7 @@ describe("check-ui-guideline", () => {
     ["tracking-tighter", "no-negative-tracking"],
     ["hover:tracking-[-0.01em]", "no-negative-tracking"],
     ["2xl:text-base", "no-viewport-type"],
+    ["2xl:text-compact", "no-viewport-type"],
     ["md:text-sm!", "no-viewport-type"],
   ])("rejects typography outside the hierarchy: %s", (token, rule) => {
     const path = "src/Title.tsx";
@@ -43,6 +44,14 @@ describe("check-ui-guideline", () => {
       ]);
     }
   );
+
+  test.each(["field-focus", "field-group"])("keeps decorative borders off %s", (field) => {
+    const path = "src/Filters.tsx";
+    expect(scanSource(`<div className="${field} border border-control-border" />`, path)).toEqual([
+      { path, rule: "no-decorative-field-border", token: "border-control-border", count: 1 },
+    ]);
+    expect(scanSource(`<div className="${field} border border-control-outline"><div className="border-control-border" /></div>`, path)).toEqual([]);
+  });
 
   test.each([
     ['<Alert appearance="caption" actions={<Retry />} />', "no-caption-alert-actions"],
@@ -177,10 +186,10 @@ describe("check-ui-guideline", () => {
     ).toEqual([]);
   });
 
-  test("rejects a hand-built text pill", () => {
+  test.each(["xs", "compact", "sm"])("rejects a hand-built text-%s pill", (size) => {
     expect(
       scanSource(
-        'export const Status = () => <span className="rounded-full bg-success/10 px-1.5 py-0.5 text-xs">Active</span>;',
+        `export const Status = () => <span className="rounded-full bg-success/10 px-1.5 py-0.5 text-${size}">Active</span>;`,
         "src/Status.tsx"
       )
     ).toEqual([
@@ -227,7 +236,24 @@ describe("check-ui-guideline", () => {
     ).toEqual([]);
   });
 
-  test("allows rounded-lg only in the files that draw a comment card or its group frame", () => {
+  test("reserves elevation for floating menus, popovers and dialogs", () => {
+    const source = 'const frame = "shadow-none hover:shadow-sm focus-visible:ring-2";';
+    for (const path of ["src/components/ui/button.tsx", "src/components/ui/sheet.tsx", "src/modules/agent/components/ui/AgentTooltip.tsx"]) {
+      expect(scanSource(source, path)).toEqual([
+        { path, rule: "no-control-shadow", token: "hover:shadow-sm", count: 1 },
+      ]);
+    }
+    expect(scanSource(source, "src/components/ui/popover.tsx")).toEqual([]);
+  });
+
+  test("allows 8px dialog frames but not arbitrary partial corners", () => {
+    const path = "src/components/ui/dialog.tsx";
+    expect(scanSource('const frame = "rounded-lg rounded-t-lg";', path)).toEqual([
+      { path, rule: "no-off-scale-radius", token: "rounded-t-lg", count: 1 },
+    ]);
+  });
+
+  test("allows 8px partial corners only on comment cards and their group frames", () => {
     const card =
       'export const Card = () => <div className="rounded-lg border"><div className="rounded-t-lg" /></div>;';
     expect(

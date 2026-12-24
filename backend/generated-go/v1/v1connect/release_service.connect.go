@@ -5,343 +5,387 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ReleaseServiceName is the fully-qualified name of the ReleaseService service.
 	ReleaseServiceName = "bytebase.v1.ReleaseService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ReleaseServiceGetReleaseProcedure is the fully-qualified name of the ReleaseService's GetRelease
-	// RPC.
+	// ReleaseServiceGetReleaseProcedure is the procedure name of the ReleaseService's GetRelease RPC.
 	ReleaseServiceGetReleaseProcedure = "/bytebase.v1.ReleaseService/GetRelease"
-	// ReleaseServiceListReleasesProcedure is the fully-qualified name of the ReleaseService's
-	// ListReleases RPC.
+	// ReleaseServiceListReleasesProcedure is the procedure name of the ReleaseService's ListReleases
+	// RPC.
 	ReleaseServiceListReleasesProcedure = "/bytebase.v1.ReleaseService/ListReleases"
-	// ReleaseServiceCreateReleaseProcedure is the fully-qualified name of the ReleaseService's
-	// CreateRelease RPC.
+	// ReleaseServiceCreateReleaseProcedure is the procedure name of the ReleaseService's CreateRelease
+	// RPC.
 	ReleaseServiceCreateReleaseProcedure = "/bytebase.v1.ReleaseService/CreateRelease"
-	// ReleaseServiceUpdateReleaseProcedure is the fully-qualified name of the ReleaseService's
-	// UpdateRelease RPC.
+	// ReleaseServiceUpdateReleaseProcedure is the procedure name of the ReleaseService's UpdateRelease
+	// RPC.
 	ReleaseServiceUpdateReleaseProcedure = "/bytebase.v1.ReleaseService/UpdateRelease"
-	// ReleaseServiceDeleteReleaseProcedure is the fully-qualified name of the ReleaseService's
-	// DeleteRelease RPC.
+	// ReleaseServiceDeleteReleaseProcedure is the procedure name of the ReleaseService's DeleteRelease
+	// RPC.
 	ReleaseServiceDeleteReleaseProcedure = "/bytebase.v1.ReleaseService/DeleteRelease"
-	// ReleaseServiceUndeleteReleaseProcedure is the fully-qualified name of the ReleaseService's
+	// ReleaseServiceUndeleteReleaseProcedure is the procedure name of the ReleaseService's
 	// UndeleteRelease RPC.
 	ReleaseServiceUndeleteReleaseProcedure = "/bytebase.v1.ReleaseService/UndeleteRelease"
-	// ReleaseServiceCheckReleaseProcedure is the fully-qualified name of the ReleaseService's
-	// CheckRelease RPC.
+	// ReleaseServiceCheckReleaseProcedure is the procedure name of the ReleaseService's CheckRelease
+	// RPC.
 	ReleaseServiceCheckReleaseProcedure = "/bytebase.v1.ReleaseService/CheckRelease"
-	// ReleaseServiceListReleaseCategoriesProcedure is the fully-qualified name of the ReleaseService's
+	// ReleaseServiceListReleaseCategoriesProcedure is the procedure name of the ReleaseService's
 	// ListReleaseCategories RPC.
 	ReleaseServiceListReleaseCategoriesProcedure = "/bytebase.v1.ReleaseService/ListReleaseCategories"
+)
+
+var (
+	releaseServiceGetReleaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("GetRelease"),
+			Procedure:  ReleaseServiceGetReleaseProcedure,
+		}
+	})
+	releaseServiceListReleasesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("ListReleases"),
+			Procedure:  ReleaseServiceListReleasesProcedure,
+		}
+	})
+	releaseServiceCreateReleaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("CreateRelease"),
+			Procedure:  ReleaseServiceCreateReleaseProcedure,
+		}
+	})
+	releaseServiceUpdateReleaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("UpdateRelease"),
+			Procedure:  ReleaseServiceUpdateReleaseProcedure,
+		}
+	})
+	releaseServiceDeleteReleaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("DeleteRelease"),
+			Procedure:  ReleaseServiceDeleteReleaseProcedure,
+		}
+	})
+	releaseServiceUndeleteReleaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("UndeleteRelease"),
+			Procedure:  ReleaseServiceUndeleteReleaseProcedure,
+		}
+	})
+	releaseServiceCheckReleaseSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("CheckRelease"),
+			Procedure:  ReleaseServiceCheckReleaseProcedure,
+		}
+	})
+	releaseServiceListReleaseCategoriesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods().ByName("ListReleaseCategories"),
+			Procedure:  ReleaseServiceListReleaseCategoriesProcedure,
+		}
+	})
 )
 
 // ReleaseServiceClient is a client for the bytebase.v1.ReleaseService service.
 type ReleaseServiceClient interface {
 	// Retrieves a release by name.
 	// Permissions required: bb.releases.get
-	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.Release], error)
+	GetRelease(context.Context, *v1.GetReleaseRequest) (*v1.Release, error)
 	// Lists releases in a project.
 	// Permissions required: bb.releases.list
-	ListReleases(context.Context, *connect.Request[v1.ListReleasesRequest]) (*connect.Response[v1.ListReleasesResponse], error)
+	ListReleases(context.Context, *v1.ListReleasesRequest) (*v1.ListReleasesResponse, error)
 	// Creates a new release with SQL files.
 	// Permissions required: bb.releases.create
-	CreateRelease(context.Context, *connect.Request[v1.CreateReleaseRequest]) (*connect.Response[v1.Release], error)
+	CreateRelease(context.Context, *v1.CreateReleaseRequest) (*v1.Release, error)
 	// Updates an existing release.
 	// Permissions required: bb.releases.update
 	// When allow_missing=true, also requires: bb.releases.create
-	UpdateRelease(context.Context, *connect.Request[v1.UpdateReleaseRequest]) (*connect.Response[v1.Release], error)
+	UpdateRelease(context.Context, *v1.UpdateReleaseRequest) (*v1.Release, error)
 	// Deletes a release.
 	// Permissions required: bb.releases.delete
-	DeleteRelease(context.Context, *connect.Request[v1.DeleteReleaseRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteRelease(context.Context, *v1.DeleteReleaseRequest) (*emptypb.Empty, error)
 	// Restores a deleted release.
 	// Permissions required: bb.releases.undelete
-	UndeleteRelease(context.Context, *connect.Request[v1.UndeleteReleaseRequest]) (*connect.Response[v1.Release], error)
+	UndeleteRelease(context.Context, *v1.UndeleteReleaseRequest) (*v1.Release, error)
 	// Validates a release by dry-running checks on target databases.
 	// Permissions required: bb.releases.check
-	CheckRelease(context.Context, *connect.Request[v1.CheckReleaseRequest]) (*connect.Response[v1.CheckReleaseResponse], error)
+	CheckRelease(context.Context, *v1.CheckReleaseRequest) (*v1.CheckReleaseResponse, error)
 	// Lists all unique categories in a project.
 	// Permissions required: bb.releases.list
-	ListReleaseCategories(context.Context, *connect.Request[v1.ListReleaseCategoriesRequest]) (*connect.Response[v1.ListReleaseCategoriesResponse], error)
+	ListReleaseCategories(context.Context, *v1.ListReleaseCategoriesRequest) (*v1.ListReleaseCategoriesResponse, error)
 }
 
-// NewReleaseServiceClient constructs a client for the bytebase.v1.ReleaseService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewReleaseServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ReleaseServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	releaseServiceMethods := v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods()
-	return &releaseServiceClient{
-		getRelease: connect.NewClient[v1.GetReleaseRequest, v1.Release](
-			httpClient,
-			baseURL+ReleaseServiceGetReleaseProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("GetRelease")),
-			connect.WithClientOptions(opts...),
-		),
-		listReleases: connect.NewClient[v1.ListReleasesRequest, v1.ListReleasesResponse](
-			httpClient,
-			baseURL+ReleaseServiceListReleasesProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("ListReleases")),
-			connect.WithClientOptions(opts...),
-		),
-		createRelease: connect.NewClient[v1.CreateReleaseRequest, v1.Release](
-			httpClient,
-			baseURL+ReleaseServiceCreateReleaseProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("CreateRelease")),
-			connect.WithClientOptions(opts...),
-		),
-		updateRelease: connect.NewClient[v1.UpdateReleaseRequest, v1.Release](
-			httpClient,
-			baseURL+ReleaseServiceUpdateReleaseProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("UpdateRelease")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteRelease: connect.NewClient[v1.DeleteReleaseRequest, emptypb.Empty](
-			httpClient,
-			baseURL+ReleaseServiceDeleteReleaseProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("DeleteRelease")),
-			connect.WithClientOptions(opts...),
-		),
-		undeleteRelease: connect.NewClient[v1.UndeleteReleaseRequest, v1.Release](
-			httpClient,
-			baseURL+ReleaseServiceUndeleteReleaseProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("UndeleteRelease")),
-			connect.WithClientOptions(opts...),
-		),
-		checkRelease: connect.NewClient[v1.CheckReleaseRequest, v1.CheckReleaseResponse](
-			httpClient,
-			baseURL+ReleaseServiceCheckReleaseProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("CheckRelease")),
-			connect.WithClientOptions(opts...),
-		),
-		listReleaseCategories: connect.NewClient[v1.ListReleaseCategoriesRequest, v1.ListReleaseCategoriesResponse](
-			httpClient,
-			baseURL+ReleaseServiceListReleaseCategoriesProcedure,
-			connect.WithSchema(releaseServiceMethods.ByName("ListReleaseCategories")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// releaseServiceClient implements ReleaseServiceClient.
-type releaseServiceClient struct {
-	getRelease            *connect.Client[v1.GetReleaseRequest, v1.Release]
-	listReleases          *connect.Client[v1.ListReleasesRequest, v1.ListReleasesResponse]
-	createRelease         *connect.Client[v1.CreateReleaseRequest, v1.Release]
-	updateRelease         *connect.Client[v1.UpdateReleaseRequest, v1.Release]
-	deleteRelease         *connect.Client[v1.DeleteReleaseRequest, emptypb.Empty]
-	undeleteRelease       *connect.Client[v1.UndeleteReleaseRequest, v1.Release]
-	checkRelease          *connect.Client[v1.CheckReleaseRequest, v1.CheckReleaseResponse]
-	listReleaseCategories *connect.Client[v1.ListReleaseCategoriesRequest, v1.ListReleaseCategoriesResponse]
-}
-
-// GetRelease calls bytebase.v1.ReleaseService.GetRelease.
-func (c *releaseServiceClient) GetRelease(ctx context.Context, req *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return c.getRelease.CallUnary(ctx, req)
-}
-
-// ListReleases calls bytebase.v1.ReleaseService.ListReleases.
-func (c *releaseServiceClient) ListReleases(ctx context.Context, req *connect.Request[v1.ListReleasesRequest]) (*connect.Response[v1.ListReleasesResponse], error) {
-	return c.listReleases.CallUnary(ctx, req)
-}
-
-// CreateRelease calls bytebase.v1.ReleaseService.CreateRelease.
-func (c *releaseServiceClient) CreateRelease(ctx context.Context, req *connect.Request[v1.CreateReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return c.createRelease.CallUnary(ctx, req)
-}
-
-// UpdateRelease calls bytebase.v1.ReleaseService.UpdateRelease.
-func (c *releaseServiceClient) UpdateRelease(ctx context.Context, req *connect.Request[v1.UpdateReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return c.updateRelease.CallUnary(ctx, req)
-}
-
-// DeleteRelease calls bytebase.v1.ReleaseService.DeleteRelease.
-func (c *releaseServiceClient) DeleteRelease(ctx context.Context, req *connect.Request[v1.DeleteReleaseRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteRelease.CallUnary(ctx, req)
-}
-
-// UndeleteRelease calls bytebase.v1.ReleaseService.UndeleteRelease.
-func (c *releaseServiceClient) UndeleteRelease(ctx context.Context, req *connect.Request[v1.UndeleteReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return c.undeleteRelease.CallUnary(ctx, req)
-}
-
-// CheckRelease calls bytebase.v1.ReleaseService.CheckRelease.
-func (c *releaseServiceClient) CheckRelease(ctx context.Context, req *connect.Request[v1.CheckReleaseRequest]) (*connect.Response[v1.CheckReleaseResponse], error) {
-	return c.checkRelease.CallUnary(ctx, req)
-}
-
-// ListReleaseCategories calls bytebase.v1.ReleaseService.ListReleaseCategories.
-func (c *releaseServiceClient) ListReleaseCategories(ctx context.Context, req *connect.Request[v1.ListReleaseCategoriesRequest]) (*connect.Response[v1.ListReleaseCategoriesResponse], error) {
-	return c.listReleaseCategories.CallUnary(ctx, req)
+// NewReleaseServiceClient constructs a client for the bytebase.v1.ReleaseService service. Multiple
+// service clients may share a single connect.Client.
+func NewReleaseServiceClient(client *connect.Client) ReleaseServiceClient {
+	return &releaseServiceClient{client: client}
 }
 
 // ReleaseServiceHandler is an implementation of the bytebase.v1.ReleaseService service.
 type ReleaseServiceHandler interface {
 	// Retrieves a release by name.
 	// Permissions required: bb.releases.get
-	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.Release], error)
+	GetRelease(context.Context, *v1.GetReleaseRequest) (*v1.Release, error)
 	// Lists releases in a project.
 	// Permissions required: bb.releases.list
-	ListReleases(context.Context, *connect.Request[v1.ListReleasesRequest]) (*connect.Response[v1.ListReleasesResponse], error)
+	ListReleases(context.Context, *v1.ListReleasesRequest) (*v1.ListReleasesResponse, error)
 	// Creates a new release with SQL files.
 	// Permissions required: bb.releases.create
-	CreateRelease(context.Context, *connect.Request[v1.CreateReleaseRequest]) (*connect.Response[v1.Release], error)
+	CreateRelease(context.Context, *v1.CreateReleaseRequest) (*v1.Release, error)
 	// Updates an existing release.
 	// Permissions required: bb.releases.update
 	// When allow_missing=true, also requires: bb.releases.create
-	UpdateRelease(context.Context, *connect.Request[v1.UpdateReleaseRequest]) (*connect.Response[v1.Release], error)
+	UpdateRelease(context.Context, *v1.UpdateReleaseRequest) (*v1.Release, error)
 	// Deletes a release.
 	// Permissions required: bb.releases.delete
-	DeleteRelease(context.Context, *connect.Request[v1.DeleteReleaseRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteRelease(context.Context, *v1.DeleteReleaseRequest) (*emptypb.Empty, error)
 	// Restores a deleted release.
 	// Permissions required: bb.releases.undelete
-	UndeleteRelease(context.Context, *connect.Request[v1.UndeleteReleaseRequest]) (*connect.Response[v1.Release], error)
+	UndeleteRelease(context.Context, *v1.UndeleteReleaseRequest) (*v1.Release, error)
 	// Validates a release by dry-running checks on target databases.
 	// Permissions required: bb.releases.check
-	CheckRelease(context.Context, *connect.Request[v1.CheckReleaseRequest]) (*connect.Response[v1.CheckReleaseResponse], error)
+	CheckRelease(context.Context, *v1.CheckReleaseRequest) (*v1.CheckReleaseResponse, error)
 	// Lists all unique categories in a project.
 	// Permissions required: bb.releases.list
-	ListReleaseCategories(context.Context, *connect.Request[v1.ListReleaseCategoriesRequest]) (*connect.Response[v1.ListReleaseCategoriesResponse], error)
+	ListReleaseCategories(context.Context, *v1.ListReleaseCategoriesRequest) (*v1.ListReleaseCategoriesResponse, error)
 }
 
-// NewReleaseServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewReleaseServiceHandler(svc ReleaseServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	releaseServiceMethods := v1.File_v1_release_service_proto.Services().ByName("ReleaseService").Methods()
-	releaseServiceGetReleaseHandler := connect.NewUnaryHandler(
-		ReleaseServiceGetReleaseProcedure,
-		svc.GetRelease,
-		connect.WithSchema(releaseServiceMethods.ByName("GetRelease")),
-		connect.WithHandlerOptions(opts...),
+// RegisterReleaseServiceHandler registers svc as the bytebase.v1.ReleaseService implementation on
+// server.
+func RegisterReleaseServiceHandler(server *connect.Server, svc ReleaseServiceHandler) {
+	adapter := releaseServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: releaseServiceGetReleaseSpec(), Handler: adapter.getRelease},
+		connect.Method{Spec: releaseServiceListReleasesSpec(), Handler: adapter.listReleases},
+		connect.Method{Spec: releaseServiceCreateReleaseSpec(), Handler: adapter.createRelease},
+		connect.Method{Spec: releaseServiceUpdateReleaseSpec(), Handler: adapter.updateRelease},
+		connect.Method{Spec: releaseServiceDeleteReleaseSpec(), Handler: adapter.deleteRelease},
+		connect.Method{Spec: releaseServiceUndeleteReleaseSpec(), Handler: adapter.undeleteRelease},
+		connect.Method{Spec: releaseServiceCheckReleaseSpec(), Handler: adapter.checkRelease},
+		connect.Method{Spec: releaseServiceListReleaseCategoriesSpec(), Handler: adapter.listReleaseCategories},
 	)
-	releaseServiceListReleasesHandler := connect.NewUnaryHandler(
-		ReleaseServiceListReleasesProcedure,
-		svc.ListReleases,
-		connect.WithSchema(releaseServiceMethods.ByName("ListReleases")),
-		connect.WithHandlerOptions(opts...),
-	)
-	releaseServiceCreateReleaseHandler := connect.NewUnaryHandler(
-		ReleaseServiceCreateReleaseProcedure,
-		svc.CreateRelease,
-		connect.WithSchema(releaseServiceMethods.ByName("CreateRelease")),
-		connect.WithHandlerOptions(opts...),
-	)
-	releaseServiceUpdateReleaseHandler := connect.NewUnaryHandler(
-		ReleaseServiceUpdateReleaseProcedure,
-		svc.UpdateRelease,
-		connect.WithSchema(releaseServiceMethods.ByName("UpdateRelease")),
-		connect.WithHandlerOptions(opts...),
-	)
-	releaseServiceDeleteReleaseHandler := connect.NewUnaryHandler(
-		ReleaseServiceDeleteReleaseProcedure,
-		svc.DeleteRelease,
-		connect.WithSchema(releaseServiceMethods.ByName("DeleteRelease")),
-		connect.WithHandlerOptions(opts...),
-	)
-	releaseServiceUndeleteReleaseHandler := connect.NewUnaryHandler(
-		ReleaseServiceUndeleteReleaseProcedure,
-		svc.UndeleteRelease,
-		connect.WithSchema(releaseServiceMethods.ByName("UndeleteRelease")),
-		connect.WithHandlerOptions(opts...),
-	)
-	releaseServiceCheckReleaseHandler := connect.NewUnaryHandler(
-		ReleaseServiceCheckReleaseProcedure,
-		svc.CheckRelease,
-		connect.WithSchema(releaseServiceMethods.ByName("CheckRelease")),
-		connect.WithHandlerOptions(opts...),
-	)
-	releaseServiceListReleaseCategoriesHandler := connect.NewUnaryHandler(
-		ReleaseServiceListReleaseCategoriesProcedure,
-		svc.ListReleaseCategories,
-		connect.WithSchema(releaseServiceMethods.ByName("ListReleaseCategories")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.ReleaseService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ReleaseServiceGetReleaseProcedure:
-			releaseServiceGetReleaseHandler.ServeHTTP(w, r)
-		case ReleaseServiceListReleasesProcedure:
-			releaseServiceListReleasesHandler.ServeHTTP(w, r)
-		case ReleaseServiceCreateReleaseProcedure:
-			releaseServiceCreateReleaseHandler.ServeHTTP(w, r)
-		case ReleaseServiceUpdateReleaseProcedure:
-			releaseServiceUpdateReleaseHandler.ServeHTTP(w, r)
-		case ReleaseServiceDeleteReleaseProcedure:
-			releaseServiceDeleteReleaseHandler.ServeHTTP(w, r)
-		case ReleaseServiceUndeleteReleaseProcedure:
-			releaseServiceUndeleteReleaseHandler.ServeHTTP(w, r)
-		case ReleaseServiceCheckReleaseProcedure:
-			releaseServiceCheckReleaseHandler.ServeHTTP(w, r)
-		case ReleaseServiceListReleaseCategoriesProcedure:
-			releaseServiceListReleaseCategoriesHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedReleaseServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedReleaseServiceHandler struct{}
 
-func (UnimplementedReleaseServiceHandler) GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.GetRelease is not implemented"))
+func (UnimplementedReleaseServiceHandler) GetRelease(context.Context, *v1.GetReleaseRequest) (*v1.Release, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.GetRelease is not implemented")
 }
 
-func (UnimplementedReleaseServiceHandler) ListReleases(context.Context, *connect.Request[v1.ListReleasesRequest]) (*connect.Response[v1.ListReleasesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.ListReleases is not implemented"))
+func (UnimplementedReleaseServiceHandler) ListReleases(context.Context, *v1.ListReleasesRequest) (*v1.ListReleasesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.ListReleases is not implemented")
 }
 
-func (UnimplementedReleaseServiceHandler) CreateRelease(context.Context, *connect.Request[v1.CreateReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.CreateRelease is not implemented"))
+func (UnimplementedReleaseServiceHandler) CreateRelease(context.Context, *v1.CreateReleaseRequest) (*v1.Release, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.CreateRelease is not implemented")
 }
 
-func (UnimplementedReleaseServiceHandler) UpdateRelease(context.Context, *connect.Request[v1.UpdateReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.UpdateRelease is not implemented"))
+func (UnimplementedReleaseServiceHandler) UpdateRelease(context.Context, *v1.UpdateReleaseRequest) (*v1.Release, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.UpdateRelease is not implemented")
 }
 
-func (UnimplementedReleaseServiceHandler) DeleteRelease(context.Context, *connect.Request[v1.DeleteReleaseRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.DeleteRelease is not implemented"))
+func (UnimplementedReleaseServiceHandler) DeleteRelease(context.Context, *v1.DeleteReleaseRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.DeleteRelease is not implemented")
 }
 
-func (UnimplementedReleaseServiceHandler) UndeleteRelease(context.Context, *connect.Request[v1.UndeleteReleaseRequest]) (*connect.Response[v1.Release], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.UndeleteRelease is not implemented"))
+func (UnimplementedReleaseServiceHandler) UndeleteRelease(context.Context, *v1.UndeleteReleaseRequest) (*v1.Release, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.UndeleteRelease is not implemented")
 }
 
-func (UnimplementedReleaseServiceHandler) CheckRelease(context.Context, *connect.Request[v1.CheckReleaseRequest]) (*connect.Response[v1.CheckReleaseResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.CheckRelease is not implemented"))
+func (UnimplementedReleaseServiceHandler) CheckRelease(context.Context, *v1.CheckReleaseRequest) (*v1.CheckReleaseResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.CheckRelease is not implemented")
 }
 
-func (UnimplementedReleaseServiceHandler) ListReleaseCategories(context.Context, *connect.Request[v1.ListReleaseCategoriesRequest]) (*connect.Response[v1.ListReleaseCategoriesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReleaseService.ListReleaseCategories is not implemented"))
+func (UnimplementedReleaseServiceHandler) ListReleaseCategories(context.Context, *v1.ListReleaseCategoriesRequest) (*v1.ListReleaseCategoriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReleaseService.ListReleaseCategories is not implemented")
+}
+
+type releaseServiceClient struct {
+	client *connect.Client
+}
+
+func (c *releaseServiceClient) GetRelease(ctx context.Context, req *v1.GetReleaseRequest) (*v1.Release, error) {
+	var res v1.Release
+	if err := c.client.CallUnary(ctx, releaseServiceGetReleaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *releaseServiceClient) ListReleases(ctx context.Context, req *v1.ListReleasesRequest) (*v1.ListReleasesResponse, error) {
+	var res v1.ListReleasesResponse
+	if err := c.client.CallUnary(ctx, releaseServiceListReleasesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *releaseServiceClient) CreateRelease(ctx context.Context, req *v1.CreateReleaseRequest) (*v1.Release, error) {
+	var res v1.Release
+	if err := c.client.CallUnary(ctx, releaseServiceCreateReleaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *releaseServiceClient) UpdateRelease(ctx context.Context, req *v1.UpdateReleaseRequest) (*v1.Release, error) {
+	var res v1.Release
+	if err := c.client.CallUnary(ctx, releaseServiceUpdateReleaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *releaseServiceClient) DeleteRelease(ctx context.Context, req *v1.DeleteReleaseRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, releaseServiceDeleteReleaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *releaseServiceClient) UndeleteRelease(ctx context.Context, req *v1.UndeleteReleaseRequest) (*v1.Release, error) {
+	var res v1.Release
+	if err := c.client.CallUnary(ctx, releaseServiceUndeleteReleaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *releaseServiceClient) CheckRelease(ctx context.Context, req *v1.CheckReleaseRequest) (*v1.CheckReleaseResponse, error) {
+	var res v1.CheckReleaseResponse
+	if err := c.client.CallUnary(ctx, releaseServiceCheckReleaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *releaseServiceClient) ListReleaseCategories(ctx context.Context, req *v1.ListReleaseCategoriesRequest) (*v1.ListReleaseCategoriesResponse, error) {
+	var res v1.ListReleaseCategoriesResponse
+	if err := c.client.CallUnary(ctx, releaseServiceListReleaseCategoriesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type releaseServiceHandler struct{ svc ReleaseServiceHandler }
+
+func (h releaseServiceHandler) getRelease(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetReleaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetRelease(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h releaseServiceHandler) listReleases(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListReleasesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListReleases(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h releaseServiceHandler) createRelease(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateReleaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateRelease(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h releaseServiceHandler) updateRelease(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateReleaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateRelease(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h releaseServiceHandler) deleteRelease(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteReleaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteRelease(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h releaseServiceHandler) undeleteRelease(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndeleteReleaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UndeleteRelease(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h releaseServiceHandler) checkRelease(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CheckReleaseRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CheckRelease(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h releaseServiceHandler) listReleaseCategories(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListReleaseCategoriesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListReleaseCategories(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

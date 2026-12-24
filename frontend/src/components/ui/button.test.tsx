@@ -2,6 +2,23 @@ import { describe, expect, test } from "vitest";
 import { buttonVariants } from "./button";
 
 describe("buttonVariants", () => {
+  test.each([
+    ["default", "ghost", "bg-transparent"],
+    ["default", "secondary", "bg-transparent"],
+    ["default", "outline", "bg-transparent"],
+    ["default", "soft", "bg-control-bg"],
+    ["default", "soft-accent", "bg-accent/10"],
+    ["default", "selected", "bg-selected"],
+    ["destructive", "solid", "bg-error"],
+    ["destructive", "outline", "bg-transparent"],
+    ["destructive", "ghost", "bg-transparent"],
+    ["destructive", "soft", "bg-error/10"],
+  ] as const)("locks the %s %s resting fill while disabled", (variant, appearance, fill) => {
+    const classes = buttonVariants({ variant, appearance }).split(" ");
+    expect(classes).toContain(`disabled:${fill}`);
+    expect(classes).toContain(`aria-disabled:${fill}`);
+  });
+
   test("uses a persistent accent tint for soft accent buttons", () => {
     const classes = buttonVariants({ appearance: "soft-accent" }).split(" ");
 
@@ -65,7 +82,7 @@ describe("buttonVariants", () => {
       expect.arrayContaining([
         "bg-selected",
         "text-selected-text",
-        "enabled:hover:bg-selected-hover",
+        "hover:bg-selected-hover",
         "inset-ring-selected-text",
       ])
     );
@@ -99,6 +116,8 @@ describe("buttonVariants", () => {
         "text-error-text",
         "hover:bg-error-hover",
         "hover:text-error-hover-text",
+        "disabled:text-error-text",
+        "aria-disabled:text-error-text",
       ])
     );
     expect(outline).toEqual(
@@ -106,6 +125,8 @@ describe("buttonVariants", () => {
         "text-error",
         "hover:bg-error",
         "hover:text-error-text",
+        "disabled:text-error",
+        "aria-disabled:text-error",
       ])
     );
   });
@@ -150,10 +171,10 @@ describe("buttonVariants", () => {
   });
 
   test.each([
-    ["default", "h-9", "px-3", "text-sm", "gap-2"],
+    ["default", "h-8", "px-3", "text-compact", "gap-1.5"],
     ["xs", "h-6", "px-1.5", "text-xs", "gap-1.5"],
     ["sm", "h-7", "px-2", "text-xs", "gap-1.5"],
-    ["md", "h-9", "px-3", "text-sm", "gap-2"],
+    ["md", "h-8", "px-3", "text-compact", "gap-1.5"],
     ["lg", "h-10", "px-4", "text-sm", "gap-2"],
   ] as const)(
     "preserves the %s size and interaction contracts for ghost buttons",
@@ -181,7 +202,7 @@ describe("buttonVariants", () => {
 
     expect(className).toContain("size-8");
     expect(className).toContain("p-0");
-    expect(className).not.toContain("h-9");
+    expect(className).not.toContain("h-8");
     expect(className).not.toContain("px-3");
   });
 
@@ -196,7 +217,8 @@ describe("buttonVariants", () => {
     expect(className).toContain("px-1.5");
     expect(className).toContain("py-0.5");
     expect(className).toContain("text-sm");
-    expect(className).not.toContain("h-9");
+    expect(className).not.toContain("h-8");
+    expect(className).not.toContain("text-compact");
     expect(className).not.toContain("gap-1.5");
     expect(className).not.toContain("gap-2");
     expect(className).not.toContain("px-3");

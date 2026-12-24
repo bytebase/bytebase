@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   ha: false,
+  isSaaSMode: false,
   dirty: new Set<string>(),
   pushNotification: vi.fn(),
 }));
@@ -32,7 +33,7 @@ vi.mock("@/components/ui/sticky-action-footer", () => ({
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
-  useServerState: () => ({ isSaaSMode: false }),
+  useServerState: () => ({ isSaaSMode: mocks.isSaaSMode }),
 }));
 
 vi.mock("@/hooks/useUnsavedChangesGuard", () => ({
@@ -66,7 +67,7 @@ const section = vi.hoisted(() => async (name: string) => {
         },
       }));
       useEffect(() => onDirtyChange?.(), [onDirtyChange]);
-      return null;
+      return <div data-section={name} />;
     }
   );
 });
@@ -133,10 +134,29 @@ const save = async () => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.dirty.clear();
+  mocks.isSaaSMode = false;
   ({ GeneralPage } = await import("./GeneralPage"));
 });
 
 describe("GeneralPage", () => {
+  test.each([
+    { isSaaSMode: false, shown: true },
+    { isSaaSMode: true, shown: false },
+  ])("task run log settings with isSaaSMode $isSaaSMode: shown $shown", ({
+    isSaaSMode,
+    shown,
+  }) => {
+    mocks.isSaaSMode = isSaaSMode;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => root.render(<GeneralPage />));
+    expect(container.querySelector("[data-section=general]")).not.toBeNull();
+    expect(
+      container.querySelector("[data-section=task-run-log]") !== null
+    ).toBe(shown);
+    act(() => root.unmount());
+  });
+
   test("asks to restart Bytebase when log settings are saved under an HA license", async () => {
     mocks.ha = true;
     mocks.dirty.add("log");

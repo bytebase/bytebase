@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/go-cmp/cmp"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -613,9 +613,9 @@ func TestProjectPurgeCleansSampleBeforeDeletingMetadata(t *testing.T) {
 	projectService := NewProjectService(stores, nil, nil, manager, nil)
 	projectName := common.FormatProject(projectID)
 
-	_, err := projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName}))
+	_, err := projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName})
 	require.NoError(t, err)
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName, Purge: true}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName, Purge: true})
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	project, err := stores.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:   "default",
@@ -626,7 +626,7 @@ func TestProjectPurgeCleansSampleBeforeDeletingMetadata(t *testing.T) {
 	require.NotNil(t, project)
 
 	cleanupErr = nil
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName, Purge: true}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName, Purge: true})
 	require.NoError(t, err)
 	require.Equal(t, []string{projectID, projectID}, manager.projectPurgeCalls)
 
@@ -677,9 +677,9 @@ func TestProjectPurgeRemovesSelfHostSample(t *testing.T) {
 	projectService := NewProjectService(stores, nil, nil, manager, nil)
 	projectName := common.FormatProject(projectID)
 
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName})
 	require.NoError(t, err)
-	_, err = projectService.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{Name: projectName, Purge: true}))
+	_, err = projectService.DeleteProject(ctx, &v1pb.DeleteProjectRequest{Name: projectName, Purge: true})
 	require.NoError(t, err)
 
 	_, err = os.Stat(dataDir)
@@ -785,10 +785,10 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 		return context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
 	}
 	search := func(email, filter string) []string {
-		resp, err := service.SearchProjects(callerContext(email), connect.NewRequest(&v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, ShowDeleted: true}))
+		resp, err := service.SearchProjects(callerContext(email), &v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, ShowDeleted: true})
 		require.NoError(t, err, "%s %s", email, filter)
 		var got []string
-		for _, project := range resp.Msg.Projects {
+		for _, project := range resp.Projects {
 			got = append(got, project.Name)
 		}
 		return got
@@ -813,9 +813,9 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 
 	mcpOnly := func(email, filter string) []string {
 		var searched []string
-		found, err := service.SearchProjects(callerContext(email), connect.NewRequest(&v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true}))
+		found, err := service.SearchProjects(callerContext(email), &v1pb.SearchProjectsRequest{Filter: filter, PageSize: 10, McpOnly: true})
 		require.NoError(t, err)
-		for _, project := range found.Msg.Projects {
+		for _, project := range found.Projects {
 			searched = append(searched, project.Name)
 		}
 		return searched
@@ -830,10 +830,10 @@ func TestSearchProjectsFiltersByPermission(t *testing.T) {
 	saveMCP("project-a", "project-b", "project-foreign")
 	require.Equal(t, []string{"projects/project-a", "projects/project-b"}, mcpOnly("admin@example.com", ""))
 	require.Equal(t, []string{"projects/project-b"}, mcpOnly("dev@example.com", ""), "an allowed project the caller cannot open is not named")
-	firstPage, err := service.SearchProjects(callerContext("dev@example.com"), connect.NewRequest(&v1pb.SearchProjectsRequest{PageSize: 1, McpOnly: true}))
+	firstPage, err := service.SearchProjects(callerContext("dev@example.com"), &v1pb.SearchProjectsRequest{PageSize: 1, McpOnly: true})
 	require.NoError(t, err)
-	require.Len(t, firstPage.Msg.Projects, 1, "the hidden project-a takes no place on the page")
-	require.Empty(t, firstPage.Msg.NextPageToken, "the page token does not hint at the hidden project-a")
+	require.Len(t, firstPage.Projects, 1, "the hidden project-a takes no place on the page")
+	require.Empty(t, firstPage.NextPageToken, "the page token does not hint at the hidden project-a")
 	require.Equal(t, []string{"projects/project-b"}, mcpOnly("admin@example.com", `name.contains("project b") || resource_id.contains("project-d")`), "the filter narrows, whatever it holds")
 	saveMCP()
 	require.Empty(t, mcpOnly("admin@example.com", ""), "a list left empty is no project, never all")
@@ -936,14 +936,14 @@ func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
 	require.NoError(t, err)
 	service := &ProjectService{store: stores}
 
-	get, err := service.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{Name: "projects/project-a"}))
+	get, err := service.GetProject(ctx, &v1pb.GetProjectRequest{Name: "projects/project-a"})
 	require.NoError(t, err)
-	require.Len(t, get.Msg.Webhooks, 1)
+	require.Len(t, get.Webhooks, 1)
 
-	list, err := service.ListProjects(ctx, connect.NewRequest(&v1pb.ListProjectsRequest{}))
+	list, err := service.ListProjects(ctx, &v1pb.ListProjectsRequest{})
 	require.NoError(t, err)
 	got := map[string][]string{}
-	for _, project := range list.Msg.Projects {
+	for _, project := range list.Projects {
 		got[project.Name] = nil
 		for _, webhook := range project.Webhooks {
 			got[project.Name] = append(got[project.Name], webhook.Title)

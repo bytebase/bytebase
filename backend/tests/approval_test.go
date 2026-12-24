@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -86,12 +86,12 @@ func TestApprovalRuleMatching(t *testing.T) {
 			issue := createIssueForPlan(ctx, t, ctl, ctl.project, plan, tc.name)
 			waitForApprovalFindingDone(ctx, t, ctl, issue)
 
-			got, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issue.Name}))
+			got, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: issue.Name})
 			a.NoError(err)
-			a.Equal(tc.want, got.Msg.GetApprovalTemplate().GetTitle())
+			a.Equal(tc.want, got.GetApprovalTemplate().GetTitle())
 			if tc.want == "" {
-				a.Nil(got.Msg.ApprovalTemplate)
-				a.Contains([]v1pb.ApprovalStatus{v1pb.ApprovalStatus_APPROVED, v1pb.ApprovalStatus_SKIPPED}, got.Msg.ApprovalStatus)
+				a.Nil(got.ApprovalTemplate)
+				a.Contains([]v1pb.ApprovalStatus{v1pb.ApprovalStatus_APPROVED, v1pb.ApprovalStatus_SKIPPED}, got.ApprovalStatus)
 			}
 		})
 	}
@@ -124,7 +124,7 @@ func TestApprovalFindingRerunsPlanCheckForStaleApprovalInputVersion(t *testing.T
 	sheet2 := createSheetWithContent(ctx, t, ctl, ctl.project, []byte("CREATE TABLE stale_approval_b (id INTEGER PRIMARY KEY);"))
 
 	specID := uuid.NewString()
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "Approval input version plan",
@@ -138,30 +138,30 @@ func TestApprovalFindingRerunsPlanCheckForStaleApprovalInputVersion(t *testing.T
 				},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: ctl.project.Name,
 		Issue: &v1pb.Issue{
 			Title:       "Approval input version issue",
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Description: "Testing approval input version rerun",
-			Plan:        planResp.Msg.Name,
+			Plan:        planResp.Name,
 		},
-	}))
+	})
 	a.NoError(err)
 
-	waitForApprovalFindingDone(ctx, t, ctl, issueResp.Msg)
+	waitForApprovalFindingDone(ctx, t, ctl, issueResp)
 
-	gotIssueResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issueResp.Msg.Name}))
+	gotIssueResp, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: issueResp.Name})
 	a.NoError(err)
-	a.NotEqual(v1pb.ApprovalStatus_CHECKING, gotIssueResp.Msg.ApprovalStatus)
-	a.Equal("Postgres change approval A", gotIssueResp.Msg.GetApprovalTemplate().GetTitle())
+	a.NotEqual(v1pb.ApprovalStatus_CHECKING, gotIssueResp.ApprovalStatus)
+	a.Equal("Postgres change approval A", gotIssueResp.GetApprovalTemplate().GetTitle())
 
-	updatedPlanResp, err := ctl.planServiceClient.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	updatedPlanResp, err := ctl.planServiceClient.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
-			Name: planResp.Msg.Name,
+			Name: planResp.Name,
 			Specs: []*v1pb.Plan_Spec{{
 				Id: specID,
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
@@ -173,21 +173,21 @@ func TestApprovalFindingRerunsPlanCheckForStaleApprovalInputVersion(t *testing.T
 			}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.NoError(err)
 
-	waitForApprovalFindingDone(ctx, t, ctl, issueResp.Msg)
+	waitForApprovalFindingDone(ctx, t, ctl, issueResp)
 
-	gotIssueResp, err = ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issueResp.Msg.Name}))
+	gotIssueResp, err = ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: issueResp.Name})
 	a.NoError(err)
-	a.NotEqual(v1pb.ApprovalStatus_CHECKING, gotIssueResp.Msg.ApprovalStatus)
-	a.Equal("Postgres change approval B", gotIssueResp.Msg.GetApprovalTemplate().GetTitle())
+	a.NotEqual(v1pb.ApprovalStatus_CHECKING, gotIssueResp.ApprovalStatus)
+	a.Equal("Postgres change approval B", gotIssueResp.GetApprovalTemplate().GetTitle())
 
-	checkResp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{
-		Name: fmt.Sprintf("%s/planCheckRun", updatedPlanResp.Msg.Name),
-	}))
+	checkResp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{
+		Name: fmt.Sprintf("%s/planCheckRun", updatedPlanResp.Name),
+	})
 	a.NoError(err)
-	a.Equal(v1pb.PlanCheckRun_DONE, checkResp.Msg.Status)
+	a.Equal(v1pb.PlanCheckRun_DONE, checkResp.Status)
 }
 
 //nolint:tparallel // Subtests share one server lifecycle.
@@ -202,17 +202,17 @@ func TestApprovalActionRejectsStaleApprovalInputVersion(t *testing.T) {
 		issue, staleApproval, approver := createStaleApprovalInputVersionIssue(ctx, t, ctl, stores, "stale-approve")
 
 		withImpersonation(ctx, t, ctl, approver, func() {
-			_, err := ctl.issueServiceClient.ApproveIssue(ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{
+			_, err := ctl.issueServiceClient.ApproveIssue(ctx, &v1pb.ApproveIssueRequest{
 				Name:    issue.Name,
 				Comment: "approve stale approval",
-			}))
+			})
 			require.Error(t, err)
 			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 		})
 
-		got, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issue.Name}))
+		got, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: issue.Name})
 		require.NoError(t, err)
-		require.Equal(t, v1pb.ApprovalStatus_PENDING, got.Msg.ApprovalStatus)
+		require.Equal(t, v1pb.ApprovalStatus_PENDING, got.ApprovalStatus)
 		requireApprovalPayloadApproverCount(ctx, t, stores, issue.Name, len(staleApproval.Approvers))
 	})
 
@@ -220,17 +220,17 @@ func TestApprovalActionRejectsStaleApprovalInputVersion(t *testing.T) {
 		issue, staleApproval, approver := createStaleApprovalInputVersionIssue(ctx, t, ctl, stores, "stale-reject")
 
 		withImpersonation(ctx, t, ctl, approver, func() {
-			_, err := ctl.issueServiceClient.RejectIssue(ctx, connect.NewRequest(&v1pb.RejectIssueRequest{
+			_, err := ctl.issueServiceClient.RejectIssue(ctx, &v1pb.RejectIssueRequest{
 				Name:    issue.Name,
 				Comment: "reject stale approval",
-			}))
+			})
 			require.Error(t, err)
 			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 		})
 
-		got, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issue.Name}))
+		got, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: issue.Name})
 		require.NoError(t, err)
-		require.Equal(t, v1pb.ApprovalStatus_PENDING, got.Msg.ApprovalStatus)
+		require.Equal(t, v1pb.ApprovalStatus_PENDING, got.ApprovalStatus)
 		requireApprovalPayloadApproverCount(ctx, t, stores, issue.Name, len(staleApproval.Approvers))
 	})
 
@@ -242,16 +242,16 @@ func TestApprovalActionRejectsStaleApprovalInputVersion(t *testing.T) {
 		})
 		writeIssueApprovalPayload(ctx, t, stores, issue.Name, staleApproval)
 
-		_, err := ctl.issueServiceClient.RequestIssue(ctx, connect.NewRequest(&v1pb.RequestIssueRequest{
+		_, err := ctl.issueServiceClient.RequestIssue(ctx, &v1pb.RequestIssueRequest{
 			Name:    issue.Name,
 			Comment: "request stale approval",
-		}))
+		})
 		require.Error(t, err)
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 
-		got, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: issue.Name}))
+		got, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: issue.Name})
 		require.NoError(t, err)
-		require.Equal(t, v1pb.ApprovalStatus_REJECTED, got.Msg.ApprovalStatus)
+		require.Equal(t, v1pb.ApprovalStatus_REJECTED, got.ApprovalStatus)
 		requireApprovalPayloadApproverCount(ctx, t, stores, issue.Name, len(staleApproval.Approvers))
 	})
 }
@@ -269,7 +269,7 @@ func createStaleApprovalInputVersionIssue(ctx context.Context, t *testing.T, ctl
 	sheet1 := createSheetWithContent(ctx, t, ctl, project, []byte(fmt.Sprintf("CREATE TABLE %s_a (id INTEGER PRIMARY KEY);", strings.ReplaceAll(suffix, "-", "_"))))
 
 	specID := uuid.NewString()
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Title: "Stale approval input version plan " + suffix,
@@ -283,10 +283,10 @@ func createStaleApprovalInputVersionIssue(ctx context.Context, t *testing.T, ctl
 				},
 			}},
 		},
-	}))
+	})
 	require.NoError(t, err)
 
-	issue := createIssueForPlan(ctx, t, ctl, project, planResp.Msg, "stale approval input version "+suffix)
+	issue := createIssueForPlan(ctx, t, ctl, project, planResp, "stale approval input version "+suffix)
 	waitForIssuePending(ctx, t, ctl, issue)
 
 	_, issueUID, err := common.GetProjectIDIssueUID(issue.Name)
@@ -301,7 +301,7 @@ func createStaleApprovalInputVersionIssue(ctx context.Context, t *testing.T, ctl
 	require.NotNil(t, storeIssue)
 	staleApproval := proto.CloneOf(storeIssue.Payload.Approval)
 
-	_, planUID, err := common.GetProjectIDPlanID(planResp.Msg.Name)
+	_, planUID, err := common.GetProjectIDPlanID(planResp.Name)
 	require.NoError(t, err)
 	plan, err := stores.GetPlan(ctx, &store.FindPlanMessage{ProjectID: projectID, UID: &planUID})
 	require.NoError(t, err)
@@ -323,12 +323,12 @@ func createStaleApprovalInputVersionIssue(ctx context.Context, t *testing.T, ctl
 
 func createSheetWithContent(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project, content []byte) string {
 	t.Helper()
-	resp, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+	resp, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 		Parent: project.Name,
 		Sheet:  &v1pb.Sheet{Content: content},
-	}))
+	})
 	require.NoError(t, err)
-	return resp.Msg.Name
+	return resp.Name
 }
 
 func writeIssueApprovalPayload(ctx context.Context, t *testing.T, stores *store.Store, issueName string, approval *storepb.IssuePayloadApproval) {
@@ -365,7 +365,7 @@ func TestFallbackRuleValidation(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 
 	write := func(condition string) error {
-		_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 			AllowMissing: true,
 			Setting: &v1pb.Setting{
 				Name: "settings/WORKSPACE_APPROVAL",
@@ -379,7 +379,7 @@ func TestFallbackRuleValidation(t *testing.T) {
 					},
 				},
 			},
-		}))
+		})
 		return err
 	}
 	a.NoError(write(`resource.project_id == "proj-123"`))
@@ -408,25 +408,25 @@ func TestSelfApprovalBlocked(t *testing.T) {
 	waitForIssuePending(ctx, t, ctl, issue)
 
 	// Try to approve as creator (should fail due to self-approval restriction)
-	_, err := ctl.issueServiceClient.ApproveIssue(ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{
+	_, err := ctl.issueServiceClient.ApproveIssue(ctx, &v1pb.ApproveIssueRequest{
 		Name: issue.Name,
-	}))
+	})
 	a.Error(err, "Self-approval should be blocked")
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
 	// Try to reject as creator (should fail due to self-approval restriction)
-	_, err = ctl.issueServiceClient.RejectIssue(ctx, connect.NewRequest(&v1pb.RejectIssueRequest{
+	_, err = ctl.issueServiceClient.RejectIssue(ctx, &v1pb.RejectIssueRequest{
 		Name: issue.Name,
-	}))
+	})
 	a.Error(err, "Self-reject should be blocked")
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
 	// Another project owner can approve.
 	approver := provisionApprover(ctx, t, ctl, project, "self-approval", "roles/projectOwner")
 	approveIssueAs(ctx, t, ctl, issue, approver)
-	issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
+	issueGetResp, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{
 		Name: issue.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(v1pb.ApprovalStatus_APPROVED, issueGetResp.Msg.ApprovalStatus)
+	a.Equal(v1pb.ApprovalStatus_APPROVED, issueGetResp.ApprovalStatus)
 }

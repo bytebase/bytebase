@@ -657,7 +657,7 @@ function InlineLabels({
                 >
                   <Checkbox checked={isSelected} />
                   <span
-                    className="size-4 shrink-0 rounded-sm"
+                    className="size-4 shrink-0 rounded-xs"
                     style={{
                       backgroundColor: option.color
                         ? colorToHex(option.color)

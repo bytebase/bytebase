@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -22,7 +21,7 @@ func TestCreateInstanceWithoutProjectKeepsDefaultProject(t *testing.T) {
 	databaseName := uniqueDB("default_project_assignment")
 	createPgDatabase(t, pgContainer, databaseName)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			SyncDatabases: &v1pb.SyncDatabases{Databases: []string{databaseName}},
@@ -32,16 +31,16 @@ func TestCreateInstanceWithoutProjectKeepsDefaultProject(t *testing.T) {
 			Activation:    true,
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
+	})
 	a.NoError(err)
-	a.True(strings.HasPrefix(databaseResp.Msg.Project, "projects/default-") || databaseResp.Msg.Project == "projects/default")
-	a.NotEqual(ctl.project.Name, databaseResp.Msg.Project)
+	a.True(strings.HasPrefix(databaseResp.Project, "projects/default-") || databaseResp.Project == "projects/default")
+	a.NotEqual(ctl.project.Name, databaseResp.Project)
 }
 
 func TestCreateInstanceWithEmptySyncDatabasesSkipsInitialDatabaseSync(t *testing.T) {
@@ -54,7 +53,7 @@ func TestCreateInstanceWithEmptySyncDatabasesSkipsInitialDatabaseSync(t *testing
 	databaseName := uniqueDB("unsynced_database")
 	createPgDatabase(t, pgContainer, databaseName)
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:         "skip-initial-database-sync",
@@ -64,16 +63,16 @@ func TestCreateInstanceWithEmptySyncDatabasesSkipsInitialDatabaseSync(t *testing
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 			SyncDatabases: &v1pb.SyncDatabases{},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
-	databaseResp, err := ctl.databaseServiceClient.ListDatabases(ctx, connect.NewRequest(&v1pb.ListDatabasesRequest{
+	databaseResp, err := ctl.databaseServiceClient.ListDatabases(ctx, &v1pb.ListDatabasesRequest{
 		Parent:   instance.Name,
 		PageSize: 1000,
-	}))
+	})
 	a.NoError(err)
-	for _, database := range databaseResp.Msg.Databases {
+	for _, database := range databaseResp.Databases {
 		a.NotEqual(fmt.Sprintf("%s/databases/%s", instance.Name, databaseName), database.Name)
 	}
 }
@@ -88,7 +87,7 @@ func TestListInstanceDatabaseBeforeCreate(t *testing.T) {
 	databaseName := uniqueDB("preview_database")
 	createPgDatabase(t, pgContainer, databaseName)
 
-	resp, err := ctl.instanceServiceClient.ListInstanceDatabase(ctx, connect.NewRequest(&v1pb.ListInstanceDatabaseRequest{
+	resp, err := ctl.instanceServiceClient.ListInstanceDatabase(ctx, &v1pb.ListInstanceDatabaseRequest{
 		Name: fmt.Sprintf("instances/%s", generateRandomString("instance")),
 		Instance: &v1pb.Instance{
 			Title:       "preview-databases",
@@ -97,9 +96,9 @@ func TestListInstanceDatabaseBeforeCreate(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
-	}))
+	})
 	a.NoError(err)
-	a.Contains(resp.Msg.Databases, databaseName)
+	a.Contains(resp.Databases, databaseName)
 }
 
 // createPgDatabase creates a database behind Bytebase's back, for the tests

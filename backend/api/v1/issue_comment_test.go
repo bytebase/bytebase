@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -25,23 +25,23 @@ func TestIssueCommentAPI(t *testing.T) {
 	parent := common.FormatIssue(issue.ProjectID, issue.UID)
 	create := func(comment *v1pb.IssueComment) *v1pb.IssueComment {
 		t.Helper()
-		resp, err := service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
+		resp, err := service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
 			Parent: parent, IssueComment: comment,
-		}))
+		})
 		require.NoError(t, err)
-		return resp.Msg
+		return resp
 	}
 	list := func(filter string) []*v1pb.IssueComment {
 		t.Helper()
 		var comments []*v1pb.IssueComment
 		token := ""
 		for {
-			resp, err := service.ListIssueComments(ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{
+			resp, err := service.ListIssueComments(ctx, &v1pb.ListIssueCommentsRequest{
 				Parent: parent, Filter: filter, PageSize: 1, PageToken: token,
-			}))
+			})
 			require.NoError(t, err)
-			comments = append(comments, resp.Msg.IssueComments...)
-			token = resp.Msg.NextPageToken
+			comments = append(comments, resp.IssueComments...)
+			token = resp.NextPageToken
 			if token == "" {
 				return comments
 			}
@@ -49,13 +49,13 @@ func TestIssueCommentAPI(t *testing.T) {
 	}
 	update := func(comment *v1pb.IssueComment, paths ...string) (*v1pb.IssueComment, error) {
 		t.Helper()
-		resp, err := service.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{
+		resp, err := service.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{
 			Parent: parent, IssueComment: comment, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 
 	general := create(&v1pb.IssueComment{Comment: "general"})
@@ -116,9 +116,9 @@ func TestIssueCommentAPI(t *testing.T) {
 	for _, name := range []string{general.Name, reply.Name, eventName} {
 		_, err := update(&v1pb.IssueComment{Name: name, ThreadState: v1pb.IssueComment_RESOLVED.Enum()}, "thread_state")
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-		_, err = service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
+		_, err = service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
 			Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "invalid reply", Root: &name},
-		}))
+		})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
 	for _, path := range []string{"root", "statement_anchor", "event"} {
@@ -140,9 +140,9 @@ func TestIssueCommentAPI(t *testing.T) {
 		strings.Replace(root.Name, "projects/project-a/", "projects/project-b/", 1),
 		strings.Replace(root.Name, parent+"/", otherParent+"/", 1),
 	} {
-		_, err := service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
+		_, err := service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
 			Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "foreign reply", Root: &foreign},
-		}))
+		})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 		_, err = update(&v1pb.IssueComment{Name: foreign, Comment: "foreign edit"}, "comment")
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -163,7 +163,7 @@ func TestIssueCommentAPI(t *testing.T) {
 		{Comment: "event", Event: &v1pb.IssueComment_ReviewSubmission_{ReviewSubmission: &v1pb.IssueComment_ReviewSubmission{}}},
 	}
 	for _, comment := range invalid {
-		_, err := service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: comment}))
+		_, err := service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: comment})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	}
 	derived := create(&v1pb.IssueComment{Comment: "anchor derives the thread", StatementAnchor: anchor})
@@ -187,27 +187,27 @@ func TestGetIssueComment(t *testing.T) {
 
 	create := func(parent string, comment *v1pb.IssueComment) *v1pb.IssueComment {
 		t.Helper()
-		resp, err := service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
+		resp, err := service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
 			Parent: parent, IssueComment: comment,
-		}))
+		})
 		require.NoError(t, err)
-		return resp.Msg
+		return resp
 	}
 	list := func(filter string) []*v1pb.IssueComment {
 		t.Helper()
-		resp, err := service.ListIssueComments(ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{
+		resp, err := service.ListIssueComments(ctx, &v1pb.ListIssueCommentsRequest{
 			Parent: parent, Filter: filter, PageSize: 100,
-		}))
+		})
 		require.NoError(t, err)
-		return resp.Msg.IssueComments
+		return resp.IssueComments
 	}
 	get := func(name string) (*v1pb.IssueComment, error) {
 		t.Helper()
-		resp, err := service.GetIssueComment(ctx, connect.NewRequest(&v1pb.GetIssueCommentRequest{Name: name}))
+		resp, err := service.GetIssueComment(ctx, &v1pb.GetIssueCommentRequest{Name: name})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 
 	sheets, err := stores.CreateSheets(ctx, issue.ProjectID, &store.SheetMessage{Statement: "SELECT 1;\nSELECT 2;\nSELECT 3;"})
@@ -298,12 +298,12 @@ func TestIssueCommentAllowMissing(t *testing.T) {
 		Spec: "spec-1", SheetSha256: sheets[0].Sha256,
 		StartPosition: &v1pb.Position{Line: 2}, EndPosition: &v1pb.Position{Line: 4},
 	}
-	root, err := service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
+	root, err := service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
 		Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "root", StatementAnchor: anchor},
-	}))
+	})
 	require.NoError(t, err)
 	missing := common.FormatIssueComment(parent, "missing")
-	foreignRoot := strings.Replace(root.Msg.Name, "projects/project-a/", "projects/other/", 1)
+	foreignRoot := strings.Replace(root.Name, "projects/project-a/", "projects/other/", 1)
 	expanded := proto.CloneOf(anchor)
 	expanded.EndPosition.Line = 5
 	wrongSpec := proto.CloneOf(anchor)
@@ -326,9 +326,9 @@ func TestIssueCommentAllowMissing(t *testing.T) {
 		{"open thread", &v1pb.IssueComment{Comment: "thread", ThreadState: v1pb.IssueComment_OPEN.Enum()}, false},
 		{"anchored thread", &v1pb.IssueComment{Comment: "thread", ThreadState: v1pb.IssueComment_OPEN.Enum(), StatementAnchor: anchor}, false},
 		{"derived thread", &v1pb.IssueComment{Comment: "thread", StatementAnchor: anchor}, false},
-		{"reply", &v1pb.IssueComment{Comment: "reply", Root: &root.Msg.Name}, false},
-		{"anchored reply", &v1pb.IssueComment{Comment: "reply", Root: &root.Msg.Name, StatementAnchor: anchor}, false},
-		{"reply with state", &v1pb.IssueComment{Comment: "reply", Root: &root.Msg.Name, ThreadState: v1pb.IssueComment_OPEN.Enum()}, true},
+		{"reply", &v1pb.IssueComment{Comment: "reply", Root: &root.Name}, false},
+		{"anchored reply", &v1pb.IssueComment{Comment: "reply", Root: &root.Name, StatementAnchor: anchor}, false},
+		{"reply with state", &v1pb.IssueComment{Comment: "reply", Root: &root.Name, ThreadState: v1pb.IssueComment_OPEN.Enum()}, true},
 		{"resolved on create", &v1pb.IssueComment{Comment: "thread", ThreadState: v1pb.IssueComment_RESOLVED.Enum()}, true},
 		{"unspecified state", &v1pb.IssueComment{Comment: "thread", ThreadState: v1pb.IssueComment_THREAD_STATE_UNSPECIFIED.Enum()}, true},
 		{"unknown state", &v1pb.IssueComment{Comment: "thread", ThreadState: v1pb.IssueComment_ThreadState(99).Enum()}, true},
@@ -336,18 +336,18 @@ func TestIssueCommentAllowMissing(t *testing.T) {
 		{"missing root", &v1pb.IssueComment{Comment: "reply", Root: &missing}, true},
 		{"foreign root", &v1pb.IssueComment{Comment: "reply", Root: &foreignRoot}, true},
 		{"malformed anchor", &v1pb.IssueComment{Comment: "thread", StatementAnchor: &v1pb.StatementAnchor{}}, true},
-		{"expanded reply", &v1pb.IssueComment{Comment: "reply", Root: &root.Msg.Name, StatementAnchor: expanded}, true},
-		{"different spec", &v1pb.IssueComment{Comment: "reply", Root: &root.Msg.Name, StatementAnchor: wrongSpec}, true},
+		{"expanded reply", &v1pb.IssueComment{Comment: "reply", Root: &root.Name, StatementAnchor: expanded}, true},
+		{"different spec", &v1pb.IssueComment{Comment: "reply", Root: &root.Name, StatementAnchor: wrongSpec}, true},
 		{"event", &v1pb.IssueComment{Comment: "event", Event: &v1pb.IssueComment_ReviewSubmission_{ReviewSubmission: &v1pb.IssueComment_ReviewSubmission{}}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := count()
 			input := proto.CloneOf(tc.comment)
 			input.Name = missing
-			response, err := service.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{
+			response, err := service.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{
 				Parent: parent, AllowMissing: true, IssueComment: input,
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}},
-			}))
+			})
 			if tc.invalid {
 				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 				require.Equal(t, before, count(), "invalid creation must not write a general comment")
@@ -355,44 +355,44 @@ func TestIssueCommentAllowMissing(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, before+1, count())
-			require.Equal(t, input.Comment, response.Msg.Comment)
-			require.Equal(t, input.Root, response.Msg.Root)
-			require.True(t, proto.Equal(input.StatementAnchor, response.Msg.StatementAnchor))
+			require.Equal(t, input.Comment, response.Comment)
+			require.Equal(t, input.Root, response.Root)
+			require.True(t, proto.Equal(input.StatementAnchor, response.StatementAnchor))
 			state := input.ThreadState
 			if input.Root == nil && input.StatementAnchor != nil {
 				state = v1pb.IssueComment_OPEN.Enum()
 			}
-			require.Equal(t, state, response.Msg.ThreadState)
+			require.Equal(t, state, response.ThreadState)
 
-			_, _, id, err := common.GetProjectIDIssueUIDIssueCommentID(response.Msg.Name)
+			_, _, id, err := common.GetProjectIDIssueUIDIssueCommentID(response.Name)
 			require.NoError(t, err)
 			persisted, err := stores.GetIssueComment(ctx, &store.FindIssueCommentMessage{
 				ProjectID: issue.ProjectID, IssueUID: &issue.UID, ResourceID: &id,
 			})
 			require.NoError(t, err)
-			require.True(t, proto.Equal(response.Msg, convertToIssueComment(parent, persisted)))
+			require.True(t, proto.Equal(response, convertToIssueComment(parent, persisted)))
 		})
 	}
 
 	// A present resource still applies only the mask, even with allow_missing.
-	updated, err := service.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{
+	updated, err := service.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{
 		Parent: parent, AllowMissing: true, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}},
 		IssueComment: &v1pb.IssueComment{
-			Name: root.Msg.Name, Comment: "edited",
+			Name: root.Name, Comment: "edited",
 			Root: &foreignRoot, ThreadState: v1pb.IssueComment_RESOLVED.Enum(), StatementAnchor: expanded,
 		},
-	}))
+	})
 	require.NoError(t, err)
-	require.Equal(t, "edited", updated.Msg.Comment)
-	require.Nil(t, updated.Msg.Root)
-	require.Equal(t, v1pb.IssueComment_OPEN, updated.Msg.GetThreadState())
-	require.True(t, proto.Equal(anchor, updated.Msg.StatementAnchor))
+	require.Equal(t, "edited", updated.Comment)
+	require.Nil(t, updated.Root)
+	require.Equal(t, v1pb.IssueComment_OPEN, updated.GetThreadState())
+	require.True(t, proto.Equal(anchor, updated.StatementAnchor))
 
 	before := count()
-	_, err = service.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{
+	_, err = service.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{
 		Parent: parent, IssueComment: &v1pb.IssueComment{Name: missing, Comment: "missing", StatementAnchor: anchor},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}},
-	}))
+	})
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	require.Equal(t, before, count())
 }
@@ -449,12 +449,12 @@ func TestIssueCommentAnchorSpec(t *testing.T) {
 					input := &v1pb.IssueComment{Comment: "root", StatementAnchor: anchor}
 					if allowMissing {
 						input.Name = common.FormatIssueComment(parent, "missing")
-						_, err = service.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{
+						_, err = service.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{
 							Parent: parent, IssueComment: input, AllowMissing: true,
 							UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}},
-						}))
+						})
 					} else {
-						_, err = service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: input}))
+						_, err = service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: input})
 					}
 					if tc.invalid {
 						require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -467,9 +467,9 @@ func TestIssueCommentAnchorSpec(t *testing.T) {
 				})
 			}
 
-			_, err = service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
+			_, err = service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
 				Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "general"},
-			}))
+			})
 			require.NoError(t, err)
 			// A previously valid root remains replyable after its spec changes or disappears.
 			historical, err := stores.CreateIssueComments(ctx, "creator@example.com", &store.IssueCommentMessage{
@@ -481,9 +481,9 @@ func TestIssueCommentAnchorSpec(t *testing.T) {
 			})
 			require.NoError(t, err)
 			root := common.FormatIssueComment(parent, historical.ResourceID)
-			_, err = service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{
+			_, err = service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{
 				Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "reply", Root: &root, StatementAnchor: anchor},
-			}))
+			})
 			require.NoError(t, err)
 		})
 	}
@@ -540,7 +540,7 @@ func TestIssueCommentAnchorBounds(t *testing.T) {
 	sheets, err := stores.CreateSheets(ctx, issue.ProjectID, &store.SheetMessage{Statement: "SELECT 1;\n你😀\nSELECT 3;"})
 	require.NoError(t, err)
 	anchor := &v1pb.StatementAnchor{Spec: "spec-1", SheetSha256: sheets[0].Sha256, StartPosition: &v1pb.Position{Line: 1}, EndPosition: &v1pb.Position{Line: 3}}
-	root, err := service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "root", StatementAnchor: anchor}}))
+	root, err := service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "root", StatementAnchor: anchor}})
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name       string
@@ -560,13 +560,13 @@ func TestIssueCommentAnchorBounds(t *testing.T) {
 					input := &v1pb.IssueComment{Comment: "comment", StatementAnchor: proto.CloneOf(anchor)}
 					input.StatementAnchor.StartPosition, input.StatementAnchor.EndPosition = tc.start, tc.end
 					if reply {
-						input.Root = &root.Msg.Name
+						input.Root = &root.Name
 					}
 					if allowMissing {
 						input.Name = common.FormatIssueComment(parent, "missing")
-						_, err = service.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{Parent: parent, AllowMissing: true, IssueComment: input, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}}}))
+						_, err = service.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{Parent: parent, AllowMissing: true, IssueComment: input, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"comment"}}})
 					} else {
-						_, err = service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: input}))
+						_, err = service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: input})
 					}
 					if tc.invalid {
 						require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -589,8 +589,8 @@ func TestIssueCommentAnchorBounds(t *testing.T) {
 	historicalName := common.FormatIssueComment(parent, historical.ResourceID)
 	historicalAnchor := proto.CloneOf(anchor)
 	historicalAnchor.Spec = "removed-spec"
-	_, err = service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "historical reply", Root: &historicalName, StatementAnchor: historicalAnchor}}))
+	_, err = service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "historical reply", Root: &historicalName, StatementAnchor: historicalAnchor}})
 	require.NoError(t, err)
-	_, err = service.CreateIssueComment(ctx, connect.NewRequest(&v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "new root", StatementAnchor: historicalAnchor}}))
+	_, err = service.CreateIssueComment(ctx, &v1pb.CreateIssueCommentRequest{Parent: parent, IssueComment: &v1pb.IssueComment{Comment: "new root", StatementAnchor: historicalAnchor}})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }

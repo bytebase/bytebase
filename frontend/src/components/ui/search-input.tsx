@@ -17,6 +17,29 @@ type SearchInputProps = Omit<ComponentProps<typeof Input>, "className"> & {
   wrapperClassName?: string;
 };
 
+// Composite widgets need the original input event while currentTarget is live.
+export function SearchField({
+  className,
+  wrapperClassName,
+  placeholder,
+  style,
+  ...props
+}: SearchInputProps) {
+  const { t } = useTranslation();
+  return (
+    <div className={cn("relative flex-1", wrapperClassName)}>
+      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-control-placeholder pointer-events-none" />
+      <Input
+        autoComplete="off"
+        className={cn("pl-8", className)}
+        placeholder={placeholder ?? t("common.type-to-search")}
+        style={{ ...style, paddingInlineStart: "2rem" }}
+        {...props}
+      />
+    </div>
+  );
+}
+
 const stringifyInputValue = (
   value: ComponentProps<typeof Input>["value"]
 ): string => {
@@ -25,20 +48,7 @@ const stringifyInputValue = (
 };
 
 export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
-  function SearchInput(
-    {
-      className,
-      wrapperClassName,
-      defaultValue,
-      onChange,
-      placeholder,
-      style,
-      value,
-      ...props
-    },
-    ref
-  ) {
-    const { t } = useTranslation();
+  function SearchInput({ defaultValue, onChange, value, ...props }, ref) {
     const [rawValue, setRawValue] = useState(() =>
       stringifyInputValue(value ?? defaultValue)
     );
@@ -66,22 +76,15 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
     }, [rawValue]);
 
     return (
-      <div className={cn("relative flex-1", wrapperClassName)}>
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-control-placeholder pointer-events-none" />
-        <Input
-          ref={ref}
-          autoComplete="off"
-          className={cn("pl-8", className)}
-          placeholder={placeholder ?? t("common.type-to-search")}
-          style={{ ...style, paddingInlineStart: "2rem" }}
-          value={rawValue}
-          onChange={(event) => {
-            pendingChangeRef.current = event;
-            setRawValue(event.target.value);
-          }}
-          {...props}
-        />
-      </div>
+      <SearchField
+        ref={ref}
+        value={rawValue}
+        onChange={(event) => {
+          pendingChangeRef.current = event;
+          setRawValue(event.target.value);
+        }}
+        {...props}
+      />
     );
   }
 );

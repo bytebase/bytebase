@@ -1157,7 +1157,7 @@ export function DatabaseResourceSelector({
                 {value.map((r) => (
                   <div
                     key={`${r.databaseFullName}/${r.schema ?? ""}/${r.table ?? ""}/${(r.columns ?? []).join("\0")}`}
-                    className="flex items-center gap-x-1 px-2 py-1 text-sm hover:bg-control-bg group rounded-sm"
+                    className="flex items-center gap-x-1 px-2 py-1 text-sm hover:bg-control-bg group rounded-xs"
                   >
                     <span className="flex-1 truncate">{resourceLabel(r)}</span>
                     {!readonly && (

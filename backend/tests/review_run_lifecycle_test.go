@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/code"
@@ -44,22 +44,22 @@ func waitReviewRunTerminal(ctx context.Context, t *testing.T, ctl *controller, p
 }
 
 func runReview(ctx context.Context, ctl *controller, issueName string) (*v1pb.ReviewRun, error) {
-	resp, err := ctl.issueServiceClient.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{
+	resp, err := ctl.issueServiceClient.RunReview(ctx, &v1pb.RunReviewRequest{
 		Name: issueName + "/reviewRun",
-	}))
+	})
 	if err != nil {
 		return nil, err
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 func getReviewRun(ctx context.Context, t *testing.T, ctl *controller, issueName string) *v1pb.ReviewRun {
 	t.Helper()
-	resp, err := ctl.issueServiceClient.GetReviewRun(ctx, connect.NewRequest(&v1pb.GetReviewRunRequest{
+	resp, err := ctl.issueServiceClient.GetReviewRun(ctx, &v1pb.GetReviewRunRequest{
 		Name: issueName + "/reviewRun",
-	}))
+	})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 // TestCollision_RunReviewLifecycle drives RunReview end to end on two
@@ -98,7 +98,7 @@ func TestCollision_RunReviewLifecycle(t *testing.T) {
 	a.Equal(int64(0), rowB.Attempt)
 
 	// A name that names a reviewer is not a review run.
-	_, err = ctl.issueServiceClient.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: issueA.Name + "/reviewRuns/rule"}))
+	_, err = ctl.issueServiceClient.RunReview(ctx, &v1pb.RunReviewRequest{Name: issueA.Name + "/reviewRuns/rule"})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
 	// Review on both colliding issues. AI is off in the test workspace, so
@@ -149,15 +149,15 @@ func TestCollision_RunReviewLifecycle(t *testing.T) {
 
 	// Running the plan checks leaves the review alone, and the checks leave
 	// the SQL review to it.
-	_, err = ctl.planServiceClient.RunPlanChecks(ctx, connect.NewRequest(&v1pb.RunPlanChecksRequest{Name: planA.Name}))
+	_, err = ctl.planServiceClient.RunPlanChecks(ctx, &v1pb.RunPlanChecksRequest{Name: planA.Name})
 	a.NoError(err)
 	waitPlanCheckRunSettled(ctx, t, ctl, planA.Name)
 	rowA2 = waitReviewRunTerminal(ctx, t, ctl, projectAID, issueAUID)
 	a.Equal(int64(2), rowA2.Attempt, "rerunning the plan checks starts no review")
-	checkRun, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{Name: planA.Name + "/planCheckRun"}))
+	checkRun, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{Name: planA.Name + "/planCheckRun"})
 	a.NoError(err)
 	var checkTypes []v1pb.PlanCheckRun_Result_Type
-	for _, result := range checkRun.Msg.Results {
+	for _, result := range checkRun.Results {
 		checkTypes = append(checkTypes, result.Type)
 	}
 	a.Contains(checkTypes, v1pb.PlanCheckRun_Result_STATEMENT_SUMMARY_REPORT)
@@ -212,7 +212,7 @@ func TestCollision_RunReviewLifecycle(t *testing.T) {
 	defer databaseA.Close()
 	_, err = databaseA.ExecContext(ctx, "CREATE TABLE review_target (id bigint PRIMARY KEY, note text)")
 	a.NoError(err)
-	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{Name: fixture.DatabaseA.Name}))
+	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{Name: fixture.DatabaseA.Name})
 	a.NoError(err)
 
 	// With a model that reads the table and then answers, the run completes
@@ -255,10 +255,10 @@ func TestCollision_RunReviewLifecycle(t *testing.T) {
 	a.True(ok, "the model read the table")
 	a.Contains(readResult, `CREATE TABLE \"public\".\"review_target\"`, "the tools read the synced schema of the database under review")
 	a.Contains(readResult, `\"note\" text`)
-	comments, err := ctl.issueServiceClient.ListIssueComments(ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{Parent: issueA.Name}))
+	comments, err := ctl.issueServiceClient.ListIssueComments(ctx, &v1pb.ListIssueCommentsRequest{Parent: issueA.Name})
 	a.NoError(err)
 	var results []*v1pb.IssueComment
-	for _, comment := range comments.Msg.IssueComments {
+	for _, comment := range comments.IssueComments {
 		// A result that no standard rule names is the AI review's.
 		if metadata := comment.GetReviewMetadata(); metadata != nil && metadata.GetRuleType() == v1pb.ReviewRuleType_REVIEW_RULE_TYPE_UNSPECIFIED && !metadata.GetSuperseded() {
 			results = append(results, comment)
@@ -282,13 +282,13 @@ func TestCollision_RunReviewLifecycle(t *testing.T) {
 	switchedOff := make(chan error, 1)
 	switchingModel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if modelCalls.Add(1) == 1 {
-			_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+			_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 				Setting: &v1pb.Setting{
 					Name:  "settings/" + v1pb.Setting_AI.String(),
 					Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Ai{Ai: &v1pb.AISetting{}}},
 				},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.ai.sql_review_enabled"}},
-			}))
+			})
 			switchedOff <- err
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -308,9 +308,9 @@ func TestCollision_RunReviewLifecycle(t *testing.T) {
 	a.Equal("DONE", stoppedRow.Status, "payload %s", stoppedRow.Payload)
 	a.Equal(int32(1), modelCalls.Load(), "no call reaches the model after the AI review is switched off")
 	// A run without the AI review no longer reports its result.
-	comments, err = ctl.issueServiceClient.ListIssueComments(ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{Parent: issueA.Name}))
+	comments, err = ctl.issueServiceClient.ListIssueComments(ctx, &v1pb.ListIssueCommentsRequest{Parent: issueA.Name})
 	a.NoError(err)
-	for _, comment := range comments.Msg.IssueComments {
+	for _, comment := range comments.IssueComments {
 		if comment.Name == result.Name {
 			a.True(comment.GetReviewMetadata().GetSuperseded())
 			a.Equal(v1pb.IssueComment_RESOLVED, comment.GetThreadState())
@@ -322,7 +322,7 @@ func TestCollision_RunReviewLifecycle(t *testing.T) {
 // endpoint, and switches the AI SQL review on or off.
 func setAISetting(ctx context.Context, t *testing.T, ctl *controller, endpoint string, sqlReviewEnabled bool) *v1pb.Setting {
 	t.Helper()
-	resp, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	resp, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_AI.String(),
@@ -342,23 +342,23 @@ func setAISetting(ctx context.Context, t *testing.T, ctl *controller, endpoint s
 		UpdateMask: &fieldmaskpb.FieldMask{
 			Paths: []string{"value.ai.enabled", "value.ai.provider", "value.ai.endpoint", "value.ai.api_key", "value.ai.model", "value.ai.sql_review_enabled"},
 		},
-	}))
+	})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 func actuatorAISQLReviewEnabled(ctx context.Context, t *testing.T, ctl *controller) bool {
 	t.Helper()
-	info, err := ctl.actuatorServiceClient.GetActuatorInfo(ctx, connect.NewRequest(&v1pb.GetActuatorInfoRequest{}))
+	info, err := ctl.actuatorServiceClient.GetActuatorInfo(ctx, &v1pb.GetActuatorInfoRequest{})
 	require.NoError(t, err)
-	return info.Msg.AiSqlReviewEnabled
+	return info.AiSqlReviewEnabled
 }
 
 // setStoredAISQLReviewEnabled writes the switch straight into the metadata
 // database, past the server.
 func setStoredAISQLReviewEnabled(ctx context.Context, t *testing.T, ctl *controller, enabled bool) {
 	t.Helper()
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{Name: "workspaces/-"}))
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{Name: "workspaces/-"})
 	require.NoError(t, err)
 	db, err := sql.Open("pgx", ctl.profile.PgURL)
 	require.NoError(t, err)
@@ -366,7 +366,7 @@ func setStoredAISQLReviewEnabled(ctx context.Context, t *testing.T, ctl *control
 	result, err := db.ExecContext(ctx, `
 		UPDATE setting SET value = jsonb_set(value, '{sqlReviewEnabled}', to_jsonb($2::boolean))
 		WHERE workspace = $1 AND name = 'AI'
-	`, strings.TrimPrefix(workspace.Msg.Name, "workspaces/"), enabled)
+	`, strings.TrimPrefix(workspace.Name, "workspaces/"), enabled)
 	require.NoError(t, err)
 	affected, err := result.RowsAffected()
 	require.NoError(t, err)
@@ -386,12 +386,12 @@ func TestRuleReviewKeepsThreadsAcrossRuns(t *testing.T) {
 	database := ctl.createTestDatabase(ctx, t)
 
 	createSheet := func(statement string) string {
-		sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+		sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 			Parent: ctl.project.Name,
 			Sheet:  &v1pb.Sheet{Content: []byte(statement)},
-		}))
+		})
 		a.NoError(err)
-		return sheet.Msg.Name
+		return sheet.Name
 	}
 	specID := uuid.NewString()
 	spec := func(sheet string) []*v1pb.Plan_Spec {
@@ -402,17 +402,17 @@ func TestRuleReviewKeepsThreadsAcrossRuns(t *testing.T) {
 			},
 		}}
 	}
-	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	plan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan:   &v1pb.Plan{Specs: spec(createSheet("DROP TABLE IF EXISTS keep_a;\nDROP TABLE IF EXISTS keep_b;"))},
-	}))
+	})
 	a.NoError(err)
-	issue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issue, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: ctl.project.Name,
-		Issue:  &v1pb.Issue{Title: "Review across runs", Type: v1pb.Issue_DATABASE_CHANGE, Plan: plan.Msg.Name},
-	}))
+		Issue:  &v1pb.Issue{Title: "Review across runs", Type: v1pb.Issue_DATABASE_CHANGE, Plan: plan.Name},
+	})
 	a.NoError(err)
-	projectID, issueUID, err := common.GetProjectIDIssueUID(issue.Msg.Name)
+	projectID, issueUID, err := common.GetProjectIDIssueUID(issue.Name)
 	a.NoError(err)
 
 	waitAttempt := func(attempt int64) {
@@ -430,10 +430,10 @@ func TestRuleReviewKeepsThreadsAcrossRuns(t *testing.T) {
 	// The DROP findings, by thread name.
 	drops := func() map[string]*v1pb.IssueComment {
 		t.Helper()
-		resp, err := ctl.issueServiceClient.ListIssueComments(ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{Parent: issue.Msg.Name}))
+		resp, err := ctl.issueServiceClient.ListIssueComments(ctx, &v1pb.ListIssueCommentsRequest{Parent: issue.Name})
 		a.NoError(err)
 		out := make(map[string]*v1pb.IssueComment)
-		for _, comment := range resp.Msg.IssueComments {
+		for _, comment := range resp.IssueComments {
 			if comment.GetReviewMetadata().GetRuleType() == v1pb.ReviewRuleType_DISALLOW_DROP_OBJECT {
 				out[comment.Name] = comment
 			}
@@ -443,10 +443,10 @@ func TestRuleReviewKeepsThreadsAcrossRuns(t *testing.T) {
 	// The review's latest completion event.
 	lastCompletion := func() *v1pb.IssueComment_ReviewRunCompletion {
 		t.Helper()
-		resp, err := ctl.issueServiceClient.ListIssueComments(ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{Parent: issue.Msg.Name}))
+		resp, err := ctl.issueServiceClient.ListIssueComments(ctx, &v1pb.ListIssueCommentsRequest{Parent: issue.Name})
 		a.NoError(err)
 		var last *v1pb.IssueComment_ReviewRunCompletion
-		for _, comment := range resp.Msg.IssueComments {
+		for _, comment := range resp.IssueComments {
 			if completion := comment.GetReviewRunCompletion(); completion != nil {
 				a.Empty(comment.Creator)
 				last = completion
@@ -470,10 +470,10 @@ func TestRuleReviewKeepsThreadsAcrossRuns(t *testing.T) {
 	updateSQL := func(statement string) string {
 		t.Helper()
 		sheet := createSheet(statement)
-		_, err := ctl.planServiceClient.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
-			Plan:       &v1pb.Plan{Name: plan.Msg.Name, Specs: spec(sheet)},
+		_, err := ctl.planServiceClient.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
+			Plan:       &v1pb.Plan{Name: plan.Name, Specs: spec(sheet)},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-		}))
+		})
 		a.NoError(err)
 		return sheet
 	}
@@ -485,15 +485,15 @@ func TestRuleReviewKeepsThreadsAcrossRuns(t *testing.T) {
 	a.Len(about(first, "keep_a"), 1)
 	a.Len(about(first, "keep_b"), 1)
 	threadA, threadB := about(first, "keep_a")[0], about(first, "keep_b")[0]
-	_, err = ctl.issueServiceClient.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{
-		Parent:       issue.Msg.Name,
+	_, err = ctl.issueServiceClient.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{
+		Parent:       issue.Name,
 		IssueComment: &v1pb.IssueComment{Name: threadB.Name, ThreadState: new(v1pb.IssueComment_RESOLVED)},
 		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"thread_state"}},
-	}))
+	})
 	a.NoError(err)
 
 	// A re-run on the same SQL posts nothing and keeps the person's resolution.
-	_, err = runReview(ctx, ctl, issue.Msg.Name)
+	_, err = runReview(ctx, ctl, issue.Name)
 	a.NoError(err)
 	waitAttempt(1)
 	a.Equal([]int64{1, 0, 2, 0}, counts(lastCompletion()))

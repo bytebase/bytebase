@@ -3,8 +3,9 @@ package v1
 import (
 	"testing"
 
-	metadatapb "github.com/bytebase/omni/metadata"
 	"github.com/stretchr/testify/require"
+
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"

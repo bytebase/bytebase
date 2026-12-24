@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -50,15 +50,15 @@ const signinCodeSendBudgetKey = "signin-code"
 var errSendBudgetExhausted = errors.New("too many sign-in codes requested, please try again later")
 
 // RequestPasswordReset sends a password reset email. Always returns success to avoid leaking email existence.
-func (s *AuthService) RequestPasswordReset(ctx context.Context, req *connect.Request[v1pb.RequestPasswordResetRequest]) (*connect.Response[emptypb.Empty], error) {
-	email := common.NormalizeEmail(req.Msg.Email)
+func (s *AuthService) RequestPasswordReset(ctx context.Context, req *v1pb.RequestPasswordResetRequest) (*emptypb.Empty, error) {
+	email := common.NormalizeEmail(req.Email)
 	if email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email is required")
 	}
 
-	workspaceID, err := s.parseAndSetAuditWorkspace(ctx, email, req.Msg.Workspace)
+	workspaceID, err := s.parseAndSetAuditWorkspace(ctx, email, req.Workspace)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// Send synchronously, but swallow errors to avoid email enumeration — a fast silent
@@ -76,33 +76,33 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, req *connect.Req
 		slog.Warn("failed to send password reset email", slog.String("to", email), log.BBError(err))
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // ResetPassword verifies the 6-digit code and updates the user's password.
 // Also revokes all refresh tokens to force re-login.
-func (s *AuthService) ResetPassword(ctx context.Context, req *connect.Request[v1pb.ResetPasswordRequest]) (*connect.Response[emptypb.Empty], error) {
-	email := common.NormalizeEmail(req.Msg.Email)
+func (s *AuthService) ResetPassword(ctx context.Context, req *v1pb.ResetPasswordRequest) (*emptypb.Empty, error) {
+	email := common.NormalizeEmail(req.Email)
 	if email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email is required")
 	}
-	if req.Msg.Code == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("code is required"))
+	if req.Code == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "code is required")
 	}
-	if req.Msg.NewPassword == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("new_password is required"))
+	if req.NewPassword == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "new_password is required")
 	}
 
-	if err := s.verifyEmailCode(ctx, email, storepb.EmailVerificationCodePurpose_PASSWORD_RESET, req.Msg.Code); err != nil {
+	if err := s.verifyEmailCode(ctx, email, storepb.EmailVerificationCodePurpose_PASSWORD_RESET, req.Code); err != nil {
 		return nil, err
 	}
 
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find user: %v", err).WithCause(err)
 	}
 	if user == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "user not found")
 	}
 
 	// The code proved control of the email, so the user is known: the password
@@ -110,26 +110,26 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *connect.Request[v1
 	// singleton on self-hosted — never from anything the caller sent.
 	workspaceID, err := s.resolveWorkspaceForLogin(ctx, user, "")
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to resolve workspace"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve workspace: %v", err).WithCause(err)
 	}
 	setAuditWorkspaceID(ctx, workspaceID)
 	restriction, err := getAccountRestriction(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	if err := validatePasswordWithRestriction(req.Msg.NewPassword, convertToStorePasswordRestriction(restriction.PasswordRestriction)); err != nil {
+	if err := validatePasswordWithRestriction(req.NewPassword, convertToStorePasswordRestriction(restriction.PasswordRestriction)); err != nil {
 		return nil, err
 	}
 
-	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.Msg.NewPassword), bcrypt.DefaultCost)
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to hash password"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to hash password: %v", err).WithCause(err)
 	}
 	passwordHashStr := string(passwordHash)
 	if _, err := s.store.UpdateUser(ctx, user, &store.UpdateUserMessage{
 		PasswordHash: &passwordHashStr,
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update password"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update password: %v", err).WithCause(err)
 	}
 
 	if err := s.store.DeleteWebRefreshTokensByUser(ctx, user.Email); err != nil {
@@ -140,20 +140,20 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *connect.Request[v1
 	// they guessed themselves into must not outlive the reset.
 	s.clearLoginAttempt(ctx, email, storepb.LoginAttemptKind_PASSWORD)
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // SendEmailLoginCode sends a 6-digit verification code. Always returns success
 // (no email enumeration). Rate limit: 60-sec resend cooldown enforced atomically
 // via the store — effective cap ≈ 60 sends/hour/email.
-func (s *AuthService) SendEmailLoginCode(ctx context.Context, req *connect.Request[v1pb.SendEmailLoginCodeRequest]) (*connect.Response[emptypb.Empty], error) {
-	email := common.NormalizeEmail(req.Msg.Email)
+func (s *AuthService) SendEmailLoginCode(ctx context.Context, req *v1pb.SendEmailLoginCodeRequest) (*emptypb.Empty, error) {
+	email := common.NormalizeEmail(req.Email)
 	if email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email is required")
 	}
-	workspaceID, err := s.parseAndSetAuditWorkspace(ctx, email, req.Msg.Workspace)
+	workspaceID, err := s.parseAndSetAuditWorkspace(ctx, email, req.Workspace)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if workspaceID != "" {
 		if err := validateEmailWithDomains(ctx, s.licenseService, s.store, workspaceID, email, false); err != nil {
@@ -171,7 +171,7 @@ func (s *AuthService) SendEmailLoginCode(ctx context.Context, req *connect.Reque
 		return nil, err
 	}
 	if !restriction.AllowEmailCodeSignin {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("email code login is not enabled for this workspace"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "email code login is not enabled for this workspace")
 	}
 
 	// One cap for the whole deployment, whatever workspace the caller names.
@@ -199,12 +199,12 @@ func (s *AuthService) SendEmailLoginCode(ctx context.Context, req *connect.Reque
 		signinCodeSendBudgetKey, emailCodeSendPerWindow,
 	); err != nil {
 		if errors.Is(err, errSendBudgetExhausted) {
-			return nil, connect.NewError(connect.CodeResourceExhausted, err)
+			return nil, connect.NewError(connect.CodeResourceExhausted, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // authenticateEmailCodeLogin handles the email + 6-digit code flow.
@@ -212,11 +212,11 @@ func (s *AuthService) SendEmailLoginCode(ctx context.Context, req *connect.Reque
 // Unknown emails: verify code → gate checks on pre-invited workspace → create user + provision workspace.
 func (s *AuthService) authenticateEmailCodeLogin(ctx context.Context, request *v1pb.LoginRequest) (*store.UserMessage, error) {
 	if request.Password != "" || request.GetIdpName() != "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email_code is mutually exclusive with password and idp_name"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email_code is mutually exclusive with password and idp_name")
 	}
 	email := common.NormalizeEmail(request.Email)
 	if email == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email is required")
 	}
 
 	if err := s.verifyEmailCode(ctx, email, storepb.EmailVerificationCodePurpose_LOGIN, *request.EmailCode); err != nil {
@@ -229,7 +229,7 @@ func (s *AuthService) authenticateEmailCodeLogin(ctx context.Context, request *v
 	// resolveWorkspaceForLogin prefers LastLoginWorkspace).
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find user: %v", err).WithCause(err)
 	}
 	if user != nil {
 		return user, nil
@@ -242,7 +242,7 @@ func (s *AuthService) authenticateEmailCodeLogin(ctx context.Context, request *v
 	preferredWS, _ := parseOptionalWorkspace(request.Workspace)
 	targetWorkspaceID, targetIsMember, err := s.resolveWorkspaceIDByEmail(ctx, email, preferredWS)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to resolve target workspace"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve target workspace: %v", err).WithCause(err)
 	}
 	if targetWorkspaceID != "" {
 		if err := validateEmailWithDomains(ctx, s.licenseService, s.store, targetWorkspaceID, email, false); err != nil {
@@ -260,11 +260,11 @@ func (s *AuthService) authenticateEmailCodeLogin(ctx context.Context, request *v
 		return nil, err
 	}
 	if !restriction.AllowEmailCodeSignin {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("email code login is not enabled for this workspace"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "email code login is not enabled for this workspace")
 	}
 	// Signup is always allowed for SaaS.
 	if !s.profile.SaaS && restriction.DisallowSignup {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("sign up is disallowed for this workspace"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "sign up is disallowed for this workspace")
 	}
 
 	// Provision workspace BEFORE creating the user so retries are self-healing: if user
@@ -279,11 +279,11 @@ func (s *AuthService) authenticateEmailCodeLogin(ctx context.Context, request *v
 	// Create principal with random bcrypt password.
 	randomBytes := make([]byte, 32)
 	if _, err := rand.Read(randomBytes); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate random password"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to generate random password: %v", err).WithCause(err)
 	}
 	passwordHash, err := bcrypt.GenerateFromPassword(randomBytes, bcrypt.DefaultCost)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to hash password"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to hash password: %v", err).WithCause(err)
 	}
 
 	// Derive display name from email local-part.
@@ -494,24 +494,24 @@ func (s *AuthService) verifyEmailCode(ctx context.Context, email string, purpose
 	// An invalid-syntax email can hold neither an account nor a code; reject it
 	// before the claim so garbage never writes a row.
 	if !common.IsValidEmail(email) {
-		return connect.NewError(connect.CodeUnauthenticated, errors.New(errMsgInvalidEmailCode))
+		return connect.NewError(connect.CodeUnauthenticated, errMsgInvalidEmailCode)
 	}
 	if err := s.claimLoginAttempt(ctx, email, storepb.LoginAttemptKind_EMAIL_CODE); err != nil {
 		return err
 	}
 	row, err := s.store.GetEmailVerificationCode(ctx, email, purpose)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get email verification code"))
+		return connect.Errorf(connect.CodeInternal, "failed to get email verification code: %v", err).WithCause(err)
 	}
 	if row == nil {
-		return connect.NewError(connect.CodeUnauthenticated, errors.New(errMsgInvalidEmailCode))
+		return connect.NewError(connect.CodeUnauthenticated, errMsgInvalidEmailCode)
 	}
 	if time.Now().After(row.ExpiresAt) {
 		_ = s.store.DeleteEmailVerificationCodeIfMatch(ctx, email, purpose, row.CodeHash)
-		return connect.NewError(connect.CodeUnauthenticated, errors.New(errMsgInvalidEmailCode))
+		return connect.NewError(connect.CodeUnauthenticated, errMsgInvalidEmailCode)
 	}
 	if subtle.ConstantTimeCompare([]byte(hashEmailCode(s.secret, submittedCode)), []byte(row.CodeHash)) != 1 {
-		return connect.NewError(connect.CodeUnauthenticated, errors.New(errMsgInvalidEmailCode))
+		return connect.NewError(connect.CodeUnauthenticated, errMsgInvalidEmailCode)
 	}
 	_ = s.store.DeleteEmailVerificationCodeIfMatch(ctx, email, purpose, row.CodeHash)
 	s.clearLoginAttempt(ctx, email, storepb.LoginAttemptKind_EMAIL_CODE)

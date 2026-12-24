@@ -4,12 +4,11 @@ import (
 	"context"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -37,7 +36,7 @@ func parseChangelogFilter(filter string, find *store.FindChangelogMessage) error
 
 	ast, err := common.ParseCELFilter(filter)
 	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	var parseFilter func(expr celast.Expr) error
@@ -59,7 +58,7 @@ func parseChangelogFilter(filter string, find *store.FindChangelogMessage) error
 				case "status":
 					strValue, ok := value.(string)
 					if !ok {
-						return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected string but found %q", value))
+						return connect.Errorf(connect.CodeInvalidArgument, "unexpected string but found %q", value)
 					}
 					v1Status := v1pb.Changelog_Status_value[strValue]
 					storeStatus := convertToChangelogStoreStatus(v1pb.Changelog_Status(v1Status))
@@ -67,27 +66,27 @@ func parseChangelogFilter(filter string, find *store.FindChangelogMessage) error
 				case "has_schema_snapshot":
 					hasSchemaSnapshot, ok := value.(bool)
 					if !ok {
-						return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected bool but found %q", value))
+						return connect.Errorf(connect.CodeInvalidArgument, "unexpected bool but found %q", value)
 					}
 					if !hasSchemaSnapshot {
-						return connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`"has_schema_snapshot" only supports true`))
+						return connect.NewError(connect.CodeInvalidArgument, `"has_schema_snapshot" only supports true`)
 					}
 					find.HasSyncHistory = true
 				default:
-					return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupport variable %v", variable))
+					return connect.Errorf(connect.CodeInvalidArgument, "unsupport variable %v", variable)
 				}
 			case celoperators.GreaterEquals, celoperators.LessEquals, celoperators.Less:
 				variable, rawValue := getVariableAndValueFromExpr(expr)
 				value, ok := rawValue.(string)
 				if !ok {
-					return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("expect string, got %T, hint: filter literals should be string", rawValue))
+					return connect.Errorf(connect.CodeInvalidArgument, "expect string, got %T, hint: filter literals should be string", rawValue)
 				}
 				if variable != "create_time" {
-					return connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`">=", "<=", and "<" are only supported for "create_time"`))
+					return connect.NewError(connect.CodeInvalidArgument, `">=", "<=", and "<" are only supported for "create_time"`)
 				}
 				t, err := time.Parse(time.RFC3339, value)
 				if err != nil {
-					return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to parse time %v, error: %v", value, err))
+					return connect.Errorf(connect.CodeInvalidArgument, "failed to parse time %v, error: %v", value, err)
 				}
 				switch functionName {
 				case celoperators.GreaterEquals:
@@ -97,13 +96,13 @@ func parseChangelogFilter(filter string, find *store.FindChangelogMessage) error
 				case celoperators.Less:
 					find.CreatedAtStrictlyBefore = &t
 				default:
-					return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected function %v", functionName))
+					return connect.Errorf(connect.CodeInvalidArgument, "unexpected function %v", functionName)
 				}
 			default:
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected function %v", functionName))
+				return connect.Errorf(connect.CodeInvalidArgument, "unexpected function %v", functionName)
 			}
 		default:
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected expr kind %v", expr.Kind()))
+			return connect.Errorf(connect.CodeInvalidArgument, "unexpected expr kind %v", expr.Kind())
 		}
 		return nil
 	}
@@ -111,15 +110,15 @@ func parseChangelogFilter(filter string, find *store.FindChangelogMessage) error
 	return parseFilter(ast.NativeRep().Expr())
 }
 
-func (s *ChangelogService) ListChangelogs(ctx context.Context, req *connect.Request[v1pb.ListChangelogsRequest]) (*connect.Response[v1pb.ListChangelogsResponse], error) {
-	instance, database, err := getInstanceDatabaseMessage(ctx, s.store, req.Msg.Parent)
+func (s *ChangelogService) ListChangelogs(ctx context.Context, req *v1pb.ListChangelogsRequest) (*v1pb.ListChangelogsResponse, error) {
+	instance, database, err := getInstanceDatabaseMessage(ctx, s.store, req.Parent)
 	if err != nil {
 		return nil, err
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.PageToken,
-		limit:   int(req.Msg.PageSize),
+		token:   req.PageToken,
+		limit:   int(req.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -133,38 +132,38 @@ func (s *ChangelogService) ListChangelogs(ctx context.Context, req *connect.Requ
 		Limit:        &limitPlusOne,
 		Offset:       &offset.offset,
 	}
-	if req.Msg.View == v1pb.ChangelogView_CHANGELOG_VIEW_FULL {
+	if req.View == v1pb.ChangelogView_CHANGELOG_VIEW_FULL {
 		find.ShowFull = true
 	}
-	if err := parseChangelogFilter(req.Msg.Filter, find); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse the filter %q", req.Msg.Filter))
+	if err := parseChangelogFilter(req.Filter, find); err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse the filter %q: %v", req.Filter, err).WithCause(err)
 	}
 
 	changelogs, err := s.store.ListChangelogs(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list changelogs"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list changelogs: %v", err).WithCause(err)
 	}
 
 	nextPageToken := ""
 	if len(changelogs) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		changelogs = changelogs[:offset.limit]
 	}
 
 	// no subsequent pages
 	converted := convertToChangelogs(instance, database, changelogs)
-	return connect.NewResponse(&v1pb.ListChangelogsResponse{
+	return &v1pb.ListChangelogsResponse{
 		Changelogs:    converted,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
-func (s *ChangelogService) GetChangelog(ctx context.Context, req *connect.Request[v1pb.GetChangelogRequest]) (*connect.Response[v1pb.Changelog], error) {
-	parent, changelogID, err := getChangelogParentAndID(req.Msg.Name)
+func (s *ChangelogService) GetChangelog(ctx context.Context, req *v1pb.GetChangelogRequest) (*v1pb.Changelog, error) {
+	parent, changelogID, err := getChangelogParentAndID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", req.Name, err).WithCause(err)
 	}
 	instance, database, err := getInstanceDatabaseMessage(ctx, s.store, parent)
 	if err != nil {
@@ -176,20 +175,20 @@ func (s *ChangelogService) GetChangelog(ctx context.Context, req *connect.Reques
 		DatabaseName: &database.DatabaseName,
 		ResourceID:   &changelogID,
 	}
-	if req.Msg.View == v1pb.ChangelogView_CHANGELOG_VIEW_FULL {
+	if req.View == v1pb.ChangelogView_CHANGELOG_VIEW_FULL {
 		find.ShowFull = true
 	}
 
 	changelog, err := s.store.GetChangelog(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list changelogs"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list changelogs: %v", err).WithCause(err)
 	}
 	if changelog == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("changelog %q not found", changelogID))
+		return nil, connect.Errorf(connect.CodeNotFound, "changelog %q not found", changelogID)
 	}
 
 	converted := convertToChangelog(instance, database, changelog)
-	return connect.NewResponse(converted), nil
+	return converted, nil
 }
 
 func getInstanceDatabaseMessage(ctx context.Context, stores *store.Store, parent string) (*store.InstanceMessage, *store.DatabaseMessage, error) {
@@ -204,7 +203,7 @@ func getInstanceDatabaseMessage(ctx context.Context, stores *store.Store, parent
 			database, getErr := getDatabaseMessage(ctx, stores, instanceID, databaseName, parent)
 			return instance, database, getErr
 		}
-		return nil, nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to parse %q", parent))
+		return nil, nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", parent, err).WithCause(err)
 	}
 
 	instance, err := getInstanceMessage(ctx, stores, common.FormatInstance(instanceID))
@@ -223,10 +222,10 @@ func getDatabaseMessage(ctx context.Context, stores *store.Store, instanceID, da
 		ShowDeleted:  true,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database: %v", err).WithCause(err)
 	}
 	if database == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", requestName))
+		return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", requestName)
 	}
 	return database, nil
 }

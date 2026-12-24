@@ -104,9 +104,9 @@ export function SharePopoverBody({ savedQuery }: Props) {
       {savedQuery && <Separator />}
 
       {/* Link input + copy button — single bordered container with rounded
-          inner corners. No group-level focus ring; only the input shows a
-          focus highlight. */}
-      <div className="flex items-center h-8 rounded-xs border border-control-border overflow-hidden">
+          inner corners. The field owns input focus; the Copy button retains
+          its own inset indicator. */}
+      <div className="field-group flex items-center h-8 rounded-xs border border-control-outline overflow-hidden">
         {/* Link icon prefix (gray addon) */}
         <div className="flex items-center justify-center h-full px-2 bg-control-bg text-control-light border-r border-control-border">
           <Link2 className="size-4" />
@@ -117,7 +117,7 @@ export function SharePopoverBody({ savedQuery }: Props) {
           type="text"
           readOnly
           value={sharedTabLink}
-          className="flex-1 min-w-0 h-full px-2 bg-background text-control text-sm cursor-text appearance-none border-0 shadow-none outline-hidden focus:outline-hidden focus:ring-0 focus:border-0 focus:shadow-none"
+          className="flex-1 min-w-0 h-full px-2 bg-background text-control text-sm cursor-text appearance-none border-0"
         />
         <Tooltip
           content={t("common.copy-link")}

@@ -182,7 +182,7 @@ message WorkspaceProfileSetting {
 
   // The number of days to keep the COMMAND_EXECUTE, COMMAND_RESPONSE and
   // TRANSACTION_CONTROL entries in the logs of DONE, FAILED and CANCELED task
-  // runs. 0 keeps them forever.
+  // runs. 0 keeps them forever. Bytebase Cloud ignores it.
   int32 task_run_log_retention_days = 28;
 }
 

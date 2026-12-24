@@ -161,7 +161,7 @@ test.each(["blank", "populated"])("uses a compact Agent action in the %s form he
   render(<RuleEditSheet {...baseProps()} initialAgentDraft={state === "populated" ? { draft: draft(), origin } : undefined} />);
   const button = screen.getByRole("button", { name: state === "populated" ? "Refine with Agent" : "Draft with Agent" });
   expect(button).toHaveClass("h-7", "text-xs");
-  expect(button).not.toHaveClass("h-9");
+  expect(button).not.toHaveClass("h-8");
 });
 
 test.each(["title", "description", "condition", "roles", "noApprovalRequired"])("offers refinement after a local %s edit", (field) => {
@@ -1056,8 +1056,8 @@ test("offers Who can review beside Add node with aligned neutral form controls",
   const add = screen.getByRole("button", { name: "Add node" });
   expect(preview.parentElement).toBe(add.parentElement);
   expect(preview.parentElement).toHaveClass("items-center", "gap-2");
-  expect(add).toHaveClass("h-9", "border-control-border", "text-control");
-  expect(preview).toHaveClass("h-9", "border-control-border", "text-control");
+  expect(add).toHaveClass("h-8", "border-control-border", "text-control");
+  expect(preview).toHaveClass("h-8", "border-control-border", "text-control");
   expect(preview).not.toHaveClass("text-accent");
   expect(preview.querySelector(".lucide-bot")).not.toBeNull();
   expect(preview).toBeEnabled();

@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
@@ -30,7 +29,7 @@ func insertStatements(table string, from, to int) string {
 // startRollout creates a rollout of config on the database, without an issue.
 func startRollout(ctx context.Context, t *testing.T, ctl *controller, config *v1pb.Plan_ChangeDatabaseConfig) *v1pb.Rollout {
 	t.Helper()
-	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	plan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{
 			Title: "task run log",
@@ -39,23 +38,23 @@ func startRollout(ctx context.Context, t *testing.T, ctl *controller, config *v1
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{ChangeDatabaseConfig: config},
 			}},
 		},
-	}))
+	})
 	require.NoError(t, err)
-	rollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{Parent: plan.Msg.Name}))
+	rollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{Parent: plan.Name})
 	require.NoError(t, err)
-	return rollout.Msg
+	return rollout
 }
 
 func startSheetRollout(ctx context.Context, t *testing.T, ctl *controller, database *v1pb.Database, statement string, priorBackup bool) *v1pb.Rollout {
 	t.Helper()
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 		Parent: ctl.project.Name,
 		Sheet:  &v1pb.Sheet{Content: []byte(statement)},
-	}))
+	})
 	require.NoError(t, err)
 	return startRollout(ctx, t, ctl, &v1pb.Plan_ChangeDatabaseConfig{
 		Targets:           []string{database.Name},
-		Sheet:             sheet.Msg.Name,
+		Sheet:             sheet.Name,
 		EnablePriorBackup: priorBackup,
 	})
 }
@@ -63,22 +62,22 @@ func startSheetRollout(ctx context.Context, t *testing.T, ctl *controller, datab
 // onlyTaskRun returns the rollout's one task run, or nil before it exists.
 func onlyTaskRun(ctx context.Context, t *testing.T, ctl *controller, rollout *v1pb.Rollout) *v1pb.TaskRun {
 	t.Helper()
-	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 		Parent: rollout.Name + "/stages/-/tasks/-",
-	}))
+	})
 	require.NoError(t, err)
-	if len(resp.Msg.TaskRuns) == 0 {
+	if len(resp.TaskRuns) == 0 {
 		return nil
 	}
-	require.Len(t, resp.Msg.TaskRuns, 1)
-	return resp.Msg.TaskRuns[0]
+	require.Len(t, resp.TaskRuns, 1)
+	return resp.TaskRuns[0]
 }
 
 func taskRunLog(ctx context.Context, t *testing.T, ctl *controller, taskRun *v1pb.TaskRun) *v1pb.TaskRunLog {
 	t.Helper()
-	resp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, connect.NewRequest(&v1pb.GetTaskRunLogRequest{Parent: taskRun.Name}))
+	resp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, &v1pb.GetTaskRunLogRequest{Parent: taskRun.Name})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 func loggedCommands(entries []*v1pb.TaskRunLogEntry) []*v1pb.TaskRunLogEntry_CommandExecute {
@@ -152,7 +151,7 @@ func TestTaskRunLogGroupsStatements(t *testing.T) {
 	t.Run("each release file starts again", func(t *testing.T) {
 		t.Parallel()
 		files := []string{insertStatements("release_file", 0, 500), insertStatements("release_file", 500, 1000)}
-		release, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+		release, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 			Parent: ctl.project.Name,
 			Release: &v1pb.Release{
 				Type: v1pb.Release_VERSIONED,
@@ -161,11 +160,11 @@ func TestTaskRunLogGroupsStatements(t *testing.T) {
 					{Path: "2.sql", Version: "2", Statement: []byte(files[1])},
 				},
 			},
-		}))
+		})
 		require.NoError(t, err)
 		rollout := startRollout(ctx, t, ctl, &v1pb.Plan_ChangeDatabaseConfig{
 			Targets: []string{database.Name},
-			Release: release.Msg.Name,
+			Release: release.Name,
 		})
 		require.NoError(t, ctl.waitRolloutWithoutApproval(ctx, rollout.Name))
 
@@ -194,13 +193,13 @@ func TestTaskRunLogGroupsStatementsAcrossRetries(t *testing.T) {
 	setup := startSheetRollout(ctx, t, ctl, database, "CREATE TABLE retried (id INT PRIMARY KEY);\nCREATE TABLE locked (id INT PRIMARY KEY);", false)
 	require.NoError(t, ctl.waitRolloutWithoutApproval(ctx, setup.Name))
 
-	_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:                 ctl.project.Name,
 			ExecutionRetryPolicy: &v1pb.Project_ExecutionRetryPolicy{MaximumRetries: 100},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"execution_retry_policy"}},
-	}))
+	})
 	require.NoError(t, err)
 	lock, err := target.BeginTx(ctx, nil)
 	require.NoError(t, err)
@@ -252,16 +251,16 @@ func TestTaskRunLogRetentionKeepsRollback(t *testing.T) {
 		INSERT INTO account VALUES (1, 'free'), (2, 'free');
 	`)
 	require.NoError(t, err)
-	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{Name: database.Name}))
+	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{Name: database.Name})
 	require.NoError(t, err)
 
 	rollout := startSheetRollout(ctx, t, ctl, database, "UPDATE account SET tier = 'pro' WHERE id = 1;", true)
 	require.NoError(t, ctl.waitRolloutWithoutApproval(ctx, rollout.Name))
 	taskRun := onlyTaskRun(ctx, t, ctl, rollout)
 	preview := func() string {
-		resp, err := ctl.rolloutServiceClient.PreviewTaskRunRollback(ctx, connect.NewRequest(&v1pb.PreviewTaskRunRollbackRequest{Name: taskRun.Name}))
+		resp, err := ctl.rolloutServiceClient.PreviewTaskRunRollback(ctx, &v1pb.PreviewTaskRunRollbackRequest{Name: taskRun.Name})
 		require.NoError(t, err)
-		return resp.Msg.Statement
+		return resp.Statement
 	}
 	rollback := preview()
 	require.NotEmpty(t, rollback)
@@ -284,7 +283,7 @@ func TestTaskRunLogRetentionKeepsRollback(t *testing.T) {
 	`, projectID, taskRunUID)
 	require.NoError(t, err)
 	updateTime := onlyTaskRun(ctx, t, ctl, rollout).UpdateTime.AsTime()
-	_, err = metadata.PurgeExpiredCommandLogs(ctx)
+	_, err = metadata.PurgeExpiredCommandLogs(ctx, 0)
 	require.NoError(t, err)
 
 	after := taskRunLog(ctx, t, ctl, taskRun)

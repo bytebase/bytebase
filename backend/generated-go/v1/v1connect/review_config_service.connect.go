@@ -5,244 +5,265 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// ReviewConfigServiceName is the fully-qualified name of the ReviewConfigService service.
 	ReviewConfigServiceName = "bytebase.v1.ReviewConfigService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// ReviewConfigServiceCreateReviewConfigProcedure is the fully-qualified name of the
-	// ReviewConfigService's CreateReviewConfig RPC.
+	// ReviewConfigServiceCreateReviewConfigProcedure is the procedure name of the ReviewConfigService's
+	// CreateReviewConfig RPC.
 	ReviewConfigServiceCreateReviewConfigProcedure = "/bytebase.v1.ReviewConfigService/CreateReviewConfig"
-	// ReviewConfigServiceListReviewConfigsProcedure is the fully-qualified name of the
-	// ReviewConfigService's ListReviewConfigs RPC.
+	// ReviewConfigServiceListReviewConfigsProcedure is the procedure name of the ReviewConfigService's
+	// ListReviewConfigs RPC.
 	ReviewConfigServiceListReviewConfigsProcedure = "/bytebase.v1.ReviewConfigService/ListReviewConfigs"
-	// ReviewConfigServiceGetReviewConfigProcedure is the fully-qualified name of the
-	// ReviewConfigService's GetReviewConfig RPC.
+	// ReviewConfigServiceGetReviewConfigProcedure is the procedure name of the ReviewConfigService's
+	// GetReviewConfig RPC.
 	ReviewConfigServiceGetReviewConfigProcedure = "/bytebase.v1.ReviewConfigService/GetReviewConfig"
-	// ReviewConfigServiceUpdateReviewConfigProcedure is the fully-qualified name of the
-	// ReviewConfigService's UpdateReviewConfig RPC.
+	// ReviewConfigServiceUpdateReviewConfigProcedure is the procedure name of the ReviewConfigService's
+	// UpdateReviewConfig RPC.
 	ReviewConfigServiceUpdateReviewConfigProcedure = "/bytebase.v1.ReviewConfigService/UpdateReviewConfig"
-	// ReviewConfigServiceDeleteReviewConfigProcedure is the fully-qualified name of the
-	// ReviewConfigService's DeleteReviewConfig RPC.
+	// ReviewConfigServiceDeleteReviewConfigProcedure is the procedure name of the ReviewConfigService's
+	// DeleteReviewConfig RPC.
 	ReviewConfigServiceDeleteReviewConfigProcedure = "/bytebase.v1.ReviewConfigService/DeleteReviewConfig"
+)
+
+var (
+	reviewConfigServiceCreateReviewConfigSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_review_config_service_proto.Services().ByName("ReviewConfigService").Methods().ByName("CreateReviewConfig"),
+			Procedure:  ReviewConfigServiceCreateReviewConfigProcedure,
+		}
+	})
+	reviewConfigServiceListReviewConfigsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_review_config_service_proto.Services().ByName("ReviewConfigService").Methods().ByName("ListReviewConfigs"),
+			Procedure:  ReviewConfigServiceListReviewConfigsProcedure,
+		}
+	})
+	reviewConfigServiceGetReviewConfigSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_review_config_service_proto.Services().ByName("ReviewConfigService").Methods().ByName("GetReviewConfig"),
+			Procedure:  ReviewConfigServiceGetReviewConfigProcedure,
+		}
+	})
+	reviewConfigServiceUpdateReviewConfigSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_review_config_service_proto.Services().ByName("ReviewConfigService").Methods().ByName("UpdateReviewConfig"),
+			Procedure:  ReviewConfigServiceUpdateReviewConfigProcedure,
+		}
+	})
+	reviewConfigServiceDeleteReviewConfigSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_review_config_service_proto.Services().ByName("ReviewConfigService").Methods().ByName("DeleteReviewConfig"),
+			Procedure:  ReviewConfigServiceDeleteReviewConfigProcedure,
+		}
+	})
 )
 
 // ReviewConfigServiceClient is a client for the bytebase.v1.ReviewConfigService service.
 type ReviewConfigServiceClient interface {
 	// Creates a new SQL review configuration.
 	// Permissions required: bb.reviewConfigs.create
-	CreateReviewConfig(context.Context, *connect.Request[v1.CreateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error)
+	CreateReviewConfig(context.Context, *v1.CreateReviewConfigRequest) (*v1.ReviewConfig, error)
 	// Lists all SQL review configurations.
 	// Permissions required: bb.reviewConfigs.list
-	ListReviewConfigs(context.Context, *connect.Request[v1.ListReviewConfigsRequest]) (*connect.Response[v1.ListReviewConfigsResponse], error)
+	ListReviewConfigs(context.Context, *v1.ListReviewConfigsRequest) (*v1.ListReviewConfigsResponse, error)
 	// Retrieves a SQL review configuration by name.
 	// Permissions required: bb.reviewConfigs.get
-	GetReviewConfig(context.Context, *connect.Request[v1.GetReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error)
+	GetReviewConfig(context.Context, *v1.GetReviewConfigRequest) (*v1.ReviewConfig, error)
 	// Updates a SQL review configuration.
 	// Permissions required: bb.reviewConfigs.update
 	// When allow_missing=true, also requires: bb.reviewConfigs.create
-	UpdateReviewConfig(context.Context, *connect.Request[v1.UpdateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error)
+	UpdateReviewConfig(context.Context, *v1.UpdateReviewConfigRequest) (*v1.ReviewConfig, error)
 	// Deletes a SQL review configuration.
 	// Permissions required: bb.reviewConfigs.delete
-	DeleteReviewConfig(context.Context, *connect.Request[v1.DeleteReviewConfigRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteReviewConfig(context.Context, *v1.DeleteReviewConfigRequest) (*emptypb.Empty, error)
 }
 
 // NewReviewConfigServiceClient constructs a client for the bytebase.v1.ReviewConfigService service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewReviewConfigServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ReviewConfigServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	reviewConfigServiceMethods := v1.File_v1_review_config_service_proto.Services().ByName("ReviewConfigService").Methods()
-	return &reviewConfigServiceClient{
-		createReviewConfig: connect.NewClient[v1.CreateReviewConfigRequest, v1.ReviewConfig](
-			httpClient,
-			baseURL+ReviewConfigServiceCreateReviewConfigProcedure,
-			connect.WithSchema(reviewConfigServiceMethods.ByName("CreateReviewConfig")),
-			connect.WithClientOptions(opts...),
-		),
-		listReviewConfigs: connect.NewClient[v1.ListReviewConfigsRequest, v1.ListReviewConfigsResponse](
-			httpClient,
-			baseURL+ReviewConfigServiceListReviewConfigsProcedure,
-			connect.WithSchema(reviewConfigServiceMethods.ByName("ListReviewConfigs")),
-			connect.WithClientOptions(opts...),
-		),
-		getReviewConfig: connect.NewClient[v1.GetReviewConfigRequest, v1.ReviewConfig](
-			httpClient,
-			baseURL+ReviewConfigServiceGetReviewConfigProcedure,
-			connect.WithSchema(reviewConfigServiceMethods.ByName("GetReviewConfig")),
-			connect.WithClientOptions(opts...),
-		),
-		updateReviewConfig: connect.NewClient[v1.UpdateReviewConfigRequest, v1.ReviewConfig](
-			httpClient,
-			baseURL+ReviewConfigServiceUpdateReviewConfigProcedure,
-			connect.WithSchema(reviewConfigServiceMethods.ByName("UpdateReviewConfig")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteReviewConfig: connect.NewClient[v1.DeleteReviewConfigRequest, emptypb.Empty](
-			httpClient,
-			baseURL+ReviewConfigServiceDeleteReviewConfigProcedure,
-			connect.WithSchema(reviewConfigServiceMethods.ByName("DeleteReviewConfig")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// reviewConfigServiceClient implements ReviewConfigServiceClient.
-type reviewConfigServiceClient struct {
-	createReviewConfig *connect.Client[v1.CreateReviewConfigRequest, v1.ReviewConfig]
-	listReviewConfigs  *connect.Client[v1.ListReviewConfigsRequest, v1.ListReviewConfigsResponse]
-	getReviewConfig    *connect.Client[v1.GetReviewConfigRequest, v1.ReviewConfig]
-	updateReviewConfig *connect.Client[v1.UpdateReviewConfigRequest, v1.ReviewConfig]
-	deleteReviewConfig *connect.Client[v1.DeleteReviewConfigRequest, emptypb.Empty]
-}
-
-// CreateReviewConfig calls bytebase.v1.ReviewConfigService.CreateReviewConfig.
-func (c *reviewConfigServiceClient) CreateReviewConfig(ctx context.Context, req *connect.Request[v1.CreateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error) {
-	return c.createReviewConfig.CallUnary(ctx, req)
-}
-
-// ListReviewConfigs calls bytebase.v1.ReviewConfigService.ListReviewConfigs.
-func (c *reviewConfigServiceClient) ListReviewConfigs(ctx context.Context, req *connect.Request[v1.ListReviewConfigsRequest]) (*connect.Response[v1.ListReviewConfigsResponse], error) {
-	return c.listReviewConfigs.CallUnary(ctx, req)
-}
-
-// GetReviewConfig calls bytebase.v1.ReviewConfigService.GetReviewConfig.
-func (c *reviewConfigServiceClient) GetReviewConfig(ctx context.Context, req *connect.Request[v1.GetReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error) {
-	return c.getReviewConfig.CallUnary(ctx, req)
-}
-
-// UpdateReviewConfig calls bytebase.v1.ReviewConfigService.UpdateReviewConfig.
-func (c *reviewConfigServiceClient) UpdateReviewConfig(ctx context.Context, req *connect.Request[v1.UpdateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error) {
-	return c.updateReviewConfig.CallUnary(ctx, req)
-}
-
-// DeleteReviewConfig calls bytebase.v1.ReviewConfigService.DeleteReviewConfig.
-func (c *reviewConfigServiceClient) DeleteReviewConfig(ctx context.Context, req *connect.Request[v1.DeleteReviewConfigRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteReviewConfig.CallUnary(ctx, req)
+// Multiple service clients may share a single connect.Client.
+func NewReviewConfigServiceClient(client *connect.Client) ReviewConfigServiceClient {
+	return &reviewConfigServiceClient{client: client}
 }
 
 // ReviewConfigServiceHandler is an implementation of the bytebase.v1.ReviewConfigService service.
 type ReviewConfigServiceHandler interface {
 	// Creates a new SQL review configuration.
 	// Permissions required: bb.reviewConfigs.create
-	CreateReviewConfig(context.Context, *connect.Request[v1.CreateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error)
+	CreateReviewConfig(context.Context, *v1.CreateReviewConfigRequest) (*v1.ReviewConfig, error)
 	// Lists all SQL review configurations.
 	// Permissions required: bb.reviewConfigs.list
-	ListReviewConfigs(context.Context, *connect.Request[v1.ListReviewConfigsRequest]) (*connect.Response[v1.ListReviewConfigsResponse], error)
+	ListReviewConfigs(context.Context, *v1.ListReviewConfigsRequest) (*v1.ListReviewConfigsResponse, error)
 	// Retrieves a SQL review configuration by name.
 	// Permissions required: bb.reviewConfigs.get
-	GetReviewConfig(context.Context, *connect.Request[v1.GetReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error)
+	GetReviewConfig(context.Context, *v1.GetReviewConfigRequest) (*v1.ReviewConfig, error)
 	// Updates a SQL review configuration.
 	// Permissions required: bb.reviewConfigs.update
 	// When allow_missing=true, also requires: bb.reviewConfigs.create
-	UpdateReviewConfig(context.Context, *connect.Request[v1.UpdateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error)
+	UpdateReviewConfig(context.Context, *v1.UpdateReviewConfigRequest) (*v1.ReviewConfig, error)
 	// Deletes a SQL review configuration.
 	// Permissions required: bb.reviewConfigs.delete
-	DeleteReviewConfig(context.Context, *connect.Request[v1.DeleteReviewConfigRequest]) (*connect.Response[emptypb.Empty], error)
+	DeleteReviewConfig(context.Context, *v1.DeleteReviewConfigRequest) (*emptypb.Empty, error)
 }
 
-// NewReviewConfigServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewReviewConfigServiceHandler(svc ReviewConfigServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	reviewConfigServiceMethods := v1.File_v1_review_config_service_proto.Services().ByName("ReviewConfigService").Methods()
-	reviewConfigServiceCreateReviewConfigHandler := connect.NewUnaryHandler(
-		ReviewConfigServiceCreateReviewConfigProcedure,
-		svc.CreateReviewConfig,
-		connect.WithSchema(reviewConfigServiceMethods.ByName("CreateReviewConfig")),
-		connect.WithHandlerOptions(opts...),
+// RegisterReviewConfigServiceHandler registers svc as the bytebase.v1.ReviewConfigService
+// implementation on server.
+func RegisterReviewConfigServiceHandler(server *connect.Server, svc ReviewConfigServiceHandler) {
+	adapter := reviewConfigServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: reviewConfigServiceCreateReviewConfigSpec(), Handler: adapter.createReviewConfig},
+		connect.Method{Spec: reviewConfigServiceListReviewConfigsSpec(), Handler: adapter.listReviewConfigs},
+		connect.Method{Spec: reviewConfigServiceGetReviewConfigSpec(), Handler: adapter.getReviewConfig},
+		connect.Method{Spec: reviewConfigServiceUpdateReviewConfigSpec(), Handler: adapter.updateReviewConfig},
+		connect.Method{Spec: reviewConfigServiceDeleteReviewConfigSpec(), Handler: adapter.deleteReviewConfig},
 	)
-	reviewConfigServiceListReviewConfigsHandler := connect.NewUnaryHandler(
-		ReviewConfigServiceListReviewConfigsProcedure,
-		svc.ListReviewConfigs,
-		connect.WithSchema(reviewConfigServiceMethods.ByName("ListReviewConfigs")),
-		connect.WithHandlerOptions(opts...),
-	)
-	reviewConfigServiceGetReviewConfigHandler := connect.NewUnaryHandler(
-		ReviewConfigServiceGetReviewConfigProcedure,
-		svc.GetReviewConfig,
-		connect.WithSchema(reviewConfigServiceMethods.ByName("GetReviewConfig")),
-		connect.WithHandlerOptions(opts...),
-	)
-	reviewConfigServiceUpdateReviewConfigHandler := connect.NewUnaryHandler(
-		ReviewConfigServiceUpdateReviewConfigProcedure,
-		svc.UpdateReviewConfig,
-		connect.WithSchema(reviewConfigServiceMethods.ByName("UpdateReviewConfig")),
-		connect.WithHandlerOptions(opts...),
-	)
-	reviewConfigServiceDeleteReviewConfigHandler := connect.NewUnaryHandler(
-		ReviewConfigServiceDeleteReviewConfigProcedure,
-		svc.DeleteReviewConfig,
-		connect.WithSchema(reviewConfigServiceMethods.ByName("DeleteReviewConfig")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.ReviewConfigService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case ReviewConfigServiceCreateReviewConfigProcedure:
-			reviewConfigServiceCreateReviewConfigHandler.ServeHTTP(w, r)
-		case ReviewConfigServiceListReviewConfigsProcedure:
-			reviewConfigServiceListReviewConfigsHandler.ServeHTTP(w, r)
-		case ReviewConfigServiceGetReviewConfigProcedure:
-			reviewConfigServiceGetReviewConfigHandler.ServeHTTP(w, r)
-		case ReviewConfigServiceUpdateReviewConfigProcedure:
-			reviewConfigServiceUpdateReviewConfigHandler.ServeHTTP(w, r)
-		case ReviewConfigServiceDeleteReviewConfigProcedure:
-			reviewConfigServiceDeleteReviewConfigHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedReviewConfigServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedReviewConfigServiceHandler struct{}
 
-func (UnimplementedReviewConfigServiceHandler) CreateReviewConfig(context.Context, *connect.Request[v1.CreateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReviewConfigService.CreateReviewConfig is not implemented"))
+func (UnimplementedReviewConfigServiceHandler) CreateReviewConfig(context.Context, *v1.CreateReviewConfigRequest) (*v1.ReviewConfig, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReviewConfigService.CreateReviewConfig is not implemented")
 }
 
-func (UnimplementedReviewConfigServiceHandler) ListReviewConfigs(context.Context, *connect.Request[v1.ListReviewConfigsRequest]) (*connect.Response[v1.ListReviewConfigsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReviewConfigService.ListReviewConfigs is not implemented"))
+func (UnimplementedReviewConfigServiceHandler) ListReviewConfigs(context.Context, *v1.ListReviewConfigsRequest) (*v1.ListReviewConfigsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReviewConfigService.ListReviewConfigs is not implemented")
 }
 
-func (UnimplementedReviewConfigServiceHandler) GetReviewConfig(context.Context, *connect.Request[v1.GetReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReviewConfigService.GetReviewConfig is not implemented"))
+func (UnimplementedReviewConfigServiceHandler) GetReviewConfig(context.Context, *v1.GetReviewConfigRequest) (*v1.ReviewConfig, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReviewConfigService.GetReviewConfig is not implemented")
 }
 
-func (UnimplementedReviewConfigServiceHandler) UpdateReviewConfig(context.Context, *connect.Request[v1.UpdateReviewConfigRequest]) (*connect.Response[v1.ReviewConfig], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReviewConfigService.UpdateReviewConfig is not implemented"))
+func (UnimplementedReviewConfigServiceHandler) UpdateReviewConfig(context.Context, *v1.UpdateReviewConfigRequest) (*v1.ReviewConfig, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReviewConfigService.UpdateReviewConfig is not implemented")
 }
 
-func (UnimplementedReviewConfigServiceHandler) DeleteReviewConfig(context.Context, *connect.Request[v1.DeleteReviewConfigRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.ReviewConfigService.DeleteReviewConfig is not implemented"))
+func (UnimplementedReviewConfigServiceHandler) DeleteReviewConfig(context.Context, *v1.DeleteReviewConfigRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.ReviewConfigService.DeleteReviewConfig is not implemented")
+}
+
+type reviewConfigServiceClient struct {
+	client *connect.Client
+}
+
+func (c *reviewConfigServiceClient) CreateReviewConfig(ctx context.Context, req *v1.CreateReviewConfigRequest) (*v1.ReviewConfig, error) {
+	var res v1.ReviewConfig
+	if err := c.client.CallUnary(ctx, reviewConfigServiceCreateReviewConfigSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *reviewConfigServiceClient) ListReviewConfigs(ctx context.Context, req *v1.ListReviewConfigsRequest) (*v1.ListReviewConfigsResponse, error) {
+	var res v1.ListReviewConfigsResponse
+	if err := c.client.CallUnary(ctx, reviewConfigServiceListReviewConfigsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *reviewConfigServiceClient) GetReviewConfig(ctx context.Context, req *v1.GetReviewConfigRequest) (*v1.ReviewConfig, error) {
+	var res v1.ReviewConfig
+	if err := c.client.CallUnary(ctx, reviewConfigServiceGetReviewConfigSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *reviewConfigServiceClient) UpdateReviewConfig(ctx context.Context, req *v1.UpdateReviewConfigRequest) (*v1.ReviewConfig, error) {
+	var res v1.ReviewConfig
+	if err := c.client.CallUnary(ctx, reviewConfigServiceUpdateReviewConfigSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *reviewConfigServiceClient) DeleteReviewConfig(ctx context.Context, req *v1.DeleteReviewConfigRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, reviewConfigServiceDeleteReviewConfigSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type reviewConfigServiceHandler struct{ svc ReviewConfigServiceHandler }
+
+func (h reviewConfigServiceHandler) createReviewConfig(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateReviewConfigRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateReviewConfig(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h reviewConfigServiceHandler) listReviewConfigs(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListReviewConfigsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListReviewConfigs(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h reviewConfigServiceHandler) getReviewConfig(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetReviewConfigRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetReviewConfig(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h reviewConfigServiceHandler) updateReviewConfig(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateReviewConfigRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateReviewConfig(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h reviewConfigServiceHandler) deleteReviewConfig(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteReviewConfigRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteReviewConfig(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

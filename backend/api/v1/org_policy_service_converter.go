@@ -1,7 +1,7 @@
 package v1
 
 import (
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 
@@ -184,7 +184,7 @@ func convertToV1PBQueryDataPolicy(payloadStr string) (*v1pb.Policy_QueryDataPoli
 // setting is gone; false is accepted and dropped.
 func convertToQueryDataPolicyPayload(policy *v1pb.QueryDataPolicy) (*storepb.QueryDataPolicy, error) {
 	if policy.GetDisableExport() { //nolint:staticcheck // The deprecated field is read only to reject it.
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("disable_export is removed. Export requires the bb.sql.export permission; to require approval for export, assign roles without it.")) //nolint:revive // The message is an API contract.
+		return nil, connect.NewError(connect.CodeInvalidArgument, "disable_export is removed. Export requires the bb.sql.export permission; to require approval for export, assign roles without it.") //nolint:revive // The message is an API contract.
 	}
 	return &storepb.QueryDataPolicy{
 		MaximumResultRows:    policy.GetMaximumResultRows(),

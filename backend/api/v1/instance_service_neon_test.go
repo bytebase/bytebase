@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -49,19 +49,19 @@ func TestNeonRegistrationPersistsWithoutSync(t *testing.T) {
 	_, err := db.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('default')`)
 	require.NoError(t, err)
 	service := &InstanceService{store: stores, profile: &config.Profile{}, licenseService: newInstanceServiceTestLicenseService(t, stores)}
-	request := connect.NewRequest(&v1pb.CreateInstanceRequest{InstanceId: "neon-instance", Instance: &v1pb.Instance{Title: "Neon", Engine: v1pb.Engine_POSTGRES, Vendor: v1pb.Vendor_NEON, DataSources: []*v1pb.DataSource{{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "ep.neon.tech", UseSsl: true, VerifyTlsCertificate: true}}}})
+	request := &v1pb.CreateInstanceRequest{InstanceId: "neon-instance", Instance: &v1pb.Instance{Title: "Neon", Engine: v1pb.Engine_POSTGRES, Vendor: v1pb.Vendor_NEON, DataSources: []*v1pb.DataSource{{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Host: "ep.neon.tech", UseSsl: true, VerifyTlsCertificate: true}}}}
 	response, err := service.createInstanceWithSync(ctx, request, false)
 	require.NoError(t, err)
-	require.Equal(t, v1pb.Vendor_NEON, response.Msg.Vendor)
+	require.Equal(t, v1pb.Vendor_NEON, response.Vendor)
 	instance, err := stores.GetInstance(ctx, &store.FindInstanceMessage{ResourceID: new("neon-instance"), Workspace: "default"})
 	require.NoError(t, err)
 	require.Equal(t, storepb.Vendor_NEON, instance.Metadata.Vendor)
 	require.Nil(t, instance.Metadata.LastSyncTime)
-	updated, err := service.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{Instance: &v1pb.Instance{Name: response.Msg.Name, Vendor: v1pb.Vendor_VENDOR_UNSPECIFIED}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"vendor"}}}))
+	updated, err := service.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{Instance: &v1pb.Instance{Name: response.Name, Vendor: v1pb.Vendor_VENDOR_UNSPECIFIED}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"vendor"}}})
 	require.NoError(t, err)
-	require.Equal(t, v1pb.Vendor_VENDOR_UNSPECIFIED, updated.Msg.Vendor)
-	require.Equal(t, "ep.neon.tech", updated.Msg.DataSources[0].Host)
-	require.Equal(t, v1pb.Engine_POSTGRES, updated.Msg.Engine)
+	require.Equal(t, v1pb.Vendor_VENDOR_UNSPECIFIED, updated.Vendor)
+	require.Equal(t, "ep.neon.tech", updated.DataSources[0].Host)
+	require.Equal(t, v1pb.Engine_POSTGRES, updated.Engine)
 }
 
 func TestNeonVendorErrorMapping(t *testing.T) {

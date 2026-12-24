@@ -986,7 +986,7 @@ function GroupForm({
                       }}
                       disabled={!allowEdit}
                     >
-                      <SelectTrigger className="rounded-sm px-2 text-sm">
+                      <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>

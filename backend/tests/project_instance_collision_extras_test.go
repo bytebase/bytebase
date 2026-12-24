@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -190,17 +189,17 @@ func TestCollision_TaskRunLogWrite(t *testing.T) {
 func listTaskRunLogsForPlan(ctx context.Context, t *testing.T, ctl *controller, planName string) []*v1pb.TaskRunLog {
 	t.Helper()
 	a := require.New(t)
-	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 		Parent: planName + "/rollout/stages/-/tasks/-",
-	}))
+	})
 	a.NoError(err, "ListTaskRuns(%s)", planName)
 	var logs []*v1pb.TaskRunLog
-	for _, tr := range resp.Msg.TaskRuns {
-		logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, connect.NewRequest(&v1pb.GetTaskRunLogRequest{
+	for _, tr := range resp.TaskRuns {
+		logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, &v1pb.GetTaskRunLogRequest{
 			Parent: tr.Name,
-		}))
+		})
 		a.NoError(err, "GetTaskRunLog(%s)", tr.Name)
-		logs = append(logs, logResp.Msg)
+		logs = append(logs, logResp)
 	}
 	return logs
 }
@@ -219,50 +218,50 @@ func TestCollision_DbGroupWrite(t *testing.T) {
 	fixture := setupCollidingProjects(ctx, t, ctl)
 
 	// Project B owns the baseline group with resource id "collide-group".
-	_, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
+	_, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 		Parent:          fixture.ProjectB.Name,
 		DatabaseGroupId: "collide-group",
 		DatabaseGroup: &v1pb.DatabaseGroup{
 			Title:        "B group",
 			DatabaseExpr: &expr.Expr{Expression: "true"},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	beforeB := snapshotProject(ctx, t, ctl, fixture.ProjectB)
 	a.Len(beforeB.DatabaseGroups, 1, "project B should own one database group")
 
 	// Same resource id in project A — (project, resource_id) collides.
-	groupA, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
+	groupA, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 		Parent:          fixture.ProjectA.Name,
 		DatabaseGroupId: "collide-group",
 		DatabaseGroup: &v1pb.DatabaseGroup{
 			Title:        "A group",
 			DatabaseExpr: &expr.Expr{Expression: "true"},
 		},
-	}))
+	})
 	a.NoError(err)
-	_, groupAID, err := common.GetProjectIDDatabaseGroupID(groupA.Msg.Name)
+	_, groupAID, err := common.GetProjectIDDatabaseGroupID(groupA.Name)
 	a.NoError(err)
 	a.Equal("collide-group", groupAID, "database group resource id must collide across projects")
 
 	// Exercise the update writer (Store.UpdateDatabaseGroup) as well.
-	_, err = ctl.databaseGroupServiceClient.UpdateDatabaseGroup(ctx, connect.NewRequest(&v1pb.UpdateDatabaseGroupRequest{
+	_, err = ctl.databaseGroupServiceClient.UpdateDatabaseGroup(ctx, &v1pb.UpdateDatabaseGroupRequest{
 		DatabaseGroup: &v1pb.DatabaseGroup{
-			Name:         groupA.Msg.Name,
+			Name:         groupA.Name,
 			Title:        "A group updated",
 			DatabaseExpr: &expr.Expr{Expression: `resource.database_name.startsWith("collision_")`},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title", "database_expr"}},
-	}))
+	})
 	a.NoError(err)
 
 	// Positive check: the update landed on project A's group, not B's.
-	gotA, err := ctl.databaseGroupServiceClient.GetDatabaseGroup(ctx, connect.NewRequest(&v1pb.GetDatabaseGroupRequest{
-		Name: groupA.Msg.Name,
-	}))
+	gotA, err := ctl.databaseGroupServiceClient.GetDatabaseGroup(ctx, &v1pb.GetDatabaseGroupRequest{
+		Name: groupA.Name,
+	})
 	a.NoError(err)
-	a.Equal("A group updated", gotA.Msg.Title)
+	a.Equal("A group updated", gotA.Title)
 
 	afterB := snapshotProject(ctx, t, ctl, fixture.ProjectB)
 	assertProjectUnchanged(t, beforeB, afterB, "project B after database group write in project A")
@@ -284,7 +283,7 @@ func TestCollision_ReleaseWrite(t *testing.T) {
 	const releaseIDTemplate = "collision_{date}-RC{iteration}"
 	createRelease := func(project *v1pb.Project, category string) *v1pb.Release {
 		t.Helper()
-		resp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+		resp, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 			Parent:            project.Name,
 			ReleaseIdTemplate: releaseIDTemplate,
 			Release: &v1pb.Release{
@@ -296,9 +295,9 @@ func TestCollision_ReleaseWrite(t *testing.T) {
 					Statement: []byte("CREATE TABLE t1 (id int);"),
 				}},
 			},
-		}))
+		})
 		a.NoError(err, "CreateRelease(%s)", project.Name)
-		return resp.Msg
+		return resp
 	}
 
 	// Project B owns the baseline release with the same train as project A's.

@@ -5684,8 +5684,8 @@
   },
   "workload-identity": {
     "account": {
-      "description-project": "Los trabajos que inician sesión actúan como esta cuenta en el proyecto {{project}}.",
-      "description-workspace": "Los trabajos que inician sesión actúan como esta cuenta en este espacio de trabajo.",
+      "description-project": "Tu carga de trabajo inicia sesión en Bytebase con esta cuenta. Los roles de la cuenta determinan qué puede hacer la carga de trabajo en el proyecto {{project}}.",
+      "description-workspace": "Tu carga de trabajo inicia sesión en Bytebase con esta cuenta. Los roles de la cuenta determinan qué puede hacer la carga de trabajo en este espacio de trabajo.",
       "display-name": "Nombre visible",
       "display-name-hint": "Se muestra en las listas de miembros. Si está en blanco, se usa el nombre del correo.",
       "email-hint": "Tu flujo de trabajo inicia sesión con este correo. No se puede cambiar después.",
@@ -5694,7 +5694,7 @@
       "email-used": "Ya lo usa otra identidad de carga de trabajo.",
       "no-permission-project": "No puedes conceder roles en este proyecto. La identidad se crea sin rol y no puede hacer nada hasta que un propietario del proyecto le conceda uno.",
       "no-permission-workspace": "No puedes conceder roles en este espacio de trabajo. La identidad se crea sin rol y no puede hacer nada hasta que un administrador del espacio de trabajo le conceda uno.",
-      "question": "¿Quién es en Bytebase?",
+      "question": "Cuenta de Bytebase para tu carga de trabajo",
       "role-hint-project": "Lo que la cuenta puede hacer en este proyecto. GitOps Service Agent es el rol que necesitan los flujos de trabajo de GitOps.",
       "role-hint-workspace": "Lo que la cuenta puede hacer en todos los proyectos de este espacio de trabajo.",
       "role-required": "Elige un rol."

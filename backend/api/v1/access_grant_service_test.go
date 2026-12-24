@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -53,18 +53,18 @@ func TestSearchMyAccessGrantsQueryHash(t *testing.T) {
 	create("grant-project", "caller@example.com", "public", time.Now().Add(-time.Hour))
 	service := &AccessGrantService{store: stores}
 	filter := fmt.Sprintf(`query_hash == "%x" && schema == "public" && container == "" && target == "instances/test/databases/db" && status == "ACTIVE" && export == true`, sha256.Sum256([]byte(statement)))
-	response, err := service.SearchMyAccessGrants(ctx, connect.NewRequest(&v1pb.SearchMyAccessGrantsRequest{
+	response, err := service.SearchMyAccessGrants(ctx, &v1pb.SearchMyAccessGrantsRequest{
 		Parent: "projects/grant-project", Filter: filter, PageSize: 1,
-	}))
+	})
 	require.NoError(t, err)
-	require.Len(t, response.Msg.AccessGrants, 1)
-	require.Equal(t, "projects/grant-project/accessGrants/"+matched.ID, response.Msg.AccessGrants[0].Name)
-	require.Empty(t, response.Msg.NextPageToken)
-	response, err = service.SearchMyAccessGrants(ctx, connect.NewRequest(&v1pb.SearchMyAccessGrantsRequest{
+	require.Len(t, response.AccessGrants, 1)
+	require.Equal(t, "projects/grant-project/accessGrants/"+matched.ID, response.AccessGrants[0].Name)
+	require.Empty(t, response.NextPageToken)
+	response, err = service.SearchMyAccessGrants(ctx, &v1pb.SearchMyAccessGrantsRequest{
 		Parent: "projects/foreign-project", Filter: filter,
-	}))
+	})
 	require.NoError(t, err)
-	require.Empty(t, response.Msg.AccessGrants)
+	require.Empty(t, response.AccessGrants)
 }
 
 func TestValidateAccessGrantTargets(t *testing.T) {

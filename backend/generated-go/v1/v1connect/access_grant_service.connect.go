@@ -5,262 +5,291 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// AccessGrantServiceName is the fully-qualified name of the AccessGrantService service.
 	AccessGrantServiceName = "bytebase.v1.AccessGrantService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// AccessGrantServiceGetAccessGrantProcedure is the fully-qualified name of the AccessGrantService's
+	// AccessGrantServiceGetAccessGrantProcedure is the procedure name of the AccessGrantService's
 	// GetAccessGrant RPC.
 	AccessGrantServiceGetAccessGrantProcedure = "/bytebase.v1.AccessGrantService/GetAccessGrant"
-	// AccessGrantServiceListAccessGrantsProcedure is the fully-qualified name of the
-	// AccessGrantService's ListAccessGrants RPC.
+	// AccessGrantServiceListAccessGrantsProcedure is the procedure name of the AccessGrantService's
+	// ListAccessGrants RPC.
 	AccessGrantServiceListAccessGrantsProcedure = "/bytebase.v1.AccessGrantService/ListAccessGrants"
-	// AccessGrantServiceCreateAccessGrantProcedure is the fully-qualified name of the
-	// AccessGrantService's CreateAccessGrant RPC.
+	// AccessGrantServiceCreateAccessGrantProcedure is the procedure name of the AccessGrantService's
+	// CreateAccessGrant RPC.
 	AccessGrantServiceCreateAccessGrantProcedure = "/bytebase.v1.AccessGrantService/CreateAccessGrant"
-	// AccessGrantServiceActivateAccessGrantProcedure is the fully-qualified name of the
-	// AccessGrantService's ActivateAccessGrant RPC.
+	// AccessGrantServiceActivateAccessGrantProcedure is the procedure name of the AccessGrantService's
+	// ActivateAccessGrant RPC.
 	AccessGrantServiceActivateAccessGrantProcedure = "/bytebase.v1.AccessGrantService/ActivateAccessGrant"
-	// AccessGrantServiceRevokeAccessGrantProcedure is the fully-qualified name of the
-	// AccessGrantService's RevokeAccessGrant RPC.
+	// AccessGrantServiceRevokeAccessGrantProcedure is the procedure name of the AccessGrantService's
+	// RevokeAccessGrant RPC.
 	AccessGrantServiceRevokeAccessGrantProcedure = "/bytebase.v1.AccessGrantService/RevokeAccessGrant"
-	// AccessGrantServiceSearchMyAccessGrantsProcedure is the fully-qualified name of the
-	// AccessGrantService's SearchMyAccessGrants RPC.
+	// AccessGrantServiceSearchMyAccessGrantsProcedure is the procedure name of the AccessGrantService's
+	// SearchMyAccessGrants RPC.
 	AccessGrantServiceSearchMyAccessGrantsProcedure = "/bytebase.v1.AccessGrantService/SearchMyAccessGrants"
+)
+
+var (
+	accessGrantServiceGetAccessGrantSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods().ByName("GetAccessGrant"),
+			Procedure:  AccessGrantServiceGetAccessGrantProcedure,
+		}
+	})
+	accessGrantServiceListAccessGrantsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods().ByName("ListAccessGrants"),
+			Procedure:  AccessGrantServiceListAccessGrantsProcedure,
+		}
+	})
+	accessGrantServiceCreateAccessGrantSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods().ByName("CreateAccessGrant"),
+			Procedure:  AccessGrantServiceCreateAccessGrantProcedure,
+		}
+	})
+	accessGrantServiceActivateAccessGrantSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods().ByName("ActivateAccessGrant"),
+			Procedure:  AccessGrantServiceActivateAccessGrantProcedure,
+		}
+	})
+	accessGrantServiceRevokeAccessGrantSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods().ByName("RevokeAccessGrant"),
+			Procedure:  AccessGrantServiceRevokeAccessGrantProcedure,
+		}
+	})
+	accessGrantServiceSearchMyAccessGrantsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods().ByName("SearchMyAccessGrants"),
+			Procedure:  AccessGrantServiceSearchMyAccessGrantsProcedure,
+		}
+	})
 )
 
 // AccessGrantServiceClient is a client for the bytebase.v1.AccessGrantService service.
 type AccessGrantServiceClient interface {
 	// Gets an access grant by name.
-	GetAccessGrant(context.Context, *connect.Request[v1.GetAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	GetAccessGrant(context.Context, *v1.GetAccessGrantRequest) (*v1.AccessGrant, error)
 	// Lists access grants in a project.
-	ListAccessGrants(context.Context, *connect.Request[v1.ListAccessGrantsRequest]) (*connect.Response[v1.ListAccessGrantsResponse], error)
+	ListAccessGrants(context.Context, *v1.ListAccessGrantsRequest) (*v1.ListAccessGrantsResponse, error)
 	// Creates an access grant.
-	CreateAccessGrant(context.Context, *connect.Request[v1.CreateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	CreateAccessGrant(context.Context, *v1.CreateAccessGrantRequest) (*v1.AccessGrant, error)
 	// Activates a pending access grant.
-	ActivateAccessGrant(context.Context, *connect.Request[v1.ActivateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	ActivateAccessGrant(context.Context, *v1.ActivateAccessGrantRequest) (*v1.AccessGrant, error)
 	// Revokes an active access grant.
-	RevokeAccessGrant(context.Context, *connect.Request[v1.RevokeAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	RevokeAccessGrant(context.Context, *v1.RevokeAccessGrantRequest) (*v1.AccessGrant, error)
 	// Searches access grants created by the caller.
-	SearchMyAccessGrants(context.Context, *connect.Request[v1.SearchMyAccessGrantsRequest]) (*connect.Response[v1.SearchMyAccessGrantsResponse], error)
+	SearchMyAccessGrants(context.Context, *v1.SearchMyAccessGrantsRequest) (*v1.SearchMyAccessGrantsResponse, error)
 }
 
 // NewAccessGrantServiceClient constructs a client for the bytebase.v1.AccessGrantService service.
-// By default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped
-// responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewAccessGrantServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) AccessGrantServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	accessGrantServiceMethods := v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods()
-	return &accessGrantServiceClient{
-		getAccessGrant: connect.NewClient[v1.GetAccessGrantRequest, v1.AccessGrant](
-			httpClient,
-			baseURL+AccessGrantServiceGetAccessGrantProcedure,
-			connect.WithSchema(accessGrantServiceMethods.ByName("GetAccessGrant")),
-			connect.WithClientOptions(opts...),
-		),
-		listAccessGrants: connect.NewClient[v1.ListAccessGrantsRequest, v1.ListAccessGrantsResponse](
-			httpClient,
-			baseURL+AccessGrantServiceListAccessGrantsProcedure,
-			connect.WithSchema(accessGrantServiceMethods.ByName("ListAccessGrants")),
-			connect.WithClientOptions(opts...),
-		),
-		createAccessGrant: connect.NewClient[v1.CreateAccessGrantRequest, v1.AccessGrant](
-			httpClient,
-			baseURL+AccessGrantServiceCreateAccessGrantProcedure,
-			connect.WithSchema(accessGrantServiceMethods.ByName("CreateAccessGrant")),
-			connect.WithClientOptions(opts...),
-		),
-		activateAccessGrant: connect.NewClient[v1.ActivateAccessGrantRequest, v1.AccessGrant](
-			httpClient,
-			baseURL+AccessGrantServiceActivateAccessGrantProcedure,
-			connect.WithSchema(accessGrantServiceMethods.ByName("ActivateAccessGrant")),
-			connect.WithClientOptions(opts...),
-		),
-		revokeAccessGrant: connect.NewClient[v1.RevokeAccessGrantRequest, v1.AccessGrant](
-			httpClient,
-			baseURL+AccessGrantServiceRevokeAccessGrantProcedure,
-			connect.WithSchema(accessGrantServiceMethods.ByName("RevokeAccessGrant")),
-			connect.WithClientOptions(opts...),
-		),
-		searchMyAccessGrants: connect.NewClient[v1.SearchMyAccessGrantsRequest, v1.SearchMyAccessGrantsResponse](
-			httpClient,
-			baseURL+AccessGrantServiceSearchMyAccessGrantsProcedure,
-			connect.WithSchema(accessGrantServiceMethods.ByName("SearchMyAccessGrants")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// accessGrantServiceClient implements AccessGrantServiceClient.
-type accessGrantServiceClient struct {
-	getAccessGrant       *connect.Client[v1.GetAccessGrantRequest, v1.AccessGrant]
-	listAccessGrants     *connect.Client[v1.ListAccessGrantsRequest, v1.ListAccessGrantsResponse]
-	createAccessGrant    *connect.Client[v1.CreateAccessGrantRequest, v1.AccessGrant]
-	activateAccessGrant  *connect.Client[v1.ActivateAccessGrantRequest, v1.AccessGrant]
-	revokeAccessGrant    *connect.Client[v1.RevokeAccessGrantRequest, v1.AccessGrant]
-	searchMyAccessGrants *connect.Client[v1.SearchMyAccessGrantsRequest, v1.SearchMyAccessGrantsResponse]
-}
-
-// GetAccessGrant calls bytebase.v1.AccessGrantService.GetAccessGrant.
-func (c *accessGrantServiceClient) GetAccessGrant(ctx context.Context, req *connect.Request[v1.GetAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return c.getAccessGrant.CallUnary(ctx, req)
-}
-
-// ListAccessGrants calls bytebase.v1.AccessGrantService.ListAccessGrants.
-func (c *accessGrantServiceClient) ListAccessGrants(ctx context.Context, req *connect.Request[v1.ListAccessGrantsRequest]) (*connect.Response[v1.ListAccessGrantsResponse], error) {
-	return c.listAccessGrants.CallUnary(ctx, req)
-}
-
-// CreateAccessGrant calls bytebase.v1.AccessGrantService.CreateAccessGrant.
-func (c *accessGrantServiceClient) CreateAccessGrant(ctx context.Context, req *connect.Request[v1.CreateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return c.createAccessGrant.CallUnary(ctx, req)
-}
-
-// ActivateAccessGrant calls bytebase.v1.AccessGrantService.ActivateAccessGrant.
-func (c *accessGrantServiceClient) ActivateAccessGrant(ctx context.Context, req *connect.Request[v1.ActivateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return c.activateAccessGrant.CallUnary(ctx, req)
-}
-
-// RevokeAccessGrant calls bytebase.v1.AccessGrantService.RevokeAccessGrant.
-func (c *accessGrantServiceClient) RevokeAccessGrant(ctx context.Context, req *connect.Request[v1.RevokeAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return c.revokeAccessGrant.CallUnary(ctx, req)
-}
-
-// SearchMyAccessGrants calls bytebase.v1.AccessGrantService.SearchMyAccessGrants.
-func (c *accessGrantServiceClient) SearchMyAccessGrants(ctx context.Context, req *connect.Request[v1.SearchMyAccessGrantsRequest]) (*connect.Response[v1.SearchMyAccessGrantsResponse], error) {
-	return c.searchMyAccessGrants.CallUnary(ctx, req)
+// Multiple service clients may share a single connect.Client.
+func NewAccessGrantServiceClient(client *connect.Client) AccessGrantServiceClient {
+	return &accessGrantServiceClient{client: client}
 }
 
 // AccessGrantServiceHandler is an implementation of the bytebase.v1.AccessGrantService service.
 type AccessGrantServiceHandler interface {
 	// Gets an access grant by name.
-	GetAccessGrant(context.Context, *connect.Request[v1.GetAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	GetAccessGrant(context.Context, *v1.GetAccessGrantRequest) (*v1.AccessGrant, error)
 	// Lists access grants in a project.
-	ListAccessGrants(context.Context, *connect.Request[v1.ListAccessGrantsRequest]) (*connect.Response[v1.ListAccessGrantsResponse], error)
+	ListAccessGrants(context.Context, *v1.ListAccessGrantsRequest) (*v1.ListAccessGrantsResponse, error)
 	// Creates an access grant.
-	CreateAccessGrant(context.Context, *connect.Request[v1.CreateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	CreateAccessGrant(context.Context, *v1.CreateAccessGrantRequest) (*v1.AccessGrant, error)
 	// Activates a pending access grant.
-	ActivateAccessGrant(context.Context, *connect.Request[v1.ActivateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	ActivateAccessGrant(context.Context, *v1.ActivateAccessGrantRequest) (*v1.AccessGrant, error)
 	// Revokes an active access grant.
-	RevokeAccessGrant(context.Context, *connect.Request[v1.RevokeAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error)
+	RevokeAccessGrant(context.Context, *v1.RevokeAccessGrantRequest) (*v1.AccessGrant, error)
 	// Searches access grants created by the caller.
-	SearchMyAccessGrants(context.Context, *connect.Request[v1.SearchMyAccessGrantsRequest]) (*connect.Response[v1.SearchMyAccessGrantsResponse], error)
+	SearchMyAccessGrants(context.Context, *v1.SearchMyAccessGrantsRequest) (*v1.SearchMyAccessGrantsResponse, error)
 }
 
-// NewAccessGrantServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewAccessGrantServiceHandler(svc AccessGrantServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	accessGrantServiceMethods := v1.File_v1_access_grant_service_proto.Services().ByName("AccessGrantService").Methods()
-	accessGrantServiceGetAccessGrantHandler := connect.NewUnaryHandler(
-		AccessGrantServiceGetAccessGrantProcedure,
-		svc.GetAccessGrant,
-		connect.WithSchema(accessGrantServiceMethods.ByName("GetAccessGrant")),
-		connect.WithHandlerOptions(opts...),
+// RegisterAccessGrantServiceHandler registers svc as the bytebase.v1.AccessGrantService
+// implementation on server.
+func RegisterAccessGrantServiceHandler(server *connect.Server, svc AccessGrantServiceHandler) {
+	adapter := accessGrantServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: accessGrantServiceGetAccessGrantSpec(), Handler: adapter.getAccessGrant},
+		connect.Method{Spec: accessGrantServiceListAccessGrantsSpec(), Handler: adapter.listAccessGrants},
+		connect.Method{Spec: accessGrantServiceCreateAccessGrantSpec(), Handler: adapter.createAccessGrant},
+		connect.Method{Spec: accessGrantServiceActivateAccessGrantSpec(), Handler: adapter.activateAccessGrant},
+		connect.Method{Spec: accessGrantServiceRevokeAccessGrantSpec(), Handler: adapter.revokeAccessGrant},
+		connect.Method{Spec: accessGrantServiceSearchMyAccessGrantsSpec(), Handler: adapter.searchMyAccessGrants},
 	)
-	accessGrantServiceListAccessGrantsHandler := connect.NewUnaryHandler(
-		AccessGrantServiceListAccessGrantsProcedure,
-		svc.ListAccessGrants,
-		connect.WithSchema(accessGrantServiceMethods.ByName("ListAccessGrants")),
-		connect.WithHandlerOptions(opts...),
-	)
-	accessGrantServiceCreateAccessGrantHandler := connect.NewUnaryHandler(
-		AccessGrantServiceCreateAccessGrantProcedure,
-		svc.CreateAccessGrant,
-		connect.WithSchema(accessGrantServiceMethods.ByName("CreateAccessGrant")),
-		connect.WithHandlerOptions(opts...),
-	)
-	accessGrantServiceActivateAccessGrantHandler := connect.NewUnaryHandler(
-		AccessGrantServiceActivateAccessGrantProcedure,
-		svc.ActivateAccessGrant,
-		connect.WithSchema(accessGrantServiceMethods.ByName("ActivateAccessGrant")),
-		connect.WithHandlerOptions(opts...),
-	)
-	accessGrantServiceRevokeAccessGrantHandler := connect.NewUnaryHandler(
-		AccessGrantServiceRevokeAccessGrantProcedure,
-		svc.RevokeAccessGrant,
-		connect.WithSchema(accessGrantServiceMethods.ByName("RevokeAccessGrant")),
-		connect.WithHandlerOptions(opts...),
-	)
-	accessGrantServiceSearchMyAccessGrantsHandler := connect.NewUnaryHandler(
-		AccessGrantServiceSearchMyAccessGrantsProcedure,
-		svc.SearchMyAccessGrants,
-		connect.WithSchema(accessGrantServiceMethods.ByName("SearchMyAccessGrants")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.AccessGrantService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case AccessGrantServiceGetAccessGrantProcedure:
-			accessGrantServiceGetAccessGrantHandler.ServeHTTP(w, r)
-		case AccessGrantServiceListAccessGrantsProcedure:
-			accessGrantServiceListAccessGrantsHandler.ServeHTTP(w, r)
-		case AccessGrantServiceCreateAccessGrantProcedure:
-			accessGrantServiceCreateAccessGrantHandler.ServeHTTP(w, r)
-		case AccessGrantServiceActivateAccessGrantProcedure:
-			accessGrantServiceActivateAccessGrantHandler.ServeHTTP(w, r)
-		case AccessGrantServiceRevokeAccessGrantProcedure:
-			accessGrantServiceRevokeAccessGrantHandler.ServeHTTP(w, r)
-		case AccessGrantServiceSearchMyAccessGrantsProcedure:
-			accessGrantServiceSearchMyAccessGrantsHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedAccessGrantServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAccessGrantServiceHandler struct{}
 
-func (UnimplementedAccessGrantServiceHandler) GetAccessGrant(context.Context, *connect.Request[v1.GetAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AccessGrantService.GetAccessGrant is not implemented"))
+func (UnimplementedAccessGrantServiceHandler) GetAccessGrant(context.Context, *v1.GetAccessGrantRequest) (*v1.AccessGrant, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AccessGrantService.GetAccessGrant is not implemented")
 }
 
-func (UnimplementedAccessGrantServiceHandler) ListAccessGrants(context.Context, *connect.Request[v1.ListAccessGrantsRequest]) (*connect.Response[v1.ListAccessGrantsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AccessGrantService.ListAccessGrants is not implemented"))
+func (UnimplementedAccessGrantServiceHandler) ListAccessGrants(context.Context, *v1.ListAccessGrantsRequest) (*v1.ListAccessGrantsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AccessGrantService.ListAccessGrants is not implemented")
 }
 
-func (UnimplementedAccessGrantServiceHandler) CreateAccessGrant(context.Context, *connect.Request[v1.CreateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AccessGrantService.CreateAccessGrant is not implemented"))
+func (UnimplementedAccessGrantServiceHandler) CreateAccessGrant(context.Context, *v1.CreateAccessGrantRequest) (*v1.AccessGrant, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AccessGrantService.CreateAccessGrant is not implemented")
 }
 
-func (UnimplementedAccessGrantServiceHandler) ActivateAccessGrant(context.Context, *connect.Request[v1.ActivateAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AccessGrantService.ActivateAccessGrant is not implemented"))
+func (UnimplementedAccessGrantServiceHandler) ActivateAccessGrant(context.Context, *v1.ActivateAccessGrantRequest) (*v1.AccessGrant, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AccessGrantService.ActivateAccessGrant is not implemented")
 }
 
-func (UnimplementedAccessGrantServiceHandler) RevokeAccessGrant(context.Context, *connect.Request[v1.RevokeAccessGrantRequest]) (*connect.Response[v1.AccessGrant], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AccessGrantService.RevokeAccessGrant is not implemented"))
+func (UnimplementedAccessGrantServiceHandler) RevokeAccessGrant(context.Context, *v1.RevokeAccessGrantRequest) (*v1.AccessGrant, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AccessGrantService.RevokeAccessGrant is not implemented")
 }
 
-func (UnimplementedAccessGrantServiceHandler) SearchMyAccessGrants(context.Context, *connect.Request[v1.SearchMyAccessGrantsRequest]) (*connect.Response[v1.SearchMyAccessGrantsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.AccessGrantService.SearchMyAccessGrants is not implemented"))
+func (UnimplementedAccessGrantServiceHandler) SearchMyAccessGrants(context.Context, *v1.SearchMyAccessGrantsRequest) (*v1.SearchMyAccessGrantsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AccessGrantService.SearchMyAccessGrants is not implemented")
+}
+
+type accessGrantServiceClient struct {
+	client *connect.Client
+}
+
+func (c *accessGrantServiceClient) GetAccessGrant(ctx context.Context, req *v1.GetAccessGrantRequest) (*v1.AccessGrant, error) {
+	var res v1.AccessGrant
+	if err := c.client.CallUnary(ctx, accessGrantServiceGetAccessGrantSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accessGrantServiceClient) ListAccessGrants(ctx context.Context, req *v1.ListAccessGrantsRequest) (*v1.ListAccessGrantsResponse, error) {
+	var res v1.ListAccessGrantsResponse
+	if err := c.client.CallUnary(ctx, accessGrantServiceListAccessGrantsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accessGrantServiceClient) CreateAccessGrant(ctx context.Context, req *v1.CreateAccessGrantRequest) (*v1.AccessGrant, error) {
+	var res v1.AccessGrant
+	if err := c.client.CallUnary(ctx, accessGrantServiceCreateAccessGrantSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accessGrantServiceClient) ActivateAccessGrant(ctx context.Context, req *v1.ActivateAccessGrantRequest) (*v1.AccessGrant, error) {
+	var res v1.AccessGrant
+	if err := c.client.CallUnary(ctx, accessGrantServiceActivateAccessGrantSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accessGrantServiceClient) RevokeAccessGrant(ctx context.Context, req *v1.RevokeAccessGrantRequest) (*v1.AccessGrant, error) {
+	var res v1.AccessGrant
+	if err := c.client.CallUnary(ctx, accessGrantServiceRevokeAccessGrantSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *accessGrantServiceClient) SearchMyAccessGrants(ctx context.Context, req *v1.SearchMyAccessGrantsRequest) (*v1.SearchMyAccessGrantsResponse, error) {
+	var res v1.SearchMyAccessGrantsResponse
+	if err := c.client.CallUnary(ctx, accessGrantServiceSearchMyAccessGrantsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type accessGrantServiceHandler struct{ svc AccessGrantServiceHandler }
+
+func (h accessGrantServiceHandler) getAccessGrant(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetAccessGrantRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetAccessGrant(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accessGrantServiceHandler) listAccessGrants(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListAccessGrantsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListAccessGrants(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accessGrantServiceHandler) createAccessGrant(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateAccessGrantRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateAccessGrant(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accessGrantServiceHandler) activateAccessGrant(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ActivateAccessGrantRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ActivateAccessGrant(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accessGrantServiceHandler) revokeAccessGrant(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RevokeAccessGrantRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RevokeAccessGrant(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h accessGrantServiceHandler) searchMyAccessGrants(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchMyAccessGrantsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchMyAccessGrants(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -5,445 +5,512 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// RolloutServiceName is the fully-qualified name of the RolloutService service.
 	RolloutServiceName = "bytebase.v1.RolloutService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// RolloutServiceGetRolloutProcedure is the fully-qualified name of the RolloutService's GetRollout
-	// RPC.
+	// RolloutServiceGetRolloutProcedure is the procedure name of the RolloutService's GetRollout RPC.
 	RolloutServiceGetRolloutProcedure = "/bytebase.v1.RolloutService/GetRollout"
-	// RolloutServiceListRolloutsProcedure is the fully-qualified name of the RolloutService's
-	// ListRollouts RPC.
-	RolloutServiceListRolloutsProcedure = "/bytebase.v1.RolloutService/ListRollouts"
-	// RolloutServiceCreateRolloutProcedure is the fully-qualified name of the RolloutService's
-	// CreateRollout RPC.
-	RolloutServiceCreateRolloutProcedure = "/bytebase.v1.RolloutService/CreateRollout"
-	// RolloutServiceListTaskRunsProcedure is the fully-qualified name of the RolloutService's
-	// ListTaskRuns RPC.
-	RolloutServiceListTaskRunsProcedure = "/bytebase.v1.RolloutService/ListTaskRuns"
-	// RolloutServiceGetTaskRunProcedure is the fully-qualified name of the RolloutService's GetTaskRun
+	// RolloutServiceListRolloutsProcedure is the procedure name of the RolloutService's ListRollouts
 	// RPC.
+	RolloutServiceListRolloutsProcedure = "/bytebase.v1.RolloutService/ListRollouts"
+	// RolloutServiceCreateRolloutProcedure is the procedure name of the RolloutService's CreateRollout
+	// RPC.
+	RolloutServiceCreateRolloutProcedure = "/bytebase.v1.RolloutService/CreateRollout"
+	// RolloutServiceListTaskRunsProcedure is the procedure name of the RolloutService's ListTaskRuns
+	// RPC.
+	RolloutServiceListTaskRunsProcedure = "/bytebase.v1.RolloutService/ListTaskRuns"
+	// RolloutServiceGetTaskRunProcedure is the procedure name of the RolloutService's GetTaskRun RPC.
 	RolloutServiceGetTaskRunProcedure = "/bytebase.v1.RolloutService/GetTaskRun"
-	// RolloutServiceGetTaskRunLogProcedure is the fully-qualified name of the RolloutService's
-	// GetTaskRunLog RPC.
+	// RolloutServiceGetTaskRunLogProcedure is the procedure name of the RolloutService's GetTaskRunLog
+	// RPC.
 	RolloutServiceGetTaskRunLogProcedure = "/bytebase.v1.RolloutService/GetTaskRunLog"
-	// RolloutServiceGetTaskRunSessionProcedure is the fully-qualified name of the RolloutService's
+	// RolloutServiceGetTaskRunSessionProcedure is the procedure name of the RolloutService's
 	// GetTaskRunSession RPC.
 	RolloutServiceGetTaskRunSessionProcedure = "/bytebase.v1.RolloutService/GetTaskRunSession"
-	// RolloutServiceBatchRunTasksProcedure is the fully-qualified name of the RolloutService's
-	// BatchRunTasks RPC.
+	// RolloutServiceBatchRunTasksProcedure is the procedure name of the RolloutService's BatchRunTasks
+	// RPC.
 	RolloutServiceBatchRunTasksProcedure = "/bytebase.v1.RolloutService/BatchRunTasks"
-	// RolloutServiceBatchSkipTasksProcedure is the fully-qualified name of the RolloutService's
+	// RolloutServiceBatchSkipTasksProcedure is the procedure name of the RolloutService's
 	// BatchSkipTasks RPC.
 	RolloutServiceBatchSkipTasksProcedure = "/bytebase.v1.RolloutService/BatchSkipTasks"
-	// RolloutServiceBatchCancelTaskRunsProcedure is the fully-qualified name of the RolloutService's
+	// RolloutServiceBatchCancelTaskRunsProcedure is the procedure name of the RolloutService's
 	// BatchCancelTaskRuns RPC.
 	RolloutServiceBatchCancelTaskRunsProcedure = "/bytebase.v1.RolloutService/BatchCancelTaskRuns"
-	// RolloutServicePreviewTaskRunRollbackProcedure is the fully-qualified name of the RolloutService's
+	// RolloutServicePreviewTaskRunRollbackProcedure is the procedure name of the RolloutService's
 	// PreviewTaskRunRollback RPC.
 	RolloutServicePreviewTaskRunRollbackProcedure = "/bytebase.v1.RolloutService/PreviewTaskRunRollback"
+)
+
+var (
+	rolloutServiceGetRolloutSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("GetRollout"),
+			Procedure:  RolloutServiceGetRolloutProcedure,
+		}
+	})
+	rolloutServiceListRolloutsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("ListRollouts"),
+			Procedure:  RolloutServiceListRolloutsProcedure,
+		}
+	})
+	rolloutServiceCreateRolloutSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("CreateRollout"),
+			Procedure:  RolloutServiceCreateRolloutProcedure,
+		}
+	})
+	rolloutServiceListTaskRunsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("ListTaskRuns"),
+			Procedure:  RolloutServiceListTaskRunsProcedure,
+		}
+	})
+	rolloutServiceGetTaskRunSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("GetTaskRun"),
+			Procedure:  RolloutServiceGetTaskRunProcedure,
+		}
+	})
+	rolloutServiceGetTaskRunLogSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("GetTaskRunLog"),
+			Procedure:  RolloutServiceGetTaskRunLogProcedure,
+		}
+	})
+	rolloutServiceGetTaskRunSessionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("GetTaskRunSession"),
+			Procedure:  RolloutServiceGetTaskRunSessionProcedure,
+		}
+	})
+	rolloutServiceBatchRunTasksSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("BatchRunTasks"),
+			Procedure:  RolloutServiceBatchRunTasksProcedure,
+		}
+	})
+	rolloutServiceBatchSkipTasksSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("BatchSkipTasks"),
+			Procedure:  RolloutServiceBatchSkipTasksProcedure,
+		}
+	})
+	rolloutServiceBatchCancelTaskRunsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("BatchCancelTaskRuns"),
+			Procedure:  RolloutServiceBatchCancelTaskRunsProcedure,
+		}
+	})
+	rolloutServicePreviewTaskRunRollbackSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods().ByName("PreviewTaskRunRollback"),
+			Procedure:  RolloutServicePreviewTaskRunRollbackProcedure,
+		}
+	})
 )
 
 // RolloutServiceClient is a client for the bytebase.v1.RolloutService service.
 type RolloutServiceClient interface {
 	// Retrieves a rollout by its plan name.
 	// Permissions required: bb.rollouts.get
-	GetRollout(context.Context, *connect.Request[v1.GetRolloutRequest]) (*connect.Response[v1.Rollout], error)
+	GetRollout(context.Context, *v1.GetRolloutRequest) (*v1.Rollout, error)
 	// Lists rollouts in a project.
 	// Permissions required: bb.rollouts.list
-	ListRollouts(context.Context, *connect.Request[v1.ListRolloutsRequest]) (*connect.Response[v1.ListRolloutsResponse], error)
+	ListRollouts(context.Context, *v1.ListRolloutsRequest) (*v1.ListRolloutsResponse, error)
 	// Creates a new rollout for a plan.
 	// Permissions required: bb.rollouts.create
-	CreateRollout(context.Context, *connect.Request[v1.CreateRolloutRequest]) (*connect.Response[v1.Rollout], error)
+	CreateRollout(context.Context, *v1.CreateRolloutRequest) (*v1.Rollout, error)
 	// Lists task run executions for a task.
 	// Permissions required: bb.taskRuns.list
-	ListTaskRuns(context.Context, *connect.Request[v1.ListTaskRunsRequest]) (*connect.Response[v1.ListTaskRunsResponse], error)
+	ListTaskRuns(context.Context, *v1.ListTaskRunsRequest) (*v1.ListTaskRunsResponse, error)
 	// Retrieves a task run by name.
 	// Permissions required: bb.taskRuns.list
-	GetTaskRun(context.Context, *connect.Request[v1.GetTaskRunRequest]) (*connect.Response[v1.TaskRun], error)
+	GetTaskRun(context.Context, *v1.GetTaskRunRequest) (*v1.TaskRun, error)
 	// Retrieves execution logs for a task run.
 	// Permissions required: bb.taskRuns.list
-	GetTaskRunLog(context.Context, *connect.Request[v1.GetTaskRunLogRequest]) (*connect.Response[v1.TaskRunLog], error)
+	GetTaskRunLog(context.Context, *v1.GetTaskRunLogRequest) (*v1.TaskRunLog, error)
 	// Retrieves database session information for a running task.
 	// Permissions required: bb.taskRuns.list
-	GetTaskRunSession(context.Context, *connect.Request[v1.GetTaskRunSessionRequest]) (*connect.Response[v1.TaskRunSession], error)
+	GetTaskRunSession(context.Context, *v1.GetTaskRunSessionRequest) (*v1.TaskRunSession, error)
 	// Executes multiple tasks in a rollout stage.
 	// Permissions required: bb.taskRuns.create (or user with rollout policy role for the environment)
-	BatchRunTasks(context.Context, *connect.Request[v1.BatchRunTasksRequest]) (*connect.Response[v1.BatchRunTasksResponse], error)
+	BatchRunTasks(context.Context, *v1.BatchRunTasksRequest) (*v1.BatchRunTasksResponse, error)
 	// Skips multiple tasks in a rollout stage.
 	// Permissions required: bb.taskRuns.create (or user with rollout policy role for the environment)
-	BatchSkipTasks(context.Context, *connect.Request[v1.BatchSkipTasksRequest]) (*connect.Response[v1.BatchSkipTasksResponse], error)
+	BatchSkipTasks(context.Context, *v1.BatchSkipTasksRequest) (*v1.BatchSkipTasksResponse, error)
 	// Cancels multiple task runs.
 	// PENDING and AVAILABLE task runs are moved to CANCELED synchronously. RUNNING task runs receive
 	// a best-effort cancellation request and may continue running if the request is missed or the
 	// executor does not stop. The response does not report which task runs were actually canceled.
 	// Permissions required: bb.taskRuns.create (or user with rollout policy role for the environment)
-	BatchCancelTaskRuns(context.Context, *connect.Request[v1.BatchCancelTaskRunsRequest]) (*connect.Response[v1.BatchCancelTaskRunsResponse], error)
+	BatchCancelTaskRuns(context.Context, *v1.BatchCancelTaskRunsRequest) (*v1.BatchCancelTaskRunsResponse, error)
 	// Generates rollback SQL for a completed task run.
 	// Permissions required: bb.taskRuns.list
-	PreviewTaskRunRollback(context.Context, *connect.Request[v1.PreviewTaskRunRollbackRequest]) (*connect.Response[v1.PreviewTaskRunRollbackResponse], error)
+	PreviewTaskRunRollback(context.Context, *v1.PreviewTaskRunRollbackRequest) (*v1.PreviewTaskRunRollbackResponse, error)
 }
 
-// NewRolloutServiceClient constructs a client for the bytebase.v1.RolloutService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewRolloutServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) RolloutServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	rolloutServiceMethods := v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods()
-	return &rolloutServiceClient{
-		getRollout: connect.NewClient[v1.GetRolloutRequest, v1.Rollout](
-			httpClient,
-			baseURL+RolloutServiceGetRolloutProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("GetRollout")),
-			connect.WithClientOptions(opts...),
-		),
-		listRollouts: connect.NewClient[v1.ListRolloutsRequest, v1.ListRolloutsResponse](
-			httpClient,
-			baseURL+RolloutServiceListRolloutsProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("ListRollouts")),
-			connect.WithClientOptions(opts...),
-		),
-		createRollout: connect.NewClient[v1.CreateRolloutRequest, v1.Rollout](
-			httpClient,
-			baseURL+RolloutServiceCreateRolloutProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("CreateRollout")),
-			connect.WithClientOptions(opts...),
-		),
-		listTaskRuns: connect.NewClient[v1.ListTaskRunsRequest, v1.ListTaskRunsResponse](
-			httpClient,
-			baseURL+RolloutServiceListTaskRunsProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("ListTaskRuns")),
-			connect.WithClientOptions(opts...),
-		),
-		getTaskRun: connect.NewClient[v1.GetTaskRunRequest, v1.TaskRun](
-			httpClient,
-			baseURL+RolloutServiceGetTaskRunProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("GetTaskRun")),
-			connect.WithClientOptions(opts...),
-		),
-		getTaskRunLog: connect.NewClient[v1.GetTaskRunLogRequest, v1.TaskRunLog](
-			httpClient,
-			baseURL+RolloutServiceGetTaskRunLogProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("GetTaskRunLog")),
-			connect.WithClientOptions(opts...),
-		),
-		getTaskRunSession: connect.NewClient[v1.GetTaskRunSessionRequest, v1.TaskRunSession](
-			httpClient,
-			baseURL+RolloutServiceGetTaskRunSessionProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("GetTaskRunSession")),
-			connect.WithClientOptions(opts...),
-		),
-		batchRunTasks: connect.NewClient[v1.BatchRunTasksRequest, v1.BatchRunTasksResponse](
-			httpClient,
-			baseURL+RolloutServiceBatchRunTasksProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("BatchRunTasks")),
-			connect.WithClientOptions(opts...),
-		),
-		batchSkipTasks: connect.NewClient[v1.BatchSkipTasksRequest, v1.BatchSkipTasksResponse](
-			httpClient,
-			baseURL+RolloutServiceBatchSkipTasksProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("BatchSkipTasks")),
-			connect.WithClientOptions(opts...),
-		),
-		batchCancelTaskRuns: connect.NewClient[v1.BatchCancelTaskRunsRequest, v1.BatchCancelTaskRunsResponse](
-			httpClient,
-			baseURL+RolloutServiceBatchCancelTaskRunsProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("BatchCancelTaskRuns")),
-			connect.WithClientOptions(opts...),
-		),
-		previewTaskRunRollback: connect.NewClient[v1.PreviewTaskRunRollbackRequest, v1.PreviewTaskRunRollbackResponse](
-			httpClient,
-			baseURL+RolloutServicePreviewTaskRunRollbackProcedure,
-			connect.WithSchema(rolloutServiceMethods.ByName("PreviewTaskRunRollback")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// rolloutServiceClient implements RolloutServiceClient.
-type rolloutServiceClient struct {
-	getRollout             *connect.Client[v1.GetRolloutRequest, v1.Rollout]
-	listRollouts           *connect.Client[v1.ListRolloutsRequest, v1.ListRolloutsResponse]
-	createRollout          *connect.Client[v1.CreateRolloutRequest, v1.Rollout]
-	listTaskRuns           *connect.Client[v1.ListTaskRunsRequest, v1.ListTaskRunsResponse]
-	getTaskRun             *connect.Client[v1.GetTaskRunRequest, v1.TaskRun]
-	getTaskRunLog          *connect.Client[v1.GetTaskRunLogRequest, v1.TaskRunLog]
-	getTaskRunSession      *connect.Client[v1.GetTaskRunSessionRequest, v1.TaskRunSession]
-	batchRunTasks          *connect.Client[v1.BatchRunTasksRequest, v1.BatchRunTasksResponse]
-	batchSkipTasks         *connect.Client[v1.BatchSkipTasksRequest, v1.BatchSkipTasksResponse]
-	batchCancelTaskRuns    *connect.Client[v1.BatchCancelTaskRunsRequest, v1.BatchCancelTaskRunsResponse]
-	previewTaskRunRollback *connect.Client[v1.PreviewTaskRunRollbackRequest, v1.PreviewTaskRunRollbackResponse]
-}
-
-// GetRollout calls bytebase.v1.RolloutService.GetRollout.
-func (c *rolloutServiceClient) GetRollout(ctx context.Context, req *connect.Request[v1.GetRolloutRequest]) (*connect.Response[v1.Rollout], error) {
-	return c.getRollout.CallUnary(ctx, req)
-}
-
-// ListRollouts calls bytebase.v1.RolloutService.ListRollouts.
-func (c *rolloutServiceClient) ListRollouts(ctx context.Context, req *connect.Request[v1.ListRolloutsRequest]) (*connect.Response[v1.ListRolloutsResponse], error) {
-	return c.listRollouts.CallUnary(ctx, req)
-}
-
-// CreateRollout calls bytebase.v1.RolloutService.CreateRollout.
-func (c *rolloutServiceClient) CreateRollout(ctx context.Context, req *connect.Request[v1.CreateRolloutRequest]) (*connect.Response[v1.Rollout], error) {
-	return c.createRollout.CallUnary(ctx, req)
-}
-
-// ListTaskRuns calls bytebase.v1.RolloutService.ListTaskRuns.
-func (c *rolloutServiceClient) ListTaskRuns(ctx context.Context, req *connect.Request[v1.ListTaskRunsRequest]) (*connect.Response[v1.ListTaskRunsResponse], error) {
-	return c.listTaskRuns.CallUnary(ctx, req)
-}
-
-// GetTaskRun calls bytebase.v1.RolloutService.GetTaskRun.
-func (c *rolloutServiceClient) GetTaskRun(ctx context.Context, req *connect.Request[v1.GetTaskRunRequest]) (*connect.Response[v1.TaskRun], error) {
-	return c.getTaskRun.CallUnary(ctx, req)
-}
-
-// GetTaskRunLog calls bytebase.v1.RolloutService.GetTaskRunLog.
-func (c *rolloutServiceClient) GetTaskRunLog(ctx context.Context, req *connect.Request[v1.GetTaskRunLogRequest]) (*connect.Response[v1.TaskRunLog], error) {
-	return c.getTaskRunLog.CallUnary(ctx, req)
-}
-
-// GetTaskRunSession calls bytebase.v1.RolloutService.GetTaskRunSession.
-func (c *rolloutServiceClient) GetTaskRunSession(ctx context.Context, req *connect.Request[v1.GetTaskRunSessionRequest]) (*connect.Response[v1.TaskRunSession], error) {
-	return c.getTaskRunSession.CallUnary(ctx, req)
-}
-
-// BatchRunTasks calls bytebase.v1.RolloutService.BatchRunTasks.
-func (c *rolloutServiceClient) BatchRunTasks(ctx context.Context, req *connect.Request[v1.BatchRunTasksRequest]) (*connect.Response[v1.BatchRunTasksResponse], error) {
-	return c.batchRunTasks.CallUnary(ctx, req)
-}
-
-// BatchSkipTasks calls bytebase.v1.RolloutService.BatchSkipTasks.
-func (c *rolloutServiceClient) BatchSkipTasks(ctx context.Context, req *connect.Request[v1.BatchSkipTasksRequest]) (*connect.Response[v1.BatchSkipTasksResponse], error) {
-	return c.batchSkipTasks.CallUnary(ctx, req)
-}
-
-// BatchCancelTaskRuns calls bytebase.v1.RolloutService.BatchCancelTaskRuns.
-func (c *rolloutServiceClient) BatchCancelTaskRuns(ctx context.Context, req *connect.Request[v1.BatchCancelTaskRunsRequest]) (*connect.Response[v1.BatchCancelTaskRunsResponse], error) {
-	return c.batchCancelTaskRuns.CallUnary(ctx, req)
-}
-
-// PreviewTaskRunRollback calls bytebase.v1.RolloutService.PreviewTaskRunRollback.
-func (c *rolloutServiceClient) PreviewTaskRunRollback(ctx context.Context, req *connect.Request[v1.PreviewTaskRunRollbackRequest]) (*connect.Response[v1.PreviewTaskRunRollbackResponse], error) {
-	return c.previewTaskRunRollback.CallUnary(ctx, req)
+// NewRolloutServiceClient constructs a client for the bytebase.v1.RolloutService service. Multiple
+// service clients may share a single connect.Client.
+func NewRolloutServiceClient(client *connect.Client) RolloutServiceClient {
+	return &rolloutServiceClient{client: client}
 }
 
 // RolloutServiceHandler is an implementation of the bytebase.v1.RolloutService service.
 type RolloutServiceHandler interface {
 	// Retrieves a rollout by its plan name.
 	// Permissions required: bb.rollouts.get
-	GetRollout(context.Context, *connect.Request[v1.GetRolloutRequest]) (*connect.Response[v1.Rollout], error)
+	GetRollout(context.Context, *v1.GetRolloutRequest) (*v1.Rollout, error)
 	// Lists rollouts in a project.
 	// Permissions required: bb.rollouts.list
-	ListRollouts(context.Context, *connect.Request[v1.ListRolloutsRequest]) (*connect.Response[v1.ListRolloutsResponse], error)
+	ListRollouts(context.Context, *v1.ListRolloutsRequest) (*v1.ListRolloutsResponse, error)
 	// Creates a new rollout for a plan.
 	// Permissions required: bb.rollouts.create
-	CreateRollout(context.Context, *connect.Request[v1.CreateRolloutRequest]) (*connect.Response[v1.Rollout], error)
+	CreateRollout(context.Context, *v1.CreateRolloutRequest) (*v1.Rollout, error)
 	// Lists task run executions for a task.
 	// Permissions required: bb.taskRuns.list
-	ListTaskRuns(context.Context, *connect.Request[v1.ListTaskRunsRequest]) (*connect.Response[v1.ListTaskRunsResponse], error)
+	ListTaskRuns(context.Context, *v1.ListTaskRunsRequest) (*v1.ListTaskRunsResponse, error)
 	// Retrieves a task run by name.
 	// Permissions required: bb.taskRuns.list
-	GetTaskRun(context.Context, *connect.Request[v1.GetTaskRunRequest]) (*connect.Response[v1.TaskRun], error)
+	GetTaskRun(context.Context, *v1.GetTaskRunRequest) (*v1.TaskRun, error)
 	// Retrieves execution logs for a task run.
 	// Permissions required: bb.taskRuns.list
-	GetTaskRunLog(context.Context, *connect.Request[v1.GetTaskRunLogRequest]) (*connect.Response[v1.TaskRunLog], error)
+	GetTaskRunLog(context.Context, *v1.GetTaskRunLogRequest) (*v1.TaskRunLog, error)
 	// Retrieves database session information for a running task.
 	// Permissions required: bb.taskRuns.list
-	GetTaskRunSession(context.Context, *connect.Request[v1.GetTaskRunSessionRequest]) (*connect.Response[v1.TaskRunSession], error)
+	GetTaskRunSession(context.Context, *v1.GetTaskRunSessionRequest) (*v1.TaskRunSession, error)
 	// Executes multiple tasks in a rollout stage.
 	// Permissions required: bb.taskRuns.create (or user with rollout policy role for the environment)
-	BatchRunTasks(context.Context, *connect.Request[v1.BatchRunTasksRequest]) (*connect.Response[v1.BatchRunTasksResponse], error)
+	BatchRunTasks(context.Context, *v1.BatchRunTasksRequest) (*v1.BatchRunTasksResponse, error)
 	// Skips multiple tasks in a rollout stage.
 	// Permissions required: bb.taskRuns.create (or user with rollout policy role for the environment)
-	BatchSkipTasks(context.Context, *connect.Request[v1.BatchSkipTasksRequest]) (*connect.Response[v1.BatchSkipTasksResponse], error)
+	BatchSkipTasks(context.Context, *v1.BatchSkipTasksRequest) (*v1.BatchSkipTasksResponse, error)
 	// Cancels multiple task runs.
 	// PENDING and AVAILABLE task runs are moved to CANCELED synchronously. RUNNING task runs receive
 	// a best-effort cancellation request and may continue running if the request is missed or the
 	// executor does not stop. The response does not report which task runs were actually canceled.
 	// Permissions required: bb.taskRuns.create (or user with rollout policy role for the environment)
-	BatchCancelTaskRuns(context.Context, *connect.Request[v1.BatchCancelTaskRunsRequest]) (*connect.Response[v1.BatchCancelTaskRunsResponse], error)
+	BatchCancelTaskRuns(context.Context, *v1.BatchCancelTaskRunsRequest) (*v1.BatchCancelTaskRunsResponse, error)
 	// Generates rollback SQL for a completed task run.
 	// Permissions required: bb.taskRuns.list
-	PreviewTaskRunRollback(context.Context, *connect.Request[v1.PreviewTaskRunRollbackRequest]) (*connect.Response[v1.PreviewTaskRunRollbackResponse], error)
+	PreviewTaskRunRollback(context.Context, *v1.PreviewTaskRunRollbackRequest) (*v1.PreviewTaskRunRollbackResponse, error)
 }
 
-// NewRolloutServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewRolloutServiceHandler(svc RolloutServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	rolloutServiceMethods := v1.File_v1_rollout_service_proto.Services().ByName("RolloutService").Methods()
-	rolloutServiceGetRolloutHandler := connect.NewUnaryHandler(
-		RolloutServiceGetRolloutProcedure,
-		svc.GetRollout,
-		connect.WithSchema(rolloutServiceMethods.ByName("GetRollout")),
-		connect.WithHandlerOptions(opts...),
+// RegisterRolloutServiceHandler registers svc as the bytebase.v1.RolloutService implementation on
+// server.
+func RegisterRolloutServiceHandler(server *connect.Server, svc RolloutServiceHandler) {
+	adapter := rolloutServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: rolloutServiceGetRolloutSpec(), Handler: adapter.getRollout},
+		connect.Method{Spec: rolloutServiceListRolloutsSpec(), Handler: adapter.listRollouts},
+		connect.Method{Spec: rolloutServiceCreateRolloutSpec(), Handler: adapter.createRollout},
+		connect.Method{Spec: rolloutServiceListTaskRunsSpec(), Handler: adapter.listTaskRuns},
+		connect.Method{Spec: rolloutServiceGetTaskRunSpec(), Handler: adapter.getTaskRun},
+		connect.Method{Spec: rolloutServiceGetTaskRunLogSpec(), Handler: adapter.getTaskRunLog},
+		connect.Method{Spec: rolloutServiceGetTaskRunSessionSpec(), Handler: adapter.getTaskRunSession},
+		connect.Method{Spec: rolloutServiceBatchRunTasksSpec(), Handler: adapter.batchRunTasks},
+		connect.Method{Spec: rolloutServiceBatchSkipTasksSpec(), Handler: adapter.batchSkipTasks},
+		connect.Method{Spec: rolloutServiceBatchCancelTaskRunsSpec(), Handler: adapter.batchCancelTaskRuns},
+		connect.Method{Spec: rolloutServicePreviewTaskRunRollbackSpec(), Handler: adapter.previewTaskRunRollback},
 	)
-	rolloutServiceListRolloutsHandler := connect.NewUnaryHandler(
-		RolloutServiceListRolloutsProcedure,
-		svc.ListRollouts,
-		connect.WithSchema(rolloutServiceMethods.ByName("ListRollouts")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceCreateRolloutHandler := connect.NewUnaryHandler(
-		RolloutServiceCreateRolloutProcedure,
-		svc.CreateRollout,
-		connect.WithSchema(rolloutServiceMethods.ByName("CreateRollout")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceListTaskRunsHandler := connect.NewUnaryHandler(
-		RolloutServiceListTaskRunsProcedure,
-		svc.ListTaskRuns,
-		connect.WithSchema(rolloutServiceMethods.ByName("ListTaskRuns")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceGetTaskRunHandler := connect.NewUnaryHandler(
-		RolloutServiceGetTaskRunProcedure,
-		svc.GetTaskRun,
-		connect.WithSchema(rolloutServiceMethods.ByName("GetTaskRun")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceGetTaskRunLogHandler := connect.NewUnaryHandler(
-		RolloutServiceGetTaskRunLogProcedure,
-		svc.GetTaskRunLog,
-		connect.WithSchema(rolloutServiceMethods.ByName("GetTaskRunLog")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceGetTaskRunSessionHandler := connect.NewUnaryHandler(
-		RolloutServiceGetTaskRunSessionProcedure,
-		svc.GetTaskRunSession,
-		connect.WithSchema(rolloutServiceMethods.ByName("GetTaskRunSession")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceBatchRunTasksHandler := connect.NewUnaryHandler(
-		RolloutServiceBatchRunTasksProcedure,
-		svc.BatchRunTasks,
-		connect.WithSchema(rolloutServiceMethods.ByName("BatchRunTasks")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceBatchSkipTasksHandler := connect.NewUnaryHandler(
-		RolloutServiceBatchSkipTasksProcedure,
-		svc.BatchSkipTasks,
-		connect.WithSchema(rolloutServiceMethods.ByName("BatchSkipTasks")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServiceBatchCancelTaskRunsHandler := connect.NewUnaryHandler(
-		RolloutServiceBatchCancelTaskRunsProcedure,
-		svc.BatchCancelTaskRuns,
-		connect.WithSchema(rolloutServiceMethods.ByName("BatchCancelTaskRuns")),
-		connect.WithHandlerOptions(opts...),
-	)
-	rolloutServicePreviewTaskRunRollbackHandler := connect.NewUnaryHandler(
-		RolloutServicePreviewTaskRunRollbackProcedure,
-		svc.PreviewTaskRunRollback,
-		connect.WithSchema(rolloutServiceMethods.ByName("PreviewTaskRunRollback")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.RolloutService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case RolloutServiceGetRolloutProcedure:
-			rolloutServiceGetRolloutHandler.ServeHTTP(w, r)
-		case RolloutServiceListRolloutsProcedure:
-			rolloutServiceListRolloutsHandler.ServeHTTP(w, r)
-		case RolloutServiceCreateRolloutProcedure:
-			rolloutServiceCreateRolloutHandler.ServeHTTP(w, r)
-		case RolloutServiceListTaskRunsProcedure:
-			rolloutServiceListTaskRunsHandler.ServeHTTP(w, r)
-		case RolloutServiceGetTaskRunProcedure:
-			rolloutServiceGetTaskRunHandler.ServeHTTP(w, r)
-		case RolloutServiceGetTaskRunLogProcedure:
-			rolloutServiceGetTaskRunLogHandler.ServeHTTP(w, r)
-		case RolloutServiceGetTaskRunSessionProcedure:
-			rolloutServiceGetTaskRunSessionHandler.ServeHTTP(w, r)
-		case RolloutServiceBatchRunTasksProcedure:
-			rolloutServiceBatchRunTasksHandler.ServeHTTP(w, r)
-		case RolloutServiceBatchSkipTasksProcedure:
-			rolloutServiceBatchSkipTasksHandler.ServeHTTP(w, r)
-		case RolloutServiceBatchCancelTaskRunsProcedure:
-			rolloutServiceBatchCancelTaskRunsHandler.ServeHTTP(w, r)
-		case RolloutServicePreviewTaskRunRollbackProcedure:
-			rolloutServicePreviewTaskRunRollbackHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedRolloutServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRolloutServiceHandler struct{}
 
-func (UnimplementedRolloutServiceHandler) GetRollout(context.Context, *connect.Request[v1.GetRolloutRequest]) (*connect.Response[v1.Rollout], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.GetRollout is not implemented"))
+func (UnimplementedRolloutServiceHandler) GetRollout(context.Context, *v1.GetRolloutRequest) (*v1.Rollout, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.GetRollout is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) ListRollouts(context.Context, *connect.Request[v1.ListRolloutsRequest]) (*connect.Response[v1.ListRolloutsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.ListRollouts is not implemented"))
+func (UnimplementedRolloutServiceHandler) ListRollouts(context.Context, *v1.ListRolloutsRequest) (*v1.ListRolloutsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.ListRollouts is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) CreateRollout(context.Context, *connect.Request[v1.CreateRolloutRequest]) (*connect.Response[v1.Rollout], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.CreateRollout is not implemented"))
+func (UnimplementedRolloutServiceHandler) CreateRollout(context.Context, *v1.CreateRolloutRequest) (*v1.Rollout, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.CreateRollout is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) ListTaskRuns(context.Context, *connect.Request[v1.ListTaskRunsRequest]) (*connect.Response[v1.ListTaskRunsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.ListTaskRuns is not implemented"))
+func (UnimplementedRolloutServiceHandler) ListTaskRuns(context.Context, *v1.ListTaskRunsRequest) (*v1.ListTaskRunsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.ListTaskRuns is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) GetTaskRun(context.Context, *connect.Request[v1.GetTaskRunRequest]) (*connect.Response[v1.TaskRun], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.GetTaskRun is not implemented"))
+func (UnimplementedRolloutServiceHandler) GetTaskRun(context.Context, *v1.GetTaskRunRequest) (*v1.TaskRun, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.GetTaskRun is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) GetTaskRunLog(context.Context, *connect.Request[v1.GetTaskRunLogRequest]) (*connect.Response[v1.TaskRunLog], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.GetTaskRunLog is not implemented"))
+func (UnimplementedRolloutServiceHandler) GetTaskRunLog(context.Context, *v1.GetTaskRunLogRequest) (*v1.TaskRunLog, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.GetTaskRunLog is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) GetTaskRunSession(context.Context, *connect.Request[v1.GetTaskRunSessionRequest]) (*connect.Response[v1.TaskRunSession], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.GetTaskRunSession is not implemented"))
+func (UnimplementedRolloutServiceHandler) GetTaskRunSession(context.Context, *v1.GetTaskRunSessionRequest) (*v1.TaskRunSession, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.GetTaskRunSession is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) BatchRunTasks(context.Context, *connect.Request[v1.BatchRunTasksRequest]) (*connect.Response[v1.BatchRunTasksResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.BatchRunTasks is not implemented"))
+func (UnimplementedRolloutServiceHandler) BatchRunTasks(context.Context, *v1.BatchRunTasksRequest) (*v1.BatchRunTasksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.BatchRunTasks is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) BatchSkipTasks(context.Context, *connect.Request[v1.BatchSkipTasksRequest]) (*connect.Response[v1.BatchSkipTasksResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.BatchSkipTasks is not implemented"))
+func (UnimplementedRolloutServiceHandler) BatchSkipTasks(context.Context, *v1.BatchSkipTasksRequest) (*v1.BatchSkipTasksResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.BatchSkipTasks is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) BatchCancelTaskRuns(context.Context, *connect.Request[v1.BatchCancelTaskRunsRequest]) (*connect.Response[v1.BatchCancelTaskRunsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.BatchCancelTaskRuns is not implemented"))
+func (UnimplementedRolloutServiceHandler) BatchCancelTaskRuns(context.Context, *v1.BatchCancelTaskRunsRequest) (*v1.BatchCancelTaskRunsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.BatchCancelTaskRuns is not implemented")
 }
 
-func (UnimplementedRolloutServiceHandler) PreviewTaskRunRollback(context.Context, *connect.Request[v1.PreviewTaskRunRollbackRequest]) (*connect.Response[v1.PreviewTaskRunRollbackResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.RolloutService.PreviewTaskRunRollback is not implemented"))
+func (UnimplementedRolloutServiceHandler) PreviewTaskRunRollback(context.Context, *v1.PreviewTaskRunRollbackRequest) (*v1.PreviewTaskRunRollbackResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.RolloutService.PreviewTaskRunRollback is not implemented")
+}
+
+type rolloutServiceClient struct {
+	client *connect.Client
+}
+
+func (c *rolloutServiceClient) GetRollout(ctx context.Context, req *v1.GetRolloutRequest) (*v1.Rollout, error) {
+	var res v1.Rollout
+	if err := c.client.CallUnary(ctx, rolloutServiceGetRolloutSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) ListRollouts(ctx context.Context, req *v1.ListRolloutsRequest) (*v1.ListRolloutsResponse, error) {
+	var res v1.ListRolloutsResponse
+	if err := c.client.CallUnary(ctx, rolloutServiceListRolloutsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) CreateRollout(ctx context.Context, req *v1.CreateRolloutRequest) (*v1.Rollout, error) {
+	var res v1.Rollout
+	if err := c.client.CallUnary(ctx, rolloutServiceCreateRolloutSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) ListTaskRuns(ctx context.Context, req *v1.ListTaskRunsRequest) (*v1.ListTaskRunsResponse, error) {
+	var res v1.ListTaskRunsResponse
+	if err := c.client.CallUnary(ctx, rolloutServiceListTaskRunsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) GetTaskRun(ctx context.Context, req *v1.GetTaskRunRequest) (*v1.TaskRun, error) {
+	var res v1.TaskRun
+	if err := c.client.CallUnary(ctx, rolloutServiceGetTaskRunSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) GetTaskRunLog(ctx context.Context, req *v1.GetTaskRunLogRequest) (*v1.TaskRunLog, error) {
+	var res v1.TaskRunLog
+	if err := c.client.CallUnary(ctx, rolloutServiceGetTaskRunLogSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) GetTaskRunSession(ctx context.Context, req *v1.GetTaskRunSessionRequest) (*v1.TaskRunSession, error) {
+	var res v1.TaskRunSession
+	if err := c.client.CallUnary(ctx, rolloutServiceGetTaskRunSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) BatchRunTasks(ctx context.Context, req *v1.BatchRunTasksRequest) (*v1.BatchRunTasksResponse, error) {
+	var res v1.BatchRunTasksResponse
+	if err := c.client.CallUnary(ctx, rolloutServiceBatchRunTasksSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) BatchSkipTasks(ctx context.Context, req *v1.BatchSkipTasksRequest) (*v1.BatchSkipTasksResponse, error) {
+	var res v1.BatchSkipTasksResponse
+	if err := c.client.CallUnary(ctx, rolloutServiceBatchSkipTasksSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) BatchCancelTaskRuns(ctx context.Context, req *v1.BatchCancelTaskRunsRequest) (*v1.BatchCancelTaskRunsResponse, error) {
+	var res v1.BatchCancelTaskRunsResponse
+	if err := c.client.CallUnary(ctx, rolloutServiceBatchCancelTaskRunsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *rolloutServiceClient) PreviewTaskRunRollback(ctx context.Context, req *v1.PreviewTaskRunRollbackRequest) (*v1.PreviewTaskRunRollbackResponse, error) {
+	var res v1.PreviewTaskRunRollbackResponse
+	if err := c.client.CallUnary(ctx, rolloutServicePreviewTaskRunRollbackSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type rolloutServiceHandler struct{ svc RolloutServiceHandler }
+
+func (h rolloutServiceHandler) getRollout(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetRolloutRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetRollout(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) listRollouts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListRolloutsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListRollouts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) createRollout(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateRolloutRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateRollout(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) listTaskRuns(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListTaskRunsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTaskRuns(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) getTaskRun(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTaskRunRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTaskRun(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) getTaskRunLog(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTaskRunLogRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTaskRunLog(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) getTaskRunSession(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTaskRunSessionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTaskRunSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) batchRunTasks(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchRunTasksRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchRunTasks(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) batchSkipTasks(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchSkipTasksRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchSkipTasks(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) batchCancelTaskRuns(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BatchCancelTaskRunsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BatchCancelTaskRuns(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h rolloutServiceHandler) previewTaskRunRollback(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewTaskRunRollbackRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewTaskRunRollback(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

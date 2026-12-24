@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -16,7 +15,7 @@ import (
 )
 
 func (ctl *controller) limitMCPToProjects(ctx context.Context, projects ...string) error {
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_MCP.String(),
@@ -27,7 +26,7 @@ func (ctl *controller) limitMCPToProjects(ctx context.Context, projects ...strin
 			}}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.capability", "value.mcp.project_scope", "value.mcp.allowed_projects"}},
-	}))
+	})
 	return err
 }
 
@@ -40,17 +39,17 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	ctl, ctx := startWorkspace(context.Background(), t)
 
 	createProject := func(id string) *v1pb.Project {
-		resp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+		resp, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 			Project: &v1pb.Project{Title: id, AllowSelfApproval: true}, ProjectId: id,
-		}))
+		})
 		a.NoError(err)
-		return resp.Msg
+		return resp
 	}
 	allowed, excluded := createProject("allowed"), createProject("excluded")
 	// The server is shared, so the instance syncs only the databases this test creates.
 
 	mysqlContainer := testcontainer.SharedLowerCaseMySQLContainer(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: shortInstanceID(),
 		Instance: &v1pb.Instance{
 			Title: "shared", Engine: v1pb.Engine_MYSQL, Environment: new("environments/prod"), Activation: true,
@@ -60,17 +59,17 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 				Username: "root", Password: "root-password",
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 	databaseIn := func(project *v1pb.Project, name string) *v1pb.Database {
 		a.NoError(ctl.createDatabaseByRollout(ctx, project, instance, nil, name))
-		resp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+		resp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 			Name: fmt.Sprintf("%s/databases/%s", instance.Name, name),
-		}))
+		})
 		a.NoError(err)
-		ctl.changeDatabase(ctx, t, project, resp.Msg, "CREATE TABLE t (id INT PRIMARY KEY); INSERT INTO t VALUES (1);")
-		return resp.Msg
+		ctl.changeDatabase(ctx, t, project, resp, "CREATE TABLE t (id INT PRIMARY KEY); INSERT INTO t VALUES (1);")
+		return resp
 	}
 	allowedName, excludedName := uniqueDB("allowed"), uniqueDB("excluded")
 	allowedDB, excludedDB := databaseIn(allowed, allowedName), databaseIn(excluded, excludedName)
@@ -81,9 +80,9 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	t.Cleanup(func() { session.Close() })
 
 	// The SQL Editor is not limited.
-	resp, err := ctl.sqlServiceClient.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: excludedDB.Name, Statement: "SELECT * FROM t"}))
+	resp, err := ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: excludedDB.Name, Statement: "SELECT * FROM t"})
 	a.NoError(err)
-	a.Empty(resp.Msg.Results[0].Error)
+	a.Empty(resp.Results[0].Error)
 
 	result := queryDatabaseOnSession(ctx, t, session, allowedName, "SELECT * FROM t")
 	a.False(result.isError, result.text)
@@ -169,7 +168,7 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	a.Equal(403, status, raw)
 
 	// Under all projects a list is complete and says nothing.
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		Setting: &v1pb.Setting{
 			Name: "settings/" + v1pb.Setting_MCP.String(),
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Mcp{Mcp: &v1pb.MCPSetting{
@@ -177,7 +176,7 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 			}}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.mcp.project_scope"}},
-	}))
+	})
 	a.NoError(err)
 	status, raw = callAPI("ProjectService/SearchProjects", map[string]any{})
 	a.Equal(200, status, raw)

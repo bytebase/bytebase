@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	"github.com/bytebase/omni/v1review/code"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/bytebase/omni/v1review/code"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
@@ -60,16 +61,16 @@ func TestGitOpsCheck(t *testing.T) {
 	}
 
 	// Check release against one database.
-	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  ctl.project.Name,
 		Release: release,
 		Targets: []string{first},
-	}))
+	})
 	a.NoError(err)
-	a.Len(checkResp.Msg.Results, 3) // 3 files x 1 target = 3 results
+	a.Len(checkResp.Results, 3) // 3 files x 1 target = 3 results
 
 	updateChecked := false
-	for _, result := range checkResp.Msg.Results {
+	for _, result := range checkResp.Results {
 		a.Equal(first, result.Target)
 		var estimateWarnings []*v1pb.Advice
 		for _, advice := range result.Advices {
@@ -90,14 +91,14 @@ func TestGitOpsCheck(t *testing.T) {
 	a.True(updateChecked)
 
 	// Check release against both databases.
-	checkResp, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	checkResp, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  ctl.project.Name,
 		Release: release,
 		Targets: []string{first, second},
-	}))
+	})
 	a.NoError(err)
 	checkedTargets := map[string]int{}
-	for _, result := range checkResp.Msg.Results {
+	for _, result := range checkResp.Results {
 		checkedTargets[result.Target]++
 	}
 	a.Equal(map[string]int{first: 3, second: 3}, checkedTargets)
@@ -123,15 +124,15 @@ func TestGitOpsCheckReleaseRiskLevel(t *testing.T) {
 		},
 	}
 
-	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  ctl.project.Name,
 		Release: release,
 		Targets: []string{database.Name},
-	}))
+	})
 	a.NoError(err)
-	a.Len(checkResp.Msg.Results, 1)
-	a.Equal(v1pb.RiskLevel_HIGH, checkResp.Msg.Results[0].RiskLevel)
-	a.Equal(v1pb.RiskLevel_HIGH, checkResp.Msg.RiskLevel)
+	a.Len(checkResp.Results, 1)
+	a.Equal(v1pb.RiskLevel_HIGH, checkResp.Results[0].RiskLevel)
+	a.Equal(v1pb.RiskLevel_HIGH, checkResp.RiskLevel)
 }
 
 func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
@@ -146,11 +147,11 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 	a.NoError(err)
 
 	targets := []string{"instances/missing/databases/missing"}
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: targets,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 
@@ -158,7 +159,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 	a.NoError(err)
 	a.Zero(count)
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: []string{"malformed-target"},
@@ -167,7 +168,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 			UserId:   "malformed-target-user",
 			UserName: "malformed-target-user",
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
@@ -175,7 +176,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 	a.NoError(err)
 	a.Zero(count)
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: targets,
@@ -185,7 +186,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 			UserName:    "alice",
 			DisplayName: "Alice",
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 
@@ -193,7 +194,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 	a.NoError(err)
 	a.Empty(users)
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		VcsUser: &v1pb.VCSUser{
@@ -201,7 +202,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 			UserId:   "1002",
 			UserName: "bob",
 		},
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 	a.ErrorContains(err, "targets cannot be empty")
 
@@ -210,7 +211,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 	a.Zero(count)
 
 	validTarget := ctl.createTestDatabase(ctx, t).Name
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: []string{validTarget},
@@ -220,7 +221,7 @@ func TestGitOpsCheckReleaseVCSUserTracking(t *testing.T) {
 			UserName:    "alice",
 			DisplayName: "Alice",
 		},
-	}))
+	})
 	a.NoError(err)
 
 	users, err = stores.ListActiveVCSProviderUsers(ctx, workspaceID, 90*24*time.Hour)
@@ -244,40 +245,40 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 	a.NoError(err)
 	targets := []string{"instances/missing/databases/missing"}
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: targets,
 		VcsUser: &v1pb.VCSUser{
 			UserId: "1001",
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: targets,
 		VcsUser: &v1pb.VCSUser{
 			VcsType: v1pb.VCSType_GITHUB,
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Targets: targets,
 		VcsUser: &v1pb.VCSUser{
 			VcsType: v1pb.VCSType_GITHUB,
 			UserId:  "1001",
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: targets,
@@ -285,11 +286,11 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 			VcsType: v1pb.VCSType(999),
 			UserId:  "1001",
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: targets,
@@ -297,11 +298,11 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 			VcsType: v1pb.VCSType_GITHUB,
 			UserId:  strings.Repeat("u", 257),
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent: project.Name,
 		Release: &v1pb.Release{
 			Type:  v1pb.Release_Type(999),
@@ -312,7 +313,7 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 			VcsType: v1pb.VCSType_GITHUB,
 			UserId:  "1001",
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
@@ -331,7 +332,7 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 		a.NoError(err)
 	}
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: []string{validTarget},
@@ -340,7 +341,7 @@ func TestGitOpsCheckReleaseVCSUserValidation(t *testing.T) {
 			UserId:   "limit-user",
 			UserName: "limit-user",
 		},
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeResourceExhausted, connect.CodeOf(err))
 
@@ -358,7 +359,7 @@ func TestGitOpsCheckReleaseVCSUserMetadataTruncation(t *testing.T) {
 	project := ctl.project
 	target := ctl.createTestDatabase(ctx, t).Name
 
-	_, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err := ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
 		Targets: []string{target},
@@ -368,7 +369,7 @@ func TestGitOpsCheckReleaseVCSUserMetadataTruncation(t *testing.T) {
 			UserName:    strings.Repeat("n", 257),
 			DisplayName: strings.Repeat("d", 257),
 		},
-	}))
+	})
 	a.NoError(err)
 
 	stores := getStore(t, ctl.server)
@@ -389,26 +390,26 @@ func TestGitOpsCheckReleaseVCSUserEmptyDatabaseGroup(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 
 	project := ctl.project
-	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
+	databaseGroup, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 		Parent:          project.Name,
 		DatabaseGroupId: "empty-vcs-user-group",
 		DatabaseGroup: &v1pb.DatabaseGroup{
 			Title:        "empty VCS user group",
 			DatabaseExpr: &expr.Expr{Expression: "false"},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	_, err = ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	_, err = ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: gitOpsVCSUserTestRelease(),
-		Targets: []string{databaseGroup.Msg.Name},
+		Targets: []string{databaseGroup.Name},
 		VcsUser: &v1pb.VCSUser{
 			VcsType:  v1pb.VCSType_GITHUB,
 			UserId:   "empty-group-user",
 			UserName: "empty-group-user",
 		},
-	}))
+	})
 	a.NoError(err)
 
 	stores := getStore(t, ctl.server)
@@ -447,22 +448,22 @@ func TestVCSProviderUserActuatorAndExport(t *testing.T) {
 	`, workspaceID, v1pb.VCSType_GITHUB.String())
 	a.NoError(err)
 
-	info, err := ctl.actuatorServiceClient.GetActuatorInfo(ctx, connect.NewRequest(&v1pb.GetActuatorInfoRequest{}))
+	info, err := ctl.actuatorServiceClient.GetActuatorInfo(ctx, &v1pb.GetActuatorInfoRequest{})
 	a.NoError(err)
-	a.Equal(int32(1), info.Msg.ActiveVcsUserCount)
+	a.Equal(int32(1), info.ActiveVcsUserCount)
 
 	_, err = stores.GetDB().ExecContext(ctx, `
 		INSERT INTO vcs_provider_user (workspace, vcs_type, user_id, last_seen_at, payload)
 		VALUES ($1, $2, '1002', now(), '{"userName":"bob"}'::jsonb)
 	`, workspaceID, v1pb.VCSType_GITHUB.String())
 	a.NoError(err)
-	info, err = ctl.actuatorServiceClient.GetActuatorInfo(ctx, connect.NewRequest(&v1pb.GetActuatorInfoRequest{}))
+	info, err = ctl.actuatorServiceClient.GetActuatorInfo(ctx, &v1pb.GetActuatorInfoRequest{})
 	a.NoError(err)
-	a.Equal(int32(1), info.Msg.ActiveVcsUserCount)
+	a.Equal(int32(1), info.ActiveVcsUserCount)
 
-	body, err := ctl.subscriptionServiceClient.ExportVCSProviderUsers(ctx, connect.NewRequest(&v1pb.ExportVCSProviderUsersRequest{}))
+	body, err := ctl.subscriptionServiceClient.ExportVCSProviderUsers(ctx, &v1pb.ExportVCSProviderUsersRequest{})
 	a.NoError(err)
-	csv := string(body.Msg.Content)
+	csv := string(body.Content)
 	a.Contains(csv, "vcs_type,user_id,user_name,display_name,last_seen_at")
 	a.Contains(csv, "GITHUB,1001,alice,Alice,")
 	a.Contains(csv, "GITHUB,1002,bob,,")
@@ -490,9 +491,9 @@ func TestVCSProviderUserExportEscapesSpreadsheetFormulas(t *testing.T) {
 	a.NoError(err)
 	a.True(ok)
 
-	body, err := ctl.subscriptionServiceClient.ExportVCSProviderUsers(ctx, connect.NewRequest(&v1pb.ExportVCSProviderUsersRequest{}))
+	body, err := ctl.subscriptionServiceClient.ExportVCSProviderUsers(ctx, &v1pb.ExportVCSProviderUsersRequest{})
 	a.NoError(err)
-	rows, err := csv.NewReader(strings.NewReader(string(body.Msg.Content))).ReadAll()
+	rows, err := csv.NewReader(strings.NewReader(string(body.Content))).ReadAll()
 	a.NoError(err)
 	a.Len(rows, 2)
 	a.Equal([]string{"vcs_type", "user_id", "user_name", "display_name", "last_seen_at"}, rows[0])
@@ -523,7 +524,7 @@ func TestGitOpsRollout(t *testing.T) {
 	database := ctl.createTestDatabase(ctx, t).Name
 
 	// Step 1: Create a release containing migration files.
-	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 		Parent: project.Name,
 		Release: &v1pb.Release{
 			Type: v1pb.Release_VERSIONED,
@@ -541,12 +542,12 @@ func TestGitOpsRollout(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(createReleaseResp)
 
 	// Step 2: Create a plan with the release field set.
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Title:       "GitOps Deployment Plan",
@@ -556,7 +557,7 @@ func TestGitOpsRollout(t *testing.T) {
 					Id: uuid.NewString(),
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Release: createReleaseResp.Msg.Name,
+							Release: createReleaseResp.Name,
 							Targets: []string{
 								database,
 							},
@@ -565,21 +566,21 @@ func TestGitOpsRollout(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(planResp)
-	plan := planResp.Msg
+	plan := planResp
 
 	// Verify the plan has the release reference.
 	a.Len(plan.Specs, 1)
 	changeDatabaseConfig := plan.Specs[0].GetChangeDatabaseConfig()
 	a.NotNil(changeDatabaseConfig)
-	a.Equal(createReleaseResp.Msg.Name, changeDatabaseConfig.Release)
+	a.Equal(createReleaseResp.Name, changeDatabaseConfig.Release)
 
 	// A release-backed plan's specs are the release's: editing them here would
 	// desynchronize the plan from what was released, so the update is refused
 	// and the plan's editor attribution stays with its creator.
-	_, err = ctl.planServiceClient.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err = ctl.planServiceClient.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: plan.Name,
 			Specs: []*v1pb.Plan_Spec{{
@@ -588,23 +589,23 @@ func TestGitOpsRollout(t *testing.T) {
 			}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 	a.ErrorContains(err, "created from a release")
-	unchanged, err := ctl.planServiceClient.GetPlan(ctx, connect.NewRequest(&v1pb.GetPlanRequest{Name: plan.Name}))
+	unchanged, err := ctl.planServiceClient.GetPlan(ctx, &v1pb.GetPlanRequest{Name: plan.Name})
 	a.NoError(err)
-	a.Equal(plan.LastPlanEditor, unchanged.Msg.LastPlanEditor)
+	a.Equal(plan.LastPlanEditor, unchanged.LastPlanEditor)
 
 	// Step 3: Create a rollout from the plan.
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(rolloutResp)
-	rollout := rolloutResp.Msg
+	rollout := rolloutResp
 
 	// Create an issue for the rollout.
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: project.Name,
 		Issue: &v1pb.Issue{
 			Title:       "GitOps Rollout Issue",
@@ -612,48 +613,48 @@ func TestGitOpsRollout(t *testing.T) {
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Plan:        plan.Name,
 		},
-	}))
+	})
 	a.NoError(err)
-	issue := issueResp.Msg
+	issue := issueResp
 
 	// Wait for the rollout to complete.
 	err = ctl.waitRollout(ctx, issue.Name, rollout.Name)
 	a.NoError(err)
 
 	// Verify the schema changes were applied.
-	testDBSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
+	testDBSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, &v1pb.GetDatabaseSchemaRequest{
 		Name: database + "/schema",
-	}))
+	})
 	a.NoError(err)
-	testDBSchema := testDBSchemaResp.Msg
+	testDBSchema := testDBSchemaResp
 	a.Contains(testDBSchema.Schema, "products")
 	a.Contains(testDBSchema.Schema, "\"id\" integer DEFAULT nextval")
 	a.Contains(testDBSchema.Schema, "\"name\" text NOT NULL")
 
 	// Verify database revision after migration using RevisionService.
-	revisionsResp, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{
+	revisionsResp, err := ctl.revisionServiceClient.ListRevisions(ctx, &v1pb.ListRevisionsRequest{
 		Parent: database,
-	}))
+	})
 	a.NoError(err)
-	revisions := revisionsResp.Msg
+	revisions := revisionsResp
 	a.NotEmpty(revisions.Revisions, "Database should have revisions after migration")
 	a.Len(revisions.Revisions, 1, "Should have exactly 1 revision for the single migration file")
 
 	// Verify the revision details.
 	revision := revisions.Revisions[0]
 	a.NotEmpty(revision.Name, "Revision should have a name")
-	a.Equal(createReleaseResp.Msg.Name, revision.Release, "Revision should reference the correct release")
+	a.Equal(createReleaseResp.Name, revision.Release, "Revision should reference the correct release")
 	a.NotEmpty(revision.Version, "Revision should have a version")
 	a.NotNil(revision.CreateTime, "Revision should have a create time")
 
 	// Call CreateRollout on the finished plan.
 	// the rollout name is the same as the rollout created above.
-	rolloutResp2, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp2, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(rolloutResp2)
-	a.Equal(rollout.Name, rolloutResp2.Msg.Name)
+	a.Equal(rollout.Name, rolloutResp2.Name)
 }
 
 // TestGitOpsRolloutGhostDirective keeps MySQL deliberately. gh-ost is a MySQL-only
@@ -681,7 +682,7 @@ func TestGitOpsRolloutGhostDirective(t *testing.T) {
 
 	project := ctl.project
 
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:       "gitops-rollout-ghost",
@@ -690,9 +691,9 @@ func TestGitOpsRolloutGhostDirective(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: mysqlContainer.GetHost(), Port: mysqlContainer.GetPort(), Username: "bytebase", Password: "bytebase", Id: "admin"}},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
 	backupDBName := engines.BackupDatabaseName(storepb.Engine_MYSQL)
 	err = ctl.createDatabaseByRollout(ctx, project, instance, nil, backupDBName)
@@ -700,7 +701,7 @@ func TestGitOpsRolloutGhostDirective(t *testing.T) {
 	err = ctl.createDatabaseByRollout(ctx, project, instance, nil, databaseName)
 	a.NoError(err)
 
-	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 		Parent: project.Name,
 		Release: &v1pb.Release{
 			Type: v1pb.Release_VERSIONED,
@@ -718,10 +719,10 @@ ALTER TABLE book ADD author VARCHAR(54);`),
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Title:       "GitOps gh-ost deployment",
@@ -731,7 +732,7 @@ ALTER TABLE book ADD author VARCHAR(54);`),
 					Id: uuid.NewString(),
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Release: createReleaseResp.Msg.Name,
+							Release: createReleaseResp.Name,
 							Targets: []string{
 								fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
 							},
@@ -740,17 +741,17 @@ ALTER TABLE book ADD author VARCHAR(54);`),
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
-	plan := planResp.Msg
+	plan := planResp
 
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
-	rollout := rolloutResp.Msg
+	rollout := rolloutResp
 
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: project.Name,
 		Issue: &v1pb.Issue{
 			Title:       "GitOps gh-ost rollout",
@@ -758,26 +759,26 @@ ALTER TABLE book ADD author VARCHAR(54);`),
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Plan:        plan.Name,
 		},
-	}))
+	})
 	a.NoError(err)
-	issue := issueResp.Msg
+	issue := issueResp
 
 	err = ctl.waitRollout(ctx, issue.Name, rollout.Name)
 	a.NoError(err)
 
-	dbSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
+	dbSchemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, &v1pb.GetDatabaseSchemaRequest{
 		Name: fmt.Sprintf("%s/databases/%s/schema", instance.Name, databaseName),
-	}))
+	})
 	a.NoError(err)
-	a.Equal(wantDBSchema2, dbSchemaResp.Msg.Schema)
+	a.Equal(wantDBSchema2, dbSchemaResp.Schema)
 
-	revisionsResp, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{
+	revisionsResp, err := ctl.revisionServiceClient.ListRevisions(ctx, &v1pb.ListRevisionsRequest{
 		Parent: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
+	})
 	a.NoError(err)
-	a.Len(revisionsResp.Msg.Revisions, 2)
-	for _, revision := range revisionsResp.Msg.Revisions {
-		a.Equal(createReleaseResp.Msg.Name, revision.Release)
+	a.Len(revisionsResp.Revisions, 2)
+	for _, revision := range revisionsResp.Revisions {
+		a.Equal(createReleaseResp.Name, revision.Release)
 	}
 }
 
@@ -798,7 +799,7 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 	prodDatabase := createPgDatabaseOn(ctx, t, ctl, project, instance, uniqueDB("gitops_multi_prod")).Name
 
 	// Step 1: Create a release containing 3 simple migration files.
-	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+	createReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 		Parent: project.Name,
 		Release: &v1pb.Release{
 			Type: v1pb.Release_VERSIONED,
@@ -829,12 +830,12 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(createReleaseResp)
 
 	// Step 2: Create a plan targeting both test and prod databases.
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Title:       "GitOps Multi-Target Deployment",
@@ -844,7 +845,7 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 					Id: uuid.NewString(),
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Release: createReleaseResp.Msg.Name,
+							Release: createReleaseResp.Name,
 							Targets: []string{
 								testDatabase,
 								prodDatabase,
@@ -854,28 +855,28 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(planResp)
-	plan := planResp.Msg
+	plan := planResp
 
 	// Verify the plan configuration.
 	a.Len(plan.Specs, 1)
 	changeDatabaseConfig := plan.Specs[0].GetChangeDatabaseConfig()
 	a.NotNil(changeDatabaseConfig)
-	a.Equal(createReleaseResp.Msg.Name, changeDatabaseConfig.Release)
+	a.Equal(createReleaseResp.Name, changeDatabaseConfig.Release)
 	a.Len(changeDatabaseConfig.Targets, 2) // Both test and prod databases
 
 	// Step 3: Create a rollout from the plan.
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(rolloutResp)
-	rollout := rolloutResp.Msg
+	rollout := rolloutResp
 
 	// Create an issue for the rollout.
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: project.Name,
 		Issue: &v1pb.Issue{
 			Title:       "GitOps Multi-Target Rollout",
@@ -883,9 +884,9 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Plan:        plan.Name,
 		},
-	}))
+	})
 	a.NoError(err)
-	issue := issueResp.Msg
+	issue := issueResp
 
 	// Wait for the rollout to complete.
 	err = ctl.waitRollout(ctx, issue.Name, rollout.Name)
@@ -893,21 +894,21 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 
 	var schemas []string
 	for _, database := range []string{testDatabase, prodDatabase} {
-		schemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{
+		schemaResp, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, &v1pb.GetDatabaseSchemaRequest{
 			Name: database + "/schema",
-		}))
+		})
 		a.NoError(err)
-		schemas = append(schemas, schemaResp.Msg.Schema)
+		schemas = append(schemas, schemaResp.Schema)
 		for _, want := range []string{"table_one", "table_two", "table_three", `"name" text NOT NULL`, `"value" text NOT NULL`, `"data" text`} {
-			a.Contains(schemaResp.Msg.Schema, want, database)
+			a.Contains(schemaResp.Schema, want, database)
 		}
 
-		revisions, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{Parent: database}))
+		revisions, err := ctl.revisionServiceClient.ListRevisions(ctx, &v1pb.ListRevisionsRequest{Parent: database})
 		a.NoError(err)
 		var versions []string
-		for _, revision := range revisions.Msg.Revisions {
+		for _, revision := range revisions.Revisions {
 			a.NotEmpty(revision.Name)
-			a.Equal(createReleaseResp.Msg.Name, revision.Release)
+			a.Equal(createReleaseResp.Name, revision.Release)
 			a.NotNil(revision.CreateTime)
 			versions = append(versions, revision.Version)
 		}
@@ -917,12 +918,12 @@ func TestGitOpsRolloutMultiTarget(t *testing.T) {
 
 	// Call CreateRollout on the finished plan.
 	// the rollout name is the same as the rollout created above.
-	rolloutResp2, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp2, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(rolloutResp2)
-	a.Equal(rollout.Name, rolloutResp2.Msg.Name)
+	a.Equal(rollout.Name, rolloutResp2.Name)
 }
 
 // TestGitOpsCheckAppliedButChanged tests that CheckRelease detects files that have been applied but with different content.
@@ -949,14 +950,14 @@ func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 		},
 	}
 
-	originalReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+	originalReleaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 		Parent:  project.Name,
 		Release: originalRelease,
-	}))
+	})
 	a.NoError(err)
 
 	// Step 2: Apply the release to a database.
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Description: "Apply original release to database",
@@ -965,33 +966,33 @@ func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 					Id: uuid.NewString(),
 					Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 						ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-							Release: originalReleaseResp.Msg.Name,
+							Release: originalReleaseResp.Name,
 							Targets: []string{database},
 						},
 					},
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
-	plan := planResp.Msg
+	plan := planResp
 
-	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rolloutResp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
-	rollout := rolloutResp.Msg
+	rollout := rolloutResp
 
-	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issueResp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: project.Name,
 		Issue: &v1pb.Issue{
 			Description: "Apply original release to database",
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Plan:        plan.Name,
 		},
-	}))
+	})
 	a.NoError(err)
-	issue := issueResp.Msg
+	issue := issueResp
 
 	// Wait for the rollout to complete.
 	err = ctl.waitRollout(ctx, issue.Name, rollout.Name)
@@ -1016,18 +1017,18 @@ func TestGitOpsCheckAppliedButChanged(t *testing.T) {
 	}
 
 	// Step 4: Call CheckRelease with the modified release against the same target.
-	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+	checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 		Parent:  project.Name,
 		Release: modifiedRelease,
 		Targets: []string{database},
-	}))
+	})
 	a.NoError(err)
 	a.NotNil(checkResp)
 
 	// Step 5: Expect that CheckRelease returns a warning about the changed file.
-	a.Len(checkResp.Msg.Results, 1, "Should have 1 result for the single file-target combination")
+	a.Len(checkResp.Results, 1, "Should have 1 result for the single file-target combination")
 
-	result := checkResp.Msg.Results[0]
+	result := checkResp.Results[0]
 	a.Equal(database, result.Target)
 	a.Equal("migrations/1.0.0__create_users_table.sql", result.File)
 
@@ -1061,7 +1062,7 @@ func TestGitOpsCheckDeclarative(t *testing.T) {
 );`),
 	}
 	errorTitles := func(second string) []string {
-		resp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+		resp, err := ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 			Parent: ctl.project.Name,
 			Release: &v1pb.Release{
 				Type: v1pb.Release_DECLARATIVE,
@@ -1072,10 +1073,10 @@ func TestGitOpsCheckDeclarative(t *testing.T) {
 				}},
 			},
 			Targets: []string{database.Name},
-		}))
+		})
 		a.NoError(err)
 		var titles []string
-		for _, result := range resp.Msg.Results {
+		for _, result := range resp.Results {
 			for _, advice := range result.Advices {
 				if advice.Status == v1pb.Advice_ERROR {
 					titles = append(titles, advice.Title)
@@ -1150,7 +1151,7 @@ func TestGitOpsCheckVersionedDependency(t *testing.T) {
 
 	a := require.New(t)
 	ctl, ctx := startWorkspace(context.Background(), t)
-	createdConfig, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, connect.NewRequest(&v1pb.CreateReviewConfigRequest{
+	createdConfig, err := ctl.reviewConfigServiceClient.CreateReviewConfig(ctx, &v1pb.CreateReviewConfigRequest{
 		ReviewConfig: &v1pb.ReviewConfig{
 			Name:    common.FormatReviewConfig(generateRandomString("review")),
 			Title:   "Test Review Config",
@@ -1163,21 +1164,21 @@ func TestGitOpsCheckVersionedDependency(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	_, err = ctl.orgPolicyServiceClient.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 		Parent: "environments/prod",
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_TAG,
 			Policy: &v1pb.Policy_TagPolicy{
 				TagPolicy: &v1pb.TagPolicy{
 					Tags: map[string]string{
-						common.ReservedTagReviewConfig: createdConfig.Msg.Name,
+						common.ReservedTagReviewConfig: createdConfig.Name,
 					},
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 	database := ctl.createTestDatabase(ctx, t)
 
@@ -1189,17 +1190,17 @@ func TestGitOpsCheckVersionedDependency(t *testing.T) {
 				Files: tc.files,
 			}
 
-			checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, connect.NewRequest(&v1pb.CheckReleaseRequest{
+			checkResp, err := ctl.releaseServiceClient.CheckRelease(ctx, &v1pb.CheckReleaseRequest{
 				Parent:  ctl.project.Name,
 				Release: release,
 				Targets: []string{database.Name},
-			}))
+			})
 			a.NoError(err, "CheckRelease API call should succeed")
 			a.NotNil(checkResp)
 
 			// Check for SQL review errors in the results.
 			var errorAdvices []*v1pb.Advice
-			for _, result := range checkResp.Msg.Results {
+			for _, result := range checkResp.Results {
 				for _, advice := range result.Advices {
 					if advice.Status == v1pb.Advice_ERROR || advice.Status == v1pb.Advice_WARNING {
 						errorAdvices = append(errorAdvices, advice)

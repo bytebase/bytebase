@@ -16,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
@@ -61,7 +62,7 @@ func (s *ceilingStore) GetMCPSettings(context.Context, string) (*storepb.MCPSett
 // gatedAPI puts the real ceiling gate in front of a mock of the internal API.
 type gatedAPI struct {
 	t    *testing.T
-	gate connect.Interceptor
+	gate connect.ServerInterceptor
 	next http.Handler
 
 	// attempted counts the writes that reached the gate, and served those it let
@@ -73,16 +74,16 @@ type gatedAPI struct {
 	afterRead func()
 }
 
-// gateRequest is a request under the procedure the gate reads off it.
-type gateRequest struct {
-	connect.AnyRequest
-	procedure string
-	message   any
+// gateStream delivers a decoded request message to the gate.
+type gateStream struct {
+	connect.ServerStream
+	message proto.Message
 }
 
-func (r *gateRequest) Spec() connect.Spec { return connect.Spec{Procedure: r.procedure} }
-
-func (r *gateRequest) Any() any { return r.message }
+func (s *gateStream) Receive(msg any) error {
+	proto.Merge(msg.(proto.Message), s.message)
+	return nil
+}
 
 func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	procedure := r.URL.Path
@@ -101,7 +102,10 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := context.WithValue(r.Context(), common.AuthContextKey, &common.AuthContext{MCPMethodClass: class})
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "ws-test")
-	_, err = g.gate.WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+	err = g.gate(func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
+		if err := stream.Receive(message.ProtoReflect().New().Interface()); err != nil {
+			return err
+		}
 		if isWrite {
 			g.served.Add(1)
 		}
@@ -112,10 +116,10 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				g.afterRead()
 			}
 		}
-		return nil, nil
-	})(ctx, &gateRequest{AnyRequest: connect.NewRequest(&v1pb.GetUserRequest{}), procedure: procedure, message: message})
+		return nil
+	})(ctx, connect.Spec{Procedure: procedure, StreamType: connect.StreamTypeUnary}, &gateStream{message: message})
 	if err != nil {
-		_ = connect.NewErrorWriter().Write(w, r, err)
+		_ = connecthttp.NewErrorWriter().Write(w, r, err)
 	}
 }
 
@@ -771,7 +775,7 @@ func TestConfirmedToolsCheckTheProjectLimitBeforeAsking(t *testing.T) {
 				want, err := decodeRequest(procedure, []byte("{}"))
 				require.NoError(t, err)
 				require.IsType(t, want, request)
-				return connect.NewError(connect.CodePermissionDenied, errors.New(reason))
+				return connect.NewError(connect.CodePermissionDenied, reason)
 			}
 
 			res := callConfirmedTool(t, session, tool.call)

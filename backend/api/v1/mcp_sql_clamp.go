@@ -4,8 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -38,8 +37,8 @@ func mcpReadOnlyClampApplies(ctx context.Context) (bool, error) {
 	}
 	settings, ok := mcpSettingsFromContext(ctx)
 	if !ok {
-		return false, connect.NewError(connect.CodeInternal, errors.New(
-			"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed"))
+		return false, connect.NewError(connect.CodeInternal,
+			"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed")
 	}
 	return mcpCeilingIsReadOnly(settings) || mcpGrantIsReadOnly(ctx), nil
 }
@@ -137,12 +136,12 @@ func describeClampUnit(index, total int) string {
 func refuseClampedStatement(ctx context.Context, reason string) error {
 	settings, _ := mcpSettingsFromContext(ctx)
 	if mcpGrantIsReadOnly(ctx) && !mcpCeilingIsReadOnly(settings) {
-		return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
+		return connect.Errorf(connect.CodePermissionDenied,
 			"this MCP connection was approved as Read only, so it may only run statements Bytebase can show are reads: %s. "+
-				"%s, or run this statement signed in to the Bytebase console instead", reason, auth.MCPGrantReadOnlyWayOut))
+				"%s, or run this statement signed in to the Bytebase console instead", reason, auth.MCPGrantReadOnlyWayOut)
 	}
-	return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
+	return connect.Errorf(connect.CodePermissionDenied,
 		"this workspace's MCP capability ceiling is READ_ONLY, so an MCP session may only run statements Bytebase can show are reads: %s. "+
 			"Ask a workspace admin to raise the MCP ceiling under %s, "+
-			"or run this statement signed in to the Bytebase console instead", reason, auth.MCPCeilingLocation))
+			"or run this statement signed in to the Bytebase console instead", reason, auth.MCPCeilingLocation)
 }

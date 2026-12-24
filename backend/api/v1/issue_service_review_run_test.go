@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -51,11 +51,11 @@ func TestRunReviewStartsWithEveryRuleOff(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	resp, err := service.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{
+	resp, err := service.RunReview(ctx, &v1pb.RunReviewRequest{
 		Name: reviewRunName("project-a", issue.UID),
-	}))
+	})
 	require.NoError(t, err)
-	require.Equal(t, v1pb.ReviewRun_RUNNING, resp.Msg.State)
+	require.Equal(t, v1pb.ReviewRun_RUNNING, resp.State)
 	run, err := stores.GetReviewRun(ctx, "project-a", issue.UID)
 	require.NoError(t, err)
 	require.NotNil(t, run)
@@ -78,14 +78,14 @@ func TestGetReviewRun(t *testing.T) {
 	// start starts a run and claims it, as the scheduler would.
 	start := func() (*v1pb.ReviewRun, *store.ClaimedReviewRun) {
 		t.Helper()
-		run, err := service.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: name}))
+		run, err := service.RunReview(ctx, &v1pb.RunReviewRequest{Name: name})
 		require.NoError(t, err)
-		require.Equal(t, v1pb.ReviewRun_RUNNING, run.Msg.State, "a queued run reads as RUNNING")
-		require.True(t, proto.Equal(run.Msg, getRun()), "got %v, want %v", getRun(), run.Msg)
+		require.Equal(t, v1pb.ReviewRun_RUNNING, run.State, "a queued run reads as RUNNING")
+		require.True(t, proto.Equal(run, getRun()), "got %v, want %v", getRun(), run)
 		claimed, err := stores.ClaimAvailableReviewRuns(ctx, "replica-1")
 		require.NoError(t, err)
 		require.Len(t, claimed, 1)
-		return run.Msg, claimed[0]
+		return run, claimed[0]
 	}
 	complete := func(claimed *store.ClaimedReviewRun, status storepb.ReviewRun_Status, payload *storepb.ReviewRunPayload) *v1pb.ReviewRun {
 		t.Helper()
@@ -151,13 +151,13 @@ func TestGetReviewRunCollidingIssues(t *testing.T) {
 	nameA := reviewRunName("project-a", issueA.UID)
 	nameB := reviewRunName("project-b", issueB.UID)
 
-	runB, err := service.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: nameB}))
+	runB, err := service.RunReview(ctx, &v1pb.RunReviewRequest{Name: nameB})
 	require.NoError(t, err)
 	_, err = getReviewRunForTest(ctx, service, nameA)
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "project B's run is not project A's")
 
 	// A fails while B stays RUNNING.
-	_, err = service.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: nameA}))
+	_, err = service.RunReview(ctx, &v1pb.RunReviewRequest{Name: nameA})
 	require.NoError(t, err)
 	claimed, err := stores.ClaimAvailableReviewRuns(ctx, "replica-1")
 	require.NoError(t, err)
@@ -182,7 +182,7 @@ func TestGetReviewRunCollidingIssues(t *testing.T) {
 	require.Equal(t, v1pb.ReviewRun_RUNNING, gotB.State)
 	require.Nil(t, gotB.Error)
 	require.Nil(t, gotB.EndTime)
-	require.True(t, proto.Equal(runB.Msg.CreateTime, gotB.CreateTime))
+	require.True(t, proto.Equal(runB.CreateTime, gotB.CreateTime))
 }
 
 // TestRunReviewStartsOneRunWhateverTheAISetting pins that under SQL Review V2
@@ -209,11 +209,11 @@ func TestRunReviewStartsOneRunWhateverTheAISetting(t *testing.T) {
 			})
 			require.NoError(t, err)
 		}
-		resp, err := service.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{
+		resp, err := service.RunReview(ctx, &v1pb.RunReviewRequest{
 			Name: reviewRunName("project-a", issue.UID),
-		}))
+		})
 		require.NoError(t, err, "setting %v", setting)
-		require.Equal(t, v1pb.ReviewRun_RUNNING, resp.Msg.State)
+		require.Equal(t, v1pb.ReviewRun_RUNNING, resp.State)
 		claimed, err := stores.ClaimAvailableReviewRuns(ctx, "replica")
 		require.NoError(t, err)
 		require.Len(t, claimed, 1, "setting %v", setting)
@@ -227,11 +227,11 @@ func TestRunReviewStartsOneRunWhateverTheAISetting(t *testing.T) {
 }
 
 func getReviewRunForTest(ctx context.Context, service *IssueService, name string) (*v1pb.ReviewRun, error) {
-	resp, err := service.GetReviewRun(ctx, connect.NewRequest(&v1pb.GetReviewRunRequest{Name: name}))
+	resp, err := service.GetReviewRun(ctx, &v1pb.GetReviewRunRequest{Name: name})
 	if err != nil {
 		return nil, err
 	}
-	return resp.Msg, nil
+	return resp, nil
 }
 
 // createReviewRunIssue creates an open issue whose plan has one reviewable
@@ -278,10 +278,10 @@ func TestRunReviewWithoutSQLReviewV2(t *testing.T) {
 	service := newIssueServiceForTest(t, stores)
 	service.profile = &config.Profile{}
 	service.licenseService = newEnterpriseLicenseService(ctx, t, stores)
-	runReview := func() (*connect.Response[v1pb.ReviewRun], error) {
-		return service.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{
+	runReview := func() (*v1pb.ReviewRun, error) {
+		return service.RunReview(ctx, &v1pb.RunReviewRequest{
 			Name: reviewRunName("project-a", issue.UID),
-		}))
+		})
 	}
 	setAISetting := func(setting *storepb.AISetting) {
 		t.Helper()
@@ -307,7 +307,7 @@ func TestRunReviewWithoutSQLReviewV2(t *testing.T) {
 	setAISetting(&storepb.AISetting{Enabled: true, SqlReviewEnabled: true})
 	resp, err := runReview()
 	require.NoError(t, err, "the AI review does not depend on SQL Review V2")
-	require.Equal(t, v1pb.ReviewRun_RUNNING, resp.Msg.State)
+	require.Equal(t, v1pb.ReviewRun_RUNNING, resp.State)
 	claimed, err := stores.ClaimAvailableReviewRuns(ctx, "replica")
 	require.NoError(t, err)
 	require.Len(t, claimed, 1)
@@ -413,7 +413,7 @@ func setAIReviewForTest(ctx context.Context, t *testing.T, stores *store.Store, 
 // changes the plan's SQL.
 func updatePlanSheetForTest(ctx context.Context, t *testing.T, planService *PlanService, plan *store.PlanMessage, sheet *store.SheetMessage) {
 	t.Helper()
-	_, err := planService.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err := planService.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: common.FormatPlan(plan.ProjectID, plan.UID),
 			Specs: []*v1pb.Plan_Spec{{
@@ -427,7 +427,7 @@ func updatePlanSheetForTest(ctx context.Context, t *testing.T, planService *Plan
 			}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	require.NoError(t, err)
 }
 
@@ -458,15 +458,15 @@ func TestReviewStartsWhenTheSQLIsSubmittedOrChanged(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	created, err := issueService.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	created, err := issueService.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: "projects/" + projectID,
 		Issue: &v1pb.Issue{
 			Type: v1pb.Issue_DATABASE_CHANGE,
 			Plan: common.FormatPlan(projectID, plan.UID),
 		},
-	}))
+	})
 	require.NoError(t, err)
-	_, issueUID, err := common.GetProjectIDIssueUID(created.Msg.Name)
+	_, issueUID, err := common.GetProjectIDIssueUID(created.Name)
 	require.NoError(t, err)
 	run := getRun(issueUID)
 	require.Equal(t, storepb.ReviewRun_AVAILABLE, run.Status)
@@ -482,9 +482,9 @@ func TestReviewStartsWhenTheSQLIsSubmittedOrChanged(t *testing.T) {
 	require.Equal(t, updatedPlan.Config.GetApprovalInputVersion(), run.Payload.GetApprovalInputVersion(), "the run reviews the new SQL")
 	claimAll()
 
-	_, err = planService.RunPlanChecks(ctx, connect.NewRequest(&v1pb.RunPlanChecksRequest{
+	_, err = planService.RunPlanChecks(ctx, &v1pb.RunPlanChecksRequest{
 		Name: common.FormatPlan(projectID, plan.UID),
-	}))
+	})
 	require.NoError(t, err)
 	run = getRun(issueUID)
 	require.Equal(t, storepb.ReviewRun_RUNNING, run.Status, "rerunning the checks leaves the review alone")
@@ -522,18 +522,18 @@ func TestAIReviewStartsOnADraft(t *testing.T) {
 	}
 	createDraft := func(planUID int64) (string, int64) {
 		t.Helper()
-		created, err := issueService.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		created, err := issueService.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: "projects/" + projectID,
 			Issue: &v1pb.Issue{
 				Type:  v1pb.Issue_DATABASE_CHANGE,
 				Plan:  common.FormatPlan(projectID, planUID),
 				Draft: true,
 			},
-		}))
+		})
 		require.NoError(t, err)
-		_, issueUID, err := common.GetProjectIDIssueUID(created.Msg.Name)
+		_, issueUID, err := common.GetProjectIDIssueUID(created.Name)
 		require.NoError(t, err)
-		return created.Msg.Name, issueUID
+		return created.Name, issueUID
 	}
 
 	issueName, issueUID := createDraft(plan.UID)
@@ -558,10 +558,10 @@ func TestAIReviewStartsOnADraft(t *testing.T) {
 	require.NoError(t, stores.UpdatePlanCheckRun(ctx, projectID, store.PlanCheckRunStatusDone, &storepb.PlanCheckRunResult{
 		ApprovalInputVersion: currentPlan.Config.GetApprovalInputVersion(),
 	}, checkRun.UID))
-	_, err = issueService.UpdateIssue(ctx, connect.NewRequest(&v1pb.UpdateIssueRequest{
+	_, err = issueService.UpdateIssue(ctx, &v1pb.UpdateIssueRequest{
 		Issue:      &v1pb.Issue{Name: issueName, Draft: false},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"draft"}},
-	}))
+	})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), getRun(issueUID).Attempt, "submitting does not review the same SQL again")
 
@@ -585,11 +585,11 @@ func TestAIReviewStartsOnADraft(t *testing.T) {
 	require.NoError(t, err)
 	_, otherUID := createDraft(otherPlan.UID)
 	require.Nil(t, getRun(otherUID), "no review starts while the AI review is off")
-	_, err = issueService.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: reviewRunName(projectID, otherUID)}))
+	_, err = issueService.RunReview(ctx, &v1pb.RunReviewRequest{Name: reviewRunName(projectID, otherUID)})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "nor by hand")
 
 	setAIReviewForTest(ctx, t, stores, true)
-	_, err = issueService.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: reviewRunName(projectID, otherUID)}))
+	_, err = issueService.RunReview(ctx, &v1pb.RunReviewRequest{Name: reviewRunName(projectID, otherUID)})
 	require.NoError(t, err, "a draft can be reviewed by hand")
 	require.NotNil(t, getRun(otherUID))
 }
@@ -617,15 +617,15 @@ func TestAIReviewNeedsNoLicense(t *testing.T) {
 			Config:    plan.Config,
 		}, "creator@example.com")
 		require.NoError(t, err)
-		created, err := issueService.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		created, err := issueService.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: "projects/" + projectID,
 			Issue: &v1pb.Issue{
 				Type: v1pb.Issue_DATABASE_CHANGE,
 				Plan: common.FormatPlan(projectID, issuePlan.UID),
 			},
-		}))
+		})
 		require.NoError(t, err)
-		_, issueUID, err := common.GetProjectIDIssueUID(created.Msg.Name)
+		_, issueUID, err := common.GetProjectIDIssueUID(created.Name)
 		require.NoError(t, err)
 		run, err := stores.GetReviewRun(ctx, projectID, issueUID)
 		require.NoError(t, err)
@@ -634,7 +634,7 @@ func TestAIReviewNeedsNoLicense(t *testing.T) {
 
 	issueUID, started := createIssue()
 	require.True(t, started, "the Free plan reviews an issue while the workspace switch is on")
-	_, err = issueService.RunReview(ctx, connect.NewRequest(&v1pb.RunReviewRequest{Name: reviewRunName(projectID, issueUID)}))
+	_, err = issueService.RunReview(ctx, &v1pb.RunReviewRequest{Name: reviewRunName(projectID, issueUID)})
 	require.NoError(t, err)
 }
 
@@ -648,11 +648,11 @@ func TestGetReviewRunReportsAnOutdatedRun(t *testing.T) {
 	require.NoError(t, err)
 	getRun := func() *v1pb.ReviewRun {
 		t.Helper()
-		resp, err := service.GetReviewRun(ctx, connect.NewRequest(&v1pb.GetReviewRunRequest{
+		resp, err := service.GetReviewRun(ctx, &v1pb.GetReviewRunRequest{
 			Name: reviewRunName("project-a", issue.UID),
-		}))
+		})
 		require.NoError(t, err)
-		return resp.Msg
+		return resp
 	}
 	require.False(t, getRun().Outdated)
 
@@ -684,14 +684,14 @@ func TestResolvingAThreadRequestsARolloutCheck(t *testing.T) {
 	parent := fmt.Sprintf("projects/project-a/issues/%d", issue.UID)
 	setThreadState := func(service *IssueService, state v1pb.IssueComment_ThreadState) {
 		t.Helper()
-		_, err := service.UpdateIssueComment(ctx, connect.NewRequest(&v1pb.UpdateIssueCommentRequest{
+		_, err := service.UpdateIssueComment(ctx, &v1pb.UpdateIssueCommentRequest{
 			Parent: parent,
 			IssueComment: &v1pb.IssueComment{
 				Name:        fmt.Sprintf("%s/issueComments/%s", parent, root.ResourceID),
 				ThreadState: &state,
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"thread_state"}},
-		}))
+		})
 		require.NoError(t, err)
 	}
 
@@ -755,13 +755,13 @@ func TestCreateIssueStartsTheReviewBeforeTheWorkflow(t *testing.T) {
 		slotBeforeApprovalCheck <- false
 	}()
 
-	_, err = service.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	_, err = service.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: "projects/project-a",
 		Issue: &v1pb.Issue{
 			Type: v1pb.Issue_DATABASE_CHANGE,
 			Plan: common.FormatPlan("project-a", plan.UID),
 		},
-	}))
+	})
 	require.NoError(t, err)
 	require.True(t, <-slotBeforeApprovalCheck, "the review slot exists before the approval check is sent")
 }
@@ -839,7 +839,7 @@ func TestUpdatePlanStartsTheReviewBeforeTheChecks(t *testing.T) {
 		}
 	}()
 
-	_, err = service.UpdatePlan(ctx, connect.NewRequest(&v1pb.UpdatePlanRequest{
+	_, err = service.UpdatePlan(ctx, &v1pb.UpdatePlanRequest{
 		Plan: &v1pb.Plan{
 			Name: common.FormatPlan(projectID, *issue.PlanUID),
 			Specs: []*v1pb.Plan_Spec{{
@@ -853,7 +853,7 @@ func TestUpdatePlanStartsTheReviewBeforeTheChecks(t *testing.T) {
 			}},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"specs"}},
-	}))
+	})
 	close(updateDone)
 	require.NoError(t, err)
 	require.Positive(t, <-signals, "the update signals the plan checks or the approval check")

@@ -78,6 +78,17 @@ test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
   }
 );
 
+test("allows both expiration controls and the domain input to fit narrow forms", () => {
+  render(<SecuritySection title="Security" onDirtyChange={vi.fn()} />);
+  const durations = screen.getAllByRole("spinbutton");
+  expect(durations).toHaveLength(2);
+  for (const input of durations) {
+    expect(input.parentElement).toHaveClass("max-w-full");
+    expect(input.parentElement?.parentElement).toHaveClass("flex-wrap");
+  }
+  expect(screen.getByRole("textbox")).toHaveClass("min-w-0");
+});
+
 test("Cloud can remove the last group domain even with a hidden stale member restriction", async () => {
   const updateWorkspaceProfile = vi.fn();
   useAppStore.setState({ updateWorkspaceProfile, loadWorkspaceProfile: vi.fn() });

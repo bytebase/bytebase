@@ -1249,7 +1249,7 @@ describe("GlobalMaskingPage", () => {
   it("keeps the toolbar action and expression Agent help across create and edit states", async () => {
     await renderPage();
     const help = screen.getByRole("button", { name: "agent.masking.ask-agent-short" });
-    expect(help).toHaveClass("h-9", "text-sm", "text-control");
+    expect(help).toHaveClass("h-8", "text-compact", "text-control");
     expect(help).not.toHaveClass("h-7", "border");
     expect(screen.getAllByRole("button", { name: /agent.*(?:ask-agent|review)/i })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: prefix + "create-rule" }));

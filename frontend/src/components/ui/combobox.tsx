@@ -1,28 +1,18 @@
+import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
 import * as stylex from "@stylexjs/stylex";
 import { Check, ChevronDown, X } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import { DEBOUNCE_SEARCH_DELAY } from "@/types/common";
 import { HighlightLabelText } from "../HighlightLabelText";
 import { Button } from "./button";
-import {
-  getPortalDropdownStyle,
-  isPortalDropdownStyleEqual,
-  shouldIgnorePortalDropdownScroll,
-} from "./combobox-position";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
-import { SearchInput } from "./search-input";
+import { SearchField } from "./search-input";
 import {
   type ControlSize,
-  controlMinHeightStyle,
+  controlSize,
+  controlTriggerStyle,
   menuRowStateClassName,
   menuRowStyle,
   overlaySurfaceClassName,
@@ -123,10 +113,7 @@ export function Combobox(props: ComboboxProps) {
 
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const containerRef = useRef<HTMLDivElement>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
 
   const allOptions = useMemo(() => flattenOptions(options), [options]);
 
@@ -141,10 +128,17 @@ export function Combobox(props: ComboboxProps) {
     [allOptions, selectedValues]
   );
 
-  // SearchInput owns the debounce.
   useEffect(() => {
     if (!onSearch || !open) return;
-    void onSearch(search);
+    if (!search) {
+      void onSearch("");
+      return;
+    }
+    const timer = window.setTimeout(
+      () => void onSearch(search),
+      DEBOUNCE_SEARCH_DELAY
+    );
+    return () => window.clearTimeout(timer);
   }, [search, onSearch, open]);
 
   // Filter options
@@ -168,90 +162,6 @@ export function Combobox(props: ComboboxProps) {
       }))
       .filter((g) => g.options.length > 0);
   }, [options, search, onSearch]);
-
-  // Position the portaled dropdown — useLayoutEffect prevents a
-  // one-frame flash at a stale/empty position before the browser paints.
-  useLayoutEffect(() => {
-    if (!open || !containerRef.current) return;
-
-    const updateDropdownPosition = () => {
-      if (!containerRef.current) return;
-      const rect = containerRef.current.getBoundingClientRect();
-      const dropdownHeight = dropdownRef.current?.offsetHeight ?? 0;
-      const nextStyle = getPortalDropdownStyle(
-        rect,
-        dropdownHeight,
-        window.innerHeight
-      );
-      setDropdownStyle((previousStyle) =>
-        isPortalDropdownStyleEqual(previousStyle, nextStyle)
-          ? previousStyle
-          : nextStyle
-      );
-    };
-
-    const handleScroll = (event: Event) => {
-      if (shouldIgnorePortalDropdownScroll(event.target, dropdownRef.current)) {
-        return;
-      }
-      updateDropdownPosition();
-    };
-
-    updateDropdownPosition();
-    window.addEventListener("resize", updateDropdownPosition);
-    window.addEventListener("scroll", handleScroll, true);
-
-    return () => {
-      window.removeEventListener("resize", updateDropdownPosition);
-      window.removeEventListener("scroll", handleScroll, true);
-    };
-  }, [open, filteredGroups]);
-
-  // Click outside (handles both container and portal dropdown)
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (containerRef.current?.contains(target)) return;
-      if (dropdownRef.current?.contains(target)) return;
-      setOpen(false);
-      setSearch("");
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  // Escape to close
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setSearch("");
-      }
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [open]);
-
-  const handleSelect = useCallback(
-    (optionValue: string) => {
-      if (multiple) {
-        const multiOnChange = (props as ComboboxMultiProps).onChange;
-        const current = (props as ComboboxMultiProps).value;
-        if (current.includes(optionValue)) {
-          multiOnChange(current.filter((v) => v !== optionValue));
-        } else {
-          multiOnChange([...current, optionValue]);
-        }
-      } else {
-        (props as ComboboxSingleProps).onChange(optionValue);
-        setOpen(false);
-        setSearch("");
-      }
-    },
-    [multiple, props]
-  );
 
   const handleRemoveChip = useCallback(
     (optionValue: string, e: React.MouseEvent) => {
@@ -288,13 +198,17 @@ export function Combobox(props: ComboboxProps) {
           {selectedOptions.map((opt) => (
             <span
               key={opt.value}
-              className="inline-flex items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
+              className="inline-flex min-w-0 max-w-full items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
             >
-              {opt.label}
+              <span className="min-w-0 truncate">{opt.label}</span>
               {!disabled && (
                 <button
                   type="button"
-                  className="hover:text-error"
+                  aria-label={`${t("common.remove")} ${opt.label}`}
+                  title={t("common.remove")}
+                  className="shrink-0 rounded-xs hover:text-error focus-visible:ring-2 focus-visible:ring-accent"
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
                   onClick={(e) => handleRemoveChip(opt.value, e)}
                 >
                   <X className="size-3" />
@@ -336,20 +250,16 @@ export function Combobox(props: ComboboxProps) {
     const isSelected = selectedValues.includes(option.value);
     const stylexProps = stylex.props(menuRowStyle("sm"));
     return (
-      <button
+      <BaseCombobox.Item
         key={option.value}
-        type="button"
-        role="option"
-        aria-selected={isSelected}
+        value={option.value}
         disabled={option.disabled}
-        data-selected={isSelected || undefined}
         className={cn(
           stylexProps.className,
           menuRowStateClassName,
           option.disabled && "cursor-not-allowed"
         )}
         style={stylexProps.style}
-        onClick={() => !option.disabled && handleSelect(option.value)}
       >
         {multiple && (
           <div
@@ -389,117 +299,145 @@ export function Combobox(props: ComboboxProps) {
         {!multiple && isSelected && (
           <Check className="size-4 text-accent shrink-0" />
         )}
-      </button>
+      </BaseCombobox.Item>
     );
   };
 
-  const triggerStylexProps = stylex.props(controlMinHeightStyle(size));
+  const triggerStylexProps = stylex.props(
+    controlTriggerStyle(size, !!multiple)
+  );
 
-  // ---- Render dropdown content ----
   const dropdownContent = (
-    <div
-      ref={dropdownRef}
-      style={dropdownStyle}
-      className={cn(overlaySurfaceClassName, LAYER_SURFACE_CLASS)}
-    >
-      <SearchInput
-        ref={inputRef}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        wrapperClassName="m-2"
-        className="h-7"
-      />
-      <div className="px-2 pb-2">
-        <div
-          role="listbox"
-          aria-label={placeholder || undefined}
-          aria-multiselectable={multiple || undefined}
+    <BaseCombobox.Portal container={getLayerRoot("overlay")}>
+      <BaseCombobox.Positioner
+        align="start"
+        sideOffset={4}
+        className={LAYER_SURFACE_CLASS}
+      >
+        <BaseCombobox.Popup
+          initialFocus={inputRef}
+          className={cn("w-(--anchor-width)", overlaySurfaceClassName)}
         >
-          {filteredGroups.every((g) => g.options.length === 0) ? (
-            noResultsContent !== undefined ? (
-              <div className="p-3">{noResultsContent}</div>
-            ) : (
-              <div className="px-3 py-6 text-sm text-control-placeholder text-center">
-                {noResultsText ?? "—"}
-              </div>
-            )
-          ) : (
-            filteredGroups.map((group) => (
-              <div
-                key={group.label}
-                role={group.label ? "group" : undefined}
-                aria-label={group.label || undefined}
-              >
-                {group.label && (
-                  <div
-                    role="presentation"
-                    className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg"
-                  >
-                    {group.label}
+          <BaseCombobox.Input
+            ref={inputRef}
+            render={<SearchField wrapperClassName="m-2" size="sm" />}
+            aria-label={t("common.type-to-search")}
+          />
+          <div className="px-2 pb-2">
+            <BaseCombobox.List
+              aria-label={placeholder || undefined}
+              aria-multiselectable={multiple || undefined}
+            >
+              {filteredGroups.every((g) => g.options.length === 0) ? (
+                noResultsContent !== undefined ? (
+                  <div className="p-3">{noResultsContent}</div>
+                ) : (
+                  <div className="px-3 py-6 text-sm text-control-placeholder text-center">
+                    {noResultsText ?? "—"}
                   </div>
-                )}
-                {group.options.map(renderOptionRow)}
-              </div>
-            ))
-          )}
-        </div>
-        {hasMore && onLoadMore && (
-          <Button
-            type="button"
-            appearance="secondary"
-            size="sm"
-            className="w-full mt-1"
-            disabled={loadingMore}
-            onClick={onLoadMore}
-          >
-            {loadingMore ? t("common.loading") : t("common.load-more")}
-          </Button>
-        )}
-      </div>
-    </div>
+                )
+              ) : (
+                filteredGroups.map((group) => (
+                  <div
+                    key={group.label}
+                    role={group.label ? "group" : undefined}
+                    aria-label={group.label || undefined}
+                  >
+                    {group.label && (
+                      <div
+                        role="presentation"
+                        className="px-3 py-1.5 text-xs font-medium text-control-light uppercase bg-control-bg"
+                      >
+                        {group.label}
+                      </div>
+                    )}
+                    {group.options.map(renderOptionRow)}
+                  </div>
+                ))
+              )}
+            </BaseCombobox.List>
+            {hasMore && onLoadMore && (
+              <Button
+                type="button"
+                appearance="secondary"
+                size="sm"
+                className="w-full mt-1"
+                disabled={loadingMore}
+                onClick={onLoadMore}
+              >
+                {loadingMore ? t("common.loading") : t("common.load-more")}
+              </Button>
+            )}
+          </div>
+        </BaseCombobox.Popup>
+      </BaseCombobox.Positioner>
+    </BaseCombobox.Portal>
   );
 
   return (
-    <div ref={containerRef} className={cn("relative", className)}>
-      {/* Trigger */}
-      <div
-        ref={props.triggerRef}
-        data-slot="combobox-trigger"
-        className={cn(
-          // `flex-wrap` only matters for multi-select where chips can spill
-          // onto a new line; in single-select mode it lets the X/chevron
-          // wrap below a too-narrow label on a narrow container, which
-          // looks broken. Keep the trigger on a single line in that case
-          // and let the label truncate inside `renderTrigger`.
-          "flex items-center gap-1 w-full rounded-xs border border-control-outline bg-background py-1 cursor-pointer",
-          triggerStylexProps.className,
-          multiple && "flex-wrap",
-          disabled && "opacity-50 cursor-not-allowed",
-          open && "border-indicator"
-        )}
-        style={triggerStylexProps.style}
-        onClick={() => {
-          if (!disabled) {
-            setOpen(!open);
-          }
-        }}
-      >
-        {renderTrigger()}
-        <div className="flex items-center gap-1 shrink-0 ml-auto">
-          {clearable && hasValue && !disabled && (
-            <span
-              className="rounded-full p-0.5 hover:bg-control-bg transition-colors"
-              onClick={handleClear}
-            >
-              <X className="size-3 text-control-light" />
-            </span>
+    <BaseCombobox.Root<string, boolean>
+      multiple={multiple}
+      disabled={disabled}
+      filter={null}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSearch("");
+      }}
+      inputValue={search}
+      onInputValueChange={setSearch}
+      value={props.value || null}
+      onValueChange={(next) => {
+        if (props.multiple) {
+          if (Array.isArray(next)) props.onChange(next);
+        } else if (!Array.isArray(next)) {
+          void props.onChange(next ?? "");
+        }
+      }}
+    >
+      <div className={cn("relative", className)}>
+        <BaseCombobox.Trigger
+          nativeButton={false}
+          render={<div ref={props.triggerRef} />}
+          aria-label={placeholder || undefined}
+          data-slot="combobox-trigger"
+          className={cn(
+            // `flex-wrap` only matters for multi-select where chips can spill
+            // onto a new line; in single-select mode it lets the X/chevron
+            // wrap below a too-narrow label on a narrow container, which
+            // looks broken. Keep the trigger on a single line in that case
+            // and let the label truncate inside `renderTrigger`.
+            "flex items-center w-full rounded-xs border border-control-outline bg-background cursor-pointer field-focus",
+            triggerStylexProps.className,
+            multiple && "flex-wrap gap-y-1 py-1",
+            disabled && "opacity-50 cursor-not-allowed",
+            open && "border-indicator"
           )}
-          <ChevronDown className="size-4 text-control-light" />
-        </div>
+          style={triggerStylexProps.style}
+        >
+          {renderTrigger()}
+          <div className="flex items-center gap-1 shrink-0 ml-auto">
+            {clearable && hasValue && !disabled && (
+              <button
+                type="button"
+                aria-label={t("common.clear")}
+                title={t("common.clear")}
+                onMouseDown={(event) => event.stopPropagation()}
+                onKeyDown={(event) => event.stopPropagation()}
+                className="rounded-full p-0.5 hover:bg-control-bg focus-visible:ring-2 focus-visible:ring-accent transition-colors"
+                onClick={handleClear}
+              >
+                <X className="size-3 text-control-light" />
+              </button>
+            )}
+            <ChevronDown
+              size={controlSize[size].iconSize}
+              className="text-control-light"
+            />
+          </div>
+        </BaseCombobox.Trigger>
+        {dropdownContent}
       </div>
-
-      {/* Dropdown */}
-      {open && createPortal(dropdownContent, getLayerRoot("overlay"))}
-    </div>
+    </BaseCombobox.Root>
   );
 }

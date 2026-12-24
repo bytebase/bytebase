@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -66,130 +66,130 @@ func setupCollidingProjects(
 	t.Helper()
 	a := require.New(t)
 
-	projectA, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	projectA, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: generateRandomString("col-a"),
 		Project:   &v1pb.Project{Title: "Collision Project A", AllowSelfApproval: true},
-	}))
+	})
 	a.NoError(err)
 
-	projectB, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	projectB, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: generateRandomString("col-b"),
 		Project:   &v1pb.Project{Title: "Collision Project B", AllowSelfApproval: true},
-	}))
+	})
 	a.NoError(err)
 
 	instance := createPgInstance(ctx, t, ctl, "instance")
 
 	dbNameA := uniqueDB("collision_db_a")
-	err = ctl.createDatabase(ctx, projectA.Msg, instance, nil, dbNameA, "")
+	err = ctl.createDatabase(ctx, projectA, instance, nil, dbNameA, "")
 	a.NoError(err)
 
 	dbNameB := uniqueDB("collision_db_b")
-	err = ctl.createDatabase(ctx, projectB.Msg, instance, nil, dbNameB, "")
+	err = ctl.createDatabase(ctx, projectB, instance, nil, dbNameB, "")
 	a.NoError(err)
 
-	dbA, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	dbA, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, dbNameA),
-	}))
+	})
 	a.NoError(err)
 
-	dbB, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	dbB, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, dbNameB),
-	}))
+	})
 	a.NoError(err)
 
-	sheetA, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: projectA.Msg.Name,
+	sheetA, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
+		Parent: projectA.Name,
 		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
+	})
 	a.NoError(err)
 
-	planA, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: projectA.Msg.Name,
+	planA, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
+		Parent: projectA.Name,
 		Plan: &v1pb.Plan{
 			Specs: []*v1pb.Plan_Spec{{
 				Id: uuid.NewString(),
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{dbA.Msg.Name},
-						Sheet:   sheetA.Msg.Name,
+						Targets: []string{dbA.Name},
+						Sheet:   sheetA.Name,
 					},
 				},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	issueA, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: projectA.Msg.Name,
+	issueA, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
+		Parent: projectA.Name,
 		Issue: &v1pb.Issue{
 			Title: "Collision test A",
 			Type:  v1pb.Issue_DATABASE_CHANGE,
-			Plan:  planA.Msg.Name,
+			Plan:  planA.Name,
 		},
-	}))
+	})
 	a.NoError(err)
 
-	rolloutA, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
-		Parent: planA.Msg.Name,
-	}))
+	rolloutA, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
+		Parent: planA.Name,
+	})
 	a.NoError(err)
 
-	err = ctl.waitRollout(ctx, issueA.Msg.Name, rolloutA.Msg.Name)
+	err = ctl.waitRollout(ctx, issueA.Name, rolloutA.Name)
 	a.NoError(err)
 
 	// Capture project A's baseline BEFORE creating project B's plan. Anything
 	// below (CreatePlan, CreateIssue) can tickle the scheduler; a cross-project
 	// bug would fire here and corrupt project A. By snapshotting now, tests
 	// get a clean oracle that reflects A's true post-rollout state.
-	baselineA := snapshotProject(ctx, t, ctl, projectA.Msg)
+	baselineA := snapshotProject(ctx, t, ctl, projectA)
 
-	sheetB, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
-		Parent: projectB.Msg.Name,
+	sheetB, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
+		Parent: projectB.Name,
 		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
+	})
 	a.NoError(err)
 
-	planB, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
-		Parent: projectB.Msg.Name,
+	planB, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
+		Parent: projectB.Name,
 		Plan: &v1pb.Plan{
 			Specs: []*v1pb.Plan_Spec{{
 				Id: uuid.NewString(),
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
-						Targets: []string{dbB.Msg.Name},
-						Sheet:   sheetB.Msg.Name,
+						Targets: []string{dbB.Name},
+						Sheet:   sheetB.Name,
 					},
 				},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	issueB, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
-		Parent: projectB.Msg.Name,
+	issueB, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
+		Parent: projectB.Name,
 		Issue: &v1pb.Issue{
 			Title: "Collision test B",
 			Type:  v1pb.Issue_DATABASE_CHANGE,
-			Plan:  planB.Msg.Name,
+			Plan:  planB.Name,
 		},
-	}))
+	})
 	a.NoError(err)
 
-	waitPlanCheckRunSettled(ctx, t, ctl, planB.Msg.Name)
+	waitPlanCheckRunSettled(ctx, t, ctl, planB.Name)
 
 	f := &collisionFixture{
-		ProjectA:  projectA.Msg,
-		ProjectB:  projectB.Msg,
+		ProjectA:  projectA,
+		ProjectB:  projectB,
 		Instance:  instance,
 		InstanceA: instance,
 		InstanceB: instance,
-		DatabaseA: dbA.Msg,
-		DatabaseB: dbB.Msg,
-		PlanA:     planA.Msg,
-		PlanB:     planB.Msg,
-		IssueA:    issueA.Msg,
-		IssueB:    issueB.Msg,
+		DatabaseA: dbA,
+		DatabaseB: dbB,
+		PlanA:     planA,
+		PlanB:     planB,
+		IssueA:    issueA,
+		IssueB:    issueB,
 		BaselineA: baselineA,
 	}
 	assertFixtureIDsCollide(ctx, t, ctl, f)
@@ -209,40 +209,40 @@ func setupCollidingProjectsSeparateInstances(
 	t.Helper()
 	a := require.New(t)
 
-	projectA, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	projectA, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: generateRandomString("col-a"),
 		Project:   &v1pb.Project{Title: "Collision Project A", AllowSelfApproval: true},
-	}))
+	})
 	a.NoError(err)
 
-	projectB, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	projectB, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: generateRandomString("col-b"),
 		Project:   &v1pb.Project{Title: "Collision Project B", AllowSelfApproval: true},
-	}))
+	})
 	a.NoError(err)
 
 	instA := createPgInstance(ctx, t, ctl, "col-inst-a")
 	instB := createPgInstance(ctx, t, ctl, "col-inst-b")
 
 	dbNameA := uniqueDB("collision_db_a")
-	dbA := createPgDatabaseOn(ctx, t, ctl, projectA.Msg, instA, dbNameA)
+	dbA := createPgDatabaseOn(ctx, t, ctl, projectA, instA, dbNameA)
 
 	dbNameB := uniqueDB("collision_db_b")
-	dbB := createPgDatabaseOn(ctx, t, ctl, projectB.Msg, instB, dbNameB)
+	dbB := createPgDatabaseOn(ctx, t, ctl, projectB, instB, dbNameB)
 
-	planA, issueA, rolloutA := createPlanIssueRollout(ctx, t, ctl, projectA.Msg, dbA, "Collision test A")
+	planA, issueA, rolloutA := createPlanIssueRollout(ctx, t, ctl, projectA, dbA, "Collision test A")
 	a.NoError(ctl.waitRollout(ctx, issueA.Name, rolloutA.Name))
 
 	// Snapshot A BEFORE creating project B's plan — see note in setupCollidingProjects.
-	baselineA := snapshotProject(ctx, t, ctl, projectA.Msg)
+	baselineA := snapshotProject(ctx, t, ctl, projectA)
 
-	planB, issueB := createPlanAndIssue(ctx, t, ctl, projectB.Msg, dbB, "Collision test B")
+	planB, issueB := createPlanAndIssue(ctx, t, ctl, projectB, dbB, "Collision test B")
 
 	waitPlanCheckRunSettled(ctx, t, ctl, planB.Name)
 
 	f := &collisionFixture{
-		ProjectA:  projectA.Msg,
-		ProjectB:  projectB.Msg,
+		ProjectA:  projectA,
+		ProjectB:  projectB,
 		InstanceA: instA,
 		InstanceB: instB,
 		DatabaseA: dbA,
@@ -319,11 +319,11 @@ func (f *collisionFixture) completeRolloutB(ctx context.Context, t *testing.T, c
 	a := require.New(t)
 
 	rolloutB, err := ctl.rolloutServiceClient.CreateRollout(ctx,
-		connect.NewRequest(&v1pb.CreateRolloutRequest{
+		&v1pb.CreateRolloutRequest{
 			Parent: f.PlanB.Name,
-		}))
+		})
 	a.NoError(err)
-	a.NoError(ctl.waitRollout(ctx, f.IssueB.Name, rolloutB.Msg.Name))
+	a.NoError(ctl.waitRollout(ctx, f.IssueB.Name, rolloutB.Name))
 
 	assertTasksCollide(ctx, t, ctl, f)
 	assertTaskRunsCollide(ctx, t, ctl, f)
@@ -380,13 +380,13 @@ func assertAtLeastOneUIDCollides(t *testing.T, aUIDs, bUIDs []int64, label strin
 func listPlanUIDs(ctx context.Context, t *testing.T, ctl *controller, projectName string) []int64 {
 	t.Helper()
 	a := require.New(t)
-	resp, err := ctl.planServiceClient.ListPlans(ctx, connect.NewRequest(&v1pb.ListPlansRequest{
+	resp, err := ctl.planServiceClient.ListPlans(ctx, &v1pb.ListPlansRequest{
 		Parent:   projectName,
 		PageSize: 1000,
-	}))
+	})
 	a.NoError(err, "ListPlans(%s)", projectName)
-	out := make([]int64, 0, len(resp.Msg.Plans))
-	for _, p := range resp.Msg.Plans {
+	out := make([]int64, 0, len(resp.Plans))
+	for _, p := range resp.Plans {
 		_, uid, err := common.GetProjectIDPlanID(p.Name)
 		a.NoError(err, "parse plan name %q", p.Name)
 		out = append(out, uid)
@@ -398,13 +398,13 @@ func listPlanUIDs(ctx context.Context, t *testing.T, ctl *controller, projectNam
 func listIssueUIDs(ctx context.Context, t *testing.T, ctl *controller, projectName string) []int64 {
 	t.Helper()
 	a := require.New(t)
-	resp, err := ctl.issueServiceClient.ListIssues(ctx, connect.NewRequest(&v1pb.ListIssuesRequest{
+	resp, err := ctl.issueServiceClient.ListIssues(ctx, &v1pb.ListIssuesRequest{
 		Parent:   projectName,
 		PageSize: 1000,
-	}))
+	})
 	a.NoError(err, "ListIssues(%s)", projectName)
-	out := make([]int64, 0, len(resp.Msg.Issues))
-	for _, i := range resp.Msg.Issues {
+	out := make([]int64, 0, len(resp.Issues))
+	for _, i := range resp.Issues {
 		_, uid, err := common.GetProjectIDIssueUID(i.Name)
 		a.NoError(err, "parse issue name %q", i.Name)
 		out = append(out, uid)
@@ -420,12 +420,12 @@ func listIssueUIDs(ctx context.Context, t *testing.T, ctl *controller, projectNa
 func listTaskRunAndTaskUIDs(ctx context.Context, t *testing.T, ctl *controller, planName string) (taskRunUIDs, taskUIDs []int64) {
 	t.Helper()
 	a := require.New(t)
-	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+	resp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 		Parent: planName + "/rollout/stages/-/tasks/-",
-	}))
+	})
 	a.NoError(err, "ListTaskRuns(%s)", planName)
 	seenTasks := make(map[int64]bool)
-	for _, tr := range resp.Msg.TaskRuns {
+	for _, tr := range resp.TaskRuns {
 		_, _, _, taskUID, trUID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(tr.Name)
 		a.NoError(err, "parse task_run name %q", tr.Name)
 		taskRunUIDs = append(taskRunUIDs, trUID)
@@ -442,7 +442,7 @@ func createPgInstance(ctx context.Context, t *testing.T, ctl *controller, titleP
 	t.Helper()
 	a := require.New(t)
 	pgContainer := sharedPgTarget(t)
-	resp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	resp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString(titlePrefix),
 		Instance: &v1pb.Instance{
 			SyncDatabases: &v1pb.SyncDatabases{},
@@ -452,20 +452,20 @@ func createPgInstance(ctx context.Context, t *testing.T, ctl *controller, titleP
 			Activation:    true,
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
-	}))
+	})
 	a.NoError(err)
-	return resp.Msg
+	return resp
 }
 
 // createPgDatabaseOn is createDatabase for a test that goes on to use the database.
 func createPgDatabaseOn(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project, instance *v1pb.Instance, name string) *v1pb.Database {
 	t.Helper()
 	require.NoError(t, ctl.createDatabase(ctx, project, instance, nil, name, ""))
-	resp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	resp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: dbTargetName(instance, name),
-	}))
+	})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 // createTestDatabase creates a database in the project on a prod instance of
@@ -481,13 +481,13 @@ func createPlanAndIssue(ctx context.Context, t *testing.T, ctl *controller, proj
 	t.Helper()
 	a := require.New(t)
 
-	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+	sheet, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 		Parent: project.Name,
 		Sheet:  &v1pb.Sheet{Content: []byte("SELECT 1;")},
-	}))
+	})
 	a.NoError(err)
 
-	plan, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	plan, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan: &v1pb.Plan{
 			Specs: []*v1pb.Plan_Spec{{
@@ -495,25 +495,25 @@ func createPlanAndIssue(ctx context.Context, t *testing.T, ctl *controller, proj
 				Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 					ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 						Targets: []string{db.Name},
-						Sheet:   sheet.Msg.Name,
+						Sheet:   sheet.Name,
 					},
 				},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	issue, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	issue, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: project.Name,
 		Issue: &v1pb.Issue{
 			Title: title,
 			Type:  v1pb.Issue_DATABASE_CHANGE,
-			Plan:  plan.Msg.Name,
+			Plan:  plan.Name,
 		},
-	}))
+	})
 	a.NoError(err)
 
-	return plan.Msg, issue.Msg
+	return plan, issue
 }
 
 // createPlanIssueRollout wraps createPlanAndIssue and also creates the rollout.
@@ -521,11 +521,11 @@ func createPlanIssueRollout(ctx context.Context, t *testing.T, ctl *controller, 
 	t.Helper()
 	a := require.New(t)
 	plan, issue := createPlanAndIssue(ctx, t, ctl, project, db, title)
-	rollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
+	rollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: plan.Name,
-	}))
+	})
 	a.NoError(err)
-	return plan, issue, rollout.Msg
+	return plan, issue, rollout
 }
 
 // waitPlanCheckRunSettled blocks until the plan's check run leaves the
@@ -545,13 +545,13 @@ func waitPlanCheckRunSettled(ctx context.Context, t *testing.T, ctl *controller,
 	a := require.New(t)
 	var last v1pb.PlanCheckRun_Status
 	a.Eventually(func() bool {
-		resp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{
+		resp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{
 			Name: planName + "/planCheckRun",
-		}))
+		})
 		if err != nil {
 			return connect.CodeOf(err) == connect.CodeNotFound
 		}
-		last = resp.Msg.Status
+		last = resp.Status
 		return last == v1pb.PlanCheckRun_DONE ||
 			last == v1pb.PlanCheckRun_FAILED ||
 			last == v1pb.PlanCheckRun_CANCELED
@@ -673,23 +673,23 @@ func snapshotProject(
 	t.Helper()
 	a := require.New(t)
 
-	plansResp, err := ctl.planServiceClient.ListPlans(ctx, connect.NewRequest(&v1pb.ListPlansRequest{
+	plansResp, err := ctl.planServiceClient.ListPlans(ctx, &v1pb.ListPlansRequest{
 		Parent:   project.Name,
 		PageSize: 1000,
-	}))
+	})
 	a.NoError(err, "ListPlans(%s)", project.Name)
-	plans := plansResp.Msg.Plans
+	plans := plansResp.Plans
 	for _, p := range plans {
 		a.True(strings.HasPrefix(p.Name, project.Name+"/"),
 			"ListPlans(%s) returned %q — read-path leak", project.Name, p.Name)
 	}
 
-	issuesResp, err := ctl.issueServiceClient.ListIssues(ctx, connect.NewRequest(&v1pb.ListIssuesRequest{
+	issuesResp, err := ctl.issueServiceClient.ListIssues(ctx, &v1pb.ListIssuesRequest{
 		Parent:   project.Name,
 		PageSize: 1000,
-	}))
+	})
 	a.NoError(err, "ListIssues(%s)", project.Name)
-	issues := issuesResp.Msg.Issues
+	issues := issuesResp.Issues
 	for _, i := range issues {
 		a.True(strings.HasPrefix(i.Name, project.Name+"/"),
 			"ListIssues(%s) returned %q — read-path leak", project.Name, i.Name)
@@ -698,27 +698,27 @@ func snapshotProject(
 	var taskRuns []*v1pb.TaskRun
 	var planCheckRuns []*v1pb.PlanCheckRun
 	for _, p := range plans {
-		trResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+		trResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 			Parent: p.Name + "/rollout/stages/-/tasks/-",
-		}))
+		})
 		a.NoError(err, "ListTaskRuns for plan %s", p.Name)
-		for _, tr := range trResp.Msg.TaskRuns {
+		for _, tr := range trResp.TaskRuns {
 			a.True(strings.HasPrefix(tr.Name, project.Name+"/"),
 				"ListTaskRuns for plan %s returned %q — read-path leak", p.Name, tr.Name)
 		}
-		taskRuns = append(taskRuns, trResp.Msg.TaskRuns...)
+		taskRuns = append(taskRuns, trResp.TaskRuns...)
 
-		pcrResp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, connect.NewRequest(&v1pb.GetPlanCheckRunRequest{
+		pcrResp, err := ctl.planServiceClient.GetPlanCheckRun(ctx, &v1pb.GetPlanCheckRunRequest{
 			Name: p.Name + "/planCheckRun",
-		}))
+		})
 		// A plan may not have a check run yet; only NotFound is acceptable here.
 		// Other codes (Internal, Permission, Unavailable) likely indicate a
 		// real regression in the read path and should fail the snapshot.
 		switch {
 		case err == nil:
-			a.True(strings.HasPrefix(pcrResp.Msg.Name, project.Name+"/"),
-				"GetPlanCheckRun for plan %s returned %q — read-path leak", p.Name, pcrResp.Msg.Name)
-			planCheckRuns = append(planCheckRuns, pcrResp.Msg)
+			a.True(strings.HasPrefix(pcrResp.Name, project.Name+"/"),
+				"GetPlanCheckRun for plan %s returned %q — read-path leak", p.Name, pcrResp.Name)
+			planCheckRuns = append(planCheckRuns, pcrResp)
 		case connect.CodeOf(err) == connect.CodeNotFound:
 			// expected: plan has no PCR yet
 		default:
@@ -730,44 +730,44 @@ func snapshotProject(
 	// task run.
 	var taskRunLogs []*v1pb.TaskRunLog
 	for _, tr := range taskRuns {
-		logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, connect.NewRequest(&v1pb.GetTaskRunLogRequest{
+		logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, &v1pb.GetTaskRunLogRequest{
 			Parent: tr.Name,
-		}))
+		})
 		a.NoError(err, "GetTaskRunLog for task run %s", tr.Name)
-		a.True(strings.HasPrefix(logResp.Msg.Name, project.Name+"/"),
-			"GetTaskRunLog for task run %s returned %q — read-path leak", tr.Name, logResp.Msg.Name)
-		taskRunLogs = append(taskRunLogs, logResp.Msg)
+		a.True(strings.HasPrefix(logResp.Name, project.Name+"/"),
+			"GetTaskRunLog for task run %s returned %q — read-path leak", tr.Name, logResp.Name)
+		taskRunLogs = append(taskRunLogs, logResp)
 	}
 
 	var issueComments []*v1pb.IssueComment
 	for _, i := range issues {
-		icResp, err := ctl.issueServiceClient.ListIssueComments(ctx, connect.NewRequest(&v1pb.ListIssueCommentsRequest{
+		icResp, err := ctl.issueServiceClient.ListIssueComments(ctx, &v1pb.ListIssueCommentsRequest{
 			Parent:   i.Name,
 			PageSize: 1000,
-		}))
+		})
 		a.NoError(err, "ListIssueComments for issue %s", i.Name)
-		for _, c := range icResp.Msg.IssueComments {
+		for _, c := range icResp.IssueComments {
 			a.True(strings.HasPrefix(c.Name, project.Name+"/"),
 				"ListIssueComments for issue %s returned %q — read-path leak", i.Name, c.Name)
 		}
-		issueComments = append(issueComments, icResp.Msg.IssueComments...)
+		issueComments = append(issueComments, icResp.IssueComments...)
 	}
 
-	releasesResp, err := ctl.releaseServiceClient.ListReleases(ctx, connect.NewRequest(&v1pb.ListReleasesRequest{
+	releasesResp, err := ctl.releaseServiceClient.ListReleases(ctx, &v1pb.ListReleasesRequest{
 		Parent:   project.Name,
 		PageSize: 1000,
-	}))
+	})
 	a.NoError(err, "ListReleases(%s)", project.Name)
-	for _, r := range releasesResp.Msg.Releases {
+	for _, r := range releasesResp.Releases {
 		a.True(strings.HasPrefix(r.Name, project.Name+"/"),
 			"ListReleases(%s) returned %q — read-path leak", project.Name, r.Name)
 	}
 
-	groupsResp, err := ctl.databaseGroupServiceClient.ListDatabaseGroups(ctx, connect.NewRequest(&v1pb.ListDatabaseGroupsRequest{
+	groupsResp, err := ctl.databaseGroupServiceClient.ListDatabaseGroups(ctx, &v1pb.ListDatabaseGroupsRequest{
 		Parent: project.Name,
-	}))
+	})
 	a.NoError(err, "ListDatabaseGroups(%s)", project.Name)
-	for _, g := range groupsResp.Msg.DatabaseGroups {
+	for _, g := range groupsResp.DatabaseGroups {
 		a.True(strings.HasPrefix(g.Name, project.Name+"/"),
 			"ListDatabaseGroups(%s) returned %q — read-path leak", project.Name, g.Name)
 	}
@@ -782,8 +782,8 @@ func snapshotProject(
 		TaskRunLogs:           taskRunLogs,
 		PlanCheckRuns:         planCheckRuns,
 		IssueComments:         issueComments,
-		Releases:              releasesResp.Msg.Releases,
-		DatabaseGroups:        groupsResp.Msg.DatabaseGroups,
+		Releases:              releasesResp.Releases,
+		DatabaseGroups:        groupsResp.DatabaseGroups,
 		PlanWebhookDeliveries: listPlanWebhookDeliveries(ctx, t, ctl, projectID),
 		SheetBlobRefs:         listSheetBlobRefs(ctx, t, ctl, projectID),
 	}

@@ -6,10 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	odriver "github.com/bytebase/omni/driver"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -71,21 +72,21 @@ func NewRolloutService(store *store.Store, dbFactory *dbfactory.DBFactory, bus *
 }
 
 // GetRollout gets a rollout.
-func (s *RolloutService) GetRollout(ctx context.Context, req *connect.Request[v1pb.GetRolloutRequest]) (*connect.Response[v1pb.Rollout], error) {
-	request := req.Msg
+func (s *RolloutService) GetRollout(ctx context.Context, req *v1pb.GetRolloutRequest) (*v1pb.Rollout, error) {
+	request := req
 	projectID, planID, err := common.GetProjectIDPlanIDFromRolloutName(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 
 	// getRolloutWithTasks inlined
@@ -95,51 +96,51 @@ func (s *RolloutService) GetRollout(ctx context.Context, req *connect.Request[v1
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("rollout %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "rollout %d not found in project %s", planID, projectID)
 	}
 	// Check if the plan has a rollout
 	if plan.Config == nil || !plan.Config.HasRollout {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("rollout %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "rollout %d not found in project %s", planID, projectID)
 	}
 
 	tasks, err := s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get tasks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get tasks: %v", err).WithCause(err)
 	}
 
 	// Get environment order.
 	environments, err := s.store.GetEnvironment(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get environments"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get environments: %v", err).WithCause(err)
 	}
 	environmentOrderMap := common.EnvironmentOrderMap(environments.GetEnvironments())
 
 	rolloutV1, err := convertToRollout(project, plan, tasks, environmentOrderMap)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to rollout"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to rollout: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(rolloutV1), nil
+	return rolloutV1, nil
 }
 
 // ListRollouts lists rollouts.
-func (s *RolloutService) ListRollouts(ctx context.Context, req *connect.Request[v1pb.ListRolloutsRequest]) (*connect.Response[v1pb.ListRolloutsResponse], error) {
-	request := req.Msg
+func (s *RolloutService) ListRollouts(ctx context.Context, req *v1pb.ListRolloutsRequest) (*v1pb.ListRolloutsResponse, error) {
+	request := req
 	projectID, err := common.GetProjectID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
@@ -166,13 +167,13 @@ func (s *RolloutService) ListRollouts(ctx context.Context, req *connect.Request[
 	}
 	plans, err := s.store.ListPlans(ctx, findPlan)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list plans"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list plans: %v", err).WithCause(err)
 	}
 
 	var nextPageToken string
 	if len(plans) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		plans = plans[:offset.limit]
 	}
@@ -187,7 +188,7 @@ func (s *RolloutService) ListRollouts(ctx context.Context, req *connect.Request[
 		var err error
 		allTasks, err = s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanIDs: &planIDs})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list tasks"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to list tasks: %v", err).WithCause(err)
 		}
 	}
 
@@ -200,7 +201,7 @@ func (s *RolloutService) ListRollouts(ctx context.Context, req *connect.Request[
 	// Get environment order once for all rollouts.
 	environments, err := s.store.GetEnvironment(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get environments"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get environments: %v", err).WithCause(err)
 	}
 	environmentOrderMap := common.EnvironmentOrderMap(environments.GetEnvironments())
 
@@ -210,15 +211,15 @@ func (s *RolloutService) ListRollouts(ctx context.Context, req *connect.Request[
 		tasks := tasksByPlanID[plan.UID]
 		rollout, err := convertToRollout(project, plan, tasks, environmentOrderMap)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to rollout"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to convert to rollout: %v", err).WithCause(err)
 		}
 		rollouts = append(rollouts, rollout)
 	}
 
-	return connect.NewResponse(&v1pb.ListRolloutsResponse{
+	return &v1pb.ListRolloutsResponse{
 		Rollouts:      rollouts,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // buildRolloutFindWithFilter builds the filter for rollout find.
@@ -229,7 +230,7 @@ func buildRolloutFindWithFilter(planFind *store.FindPlanMessage, filter string) 
 
 	filterQ, err := store.GetListRolloutFilter(filter)
 	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err)
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	planFind.FilterQ = filterQ
@@ -237,34 +238,34 @@ func buildRolloutFindWithFilter(planFind *store.FindPlanMessage, filter string) 
 }
 
 // CreateRollout creates a rollout from plan.
-func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request[v1pb.CreateRolloutRequest]) (*connect.Response[v1pb.Rollout], error) {
-	request := req.Msg
+func (s *RolloutService) CreateRollout(ctx context.Context, req *v1pb.CreateRolloutRequest) (*v1pb.Rollout, error) {
+	request := req
 	projectID, planID, err := common.GetProjectIDPlanID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project not found for id: %v", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project not found for id: %v", projectID)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, UID: &planID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", planID, projectID)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	// Fetch issue associated with this plan (if any)
@@ -274,16 +275,16 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request
 		PlanUID:    &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find issue: %v", err).WithCause(err)
 	}
 	if issue != nil && issue.Payload.GetDraft() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errDraftIssueNotSubmitted)
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errDraftIssueNotSubmitted.Error()).WithCause(errDraftIssueNotSubmitted)
 	}
 
 	// Check permission: allow if user has bb.rollouts.create permission
 	hasPermission, err := s.iamManager.CheckPermission(ctx, permission.RolloutsCreate, user, common.GetWorkspaceIDFromContext(ctx), project.ResourceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 	}
 
 	if !hasPermission {
@@ -294,26 +295,26 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request
 		return nil, err
 	}
 	if issue == nil && review.IssueRequiredForRollout(project, plan) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errRolloutIssueRequired)
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errRolloutIssueRequired.Error()).WithCause(errRolloutIssueRequired)
 	}
 	if project.Setting.RequireIssueApproval && issue != nil {
 		approved, err := utils.CheckIssueApprovedForPlan(issue, plan)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check if the issue is approved"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check if the issue is approved: %v", err).WithCause(err)
 		}
 		if !approved {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot create rollout because issue approval is required but the issue is not approved"))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "cannot create rollout because issue approval is required but the issue is not approved")
 		}
 	}
 
 	tasks, err := GetPipelineCreate(ctx, s.store, plan.Config.GetSpecs(), project.ResourceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get pipeline create"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get pipeline create: %v", err).WithCause(err)
 	}
 	if isChangeDatabasePlan(plan.Config.GetSpecs()) {
 		tasks, err = filterTasksByStage(tasks, request.Target)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to filter tasks with stage id"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to filter tasks with stage id: %v", err).WithCause(err)
 		}
 	}
 
@@ -325,40 +326,40 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *connect.Request
 
 	if err := CreateRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks); err != nil {
 		if IsStaleRolloutApprovalError(err) || IsDraftIssueNotSubmittedError(err) || IsRolloutIssueRequiredError(err) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	tasks, err = s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get tasks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get tasks: %v", err).WithCause(err)
 	}
 
 	// Get environment order.
 	environments, err := s.store.GetEnvironment(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get environments"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get environments: %v", err).WithCause(err)
 	}
 	environmentOrderMap := common.EnvironmentOrderMap(environments.GetEnvironments())
 
 	rolloutV1, err := convertToRollout(project, plan, tasks, environmentOrderMap)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert to rollout"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to rollout: %v", err).WithCause(err)
 	}
 
 	// Tickle the pending task run scheduler.
 	bus.Tickle(s.bus.TaskRunPendingTickleChan)
 
-	return connect.NewResponse(rolloutV1), nil
+	return rolloutV1, nil
 }
 
 // ListTaskRuns lists rollout task runs.
-func (s *RolloutService) ListTaskRuns(ctx context.Context, req *connect.Request[v1pb.ListTaskRunsRequest]) (*connect.Response[v1pb.ListTaskRunsResponse], error) {
-	request := req.Msg
+func (s *RolloutService) ListTaskRuns(ctx context.Context, req *v1pb.ListTaskRunsRequest) (*v1pb.ListTaskRunsResponse, error) {
+	request := req
 	projectID, planID, maybeStageID, maybeTaskID, err := common.GetProjectIDPlanIDMaybeStageIDMaybeTaskID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -366,10 +367,10 @@ func (s *RolloutService) ListTaskRuns(ctx context.Context, req *connect.Request[
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %v not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %v not found", projectID)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -378,10 +379,10 @@ func (s *RolloutService) ListTaskRuns(ctx context.Context, req *connect.Request[
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get rollout"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get rollout: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("rollout %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "rollout %d not found in project %s", planID, projectID)
 	}
 	// An unspecified page_size means the maximum rather than the usual 10: the
 	// wildcard parent reads a whole rollout, and bytebase-action binaries
@@ -410,20 +411,20 @@ func (s *RolloutService) ListTaskRuns(ctx context.Context, req *connect.Request[
 		Offset:      &offset.offset,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list task runs"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list task runs: %v", err).WithCause(err)
 	}
 	var nextPageToken string
 	if len(taskRuns) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		taskRuns = taskRuns[:offset.limit]
 	}
 
-	return connect.NewResponse(&v1pb.ListTaskRunsResponse{
+	return &v1pb.ListTaskRunsResponse{
 		TaskRuns:      convertToTaskRuns(taskRuns),
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // classifyRolloutError maps what the review workflow refused a rollout for
@@ -569,11 +570,11 @@ func CreateRolloutAndPendingTasks(
 }
 
 // GetTaskRun gets a task run.
-func (s *RolloutService) GetTaskRun(ctx context.Context, req *connect.Request[v1pb.GetTaskRunRequest]) (*connect.Response[v1pb.TaskRun], error) {
-	request := req.Msg
+func (s *RolloutService) GetTaskRun(ctx context.Context, req *v1pb.GetTaskRunRequest) (*v1pb.TaskRun, error) {
+	request := req
 	projectID, planID, _, _, taskRunUID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -582,10 +583,10 @@ func (s *RolloutService) GetTaskRun(ctx context.Context, req *connect.Request[v1
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get rollout"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get rollout: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("rollout %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "rollout %d not found in project %s", planID, projectID)
 	}
 
 	taskRun, err := s.store.GetTaskRunV1(ctx, &store.FindTaskRunMessage{
@@ -595,20 +596,20 @@ func (s *RolloutService) GetTaskRun(ctx context.Context, req *connect.Request[v1
 		PlanUID:   &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get task run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get task run: %v", err).WithCause(err)
 	}
 	if taskRun == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task run %d not found in rollout %d", taskRunUID, planID))
+		return nil, connect.Errorf(connect.CodeNotFound, "task run %d not found in rollout %d", taskRunUID, planID)
 	}
 
-	return connect.NewResponse(convertToTaskRun(taskRun)), nil
+	return convertToTaskRun(taskRun), nil
 }
 
-func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *connect.Request[v1pb.GetTaskRunLogRequest]) (*connect.Response[v1pb.TaskRunLog], error) {
-	request := req.Msg
+func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *v1pb.GetTaskRunLogRequest) (*v1pb.TaskRunLog, error) {
+	request := req
 	projectID, planID, _, _, taskRunUID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get task run uid"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get task run uid: %v", err).WithCause(err)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -617,17 +618,17 @@ func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *connect.Request
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", planID, projectID)
 	}
 
 	// The entries are read before the task run's purged mark. In the other order, a
 	// purge in between would return a log without statements and without the mark.
 	logs, err := s.store.ListTaskRunLogs(ctx, projectID, taskRunUID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to list task run logs"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to list task run logs: %v", err).WithCause(err)
 	}
 
 	taskRun, err := s.store.GetTaskRunV1(ctx, &store.FindTaskRunMessage{
@@ -637,19 +638,19 @@ func (s *RolloutService) GetTaskRunLog(ctx context.Context, req *connect.Request
 		PlanUID:   &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get task run"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get task run: %v", err).WithCause(err)
 	}
 	if taskRun == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task run %d not found in plan %d", taskRunUID, planID))
+		return nil, connect.Errorf(connect.CodeNotFound, "task run %d not found in plan %d", taskRunUID, planID)
 	}
-	return connect.NewResponse(convertToTaskRunLog(request.Parent, taskRun, logs)), nil
+	return convertToTaskRunLog(request.Parent, taskRun, logs), nil
 }
 
-func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Request[v1pb.GetTaskRunSessionRequest]) (*connect.Response[v1pb.TaskRunSession], error) {
-	request := req.Msg
+func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *v1pb.GetTaskRunSessionRequest) (*v1pb.TaskRunSession, error) {
+	request := req
 	projectID, planID, _, taskUID, taskRunUID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get task run uid"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get task run uid: %v", err).WithCause(err)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -658,65 +659,65 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *connect.Req
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", planID, projectID)
 	}
 
 	tasks, err := s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, ID: &taskUID, PlanID: &planID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get task"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get task: %v", err).WithCause(err)
 	}
 	if len(tasks) == 0 {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task %d not found in plan %d", taskUID, planID))
+		return nil, connect.Errorf(connect.CodeNotFound, "task %d not found in plan %d", taskUID, planID)
 	}
 	task := tasks[0]
 
 	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &task.InstanceID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance: %v", err).WithCause(err)
 	}
 
 	driver, err := s.dbFactory.GetAdminDatabaseDriver(ctx, instance, nil, db.ConnectionContext{})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get driver"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get driver: %v", err).WithCause(err)
 	}
 	defer driver.Close(ctx)
 
 	reader, ok := db.As[odriver.ActivityReader](driver)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get session: session monitoring is only supported for PostgreSQL and CockroachDB"))
+		return nil, connect.NewError(connect.CodeInternal, "failed to get session: session monitoring is only supported for PostgreSQL and CockroachDB")
 	}
 	activity, err := reader.Activity(ctx, db.TaskRunApplicationName(taskRunUID))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get session"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get session: %v", err).WithCause(err)
 	}
 	session := convertToTaskRunSession(activity)
 	session.Name = request.Parent + "/session"
 
-	return connect.NewResponse(session), nil
+	return session, nil
 }
 
 // BatchRunTasks runs tasks in batch.
-func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request[v1pb.BatchRunTasksRequest]) (*connect.Response[v1pb.BatchRunTasksResponse], error) {
-	request := req.Msg
+func (s *RolloutService) BatchRunTasks(ctx context.Context, req *v1pb.BatchRunTasksRequest) (*v1pb.BatchRunTasksResponse, error) {
+	request := req
 	if len(request.Tasks) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The tasks in request cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "The tasks in request cannot be empty")
 	}
 	projectID, planID, _, err := common.GetProjectIDPlanIDMaybeStageID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %v not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %v not found", projectID)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -725,10 +726,10 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find plan for rollout"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find plan for rollout: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("rollout (plan) %v not found", planID))
+		return nil, connect.Errorf(connect.CodeNotFound, "rollout (plan) %v not found", planID)
 	}
 
 	issueN, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
@@ -737,7 +738,7 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 		PlanUID:    &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find issue: %v", err).WithCause(err)
 	}
 
 	// Parse requested task IDs and group by their environment
@@ -746,14 +747,14 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 	for _, task := range request.Tasks {
 		_, _, stageID, taskID, err := common.GetProjectIDPlanIDStageIDTaskID(task)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		environment := formatEnvironmentFromStageID(stageID)
 		taskEnvironments[environment] = append(taskEnvironments[environment], taskID)
 		taskIDsToRunMap[taskID] = true
 	}
 	if len(taskEnvironments) > 1 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("tasks should be in the same environment"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "tasks should be in the same environment")
 	}
 
 	// Get the environment for the tasks to run
@@ -766,20 +767,20 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 	// Get all tasks in the same environment
 	stageToRunTasks, err := s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID, Environment: &environmentToRun})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list tasks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list tasks: %v", err).WithCause(err)
 	}
 	if len(stageToRunTasks) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("No tasks to run in the stage"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "No tasks to run in the stage")
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	ok, err = s.canUserRunEnvironmentTasks(ctx, user, project, issueN, environmentToRun, plan.Creator)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check if the user can run tasks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check if the user can run tasks: %v", err).WithCause(err)
 	}
 	if !ok {
 		return nil, permissionDeniedError(ctx, errors.New("Not allowed to run tasks"))
@@ -789,16 +790,16 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 		return nil, err
 	}
 	if issueN == nil && review.IssueRequiredForRollout(project, plan) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot run the tasks because the project requires issue approval and the plan has no issue"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "cannot run the tasks because the project requires issue approval and the plan has no issue")
 	}
 	// Check if issue approval is required according to the project settings
 	if project.Setting.RequireIssueApproval && issueN != nil {
 		approved, err := utils.CheckIssueApprovedForPlan(issueN, plan)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check if the issue is approved"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check if the issue is approved: %v", err).WithCause(err)
 		}
 		if !approved {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot run the tasks because issue approval is required but the issue is not approved"))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "cannot run the tasks because issue approval is required but the issue is not approved")
 		}
 	}
 
@@ -808,7 +809,7 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 			continue
 		}
 		if task.Payload.GetSkipped() {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("task %d has been skipped and cannot be run", task.ID))
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "task %d has been skipped and cannot be run", task.ID)
 		}
 
 		create := &store.TaskRunMessage{
@@ -854,41 +855,41 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *connect.Request
 
 	if err := s.store.CreatePendingTaskRuns(ctx, user.Email, taskRunCreates...); err != nil {
 		if common.ErrorCode(err) == common.Conflict {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to create pending task runs, error %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create pending task runs, error %v", err)
 	}
 
 	// Tickle the pending task run scheduler.
 	bus.Tickle(s.bus.TaskRunPendingTickleChan)
 
-	return connect.NewResponse(&v1pb.BatchRunTasksResponse{}), nil
+	return &v1pb.BatchRunTasksResponse{}, nil
 }
 
 // BatchSkipTasks skips tasks in batch.
-func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *connect.Request[v1pb.BatchSkipTasksRequest]) (*connect.Response[v1pb.BatchSkipTasksResponse], error) {
-	request := req.Msg
+func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *v1pb.BatchSkipTasksRequest) (*v1pb.BatchSkipTasksResponse, error) {
+	request := req
 	// Reject empty input early. Without this guard the request would skip the
 	// task-parse loop, the environmentSet-based permission check, and arrive
 	// at a no-op store.BatchSkipTasks — but still run ResetPlanWebhookDelivery
 	// and signal the completion check, mutating dedup state for a request that
 	// did nothing. Mirrors the BatchRunTasks pattern.
 	if len(request.Tasks) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The tasks in request cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "The tasks in request cannot be empty")
 	}
 	projectID, planID, _, err := common.GetProjectIDPlanIDMaybeStageID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %v not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %v not found", projectID)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -897,10 +898,10 @@ func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *connect.Reques
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find plan for rollout"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find plan for rollout: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("rollout (plan) %v not found", planID))
+		return nil, connect.Errorf(connect.CodeNotFound, "rollout (plan) %v not found", planID)
 	}
 
 	issueN, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
@@ -909,12 +910,12 @@ func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *connect.Reques
 		PlanUID:    &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find issue: %v", err).WithCause(err)
 	}
 
 	tasks, err := s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, PlanID: &planID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list tasks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list tasks: %v", err).WithCause(err)
 	}
 
 	taskByID := make(map[int64]*store.TaskMessage)
@@ -924,18 +925,18 @@ func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *connect.Reques
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	var requestedTasks []*store.TaskMessage
 	environmentSet := map[string]struct{}{}
 	for _, task := range request.Tasks {
 		_, _, _, taskID, err := common.GetProjectIDPlanIDStageIDTaskID(task)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		taskMsg, ok := taskByID[taskID]
 		if !ok {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task %v not found in the rollout", taskID))
+			return nil, connect.Errorf(connect.CodeNotFound, "task %v not found in the rollout", taskID)
 		}
 		requestedTasks = append(requestedTasks, taskMsg)
 		environmentSet[taskMsg.Environment] = struct{}{}
@@ -944,7 +945,7 @@ func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *connect.Reques
 	for environment := range environmentSet {
 		ok, err = s.canUserRunEnvironmentTasks(ctx, user, project, issueN, environment, plan.Creator)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check if the user can skip tasks"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check if the user can skip tasks: %v", err).WithCause(err)
 		}
 		if !ok {
 			return nil, permissionDeniedError(ctx, errors.Errorf("not allowed to skip tasks in environment %q", environment))
@@ -961,18 +962,18 @@ func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *connect.Reques
 			taskUIDs = append(taskUIDs, task.ID)
 		default:
 			status := convertToTaskStatus(task.LatestTaskRunStatus, false)
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("task %d cannot be skipped in status %s", task.ID, status.String()))
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "task %d cannot be skipped in status %s", task.ID, status.String())
 		}
 	}
 	if len(taskUIDs) == 0 {
-		return connect.NewResponse(&v1pb.BatchSkipTasksResponse{}), nil
+		return &v1pb.BatchSkipTasksResponse{}, nil
 	}
 
 	if err := s.store.BatchSkipTasks(ctx, projectID, taskUIDs, request.Reason, user.Email); err != nil {
 		if common.ErrorCode(err) == common.Conflict {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to skip tasks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to skip tasks: %v", err).WithCause(err)
 	}
 
 	// Reset notification state so PIPELINE_COMPLETED can fire after skipping a
@@ -989,19 +990,19 @@ func (s *RolloutService) BatchSkipTasks(ctx context.Context, req *connect.Reques
 	// Signal to check if plan is complete and successful (may send PIPELINE_COMPLETED)
 	s.bus.PlanCompletionCheckChan <- bus.PlanRef{ProjectID: projectID, PlanID: planID}
 
-	return connect.NewResponse(&v1pb.BatchSkipTasksResponse{}), nil
+	return &v1pb.BatchSkipTasksResponse{}, nil
 }
 
 // BatchCancelTaskRuns cancels a list of task runs.
-func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.Request[v1pb.BatchCancelTaskRunsRequest]) (*connect.Response[v1pb.BatchCancelTaskRunsResponse], error) {
-	request := req.Msg
+func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *v1pb.BatchCancelTaskRunsRequest) (*v1pb.BatchCancelTaskRunsResponse, error) {
+	request := req
 	if len(request.TaskRuns) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("task runs cannot be empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "task runs cannot be empty")
 	}
 
 	projectID, planID, stageID, _, err := common.GetProjectIDPlanIDStageIDMaybeTaskID(request.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -1009,10 +1010,10 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %v not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %v not found", projectID)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -1021,10 +1022,10 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find plan for rollout"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find plan for rollout: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("rollout (plan) %v not found", planID))
+		return nil, connect.Errorf(connect.CodeNotFound, "rollout (plan) %v not found", planID)
 	}
 
 	issueN, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
@@ -1033,7 +1034,7 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		PlanUID:    &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find issue: %v", err).WithCause(err)
 	}
 
 	// Require every task run to name the parent's stage so the single permission
@@ -1042,23 +1043,23 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 	for _, taskRun := range request.TaskRuns {
 		_, _, taskRunStageID, _, taskRunID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(taskRun)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		if taskRunStageID != stageID {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run %v is not in the specified stage %v", taskRun, stageID))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "task run %v is not in the specified stage %v", taskRun, stageID)
 		}
 		taskRunIDs = append(taskRunIDs, taskRunID)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	environment := formatEnvironmentFromStageID(stageID)
 	ok, err = s.canUserCancelEnvironmentTaskRun(ctx, user, project, issueN, environment, plan.Creator)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check if the user can run tasks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check if the user can run tasks: %v", err).WithCause(err)
 	}
 	if !ok {
 		return nil, permissionDeniedError(ctx, errors.New("Not allowed to cancel tasks"))
@@ -1077,7 +1078,7 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		UIDs:        &taskRunIDs,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list task runs"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list task runs: %v", err).WithCause(err)
 	}
 	foundTaskRunIDs := make(map[int64]bool, len(taskRuns))
 	for _, taskRun := range taskRuns {
@@ -1085,7 +1086,7 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 	}
 	for _, taskRunID := range taskRunIDs {
 		if !foundTaskRunIDs[taskRunID] {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task run %v not found in stage %v", taskRunID, stageID))
+			return nil, connect.Errorf(connect.CodeNotFound, "task run %v not found in stage %v", taskRunID, stageID)
 		}
 	}
 
@@ -1095,12 +1096,12 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		case storepb.TaskRun_AVAILABLE:
 		case storepb.TaskRun_RUNNING:
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("taskRun %v is not pending, available or running", taskRun.ID))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "taskRun %v is not pending, available or running", taskRun.ID)
 		}
 	}
 
 	if err := s.store.BatchCancelTaskRuns(ctx, projectID, taskRunIDs); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to batch patch task run status to canceled"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to batch patch task run status to canceled: %v", err).WithCause(err)
 	}
 
 	// List again after the update: whatever is still RUNNING has started, possibly
@@ -1112,7 +1113,7 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 		Status:    new([]storepb.TaskRun_Status{storepb.TaskRun_RUNNING}),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list started task runs"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list started task runs: %v", err).WithCause(err)
 	}
 	for _, taskRun := range startedTaskRuns {
 		if cancelFunc, ok := s.bus.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: projectID, ID: taskRun.ID}); ok {
@@ -1126,14 +1127,14 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *connect.R
 
 	// Note: Don't signal plan completion - canceling is interrupting execution, not completing the plan
 
-	return connect.NewResponse(&v1pb.BatchCancelTaskRunsResponse{}), nil
+	return &v1pb.BatchCancelTaskRunsResponse{}, nil
 }
 
-func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connect.Request[v1pb.PreviewTaskRunRollbackRequest]) (*connect.Response[v1pb.PreviewTaskRunRollbackResponse], error) {
-	request := req.Msg
+func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *v1pb.PreviewTaskRunRollbackRequest) (*v1pb.PreviewTaskRunRollbackResponse, error) {
+	request := req
 	projectID, planID, _, taskUID, taskRunUID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get task run uid"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get task run uid: %v", err).WithCause(err)
 	}
 
 	plan, err := s.store.GetPlan(ctx, &store.FindPlanMessage{
@@ -1142,10 +1143,10 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 		UID:       &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get plan"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get plan: %v", err).WithCause(err)
 	}
 	if plan == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("plan %d not found in project %s", planID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "plan %d not found in project %s", planID, projectID)
 	}
 
 	taskRuns, err := s.store.ListTaskRuns(ctx, &store.FindTaskRunMessage{
@@ -1155,33 +1156,33 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 		PlanUID:   &planID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list task runs"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list task runs: %v", err).WithCause(err)
 	}
 	if len(taskRuns) == 0 {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task run %v not found", taskRunUID))
+		return nil, connect.Errorf(connect.CodeNotFound, "task run %v not found", taskRunUID)
 	}
 	if len(taskRuns) > 1 {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("found multiple task runs with the same uid %v", taskRunUID))
+		return nil, connect.Errorf(connect.CodeInternal, "found multiple task runs with the same uid %v", taskRunUID)
 	}
 
 	taskRun := taskRuns[0]
 
 	if taskRun.Status != storepb.TaskRun_DONE {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run %v is not done", taskRun.ID))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "task run %v is not done", taskRun.ID)
 	}
 
 	if taskRun.ResultProto == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run %v has no result", taskRun.ID))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "task run %v has no result", taskRun.ID)
 	}
 
 	if !taskRun.ResultProto.HasPriorBackup {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run %v has no rollback", taskRun.ID))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "task run %v has no rollback", taskRun.ID)
 	}
 
 	// Get backup detail from task run logs.
 	logs, err := s.store.ListTaskRunLogs(ctx, projectID, taskRunUID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list task run logs"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list task run logs: %v", err).WithCause(err)
 	}
 	var backupDetail *storepb.PriorBackupDetail
 	for _, log := range logs {
@@ -1191,33 +1192,33 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 		}
 	}
 	if backupDetail == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run %v has no backup detail in logs", taskRun.ID))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "task run %v has no backup detail in logs", taskRun.ID)
 	}
 
 	tasks, err := s.store.ListTasks(ctx, &store.TaskFind{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: projectID, ID: &taskUID, PlanID: &planID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get task"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get task: %v", err).WithCause(err)
 	}
 	if len(tasks) == 0 {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("task %d not found in plan %d", taskUID, planID))
+		return nil, connect.Errorf(connect.CodeNotFound, "task %d not found in plan %d", taskUID, planID)
 	}
 	task := tasks[0]
 
 	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &task.InstanceID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get instance"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance: %v", err).WithCause(err)
 	}
 
 	sheetSha256 := task.Payload.GetSheetSha256()
 	if sheetSha256 == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task %v has no sheet", task.ID))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "task %v has no sheet", task.ID)
 	}
 	sheet, err := s.store.GetSheetForProject(ctx, projectID, sheetSha256, true)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get sheet statements"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get sheet statements: %v", err).WithCause(err)
 	}
 	if sheet == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("sheet not found for task %v", task.ID))
+		return nil, connect.Errorf(connect.CodeNotFound, "sheet not found for task %v", task.ID)
 	}
 	statements := sheet.Statement
 
@@ -1225,14 +1226,14 @@ func (s *RolloutService) PreviewTaskRunRollback(ctx context.Context, req *connec
 	for _, item := range backupDetail.Items {
 		restore, err := generateRestoreSQL(ctx, instance.Metadata.GetEngine(), parser.Catalog(s.store, instance), store.IsObjectCaseSensitive(instance), statements, item)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to generate restore sql"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to generate restore sql: %v", err).WithCause(err)
 		}
 		results = append(results, restore)
 	}
 
-	return connect.NewResponse(&v1pb.PreviewTaskRunRollbackResponse{
+	return &v1pb.PreviewTaskRunRollbackResponse{
 		Statement: strings.Join(results, "\n"),
-	}), nil
+	}, nil
 }
 
 // generateRestoreSQL returns the SQL that restores the rows of a prior backup of script.

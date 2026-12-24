@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { getRunTokenBudget } from "../logic/tokenBudget";
 import { formatTokenLimit, parseTokenLimit } from "../logic/tokenLimit";
 import type { AgentChat } from "../logic/types";
-import { AgentActionGroup } from "./AgentActionGroup";
+import { AgentActionGroup, agentDecisionClassName } from "./AgentActionGroup";
 import { AgentErrorDetails } from "./AgentErrorDetails";
 import { AgentPrimaryAction } from "./AgentPrimaryAction";
 import {
@@ -219,7 +219,7 @@ function TokenBudgetStatus({
               <AgentActionGroup data-agent-token-budget-popover-actions>
                 <Button
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   appearance="outline"
                   disabled={pending}
                   onClick={() => handleOpenChange(false)}
@@ -228,7 +228,7 @@ function TokenBudgetStatus({
                 </Button>
                 <Button
                   size="md"
-                  className="h-auto min-h-9 min-w-0 max-w-full gap-2 py-1.5 whitespace-normal wrap-anywhere"
+                  className={agentDecisionClassName}
                   disabled={busy || invalid}
                   onClick={() => {
                     if (invalid || parsed === null) return;

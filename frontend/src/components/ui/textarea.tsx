@@ -8,8 +8,8 @@ const textareaVariants = cva(
   cn(
     "flex min-h-25 w-full rounded-xs border border-control-outline bg-transparent text-main transition-colors",
     "placeholder:text-control-placeholder",
-    "aria-invalid:border-error aria-invalid:focus:border-error",
-    "focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-1",
+    "aria-invalid:border-error",
+    "field-focus",
     "disabled:cursor-not-allowed disabled:bg-control-bg disabled:opacity-50"
   )
 );

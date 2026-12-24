@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -42,11 +42,11 @@ func NewAccessGrantService(store *store.Store, licenseService *enterprise.Licens
 }
 
 // GetAccessGrant gets an access grant by name.
-func (s *AccessGrantService) GetAccessGrant(ctx context.Context, request *connect.Request[v1pb.GetAccessGrantRequest]) (*connect.Response[v1pb.AccessGrant], error) {
-	req := request.Msg
+func (s *AccessGrantService) GetAccessGrant(ctx context.Context, request *v1pb.GetAccessGrantRequest) (*v1pb.AccessGrant, error) {
+	req := request
 	projectID, accessGrantID, err := common.GetProjectIDAccessGrantID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	grant, err := s.store.GetAccessGrant(ctx, &store.FindAccessGrantMessage{
@@ -55,21 +55,21 @@ func (s *AccessGrantService) GetAccessGrant(ctx context.Context, request *connec
 		ProjectID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get access grant: %v", err).WithCause(err)
 	}
 	if grant == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("access grant %q not found", req.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "access grant %q not found", req.Name)
 	}
 
-	return connect.NewResponse(convertToAccessGrant(grant)), nil
+	return convertToAccessGrant(grant), nil
 }
 
 // ListAccessGrants lists access grants in a project.
-func (s *AccessGrantService) ListAccessGrants(ctx context.Context, request *connect.Request[v1pb.ListAccessGrantsRequest]) (*connect.Response[v1pb.ListAccessGrantsResponse], error) {
-	req := request.Msg
+func (s *AccessGrantService) ListAccessGrants(ctx context.Context, request *v1pb.ListAccessGrantsRequest) (*v1pb.ListAccessGrantsResponse, error) {
+	req := request
 	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
@@ -92,27 +92,27 @@ func (s *AccessGrantService) ListAccessGrants(ctx context.Context, request *conn
 	if req.Filter != "" {
 		filterQ, err := store.GetListAccessGrantFilter(req.Filter)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		find.FilterQ = filterQ
 	}
 
 	orderByKeys, err := store.GetAccessGrantOrders(req.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.OrderByKeys = orderByKeys
 
 	grants, err := s.store.ListAccessGrants(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list access grants"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list access grants: %v", err).WithCause(err)
 	}
 
 	resp := &v1pb.ListAccessGrantsResponse{}
 	if len(grants) == limitPlusOne {
 		nextPageToken, err := offset.getNextPageToken()
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		resp.NextPageToken = nextPageToken
 		grants = grants[:offset.limit]
@@ -121,32 +121,32 @@ func (s *AccessGrantService) ListAccessGrants(ctx context.Context, request *conn
 		resp.AccessGrants = append(resp.AccessGrants, convertToAccessGrant(grant))
 	}
 
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 // CreateAccessGrant creates an access grant.
-func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *connect.Request[v1pb.CreateAccessGrantRequest]) (*connect.Response[v1pb.AccessGrant], error) {
+func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *v1pb.CreateAccessGrantRequest) (*v1pb.AccessGrant, error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_JIT); err != nil {
 		return nil, featureAccessError(err)
 	}
-	req := request.Msg
+	req := request
 	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	ag := req.AccessGrant
 	if ag == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("access_grant is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "access_grant is required")
 	}
 	if len(ag.Targets) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("targets is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "targets is required")
 	}
 	if ag.Query == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("query is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "query is required")
 	}
 	if ag.Reason == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("reason is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "reason is required")
 	}
 
 	// Validate every target before creating any access-grant or issue rows.
@@ -159,9 +159,9 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 		return nil, err
 	}
 	if ok, err := isReadOnlyStatementForAccessGrant(ctx, engine, ag.Query); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid query"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid query: %v", err).WithCause(err)
 	} else if !ok {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("only read-only statements are allowed in access grants"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "only read-only statements are allowed in access grants")
 	}
 
 	// Derive the creator from the authenticated caller. The client-supplied
@@ -169,7 +169,7 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 	// caller could forge grants and issues attributed to an arbitrary identity.
 	user, ok := GetUserFromContext(ctx)
 	if !ok || user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user not found")
 	}
 	creatorEmail := user.Email
 
@@ -178,30 +178,30 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 	switch exp := ag.Expiration.(type) {
 	case *v1pb.AccessGrant_ExpireTime:
 		if exp.ExpireTime == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("expire_time is required"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "expire_time is required")
 		}
 		expireTime = new(exp.ExpireTime.AsTime())
 	case *v1pb.AccessGrant_Ttl:
 		if exp.Ttl == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("ttl is required"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "ttl is required")
 		}
 		// Store the requested duration; expire_time will be computed at activation time.
 		requestedDuration = exp.Ttl
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("expiration (expire_time or ttl) is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "expiration (expire_time or ttl) is required")
 	}
 
 	// Enforce the workspace maximum request expiration cap on the requested access
 	// window, matching the request-role flow and the client-side cap.
 	workspaceProfileSetting, err := s.store.GetWorkspaceProfileSetting(ctx, workspaceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get workspace profile setting"))
+		return nil, connect.NewError(connect.CodeInternal, "failed to get workspace profile setting")
 	}
 	if maximumRequestExpiration := workspaceProfileSetting.GetMaximumRequestExpiration(); maximumRequestExpiration != nil {
 		maxExpireTime := time.Now().Add(maximumRequestExpiration.AsDuration())
 		if (expireTime != nil && expireTime.After(maxExpireTime)) ||
 			(requestedDuration != nil && requestedDuration.AsDuration() > maximumRequestExpiration.AsDuration()) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("expiration exceeds maximum access grant expiration %s", maximumRequestExpiration.AsDuration()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "expiration exceeds maximum access grant expiration %s", maximumRequestExpiration.AsDuration())
 		}
 	}
 
@@ -219,7 +219,7 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 	// a later rule edit cannot change whether this request waits for a person.
 	approval, riskLevel, err := review.EvaluateAccessGrantApproval(ctx, s.store, project, payload)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to evaluate the approval rules for this access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to evaluate the approval rules for this access grant: %v", err).WithCause(err)
 	}
 	if err := refuseUnattendedMCPAccessGrant(ctx, approval); err != nil {
 		return nil, err
@@ -233,7 +233,7 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 		Payload:    payload,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create access grant: %v", err).WithCause(err)
 	}
 
 	issue, err := s.store.CreateIssue(ctx, &store.IssueMessage{
@@ -249,7 +249,7 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 		},
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create issue"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create issue: %v", err).WithCause(err)
 	}
 
 	grant.Payload.IssueId = int64(issue.UID)
@@ -257,12 +257,12 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 		Payload: grant.Payload,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update access grant payload"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to update access grant payload: %v", err).WithCause(err)
 	}
 
 	issue, err = startIssueWorkflow(ctx, s.store, s.webhookManager, s.licenseService, s.bus, project, creatorEmail, creatorEmail, issue)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	// A saved finding emits no approval event, so notify the approvers here.
 	review.NotifyApprovalRequested(ctx, s.store, s.webhookManager, issue, project)
@@ -272,11 +272,11 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 			ID:        &grant.ID,
 		})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get access grant %v", grant.ID))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get access grant %v: %v", grant.ID, err).WithCause(err)
 		}
 	}
 
-	return connect.NewResponse(convertToAccessGrant(grant)), nil
+	return convertToAccessGrant(grant), nil
 }
 
 // refuseUnattendedMCPAccessGrant refuses an MCP session's request that would
@@ -284,7 +284,7 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *con
 func refuseUnattendedMCPAccessGrant(ctx context.Context, approval *storepb.IssuePayloadApproval) error {
 	approved, err := utils.CheckApprovalApproved(approval)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to check the approval finding"))
+		return connect.Errorf(connect.CodeInternal, "failed to check the approval finding: %v", err).WithCause(err)
 	}
 	if !approved || !mcpSession(ctx) {
 		return nil
@@ -302,9 +302,9 @@ func refuseAccessGrantWithoutJIT(project *store.ProjectMessage) error {
 	if project.Setting.GetAllowJustInTimeAccess() {
 		return nil
 	}
-	return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf(
+	return connect.Errorf(connect.CodeFailedPrecondition,
 		`just-in-time access is off for project %q, so an access grant there would not apply; `+
-			`a project owner can turn on "Allow access grants" in the project settings`, project.ResourceID))
+			`a project owner can turn on "Allow access grants" in the project settings`, project.ResourceID)
 }
 
 // validateAccessGrantTargets returns the project and the engine of the first target.
@@ -314,31 +314,31 @@ func (s *AccessGrantService) validateAccessGrantTargets(ctx context.Context, pro
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, 0, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %q", projectID))
+		return nil, 0, connect.Errorf(connect.CodeInternal, "failed to get project %q: %v", projectID, err).WithCause(err)
 	}
 	if project == nil || project.Deleted {
-		return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, 0, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 
 	databases, err := listDatabasesByName(ctx, s.store, targets, false)
 	if err != nil {
-		return nil, 0, connect.NewError(connect.CodeInternal, err)
+		return nil, 0, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	var engine storepb.Engine
 	for i, target := range targets {
 		targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target)
 		if err != nil {
-			return nil, 0, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid target %q", target))
+			return nil, 0, connect.Errorf(connect.CodeInvalidArgument, "invalid target %q: %v", target, err).WithCause(err)
 		}
 		if targetProjectID != nil && *targetProjectID != projectID {
-			return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", target, projectID))
+			return nil, 0, connect.Errorf(connect.CodeNotFound, "database %q not found in project %q", target, projectID)
 		}
 		database := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseName}]
 		if database == nil || database.ProjectID != projectID {
-			return nil, 0, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found in project %q", target, projectID))
+			return nil, 0, connect.Errorf(connect.CodeNotFound, "database %q not found in project %q", target, projectID)
 		}
 		if validateInstanceOwner(targetProjectID, instanceID, database.InstanceProjectID) != nil {
-			return nil, 0, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("target %q is not canonical for its instance", target))
+			return nil, 0, connect.Errorf(connect.CodeInvalidArgument, "target %q is not canonical for its instance", target)
 		}
 		if i == 0 {
 			engine = database.Engine
@@ -348,23 +348,23 @@ func (s *AccessGrantService) validateAccessGrantTargets(ctx context.Context, pro
 }
 
 // ActivateAccessGrant activates a pending access grant.
-func (s *AccessGrantService) ActivateAccessGrant(ctx context.Context, request *connect.Request[v1pb.ActivateAccessGrantRequest]) (*connect.Response[v1pb.AccessGrant], error) {
+func (s *AccessGrantService) ActivateAccessGrant(ctx context.Context, request *v1pb.ActivateAccessGrantRequest) (*v1pb.AccessGrant, error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_JIT); err != nil {
 		return nil, featureAccessError(err)
 	}
 
-	grant, err := activateAccessGrant(ctx, s.store, request.Msg.Name, false /* do not refresh expire time */)
+	grant, err := activateAccessGrant(ctx, s.store, request.Name, false /* do not refresh expire time */)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get access grant: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(convertToAccessGrant(grant)), nil
+	return convertToAccessGrant(grant), nil
 }
 
 func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantName string, refreshExpireTime bool) (*store.AccessGrantMessage, error) {
 	projectID, accessGrantID, err := common.GetProjectIDAccessGrantID(accessGrantName)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	grant, err := stores.GetAccessGrant(ctx, &store.FindAccessGrantMessage{
@@ -373,10 +373,10 @@ func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantNa
 		ProjectID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get access grant: %v", err).WithCause(err)
 	}
 	if grant == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("access grant %q not found", accessGrantName))
+		return nil, connect.Errorf(connect.CodeNotFound, "access grant %q not found", accessGrantName)
 	}
 
 	update := &store.UpdateAccessGrantMessage{
@@ -390,21 +390,21 @@ func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantNa
 
 	updated, err := stores.UpdateAccessGrant(ctx, accessGrantID, update)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to activate access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to activate access grant: %v", err).WithCause(err)
 	}
 
 	return updated, nil
 }
 
 // RevokeAccessGrant revokes an active access grant.
-func (s *AccessGrantService) RevokeAccessGrant(ctx context.Context, request *connect.Request[v1pb.RevokeAccessGrantRequest]) (*connect.Response[v1pb.AccessGrant], error) {
+func (s *AccessGrantService) RevokeAccessGrant(ctx context.Context, request *v1pb.RevokeAccessGrantRequest) (*v1pb.AccessGrant, error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_JIT); err != nil {
 		return nil, featureAccessError(err)
 	}
-	req := request.Msg
+	req := request
 	projectID, accessGrantID, err := common.GetProjectIDAccessGrantID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	grant, err := s.store.GetAccessGrant(ctx, &store.FindAccessGrantMessage{
@@ -413,36 +413,36 @@ func (s *AccessGrantService) RevokeAccessGrant(ctx context.Context, request *con
 		ProjectID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get access grant: %v", err).WithCause(err)
 	}
 	if grant == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("access grant %q not found", req.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "access grant %q not found", req.Name)
 	}
 	if grant.Status != storepb.AccessGrant_ACTIVE {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("access grant %q is not in ACTIVE status", req.Name))
+		return nil, connect.Errorf(connect.CodeFailedPrecondition, "access grant %q is not in ACTIVE status", req.Name)
 	}
 
 	updated, err := s.store.UpdateAccessGrant(ctx, accessGrantID, &store.UpdateAccessGrantMessage{
 		Status: new(storepb.AccessGrant_REVOKED),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to revoke access grant"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to revoke access grant: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(convertToAccessGrant(updated)), nil
+	return convertToAccessGrant(updated), nil
 }
 
 // SearchMyAccessGrants searches access grants created by the caller.
-func (s *AccessGrantService) SearchMyAccessGrants(ctx context.Context, request *connect.Request[v1pb.SearchMyAccessGrantsRequest]) (*connect.Response[v1pb.SearchMyAccessGrantsResponse], error) {
-	req := request.Msg
+func (s *AccessGrantService) SearchMyAccessGrants(ctx context.Context, request *v1pb.SearchMyAccessGrantsRequest) (*v1pb.SearchMyAccessGrantsResponse, error) {
+	req := request
 	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok || user == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, "user not found")
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
@@ -466,27 +466,27 @@ func (s *AccessGrantService) SearchMyAccessGrants(ctx context.Context, request *
 	if req.Filter != "" {
 		filterQ, err := store.GetListAccessGrantFilter(req.Filter)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		find.FilterQ = filterQ
 	}
 
 	orderByKeys, err := store.GetAccessGrantOrders(req.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.OrderByKeys = orderByKeys
 
 	grants, err := s.store.ListAccessGrants(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to search access grants"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to search access grants: %v", err).WithCause(err)
 	}
 
 	resp := &v1pb.SearchMyAccessGrantsResponse{}
 	if len(grants) == limitPlusOne {
 		nextPageToken, err := offset.getNextPageToken()
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		resp.NextPageToken = nextPageToken
 		grants = grants[:offset.limit]
@@ -495,7 +495,7 @@ func (s *AccessGrantService) SearchMyAccessGrants(ctx context.Context, request *
 		resp.AccessGrants = append(resp.AccessGrants, convertToAccessGrant(grant))
 	}
 
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 func convertToAccessGrant(msg *store.AccessGrantMessage) *v1pb.AccessGrant {

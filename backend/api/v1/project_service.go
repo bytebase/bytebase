@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/cel-go/cel"
 	celast "github.com/google/cel-go/common/ast"
 	"github.com/gosimple/slug"
@@ -66,8 +66,8 @@ func NewProjectService(
 }
 
 // GetProject gets a project.
-func (s *ProjectService) GetProject(ctx context.Context, req *connect.Request[v1pb.GetProjectRequest]) (*connect.Response[v1pb.Project], error) {
-	project, err := s.getProjectMessage(ctx, req.Msg.Name)
+func (s *ProjectService) GetProject(ctx context.Context, req *v1pb.GetProjectRequest) (*v1pb.Project, error) {
+	project, err := s.getProjectMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -75,9 +75,9 @@ func (s *ProjectService) GetProject(ctx context.Context, req *connect.Request[v1
 }
 
 // BatchGetProjects gets projects in batch.
-func (s *ProjectService) BatchGetProjects(ctx context.Context, req *connect.Request[v1pb.BatchGetProjectsRequest]) (*connect.Response[v1pb.BatchGetProjectsResponse], error) {
+func (s *ProjectService) BatchGetProjects(ctx context.Context, req *v1pb.BatchGetProjectsRequest) (*v1pb.BatchGetProjectsResponse, error) {
 	var projects []*store.ProjectMessage
-	for _, name := range req.Msg.Names {
+	for _, name := range req.Names {
 		project, err := s.getProjectMessage(ctx, name)
 		if err != nil {
 			return nil, err
@@ -88,14 +88,14 @@ func (s *ProjectService) BatchGetProjects(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1pb.BatchGetProjectsResponse{Projects: v1Projects}), nil
+	return &v1pb.BatchGetProjectsResponse{Projects: v1Projects}, nil
 }
 
 // ListProjects lists all projects.
-func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[v1pb.ListProjectsRequest]) (*connect.Response[v1pb.ListProjectsResponse], error) {
+func (s *ProjectService) ListProjects(ctx context.Context, req *v1pb.ListProjectsRequest) (*v1pb.ListProjectsResponse, error) {
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.PageToken,
-		limit:   int(req.Msg.PageSize),
+		token:   req.PageToken,
+		limit:   int(req.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -105,32 +105,32 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 
 	find := &store.FindProjectMessage{
 		Workspace:   common.GetWorkspaceIDFromContext(ctx),
-		ShowDeleted: req.Msg.ShowDeleted,
+		ShowDeleted: req.ShowDeleted,
 		Limit:       &limitPlusOne,
 		Offset:      &offset.offset,
 	}
-	filterQ, err := store.GetListProjectFilter(common.GetWorkspaceIDFromContext(ctx), req.Msg.Filter)
+	filterQ, err := store.GetListProjectFilter(common.GetWorkspaceIDFromContext(ctx), req.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.FilterQ = filterQ
 
-	orderByKeys, err := store.GetProjectOrders(req.Msg.OrderBy)
+	orderByKeys, err := store.GetProjectOrders(req.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.OrderByKeys = orderByKeys
 
 	projects, err := s.store.ListProjects(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	nextPageToken := ""
 	if len(projects) == limitPlusOne {
 		projects = projects[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to marshal next page token: %v", err).WithCause(err)
 		}
 	}
 
@@ -138,10 +138,10 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1pb.ListProjectsResponse{
+	return &v1pb.ListProjectsResponse{
 		Projects:      v1Projects,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // mcpProjects returns the projects the workspace limits MCP to, and whether it
@@ -150,7 +150,7 @@ func (s *ProjectService) ListProjects(ctx context.Context, req *connect.Request[
 func (s *ProjectService) mcpProjects(ctx context.Context, user *store.UserMessage) ([]string, bool, error) {
 	settings, err := s.store.GetMCPSettings(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to read the MCP setting"))
+		return nil, false, connect.Errorf(connect.CodeInternal, "failed to read the MCP setting: %v", err).WithCause(err)
 	}
 	if store.MCPMode(settings) == storepb.MCPSetting_CAPABILITY_UNSPECIFIED {
 		return nil, true, nil
@@ -161,7 +161,7 @@ func (s *ProjectService) mcpProjects(ctx context.Context, user *store.UserMessag
 	}
 	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), projects)
 	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
+		return nil, false, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 	}
 	var visible []string
 	for _, project := range projects {
@@ -173,15 +173,15 @@ func (s *ProjectService) mcpProjects(ctx context.Context, user *store.UserMessag
 }
 
 // SearchProjects searches all projects on which the user has bb.projects.get permission.
-func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Request[v1pb.SearchProjectsRequest]) (*connect.Response[v1pb.SearchProjectsResponse], error) {
+func (s *ProjectService) SearchProjects(ctx context.Context, req *v1pb.SearchProjectsRequest) (*v1pb.SearchProjectsResponse, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.PageToken,
-		limit:   int(req.Msg.PageSize),
+		token:   req.PageToken,
+		limit:   int(req.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -191,43 +191,43 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 
 	find := &store.FindProjectMessage{
 		Workspace:   common.GetWorkspaceIDFromContext(ctx),
-		ShowDeleted: req.Msg.ShowDeleted,
+		ShowDeleted: req.ShowDeleted,
 		Limit:       &limitPlusOne,
 		Offset:      &offset.offset,
 	}
-	filterQ, err := store.GetListProjectFilter(common.GetWorkspaceIDFromContext(ctx), req.Msg.Filter)
+	filterQ, err := store.GetListProjectFilter(common.GetWorkspaceIDFromContext(ctx), req.Filter)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.FilterQ = filterQ
-	if req.Msg.McpOnly {
+	if req.McpOnly {
 		projects, limited, err := s.mcpProjects(ctx, user)
 		if err != nil {
 			return nil, err
 		}
 		// The store takes no IDs as every project.
 		if limited && len(projects) == 0 {
-			return connect.NewResponse(&v1pb.SearchProjectsResponse{}), nil
+			return &v1pb.SearchProjectsResponse{}, nil
 		}
 		find.ResourceIDs = projects
 	}
 
-	orderByKeys, err := store.GetProjectOrders(req.Msg.OrderBy)
+	orderByKeys, err := store.GetProjectOrders(req.OrderBy)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	find.OrderByKeys = orderByKeys
 
 	projects, err := s.store.ListProjects(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	nextPageToken := ""
 	if len(projects) == limitPlusOne {
 		projects = projects[:offset.limit]
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to marshal next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to marshal next page token: %v", err).WithCause(err)
 		}
 	}
 
@@ -237,7 +237,7 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 	}
 	granted, err := s.iamManager.GetProjectsWithPermission(ctx, permission.ProjectsGet, user, common.GetWorkspaceIDFromContext(ctx), projectIDs)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check permission"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check permission: %v", err).WithCause(err)
 	}
 
 	projects = slices.DeleteFunc(projects, func(p *store.ProjectMessage) bool { return !granted[p.ResourceID] })
@@ -245,33 +245,33 @@ func (s *ProjectService) SearchProjects(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&v1pb.SearchProjectsResponse{
+	return &v1pb.SearchProjectsResponse{
 		Projects:      v1Projects,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
 // CreateProject creates a project.
-func (s *ProjectService) CreateProject(ctx context.Context, req *connect.Request[v1pb.CreateProjectRequest]) (*connect.Response[v1pb.Project], error) {
-	if !common.IsValidResourceID(req.Msg.ProjectId) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid project ID %v", req.Msg.ProjectId))
+func (s *ProjectService) CreateProject(ctx context.Context, req *v1pb.CreateProjectRequest) (*v1pb.Project, error) {
+	if !common.IsValidResourceID(req.ProjectId) {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid project ID %v", req.ProjectId)
 	}
-	if req.Msg.ProjectId == "default" || strings.HasPrefix(req.Msg.ProjectId, "default-") {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project ID %q is reserved", req.Msg.ProjectId))
-	}
-
-	if req.Msg.Project != nil && req.Msg.Project.Labels != nil {
-		if err := validateLabels(req.Msg.Project.Labels); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
-		}
-	}
-	if req.Msg.Project != nil {
-		if err := validateIssueLabels(req.Msg.Project.IssueLabels); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
-		}
+	if req.ProjectId == "default" || strings.HasPrefix(req.ProjectId, "default-") {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "project ID %q is reserved", req.ProjectId)
 	}
 
-	projectMessage := convertToProjectMessage(req.Msg.ProjectId, req.Msg.Project)
+	if req.Project != nil && req.Project.Labels != nil {
+		if err := validateLabels(req.Project.Labels); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+	}
+	if req.Project != nil {
+		if err := validateIssueLabels(req.Project.IssueLabels); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+	}
+
+	projectMessage := convertToProjectMessage(req.ProjectId, req.Project)
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	projectMessage.Workspace = workspaceID
@@ -286,7 +286,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, req *connect.Request
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	project, err := s.store.CreateProject(ctx,
 		projectMessage,
@@ -294,43 +294,43 @@ func (s *ProjectService) CreateProject(ctx context.Context, req *connect.Request
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("project ID %q already exists", req.Msg.ProjectId))
+			return nil, connect.Errorf(connect.CodeAlreadyExists, "project ID %q already exists", req.ProjectId)
 		}
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return s.projectResponse(ctx, project)
 }
 
 // UpdateProject updates a project.
-func (s *ProjectService) UpdateProject(ctx context.Context, req *connect.Request[v1pb.UpdateProjectRequest]) (*connect.Response[v1pb.Project], error) {
-	if req.Msg.Project == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("project must be set"))
+func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProjectRequest) (*v1pb.Project, error) {
+	if req.Project == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "project must be set")
 	}
-	if req.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask must be set"))
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
 	}
 
-	project, err := s.getProjectMessage(ctx, req.Msg.Project.Name)
+	project, err := s.getProjectMessage(ctx, req.Project.Name)
 	if err != nil {
-		if connect.CodeOf(err) == connect.CodeNotFound && req.Msg.AllowMissing {
+		if connect.CodeOf(err) == connect.CodeNotFound && req.AllowMissing {
 			// When allow_missing is true and project doesn't exist, create a new one
-			projectID, perr := common.GetProjectID(req.Msg.Project.Name)
+			projectID, perr := common.GetProjectID(req.Project.Name)
 			if perr != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, perr)
+				return nil, connect.NewError(connect.CodeInvalidArgument, perr.Error()).WithCause(perr)
 			}
 
-			return s.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
-				Project:   req.Msg.Project,
+			return s.CreateProject(ctx, &v1pb.CreateProjectRequest{
+				Project:   req.Project,
 				ProjectId: projectID,
-			}))
+			})
 		}
 		return nil, err
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q has been deleted", req.Msg.Project.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q has been deleted", req.Project.Name)
 	}
 	if common.IsDefaultProject(project.Workspace, project.ResourceID) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("default project cannot be updated"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "default project cannot be updated")
 	}
 
 	patch := &store.UpdateProjectMessage{
@@ -339,33 +339,33 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *connect.Request
 	}
 
 	projectSettings := proto.CloneOf(project.Setting)
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "title":
-			patch.Title = &req.Msg.Project.Title
+			patch.Title = &req.Project.Title
 		case "data_classification_config_id":
 			setting, err := s.store.GetDataClassificationSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get data classification setting"))
+				return nil, connect.NewError(connect.CodeInternal, "failed to get data classification setting")
 			}
 			existConfig := false
 			for _, config := range setting.Configs {
-				if config.Id == req.Msg.Project.DataClassificationConfigId {
+				if config.Id == req.Project.DataClassificationConfigId {
 					existConfig = true
 					break
 				}
 			}
 			if !existConfig {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("data classification %s not exists", req.Msg.Project.DataClassificationConfigId))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "data classification %s not exists", req.Project.DataClassificationConfigId)
 			}
-			projectSettings.DataClassificationConfigId = req.Msg.Project.DataClassificationConfigId
+			projectSettings.DataClassificationConfigId = req.Project.DataClassificationConfigId
 			patch.Setting = projectSettings
 		case "issue_labels":
-			if err := validateIssueLabels(req.Msg.Project.IssueLabels); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			if err := validateIssueLabels(req.Project.IssueLabels); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
 			var issueLabels []*storepb.Label
-			for _, label := range req.Msg.Project.IssueLabels {
+			for _, label := range req.Project.IssueLabels {
 				issueLabels = append(issueLabels, &storepb.Label{
 					Value: label.Value,
 					Color: label.Color,
@@ -375,52 +375,52 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *connect.Request
 			projectSettings.IssueLabels = issueLabels
 			patch.Setting = projectSettings
 		case "force_issue_labels":
-			projectSettings.ForceIssueLabels = req.Msg.Project.ForceIssueLabels
+			projectSettings.ForceIssueLabels = req.Project.ForceIssueLabels
 			patch.Setting = projectSettings
 		case "enforce_issue_title":
-			projectSettings.EnforceIssueTitle = req.Msg.Project.EnforceIssueTitle
+			projectSettings.EnforceIssueTitle = req.Project.EnforceIssueTitle
 			patch.Setting = projectSettings
 		case "enforce_sql_review":
-			projectSettings.EnforceSqlReview = req.Msg.Project.EnforceSqlReview
+			projectSettings.EnforceSqlReview = req.Project.EnforceSqlReview
 			patch.Setting = projectSettings
 		case "postgres_database_tenant_mode":
-			projectSettings.PostgresDatabaseTenantMode = req.Msg.Project.PostgresDatabaseTenantMode
+			projectSettings.PostgresDatabaseTenantMode = req.Project.PostgresDatabaseTenantMode
 			patch.Setting = projectSettings
 		case "allow_self_approval":
-			projectSettings.AllowSelfApproval = req.Msg.Project.AllowSelfApproval
+			projectSettings.AllowSelfApproval = req.Project.AllowSelfApproval
 			patch.Setting = projectSettings
 		case "execution_retry_policy":
-			projectSettings.ExecutionRetryPolicy = convertToStoreExecutionRetryPolicy(req.Msg.Project.ExecutionRetryPolicy)
+			projectSettings.ExecutionRetryPolicy = convertToStoreExecutionRetryPolicy(req.Project.ExecutionRetryPolicy)
 			patch.Setting = projectSettings
 		case "ci_sampling_size":
-			projectSettings.CiSamplingSize = req.Msg.Project.CiSamplingSize
+			projectSettings.CiSamplingSize = req.Project.CiSamplingSize
 			patch.Setting = projectSettings
 		case "parallel_tasks_per_rollout":
-			projectSettings.ParallelTasksPerRollout = req.Msg.Project.ParallelTasksPerRollout
+			projectSettings.ParallelTasksPerRollout = req.Project.ParallelTasksPerRollout
 			patch.Setting = projectSettings
 		case "require_issue_approval":
-			projectSettings.RequireIssueApproval = req.Msg.Project.RequireIssueApproval
+			projectSettings.RequireIssueApproval = req.Project.RequireIssueApproval
 			patch.Setting = projectSettings
 		case "require_plan_check_no_error":
-			projectSettings.RequirePlanCheckNoError = req.Msg.Project.RequirePlanCheckNoError
+			projectSettings.RequirePlanCheckNoError = req.Project.RequirePlanCheckNoError
 			patch.Setting = projectSettings
 		case "allow_request_role":
-			projectSettings.AllowRequestRole = req.Msg.Project.AllowRequestRole
+			projectSettings.AllowRequestRole = req.Project.AllowRequestRole
 			patch.Setting = projectSettings
 		case "allow_just_in_time_access":
-			projectSettings.AllowJustInTimeAccess = req.Msg.Project.AllowJustInTimeAccess
+			projectSettings.AllowJustInTimeAccess = req.Project.AllowJustInTimeAccess
 			patch.Setting = projectSettings
 		case "allow_last_plan_editor_approval":
-			projectSettings.AllowLastPlanEditorApproval = req.Msg.Project.AllowLastPlanEditorApproval
+			projectSettings.AllowLastPlanEditorApproval = req.Project.AllowLastPlanEditorApproval
 			patch.Setting = projectSettings
 		case "labels":
-			if err := validateLabels(req.Msg.Project.Labels); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			if err := validateLabels(req.Project.Labels); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
-			projectSettings.Labels = req.Msg.Project.Labels
+			projectSettings.Labels = req.Project.Labels
 			patch.Setting = projectSettings
 		case "export_setting":
-			rawURL := strings.TrimSpace(req.Msg.Project.GetExportSetting().GetSharepoint().GetUrl())
+			rawURL := strings.TrimSpace(req.Project.GetExportSetting().GetSharepoint().GetUrl())
 			if rawURL == "" {
 				projectSettings.ExportSetting = nil
 			} else {
@@ -434,16 +434,16 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *connect.Request
 			}
 			patch.Setting = projectSettings
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf(`unsupport update_mask "%s"`, path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, `unsupport update_mask "%s"`, path)
 		}
 	}
 
 	if err := s.store.UpdateProjects(ctx, patch); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &patch.ResourceID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return s.projectResponse(ctx, project)
 }
@@ -454,7 +454,7 @@ func (s *ProjectService) resolveSharePointDestination(ctx context.Context, works
 	}
 	setting, err := s.store.GetExportSetting(ctx, workspaceID)
 	if err != nil {
-		return "", connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get export setting"))
+		return "", connect.Errorf(connect.CodeInternal, "failed to get export setting: %v", err).WithCause(err)
 	}
 	newClient := s.newSharePointClient
 	if newClient == nil {
@@ -469,10 +469,10 @@ func (s *ProjectService) resolveSharePointDestination(ctx context.Context, works
 func resolveSharePointURL(ctx context.Context, rawURL string, setting *storepb.SharePointSetting, newClient func(sharepoint.Config) (sharepoint.Client, error)) (string, error) {
 	canonicalURL, err := sharepoint.NormalizeURL(rawURL)
 	if err != nil {
-		return "", connect.NewError(connect.CodeInvalidArgument, err)
+		return "", connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	if setting.GetTenantId() == "" || setting.GetClientId() == "" || setting.GetClientSecret() == "" {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("SharePoint is not configured for this workspace"))
+		return "", connect.NewError(connect.CodeFailedPrecondition, "SharePoint is not configured for this workspace")
 	}
 	client, err := newClient(sharepoint.Config{
 		TenantID:     setting.GetTenantId(),
@@ -480,58 +480,58 @@ func resolveSharePointURL(ctx context.Context, rawURL string, setting *storepb.S
 		ClientSecret: setting.GetClientSecret(),
 	})
 	if err != nil {
-		return "", connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create SharePoint client"))
+		return "", connect.Errorf(connect.CodeInternal, "failed to create SharePoint client: %v", err).WithCause(err)
 	}
 	if _, err := client.Resolve(ctx, canonicalURL); err != nil {
 		switch {
 		case errors.Is(err, sharepoint.ErrNotFoundOrNoAccess):
-			return "", connect.NewError(connect.CodeFailedPrecondition, sharepoint.ErrNotFoundOrNoAccess)
+			return "", connect.NewError(connect.CodeFailedPrecondition, sharepoint.ErrNotFoundOrNoAccess.Error()).WithCause(sharepoint.ErrNotFoundOrNoAccess)
 		case errors.Is(err, sharepoint.ErrCredential):
-			return "", connect.NewError(connect.CodeFailedPrecondition, sharepoint.ErrCredential)
+			return "", connect.NewError(connect.CodeFailedPrecondition, sharepoint.ErrCredential.Error()).WithCause(sharepoint.ErrCredential)
 		default:
-			return "", connect.NewError(connect.CodeUnavailable, errors.Wrap(err, "failed to resolve the SharePoint destination"))
+			return "", connect.Errorf(connect.CodeUnavailable, "failed to resolve the SharePoint destination: %v", err).WithCause(err)
 		}
 	}
 	return canonicalURL, nil
 }
 
 // DeleteProject deletes a project.
-func (s *ProjectService) DeleteProject(ctx context.Context, req *connect.Request[v1pb.DeleteProjectRequest]) (*connect.Response[emptypb.Empty], error) {
-	project, err := s.getProjectMessage(ctx, req.Msg.Name)
+func (s *ProjectService) DeleteProject(ctx context.Context, req *v1pb.DeleteProjectRequest) (*emptypb.Empty, error) {
+	project, err := s.getProjectMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
 
 	// Handle purge (hard delete)
-	if req.Msg.Purge {
+	if req.Purge {
 		if common.IsDefaultProject(project.Workspace, project.ResourceID) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("default project cannot be purged"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "default project cannot be purged")
 		}
 		if !project.Deleted {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("project %q must be archived before it can be deleted", req.Msg.Name))
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "project %q must be archived before it can be deleted", req.Name)
 		}
 
 		if s.sampleManager != nil {
 			if err := s.sampleManager.HandleProjectPurge(ctx, project.Workspace, project.ResourceID); err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to clean up sample project"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to clean up sample project: %v", err).WithCause(err)
 			}
 		}
 
 		// Permanently delete the project and all related resources (moves databases to default project)
 		if err := s.store.DeleteProjects(ctx, project.Workspace, project.ResourceID); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to purge project"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to purge project: %v", err).WithCause(err)
 		}
 
-		return connect.NewResponse(&emptypb.Empty{}), nil
+		return &emptypb.Empty{}, nil
 	}
 
 	// Regular soft delete (archive) flow
 	if common.IsDefaultProject(project.Workspace, project.ResourceID) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("default project cannot be deleted"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "default project cannot be deleted")
 	}
 	// Idempotent: if already deleted, return success
 	if project.Deleted {
-		return connect.NewResponse(&emptypb.Empty{}), nil
+		return &emptypb.Empty{}, nil
 	}
 
 	// For archive (soft delete), just mark the project as deleted without touching databases or issues
@@ -540,15 +540,15 @@ func (s *ProjectService) DeleteProject(ctx context.Context, req *connect.Request
 		Workspace:  project.Workspace,
 		Delete:     &deletePatch,
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // UndeleteProject undeletes a project.
-func (s *ProjectService) UndeleteProject(ctx context.Context, req *connect.Request[v1pb.UndeleteProjectRequest]) (*connect.Response[v1pb.Project], error) {
-	project, err := s.getProjectMessage(ctx, req.Msg.Name)
+func (s *ProjectService) UndeleteProject(ctx context.Context, req *v1pb.UndeleteProjectRequest) (*v1pb.Project, error) {
+	project, err := s.getProjectMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -562,38 +562,38 @@ func (s *ProjectService) UndeleteProject(ctx context.Context, req *connect.Reque
 		Workspace:  project.Workspace,
 		Delete:     &undeletePatch,
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &project.ResourceID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return s.projectResponse(ctx, project)
 }
 
 // BatchDeleteProjects deletes multiple projects in batch.
-func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *connect.Request[v1pb.BatchDeleteProjectsRequest]) (*connect.Response[emptypb.Empty], error) {
-	if len(request.Msg.Names) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("names cannot be empty"))
+func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *v1pb.BatchDeleteProjectsRequest) (*emptypb.Empty, error) {
+	if len(request.Names) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "names cannot be empty")
 	}
 
 	// Handle purge (hard delete)
-	if request.Msg.Purge {
+	if request.Purge {
 		var projectsToPurge []*store.ProjectMessage
-		for _, name := range request.Msg.Names {
+		for _, name := range request.Names {
 			project, err := s.getProjectMessage(ctx, name)
 			if err != nil {
 				return nil, err
 			}
 			if common.IsDefaultProject(project.Workspace, project.ResourceID) {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("default project cannot be purged"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "default project cannot be purged")
 			}
 			projectsToPurge = append(projectsToPurge, project)
 		}
 
 		for _, project := range projectsToPurge {
 			if !project.Deleted {
-				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("project %q must be archived before it can be deleted", project.GetName()))
+				return nil, connect.Errorf(connect.CodeFailedPrecondition, "project %q must be archived before it can be deleted", project.GetName())
 			}
 		}
 
@@ -605,7 +605,7 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *conne
 		for _, project := range projectsToPurge {
 			if s.sampleManager != nil {
 				if err := s.sampleManager.HandleProjectPurge(ctx, project.Workspace, project.ResourceID); err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to clean up sample project %q", project.Title))
+					return nil, connect.Errorf(connect.CodeInternal, "failed to clean up sample project %q: %v", project.Title, err).WithCause(err)
 				}
 			}
 			resourceIDs = append(resourceIDs, project.ResourceID)
@@ -615,21 +615,21 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *conne
 		// default project), so a failure partway leaves every project intact
 		// instead of irreversibly purging the ones already reached.
 		if err := s.store.DeleteProjects(ctx, common.GetWorkspaceIDFromContext(ctx), resourceIDs...); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to purge projects"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to purge projects: %v", err).WithCause(err)
 		}
-		return connect.NewResponse(&emptypb.Empty{}), nil
+		return &emptypb.Empty{}, nil
 	}
 
 	// Regular soft delete (archive) flow
 	// Phase 1: Load all projects and check permissions
 	var projects []*store.ProjectMessage
-	for _, name := range request.Msg.Names {
+	for _, name := range request.Names {
 		project, err := s.getProjectMessage(ctx, name)
 		if err != nil {
 			return nil, err
 		}
 		if common.IsDefaultProject(project.Workspace, project.ResourceID) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("default project cannot be deleted"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "default project cannot be deleted")
 		}
 		// Idempotent: skip already deleted projects
 		if project.Deleted {
@@ -651,18 +651,18 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *conne
 
 	if len(updatePatches) > 0 {
 		if err := s.store.UpdateProjects(ctx, updatePatches...); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 // GetIamPolicy returns the IAM policy for a project.
-func (s *ProjectService) GetIamPolicy(ctx context.Context, req *connect.Request[v1pb.GetIamPolicyRequest]) (*connect.Response[v1pb.IamPolicy], error) {
-	projectID, err := common.GetProjectID(req.Msg.Resource)
+func (s *ProjectService) GetIamPolicy(ctx context.Context, req *v1pb.GetIamPolicyRequest) (*v1pb.IamPolicy, error) {
+	projectID, err := common.GetProjectID(req.Resource)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -670,29 +670,29 @@ func (s *ProjectService) GetIamPolicy(ctx context.Context, req *connect.Request[
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot found project %s", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "cannot found project %s", projectID)
 	}
 
 	policy, err := s.store.GetProjectIamPolicy(ctx, workspaceID, project.ResourceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	iamPolicy, err := convertToV1IamPolicy(policy)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(iamPolicy), nil
+	return iamPolicy, nil
 }
 
 // SetIamPolicy sets the IAM policy for a project.
-func (s *ProjectService) SetIamPolicy(ctx context.Context, req *connect.Request[v1pb.SetIamPolicyRequest]) (*connect.Response[v1pb.IamPolicy], error) {
-	projectID, err := common.GetProjectID(req.Msg.Resource)
+func (s *ProjectService) SetIamPolicy(ctx context.Context, req *v1pb.SetIamPolicyRequest) (*v1pb.IamPolicy, error) {
+	projectID, err := common.GetProjectID(req.Resource)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -700,29 +700,29 @@ func (s *ProjectService) SetIamPolicy(ctx context.Context, req *connect.Request[
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", req.Msg.Resource))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", req.Resource)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q has been deleted", req.Msg.Resource))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q has been deleted", req.Resource)
 	}
 
 	// The etag is compared only in the write below, against the locked row.
 	// Comparing it here too would add a second answer to the same question from
 	// a read the write does not hold, and only the locked one decides.
-	expectedEtag, err := requestedIamPolicyEtag(req.Msg)
+	expectedEtag, err := requestedIamPolicyEtag(req)
 	if err != nil {
 		return nil, err
 	}
 
-	validateReplaced, err := validateIAMPolicy(ctx, s.store, !s.profile.SaaS, req.Msg)
+	validateReplaced, err := validateIAMPolicy(ctx, s.store, !s.profile.SaaS, req)
 	if err != nil {
 		return nil, err
 	}
 
-	policy, err := convertToStoreIamPolicy(req.Msg.Policy)
+	policy, err := convertToStoreIamPolicy(req.Policy)
 	if err != nil {
 		return nil, err
 	}
@@ -737,13 +737,13 @@ func (s *ProjectService) SetIamPolicy(ctx context.Context, req *connect.Request[
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrIamPolicyEtagMismatch) {
-			return nil, connect.NewError(connect.CodeAborted, errors.Errorf("there is concurrent update to the project iam policy, please refresh and try again"))
+			return nil, connect.NewError(connect.CodeAborted, "there is concurrent update to the project iam policy, please refresh and try again")
 		}
 		var connectErr *connect.Error
 		if errors.As(err, &connectErr) {
 			return nil, connectErr
 		}
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	if setServiceData, ok := getSetServiceDataFromContext(ctx); ok {
@@ -759,7 +759,7 @@ func (s *ProjectService) SetIamPolicy(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(iamPolicy), nil
+	return iamPolicy, nil
 }
 
 type bindMapKey struct {
@@ -861,10 +861,10 @@ func findIamPolicyDeltas(oriIamPolicy *storepb.IamPolicy, newIamPolicy *storepb.
 }
 
 // AddWebhook adds a webhook to a given project.
-func (s *ProjectService) AddWebhook(ctx context.Context, req *connect.Request[v1pb.AddWebhookRequest]) (*connect.Response[v1pb.Project], error) {
-	projectID, err := common.GetProjectID(req.Msg.Project)
+func (s *ProjectService) AddWebhook(ctx context.Context, req *v1pb.AddWebhookRequest) (*v1pb.Project, error) {
+	projectID, err := common.GetProjectID(req.Project)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -872,31 +872,31 @@ func (s *ProjectService) AddWebhook(ctx context.Context, req *connect.Request[v1
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", req.Msg.Project))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", req.Project)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q has been deleted", req.Msg.Project))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q has been deleted", req.Project)
 	}
 
 	if _, err := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, common.GetWorkspaceIDFromContext(ctx)); err != nil {
 		return nil, err
 	}
 
-	create, err := convertToStoreProjectWebhookMessage(req.Msg.Webhook)
+	create, err := convertToStoreProjectWebhookMessage(req.Webhook)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// Validate webhook URL against allowed domains
 	if err := webhookplugin.ValidateWebhookURL(create.Payload.GetType(), create.Payload.GetUrl()); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid webhook URL"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid webhook URL: %v", err).WithCause(err)
 	}
 
 	if _, err := s.store.CreateProjectWebhook(ctx, project.ResourceID, create); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -904,16 +904,16 @@ func (s *ProjectService) AddWebhook(ctx context.Context, req *connect.Request[v1
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return s.projectResponse(ctx, project)
 }
 
 // UpdateWebhook updates a webhook.
-func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request[v1pb.UpdateWebhookRequest]) (*connect.Response[v1pb.Project], error) {
-	projectID, webhookID, err := common.GetProjectIDWebhookID(req.Msg.Webhook.Name)
+func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebhookRequest) (*v1pb.Project, error) {
+	projectID, webhookID, err := common.GetProjectIDWebhookID(req.Webhook.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -922,13 +922,13 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q has been deleted", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q has been deleted", projectID)
 	}
 
 	if _, err := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, common.GetWorkspaceIDFromContext(ctx)); err != nil {
@@ -940,49 +940,49 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request
 		ResourceID: &webhookID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if webhook == nil {
-		if req.Msg.AllowMissing {
+		if req.AllowMissing {
 			// When allow_missing is true and webhook doesn't exist, create a new one
 			// Call AddWebhook instead since we're creating a new webhook
-			return s.AddWebhook(ctx, connect.NewRequest(&v1pb.AddWebhookRequest{
+			return s.AddWebhook(ctx, &v1pb.AddWebhookRequest{
 				Project: fmt.Sprintf("projects/%s", project.ResourceID),
-				Webhook: req.Msg.Webhook,
-			}))
+				Webhook: req.Webhook,
+			})
 		}
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("webhook %q not found", webhookID))
+		return nil, connect.Errorf(connect.CodeNotFound, "webhook %q not found", webhookID)
 	}
 
 	// Start with existing webhook payload
 	// nolint:revive
 	updatedPayload := proto.Clone(webhook.Payload).(*storepb.ProjectWebhook)
 
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "type":
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("type cannot be updated"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "type cannot be updated")
 		case "title":
-			updatedPayload.Title = req.Msg.Webhook.Title
+			updatedPayload.Title = req.Webhook.Title
 		case "url":
-			updatedPayload.Url = req.Msg.Webhook.Url
+			updatedPayload.Url = req.Webhook.Url
 			// Validate webhook URL against allowed domains
 			if err := webhookplugin.ValidateWebhookURL(updatedPayload.Type, updatedPayload.Url); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid webhook URL"))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid webhook URL: %v", err).WithCause(err)
 			}
 		case "notification_type":
-			types, err := convertToStoreActivityTypes(req.Msg.Webhook.NotificationTypes)
+			types, err := convertToStoreActivityTypes(req.Webhook.NotificationTypes)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
 			if len(types) == 0 {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("notification types should not be empty"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "notification types should not be empty")
 			}
 			updatedPayload.Activities = types
 		case "direct_message":
-			updatedPayload.DirectMessage = req.Msg.Webhook.DirectMessage
+			updatedPayload.DirectMessage = req.Webhook.DirectMessage
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid field %q", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid field %q", path)
 		}
 	}
 
@@ -991,7 +991,7 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request
 	}
 
 	if _, err := s.store.UpdateProjectWebhook(ctx, webhook.ResourceID, update); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -999,16 +999,16 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *connect.Request
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return s.projectResponse(ctx, project)
 }
 
 // RemoveWebhook removes a webhook from a given project.
-func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request[v1pb.RemoveWebhookRequest]) (*connect.Response[v1pb.Project], error) {
-	projectID, webhookID, err := common.GetProjectIDWebhookID(req.Msg.Webhook.Name)
+func (s *ProjectService) RemoveWebhook(ctx context.Context, req *v1pb.RemoveWebhookRequest) (*v1pb.Project, error) {
+	projectID, webhookID, err := common.GetProjectIDWebhookID(req.Webhook.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
@@ -1017,13 +1017,13 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", webhookID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", webhookID)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q has been deleted", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q has been deleted", projectID)
 	}
 
 	webhook, err := s.store.GetProjectWebhook(ctx, &store.FindProjectWebhookMessage{
@@ -1031,14 +1031,14 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request
 		ResourceID: &webhookID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if webhook == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("webhook %q not found", webhookID))
+		return nil, connect.Errorf(connect.CodeNotFound, "webhook %q not found", webhookID)
 	}
 
 	if err := s.store.DeleteProjectWebhook(ctx, webhook.ResourceID); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -1046,7 +1046,7 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return s.projectResponse(ctx, project)
 }
@@ -1063,52 +1063,52 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *connect.Request
 func (s *ProjectService) storedWebhookURL(ctx context.Context, projectID, webhookName string) (string, error) {
 	nameProjectID, webhookID, err := common.GetProjectIDWebhookID(webhookName)
 	if err != nil {
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "invalid webhook name"))
+		return "", connect.Errorf(connect.CodeInvalidArgument, "invalid webhook name: %v", err).WithCause(err)
 	}
 	if nameProjectID != projectID {
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("webhook %q does not belong to project %q", webhookName, projectID))
+		return "", connect.Errorf(connect.CodeInvalidArgument, "webhook %q does not belong to project %q", webhookName, projectID)
 	}
 	webhook, err := s.store.GetProjectWebhook(ctx, &store.FindProjectWebhookMessage{
 		ProjectID:  &projectID,
 		ResourceID: &webhookID,
 	})
 	if err != nil {
-		return "", connect.NewError(connect.CodeInternal, err)
+		return "", connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if webhook == nil {
-		return "", connect.NewError(connect.CodeNotFound, errors.Errorf("webhook %q not found", webhookID))
+		return "", connect.Errorf(connect.CodeNotFound, "webhook %q not found", webhookID)
 	}
 	return webhook.Payload.GetUrl(), nil
 }
 
 // TestWebhook tests a webhook.
-func (s *ProjectService) TestWebhook(ctx context.Context, req *connect.Request[v1pb.TestWebhookRequest]) (*connect.Response[v1pb.TestWebhookResponse], error) {
+func (s *ProjectService) TestWebhook(ctx context.Context, req *v1pb.TestWebhookRequest) (*v1pb.TestWebhookResponse, error) {
 	externalURL, err := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
 		return nil, err
 	}
 
-	projectID, err := common.GetProjectID(req.Msg.Project)
+	projectID, err := common.GetProjectID(req.Project)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", req.Msg.Project))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", req.Project)
 	}
 	if project.Deleted {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q has been deleted", req.Msg.Project))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q has been deleted", req.Project)
 	}
 
-	webhook, err := convertToStoreProjectWebhookMessage(req.Msg.Webhook)
+	webhook, err := convertToStoreProjectWebhookMessage(req.Webhook)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	// Reads leave a saved webhook's URL empty, so a client testing one cannot
@@ -1117,8 +1117,8 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *connect.Request[v
 	// to. Testing a URL the caller typed still works unchanged, which is what
 	// the create form does.
 	urlFromStore := false
-	if webhook.Payload.GetUrl() == "" && req.Msg.Webhook.GetName() != "" {
-		storedURL, err := s.storedWebhookURL(ctx, project.ResourceID, req.Msg.Webhook.GetName())
+	if webhook.Payload.GetUrl() == "" && req.Webhook.GetName() != "" {
+		storedURL, err := s.storedWebhookURL(ctx, project.ResourceID, req.Webhook.GetName())
 		if err != nil {
 			return nil, err
 		}
@@ -1135,23 +1135,23 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *connect.Request[v
 			// testing it as the wrong type. For a Teams webhook that host is
 			// per-customer. The type is the actionable half and the only half
 			// they supplied.
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				errors.Errorf("the stored webhook URL is not a valid %s webhook URL", webhook.Payload.GetType()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument,
+				"the stored webhook URL is not a valid %s webhook URL", webhook.Payload.GetType())
 		}
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid webhook URL"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid webhook URL: %v", err).WithCause(err)
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	userMessage, err := s.store.GetUserByEmail(ctx, user.Email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
 	if userMessage == nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found for email %q", user.Email))
+		return nil, connect.Errorf(connect.CodeInternal, "user not found for email %q", user.Email)
 	}
 
 	resp := &v1pb.TestWebhookResponse{}
@@ -1194,13 +1194,13 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *connect.Request[v
 		}
 	}
 
-	return connect.NewResponse(resp), nil
+	return resp, nil
 }
 
 func (s *ProjectService) getProjectMessage(ctx context.Context, name string) (*store.ProjectMessage, error) {
 	projectID, err := common.GetProjectID(name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	find := &store.FindProjectMessage{
@@ -1210,10 +1210,10 @@ func (s *ProjectService) getProjectMessage(ctx context.Context, name string) (*s
 	}
 	project, err := s.store.GetProject(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", name))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", name)
 	}
 
 	return project, nil
@@ -1231,7 +1231,7 @@ func (s *ProjectService) convertToProjects(ctx context.Context, projects []*stor
 	}
 	webhooks, err := s.store.ListProjectWebhooks(ctx, &store.FindProjectWebhookMessage{ProjectIDs: projectIDs})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list project webhooks"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list project webhooks: %v", err).WithCause(err)
 	}
 	webhooksByProject := make(map[string][]*store.ProjectWebhookMessage)
 	for _, webhook := range webhooks {
@@ -1244,12 +1244,12 @@ func (s *ProjectService) convertToProjects(ctx context.Context, projects []*stor
 	return v1Projects, nil
 }
 
-func (s *ProjectService) projectResponse(ctx context.Context, project *store.ProjectMessage) (*connect.Response[v1pb.Project], error) {
+func (s *ProjectService) projectResponse(ctx context.Context, project *store.ProjectMessage) (*v1pb.Project, error) {
 	v1Projects, err := s.convertToProjects(ctx, []*store.ProjectMessage{project})
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(v1Projects[0]), nil
+	return v1Projects[0], nil
 }
 
 // bindingKey identifies a binding by its role and condition. A missing
@@ -1279,7 +1279,7 @@ func newBindingKey(role string, condition *expr.Expr) bindingKey {
 func requestedIamPolicyEtag(msg *v1pb.SetIamPolicyRequest) (string, error) {
 	policyEtag := msg.GetPolicy().GetEtag()
 	if msg.Etag != "" && policyEtag != "" && msg.Etag != policyEtag {
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("request etag %q and policy etag %q disagree", msg.Etag, policyEtag))
+		return "", connect.Errorf(connect.CodeInvalidArgument, "request etag %q and policy etag %q disagree", msg.Etag, policyEtag)
 	}
 	if msg.Etag != "" {
 		return msg.Etag, nil
@@ -1298,15 +1298,15 @@ func validateIAMPolicy(
 	msg *v1pb.SetIamPolicyRequest,
 ) (func(previous *storepb.IamPolicy) error, error) {
 	if msg.Policy == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("IAM Policy is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "IAM Policy is required")
 	}
 	if len(msg.Policy.Bindings) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("IAM Binding is empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "IAM Binding is empty")
 	}
 
 	workspaceProfileSetting, err := stores.GetWorkspaceProfileSetting(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get workspace profile setting"))
+		return nil, connect.NewError(connect.CodeInternal, "failed to get workspace profile setting")
 	}
 	var maximumRoleExpiration *durationpb.Duration
 	if workspaceProfileSetting != nil {
@@ -1315,7 +1315,7 @@ func validateIAMPolicy(
 
 	roleMessages, err := stores.ListRoles(ctx, &store.FindRoleMessage{Workspace: common.GetWorkspaceIDFromContext(ctx)})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list roles"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list roles: %v", err).WithCause(err)
 	}
 
 	return func(previous *storepb.IamPolicy) error {
@@ -1357,7 +1357,7 @@ func bindingsGainingMembers(request []*v1pb.Binding, previous *storepb.IamPolicy
 		}
 		if !allowAllUsers && slices.Contains(added, common.AllUsers) {
 			return nil, connect.NewError(connect.CodeInvalidArgument,
-				errors.New("allUsers is not allowed in workspace IAM policy in SaaS mode, add members explicitly"))
+				"allUsers is not allowed in workspace IAM policy in SaaS mode, add members explicitly")
 		}
 		gaining = append(gaining, binding)
 	}
@@ -1377,10 +1377,10 @@ func validateBindings(
 
 	for _, binding := range bindings {
 		if binding.Role == "" {
-			return connect.NewError(connect.CodeInvalidArgument, errors.New("IAM Binding role is required"))
+			return connect.NewError(connect.CodeInvalidArgument, "IAM Binding role is required")
 		}
 		if !existingRoles[binding.Role] {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("IAM Binding role %s does not exist", binding.Role))
+			return connect.Errorf(connect.CodeInvalidArgument, "IAM Binding role %s does not exist", binding.Role)
 		}
 
 		if !strings.HasPrefix(parent, common.ProjectNamePrefix) {
@@ -1394,7 +1394,7 @@ func validateBindings(
 		if binding.Role != fmt.Sprintf("roles/%s", store.ProjectOwnerRole) && maximumRoleExpiration != nil {
 			// Only validate when maximumRoleExpiration is set and the role is not project owner.
 			if err := validateExpirationInExpression(binding.GetCondition().GetExpression(), maximumRoleExpiration); err != nil {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to validate expiration for binding %v", binding.Role))
+				return connect.Errorf(connect.CodeInvalidArgument, "failed to validate expiration for binding %v: %v", binding.Role, err).WithCause(err)
 			}
 		}
 	}

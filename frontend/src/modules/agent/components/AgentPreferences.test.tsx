@@ -41,7 +41,7 @@ describe("AgentPreferences", () => {
     render(<AgentPreferences />);
     const trigger = screen.getByRole("button", { name: "agent.preferences.reset" });
     expect(trigger).toHaveClass("h-auto", "min-h-7", "min-w-0", "max-w-full", "px-2", "py-1", "text-xs", "leading-4", "gap-1.5", "whitespace-normal", "wrap-anywhere", "border", "border-control-border", "bg-transparent", "text-control");
-    expect(trigger).not.toHaveClass("-ml-2", "h-7", "min-h-9", "whitespace-nowrap");
+    expect(trigger).not.toHaveClass("-ml-2", "h-7", "min-h-8", "whitespace-nowrap");
     expect(trigger.querySelector("svg")).toHaveClass("shrink-0");
     expect(trigger.querySelector("svg")).toHaveAttribute("width", "14");
     expect(trigger.querySelector("svg")).toHaveAttribute("height", "14");
@@ -49,7 +49,7 @@ describe("AgentPreferences", () => {
     const confirmation = screen.getByRole("dialog", { name: "agent.preferences.reset-confirmation" });
     const buttons = within(confirmation).getAllByRole("button");
     for (const button of buttons) {
-      expect(button).toHaveClass("h-auto", "min-h-9", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-sm", "leading-5", "gap-2", "whitespace-normal", "wrap-anywhere");
+      expect(button).toHaveClass("h-auto", "min-h-8", "min-w-0", "max-w-full", "px-3", "py-1.5", "text-compact", "leading-5", "gap-1.5", "whitespace-normal", "wrap-anywhere");
       expect(button).not.toHaveClass("h-7", "text-xs", "whitespace-nowrap");
     }
     expect(buttons[0]).toHaveClass("border", "border-control-border", "bg-transparent", "text-control");

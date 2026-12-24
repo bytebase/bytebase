@@ -17,7 +17,7 @@ type AgentHelpButtonProps = Omit<
   iconOnly?: boolean;
 };
 
-const iconOnlyWidth = { xs: "w-6", sm: "w-7", md: "w-9", lg: "w-10" };
+const iconOnlyWidth = { xs: "w-6", sm: "w-7", md: "w-8", lg: "w-10" };
 
 export function AgentHelpButton({
   children,

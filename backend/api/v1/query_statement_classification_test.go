@@ -4,8 +4,9 @@ import (
 	"context"
 	"testing"
 
-	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/stretchr/testify/require"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"

@@ -1318,7 +1318,8 @@ type WorkspaceProfileSetting struct {
 	DirectorySyncTokenConfigured bool `protobuf:"varint,27,opt,name=directory_sync_token_configured,json=directorySyncTokenConfigured,proto3" json:"directory_sync_token_configured,omitempty"`
 	// The number of days to keep the executed statements in the logs of
 	// finished task runs. Older ones are deleted permanently, including those
-	// logged before this was set. 0 keeps them forever.
+	// logged before this was set. 0 keeps them forever. It cannot be changed on
+	// Bytebase Cloud, which ignores it and keeps them for 90 days.
 	TaskRunLogRetentionDays int32 `protobuf:"varint,28,opt,name=task_run_log_retention_days,json=taskRunLogRetentionDays,proto3" json:"task_run_log_retention_days,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache

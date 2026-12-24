@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -22,12 +21,12 @@ func TestCollisionListDatabasesProjectIsolation(t *testing.T) {
 
 	list := func(project *v1pb.Project) []*v1pb.Database {
 		t.Helper()
-		response, err := ctl.databaseServiceClient.ListDatabases(ctx, connect.NewRequest(&v1pb.ListDatabasesRequest{
+		response, err := ctl.databaseServiceClient.ListDatabases(ctx, &v1pb.ListDatabasesRequest{
 			Parent:   project.Name,
 			PageSize: 1000,
-		}))
+		})
 		a.NoError(err)
-		return response.Msg.Databases
+		return response.Databases
 	}
 
 	databasesA := list(fixture.ProjectA)

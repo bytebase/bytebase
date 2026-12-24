@@ -284,54 +284,53 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       const expiration = state[key];
       return (
         <FormField title={title} description={description}>
-          <div className="w-full flex flex-row">
-            <div className="flex items-center gap-4">
-              <div className="relative w-60">
-                <Input
-                  type="number"
-                  className="pr-14"
-                  value={expiration.inputValue}
-                  min={1}
-                  step={1}
-                  disabled={!canEdit || expiration.neverExpire}
-                  onChange={(e) => {
-                    const val = Math.max(1, Math.floor(Number(e.target.value)));
-                    if (!Number.isNaN(val)) {
-                      setState((prev) => ({
-                        ...prev,
-                        [key]: {
-                          ...prev[key],
-                          inputValue: val,
-                        },
-                      }));
-                    }
-                  }}
-                />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-control-light pointer-events-none">
-                  {t("settings.general.workspace.maximum-expiration.days")}
-                </span>
-              </div>
-              <label className="flex items-center gap-x-2">
-                <Switch
-                  checked={expiration.neverExpire}
-                  disabled={!canEdit}
-                  onCheckedChange={(checked) =>
+          <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="relative w-60 max-w-full">
+              <Input
+                type="number"
+                className="pr-14"
+                value={expiration.inputValue}
+                min={1}
+                step={1}
+                disabled={!canEdit || expiration.neverExpire}
+                onChange={(e) => {
+                  const val = Math.max(1, Math.floor(Number(e.target.value)));
+                  if (!Number.isNaN(val)) {
                     setState((prev) => ({
                       ...prev,
                       [key]: {
                         ...prev[key],
-                        neverExpire: checked,
+                        inputValue: val,
                       },
-                    }))
+                    }));
                   }
-                />
-                <span>
-                  {t(
-                    "settings.general.workspace.maximum-expiration.never-expires"
-                  )}
-                </span>
-              </label>
+                }}
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-control-light pointer-events-none">
+                {t("settings.general.workspace.maximum-expiration.days")}
+              </span>
             </div>
+            <label className="flex min-w-0 items-center gap-x-2">
+              <Switch
+                className="shrink-0"
+                checked={expiration.neverExpire}
+                disabled={!canEdit}
+                onCheckedChange={(checked) =>
+                  setState((prev) => ({
+                    ...prev,
+                    [key]: {
+                      ...prev[key],
+                      neverExpire: checked,
+                    },
+                  }))
+                }
+              />
+              <span>
+                {t(
+                  "settings.general.workspace.maximum-expiration.never-expires"
+                )}
+              </span>
+            </label>
           </div>
         </FormField>
       );
@@ -400,7 +399,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
                     type="text"
-                    className="min-w-[20rem]"
+                    className="min-w-0"
                     placeholder={t(
                       "settings.general.workspace.domain-restriction.domain-input-placeholder"
                     )}
@@ -413,7 +412,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
                   {state.domains.map((domain, index) => (
                     <span
                       key={index}
-                      className="inline-flex items-center gap-1 rounded-xs bg-control-bg px-2 py-1.5 text-sm"
+                      className="inline-flex min-w-0 items-center gap-1 rounded-xs bg-control-bg px-2 py-1.5 text-sm wrap-anywhere"
                     >
                       {domain}
                       <Button

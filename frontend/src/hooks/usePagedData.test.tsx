@@ -1,3 +1,4 @@
+import { fireEvent, render } from "@testing-library/react";
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -438,6 +439,37 @@ describe("usePagedData", () => {
 });
 
 describe("PagedTableFooter", () => {
+  test("reserves the longer localized label and blocks repeated loads", () => {
+    const onLoadMore = vi.fn();
+    const footer = (loading: boolean) => (
+      <PagedTableFooter
+        pageSize={10}
+        pageSizeOptions={[10, 20]}
+        onPageSizeChange={vi.fn()}
+        hasMore
+        isFetchingMore={loading}
+        onLoadMore={onLoadMore}
+      />
+    );
+    const view = render(footer(false));
+    const button = view.getByRole("button", { name: "common.load-more" });
+    expect(button).toHaveClass("text-xs");
+    for (const key of ["common.load-more", "common.loading"]) {
+      const label = view.getByText(key);
+      expect(label).toHaveClass("col-start-1", "row-start-1");
+      expect(label).not.toHaveClass("text-sm");
+    }
+    fireEvent.click(button);
+    view.rerender(footer(true));
+    expect(button).toHaveAccessibleName("common.loading");
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    view.rerender(footer(false));
+    expect(button).toHaveAccessibleName("common.load-more");
+    expect(button).toBeEnabled();
+  });
+
   afterEach(() => {
     document.body.innerHTML = "";
   });

@@ -5,242 +5,262 @@
 package v1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/bytebase/bytebase/backend/generated-go/v1"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// OrgPolicyServiceName is the fully-qualified name of the OrgPolicyService service.
 	OrgPolicyServiceName = "bytebase.v1.OrgPolicyService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// OrgPolicyServiceGetPolicyProcedure is the fully-qualified name of the OrgPolicyService's
-	// GetPolicy RPC.
+	// OrgPolicyServiceGetPolicyProcedure is the procedure name of the OrgPolicyService's GetPolicy RPC.
 	OrgPolicyServiceGetPolicyProcedure = "/bytebase.v1.OrgPolicyService/GetPolicy"
-	// OrgPolicyServiceListPoliciesProcedure is the fully-qualified name of the OrgPolicyService's
+	// OrgPolicyServiceListPoliciesProcedure is the procedure name of the OrgPolicyService's
 	// ListPolicies RPC.
 	OrgPolicyServiceListPoliciesProcedure = "/bytebase.v1.OrgPolicyService/ListPolicies"
-	// OrgPolicyServiceCreatePolicyProcedure is the fully-qualified name of the OrgPolicyService's
+	// OrgPolicyServiceCreatePolicyProcedure is the procedure name of the OrgPolicyService's
 	// CreatePolicy RPC.
 	OrgPolicyServiceCreatePolicyProcedure = "/bytebase.v1.OrgPolicyService/CreatePolicy"
-	// OrgPolicyServiceUpdatePolicyProcedure is the fully-qualified name of the OrgPolicyService's
+	// OrgPolicyServiceUpdatePolicyProcedure is the procedure name of the OrgPolicyService's
 	// UpdatePolicy RPC.
 	OrgPolicyServiceUpdatePolicyProcedure = "/bytebase.v1.OrgPolicyService/UpdatePolicy"
-	// OrgPolicyServiceDeletePolicyProcedure is the fully-qualified name of the OrgPolicyService's
+	// OrgPolicyServiceDeletePolicyProcedure is the procedure name of the OrgPolicyService's
 	// DeletePolicy RPC.
 	OrgPolicyServiceDeletePolicyProcedure = "/bytebase.v1.OrgPolicyService/DeletePolicy"
+)
+
+var (
+	orgPolicyServiceGetPolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_org_policy_service_proto.Services().ByName("OrgPolicyService").Methods().ByName("GetPolicy"),
+			Procedure:  OrgPolicyServiceGetPolicyProcedure,
+		}
+	})
+	orgPolicyServiceListPoliciesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_org_policy_service_proto.Services().ByName("OrgPolicyService").Methods().ByName("ListPolicies"),
+			Procedure:  OrgPolicyServiceListPoliciesProcedure,
+		}
+	})
+	orgPolicyServiceCreatePolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_org_policy_service_proto.Services().ByName("OrgPolicyService").Methods().ByName("CreatePolicy"),
+			Procedure:  OrgPolicyServiceCreatePolicyProcedure,
+		}
+	})
+	orgPolicyServiceUpdatePolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_org_policy_service_proto.Services().ByName("OrgPolicyService").Methods().ByName("UpdatePolicy"),
+			Procedure:  OrgPolicyServiceUpdatePolicyProcedure,
+		}
+	})
+	orgPolicyServiceDeletePolicySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_org_policy_service_proto.Services().ByName("OrgPolicyService").Methods().ByName("DeletePolicy"),
+			Procedure:  OrgPolicyServiceDeletePolicyProcedure,
+		}
+	})
 )
 
 // OrgPolicyServiceClient is a client for the bytebase.v1.OrgPolicyService service.
 type OrgPolicyServiceClient interface {
 	// Retrieves a policy by name.
 	// Permissions required: bb.policies.get
-	GetPolicy(context.Context, *connect.Request[v1.GetPolicyRequest]) (*connect.Response[v1.Policy], error)
+	GetPolicy(context.Context, *v1.GetPolicyRequest) (*v1.Policy, error)
 	// Lists policies at a specified resource level.
 	// Permissions required: bb.policies.list
-	ListPolicies(context.Context, *connect.Request[v1.ListPoliciesRequest]) (*connect.Response[v1.ListPoliciesResponse], error)
+	ListPolicies(context.Context, *v1.ListPoliciesRequest) (*v1.ListPoliciesResponse, error)
 	// Creates a new organizational policy.
 	// Permissions required: bb.policies.create
-	CreatePolicy(context.Context, *connect.Request[v1.CreatePolicyRequest]) (*connect.Response[v1.Policy], error)
+	CreatePolicy(context.Context, *v1.CreatePolicyRequest) (*v1.Policy, error)
 	// Updates an existing organizational policy.
 	// Permissions required: bb.policies.update
-	UpdatePolicy(context.Context, *connect.Request[v1.UpdatePolicyRequest]) (*connect.Response[v1.Policy], error)
+	UpdatePolicy(context.Context, *v1.UpdatePolicyRequest) (*v1.Policy, error)
 	// Deletes an organizational policy.
 	// Permissions required: bb.policies.delete
-	DeletePolicy(context.Context, *connect.Request[v1.DeletePolicyRequest]) (*connect.Response[emptypb.Empty], error)
+	DeletePolicy(context.Context, *v1.DeletePolicyRequest) (*emptypb.Empty, error)
 }
 
-// NewOrgPolicyServiceClient constructs a client for the bytebase.v1.OrgPolicyService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewOrgPolicyServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) OrgPolicyServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	orgPolicyServiceMethods := v1.File_v1_org_policy_service_proto.Services().ByName("OrgPolicyService").Methods()
-	return &orgPolicyServiceClient{
-		getPolicy: connect.NewClient[v1.GetPolicyRequest, v1.Policy](
-			httpClient,
-			baseURL+OrgPolicyServiceGetPolicyProcedure,
-			connect.WithSchema(orgPolicyServiceMethods.ByName("GetPolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		listPolicies: connect.NewClient[v1.ListPoliciesRequest, v1.ListPoliciesResponse](
-			httpClient,
-			baseURL+OrgPolicyServiceListPoliciesProcedure,
-			connect.WithSchema(orgPolicyServiceMethods.ByName("ListPolicies")),
-			connect.WithClientOptions(opts...),
-		),
-		createPolicy: connect.NewClient[v1.CreatePolicyRequest, v1.Policy](
-			httpClient,
-			baseURL+OrgPolicyServiceCreatePolicyProcedure,
-			connect.WithSchema(orgPolicyServiceMethods.ByName("CreatePolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		updatePolicy: connect.NewClient[v1.UpdatePolicyRequest, v1.Policy](
-			httpClient,
-			baseURL+OrgPolicyServiceUpdatePolicyProcedure,
-			connect.WithSchema(orgPolicyServiceMethods.ByName("UpdatePolicy")),
-			connect.WithClientOptions(opts...),
-		),
-		deletePolicy: connect.NewClient[v1.DeletePolicyRequest, emptypb.Empty](
-			httpClient,
-			baseURL+OrgPolicyServiceDeletePolicyProcedure,
-			connect.WithSchema(orgPolicyServiceMethods.ByName("DeletePolicy")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// orgPolicyServiceClient implements OrgPolicyServiceClient.
-type orgPolicyServiceClient struct {
-	getPolicy    *connect.Client[v1.GetPolicyRequest, v1.Policy]
-	listPolicies *connect.Client[v1.ListPoliciesRequest, v1.ListPoliciesResponse]
-	createPolicy *connect.Client[v1.CreatePolicyRequest, v1.Policy]
-	updatePolicy *connect.Client[v1.UpdatePolicyRequest, v1.Policy]
-	deletePolicy *connect.Client[v1.DeletePolicyRequest, emptypb.Empty]
-}
-
-// GetPolicy calls bytebase.v1.OrgPolicyService.GetPolicy.
-func (c *orgPolicyServiceClient) GetPolicy(ctx context.Context, req *connect.Request[v1.GetPolicyRequest]) (*connect.Response[v1.Policy], error) {
-	return c.getPolicy.CallUnary(ctx, req)
-}
-
-// ListPolicies calls bytebase.v1.OrgPolicyService.ListPolicies.
-func (c *orgPolicyServiceClient) ListPolicies(ctx context.Context, req *connect.Request[v1.ListPoliciesRequest]) (*connect.Response[v1.ListPoliciesResponse], error) {
-	return c.listPolicies.CallUnary(ctx, req)
-}
-
-// CreatePolicy calls bytebase.v1.OrgPolicyService.CreatePolicy.
-func (c *orgPolicyServiceClient) CreatePolicy(ctx context.Context, req *connect.Request[v1.CreatePolicyRequest]) (*connect.Response[v1.Policy], error) {
-	return c.createPolicy.CallUnary(ctx, req)
-}
-
-// UpdatePolicy calls bytebase.v1.OrgPolicyService.UpdatePolicy.
-func (c *orgPolicyServiceClient) UpdatePolicy(ctx context.Context, req *connect.Request[v1.UpdatePolicyRequest]) (*connect.Response[v1.Policy], error) {
-	return c.updatePolicy.CallUnary(ctx, req)
-}
-
-// DeletePolicy calls bytebase.v1.OrgPolicyService.DeletePolicy.
-func (c *orgPolicyServiceClient) DeletePolicy(ctx context.Context, req *connect.Request[v1.DeletePolicyRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deletePolicy.CallUnary(ctx, req)
+// NewOrgPolicyServiceClient constructs a client for the bytebase.v1.OrgPolicyService service.
+// Multiple service clients may share a single connect.Client.
+func NewOrgPolicyServiceClient(client *connect.Client) OrgPolicyServiceClient {
+	return &orgPolicyServiceClient{client: client}
 }
 
 // OrgPolicyServiceHandler is an implementation of the bytebase.v1.OrgPolicyService service.
 type OrgPolicyServiceHandler interface {
 	// Retrieves a policy by name.
 	// Permissions required: bb.policies.get
-	GetPolicy(context.Context, *connect.Request[v1.GetPolicyRequest]) (*connect.Response[v1.Policy], error)
+	GetPolicy(context.Context, *v1.GetPolicyRequest) (*v1.Policy, error)
 	// Lists policies at a specified resource level.
 	// Permissions required: bb.policies.list
-	ListPolicies(context.Context, *connect.Request[v1.ListPoliciesRequest]) (*connect.Response[v1.ListPoliciesResponse], error)
+	ListPolicies(context.Context, *v1.ListPoliciesRequest) (*v1.ListPoliciesResponse, error)
 	// Creates a new organizational policy.
 	// Permissions required: bb.policies.create
-	CreatePolicy(context.Context, *connect.Request[v1.CreatePolicyRequest]) (*connect.Response[v1.Policy], error)
+	CreatePolicy(context.Context, *v1.CreatePolicyRequest) (*v1.Policy, error)
 	// Updates an existing organizational policy.
 	// Permissions required: bb.policies.update
-	UpdatePolicy(context.Context, *connect.Request[v1.UpdatePolicyRequest]) (*connect.Response[v1.Policy], error)
+	UpdatePolicy(context.Context, *v1.UpdatePolicyRequest) (*v1.Policy, error)
 	// Deletes an organizational policy.
 	// Permissions required: bb.policies.delete
-	DeletePolicy(context.Context, *connect.Request[v1.DeletePolicyRequest]) (*connect.Response[emptypb.Empty], error)
+	DeletePolicy(context.Context, *v1.DeletePolicyRequest) (*emptypb.Empty, error)
 }
 
-// NewOrgPolicyServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewOrgPolicyServiceHandler(svc OrgPolicyServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	orgPolicyServiceMethods := v1.File_v1_org_policy_service_proto.Services().ByName("OrgPolicyService").Methods()
-	orgPolicyServiceGetPolicyHandler := connect.NewUnaryHandler(
-		OrgPolicyServiceGetPolicyProcedure,
-		svc.GetPolicy,
-		connect.WithSchema(orgPolicyServiceMethods.ByName("GetPolicy")),
-		connect.WithHandlerOptions(opts...),
+// RegisterOrgPolicyServiceHandler registers svc as the bytebase.v1.OrgPolicyService implementation
+// on server.
+func RegisterOrgPolicyServiceHandler(server *connect.Server, svc OrgPolicyServiceHandler) {
+	adapter := orgPolicyServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: orgPolicyServiceGetPolicySpec(), Handler: adapter.getPolicy},
+		connect.Method{Spec: orgPolicyServiceListPoliciesSpec(), Handler: adapter.listPolicies},
+		connect.Method{Spec: orgPolicyServiceCreatePolicySpec(), Handler: adapter.createPolicy},
+		connect.Method{Spec: orgPolicyServiceUpdatePolicySpec(), Handler: adapter.updatePolicy},
+		connect.Method{Spec: orgPolicyServiceDeletePolicySpec(), Handler: adapter.deletePolicy},
 	)
-	orgPolicyServiceListPoliciesHandler := connect.NewUnaryHandler(
-		OrgPolicyServiceListPoliciesProcedure,
-		svc.ListPolicies,
-		connect.WithSchema(orgPolicyServiceMethods.ByName("ListPolicies")),
-		connect.WithHandlerOptions(opts...),
-	)
-	orgPolicyServiceCreatePolicyHandler := connect.NewUnaryHandler(
-		OrgPolicyServiceCreatePolicyProcedure,
-		svc.CreatePolicy,
-		connect.WithSchema(orgPolicyServiceMethods.ByName("CreatePolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	orgPolicyServiceUpdatePolicyHandler := connect.NewUnaryHandler(
-		OrgPolicyServiceUpdatePolicyProcedure,
-		svc.UpdatePolicy,
-		connect.WithSchema(orgPolicyServiceMethods.ByName("UpdatePolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	orgPolicyServiceDeletePolicyHandler := connect.NewUnaryHandler(
-		OrgPolicyServiceDeletePolicyProcedure,
-		svc.DeletePolicy,
-		connect.WithSchema(orgPolicyServiceMethods.ByName("DeletePolicy")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bytebase.v1.OrgPolicyService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case OrgPolicyServiceGetPolicyProcedure:
-			orgPolicyServiceGetPolicyHandler.ServeHTTP(w, r)
-		case OrgPolicyServiceListPoliciesProcedure:
-			orgPolicyServiceListPoliciesHandler.ServeHTTP(w, r)
-		case OrgPolicyServiceCreatePolicyProcedure:
-			orgPolicyServiceCreatePolicyHandler.ServeHTTP(w, r)
-		case OrgPolicyServiceUpdatePolicyProcedure:
-			orgPolicyServiceUpdatePolicyHandler.ServeHTTP(w, r)
-		case OrgPolicyServiceDeletePolicyProcedure:
-			orgPolicyServiceDeletePolicyHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedOrgPolicyServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedOrgPolicyServiceHandler struct{}
 
-func (UnimplementedOrgPolicyServiceHandler) GetPolicy(context.Context, *connect.Request[v1.GetPolicyRequest]) (*connect.Response[v1.Policy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.OrgPolicyService.GetPolicy is not implemented"))
+func (UnimplementedOrgPolicyServiceHandler) GetPolicy(context.Context, *v1.GetPolicyRequest) (*v1.Policy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.OrgPolicyService.GetPolicy is not implemented")
 }
 
-func (UnimplementedOrgPolicyServiceHandler) ListPolicies(context.Context, *connect.Request[v1.ListPoliciesRequest]) (*connect.Response[v1.ListPoliciesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.OrgPolicyService.ListPolicies is not implemented"))
+func (UnimplementedOrgPolicyServiceHandler) ListPolicies(context.Context, *v1.ListPoliciesRequest) (*v1.ListPoliciesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.OrgPolicyService.ListPolicies is not implemented")
 }
 
-func (UnimplementedOrgPolicyServiceHandler) CreatePolicy(context.Context, *connect.Request[v1.CreatePolicyRequest]) (*connect.Response[v1.Policy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.OrgPolicyService.CreatePolicy is not implemented"))
+func (UnimplementedOrgPolicyServiceHandler) CreatePolicy(context.Context, *v1.CreatePolicyRequest) (*v1.Policy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.OrgPolicyService.CreatePolicy is not implemented")
 }
 
-func (UnimplementedOrgPolicyServiceHandler) UpdatePolicy(context.Context, *connect.Request[v1.UpdatePolicyRequest]) (*connect.Response[v1.Policy], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.OrgPolicyService.UpdatePolicy is not implemented"))
+func (UnimplementedOrgPolicyServiceHandler) UpdatePolicy(context.Context, *v1.UpdatePolicyRequest) (*v1.Policy, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.OrgPolicyService.UpdatePolicy is not implemented")
 }
 
-func (UnimplementedOrgPolicyServiceHandler) DeletePolicy(context.Context, *connect.Request[v1.DeletePolicyRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bytebase.v1.OrgPolicyService.DeletePolicy is not implemented"))
+func (UnimplementedOrgPolicyServiceHandler) DeletePolicy(context.Context, *v1.DeletePolicyRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.OrgPolicyService.DeletePolicy is not implemented")
+}
+
+type orgPolicyServiceClient struct {
+	client *connect.Client
+}
+
+func (c *orgPolicyServiceClient) GetPolicy(ctx context.Context, req *v1.GetPolicyRequest) (*v1.Policy, error) {
+	var res v1.Policy
+	if err := c.client.CallUnary(ctx, orgPolicyServiceGetPolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orgPolicyServiceClient) ListPolicies(ctx context.Context, req *v1.ListPoliciesRequest) (*v1.ListPoliciesResponse, error) {
+	var res v1.ListPoliciesResponse
+	if err := c.client.CallUnary(ctx, orgPolicyServiceListPoliciesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orgPolicyServiceClient) CreatePolicy(ctx context.Context, req *v1.CreatePolicyRequest) (*v1.Policy, error) {
+	var res v1.Policy
+	if err := c.client.CallUnary(ctx, orgPolicyServiceCreatePolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orgPolicyServiceClient) UpdatePolicy(ctx context.Context, req *v1.UpdatePolicyRequest) (*v1.Policy, error) {
+	var res v1.Policy
+	if err := c.client.CallUnary(ctx, orgPolicyServiceUpdatePolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orgPolicyServiceClient) DeletePolicy(ctx context.Context, req *v1.DeletePolicyRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, orgPolicyServiceDeletePolicySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type orgPolicyServiceHandler struct{ svc OrgPolicyServiceHandler }
+
+func (h orgPolicyServiceHandler) getPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetPolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orgPolicyServiceHandler) listPolicies(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListPoliciesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListPolicies(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orgPolicyServiceHandler) createPolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreatePolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreatePolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orgPolicyServiceHandler) updatePolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdatePolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdatePolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orgPolicyServiceHandler) deletePolicy(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeletePolicyRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeletePolicy(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

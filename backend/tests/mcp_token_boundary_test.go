@@ -13,7 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -197,9 +198,8 @@ func TestMCPTokenIsRejectedOnGeneralAPI(t *testing.T) {
 	// The very same bearer on the public v1 API is refused before any identity
 	// resolution — the principal behind it is a workspace admin, so anything
 	// but Unauthenticated here would mean the token still works as an API key.
-	asMCPToken := v1connect.NewWorkspaceServiceClient(ctl.client, ctl.rootURL,
-		connect.WithInterceptors(&authInterceptor{token: mcpToken}))
-	_, err = asMCPToken.ListWorkspaces(ctx, connect.NewRequest(&v1pb.ListWorkspacesRequest{}))
+	asMCPToken := v1connect.NewWorkspaceServiceClient(connect.NewClient(connecthttp.NewTransport(ctl.client, ctl.rootURL), (&authInterceptor{token: mcpToken}).Intercept))
+	_, err = asMCPToken.ListWorkspaces(ctx, &v1pb.ListWorkspacesRequest{})
 	a.Error(err, "an MCP token must not be a general API bearer")
 	a.Equal(connect.CodeUnauthenticated, connect.CodeOf(err))
 	a.Contains(err.Error(), "only accepted at /mcp")

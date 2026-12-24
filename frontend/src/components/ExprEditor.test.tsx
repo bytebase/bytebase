@@ -1653,8 +1653,8 @@ describe("ExprEditor", () => {
     const field = input?.parentElement;
 
     expect(field).toBeInstanceOf(HTMLDivElement);
-    expect(field?.className).toContain("min-h-9");
-    expect(field?.className).not.toContain("min-h-8");
+    expect(field?.className).toContain("min-h-8");
+    expect(field?.className).toContain("text-compact");
     expect(field?.className).toContain("w-full");
     expect(field?.className).toContain("min-w-0");
     expect(field?.className).not.toContain("min-w-64");
@@ -1690,8 +1690,8 @@ describe("ExprEditor", () => {
     );
 
     expect(trigger).toBeInstanceOf(HTMLButtonElement);
-    expect(trigger?.className).toContain("min-h-9");
-    expect(trigger?.className).not.toContain("min-h-8");
+    expect(trigger?.className).toContain("min-h-8");
+    expect(trigger?.className).toContain("text-compact");
 
     unmount();
   });
@@ -1725,8 +1725,8 @@ describe("ExprEditor", () => {
     const trigger = placeholder?.parentElement;
 
     expect(trigger).toBeInstanceOf(HTMLDivElement);
-    expect(trigger?.className).toContain("min-h-9");
-    expect(trigger?.className).not.toContain("min-h-8");
+    expect(trigger?.className).toContain("min-h-8");
+    expect(trigger?.className).toContain("text-compact");
 
     unmount();
   });
@@ -1936,8 +1936,8 @@ describe("ExprEditor", () => {
     );
 
     expect(trigger).toBeInstanceOf(HTMLButtonElement);
-    expect(trigger?.className).toContain("h-9");
-    expect(trigger?.className).not.toContain("h-8");
+    expect(trigger?.className).toContain("h-8");
+    expect(trigger?.className).toContain("text-compact");
     expect(trigger?.querySelector("span")?.className).toContain("flex-1");
     expect(trigger?.querySelector("span")?.className).toContain("truncate");
 

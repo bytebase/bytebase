@@ -81,7 +81,9 @@ export function DataTypeCell({
       if (!containerRef.current) return;
       const rect = containerRef.current.getBoundingClientRect();
       const height = dropdownRef.current?.offsetHeight ?? 0;
-      const next = getPortalDropdownStyle(rect, height, window.innerHeight);
+      const next = getPortalDropdownStyle(rect, height, window.innerHeight, {
+        viewportWidth: window.innerWidth,
+      });
       setDropdownStyle((prev) =>
         isPortalDropdownStyleEqual(prev, next) ? prev : next
       );
@@ -167,7 +169,7 @@ export function DataTypeCell({
             ref={dropdownRef}
             style={dropdownStyle}
             className={cn(
-              "max-h-60 overflow-y-auto rounded-sm border border-control-border bg-background py-1 shadow-lg",
+              "max-h-[min(15rem,var(--available-height))] overflow-y-auto rounded-sm border border-control-border bg-background py-1 shadow-lg",
               LAYER_SURFACE_CLASS
             )}
           >

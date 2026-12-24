@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
-	metadatapb "github.com/bytebase/omni/metadata"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -60,12 +60,12 @@ func TestListDatabasesProjectParentChecksDatabasesList(t *testing.T) {
 	list := func(email string) ([]string, error) {
 		callerCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
 		callerCtx = context.WithValue(callerCtx, common.UserContextKey, &store.UserMessage{Email: email})
-		resp, err := service.ListDatabases(callerCtx, connect.NewRequest(&v1pb.ListDatabasesRequest{Parent: "projects/project-a", PageSize: 100}))
+		resp, err := service.ListDatabases(callerCtx, &v1pb.ListDatabasesRequest{Parent: "projects/project-a", PageSize: 100})
 		if err != nil {
 			return nil, err
 		}
 		var names []string
-		for _, database := range resp.Msg.Databases {
+		for _, database := range resp.Databases {
 			names = append(names, database.Name)
 		}
 		return names, nil
@@ -133,22 +133,22 @@ func TestSearchDatabases(t *testing.T) {
 		var names []string
 		pageToken := ""
 		for {
-			resp, err := service.SearchDatabases(callerCtx, connect.NewRequest(&v1pb.SearchDatabasesRequest{
+			resp, err := service.SearchDatabases(callerCtx, &v1pb.SearchDatabasesRequest{
 				Filter:    filter,
 				PageSize:  pageSize,
 				PageToken: pageToken,
-			}))
+			})
 			if err != nil {
 				return nil, err
 			}
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				names = append(names, database.Name)
 			}
-			if resp.Msg.NextPageToken == "" {
+			if resp.NextPageToken == "" {
 				return names, nil
 			}
-			require.Len(t, resp.Msg.Databases, int(pageSize), "a page with a next page token is full")
-			pageToken = resp.Msg.NextPageToken
+			require.Len(t, resp.Databases, int(pageSize), "a page with a next page token is full")
+			pageToken = resp.NextPageToken
 		}
 	}
 	found := func(email, filter string, pageSize int32) []string {
@@ -270,13 +270,13 @@ func TestSearchDatabasesByName(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resp, err := service.SearchDatabases(callerCtx, connect.NewRequest(&v1pb.SearchDatabasesRequest{
+			resp, err := service.SearchDatabases(callerCtx, &v1pb.SearchDatabasesRequest{
 				Filter:   `name in ["` + strings.Join(tc.names, `", "`) + `"]`,
 				PageSize: 100,
-			}))
+			})
 			require.NoError(t, err)
 			var got []string
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				got = append(got, database.Name)
 			}
 			require.Equal(t, tc.want, got)
@@ -329,7 +329,7 @@ func TestBatchGetDatabases(t *testing.T) {
 			if parent == "" {
 				parent = "-"
 			}
-			resp, err := service.BatchGetDatabases(callerCtx, connect.NewRequest(&v1pb.BatchGetDatabasesRequest{Parent: parent, Names: tc.names}))
+			resp, err := service.BatchGetDatabases(callerCtx, &v1pb.BatchGetDatabasesRequest{Parent: parent, Names: tc.names})
 			require.Equal(t, tc.wantDenied, denied)
 			if tc.wantErr != "" {
 				require.Equal(t, tc.wantCode, connect.CodeOf(err))
@@ -338,7 +338,7 @@ func TestBatchGetDatabases(t *testing.T) {
 			}
 			require.NoError(t, err)
 			var names []string
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				names = append(names, database.Name)
 				require.Equal(t, database.InstanceResource.Name+"/databases/", database.Name[:strings.LastIndex(database.Name, "/")+1])
 			}
@@ -364,7 +364,7 @@ func TestBatchSyncDatabases(t *testing.T) {
 		{name: "archived project", parent: "-", names: []string{orphanApp}, wantErr: `project "project-archived" not found`},
 		{name: "outside the parent instance", parent: "instances/prod", names: []string{prodApp, stagingApp}, wantErr: `database "app" does not belong to parent instance`},
 	} {
-		_, err := service.BatchSyncDatabases(ctx, connect.NewRequest(&v1pb.BatchSyncDatabasesRequest{Parent: tc.parent, Names: tc.names}))
+		_, err := service.BatchSyncDatabases(ctx, &v1pb.BatchSyncDatabasesRequest{Parent: tc.parent, Names: tc.names})
 		if tc.wantErr == "" {
 			require.NoError(t, err, tc.name)
 			continue
@@ -406,13 +406,13 @@ func TestBatchUpdateDatabases(t *testing.T) {
 			}
 			request.Requests = append(request.Requests, update)
 		}
-		resp, err := service.BatchUpdateDatabases(ctx, connect.NewRequest(request))
+		resp, err := service.BatchUpdateDatabases(ctx, request)
 		if tc.wantErr != "" {
 			require.EqualError(t, err, tc.wantErr, tc.name)
 		} else {
 			require.NoError(t, err, tc.name)
 			var names []string
-			for _, database := range resp.Msg.Databases {
+			for _, database := range resp.Databases {
 				names = append(names, database.Name)
 			}
 			require.Equal(t, tc.names, names, tc.name)
@@ -451,7 +451,7 @@ func TestListDatabaseFilter(t *testing.T) {
 		},
 		{
 			input: `environment == "test"`,
-			error: connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid environment filter %q", "test")),
+			error: connect.Errorf(connect.CodeInvalidArgument, "invalid environment filter %q", "test"),
 		},
 		{
 			input:    `project == "projects/sample"`,
@@ -470,7 +470,7 @@ func TestListDatabaseFilter(t *testing.T) {
 		},
 		{
 			input: `name.matches("Employee")`,
-			error: connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unexpected function matches")),
+			error: connect.NewError(connect.CodeInvalidArgument, "unexpected function matches"),
 		},
 		{
 			input:    `engine in ["MYSQL", "POSTGRES"]`,
@@ -629,7 +629,7 @@ func TestDiffSchema(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resp, err := service.DiffSchema(ctx, connect.NewRequest(tc.request))
+			resp, err := service.DiffSchema(ctx, tc.request)
 			if tc.wantErr != "" {
 				require.Equal(t, tc.wantCode, connect.CodeOf(err))
 				require.ErrorContains(t, err, tc.wantErr)
@@ -637,7 +637,7 @@ func TestDiffSchema(t *testing.T) {
 			}
 			require.NoError(t, err)
 			for _, want := range tc.wantDiff {
-				require.Contains(t, resp.Msg.Diff, want)
+				require.Contains(t, resp.Diff, want)
 			}
 		})
 	}

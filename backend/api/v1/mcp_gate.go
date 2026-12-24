@@ -6,8 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"connectrpc.com/connect"
-	"github.com/pkg/errors"
+	"connectrpc.com/connect/v2"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -109,80 +108,73 @@ type internalMCPGateInterceptor struct {
 
 // NewInternalMCPGateInterceptor returns the MCP ceiling gate for the internal
 // chain. See internalMCPGateInterceptor for what it enforces.
-func NewInternalMCPGateInterceptor(stores mcpSettingsReader) connect.Interceptor {
-	return &internalMCPGateInterceptor{store: stores}
+func NewInternalMCPGateInterceptor(stores mcpSettingsReader) connect.ServerInterceptor {
+	return (&internalMCPGateInterceptor{store: stores}).intercept
 }
 
-func (in *internalMCPGateInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		ctx, policyDenial, err := in.refuse(ctx, req)
-		if err == nil {
-			return next(ctx, req)
+// intercept refuses streams outright. The gate's classification vocabulary
+// covers streaming RPCs too, but the one streaming v1 RPC,
+// SQLService/AdminExecute, is EXCLUDED anyway (it opens an admin connection to
+// the customer's database). Refusing every stream keeps "every class is enforced
+// at the gate" true without depending on the auth interceptor, which also
+// refuses streams on this chain, continuing to do so.
+func (in *internalMCPGateInterceptor) intercept(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		if spec.StreamType != connect.StreamTypeUnary {
+			return connect.Errorf(connect.CodePermissionDenied,
+				"%s is not available to MCP sessions: no streaming RPC is served on the MCP transport",
+				spec.Procedure)
 		}
-		if policyDenial {
-			// The audit interceptor wraps this one and reads the mark when the
-			// request comes back out. Only a verdict about the caller is marked —
-			// an unreadable ceiling and a broken chain are not policy denials.
-			common.SetPermissionDenied(ctx)
+		ctx, policyDenial, err := in.refuse(ctx, spec.Procedure)
+		if err != nil {
+			if policyDenial {
+				// The audit interceptor wraps this one and reads the mark when the
+				// request comes back out. Only a verdict about the caller is marked —
+				// an unreadable ceiling and a broken chain are not policy denials.
+				common.SetPermissionDenied(ctx)
+			}
+			return err
 		}
-		return nil, err
+		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(msg any) error {
+			if err := refuseByRequestShape(ctx, spec.Procedure, msg); err != nil {
+				common.SetPermissionDenied(ctx)
+				return err
+			}
+			return nil
+		}})
 	}
 }
 
-// WrapStreamingClient is a pass-through: the gate guards inbound handlers.
-func (*internalMCPGateInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		return next(ctx, spec)
-	}
-}
-
-// WrapStreamingHandler refuses outright. The gate's rule is per method and its
-// classification vocabulary covers streaming RPCs too, but a streaming handler
-// gets no request message, so the request-shape half of the rule cannot run —
-// and the one streaming v1 RPC, SQLService/AdminExecute, is EXCLUDED anyway
-// (it opens an admin connection to the customer's database). Refusing every
-// stream keeps "every class is enforced at the gate" true without depending on
-// the auth interceptor, which also refuses streams on this chain, continuing to
-// do so.
-func (*internalMCPGateInterceptor) WrapStreamingHandler(connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(_ context.Context, conn connect.StreamingHandlerConn) error {
-		return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-			"%s is not available to MCP sessions: no streaming RPC is served on the MCP transport",
-			conn.Spec().Procedure))
-	}
-}
-
-// refuse returns the error the gate refuses this request with, or nil to let it
-// through to ACL. The bool reports whether the refusal is a verdict about the
+// refuse returns the error the gate refuses this method with, or nil to go on to
+// the request message. The bool reports whether the refusal is a verdict about the
 // caller, which is marked; an infrastructure failure is not.
 //
 // The context it returns carries the MCP settings this request was held
 // against, for the enforcement points that read the request's argument rather
 // than its method (see mcpSettingsFromContext).
-func (in *internalMCPGateInterceptor) refuse(ctx context.Context, req connect.AnyRequest) (context.Context, bool, error) {
-	procedure := req.Spec().Procedure
+func (in *internalMCPGateInterceptor) refuse(ctx context.Context, procedure string) (context.Context, bool, error) {
 	authCtx, ok := common.GetAuthContextFromContext(ctx)
 	if !ok {
 		// The auth interceptor runs first and always sets this. Its absence
 		// means the chain was reordered, and guessing which class a method is
 		// in is exactly the wrong response.
 		return ctx, false, connect.NewError(connect.CodeInternal,
-			errors.New("MCP method classification unavailable: no auth context"))
+			"MCP method classification unavailable: no auth context")
 	}
 
 	switch authCtx.MCPMethodClass {
 	case v1pb.MCPMethodClass_FORBIDDEN:
-		return ctx, true, connect.NewError(connect.CodePermissionDenied, errors.Errorf(
+		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
 			"%s is not available to MCP sessions because %s. %s",
-			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut))
+			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut)
 	case v1pb.MCPMethodClass_EXCLUDED:
-		return ctx, true, connect.NewError(connect.CodePermissionDenied, errors.Errorf(
+		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
 			"%s is served by no MCP capability ceiling because %s. %s",
-			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut))
+			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut)
 	case v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE:
 	default:
-		return ctx, true, connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-			"%s carries no MCP classification, so no MCP session may call it", procedure))
+		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
+			"%s carries no MCP classification, so no MCP session may call it", procedure)
 	}
 
 	grantScope := ""
@@ -193,13 +185,9 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, req connect.An
 	if err != nil {
 		return ctx, policyDenial, err
 	}
-	// Stamped before the request-shape table runs, so an entry that keys on the
-	// workspace policy reads the resolution this request was admitted under.
-	ctx = withMCPSettings(ctx, settings)
-	if err := refuseByRequestShape(ctx, procedure, req.Any()); err != nil {
-		return ctx, true, err
-	}
-	return ctx, false, nil
+	// The request-shape table runs under this context, so an entry that keys on
+	// the workspace policy reads the resolution this request was admitted under.
+	return withMCPSettings(ctx, settings), false, nil
 }
 
 // refuseByCeiling holds the method's class against the workspace's live
@@ -212,8 +200,8 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 	// about the caller.
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if workspaceID == "" {
-		return nil, false, connect.NewError(connect.CodeInternal, errors.Errorf(
-			"%s cannot be checked against the MCP capability ceiling: no workspace on the request", procedure))
+		return nil, false, connect.Errorf(connect.CodeInternal,
+			"%s cannot be checked against the MCP capability ceiling: no workspace on the request", procedure)
 	}
 	settings, err := in.store.GetMCPSettings(ctx, workspaceID)
 
@@ -238,7 +226,7 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 	if !refusal.IsPolicy() {
 		code = connect.CodeUnavailable
 	}
-	return nil, refusal.IsPolicy(), connect.NewError(code, errors.New(refusal.Reason))
+	return nil, refusal.IsPolicy(), connect.NewError(code, refusal.Reason)
 }
 
 const mcpConsoleWayOut = "Perform this action signed in to the Bytebase console instead"
@@ -296,8 +284,8 @@ func refuseByRequestShape(ctx context.Context, procedure string, msg any) error 
 	if reason == "" {
 		return nil
 	}
-	return connect.NewError(connect.CodePermissionDenied, errors.Errorf(
-		"%s is not available to MCP sessions for this request because %s. %s", procedure, reason, wayOut))
+	return connect.Errorf(connect.CodePermissionDenied,
+		"%s is not available to MCP sessions for this request because %s. %s", procedure, reason, wayOut)
 }
 
 const (

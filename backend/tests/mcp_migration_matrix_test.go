@@ -74,7 +74,6 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -181,10 +180,10 @@ func TestMCPMigrationGrantStateMatrix(t *testing.T) {
 	// provenance-carrying row to sort out below, and it is a WRITE method
 	// because the MCP ceiling serves READ and WRITE only. Every audited
 	// serving-class method is project-scoped, hence the project.
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-grant-matrix",
 		Project:   &v1pb.Project{Title: "MCP grant matrix"},
-	}))
+	})
 	a.NoError(err)
 	// The probe below is a WRITE method. Pinned so this test does not depend on
 	// the resolved default; it is about which grant state a token carries.
@@ -192,7 +191,7 @@ func TestMCPMigrationGrantStateMatrix(t *testing.T) {
 
 	createSheet := func(sql string) map[string]any {
 		return map[string]any{
-			"parent": project.Msg.Name,
+			"parent": project.Name,
 			"sheet":  map[string]any{"content": base64.StdEncoding.EncodeToString([]byte(sql))},
 		}
 	}
@@ -229,14 +228,14 @@ func TestMCPMigrationGrantStateMatrix(t *testing.T) {
 		"a grant that recorded no scope must still work end to end")
 
 	// What an operator investigating these sessions sees.
-	rows, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, connect.NewRequest(&v1pb.SearchAuditLogsRequest{
-		Parent:  project.Msg.Name,
+	rows, err := ctl.auditLogServiceClient.SearchAuditLogs(ctx, &v1pb.SearchAuditLogsRequest{
+		Parent:  project.Name,
 		Filter:  `method == "/bytebase.v1.SheetService/CreateSheet"`,
 		OrderBy: "create_time desc",
-	}))
+	})
 	a.NoError(err)
 	var delegated []*v1pb.MCPDelegation
-	for _, row := range rows.Msg.AuditLogs {
+	for _, row := range rows.AuditLogs {
 		if row.McpDelegation != nil {
 			delegated = append(delegated, row.McpDelegation)
 		}
@@ -289,11 +288,11 @@ func TestMCPMigrationCeilingLookupFailureFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceID := strings.TrimPrefix(workspace.Msg.Name, "workspaces/")
+	workspaceID := strings.TrimPrefix(workspace.Name, "workspaces/")
 
 	// Set the control value explicitly before corrupting it.
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
@@ -350,9 +349,9 @@ func TestMCPMigrationCeilingLookupFailureFailsClosed(t *testing.T) {
 	// The same row must not take the bootstrap response down with it (BOT-106):
 	// actuator info still answers, with the setting absent rather than guessed,
 	// so the admin repairing the row is not locked out of the app.
-	info, err := ctl.actuatorServiceClient.GetActuatorInfo(ctx, connect.NewRequest(&v1pb.GetActuatorInfoRequest{}))
+	info, err := ctl.actuatorServiceClient.GetActuatorInfo(ctx, &v1pb.GetActuatorInfoRequest{})
 	a.NoError(err)
-	a.Nil(info.Msg.McpSetting)
+	a.Nil(info.McpSetting)
 
 	// The same outage refuses a NEW consent as an outage too, never as a
 	// policy: the client is told to retry in its own vocabulary and gets no
@@ -448,21 +447,21 @@ func TestMCPMembershipRevocationBitesLiveSession(t *testing.T) {
 
 	const memberEmail = "revoked-member@example.com"
 	const memberPassword = "1024bytebase"
-	memberResp, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	memberResp, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Title: "revoked member", Email: memberEmail, Password: memberPassword},
-	}))
+	})
 	a.NoError(err)
-	workspace := memberResp.Msg.Workspace
+	workspace := memberResp.Workspace
 	member := "user:" + memberEmail
 	_, err = ctl.addMemberToWorkspaceIAM(ctx, workspace, member, "roles/workspaceMember")
 	a.NoError(err)
-	memberLogin, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	memberLogin, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    memberEmail,
 		Password: memberPassword,
-	}))
+	})
 	a.NoError(err)
 
-	mcpToken, _ := mintMCPOAuthToken(t, ctl, memberLogin.Msg.Token)
+	mcpToken, _ := mintMCPOAuthToken(t, ctl, memberLogin.Token)
 	session := openMCPSession(ctx, t, ctl, mcpToken)
 	defer session.Close()
 	a.Equal(http.StatusOK, callAPIStatus(ctx, t, session, "WorkspaceService/ListWorkspaces", nil),
@@ -482,9 +481,9 @@ func TestMCPMembershipRevocationBitesLiveSession(t *testing.T) {
 // exactly roles — none, to revoke the membership entirely.
 func setWorkspaceMemberRoles(ctx context.Context, t *testing.T, ctl *controller, workspace, member string, roles []string) {
 	t.Helper()
-	policyResp, err := ctl.workspaceServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{Resource: workspace}))
+	policyResp, err := ctl.workspaceServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{Resource: workspace})
 	require.NoError(t, err)
-	policy := policyResp.Msg
+	policy := policyResp
 	for _, binding := range policy.Bindings {
 		kept := binding.Members[:0]
 		for _, m := range binding.Members {
@@ -497,10 +496,10 @@ func setWorkspaceMemberRoles(ctx context.Context, t *testing.T, ctl *controller,
 	for _, role := range roles {
 		policy.Bindings = append(policy.Bindings, &v1pb.Binding{Role: role, Members: []string{member}})
 	}
-	_, err = ctl.workspaceServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.workspaceServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Etag:     policy.Etag,
 		Policy:   policy,
 		Resource: workspace,
-	}))
+	})
 	require.NoError(t, err)
 }

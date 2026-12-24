@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	colorpb "google.golang.org/genproto/googleapis/type/color"
 	"google.golang.org/protobuf/proto"
@@ -370,15 +370,15 @@ func TestValidateEnvironmentsColor(t *testing.T) {
 }
 
 // TestPreflightWorkspaceProfileSaaSRestrictedPaths pins that the update-mask
-// paths controlling process-global runtime behavior (debug/pprof, audit-log
-// stdout) are rejected in SaaS mode: on a shared replica they would let one
-// workspace admin change process-wide behavior affecting other workspaces.
+// paths the operator controls are rejected in SaaS mode: process-global runtime
+// behavior (debug/pprof, audit-log stdout), which would affect other workspaces
+// on a shared replica, and the task run log retention.
 func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	t.Parallel()
-	newRequest := func(path string) *connect.Request[v1pb.UpdateSettingRequest] {
-		return connect.NewRequest(&v1pb.UpdateSettingRequest{
+	newRequest := func(path string) *v1pb.UpdateSettingRequest {
+		return &v1pb.UpdateSettingRequest{
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{path}},
-		})
+		}
 	}
 	saas := &SettingService{profile: &config.Profile{SaaS: true}}
 	selfHosted := &SettingService{profile: &config.Profile{}}
@@ -386,6 +386,7 @@ func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 	for _, path := range []string{
 		"value.workspace_profile.enable_debug",
 		"value.workspace_profile.enable_audit_log_stdout",
+		"value.workspace_profile.task_run_log_retention_days",
 	} {
 		err := saas.preflightWorkspaceProfilePaths(context.Background(), "ws", newRequest(path), &storepb.WorkspaceProfileSetting{})
 		require.Error(t, err, path)
@@ -399,10 +400,10 @@ func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 
 func TestTaskRunLogRetentionDays(t *testing.T) {
 	t.Parallel()
-	request := connect.NewRequest(&v1pb.UpdateSettingRequest{
+	request := &v1pb.UpdateSettingRequest{
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.task_run_log_retention_days"}},
-	})
-	service := &SettingService{profile: &config.Profile{SaaS: true}}
+	}
+	service := &SettingService{profile: &config.Profile{}}
 
 	err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, &storepb.WorkspaceProfileSetting{TaskRunLogRetentionDays: -1})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -578,10 +579,10 @@ func TestMergeExportSetting(t *testing.T) {
 func TestUpdateExportSettingRejectedInSaaS(t *testing.T) {
 	t.Parallel()
 	saas := &SettingService{profile: &config.Profile{SaaS: true}}
-	_, err := saas.updateExportSetting(context.Background(), connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := saas.updateExportSetting(context.Background(), &v1pb.UpdateSettingRequest{
 		Setting:    &v1pb.Setting{Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Export{Export: &v1pb.ExportSetting{Sharepoint: &v1pb.SharePointSetting{}}}}},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.export.sharepoint.tenant_id"}},
-	}), "ws")
+	}, "ws")
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 

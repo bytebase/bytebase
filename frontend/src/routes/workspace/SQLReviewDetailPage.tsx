@@ -276,7 +276,7 @@ export function SQLReviewDetailPage({
               {reviewPolicy.name}
             </h1>
           )}
-          <div className="flex gap-x-2">
+          <div className="flex flex-wrap gap-2">
             <PermissionGuard permissions={["bb.reviewConfigs.update"]}>
               {reviewPolicy.enforce ? (
                 <Button

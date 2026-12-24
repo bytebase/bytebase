@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -119,14 +119,14 @@ func TestUpdateProjectExportSetting(t *testing.T) {
 		return &ProjectService{store: stores, licenseService: licenseService, newSharePointClient: func(sharepoint.Config) (sharepoint.Client, error) { return client, nil }}
 	}
 	update := func(service *ProjectService, exportSetting *v1pb.Project_ExportSetting) (*v1pb.Project, error) {
-		resp, err := service.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+		resp, err := service.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 			Project:    &v1pb.Project{Name: common.FormatProject(projectID), ExportSetting: exportSetting},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"export_setting"}},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 	withURL := func(url string) *v1pb.Project_ExportSetting {
 		return &v1pb.Project_ExportSetting{Sharepoint: &v1pb.SharePointDestination{Url: url}}

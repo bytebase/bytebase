@@ -5,9 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
-	omnianalysis "github.com/bytebase/omni/analysis"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -17,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -71,7 +73,7 @@ func TestExportRejectsRetiredRolloutNames(t *testing.T) {
 		"projects/p/plans/1/rollout",
 		"projects/p/plans/1/rollout/stages/dev",
 	} {
-		_, err := s.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{Name: name, Statement: "SELECT 1"}))
+		_, err := s.Export(ctx, &v1pb.ExportRequest{Name: name, Statement: "SELECT 1"})
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "name %q", name)
 	}
 }
@@ -256,17 +258,17 @@ func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 			require.NoError(t, err)
 			service := &SQLService{store: stores, licenseService: licenses}
 			name := formatDatabaseResourceName(instance, db)
-			_, exportErr := service.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{Name: name, Statement: "SELECT 1"}))
-			_, queryErr := service.Query(ctx, connect.NewRequest(&v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"}))
+			_, exportErr := service.Export(ctx, &v1pb.ExportRequest{Name: name, Statement: "SELECT 1"})
+			_, queryErr := service.Query(ctx, &v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"})
 			results := []error{exportErr, queryErr}
 			if tc.want == connect.CodeUnavailable {
 				// Admin mode must reject an unverified policy before reading the stream.
-				results = append(results, service.AdminExecute(ctx, nil))
+				results = append(results, service.AdminExecute(ctx, v1connect.SQLServiceAdminExecuteServerStream{}))
 			}
 			for _, err := range results {
 				require.Equal(t, tc.want, connect.CodeOf(err), "%v", err)
 				if tc.want == connect.CodeUnavailable {
-					require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable).Error())
+					require.EqualError(t, err, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).Error())
 				} else {
 					require.ErrorContains(t, err, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION.String())
 				}

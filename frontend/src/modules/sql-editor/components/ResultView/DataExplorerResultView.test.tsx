@@ -205,11 +205,11 @@ describe("DataExplorerResultView", () => {
       name: "common.copy-all",
     });
     expect(copyAllButton).toHaveClass(
-      "h-9", "px-3", "text-sm", "leading-5", "gap-2"
+      "h-8", "px-3", "text-compact", "leading-5", "gap-1.5"
     );
     expect(copyAllButton.querySelector("svg")).toHaveAttribute("width", "16");
     expect(screen.getByRole("button", { name: "common.copy-format" })).toHaveClass(
-      "h-9",
+      "h-8",
       "w-8",
       "px-0"
     );

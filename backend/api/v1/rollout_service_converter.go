@@ -5,10 +5,11 @@ import (
 	"slices"
 	"time"
 
-	"connectrpc.com/connect"
-	odriver "github.com/bytebase/omni/driver"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	odriver "github.com/bytebase/omni/driver"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -193,7 +194,7 @@ func convertToRollout(project *store.ProjectMessage, plan *store.PlanMessage, ta
 		for _, task := range envTasks {
 			v1Task, err := convertToTask(project, task)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to convert task"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to convert task: %v", err).WithCause(err)
 			}
 			v1Tasks = append(v1Tasks, v1Task)
 		}

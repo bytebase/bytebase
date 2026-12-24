@@ -38,8 +38,8 @@ describe("CopyButton", () => {
     [undefined, "h-6", 14],
     ["xs", "h-6", 14],
     ["sm", "h-7", 16],
-    ["md", "h-9", 16],
-    ["default", "h-9", 16],
+    ["md", "h-8", 16],
+    ["default", "h-8", 16],
   ] as const)(
     "uses the %s square control and managed glyph contract without an opt-in",
     async (size, height, iconSize) => {
@@ -62,8 +62,8 @@ describe("CopyButton", () => {
   test.each([
     [undefined, "h-7", "text-xs", "leading-4", "gap-1.5", 14],
     ["sm", "h-7", "text-xs", "leading-4", "gap-1.5", 14],
-    ["md", "h-9", "text-sm", "leading-5", "gap-2", 16],
-    ["default", "h-9", "text-sm", "leading-5", "gap-2", 16],
+    ["md", "h-8", "text-compact", "leading-5", "gap-1.5", 16],
+    ["default", "h-8", "text-compact", "leading-5", "gap-1.5", 16],
   ] as const)(
     "uses the %s labeled control and glyph contract",
     async (size, height, text, leading, gap, iconSize) => {

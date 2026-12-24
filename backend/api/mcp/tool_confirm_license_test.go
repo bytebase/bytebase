@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -24,19 +26,16 @@ import (
 // realWrites serves the licensed writes with their real handlers, as alice in
 // ws-test, and everything else with reads.
 type realWrites struct {
-	reads    http.Handler
-	settings http.Handler
-	policies http.Handler
+	reads  http.Handler
+	writes http.Handler
 }
 
 func (h *realWrites) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithValue(r.Context(), common.WorkspaceIDContextKey, "ws-test")
 	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "alice@example.com"})
 	switch r.URL.Path {
-	case v1connect.SettingServiceUpdateSettingProcedure:
-		h.settings.ServeHTTP(w, r.WithContext(ctx))
-	case v1connect.OrgPolicyServiceUpdatePolicyProcedure:
-		h.policies.ServeHTTP(w, r.WithContext(ctx))
+	case v1connect.SettingServiceUpdateSettingProcedure, v1connect.OrgPolicyServiceUpdatePolicyProcedure:
+		h.writes.ServeHTTP(w, r.WithContext(ctx))
 	default:
 		h.reads.ServeHTTP(w, r)
 	}
@@ -64,8 +63,11 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 	iamManager := iam.NewManager(stores, false)
 	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
 	require.NoError(t, err)
-	_, settings := v1connect.NewSettingServiceHandler(apiv1.NewSettingService(stores, &config.Profile{}, licenses, iamManager))
-	_, policies := v1connect.NewOrgPolicyServiceHandler(apiv1.NewOrgPolicyService(stores, licenses, iamManager))
+	connectServer := connect.NewServer()
+	v1connect.RegisterSettingServiceHandler(connectServer, apiv1.NewSettingService(stores, &config.Profile{}, licenses, iamManager))
+	v1connect.RegisterOrgPolicyServiceHandler(connectServer, apiv1.NewOrgPolicyService(stores, licenses, iamManager))
+	writes := http.NewServeMux()
+	connecthttp.Mount(writes, connectServer)
 	production, err := NewServer(stores, &config.Profile{Mode: common.ReleaseModeDev}, revalidationSecret, nil, licenses, nil)
 	require.NoError(t, err)
 	free, err := licenses.LoadSubscriptionFromDB(ctx, "ws-test")
@@ -79,7 +81,7 @@ func TestConfirmedToolsRefuseAnUnlicensedWriteAsItsHandlerDoes(t *testing.T) {
 				answer:     confirmAnswer(confirmChoiceApply),
 				whileAsked: func() { removed.Store(true) },
 			}
-			api := &realWrites{reads: tool.api, settings: settings, policies: policies}
+			api := &realWrites{reads: tool.api, writes: writes}
 			s, gated, session := connectToGatedServer(t, api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
 			s.checkFeature = func(ctx context.Context, workspace string, feature v1pb.PlanFeature) error {
 				if !removed.Load() {

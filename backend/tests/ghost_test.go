@@ -9,8 +9,6 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/require"
 
-	"connectrpc.com/connect"
-
 	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -64,7 +62,7 @@ func TestGhostSchemaUpdate(t *testing.T) {
 	_, err = mysqlDB.Exec("GRANT ALTER, ALTER ROUTINE, CREATE, CREATE ROUTINE, CREATE VIEW, DELETE, DROP, EVENT, EXECUTE, INDEX, INSERT, PROCESS, REFERENCES, SELECT, SHOW DATABASES, SHOW VIEW, TRIGGER, UPDATE, USAGE, REPLICATION CLIENT, REPLICATION SLAVE, LOCK TABLES, RELOAD ON *.* to bytebase")
 	a.NoError(err)
 
-	instanceResponse, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResponse, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: generateRandomString("instance"),
 		Instance: &v1pb.Instance{
 			Title:       "mysqlInstance",
@@ -73,9 +71,9 @@ func TestGhostSchemaUpdate(t *testing.T) {
 			Activation:  true,
 			DataSources: []*v1pb.DataSource{{Type: v1pb.DataSourceType_ADMIN, Host: mysqlContainer.GetHost(), Port: mysqlContainer.GetPort(), Username: "bytebase", Password: "bytebase", Id: "admin"}},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResponse.Msg
+	instance := instanceResponse
 
 	// Create backup database for MySQL.
 	backupDBName := engines.BackupDatabaseName(storepb.Engine_MYSQL)
@@ -85,58 +83,58 @@ func TestGhostSchemaUpdate(t *testing.T) {
 	err = ctl.createDatabaseByRollout(ctx, ctl.project, instance, nil /* environment */, databaseName)
 	a.NoError(err)
 
-	databaseResponse, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	databaseResponse, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, databaseName),
-	}))
+	})
 	a.NoError(err)
-	database := databaseResponse.Msg
+	database := databaseResponse
 
 	ctl.changeDatabase(ctx, t, ctl.project, database, mysqlMigrationStatement)
 
-	dbMetadataResponse, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)}))
+	dbMetadataResponse, err := ctl.databaseServiceClient.GetDatabaseSchema(ctx, &v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)})
 	a.NoError(err)
-	dbMetadata := dbMetadataResponse.Msg
+	dbMetadata := dbMetadataResponse
 	a.Equal(wantDBSchema1, dbMetadata.Schema)
 
-	sheet2Response, err := ctl.sheetServiceClient.CreateSheet(ctx, connect.NewRequest(&v1pb.CreateSheetRequest{
+	sheet2Response, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 		Parent: ctl.project.Name,
 		Sheet: &v1pb.Sheet{
 			Content: []byte(mysqlGhostMigrationStatement),
 		},
-	}))
+	})
 	a.NoError(err)
-	sheet2 := sheet2Response.Msg
+	sheet2 := sheet2Response
 
 	rollout, err := ctl.changeDatabaseAndReturnRollout(ctx, ctl.project, database, sheet2)
 	a.NoError(err)
-	dbMetadataResponse, err = ctl.databaseServiceClient.GetDatabaseSchema(ctx, connect.NewRequest(&v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)}))
+	dbMetadataResponse, err = ctl.databaseServiceClient.GetDatabaseSchema(ctx, &v1pb.GetDatabaseSchemaRequest{Name: fmt.Sprintf("%s/schema", database.Name)})
 	a.NoError(err)
-	dbMetadata = dbMetadataResponse.Msg
+	dbMetadata = dbMetadataResponse
 
 	a.Equal(wantDBSchema2, dbMetadata.Schema)
 
 	var taskRunName string
 	for _, stage := range rollout.Stages {
 		for _, task := range stage.Tasks {
-			taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, connect.NewRequest(&v1pb.ListTaskRunsRequest{
+			taskRunsResp, err := ctl.rolloutServiceClient.ListTaskRuns(ctx, &v1pb.ListTaskRunsRequest{
 				Parent: task.Name,
-			}))
+			})
 			a.NoError(err)
-			if len(taskRunsResp.Msg.TaskRuns) > 0 {
-				taskRunName = taskRunsResp.Msg.TaskRuns[0].Name
+			if len(taskRunsResp.TaskRuns) > 0 {
+				taskRunName = taskRunsResp.TaskRuns[0].Name
 			}
 		}
 	}
 	a.NotEmpty(taskRunName)
 
-	logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, connect.NewRequest(&v1pb.GetTaskRunLogRequest{
+	logResp, err := ctl.rolloutServiceClient.GetTaskRunLog(ctx, &v1pb.GetTaskRunLogRequest{
 		Parent: taskRunName,
-	}))
+	})
 	a.NoError(err)
 
 	var ghostEntry *v1pb.TaskRunLogEntry
 	var databaseSyncEntry *v1pb.TaskRunLogEntry
-	for _, entry := range logResp.Msg.Entries {
+	for _, entry := range logResp.Entries {
 		switch entry.Type {
 		case v1pb.TaskRunLogEntry_GHOST_MIGRATION:
 			ghostEntry = entry

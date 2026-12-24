@@ -105,7 +105,7 @@ export function MCPProjectScopeField({
           {t("settings.mcp.policy.projects.description")}
         </p>
       </div>
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-y-1">
           <label className="flex w-fit items-center gap-x-3">
             <span className="text-sm font-medium text-main">
