@@ -5683,8 +5683,8 @@
   },
   "workload-identity": {
     "account": {
-      "description-project": "登录的任务将以此账号身份在项目 {{project}} 中操作。",
-      "description-workspace": "登录的任务将以此账号身份在此工作空间中操作。",
+      "description-project": "工作负载使用此账号登录 Bytebase。此账号的角色决定工作负载在 {{project}} 项目中可以执行哪些操作。",
+      "description-workspace": "工作负载使用此账号登录 Bytebase。此账号的角色决定工作负载在此工作空间中可以执行哪些操作。",
       "display-name": "显示名称",
       "display-name-hint": "显示在成员列表中。留空则使用邮箱名称。",
       "email-hint": "你的工作流使用此邮箱登录。之后无法更改。",
@@ -5693,7 +5693,7 @@
       "email-used": "已被其他工作负载身份使用。",
       "no-permission-project": "你无法在此项目中授予角色。该身份将在没有角色的情况下创建，在项目所有者授予角色前无法执行任何操作。",
       "no-permission-workspace": "你无法在此工作空间中授予角色。该身份将在没有角色的情况下创建，在工作空间管理员授予角色前无法执行任何操作。",
-      "question": "它在 Bytebase 中是谁？",
+      "question": "供工作负载使用的 Bytebase 账号",
       "role-hint-project": "此账号在该项目中可以做什么。GitOps Service Agent 是 GitOps 工作流所需的角色。",
       "role-hint-workspace": "此账号在该工作空间的每个项目中可以做什么。",
       "role-required": "请选择一个角色。"
