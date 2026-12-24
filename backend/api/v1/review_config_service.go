@@ -46,6 +46,9 @@ func (s *ReviewConfigService) CreateReviewConfig(ctx context.Context, req *v1pb.
 
 	reviewConfigMessage.Workspace = common.GetWorkspaceIDFromContext(ctx)
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	created, err := s.store.CreateReviewConfig(ctx, reviewConfigMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -148,6 +151,9 @@ func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *v1pb.
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	message, err := s.store.UpdateReviewConfig(ctx, patch)
 	if err != nil {
 		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
@@ -166,6 +172,9 @@ func (s *ReviewConfigService) DeleteReviewConfig(ctx context.Context, req *v1pb.
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.DeleteReviewConfig(ctx, common.GetWorkspaceIDFromContext(ctx), id); err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to delete review config: %v", err).WithCause(err)
 	}

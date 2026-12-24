@@ -88,15 +88,8 @@ func MCPValueDigest(value proto.Message) []byte {
 	return sum[:]
 }
 
-// MCPRequestDigest identifies a request the user confirms. Validating a request
-// is part of making it, so validate_only does not change the digest.
+// MCPRequestDigest identifies a request the user confirms.
 func MCPRequestDigest(request proto.Message) []byte {
-	reflected := request.ProtoReflect()
-	if field := reflected.Descriptor().Fields().ByName("validate_only"); field != nil && reflected.Has(field) {
-		copied := proto.Clone(request)
-		copied.ProtoReflect().Clear(field)
-		return MCPValueDigest(copied)
-	}
 	return MCPValueDigest(request)
 }
 
@@ -109,10 +102,15 @@ func WithMCPConfirmedDecision(ctx context.Context, decision MCPConfirmedDecision
 	return context.WithValue(ctx, mcpConfirmedDecisionKey{}, &decision)
 }
 
+// WithoutMCPConfirmedDecision returns ctx carrying no decision.
+func WithoutMCPConfirmedDecision(ctx context.Context) context.Context {
+	return context.WithValue(ctx, mcpConfirmedDecisionKey{}, (*MCPConfirmedDecision)(nil))
+}
+
 // MCPConfirmedDecisionFromContext returns the confirmed decision ctx carries.
 func MCPConfirmedDecisionFromContext(ctx context.Context) (MCPConfirmedDecision, bool) {
 	decision, ok := ctx.Value(mcpConfirmedDecisionKey{}).(*MCPConfirmedDecision)
-	if !ok {
+	if !ok || decision == nil {
 		return MCPConfirmedDecision{}, false
 	}
 	return *decision, true

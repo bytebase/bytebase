@@ -35,6 +35,7 @@ const (
 	nextActionMonitorRollout = "MONITOR_ROLLOUT"
 	nextActionWaitPlanCheck  = "WAIT_PLAN_CHECK"
 	nextActionFixSQLRetry    = "FIX_SQL_AND_RETRY"
+	nextActionAwaitUser      = "AWAIT_USER_REQUEST"
 )
 
 // rolloutDeferredReason enum constants.
@@ -157,6 +158,7 @@ propose_database_change(database="app", sql="UPDATE orders SET status='shipped' 
 - If createRollout=true but policy gates aren't satisfied, returns success with rolloutCreated=false and a reason.
 - With createRollout=true, the user confirms the rollout in a form. If they decline, the change stays filed and is not rolled out.
 - nextAction AWAIT_HUMAN_APPROVAL means the issue waits for its approvers. If the user is one of them, decide_issue asks them to confirm in this client and then approves; otherwise share links.issue with an approver.
+- nextAction AWAIT_USER_REQUEST means the user did not confirm the rollout. Do not roll it out unless they ask.
 - Masked data: a masked column reads back as "******". That is a placeholder, not a value anything holds. Any change containing it is refused, because writing it back would overwrite the real value. Ask a human to make the change in the Bytebase console instead.
 `
 

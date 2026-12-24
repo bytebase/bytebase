@@ -381,6 +381,9 @@ func (s *InstanceService) ListInstanceDatabase(ctx context.Context, req *v1pb.Li
 		instanceMessage = instance
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	instanceMeta, err := s.schemaSyncer.GetInstanceMeta(ctx, instanceMessage)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
@@ -451,6 +454,9 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *v1pb.
 		return result, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	instance, err := s.store.CreateInstance(ctx, instanceMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -506,6 +512,9 @@ func (s *InstanceService) PrepareSampleProjectInstance(ctx context.Context, req 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if err := s.store.CheckInstanceCapacity(ctx, workspaceID); err != nil {
 		return nil, instanceWriteError(err)
+	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
 	}
 	instance, err := s.sampleManager.PrepareSampleProjectInstance(ctx, sample.PrepareRequest{
 		WorkspaceID: workspaceID,
@@ -1007,6 +1016,9 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	ins, err := s.store.UpdateInstance(ctx, patch)
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1032,6 +1044,9 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, req *v1pb.DeleteIn
 			return nil, connect.Errorf(connect.CodeFailedPrecondition, "instance %q must be archived before it can be deleted", req.Name)
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		// Permanently delete the instance and all related resources
 		if err := s.store.DeleteInstance(ctx, instance.Workspace, instance.ResourceID); err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to purge instance: %v", err).WithCause(err)
@@ -1079,6 +1094,9 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, req *v1pb.DeleteIn
 		metadata.Activation = false
 		patch.Metadata = metadata
 	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if _, err := s.store.UpdateInstance(ctx, patch); err != nil {
 		if common.ErrorCode(err) == common.Conflict {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
@@ -1120,6 +1138,9 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *v1pb.Undele
 		return nil, connect.Errorf(connect.CodeFailedPrecondition, "instance %s has %d active task run(s); cancel them or wait for them to finish before restoring", instance.ResourceID, activeTaskRunCount)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	ins, err := s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
@@ -1305,6 +1326,9 @@ func (s *InstanceService) AddDataSource(ctx context.Context, req *v1pb.AddDataSo
 		return nil, connect.NewError(connect.CodeInvalidArgument, "only read-only data source can be added")
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	instance, err = s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
@@ -1416,6 +1440,9 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 		return result, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	instance, err = s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID:       &instance.ResourceID,
 		Workspace:        instance.Workspace,
@@ -1649,6 +1676,9 @@ func (s *InstanceService) RemoveDataSource(ctx context.Context, req *v1pb.Remove
 	}
 
 	metadata.DataSources = updatedDataSources
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	instance, err = s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,

@@ -1318,6 +1318,23 @@ func changeTooLong(needed, room int, tooLong string, rules adminRules, link stri
 	}
 }
 
+// notConfirmed returns the result of an answer that does not confirm the
+// change, or nil for one that does.
+func notConfirmed(reply *confirmationReply, inSteps string, subject adminSubject, unasked unaskedWrite) *mcp.CallToolResult {
+	switch choice, why := confirmationOutcome(reply.response); choice {
+	case confirmChoiceApply:
+		return nil
+	case confirmChoiceChange:
+		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call %s with %s.", why, unasked.tool, subject.revised())
+		if inSteps != "" {
+			text += " " + inSteps
+		}
+		return textResult(text)
+	default:
+		return textResult(fmt.Sprintf("Not changed: %s, so %s. Do not retry unless the user asks.", why, subject.unchanged()))
+	}
+}
+
 // confirmAdminChange asks the user to confirm w, or reads their answer. It
 // returns the result that ends the call, or nil when the user chose the action and
 // what the form showed still reads as it did when they were asked.
@@ -1326,16 +1343,8 @@ func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolReques
 	if !answered {
 		return s.askToConfirm(ctx, w, digest, form.message, confirmChoice{action: subject.action(), description: form.description}, unasked)
 	}
-	switch choice, why := confirmationOutcome(reply.response); choice {
-	case confirmChoiceApply:
-	case confirmChoiceChange:
-		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call %s with %s.", why, unasked.tool, subject.revised())
-		if form.inSteps != "" {
-			text += " " + form.inSteps
-		}
-		return textResult(text)
-	default:
-		return textResult(fmt.Sprintf("Not changed: %s, so %s. Do not retry unless the user asks.", why, subject.unchanged()))
+	if result := notConfirmed(reply, form.inSteps, subject, unasked); result != nil {
+		return result
 	}
 	if why := reply.staleReason(shown + " no longer read as they did when the user was asked"); why != "" {
 		return formatToolError(&toolError{

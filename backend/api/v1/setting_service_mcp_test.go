@@ -580,7 +580,7 @@ func TestMCPConfirmationOfASettingThatIsReplacedWhole(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			service, stores := environmentSettingFixture(t)
-			forms := newMCPForms(stores, service.licenseService, service.iamManager, service.profile)
+			forms := newMCPForms(stores, service.licenseService, service.iamManager, service.profile, nil)
 			settingName, err := convertStringToSettingName(strings.TrimPrefix(tc.request.GetSetting().GetName(), "settings/"))
 			require.NoError(t, err)
 			save := func(value proto.Message) {

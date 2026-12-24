@@ -989,10 +989,15 @@ func TestValidateOnlyAuditSkipAppliesOnlyToSuccess(t *testing.T) {
 func TestAuditOfWhatTheUserIsAsked(t *testing.T) {
 	const webhookURL = "https://hooks.slack.com/services/T0/B0/secret"
 	in, captured := newRecordingAuditInterceptor()
-	confirm := &mcpConfirmInterceptor{forms: newMCPForms(nil, nil, nil, &config.Profile{})}
-	archive := &v1pb.DeleteProjectRequest{Name: "projects/hr"}
-	webhook := &v1pb.TestWebhookRequest{Project: "projects/hr", Webhook: &v1pb.Webhook{Title: "Chat", Type: v1pb.WebhookType_SLACK, Url: webhookURL}}
-	check := &v1pb.AddDataSourceRequest{Name: "instances/prod", DataSource: &v1pb.DataSource{Id: "ro"}, ValidateOnly: true}
+	setup, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(setup, `
+		INSERT INTO principal (name, email, password_hash) VALUES ('Agent driver', 'agent-driver@example.com', 'unused');
+		UPDATE instance SET metadata = '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}' WHERE resource_id = 'prod';`)
+	require.NoError(t, err)
+	confirm := &mcpConfirmInterceptor{forms: newMCPForms(stores, newEnterpriseLicenseService(setup, t, stores), nil, &config.Profile{ExternalURL: "https://bytebase.example.com"}, nil)}
+	archive := &v1pb.DeleteProjectRequest{Name: "projects/project-a"}
+	webhook := &v1pb.TestWebhookRequest{Project: "projects/project-a", Webhook: &v1pb.Webhook{Title: "Chat", Type: v1pb.WebhookType_SLACK, Url: webhookURL}}
+	check := &v1pb.AddDataSourceRequest{Name: "instances/prod", DataSource: &v1pb.DataSource{Id: "ro", Type: v1pb.DataSourceType_READ_ONLY}, ValidateOnly: true}
 	for _, tc := range []struct {
 		name, procedure string
 		request         proto.Message
@@ -1013,9 +1018,10 @@ func TestAuditOfWhatTheUserIsAsked(t *testing.T) {
 		ctx := newAuditTestContext(&common.AuthContext{
 			Audit:          tc.audited,
 			AuthMethod:     common.AuthMethodIAM,
-			Resources:      []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace}},
+			Resources:      []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: "default"}},
 			DelegatedGrant: grant,
 		})
+		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
 		if tc.confirmed {
 			change, _, err := confirm.forms.describe(ctx, tc.procedure, tc.request)
 			require.NoError(t, err, tc.name)

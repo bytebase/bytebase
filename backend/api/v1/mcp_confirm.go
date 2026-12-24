@@ -16,6 +16,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -32,8 +33,8 @@ type mcpConfirmInterceptor struct {
 
 // NewMCPConfirmInterceptor returns the confirmation check of the internal MCP
 // chain. It must run after the gate, the project limit and the permission check.
-func NewMCPConfirmInterceptor(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile) connect.ServerInterceptor {
-	return (&mcpConfirmInterceptor{forms: newMCPForms(stores, licenseService, iamManager, profile)}).intercept
+func NewMCPConfirmInterceptor(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile, sampleManager sample.Manager) connect.ServerInterceptor {
+	return (&mcpConfirmInterceptor{forms: newMCPForms(stores, licenseService, iamManager, profile, sampleManager)}).intercept
 }
 
 func (in *mcpConfirmInterceptor) intercept(next connect.ServerFunc) connect.ServerFunc {
@@ -66,6 +67,9 @@ func (in *mcpConfirmInterceptor) intercept(next connect.ServerFunc) connect.Serv
 
 // confirm returns the context request runs under, or why it does not run.
 func (in *mcpConfirmInterceptor) confirm(ctx context.Context, procedure string, request proto.Message) (context.Context, error) {
+	if err := in.forms.checkHandlerPermission(ctx, request); err != nil {
+		return nil, err
+	}
 	if err := in.forms.refuseWhatTheConsoleDoesNotOffer(ctx, procedure, request); err != nil {
 		return nil, err
 	}

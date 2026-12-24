@@ -205,6 +205,9 @@ func (s *GroupService) CreateGroup(ctx context.Context, req *v1pb.CreateGroupReq
 
 	groupMessage.Workspace = common.GetWorkspaceIDFromContext(ctx)
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	group, err := s.store.CreateGroup(ctx, groupMessage)
 	if err != nil {
 		return nil, membershipWriteError(err)
@@ -296,6 +299,9 @@ func (s *GroupService) UpdateGroup(ctx context.Context, req *v1pb.UpdateGroupReq
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	groupMessage, err := s.store.UpdateGroup(ctx, patch)
 	if err != nil {
 		return nil, groupWriteError(err)
@@ -330,6 +336,9 @@ func (s *GroupService) DeleteGroup(ctx context.Context, req *v1pb.DeleteGroupReq
 	deleteGroup := s.store.DeleteGroup
 	if mcpSession(ctx) {
 		deleteGroup = s.store.DeleteGroupKeepingAdmin
+	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
 	}
 	if err := deleteGroup(ctx, group.Workspace, group.ID); err != nil {
 		return nil, groupWriteError(err)

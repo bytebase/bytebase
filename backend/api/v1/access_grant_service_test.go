@@ -19,6 +19,8 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -365,7 +367,10 @@ func TestActivateAccessGrant(t *testing.T) {
 	ctx, stores := newDatabaseBatchFixture(t)
 	_, err := stores.GetDB().ExecContext(ctx, `INSERT INTO principal (name, email, password_hash) VALUES ('Alice', 'alice@example.com', 'unused')`)
 	require.NoError(t, err)
-	service := NewAccessGrantService(stores, newEnterpriseLicenseService(ctx, t, stores), nil, nil)
+	licenses := newEnterpriseLicenseService(ctx, t, stores)
+	service := NewAccessGrantService(stores, licenses, nil, nil)
+	forms := newMCPForms(stores, licenses, iam.NewManager(stores, false), &config.Profile{}, nil)
+	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
 
 	waiting := &storepb.IssuePayloadApproval{
 		ApprovalFindingDone: true,
@@ -411,7 +416,19 @@ func TestActivateAccessGrant(t *testing.T) {
 			require.NoError(t, err, tc.name)
 		}
 
-		got, err := service.ActivateAccessGrant(ctx, &v1pb.ActivateAccessGrantRequest{Name: "projects/project-a/accessGrants/" + grant.ID})
+		request := &v1pb.ActivateAccessGrantRequest{Name: "projects/project-a/accessGrants/" + grant.ID}
+		refused := tc.wantErr
+		if refused == "" && tc.status == active {
+			refused = "already as the request asks"
+		}
+		change, _, err := forms.describe(mcpCtx, v1connect.AccessGrantServiceActivateAccessGrantProcedure, request)
+		if refused == "" {
+			require.NoError(t, err, tc.name)
+			require.NotNil(t, change, tc.name)
+		} else {
+			require.ErrorContains(t, err, refused, "%s: refused before the user is asked", tc.name)
+		}
+		got, err := service.ActivateAccessGrant(ctx, request)
 		stored, readErr := stores.GetAccessGrant(ctx, &store.FindAccessGrantMessage{ID: &grant.ID})
 		require.NoError(t, readErr, tc.name)
 		if tc.wantErr != "" {

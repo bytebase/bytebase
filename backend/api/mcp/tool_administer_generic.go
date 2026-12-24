@@ -95,6 +95,13 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, proce
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "failed to build the request")
 	}
+	change := &administrationChange{procedure: procedure, request: request}
+	// Read first: what asked before may not ask now, and would then be made.
+	if reply, answered := s.signedReply(ctx, req, change, nil); answered {
+		if result := notConfirmed(reply, "", subject, unasked); result != nil {
+			return nil, nil, result, nil
+		}
+	}
 	resp, err := s.apiRequest(auth.WithMCPFormPreview(ctx), procedure, json.RawMessage(body))
 	if err != nil {
 		return nil, nil, nil, err
@@ -116,7 +123,6 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, proce
 		return nil, nil, nil, err
 	}
 	subject.verb = asked.Verb
-	change := &administrationChange{procedure: procedure, request: request}
 	if result := s.confirmAdminChange(ctx, req, change, asked.Digest, form, subject, unasked, "this request and what it changes"); result != nil {
 		return nil, nil, result, nil
 	}

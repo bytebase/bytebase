@@ -142,6 +142,9 @@ func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req 
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.UpdateDBSchema(ctx, database.InstanceID, database.DatabaseName, &store.UpdateDBSchemaMessage{
 		Config: databaseConfig,
 		ValidateReplaced: func(previous *storepb.DatabaseConfig) error {

@@ -320,20 +320,26 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *v1pb.CreateRoll
 		return nil, err
 	}
 
-	if err := s.refuseUnconfirmedMCPRolloutCreation(ctx, &mcpRolloutRequest{
+	rollout := &mcpRolloutRequest{
 		procedure: v1connect.RolloutServiceCreateRolloutProcedure,
 		request:   request,
 		project:   project,
 		plan:      plan,
 		issue:     issue,
 		tasks:     tasks,
-	}); err != nil {
+	}
+	if err := s.refuseUnconfirmedMCPRolloutCreation(ctx, rollout); err != nil {
 		return nil, err
 	}
 
 	attachReleaseStates(ctx, s.store, s.store, tasks)
 
-	if err := CreateRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks); err != nil {
+	mayStart := func(string) bool { return true }
+	if mcpSession(ctx) {
+		// The policies are read again below, and may start more than was checked.
+		mayStart = rollout.startsIn
+	}
+	if err := createRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks, mayStart); err != nil {
 		if IsStaleRolloutApprovalError(err) || IsDraftIssueNotSubmittedError(err) || IsRolloutIssueRequiredError(err) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
@@ -469,6 +475,21 @@ func CreateRolloutAndPendingTasks(
 	project *store.ProjectMessage,
 	tasks []*store.TaskMessage,
 ) error {
+	return createRolloutAndPendingTasks(ctx, s, userEmail, plan, issue, project, tasks, func(string) bool { return true })
+}
+
+// createRolloutAndPendingTasks starts tasks only in the environments mayStart
+// accepts, of those that roll out on their own.
+func createRolloutAndPendingTasks(
+	ctx context.Context,
+	s *store.Store,
+	userEmail string,
+	plan *store.PlanMessage,
+	issue *store.IssueMessage,
+	project *store.ProjectMessage,
+	tasks []*store.TaskMessage,
+	mayStart func(environment string) bool,
+) error {
 	if issue != nil && issue.Payload.GetDraft() {
 		return errDraftIssueNotSubmitted
 	}
@@ -564,7 +585,7 @@ func CreateRolloutAndPendingTasks(
 			envPolicies[task.Environment] = policy
 		}
 
-		if policy.Automatic {
+		if policy.Automatic && mayStart(task.Environment) {
 			taskRuns = append(taskRuns, &store.TaskRunMessage{
 				TaskUID:   task.ID,
 				ProjectID: task.ProjectID,

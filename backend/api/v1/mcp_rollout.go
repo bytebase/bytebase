@@ -155,8 +155,13 @@ func (r *mcpRolloutRequest) digest() ([]byte, error) {
 		}
 	}
 	for _, task := range r.tasks {
+		lastRun := ""
+		if task.UpdatedAt != nil {
+			// Tells a second failed run from the one the user saw.
+			lastRun = task.UpdatedAt.UTC().Format(time.RFC3339Nano)
+		}
 		write([]byte(strings.Join([]string{
-			strconv.FormatInt(task.ID, 10), task.InstanceID, task.GetDatabaseName(), task.Environment, task.LatestTaskRunStatus.String(),
+			strconv.FormatInt(task.ID, 10), task.InstanceID, task.GetDatabaseName(), task.Environment, task.LatestTaskRunStatus.String(), lastRun,
 			strconv.FormatBool(slices.Contains(r.starting, task)),
 		}, "\x00")))
 		if err := message(task.Payload); err != nil {
@@ -164,6 +169,11 @@ func (r *mcpRolloutRequest) digest() ([]byte, error) {
 		}
 	}
 	return h.Sum(nil), nil
+}
+
+// startsIn reports whether the rollout was checked to start tasks in environment.
+func (r *mcpRolloutRequest) startsIn(environment string) bool {
+	return slices.ContainsFunc(r.starting, func(task *store.TaskMessage) bool { return task.Environment == environment })
 }
 
 // approvedByPerson reports whether someone approved the issue for the plan as

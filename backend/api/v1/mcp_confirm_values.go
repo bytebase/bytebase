@@ -318,24 +318,33 @@ func catalogEntries(catalog *v1pb.DatabaseCatalog) (map[string]catalogEntry, []s
 		}
 		add(path, catalogEntry{semanticType: object.GetSemanticType()})
 		for name, property := range object.GetStructKind().GetProperties() {
-			walk(path+"."+name, property)
+			walk(path+"."+pathPart(name), property)
 		}
 		walk(path+"[]", object.GetArrayKind().GetKind())
 	}
 	for _, schema := range catalog.GetSchemas() {
 		for _, table := range schema.GetTables() {
-			path := table.GetName()
+			path := pathPart(table.GetName())
 			if schema.GetName() != "" {
-				path = schema.GetName() + "." + path
+				path = pathPart(schema.GetName()) + "." + path
 			}
 			walk(path+".$", table.GetObjectSchema())
 			for _, column := range table.GetColumns().GetColumns() {
-				add(path+"."+column.GetName(), catalogEntry{column.GetSemanticType(), column.GetClassification()})
-				walk(path+"."+column.GetName()+".$", column.GetObjectSchema())
+				name := path + "." + pathPart(column.GetName())
+				add(name, catalogEntry{column.GetSemanticType(), column.GetClassification()})
+				walk(name+".$", column.GetObjectSchema())
 			}
 		}
 	}
 	return entries, names
+}
+
+// pathPart quotes a name that would read as more than one part of a path.
+func pathPart(name string) string {
+	if strings.ContainsAny(name, `.[]$"`) {
+		return strconv.Quote(name)
+	}
+	return name
 }
 
 func conditionOf(expression string) *expr.Expr { return &expr.Expr{Expression: expression} }

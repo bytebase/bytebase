@@ -2273,6 +2273,11 @@ func TestMCPGateAsksByRequestKind(t *testing.T) {
 			require.NoError(t, decide(tc.asks, digest).err, "the confirmed request is served")
 			require.Error(t, decide(tc.asks[1:], digest).err, "a confirmation must cover every action")
 			require.Error(t, decide(tc.asks, []byte("another request")).err, "a confirmation covers one request")
+			if field := tc.request.ProtoReflect().Descriptor().Fields().ByName("validate_only"); field != nil {
+				other := proto.Clone(tc.request)
+				other.ProtoReflect().Set(field, protoreflect.ValueOfBool(!tc.request.ProtoReflect().Get(field).Bool()))
+				require.Error(t, decide(tc.asks, auth.MCPRequestDigest(other)).err, "a confirmed check saves nothing")
+			}
 		})
 	}
 }

@@ -120,6 +120,9 @@ func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, re
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid workload_identity_config: %v", err).WithCause(err)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Create the workload identity
 	createdWI, err := s.store.CreateWorkloadIdentity(ctx, &store.CreateWorkloadIdentityMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
@@ -294,6 +297,9 @@ func (s *WorkloadIdentityService) UpdateWorkloadIdentity(ctx context.Context, re
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	updatedWI, err := s.store.UpdateWorkloadIdentity(ctx, wi, patch)
 	if err != nil {
 		return nil, storeUpdateError(err, func(err error) error {
@@ -325,6 +331,9 @@ func (s *WorkloadIdentityService) DeleteWorkloadIdentity(ctx context.Context, re
 		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q has been deleted", email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Soft delete
 	if err := s.store.DeleteWorkloadIdentity(ctx, wi); err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to delete workload identity: %v", err).WithCause(err)
@@ -354,6 +363,9 @@ func (s *WorkloadIdentityService) UndeleteWorkloadIdentity(ctx context.Context, 
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "workload identity %q is already active", email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Restore
 	restoredWI, err := s.store.UndeleteWorkloadIdentity(ctx, wi)
 	if err != nil {

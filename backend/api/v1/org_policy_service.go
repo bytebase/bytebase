@@ -309,6 +309,9 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *v1pb.UpdatePol
 	if err != nil {
 		connectErr := connect.CodeOf(err)
 		if connectErr == connect.CodeNotFound && req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			response, err := s.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 				Parent: parent,
 				Policy: req.Policy,
@@ -391,6 +394,9 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *v1pb.UpdatePol
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	p, err := s.store.UpdatePolicy(ctx, patch)
 	if err != nil {
 		var connectErr *connect.Error
@@ -430,6 +436,9 @@ func (s *OrgPolicyService) DeletePolicy(ctx context.Context, req *v1pb.DeletePol
 		return nil, err
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.DeletePolicy(ctx, policy); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -600,6 +609,9 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *v1pb.Cr
 		return nil, err
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	createPolicy := s.store.CreatePolicy
 	if mcpSession(ctx) {
 		createPolicy = s.store.CreateMissingPolicy

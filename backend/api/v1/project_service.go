@@ -286,6 +286,9 @@ func (s *ProjectService) CreateProject(ctx context.Context, req *v1pb.CreateProj
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	project, err := s.store.CreateProject(ctx,
 		projectMessage,
 		user,
@@ -446,6 +449,9 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProj
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.UpdateProjects(ctx, patch); err != nil {
 		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
@@ -463,6 +469,10 @@ func (s *ProjectService) resolveSharePointDestination(ctx context.Context, works
 	setting, err := s.store.GetExportSetting(ctx, workspaceID)
 	if err != nil {
 		return "", connect.Errorf(connect.CodeInternal, "failed to get export setting: %v", err).WithCause(err)
+	}
+	if checkingOnly(ctx) {
+		// Resolving the URL contacts SharePoint.
+		return rawURL, nil
 	}
 	newClient := s.newSharePointClient
 	if newClient == nil {
@@ -519,6 +529,9 @@ func (s *ProjectService) DeleteProject(ctx context.Context, req *v1pb.DeleteProj
 			return nil, connect.Errorf(connect.CodeFailedPrecondition, "project %q must be archived before it can be deleted", req.Name)
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		if s.sampleManager != nil {
 			if err := s.sampleManager.HandleProjectPurge(ctx, project.Workspace, project.ResourceID); err != nil {
 				return nil, connect.Errorf(connect.CodeInternal, "failed to clean up sample project: %v", err).WithCause(err)
@@ -542,6 +555,9 @@ func (s *ProjectService) DeleteProject(ctx context.Context, req *v1pb.DeleteProj
 		return &emptypb.Empty{}, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// For archive (soft delete), just mark the project as deleted without touching databases or issues
 	if err := s.store.UpdateProjects(ctx, &store.UpdateProjectMessage{
 		ResourceID: project.ResourceID,
@@ -565,6 +581,9 @@ func (s *ProjectService) UndeleteProject(ctx context.Context, req *v1pb.Undelete
 		return s.projectResponse(ctx, project)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.UpdateProjects(ctx, &store.UpdateProjectMessage{
 		ResourceID: project.ResourceID,
 		Workspace:  project.Workspace,
@@ -605,6 +624,9 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *v1pb.
 			}
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		// Sample cleanup runs first and outside the purge transaction because it
 		// releases resources outside the metadata database that no rollback can
 		// restore. It leaves the project rows untouched, so a failure here still
@@ -658,6 +680,9 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *v1pb.
 	}
 
 	if len(updatePatches) > 0 {
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		if err := s.store.UpdateProjects(ctx, updatePatches...); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
@@ -735,6 +760,9 @@ func (s *ProjectService) SetIamPolicy(ctx context.Context, req *v1pb.SetIamPolic
 		return nil, err
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	replaced, iamPolicyMessage, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace:        workspaceID,
 		ResourceType:     storepb.Policy_PROJECT,
@@ -903,6 +931,9 @@ func (s *ProjectService) AddWebhook(ctx context.Context, req *v1pb.AddWebhookReq
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid webhook URL: %v", err).WithCause(err)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if _, err := s.store.CreateProjectWebhook(ctx, project.ResourceID, create); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -1008,6 +1039,9 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 		}),
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if _, err := s.store.UpdateProjectWebhook(ctx, webhook.ResourceID, update); err != nil {
 		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
@@ -1055,6 +1089,9 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *v1pb.RemoveWebh
 		return nil, connect.Errorf(connect.CodeNotFound, "webhook %q not found", webhookID)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.DeleteProjectWebhook(ctx, webhook.ResourceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -1172,6 +1209,9 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *v1pb.TestWebhookR
 		return nil, connect.Errorf(connect.CodeInternal, "user not found for email %q", user.Email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	resp := &v1pb.TestWebhookResponse{}
 	err = webhookplugin.Post(
 		webhook.Payload.GetType(),

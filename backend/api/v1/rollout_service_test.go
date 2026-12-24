@@ -616,6 +616,24 @@ func TestMCPRunsTheConfirmedTasksAlone(t *testing.T) {
 	require.Zero(t, countTaskRuns(ctx, t, s, "project-b"))
 }
 
+func TestMCPAsksAgainAboutARunThatFailedAgain(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	exec := func(statement string) {
+		_, err := s.GetDB().ExecContext(ctx, statement)
+		require.NoError(t, err)
+	}
+	exec(`INSERT INTO task_run (id, project, task_id, attempt, status, updated_at) VALUES (201, 'project-a', 101, 0, 'FAILED', '2026-01-01T00:00:00Z')`)
+	_, err := service.BatchRunTasks(mcpRolloutSession(ctx), runBothTasks())
+	asked := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, asked, "%v", err)
+
+	exec(`INSERT INTO task_run (id, project, task_id, attempt, status, updated_at) VALUES (202, 'project-a', 101, 1, 'FAILED', '2026-01-02T00:00:00Z')`)
+	_, err = service.BatchRunTasks(confirmedRollout(ctx, v1connect.RolloutServiceBatchRunTasksProcedure, asked), runBothTasks())
+	require.ErrorContains(t, err, "changed after the user was asked")
+	require.Equal(t, 2, countTaskRuns(ctx, t, s, "project-a"))
+}
+
 func TestMCPRolloutConfirmationNamesTheScheduledTime(t *testing.T) {
 	t.Parallel()
 	ctx, service, _ := newRolloutConfirmationFixture(t)
@@ -711,6 +729,28 @@ func TestMCPCreatesARolloutThatStartsNothing(t *testing.T) {
 	_, err := service.CreateRollout(mcpRolloutSession(ctx), createRollout(201))
 	require.NoError(t, err)
 	require.Zero(t, countTaskRuns(ctx, t, s, "project-a"))
+}
+
+func TestMCPStartsNothingItDidNotCheckWhenThePolicyChangesMeanwhile(t *testing.T) {
+	t.Parallel()
+	for _, session := range []bool{true, false} {
+		ctx, service, s := newCreateRolloutFixture(t)
+		// The policy turns on after the check, as the tasks are created.
+		_, err := s.GetDB().ExecContext(ctx, `
+			CREATE FUNCTION roll_out_on_its_own() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+				INSERT INTO policy (workspace, resource_type, resource, type, payload, enforce) VALUES ('default', 'ENVIRONMENT', 'environments/prod', 'ROLLOUT', '{"automatic": true}', true);
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER roll_out_on_its_own AFTER INSERT ON task FOR EACH ROW EXECUTE FUNCTION roll_out_on_its_own();`)
+		require.NoError(t, err)
+		want := 1
+		if session {
+			ctx, want = mcpRolloutSession(ctx), 0
+		}
+		_, err = service.CreateRollout(ctx, createRollout(201))
+		require.NoError(t, err)
+		require.Equal(t, want, countTaskRuns(ctx, t, s, "project-a"), "MCP session: %v", session)
+	}
 }
 
 func TestMCPAsksBeforeARolloutThatStartsAtOnce(t *testing.T) {

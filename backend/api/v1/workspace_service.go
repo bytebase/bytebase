@@ -179,6 +179,9 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, req *v1pb.Update
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.UpdateWorkspace(ctx, patch); err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update workspace: %v", err).WithCause(err)
 	}
@@ -236,6 +239,10 @@ func (s *WorkspaceService) RotateDirectorySyncToken(ctx context.Context, req *v1
 	// while the SCIM middleware rejects every request that uses it.
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC); err != nil {
 		return nil, featureAccessError(err)
+	}
+
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
 	}
 
 	token := uuid.New().String()
@@ -544,6 +551,9 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *v1pb.SetIamPol
 		return nil, connect.NewError(connect.CodeInvalidArgument, "workspace must have at least one admin")
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	replaced, policy, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace:        workspaceID,
 		ResourceType:     storepb.Policy_WORKSPACE,

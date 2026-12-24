@@ -81,6 +81,9 @@ func (s *DatabaseGroupService) CreateDatabaseGroup(ctx context.Context, req *v1p
 		return result, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	databaseGroup, err := s.store.CreateDatabaseGroup(ctx, storeDatabaseGroup)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
@@ -160,6 +163,9 @@ func (s *DatabaseGroupService) UpdateDatabaseGroup(ctx context.Context, req *v1p
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported path: %q", path)
 		}
 	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	databaseGroup, err := s.store.UpdateDatabaseGroup(ctx, existedDatabaseGroup.ProjectID, existedDatabaseGroup.ResourceID, &updateDatabaseGroup)
 	if err != nil {
 		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
@@ -201,6 +207,9 @@ func (s *DatabaseGroupService) DeleteDatabaseGroup(ctx context.Context, req *v1p
 		return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", databaseGroupResourceID)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	err = s.store.DeleteDatabaseGroup(ctx, existedDatabaseGroup.ProjectID, existedDatabaseGroup.ResourceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)

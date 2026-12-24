@@ -277,7 +277,7 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 	}
 	text := "Created the rollout."
 	if procedure == v1connect.RolloutServiceBatchRunTasksProcedure {
-		text = "Started the tasks. Read RolloutService/ListTaskRuns for their progress."
+		text = "Bytebase accepted the tasks to run now, or at the run time if one was set. A task that is done or already running does not run again. Read RolloutService/ListTaskRuns for what started."
 	}
 	text += "\nPlan: " + link
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link}, nil
@@ -340,7 +340,7 @@ func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest)
 	}
 	output := proposal.Output
 	if why != "" {
-		output.RolloutDeferredReason = rolloutNotConfirmed
+		output.RolloutDeferredReason, output.NextAction = rolloutNotConfirmed, nextActionAwaitUser
 		warnings := slices.Concat(proposal.Warnings, []string{"the change is filed and was not rolled out: " + why + ". Do not roll it out unless the user asks."})
 		return s.changeResult(ctx, output, warnings)
 	}

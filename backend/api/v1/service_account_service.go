@@ -94,6 +94,9 @@ func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, reques
 		return nil, connect.Errorf(connect.CodeAlreadyExists, "service account with email %q already exists", email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Generate service key
 	keyRandom, err := common.RandomString(20)
 	if err != nil {
@@ -270,6 +273,9 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	updatedSA, err := s.store.UpdateServiceAccount(ctx, sa, patch)
 	if err != nil {
 		return nil, storeUpdateError(err, func(err error) error {
@@ -306,6 +312,9 @@ func (s *ServiceAccountService) DeleteServiceAccount(ctx context.Context, reques
 		return nil, connect.Errorf(connect.CodeNotFound, "service account %q has been deleted", email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Soft delete
 	if err := s.store.DeleteServiceAccount(ctx, sa); err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to delete service account: %v", err).WithCause(err)
@@ -335,6 +344,9 @@ func (s *ServiceAccountService) UndeleteServiceAccount(ctx context.Context, requ
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "service account %q is already active", email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Restore
 	restoredSA, err := s.store.UndeleteServiceAccount(ctx, sa)
 	if err != nil {

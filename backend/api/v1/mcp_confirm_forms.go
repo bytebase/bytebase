@@ -19,6 +19,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
+	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -54,13 +55,13 @@ type mcpForms struct {
 	savedQueries *SavedQueryService
 }
 
-func newMCPForms(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile) *mcpForms {
+func newMCPForms(stores *store.Store, licenseService *enterprise.LicenseService, iamManager *iam.Manager, profile *config.Profile, sampleManager sample.Manager) *mcpForms {
 	return &mcpForms{
 		store:          stores,
 		licenseService: licenseService,
 		profile:        profile,
 		projects:       &ProjectService{store: stores, profile: profile, iamManager: iamManager, licenseService: licenseService},
-		instances:      &InstanceService{store: stores, profile: profile, licenseService: licenseService},
+		instances:      &InstanceService{store: stores, profile: profile, licenseService: licenseService, sampleManager: sampleManager},
 		databases:      &DatabaseService{store: stores, profile: profile, iamManager: iamManager, licenseService: licenseService},
 		groups:         &DatabaseGroupService{store: stores, licenseService: licenseService},
 		userGroups:     &GroupService{store: stores, iamManager: iamManager, licenseService: licenseService},
@@ -89,6 +90,9 @@ type mcpFormBuilder struct {
 	// stored is what the request replaces: a whole value, or the fields an update
 	// names.
 	stored proto.Message
+	// showQuiet describes an update that alone would not ask, in a batch that
+	// does.
+	showQuiet bool
 }
 
 func (b *mcpFormBuilder) title(verb, format string, args ...any) {
@@ -200,71 +204,12 @@ func (f *mcpForms) checkHandlerPermission(ctx context.Context, request proto.Mes
 	}
 }
 
-// checkPlan refuses, before the user is asked, a method, setting or policy that
-// the workspace's plan does not include.
-func (f *mcpForms) checkPlan(ctx context.Context, request proto.Message) error {
-	var feature v1pb.PlanFeature
-	switch r := request.(type) {
-	case *v1pb.CreateGroupRequest, *v1pb.UpdateGroupRequest:
-		feature = v1pb.PlanFeature_FEATURE_USER_GROUPS
-	case *v1pb.CreateRoleRequest, *v1pb.UpdateRoleRequest:
-		feature = v1pb.PlanFeature_FEATURE_CUSTOM_ROLES
-	case *v1pb.CreateDatabaseGroupRequest, *v1pb.UpdateDatabaseGroupRequest:
-		feature = v1pb.PlanFeature_FEATURE_DATABASE_GROUPS
-	case *v1pb.RotateDirectorySyncTokenRequest:
-		feature = v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC
-	case *v1pb.ActivateAccessGrantRequest:
-		feature = v1pb.PlanFeature_FEATURE_JIT
-	case *v1pb.CreateIdentityProviderRequest:
-		provider := r.GetIdentityProvider()
-		return f.providers.checkFeatureAvailable(ctx, storepb.IdentityProviderType(provider.GetType()), provider.GetDomain())
-	case *v1pb.CreatePolicyRequest:
-		return f.checkPolicyPlan(ctx, r.GetPolicy(), nil)
-	case *v1pb.UpdatePolicyRequest:
-		return f.checkPolicyPlan(ctx, r.GetPolicy(), r.GetUpdateMask().GetPaths())
-	case *v1pb.UpdateSettingRequest:
-		switch strings.TrimPrefix(r.GetSetting().GetName(), common.SettingNamePrefix) {
-		case v1pb.Setting_WORKSPACE_APPROVAL.String():
-			feature = v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW
-		case v1pb.Setting_DATA_CLASSIFICATION.String():
-			feature = v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION
-		default:
-			return nil
-		}
-	default:
-		return nil
-	}
-	if err := f.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), feature); err != nil {
-		return featureAccessError(err)
-	}
-	return nil
-}
-
-// checkPolicyPlan checks what the policy sets only when the update changes it.
-// Turning a policy on or off needs no more than the plan its type needs.
-func (f *mcpForms) checkPolicyPlan(ctx context.Context, policy *v1pb.Policy, paths []string) error {
-	if err := f.policies.checkPolicyFeatureGuard(ctx, policy.GetType()); err != nil {
-		return err
-	}
-	if len(paths) > 0 && !slices.ContainsFunc(paths, func(path string) bool { return path != "enforce" && path != "inherit_from_parent" }) {
-		return nil
-	}
-	_, err := f.policies.convertPolicyPayloadToString(ctx, policy)
-	return err
-}
-
 // describe returns what the form for request shows, or nil when the request
 // asks nothing or a tool with a form of its own has confirmed it.
 func (f *mcpForms) describe(ctx context.Context, procedure string, request proto.Message) (*auth.MCPChange, proto.Message, error) {
 	form, ok := mcpGeneralForms[procedure]
 	if !ok {
 		return nil, nil, nil
-	}
-	if err := f.checkHandlerPermission(ctx, request); err != nil {
-		return nil, nil, err
-	}
-	if err := f.checkPlan(ctx, request); err != nil {
-		return nil, nil, err
 	}
 	if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok && confirmed.Procedure == procedure && confirmed.Request == nil && !confirmed.Unasked {
 		return nil, nil, nil
@@ -276,6 +221,12 @@ func (f *mcpForms) describe(ctx context.Context, procedure string, request proto
 	b.change.Actions = append(b.kinds.actions(), actionsOf(b.kinds.oneOf)...)
 	if len(b.change.Actions) == 0 {
 		return nil, nil, nil
+	}
+	if err := f.checkSave(ctx, procedure, request); err != nil {
+		return nil, nil, err
+	}
+	if _, only := validateOnlyField(request); only {
+		b.lead("This only checks the request: nothing is saved.")
 	}
 	if err := b.warn(ctx, procedure, request); err != nil {
 		return nil, nil, err
@@ -298,7 +249,10 @@ var mcpGeneralForms map[string]mcpFormOf
 
 func init() {
 	mcpGeneralForms = map[string]mcpFormOf{
-		v1connect.ProjectServiceCreateProjectProcedure: formOf(func(_ context.Context, b *mcpFormBuilder, r *v1pb.CreateProjectRequest) error {
+		v1connect.ProjectServiceCreateProjectProcedure: formOf(func(ctx context.Context, b *mcpFormBuilder, r *v1pb.CreateProjectRequest) error {
+			if stored, err := storedProject(ctx, b.mcpForms, common.FormatProject(r.GetProjectId())); err == nil && stored != nil {
+				return connect.Errorf(connect.CodeAlreadyExists, "project %q exists already", r.GetProjectId())
+			}
 			b.title("Create", "Create %s", resourceText("project", common.FormatProject(r.GetProjectId())))
 			for _, setting := range projectSettingsOff(r.GetProject()) {
 				b.lead("%s: off", capitalizeFirst(fieldLabel(setting)))
@@ -307,13 +261,11 @@ func init() {
 		}),
 		// The permission check refuses a project that does not exist, so this never creates one.
 		v1connect.ProjectServiceUpdateProjectProcedure: updateForm("project", storedProject, nil),
-		v1connect.ProjectServiceDeleteProjectProcedure: formOf(func(_ context.Context, b *mcpFormBuilder, r *v1pb.DeleteProjectRequest) error {
-			b.removal([]string{r.GetName()}, "project", r.GetPurge())
-			return nil
+		v1connect.ProjectServiceDeleteProjectProcedure: formOf(func(ctx context.Context, b *mcpFormBuilder, r *v1pb.DeleteProjectRequest) error {
+			return b.projectRemoval(ctx, []string{r.GetName()}, r.GetPurge())
 		}),
-		v1connect.ProjectServiceBatchDeleteProjectsProcedure: formOf(func(_ context.Context, b *mcpFormBuilder, r *v1pb.BatchDeleteProjectsRequest) error {
-			b.removal(r.GetNames(), "project", r.GetPurge())
-			return nil
+		v1connect.ProjectServiceBatchDeleteProjectsProcedure: formOf(func(ctx context.Context, b *mcpFormBuilder, r *v1pb.BatchDeleteProjectsRequest) error {
+			return b.projectRemoval(ctx, r.GetNames(), r.GetPurge())
 		}),
 		v1connect.ProjectServiceUndeleteProjectProcedure: namedForm("Restore", "project", storedProject),
 		v1connect.ProjectServiceAddWebhookProcedure: formOf(func(_ context.Context, b *mcpFormBuilder, r *v1pb.AddWebhookRequest) error {
@@ -361,15 +313,22 @@ func init() {
 			if _, err := f.instances.getProjectInstanceParent(ctx, r.Parent); err != nil {
 				return "", err
 			}
-			return getRequestResource(m, v1connect.InstanceServiceCreateInstanceProcedure), f.checkEnvironment(ctx, r.GetInstance())
+			return getRequestResource(m, v1connect.InstanceServiceCreateInstanceProcedure), nil
 		}),
 		v1connect.InstanceServiceUpdateInstanceProcedure:       updateForm("instance", storedInstance, always(manageInstances).of),
 		v1connect.InstanceServiceBatchUpdateInstancesProcedure: batchUpdateForm("instance", storedInstance, always(manageInstances).of),
-		v1connect.InstanceServiceDeleteInstanceProcedure: formOf(func(_ context.Context, b *mcpFormBuilder, r *v1pb.DeleteInstanceRequest) error {
+		v1connect.InstanceServiceDeleteInstanceProcedure: formOf(func(ctx context.Context, b *mcpFormBuilder, r *v1pb.DeleteInstanceRequest) error {
+			instance, err := getInstanceMessageForLifecycle(ctx, b.store, r.GetName())
+			if err != nil {
+				return err
+			}
+			if instance.Deleted && !r.GetPurge() {
+				return connect.Errorf(connect.CodeFailedPrecondition, "%s is already archived", resourceText("instance", r.GetName()))
+			}
 			b.removal([]string{r.GetName()}, "instance", r.GetPurge())
 			return nil
 		}),
-		v1connect.InstanceServiceUndeleteInstanceProcedure: namedForm("Restore", "instance", storedInstance),
+		v1connect.InstanceServiceUndeleteInstanceProcedure: namedForm("Restore", "instance", storedArchivedInstance),
 		v1connect.InstanceServiceAddDataSourceProcedure: formOf(func(_ context.Context, b *mcpFormBuilder, r *v1pb.AddDataSourceRequest) error {
 			b.title("Add", "Add a data source to %s", resourceText("instance", r.GetName()))
 			return b.fields(r.GetDataSource(), nil, nil)
@@ -559,6 +518,16 @@ func storedInstance(ctx context.Context, f *mcpForms, name string) (proto.Messag
 	return orMissing(fetchStored(ctx, f.instances.GetInstance, &v1pb.GetInstanceRequest{Name: name}))
 }
 
+// storedArchivedInstance also finds an instance whose project is archived, as
+// restoring one does.
+func storedArchivedInstance(ctx context.Context, f *mcpForms, name string) (proto.Message, error) {
+	instance, err := getInstanceMessageForLifecycle(ctx, f.store, name)
+	if err != nil {
+		return orMissing[*v1pb.Instance](nil, err)
+	}
+	return convertToV1Instance(instance, false), nil
+}
+
 func storedDatabase(ctx context.Context, f *mcpForms, name string) (proto.Message, error) {
 	return orMissing(fetchStored(ctx, f.databases.GetDatabase, &v1pb.GetDatabaseRequest{Name: name}))
 }
@@ -641,9 +610,6 @@ func createForm(noun, idField string, read storedReader, nameOf resourceNamer) m
 		if id := shortResourceName(noun, name); id == "" || strings.HasPrefix(id, "@") {
 			return connect.Errorf(connect.CodeInvalidArgument, "the new %s has no ID: send one as %s", noun, idField)
 		}
-		if err := b.checkNewID(ctx, noun, shortResourceName(noun, name)); err != nil {
-			return err
-		}
 		stored, err := read(ctx, b.mcpForms, name)
 		if err != nil {
 			return err
@@ -666,26 +632,18 @@ func updateForm(noun string, read storedReader, createKinds func(resource proto.
 		if err != nil {
 			return err
 		}
-		if paths := updatePaths(request); len(paths) == 0 || slices.Contains(paths, "environment") {
-			if err := b.checkEnvironment(ctx, resource); err != nil {
-				return err
-			}
-		}
 		if stored == nil {
 			if createKinds == nil || !allowsMissing(request) {
 				// The handler says what is missing, as it does for the console.
 				b.kinds = mcpRequestKinds{}
 				return nil
 			}
-			if err := b.checkNewID(ctx, noun, shortResourceName(noun, name)); err != nil {
-				return err
-			}
 			b.kinds = createKinds(resource)
 			b.title("Create", "Create %s", resourceText(noun, name))
 			return b.fields(resource, nil, nil)
 		}
 		b.stored = onlyFields(stored, updatePaths(request))
-		if len(b.kinds.actions()) == 0 {
+		if len(b.kinds.actions()) == 0 && !b.showQuiet {
 			return nil
 		}
 		if noun == "workspace" {
@@ -701,6 +659,11 @@ func updateForm(noun string, read storedReader, createKinds func(resource proto.
 func batchUpdateForm(noun string, read storedReader, createKinds func(resource proto.Message) mcpRequestKinds) mcpFormOf {
 	return func(ctx context.Context, b *mcpFormBuilder, request proto.Message) error {
 		items := batchItems(request)
+		// Once one item asks, the form shows them all.
+		asks := func(item proto.Message) bool {
+			return len(itemKinds(item, b.kinds).actions()) > 0 || allowsMissing(item)
+		}
+		showQuiet := slices.ContainsFunc(items, asks)
 		var kinds mcpRequestKinds
 		var changes []auth.MCPFact
 		alike := map[string][]string{}
@@ -714,14 +677,14 @@ func batchUpdateForm(noun string, read storedReader, createKinds func(resource p
 				return connect.Errorf(connect.CodeInvalidArgument, "%q is in the batch twice: put its changes in one request", name)
 			}
 			named[name] = true
-			one := &mcpFormBuilder{mcpForms: b.mcpForms, change: &auth.MCPChange{}, kinds: itemKinds(item, b.kinds)}
+			one := &mcpFormBuilder{mcpForms: b.mcpForms, change: &auth.MCPChange{}, kinds: itemKinds(item, b.kinds), showQuiet: showQuiet}
 			if err := updateForm(noun, read, createKinds)(ctx, one, item); err != nil {
 				return err
 			}
 			kinds = kinds.and(one.kinds)
 			instances.Instances = append(instances.Instances, cmp.Or(messageAs[*v1pb.Instance](one.stored), &v1pb.Instance{}))
 			databases.Databases = append(databases.Databases, cmp.Or(messageAs[*v1pb.Database](one.stored), &v1pb.Database{}))
-			if len(one.kinds.actions()) == 0 {
+			if one.change.Title == "" {
 				continue
 			}
 			if len(items) == 1 {
@@ -813,43 +776,20 @@ func nameOf[R proto.Message](name func(request R) string) resourceNamer {
 	}
 }
 
-// checkNewID refuses an ID the create would refuse. An account's is its email.
-func (f *mcpForms) checkNewID(ctx context.Context, noun, id string) error {
-	var err error
-	switch noun {
-	case "webhook":
-		return nil
-	case "group":
-		err = validateEmailWithDomains(ctx, f.licenseService, f.store, common.GetWorkspaceIDFromContext(ctx), id, true)
-		err = errors.Wrapf(err, "invalid email %q", id)
-	case "service account":
-		if err = validateServiceAccountEmail(id); err != nil {
-			err = invalidAccountEmailError(noun, id, err)
+// projectRemoval refuses to archive an archived project. The save skips one, so
+// the form would name a project that does not change.
+func (b *mcpFormBuilder) projectRemoval(ctx context.Context, names []string, purge bool) error {
+	for _, name := range names {
+		project, err := b.projects.getProjectMessage(ctx, name)
+		if err != nil {
+			return err
 		}
-	case "workload identity":
-		if err = validateWorkloadIdentityEmail(id); err != nil {
-			err = invalidAccountEmailError(noun, id, err)
+		if project.Deleted && !purge {
+			return connect.Errorf(connect.CodeFailedPrecondition, "%s is already archived", resourceText("project", name))
 		}
-	default:
-		return validateResourceID(id)
 	}
-	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
+	b.removal(names, "project", purge)
 	return nil
-}
-
-// checkEnvironment refuses a resource in an environment that does not exist.
-func (f *mcpForms) checkEnvironment(ctx context.Context, resource proto.Message) error {
-	placed, ok := resource.(interface{ GetEnvironment() string })
-	if !ok || placed.GetEnvironment() == "" {
-		return nil
-	}
-	id, err := common.GetEnvironmentID(placed.GetEnvironment())
-	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	return f.instances.checkEnvironmentExists(ctx, common.GetWorkspaceIDFromContext(ctx), id)
 }
 
 func (b *mcpFormBuilder) removal(names []string, noun string, purge bool) {

@@ -93,6 +93,9 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportI
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	activation := importActivation(policy.Unified(), policy.ActivatedInstanceLimit)
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	results := runImport(ctx, req, activation, importOperations{
 		resolve: resolve,
 		create: func(ctx context.Context, request *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {

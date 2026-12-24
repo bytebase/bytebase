@@ -61,7 +61,7 @@ func newConsoleParityFixture(t *testing.T) (context.Context, *mcpForms) {
 		return nil
 	})
 	require.NoError(t, err)
-	return ctx, newMCPForms(stores, newEnterpriseLicenseService(ctx, t, stores), iam.NewManager(stores, false), &config.Profile{})
+	return ctx, newMCPForms(stores, newEnterpriseLicenseService(ctx, t, stores), iam.NewManager(stores, false), &config.Profile{}, nil)
 }
 
 func TestMCPRefusesWhatTheConsoleDoesNotOffer(t *testing.T) {

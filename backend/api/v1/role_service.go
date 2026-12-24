@@ -103,6 +103,9 @@ func (s *RoleService) CreateRole(ctx context.Context, req *v1pb.CreateRoleReques
 		}
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid permissions: %v", invalidPerms)
 	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	roleMessage, err := s.store.CreateRole(ctx, create)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -176,6 +179,9 @@ func (s *RoleService) UpdateRole(ctx context.Context, req *v1pb.UpdateRoleReques
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	roleMessage, err := s.store.UpdateRole(ctx, patch)
 	if err != nil {
 		return nil, storeUpdateError(err, func(err error) error {
@@ -223,6 +229,9 @@ func (s *RoleService) DeleteRole(ctx context.Context, req *v1pb.DeleteRoleReques
 		return nil, connect.Errorf(connect.CodeFailedPrecondition, "cannot delete because role %s is used by resources: %s", common.FormatRole(roleID), strings.Join(usedBy, ","))
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.DeleteRole(ctx, workspaceID, roleID); err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to delete role: %v", err).WithCause(err)
 	}

@@ -1233,6 +1233,7 @@ func TestChange_KeepsTheFiledChangeWhenItsRolloutIsNotConfirmed(t *testing.T) {
 			require.False(t, result.IsError, text)
 			require.Contains(t, text, `"rolloutCreated":false`)
 			require.Contains(t, text, "NOT_CONFIRMED")
+			require.Contains(t, text, `"nextAction":"AWAIT_USER_REQUEST"`, "nothing points the agent at another way to run it")
 			require.Contains(t, text, "projects/hr-system/issues/3003")
 			filed, ran := api.decisions()
 			require.Equal(t, 1, filed)
@@ -1291,6 +1292,8 @@ func TestAdministerWorkspaceRunsConfirmedTasks(t *testing.T) {
 
 	result, text := callRolloutTool(t, session, "administer_workspace", arguments)
 	require.False(t, result.IsError, text)
+	require.Contains(t, text, "Read RolloutService/ListTaskRuns for what started")
+	require.NotContains(t, text, "Started the tasks", "a finished task is skipped, and a scheduled one waits")
 	_, ran = api.decisions()
 	require.Equal(t, []auth.MCPConfirmedDecision{{
 		Procedure: v1connect.RolloutServiceBatchRunTasksProcedure, Resource: "projects/hr-system/plans/2002", Digest: []byte("as shown"),

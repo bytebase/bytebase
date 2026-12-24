@@ -363,6 +363,9 @@ func (s *AccessGrantService) ActivateAccessGrant(ctx context.Context, request *v
 		return nil, err
 	}
 	if grant.Status != storepb.AccessGrant_ACTIVE {
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		grant, err = activateAccessGrant(ctx, s.store, request.Name, false /* do not refresh expire time */)
 		if err != nil {
 			return nil, err

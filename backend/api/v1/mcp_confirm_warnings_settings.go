@@ -139,7 +139,7 @@ func warnSetting(ctx context.Context, b *mcpFormBuilder, r *v1pb.UpdateSettingRe
 // warnStoredSecret says where a stored secret that the request does not replace
 // goes.
 func (b *mcpFormBuilder) warnStoredSecret(stored, sent, address string) {
-	if stored != "" && sent == "" {
+	if stored != "" && sent == "" && address != "" {
 		b.lead("The stored secret goes to %q.", address)
 	}
 }

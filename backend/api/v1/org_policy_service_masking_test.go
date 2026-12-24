@@ -360,7 +360,7 @@ func TestPolicyWritesOverMCP(t *testing.T) {
 	stores := setupIssueServiceTestStore(ctx, t)
 	iamManager := iam.NewManager(stores, false)
 	licenses := newEnterpriseLicenseService(ctx, t, stores)
-	forms := newMCPForms(stores, licenses, iamManager, &config.Profile{})
+	forms := newMCPForms(stores, licenses, iamManager, &config.Profile{}, nil)
 	service := forms.policies
 	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
 

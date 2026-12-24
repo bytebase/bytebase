@@ -598,6 +598,9 @@ func (s *DatabaseService) UpdateDatabase(ctx context.Context, req *v1pb.UpdateDa
 	patch.ValidateReplaced = updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.DatabaseMessage) proto.Message {
 		return convertToDatabase(previous, instance, func(*store.InstanceMessage) bool { return false })
 	})
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	updatedDatabase, err := s.store.UpdateDatabase(ctx, patch)
 	if err != nil {
 		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })

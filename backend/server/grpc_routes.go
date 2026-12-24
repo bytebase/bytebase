@@ -202,7 +202,7 @@ func configureGrpcRouters(
 		apiv1.NewInternalMCPGateInterceptor(stores),
 		apiv1.NewMCPProjectLimitInterceptor(stores),
 		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
-		apiv1.NewMCPConfirmInterceptor(stores, licenseService, iamManager, profile),
+		apiv1.NewMCPConfirmInterceptor(stores, licenseService, iamManager, profile, sampleManager),
 	)
 	registerServices(internalMCPServer)
 	internalMCPMux := http.NewServeMux()

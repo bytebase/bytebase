@@ -1384,6 +1384,9 @@ func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEma
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	sender, err := mailer.NewSender(emailSetting)
 	if err != nil {
 		return &v1pb.TestEmailSettingResponse{ //nolint:nilerr

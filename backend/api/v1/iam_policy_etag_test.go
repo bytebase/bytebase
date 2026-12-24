@@ -119,7 +119,7 @@ func TestMCPConfirmationOfRoleAssignments(t *testing.T) {
 	require.NoError(t, err)
 	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
 	require.NoError(t, err)
-	forms := newMCPForms(stores, licenses, iamManager, profile)
+	forms := newMCPForms(stores, licenses, iamManager, profile, nil)
 	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
 
 	for _, tc := range []struct {
@@ -201,7 +201,9 @@ func TestMCPConfirmationOfUpdates(t *testing.T) {
 			&v1pb.UpdateSettingRequest{AllowMissing: true, Setting: &v1pb.Setting{Name: "settings/" + name, Value: value}, UpdateMask: mask(path)},
 			`INSERT INTO setting (workspace, name, value) VALUES ('default', '`+name+`', '`+change+`') ON CONFLICT (workspace, name) DO UPDATE SET value = EXCLUDED.value`)
 	}
-	exec(`INSERT INTO setting (workspace, name, value) VALUES ('default', 'APP_IM', '{"settings": [{"type": "FEISHU", "feishu": {"appId": "a", "appSecret": "s"}}]}')
+	exec(`INSERT INTO setting (workspace, name, value) VALUES ('default', 'APP_IM', '{"settings": [{"type": "FEISHU", "feishu": {"appId": "a", "appSecret": "s"}}]}'),
+		('default', 'EMAIL', '{"from": "bb@example.com", "type": "SMTP", "smtp": {"host": "smtp.example.com", "port": 25}}'),
+		('default', 'EXPORT', '{"sharepoint": {"tenantId": "44444444-4444-4444-4444-444444444444", "clientId": "33333333-3333-3333-3333-333333333333", "clientSecret": "s"}}')
 		ON CONFLICT (workspace, name) DO UPDATE SET value = EXCLUDED.value`)
 	cases := []updateCase{
 		savingSetting("WORKSPACE_PROFILE", &v1pb.SettingValue{Value: &v1pb.SettingValue_WorkspaceProfile{WorkspaceProfile: &v1pb.WorkspaceProfileSetting{Domains: []string{"mine.example.com"}}}},
@@ -283,6 +285,7 @@ func TestMCPConfirmationOfUpdates(t *testing.T) {
 		require.True(t, covered["settings/"+name.String()], "%s has no case here", name)
 	}
 	for procedure := range mcpGeneralForms {
+		require.Contains(t, mcpSaveChecks, procedure)
 		if strings.Contains(procedure, "/Update") || strings.Contains(procedure, "/BatchUpdate") {
 			require.True(t, covered[procedure], "%s has no case here", procedure)
 		}

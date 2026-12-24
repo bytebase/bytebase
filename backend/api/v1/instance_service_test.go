@@ -17,6 +17,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -63,6 +64,13 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, manager.lifecycleCalls)
+
+	expired := &sampleManagerStub{validate: func(context.Context, string, string) error { return errors.New("expired sample instance") }}
+	forms := newMCPForms(stores, service.licenseService, iam.NewManager(stores, false), &config.Profile{}, expired)
+	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	_, _, err = forms.describe(mcpCtx, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: instanceName})
+	require.ErrorContains(t, err, "expired sample instance", "refused before the user is asked")
+	require.Empty(t, expired.lifecycleCalls)
 
 	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)

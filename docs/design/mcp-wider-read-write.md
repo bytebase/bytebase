@@ -123,7 +123,12 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
   it creates, an ID that is malformed or already taken, a parent, role or environment that is not
   valid, a target that does not exist, or one already in the state it asks for is refused with the
   reason before the form. So is one from a user without the permission, or for a method, setting or
-  policy that the plan does not include. The agent corrects it without asking the user twice.
+  policy that the plan does not include. The agent corrects it without asking the user twice. The
+  permission is checked first, so no other refusal tells a caller about something they may not read.
+  The checks before the form are the save's own, called from both places, so the two cannot differ.
+  A check that contacts another server, such as a chat app's credentials, waits for the answer.
+- **W12 A "no" ends the call.** The answer is read before the request is sent again, since what asked
+  a moment ago may no longer ask. The result then points to nothing that would make the change.
 
 ### What asks first
 
@@ -235,7 +240,7 @@ request alone, by these parts of it:
 | Part | Kinds it separates |
 |---|---|
 | The update mask | Which fields change. An empty mask, or a path not in the tables, asks |
-| `validate_only` | Judged as the real request, since validating an instance or a data source connects with its credential |
+| `validate_only` | Judged as the real request, since validating an instance or a data source connects with its credential. The form says that nothing is saved, and the answer covers no request that saves |
 | `purge`, `force` | A delete asks either way. The form says when it is permanent, and when databases move to the default project |
 | A setting's name | Which row, by the settings table below. For the workspace profile, the update mask too |
 | An issue's type | A role request, which is refused, or another issue |
@@ -548,7 +553,8 @@ it saved. A result says that nothing changed only when the server refused the re
 server failure, a write may have been saved, so the agent is told to read it again. The agent never
 sees the form, so a result repeats what the user confirmed, warnings included. A warning that comes
 from something other than what the request replaces, such as the permissions of the role an approval
-gives, is part of what the answer is bound to, so the question is asked again when it changes.
+gives, is part of what the answer is bound to, so the question is asked again when it changes. For a
+rollout that is each task's last run, so an answer to retry one failure does not retry the next.
 
 Some rules hold for a whole workspace, and a request can pass a check before the write that no
 longer holds when it saves. The last admin is one: two requests can each take away one of the last
@@ -966,7 +972,7 @@ and filing or retrying a role request.
   method is named, or asks.
 - **Gate.** For each action: refused without a confirmation, and refused with one for another
   request, another resource or an older stored value. Each refused kind is refused with a
-  confirmation too. A batch with one asking item asks.
+  confirmation too. A batch with one asking item asks, and its form shows every item's change.
 - **Forms.** Every label is at most 48 characters. Every form of the generic path, with the longest
   IDs the API accepts, keeps to four lines of 70 columns, the account aside, and its title's own
   words to 48 characters. A stored secret never appears in a form, a result or an audit entry; a new
