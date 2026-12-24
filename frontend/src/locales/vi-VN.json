@@ -902,7 +902,6 @@
     "delete-resource-description": "Sau khi bạn xóa \"{{name}}\", sẽ không thể hoàn tác. Vui lòng chắc chắn.",
     "deleted": "Đã xóa",
     "description": "Mô tả",
-    "deselect-all": "Bỏ chọn tất cả",
     "detail": "Chi tiết",
     "detailed-guide": "Hướng dẫn chi tiết",
     "dingtalk": "DingTalk",
@@ -3255,7 +3254,7 @@
         "auto-rollout-after-approval": "bản triển khai được tạo tự động sau khi phê duyệt",
         "blocked-by-rejection": "Bị chặn bởi xét duyệt đã từ chối — hãy xử lý phản hồi ở trên để tiếp tục",
         "bypass-and-deploy": "Bỏ qua và triển khai",
-        "confirm-acknowledge": "Bỏ qua",
+        "confirm-acknowledge": "Tôi hiểu rằng quá trình triển khai sẽ tiếp tục bất chấp các cảnh báo đã liệt kê.",
         "confirm-bypass-title": "Thao tác này sẽ bỏ qua:",
         "confirm-checks-failed_one": "{{count}} kiểm tra kế hoạch thất bại",
         "confirm-checks-failed_other": "{{count}} kiểm tra kế hoạch thất bại",
@@ -4193,6 +4192,7 @@
           "require-reset-password-for-first-login": "Yêu cầu người dùng đặt lại mật khẩu của họ sau lần đăng nhập đầu tiên",
           "require-special-character": "Mật khẩu phải chứa ít nhất một ký tự đặc biệt",
           "require-uppercase-letter": "Mật khẩu phải chứa ít nhất một chữ cái viết hoa",
+          "rotate": "Yêu cầu đổi mật khẩu định kỳ",
           "self": "Hạn chế mật khẩu"
         },
         "product-improvement": {

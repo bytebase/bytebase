@@ -902,7 +902,6 @@
     "delete-resource-description": "\"{{name}}\" を削除すると元に戻せません。十分にご確認ください。",
     "deleted": "削除されました",
     "description": "説明",
-    "deselect-all": "すべての選択を解除",
     "detail": "詳細",
     "detailed-guide": "詳細ガイド",
     "dingtalk": "DingTalk",
@@ -3255,7 +3254,7 @@
         "auto-rollout-after-approval": "承認後にロールアウトが自動作成されます",
         "blocked-by-rejection": "却下されたレビューによりブロックされています — 続行するには上記のフィードバックに対応してください",
         "bypass-and-deploy": "バイパスしてデプロイ",
-        "confirm-acknowledge": "バイパス",
+        "confirm-acknowledge": "上記の警告がある状態でデプロイが続行されることを理解しました。",
         "confirm-bypass-title": "次をバイパスします：",
         "confirm-checks-failed_one": "{{count}} 件の失敗したプランチェック",
         "confirm-checks-failed_other": "{{count}} 件の失敗したプランチェック",
@@ -4193,6 +4192,7 @@
           "require-reset-password-for-first-login": "初回ログイン後にユーザーにパスワードのリセットを要求する",
           "require-special-character": "パスワードには少なくとも1つの特殊文字が含まれている必要があります",
           "require-uppercase-letter": "パスワードには少なくとも1つの大文字が含まれている必要があります",
+          "rotate": "定期的なパスワード変更を必須にする",
           "self": "パスワード制限"
         },
         "product-improvement": {

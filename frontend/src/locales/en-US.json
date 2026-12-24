@@ -902,7 +902,6 @@
     "delete-resource-description": "Once you delete \"{{name}}\", there is no going back. Please be certain.",
     "deleted": "Deleted",
     "description": "Description",
-    "deselect-all": "Deselect all",
     "detail": "Detail",
     "detailed-guide": "detailed guide",
     "dingtalk": "DingTalk",
@@ -3255,7 +3254,7 @@
         "auto-rollout-after-approval": "rollout is created automatically after approval",
         "blocked-by-rejection": "Blocked by the rejected review — address the feedback above to continue",
         "bypass-and-deploy": "Bypass and deploy",
-        "confirm-acknowledge": "Bypass",
+        "confirm-acknowledge": "I understand this deployment will proceed despite the listed warnings.",
         "confirm-bypass-title": "This will bypass:",
         "confirm-checks-failed_one": "{{count}} failed plan check",
         "confirm-checks-failed_other": "{{count}} failed plan checks",
@@ -4193,6 +4192,7 @@
           "require-reset-password-for-first-login": "Require users to change their password after their first login",
           "require-special-character": "Password must contain at least one special character",
           "require-uppercase-letter": "Password must contain at least one uppercase letter",
+          "rotate": "Require regular password changes",
           "self": "Password restrictions"
         },
         "product-improvement": {

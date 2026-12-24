@@ -253,7 +253,7 @@ const rowForText = (container: HTMLElement, text: string): HTMLElement => {
   if (!match) {
     throw new Error(`row text not found: ${text}`);
   }
-  const row = match.parentElement;
+  const row = match.closest("label")?.parentElement ?? match.parentElement;
   if (!row) {
     throw new Error(`row not found: ${text}`);
   }
@@ -714,6 +714,47 @@ describe("DatabaseResourceSelector", () => {
     unmount();
   });
 
+  test("expansion is independent and selecting the page retains selected databases outside it", async () => {
+    const onValueChange = vi.fn();
+    const other = { databaseFullName: "instances/other/databases/orders" };
+    const { container, unmount } = renderIntoContainer(
+      <Harness
+        includeColumns
+        initialValue={[other, { databaseFullName: databaseName, schema: "public", table: "employee", columns: ["id"] }]}
+        onValueChange={onValueChange}
+      />
+    );
+    await expandDatabase(container);
+    expect(onValueChange).not.toHaveBeenCalled();
+    const parent = container.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(parent).toHaveAttribute("aria-checked", "mixed");
+    act(() => parent.click());
+    expect(onValueChange).toHaveBeenLastCalledWith([other, {databaseFullName: databaseName}]);
+    expect(parent).toHaveAttribute("aria-checked", "true");
+    act(() => parent.click());
+    expect(onValueChange).toHaveBeenLastCalledWith([other]);
+    expect(parent).toHaveAttribute("aria-checked", "false");
+    unmount();
+  });
+
+  test("selecting all visible databases retains a previously selected database", async () => {
+    const second = "instances/prod/databases/sales";
+    mocks.fetchDatabases.mockResolvedValue({
+      databases: [databaseName, second].map(name => ({name, instanceResource: {title:"Prod"}})),
+      nextPageToken: "",
+    });
+    const onValueChange = vi.fn();
+    const {container, unmount} = renderIntoContainer(
+      <Harness initialValue={[{databaseFullName:databaseName}]} onValueChange={onValueChange} />
+    );
+    await waitForText(container, "sales");
+    const header = container.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(header).toHaveAttribute("aria-checked","mixed");
+    act(() => header.click());
+    expect(onValueChange).toHaveBeenLastCalledWith([{databaseFullName:databaseName},{databaseFullName:second}]);
+    unmount();
+  });
+
   test("selects multiple columns as one table-scoped DatabaseResource", async () => {
     const onValueChange = vi.fn();
     const { container, unmount } = renderIntoContainer(
@@ -725,7 +766,11 @@ describe("DatabaseResourceSelector", () => {
     clickFirstButtonInRow(container, "employee");
 
     clickCheckboxInRow(container, "id");
+    const table = rowForText(container, "employee").querySelector('[role="checkbox"]');
+    expect(table).toHaveAttribute("aria-checked", "mixed");
     clickCheckboxInRow(container, "salary");
+    expect(table).toHaveAttribute("aria-checked", "true");
+    expect(rowForText(container, "public").querySelector('[role="checkbox"]')).toHaveAttribute("aria-checked", "true");
 
     expect(onValueChange).toHaveBeenLastCalledWith([
       {

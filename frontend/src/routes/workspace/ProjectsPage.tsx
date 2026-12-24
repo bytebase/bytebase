@@ -25,6 +25,7 @@ import {
 import { ProjectCreateDialog } from "@/components/header/ProjectCreateDialog";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ProjectTable } from "@/components/ProjectTable";
+import { projectSelection } from "@/components/projectSelection";
 import {
   type SelectionAction,
   SelectionActionBar,
@@ -529,6 +530,7 @@ export function ProjectsPage() {
   // Selection state
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
 
+  const pageSelection = projectSelection(projects, selectedNames);
   const selectedProjectList = useMemo(() => {
     if (selectedNames.size === 0) return [];
     return Array.from(selectedNames)
@@ -812,17 +814,9 @@ export function ProjectsPage() {
         <SelectionActionBar
           count={selectedProjectList.length}
           label={t("common.n-selected", { n: selectedProjectList.length })}
-          allSelected={
-            projects.length > 0 &&
-            projects.every((p) => selectedNames.has(p.name))
-          }
-          onToggleSelectAll={() => {
-            const allOnPage =
-              projects.length > 0 &&
-              projects.every((p) => selectedNames.has(p.name));
-            if (allOnPage) setSelectedNames(new Set());
-            else setSelectedNames(new Set(projects.map((p) => p.name)));
-          }}
+          allSelected={pageSelection.checked === true}
+          pageSelection={pageSelection}
+          onToggleSelectAll={() => setSelectedNames(pageSelection.toggle())}
           actions={batchActions}
         />
       )}

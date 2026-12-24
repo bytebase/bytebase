@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { isSetupGoal, type SetupGoal } from "./draft";
-import { choiceCardClassName, SetupScreenFrame } from "./SetupScreenFrame";
+import { SetupScreenFrame } from "./SetupScreenFrame";
 
 export function GoalScreen({
   goal,
@@ -50,43 +50,24 @@ export function GoalScreen({
         >
           <RadioGroupItem
             value="create-database-change"
-            className={choiceCardClassName(goal === "create-database-change")}
-            radioClassName="mt-0.5"
-            contentClassName="min-w-0"
+            card
+            description={t("workspace-setup.goal.change.description")}
           >
-            <div className="font-medium text-main">
-              {t("workspace-setup.goal.change.title")}
-            </div>
-            <div className="mt-1 text-control-light">
-              {t("workspace-setup.goal.change.description")}
-            </div>
+            {t("workspace-setup.goal.change.title")}
           </RadioGroupItem>
           <RadioGroupItem
             value="query-data"
-            className={choiceCardClassName(goal === "query-data")}
-            radioClassName="mt-0.5"
-            contentClassName="min-w-0"
+            card
+            description={t("workspace-setup.goal.query.description")}
           >
-            <div className="font-medium text-main">
-              {t("workspace-setup.goal.query.title")}
-            </div>
-            <div className="mt-1 text-control-light">
-              {t("workspace-setup.goal.query.description")}
-            </div>
+            {t("workspace-setup.goal.query.title")}
           </RadioGroupItem>
-          {/* Drawn without a card so it does not read as a third goal. */}
           <RadioGroupItem
             value="just-exploring"
-            className="items-start px-4 py-2"
-            radioClassName="mt-0.5"
-            contentClassName="min-w-0"
+            className="px-3 py-2"
+            description={t("workspace-setup.goal.explore.description")}
           >
-            <div className="text-control">
-              {t("workspace-setup.goal.explore.title")}
-            </div>
-            <div className="mt-1 text-xs text-control-light">
-              {t("workspace-setup.goal.explore.description")}
-            </div>
+            {t("workspace-setup.goal.explore.title")}
           </RadioGroupItem>
         </RadioGroup>
       </div>

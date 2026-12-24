@@ -902,7 +902,6 @@
     "delete-resource-description": "删除「{{name}}」后将无法恢复，请确认。",
     "deleted": "已删除",
     "description": "描述",
-    "deselect-all": "取消全选",
     "detail": "详情",
     "detailed-guide": "详细指南",
     "dingtalk": "钉钉",
@@ -3255,7 +3254,7 @@
         "auto-rollout-after-approval": "审批通过后将自动创建发布",
         "blocked-by-rejection": "已被拒绝的审批阻塞 — 请先处理上方反馈",
         "bypass-and-deploy": "跳过并发布",
-        "confirm-acknowledge": "绕过",
+        "confirm-acknowledge": "我了解本次部署将在上述警告仍然存在的情况下继续进行。",
         "confirm-bypass-title": "将绕过：",
         "confirm-checks-failed_one": "{{count}} 项失败的检查",
         "confirm-checks-failed_other": "{{count}} 项失败的检查",
@@ -4193,6 +4192,7 @@
           "require-reset-password-for-first-login": "要求用户在首次登录后重置密码",
           "require-special-character": "密码必须至少包含一个特殊字符",
           "require-uppercase-letter": "密码必须至少包含一个大写字母",
+          "rotate": "要求定期更改密码",
           "self": "密码限制"
         },
         "product-improvement": {

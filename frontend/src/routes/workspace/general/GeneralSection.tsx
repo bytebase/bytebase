@@ -142,7 +142,10 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
                 spacing="section"
               >
                 <RadioGroup
-                  className="flex-col items-stretch gap-4"
+                  aria-label={t(
+                    "settings.general.workspace.default-landing-page.self"
+                  )}
+                  className="flex-col items-stretch gap-3"
                   value={String(state.databaseChangeMode)}
                   onValueChange={(value) =>
                     setState((s) => ({
@@ -154,42 +157,24 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
                   <RadioGroupItem
                     value={String(DatabaseChangeMode.PIPELINE)}
                     disabled={!canEdit}
-                    className="items-start gap-x-3"
-                    contentClassName="flex flex-col gap-1"
-                    radioClassName="mt-1"
+                    description={t(
+                      "settings.general.workspace.default-landing-page.workspace.description"
+                    )}
                   >
-                    <div className="flex flex-col gap-1">
-                      <div className="textinfo font-semibold">
-                        {t(
-                          "settings.general.workspace.default-landing-page.workspace.self"
-                        )}
-                      </div>
-                      <div className="textinfolabel">
-                        {t(
-                          "settings.general.workspace.default-landing-page.workspace.description"
-                        )}
-                      </div>
-                    </div>
+                    {t(
+                      "settings.general.workspace.default-landing-page.workspace.self"
+                    )}
                   </RadioGroupItem>
                   <RadioGroupItem
                     value={String(DatabaseChangeMode.EDITOR)}
                     disabled={!canEdit}
-                    className="items-start gap-x-3"
-                    contentClassName="flex flex-col gap-1"
-                    radioClassName="mt-1"
+                    description={t(
+                      "settings.general.workspace.default-landing-page.sql-editor.description"
+                    )}
                   >
-                    <div className="flex flex-col gap-1">
-                      <div className="textinfo font-semibold">
-                        {t(
-                          "settings.general.workspace.default-landing-page.sql-editor.self"
-                        )}
-                      </div>
-                      <div className="textinfolabel">
-                        {t(
-                          "settings.general.workspace.default-landing-page.sql-editor.description"
-                        )}
-                      </div>
-                    </div>
+                    {t(
+                      "settings.general.workspace.default-landing-page.sql-editor.self"
+                    )}
                   </RadioGroupItem>
                 </RadioGroup>
               </FormField>

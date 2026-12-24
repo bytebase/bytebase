@@ -4,6 +4,7 @@ import { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { ProjectLabel } from "@/components/ProjectLabel";
+import { projectSelection } from "@/components/projectSelection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -115,21 +116,11 @@ export function ProjectTable({
   const { t } = useTranslation();
   const showLeadingCheck = !!currentProject && !showSelection;
   const currentProjectName = currentProject?.name;
-  const allSelectableNames = useMemo(
-    () =>
-      projectList
-        .filter((p) => getProjectName(p.name) !== "default")
-        .map((p) => p.name),
-    [projectList]
-  );
   const selectedNameSet = useMemo(
     () => new Set(selectedProjectNames),
     [selectedProjectNames]
   );
-  const allSelected =
-    showSelection &&
-    allSelectableNames.length > 0 &&
-    allSelectableNames.every((name) => selectedNameSet.has(name));
+  const selection = projectSelection(projectList, selectedNameSet);
 
   const totalColumns =
     (showSelection || showLeadingCheck ? 1 : 0) +
@@ -151,14 +142,9 @@ export function ProjectTable({
   const renderActionsRef = useRef(renderActions);
   renderActionsRef.current = renderActions;
 
-  const handleSelectAll = useCallback(() => {
-    const cb = onSelectedChangeRef.current;
-    if (!cb) return;
-    const everyCurrentlySelected =
-      allSelectableNames.length > 0 &&
-      allSelectableNames.every((name) => selectedNameSetRef.current.has(name));
-    cb(everyCurrentlySelected ? [] : [...allSelectableNames]);
-  }, [allSelectableNames]);
+  const handleSelectAll = () => {
+    if (!selection.disabled) onSelectedChange?.([...selection.toggle()]);
+  };
 
   const handleToggleRow = useCallback((name: string) => {
     const cb = onSelectedChangeRef.current;
@@ -188,14 +174,15 @@ export function ProjectTable({
         <TableRow className="bg-control-bg">
           {showSelection ? (
             <TableHead
-              className="w-12 cursor-pointer"
+              className={cn("w-12", !selection.disabled && "cursor-pointer")}
               onClick={(e) => {
                 e.stopPropagation();
                 handleSelectAll();
               }}
             >
               <Checkbox
-                checked={allSelected}
+                checked={selection.checked}
+                disabled={selection.disabled}
                 aria-label={t("common.select-all")}
                 onCheckedChange={handleSelectAll}
                 onClick={(e) => e.stopPropagation()}
@@ -334,7 +321,7 @@ const ProjectRowView = memo(function ProjectRowView({
         >
           <Checkbox
             checked={isSelected}
-            aria-label={t("common.select")}
+            aria-label={`${project.title} (${getProjectName(project.name)})`}
             disabled={isDefault}
             onCheckedChange={() => onToggleRow(project.name)}
             onClick={(e) => e.stopPropagation()}
