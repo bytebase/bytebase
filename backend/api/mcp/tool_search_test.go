@@ -9,7 +9,6 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -493,7 +492,7 @@ func TestSearchAPIDurationExamplesAreAccepted(t *testing.T) {
 	examples := regexp.MustCompile(`"[^"]+"`).FindAllString(description, -1)
 	require.NotEmpty(t, examples)
 	for _, example := range examples {
-		require.NoError(t, protojson.Unmarshal([]byte(example), &durationpb.Duration{}), example)
+		require.NoError(t, common.ProtojsonUnmarshaler.Unmarshal([]byte(example), &durationpb.Duration{}), example)
 	}
 }
 
