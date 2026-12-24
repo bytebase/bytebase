@@ -643,6 +643,10 @@ func TestMCPProjectLimitCheckOfAdministration(t *testing.T) {
 		{"the audit log of an allowed project", allowed, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "projects/allowed"}, 0},
 		{"the audit log of a project left out", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "projects/excluded"}, refused},
 		{"the workspace's audit log", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "workspaces/default"}, refused},
+		{"everyone's queries in an allowed project", allowed, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/allowed"}, 0},
+		{"everyone's queries in a project left out", withDefault, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/excluded"}, refused},
+		{"everyone's queries in every project", withDefault, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
+		{"everyone's queries in every project by the old method", withDefault, v1connect.SQLServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
 		{"exporting the workspace's audit log", withDefault, v1connect.AuditLogServiceExportAuditLogsProcedure, &v1pb.ExportAuditLogsRequest{Parent: "workspaces/default"}, refused},
 
 		{"a service account of a project left out", withDefault, v1connect.ServiceAccountServiceGetServiceAccountProcedure, &v1pb.GetServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},

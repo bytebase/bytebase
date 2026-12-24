@@ -176,6 +176,20 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 		}
 	}
 
+	const historyStatement = "SELECT 'sinks history' AS note;"
+	_, err = ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: clamp.database, Statement: historyStatement, Limit: 1})
+	a.NoError(err)
+	historyStatements := func(histories []*v1pb.QueryHistory) []string {
+		var statements []string
+		for _, history := range histories {
+			statements = append(statements, history.Statement)
+		}
+		return statements
+	}
+	requireNoHistoryInRow := func(t *testing.T, row *v1pb.AuditLog) {
+		require.NotContains(t, row.Response, "queryHistories", "a list's row must not copy the statements it read")
+	}
+
 	probes := []auditSinkProbe{
 		{
 			name: "public/audited ok", method: v1connect.ProjectServiceUpdateProjectProcedure, parent: project,
@@ -262,6 +276,53 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 				require.NotContains(t, row.Response, "auditLogs", "a search's row must not copy the rows it read")
 				require.NotEmpty(t, row.Response, "the response was written, minus the rows it read")
 			},
+		},
+		{
+			name: "public/everyone's queries in a project", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, parent: project,
+			wantRow: true,
+			call: func(t *testing.T) {
+				resp, err := ctl.queryHistoryServiceClient.ListQueryHistories(ctx, &v1pb.ListQueryHistoriesRequest{Parent: project})
+				requireCode(t, 0, err)
+				require.Contains(t, historyStatements(resp.QueryHistories), historyStatement)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "public/everyone's queries in every project", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, parent: workspace,
+			match:   func(request string) bool { return strings.Contains(request, "projects/-") },
+			wantRow: true,
+			call: func(t *testing.T) {
+				resp, err := ctl.queryHistoryServiceClient.ListQueryHistories(ctx, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"})
+				requireCode(t, 0, err)
+				require.Contains(t, historyStatements(resp.QueryHistories), historyStatement)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "public/everyone's queries by the old method", method: v1connect.SQLServiceListQueryHistoriesProcedure, parent: project,
+			wantRow: true,
+			call: func(t *testing.T) {
+				_, err := ctl.sqlServiceClient.ListQueryHistories(ctx, &v1pb.ListQueryHistoriesRequest{Parent: project}) //nolint:staticcheck // Pinning the deprecated alias until removal.
+				requireCode(t, 0, err)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "mcp/everyone's queries in a project", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, mcp: true, parent: project,
+			wantRow: true,
+			call: func(t *testing.T) {
+				require.NoError(t, ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_ONLY))
+				defer func() { require.NoError(t, ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE)) }()
+				out := callAPIOnSession(ctx, t, adminSession, "QueryHistoryService/ListQueryHistories", map[string]any{"parent": project})
+				require.Equal(t, http.StatusOK, out.Status, out.Error)
+				require.Contains(t, out.RawResponse, historyStatement)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "mcp/everyone's queries without the permission", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, member: true, mcp: true, parent: project,
+			wantWarning: true,
+			call:        mcpCall(memberSession, "QueryHistoryService/ListQueryHistories", map[string]any{"parent": project}, http.StatusForbidden),
 		},
 		{
 			name: "mcp/audited ok", method: v1connect.SheetServiceCreateSheetProcedure, mcp: true, parent: project,

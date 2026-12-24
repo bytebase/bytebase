@@ -358,7 +358,6 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 	t.Run("a list the console does not have either is not sent there", func(t *testing.T) {
 		for _, input := range []SearchInput{
 			{OperationID: "SavedQueryService/ListSavedQueries"},
-			{OperationID: "QueryHistoryService/ListQueryHistories"},
 			{Service: "SavedQueryService"},
 		} {
 			text := searchText(t, s, input)
@@ -366,6 +365,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 			require.Contains(t, text, "SearchSavedQueries")
 			require.NotContains(t, text, mcpUnavailableWayOut)
 		}
+		require.NotContains(t, searchText(t, s, SearchInput{OperationID: "QueryHistoryService/ListQueryHistories"}), "Not available over MCP")
 		require.Contains(t, searchText(t, s, SearchInput{Service: "SubscriptionService"}), billing+". "+mcpUnavailableWayOut)
 	})
 

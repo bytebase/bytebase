@@ -251,8 +251,8 @@ const (
 	// choosing what will later be trusted to mint one, or redirecting where one
 	// gets delivered.
 	MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS MCPDenialReason = 6 // The others: EXCLUDED.
-	// Lists SQL that other people wrote, which no console page does: their query
-	// history, or saved queries they did not share.
+	// Lists saved queries that other people did not share, which no console page
+	// does.
 	MCPDenialReason_READS_OTHER_USERS_SQL MCPDenialReason = 10
 	// Runs any SQL on the instance's admin connection, without checking the
 	// statement or masking the result.

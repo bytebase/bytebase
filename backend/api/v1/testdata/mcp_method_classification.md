@@ -16,9 +16,9 @@ served by no ceiling.
 
 | Class | Methods | Meaning |
 |---|---|---|
-| READ | 87 | served to a read-only session and above |
+| READ | 89 | served to a read-only session and above |
 | WRITE | 102 | served to a read-write session only |
-| EXCLUDED | 13 | served in no mode |
+| EXCLUDED | 11 | served in no mode |
 | FORBIDDEN | 21 | never served, whatever the ceiling |
 | MCP_METHOD_CLASS_UNSPECIFIED | 0 | unclassified — CI rejects this, and the gate refuses it |
 | **total** | **223** | |
@@ -144,7 +144,7 @@ served by no ceiling.
 | ProjectService/UpdateProject | WRITE | — | bb.projects.update |
 | ProjectService/UpdateWebhook | WRITE | — | bb.projects.update |
 | QueryHistoryService/GetQueryHistory | READ | — | — |
-| QueryHistoryService/ListQueryHistories | EXCLUDED | READS_OTHER_USERS_SQL | bb.queryHistories.list |
+| QueryHistoryService/ListQueryHistories | READ | — | bb.queryHistories.list |
 | QueryHistoryService/SearchQueryHistories | READ | — | — |
 | ReleaseService/CheckRelease | WRITE | — | bb.releases.check |
 | ReleaseService/CreateRelease | WRITE | — | bb.releases.create |
@@ -182,7 +182,7 @@ served by no ceiling.
 | SQLService/AdminExecute | EXCLUDED | OPENS_AN_ADMIN_CONNECTION | bb.sql.admin |
 | SQLService/Export | WRITE | — | bb.databases.get |
 | SQLService/GetQueryHistory | READ | — | — |
-| SQLService/ListQueryHistories | EXCLUDED | READS_OTHER_USERS_SQL | bb.queryHistories.list |
+| SQLService/ListQueryHistories | READ | — | bb.queryHistories.list |
 | SQLService/Query | READ | — | bb.databases.get |
 | SQLService/SearchQueryHistories | READ | — | — |
 | SavedQueryService/CreateSavedQuery | WRITE | — | bb.savedQueries.create |

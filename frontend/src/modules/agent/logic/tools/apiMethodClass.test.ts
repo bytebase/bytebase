@@ -106,6 +106,7 @@ describe("apiCallNeedsConfirmation", () => {
   it.each([
     "AuditLogService/SearchAuditLogs",
     "AuditLogService/ExportAuditLogs",
+    "QueryHistoryService/ListQueryHistories",
     "RolloutService/GetTaskRunSession",
     "SavedQueryService/SearchSavedQueries",
     "SavedQueryService/SearchSavedQueryFolders",

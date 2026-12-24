@@ -84,7 +84,7 @@ var mcpDenialReasons = map[v1pb.MCPDenialReason]MCPDenialWording{
 	// a FORBIDDEN method breaks the MCP boundary. The class on each row keeps the
 	// two apart.
 	v1pb.MCPDenialReason_MANAGES_BILLING:             {v1pb.MCPMethodClass_EXCLUDED, "it buys, changes or reads the workspace's subscription, and no MCP mode serves billing"},
-	v1pb.MCPDenialReason_READS_OTHER_USERS_SQL:       {v1pb.MCPMethodClass_EXCLUDED, "it lists SQL that other people wrote, which nobody can list in the console"},
+	v1pb.MCPDenialReason_READS_OTHER_USERS_SQL:       {v1pb.MCPMethodClass_EXCLUDED, "it lists saved queries that other people did not share, which nobody can list in the console"},
 	v1pb.MCPDenialReason_OPENS_AN_ADMIN_CONNECTION:   {v1pb.MCPMethodClass_EXCLUDED, "it runs any SQL on the instance's admin connection, without checking the statement or masking the result"},
 	v1pb.MCPDenialReason_SENDS_DATA_TO_A_THIRD_PARTY: {v1pb.MCPMethodClass_EXCLUDED, "it spends a stored workspace credential to send whatever the caller passes to a third party"},
 }
@@ -125,8 +125,8 @@ func MCPDenialSentence(class v1pb.MCPMethodClass, reason v1pb.MCPDenialReason) s
 // "" when the user can do it in the console.
 func MCPDenialWayOut(reason v1pb.MCPDenialReason) string {
 	if reason == v1pb.MCPDenialReason_READS_OTHER_USERS_SQL {
-		return "The console has no such list either. SearchQueryHistories returns the user's own queries, " +
-			"SearchSavedQueries their own saved queries and the ones shared with them, and SearchAuditLogs what people ran"
+		return "The console has no such list either. SearchSavedQueries returns the user's own saved queries and the " +
+			"ones shared with them, and ListQueryHistories what people ran, for a user who may see it"
 	}
 	return ""
 }

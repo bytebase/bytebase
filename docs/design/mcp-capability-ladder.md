@@ -84,9 +84,9 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | Databases | read | Read database schemas and data | Schemas, tables, columns and their definitions · Run read-only queries · Under Read-only, a request is refused whole unless every statement is shown to be a read that returns data; how deeply that can be checked varies by engine, and on some engines no statement can be shown to be a read at all · Each instance's database roles · Your own query history · Your own saved queries and those shared with you, and who they are shared with | 14 READ methods: `GetSavedQueryPolicy`, schema reads (4: `GetDatabaseMetadata`, `GetDatabaseSchema`, `GetDatabaseSDLSchema`, `GetSchemaString`), `SQLService/Query`, query history (4), saved-query reads (3), `InstanceRoleService/ListInstanceRoles` |
 | Changes and access | read | Read plans, rollouts, issues and access grants | Plans and plan checks · Rollouts, task runs and logs · Issues and comments · Releases · Rollback previews · The session of a running task · Changelogs and revisions · SQL sheets you have access to, which hold the statements of plans, releases and revisions · Access grants, including pending requests | 27 READ methods: `GetTaskRunSession`, issue (6), plan (3), rollout (6) and release (3) reads, changelog reads (2), revision reads (2), `GetSheet`, access-grant reads (3, with `SearchMyAccessGrants`) |
 | Workspace | read | Read workspace basics: projects, instances and databases | Projects · Instances · Databases and database groups · Workload identities and who can sign in as them · Your own session and workspace facts · The plan and what it includes | 20 READ methods |
-| Workspace | read | Read the audit log | Search and export the audit log, as the console does, with the SQL its entries hold | 2 READ methods: `SearchAuditLogs`, `ExportAuditLogs` |
+| Workspace | read | Read the audit log | Search and export the audit log, as the console does, with the SQL its entries hold · Other people's query history, where your role allows it | 4 READ methods: `SearchAuditLogs`, `ExportAuditLogs`, `ListQueryHistories` (2: its older name in `SQLService` too) |
 | Policies | read | Read users, accounts, roles, policies and settings | Users, service accounts, groups and who holds which role · Roles and their permissions · Sign-in providers, without their secrets · Every policy type · Every setting but the MCP access policy, without stored secrets · Each database's column classification · SQL review configs | 24 READ methods |
-| — | — | *Read-only serves the rows above* | | 87 methods |
+| — | — | *Read-only serves the rows above* | | 89 methods |
 | Databases | write | Run DML and DDL statements | INSERT, UPDATE, DELETE, CREATE, ALTER, DROP through queries, as far as the engine and the user's own permissions allow · Where the user's MCP client supports confirmations, a query that is not a read as far as the engine can check it runs only after the user confirms it · In other clients such a query can run without asking | Not a method: the statement clamp in `mcp_sql_clamp.go`, which Read-write lifts. A statement Bytebase cannot show is a read runs only through the `query_database` tool, which asks the user to confirm it when the client can show the form (`mcp_sql_write.go`) |
 | Databases | write | Export query results | Export results as files. Data leaves Bytebase · Only statements Bytebase can show are reads | 1 WRITE method: `SQLService/Export`, which requires the user's own `bb.sql.export` on the data it reads, from a role or a matching export grant, and runs only statements Bytebase can show are reads |
 | Databases | write | Manage saved queries | Create, edit, move, star, share and delete saved queries, where the user may in the console | 6 WRITE methods: `CreateSavedQuery`, `UpdateSavedQuery`, `UpdateSavedQueryStar`, `MoveMySavedQueries`, `DeleteSavedQuery`, `SetSavedQueryPolicy` |
@@ -104,8 +104,8 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | Policies | write | Manage sign-in: providers, rules and directory sync | Sign-in providers · Sign-up, MFA and password rules · A new directory sync token, shown once | 5 WRITE methods, and `UpdateSetting` for the sign-in fields |
 | Policies | write | Manage policies for database changes: approval rules, SQL review, rollout and environments | | The SQL review config writes, and `UpdateSetting` and the policy methods for those types |
 | Policies | write | Manage policies for data access: masking, query limits, and approval rules for access and role requests | | `UpdateDatabaseCatalog`, and `UpdateSetting` and the policy methods for those types |
-| — | — | *Read-write serves the rows above* | | 189 methods. A change that is hard to undo, gives access or loosens a rule is confirmed in the user's MCP client first |
-| — | floor | Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret | | 34 methods, FORBIDDEN or EXCLUDED |
+| — | — | *Read-write serves the rows above* | | 191 methods. A change that is hard to undo, gives access or loosens a rule is confirmed in the user's MCP client first |
+| — | floor | Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret | | 32 methods, FORBIDDEN or EXCLUDED |
 
 Every row is displayed under every mode — served, or muted with a ✕ — and against every engine a
 workspace happens to hold, so **every line on this card must be true on both axes: mode and engine.**
@@ -309,8 +309,7 @@ the two differ at one edge: the console reads a policy only through `GetPolicy`,
 while `ListPolicies` asks only for `bb.policies.list` and returns every type. Every built-in role
 that holds `bb.policies.list` also holds both masking permissions, so the edge reaches custom roles
 only. An access grant, which the changes read row serves, carries the statement its requester
-asked to run, which is SQL another person wrote; the floor's query-history promise still holds,
-because it rests on `SearchQueryHistories` pinning the creator, which no row touches.
+asked to run, which is SQL another person wrote.
 
 ### The verb rule
 
@@ -378,7 +377,7 @@ capability covers", opens the MCP docs page at its "What each mode allows" headi
 (`https://docs.bytebase.com/integrations/mcp#what-each-mode-allows`), whose table lists each row's
 sub-items (The rows, middle column). No method names, no permission names, no counts. The row no mode serves is
 the last row, under its own heading (D14), because it is what a security-minded admin reads first and
-what keeps the list honest about the 34 methods no mode reaches. There is no constants line under
+what keeps the list honest about the 32 methods no mode reaches. There is no constants line under
 the list; the facts it would carry (capped by the user's own permissions, what the audit log
 records) are the section description (D4).
 
@@ -708,8 +707,8 @@ under
   **whatever effect** a served method has.
   That second rule cost three drafts. MCP's ceiling removes methods by class, so an ownership claim
   ("never read other people's SQL", then "never browse everyone's saved SQL") was false: a saved query
-  can be shared, and a project-wide `bb.savedQueries.get` opens the rest, one by one. The text names
-  neither: no console page lists them, so there is nothing to miss
+  can be shared, and a project-wide `bb.savedQueries.get` opens the rest, one by one. So the text
+  does not mention other people's SQL
   ([mcp-wider-read-write.md](mcp-wider-read-write.md), decision 25). A fourth draft added "or
   send data to a third party" and was false on the effect axis: `CreateIssue` is served under
   Read-write and its webhook posts the title and description outward. It is not replaced by a row

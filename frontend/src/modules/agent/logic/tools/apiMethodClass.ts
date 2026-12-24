@@ -142,8 +142,8 @@ export const getApiMethodClass = (
 // agent calls with the console session, which reaches neither, so it asks
 // first, as it does for Query. The saved query searches leave out
 // other people's unshared ones only for MCP sessions too. It also asks before GetTaskRunSession,
-// which shows the live queries of the database, and before the audit log, which holds other
-// people's SQL and, without a parent, covers the whole workspace.
+// which shows the live queries of the database, and before the audit log and ListQueryHistories,
+// which hold other people's SQL and can cover the whole workspace.
 export const apiCallNeedsConfirmation = (operationId: string): boolean => {
   const path = getEndpointPath(operationId);
   return (
@@ -151,6 +151,7 @@ export const apiCallNeedsConfirmation = (operationId: string): boolean => {
     path === "/bytebase.v1.SQLService/Query" ||
     path === "/bytebase.v1.AuditLogService/SearchAuditLogs" ||
     path === "/bytebase.v1.AuditLogService/ExportAuditLogs" ||
+    path === "/bytebase.v1.QueryHistoryService/ListQueryHistories" ||
     path === "/bytebase.v1.RolloutService/GetTaskRunSession" ||
     path === "/bytebase.v1.SavedQueryService/SearchSavedQueries" ||
     path === "/bytebase.v1.SavedQueryService/SearchSavedQueryFolders" ||

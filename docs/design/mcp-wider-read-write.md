@@ -5,7 +5,7 @@ plan](https://github.com/bytebase/bytebase/pull/22430), pull request 17
 
 MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 69 of them, so that
 an agent can do what its user may do in the console, except six groups of actions and the MCP
-access policy. A risky action asks the user to confirm first.** 34 methods stay refused.
+access policy. A risky action asks the user to confirm first.** 32 methods stay refused.
 
 This document gives every one of the 103 a refused group, or a capability row, a category and an
 answer on asking first. Two later enhancements read it:
@@ -21,8 +21,7 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 
 1. Read-write refuses only six groups: user credentials; ending the user's session, membership or
    workspace; an admin connection to a database; sending data to the AI service; billing and
-   subscription; and other people's SQL. MCP reads the user's own query history and the saved
-   queries they may read.
+   subscription; and listing other people's unshared saved queries.
 2. Credentials that are not a user's, such as a service account's or a data source's, are served.
 3. `RolloutService/GetTaskRunSession` is served as a read. It also shows the current SQL of the
    sessions in a lock with the task.
@@ -58,9 +57,11 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 22. Users, members and groups share a row. Custom roles are another, and sign-in another.
 23. A confirmation's title keeps to the length limits today's forms follow.
 24. The confirmations follow the rows. An action that asks does so under the row it is in.
-25. MCP lists no other person's query history or unshared saved queries, in any mode, since the
-    console lists neither. A role that covers every saved query in a project opens one by its name,
-    as the console does from its link. The audit log still shows SQL as in decision 9.
+25. MCP lists other people's query history to a user whose role may see it. The console has no page
+    for it, but the API was built because a customer needed it. It joins "Read the audit log", which
+    already shows the same SQL, and each such read is recorded in the audit log, for direct API calls
+    too. Other people's unshared saved queries are drafts, so MCP never lists them. A role that covers
+    every saved query in a project opens one by its name, as the console does from its link.
 26. An access request and a role request follow one rule. One that needs an approver waits, even
     when nobody holds the approver's role. One that needs no approval goes through.
     That includes a workspace with no rule for it, as in the console: Bytebase cannot tell whether
@@ -170,7 +171,7 @@ These meet a rule or come close to one, and do not ask:
 | Ending the user's session, membership or workspace | 3 | `AuthService/Logout`, `WorkspaceService/LeaveWorkspace`, `WorkspaceService/DeleteWorkspace` |
 | An admin connection to a database | 1 | `SQLService/AdminExecute` |
 | Chatting with the AI service | 1 | `AIService/Chat`. An AI SQL review is not in this group: `RunReview` is served today, and sends a change to the AI service where an admin turned the review on |
-| Other people's SQL | 3 | `QueryHistoryService/ListQueryHistories`, `SQLService/ListQueryHistories`, `SavedQueryService/ListSavedQueries` |
+| Other people's unshared saved queries | 1 | `SavedQueryService/ListSavedQueries` |
 | Billing and subscription | 8 | `SubscriptionService`: `UploadLicense`, `ListPurchasePlans`, `GetPaymentInfo`, `CreatePurchase`, `UpdatePurchase`, `CancelPurchase`, `VerifyCheckoutSession`, `ExportVCSProviderUsers` |
 
 These requests to served methods are refused too, the second by W7:
@@ -194,7 +195,7 @@ write's transaction.
 
 ## The rows
 
-After this change MCP serves 189 methods: 87 as READ and 102 as WRITE. Read-only serves the READ
+After this change MCP serves 191 methods: 89 as READ and 102 as WRITE. Read-only serves the READ
 ones. There are 22 rows, five of them reads. "Now" and "Added" count methods, and a method that
 serves several rows is counted once.
 
@@ -203,7 +204,7 @@ serves several rows is counted once.
 | Databases | read | Read database schemas and data | 13 | 1 |
 | Changes and access | read | Read plans, rollouts, issues and access grants | 26 | 1 |
 | Workspace | read | **Read workspace basics: projects, instances and databases** (was "Read projects, instances and databases") | 19 | 1 |
-| Workspace | read | **Read the audit log** | 0 | 2 |
+| Workspace | read | **Read the audit log** | 0 | 4 |
 | Policies | read | **Read users, accounts, roles, policies and settings** (was "Read members, roles and policies") | 16 | 8 |
 | Databases | write | Run DML and DDL statements | – | – |
 | Databases | write | Export query results | 1 | 0 |
@@ -242,8 +243,8 @@ credential from the request.
 **The floor row** names what no mode serves: *Change the MCP access policy, sign in or change a
 user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode
 session, use AI chat, change billing, or, outside the audit log, show a stored secret.* "Create a
-service account key" and "read or export the audit log" leave it. It does not name the lists of
-other people's SQL, since the console has none either.
+service account key" and "read or export the audit log" leave it. It does not name the list of
+other people's unshared saved queries, since the console has none either.
 
 ## Request kinds
 
@@ -378,6 +379,7 @@ still refused, since the request names that project.
 | `IdentityProviderService/GetIdentityProvider`, `ListIdentityProviders` | Same | – | Workspace |
 | `SettingService/ListSettings` | Same | – | Workspace |
 | `AuditLogService/SearchAuditLogs`, `ExportAuditLogs` | Read the audit log | – | The request must name an allowed project |
+| `QueryHistoryService/ListQueryHistories`, and its older name in `SQLService` | Same | – | Same |
 
 ### Databases, changes and access (WRITE)
 
@@ -849,9 +851,16 @@ The user's own permission decides which log they read, `bb.auditLogs.search` or
 - **Batches across projects.** Each project's log keeps the batch's whole request and response. So
   under selected projects, an allowed project's log can show what a batch did in a project left out.
 
-The console has no page that lists other people's query history or their unshared saved queries, so
-by decision 25 MCP shows neither. The three methods that list them stay refused, and the refusal
-names the reads that MCP does serve instead of sending the user to the console. The search answers
+`ListQueryHistories` returns the statements people ran and exported, in one project or, with
+`projects/-`, in all of them. It needs `bb.queryHistories.list` on the project or the workspace.
+Workspace admins and project owners have it, and a custom role can. By decision 25 MCP serves it in
+the audit log's row, and the method is audited for every caller: the entry holds who read which
+project's history, with the filter, and leaves out the statements returned. It is filed under the
+project, or under the workspace for `projects/-`.
+
+The console has no page that lists other people's unshared saved queries, so MCP shows none either.
+`ListSavedQueries` stays refused, and the refusal names the reads that MCP does serve instead of
+sending the user to the console. The search answers
 an MCP session only with the user's own saved queries and those shared with them or with a group of
 theirs, as the console's lists do. Without this, `bb.savedQueries.get` on the project would show them
 all. Workspace admins, workspace DBAs and project owners have it. A request that names one unshared
@@ -880,7 +889,8 @@ Each newly served read was checked against its handler.
 | `ListInstanceDatabase`, saved query policy | No secret |
 | `GetSubscription` | The plan, its limits, features and end date, and the licensed organization's name. No license key, payment method or invoice. Every signed-in user can read it in the console |
 | Audit log | As the console shows it, above |
-| Query history, saved queries | The user's own statements, and the saved queries they may open |
+| Query history | The user's own statements, and other people's where their role allows it. A statement can hold a literal secret, as in the audit log |
+| Saved queries | The ones they may open |
 
 ## Methods served in part today
 
@@ -977,12 +987,12 @@ One pull request, by the plan's rule. It changes:
   page changes as above.
 - **In-console agent.** It runs every READ method without asking, through the user's own session,
   where MCP's narrowing does not apply. `apiCallNeedsConfirmation` in
-  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains six exceptions: for
+  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains seven exceptions: for
   `ListSettings`, as it has for `GetSetting`; for `GetTaskRunSession`, which it asked about before
   this pull request; for `SearchSavedQueries` and `SearchSavedQueryFolders`,
-  which leave out other people's unshared queries only over MCP; and for `SearchAuditLogs` and
-  `ExportAuditLogs`, which hold other people's SQL and, without a project, cover the whole
-  workspace. The other new reads return the same to both.
+  which leave out other people's unshared queries only over MCP; and for `SearchAuditLogs`,
+  `ExportAuditLogs` and `ListQueryHistories`, which hold other people's SQL and can cover
+  the whole workspace. The other new reads return the same to both.
 - **Allowed projects.** [mcp-allowed-projects.md](mcp-allowed-projects.md) says that `UpdateSetting`
   over MCP changes only the approval rules, and that MCP refuses a rollout with no issue. It gains
   the new entries.

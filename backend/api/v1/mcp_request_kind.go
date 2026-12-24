@@ -243,6 +243,9 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 
 	v1connect.AuditLogServiceSearchAuditLogsProcedure: inRow(mcpRowReadAuditLog),
 	v1connect.AuditLogServiceExportAuditLogsProcedure: inRow(mcpRowReadAuditLog),
+	// Other people's queries, as the audit log shows them.
+	v1connect.QueryHistoryServiceListQueryHistoriesProcedure: inRow(mcpRowReadAuditLog),
+	v1connect.SQLServiceListQueryHistoriesProcedure:          inRow(mcpRowReadAuditLog),
 
 	v1connect.ProjectServiceGetIamPolicyProcedure:                   inRow(mcpRowReadPolicies),
 	v1connect.WorkspaceServiceGetIamPolicyProcedure:                 inRow(mcpRowReadPolicies),

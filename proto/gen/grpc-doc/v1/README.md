@@ -939,7 +939,7 @@ EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 | MINTS_CREDENTIAL_FOR_OTHERS | 6 | Leaves someone holding a principal the caller is not — by issuing its credential, carrying an existing one out to a host the caller named, choosing what will later be trusted to mint one, or redirecting where one gets delivered.
 
 The others: EXCLUDED. |
-| READS_OTHER_USERS_SQL | 10 | Lists SQL that other people wrote, which no console page does: their query history, or saved queries they did not share. |
+| READS_OTHER_USERS_SQL | 10 | Lists saved queries that other people did not share, which no console page does. |
 | OPENS_AN_ADMIN_CONNECTION | 11 | Runs any SQL on the instance&#39;s admin connection, without checking the statement or masking the result. |
 | SENDS_DATA_TO_A_THIRD_PARTY | 12 | Spends a stored workspace credential on an outbound call to a third party, which puts whatever the caller passes outside the product. |
 | MANAGES_BILLING | 15 | Buys, changes or reads the workspace&#39;s subscription and payment details. |

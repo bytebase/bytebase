@@ -225,8 +225,8 @@ export enum MCPDenialReason {
   MINTS_CREDENTIAL_FOR_OTHERS = 6,
 
   /**
-   * Lists SQL that other people wrote, which no console page does: their query
-   * history, or saved queries they did not share.
+   * Lists saved queries that other people did not share, which no console page
+   * does.
    *
    * @generated from enum value: READS_OTHER_USERS_SQL = 10;
    */
