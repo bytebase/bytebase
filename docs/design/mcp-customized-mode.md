@@ -34,7 +34,7 @@ them split, which makes 24 rows from 22.
 
 | Row today | Becomes | Why they are separate |
 |---|---|---|
-| Read database schemas and data | **Read database schemas** | An agent that writes migrations or reviews SQL needs the tables and columns, and no customer data. |
+| Read database schemas and data | **Read database schemas** | An agent that writes migrations or reviews SQL needs the tables and columns, and no customer data |
 | | **Run read-only queries** | This one returns data. The user's own query history and the saved queries shared with them go with it, since both hold queries on that data |
 | Propose and roll out database changes | **Propose database changes** | Filing a change alters no database |
 | | **Roll out database changes** | This one does. It creates a rollout, and runs, skips and cancels its tasks |
@@ -64,6 +64,9 @@ actions return what the other row reads, or when Bytebase's own tools for it rea
   API refuses a list that lacks it and names both rows. The gate looks only at the rows a call uses,
   so a policy already saved keeps working when a later release adds a need.
 - **Rolling out does not need proposing.** An agent can run the changes people file, and no more.
+- **Without "Read the audit log and other users' queries", a saved query opens only for its creator
+  and the people it is shared with.** A workspace admin, a DBA or a project owner may open every
+  saved query of a project, and their agent then may not.
 - **Two reads add no need.** "Read the audit log and other users' queries" returns every user's
   records, the person's own included, without "Run read-only queries", so an auditor's agent does not
   have to run any. The approval rule tool notes the person's open issues, and leaves that note out
@@ -263,7 +266,7 @@ Read-write is on `main`.
 | Pure functions, `backend/api/v1` and `backend/api/auth` | Every served request uses at least one row. A method that writes uses a write row. Every action belongs to one row. The list of needs has no loop and starts at the row that is always on. The rows of the server, the proto and the frontend are the same. For each mode and permission, the allowed rows are the ones above |
 | Gate, `backend/api/v1` | For each row: with every other row on and this one off, its requests are refused, through `call_api` too, and the refusal names it. Customized with the read rows answers as Read-only does, and with every row as Read-write does. A request that uses two rows is refused when either is off |
 | Tools, `backend/api/mcp` | For each row: with only this row and what it needs, Bytebase's tools for it finish. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out |
-| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch |
+| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. A project owner's agent finds and opens another person's unshared saved query only when the row for other users' queries is on |
 | Store on PostgreSQL, `backend/store` | The mode and its list are read back with and without a project limit. The list survives a change of mode and the purge of an allowed project. A mode or row value the server does not know narrows or refuses, and never widens |
 | Settings API, `backend/api/v1` | A list without a needed row, without the row that is always on, or under another mode is refused. New rows are reported until a save carries the list, and a save of the projects alone keeps them |
 | Components, `frontend` | Turning rows on and off with their needs, the locked row and its reason, the starting switches from each mode, coming back to a stored list, the "New" mark, and each row of the consent table |
@@ -283,3 +286,6 @@ The design above takes the recommended answer to each.
    choice is to start again from the mode being left, which is simpler and loses the admin's work.
 5. **Keep "Read projects, instances, databases and the workspace's plan" always on?** Recommended:
    yes. Every tool starts from it, so a policy without it allows rows that cannot be used.
+6. **Close other people's unshared saved queries when "Read the audit log and other users' queries" is
+   off?** Recommended: yes, so that the row means what its title says. The other choice is to let the
+   agent open every saved query its user may, which needs no check of its own.
