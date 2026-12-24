@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/review"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -82,4 +83,35 @@ func TestConfirmedUpdateTimeComesFromTheMCPConfirmation(t *testing.T) {
 		IssueUpdateTime: at,
 	})
 	require.Equal(t, &at, confirmedUpdateTime(ctx))
+}
+
+func TestMCPDecisionCoversTheIssueType(t *testing.T) {
+	const approve = "/bytebase.v1.IssueService/ApproveIssue"
+	confirmed := func(actions ...auth.MCPAction) context.Context {
+		return auth.WithMCPConfirmedDecision(mcpSessionContext(), auth.MCPConfirmedDecision{Procedure: approve, Actions: actions})
+	}
+	for name, tc := range map[string]struct {
+		ctx     context.Context
+		issue   storepb.Issue_Type
+		refused bool
+	}{
+		"a change, confirmed as a change":                {confirmed(auth.MCPActionDecideChanges), storepb.Issue_DATABASE_CHANGE, false},
+		"a change, confirmed as an access request":       {confirmed(auth.MCPActionDecideAccessRequests), storepb.Issue_DATABASE_CHANGE, true},
+		"an access request, confirmed as one":            {confirmed(auth.MCPActionDecideAccessRequests), storepb.Issue_ACCESS_GRANT, false},
+		"an access request, confirmed as a change":       {confirmed(auth.MCPActionDecideChanges), storepb.Issue_ACCESS_GRANT, true},
+		"a role request, confirmed as an access request": {confirmed(auth.MCPActionDecideAccessRequests), storepb.Issue_ROLE_GRANT, false},
+		"a role request, confirmed as a change":          {confirmed(auth.MCPActionDecideChanges), storepb.Issue_ROLE_GRANT, true},
+		"a type added later":                             {confirmed(auth.MCPActionDecideChanges, auth.MCPActionDecideAccessRequests), storepb.Issue_ISSUE_TYPE_UNSPECIFIED, true},
+		"a console session needs no confirmation":        {contextWithAuth(&common.AuthContext{}), storepb.Issue_ROLE_GRANT, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := refuseUnconfirmedMCPIssueType(tc.ctx, tc.issue)
+			if !tc.refused {
+				require.NoError(t, err)
+				return
+			}
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.ErrorContains(t, err, "decide_issue")
+		})
+	}
 }

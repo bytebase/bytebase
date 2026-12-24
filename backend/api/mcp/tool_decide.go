@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +49,7 @@ const decideIssueDescription = `Approve or reject a Bytebase issue at its curren
 
 The tool shows the user what the issue changes and asks them to confirm in a form. It decides only when they accept; declining or cancelling changes nothing. A client that cannot show the form gets the issue's link, to decide it in the Bytebase console instead. Do not ask in chat first: the form is the question.
 
-It decides database changes and access requests. Role requests stay in the Bytebase console, because approving one grants a project role.
+It decides database changes, access requests and role requests. Approving a role request gives someone a project role, and the form shows which role, whose and until when.
 
 The approval rules decide who may approve, as in the console: the user must hold the role of the current step, and approving their own issue, or a plan they last changed, is refused unless the project allows it.
 
@@ -78,6 +79,8 @@ type issueDecision struct {
 	issue     string
 	procedure string
 	comment   string
+	// action is what the confirmation covers, by the issue's type.
+	action auth.MCPAction
 }
 
 func (d *issueDecision) verb() string {
@@ -185,18 +188,14 @@ func parseIssueDecision(input DecideIssueInput) (*issueDecision, error) {
 
 // refuseIssueType serves the issue types this tool decides. It is an
 // allow-list, so a type added later is refused until someone decides about it.
-// A role request stays in the console: approving one grants a project role.
 func refuseIssueType(issue issueView, decision *issueDecision, link string) *toolError {
 	switch issue.Type {
-	case "DATABASE_CHANGE", "ACCESS_GRANT":
+	case "DATABASE_CHANGE":
+		decision.action = auth.MCPActionDecideChanges
 		return nil
-	case "ROLE_GRANT":
-		return &toolError{
-			Code: "ROLE_GRANT_NOT_SUPPORTED",
-			Message: fmt.Sprintf("approving a role request grants a project role, which decide_issue does not do, so %s was not %s and nothing changed",
-				decision.issue, decision.pastTense()),
-			Suggestion: "decide it signed in to the Bytebase console: " + link,
-		}
+	case "ACCESS_GRANT", "ROLE_GRANT":
+		decision.action = auth.MCPActionDecideAccessRequests
+		return nil
 	default:
 		return &toolError{
 			Code: "ISSUE_TYPE_NOT_SUPPORTED",
@@ -254,6 +253,7 @@ func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision
 		Procedure:       decision.procedure,
 		Resource:        decision.issue,
 		IssueUpdateTime: confirmedAt,
+		Actions:         []auth.MCPAction{decision.action},
 	})
 	resp, err := s.apiRequest(confirmedCtx, decision.procedure, map[string]any{
 		"name":    decision.issue,
@@ -285,13 +285,20 @@ func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision
 
 // issueView is the part of an Issue the confirmation and the result read.
 type issueView struct {
-	Name             string `json:"name"`
-	Title            string `json:"title"`
-	Type             string `json:"type"`
-	Status           string `json:"status"`
-	Creator          string `json:"creator"`
-	Plan             string `json:"plan"`
-	AccessGrant      string `json:"accessGrant"`
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Type        string `json:"type"`
+	Status      string `json:"status"`
+	Creator     string `json:"creator"`
+	Plan        string `json:"plan"`
+	AccessGrant string `json:"accessGrant"`
+	RoleGrant   *struct {
+		Role      string `json:"role"`
+		User      string `json:"user"`
+		Condition struct {
+			Expression string `json:"expression"`
+		} `json:"condition"`
+	} `json:"roleGrant,omitempty"`
 	ApprovalStatus   string `json:"approvalStatus"`
 	ApprovalTemplate struct {
 		Flow struct {
@@ -355,11 +362,19 @@ type confirmationView struct {
 	Plan    *planView        `json:"plan,omitempty"`
 	Grant   *accessGrantView `json:"grant,omitempty"`
 	Comment string           `json:"comment,omitempty"`
+	// DataChanges says where the role a request asks for changes data. Changing
+	// the role does not touch the issue.
+	DataChanges string `json:"dataChanges,omitempty"`
 }
 
 func (s *Server) readConfirmationView(ctx context.Context, decision *issueDecision, issue issueView) (*confirmationView, error) {
 	view := &confirmationView{Issue: issue, Comment: decision.comment}
 	switch {
+	case issue.RoleGrant != nil && decision.procedure == v1connect.IssueServiceApproveIssueProcedure:
+		var err error
+		if view.DataChanges, err = s.roleDataChanges(ctx, getWorkspaceID(ctx), issue.RoleGrant.Role, issue.RoleGrant.Condition.Expression); err != nil {
+			return nil, errors.Wrap(err, "failed to read what the role allows")
+		}
 	case issue.AccessGrant != "":
 		grant, err := s.readAccessGrant(ctx, decision, issue)
 		if err != nil {
@@ -446,6 +461,13 @@ func (s *Server) describeIssueDecision(ctx context.Context, decision *issueDecis
 		var terms string
 		details, terms = describeAccessGrant(view.Grant)
 		last = terms + " " + last
+	case issue.RoleGrant != nil:
+		var ends string
+		details, ends = describeRoleGrant(decision.project, issue)
+		if view.DataChanges != "" {
+			details[0] += ". " + view.DataChanges
+		}
+		last = ends + " " + last
 	case view.Plan != nil:
 		var err error
 		if details, err = s.describePlan(ctx, view.Plan); err != nil {
@@ -455,6 +477,30 @@ func (s *Server) describeIssueDecision(ctx context.Context, decision *issueDecis
 	}
 	lines := append([]string{question + "?"}, details...)
 	return strings.Join(append(lines, last), "\n"), nil
+}
+
+var roleEndClause = regexp.MustCompile(`request\.time\s*<\s*timestamp\("([^"]+)"\)`)
+
+// describeRoleGrant says who a role request gives which role, and when it ends.
+// The end is read from the condition, which becomes the role binding; the
+// request's own expiration is not enforced.
+func describeRoleGrant(project string, issue issueView) (lines []string, ends string) {
+	grant := issue.RoleGrant
+	lines = []string{fmt.Sprintf("Gives %q in %q to %q", grant.Role, common.FormatProject(project), strings.TrimPrefix(grant.User, common.UserNamePrefix))}
+	condition := grant.Condition.Expression
+	if condition == "" {
+		return append(lines, "Condition: none, so it covers every database in the project"), "Ends: never."
+	}
+	lines = append(lines, fmt.Sprintf("Condition: %q", condition))
+	if !strings.Contains(condition, "request.time") {
+		return lines, "Ends: never."
+	}
+	if clauses := roleEndClause.FindAllStringSubmatch(condition, -1); len(clauses) == 1 && !strings.ContainsAny(condition, "|!?") {
+		if end, err := time.Parse(time.RFC3339, clauses[0][1]); err == nil {
+			return lines, "Ends: " + end.UTC().Format("2006-01-02 15:04 MST") + "."
+		}
+	}
+	return lines, "Ends: as its condition says."
 }
 
 func (s *Server) describePlan(ctx context.Context, plan *planView) ([]string, error) {

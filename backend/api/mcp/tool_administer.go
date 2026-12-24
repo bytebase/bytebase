@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -41,28 +42,25 @@ type AdministerWorkspaceOutput struct {
 	Changed     bool   `json:"changed"`
 	Message     string `json:"message"`
 	Link        string `json:"link"`
+	// Response is the API's answer to a change the general form covers. A new key
+	// or token is in it, and no later read returns one.
+	Response any `json:"response,omitempty"`
 }
 
-const administerWorkspaceDescription = `Make a workspace administration change that the user confirms in this client first. It takes a Bytebase API operation and its request body, as search_api describes them.
+const administerWorkspaceDescription = `Make an administration change, or roll out a database change, that the user confirms in this client first. It takes a Bytebase API operation and its request body, as search_api describes them.
 
 | Parameter   | Required | Description |
 |-------------|----------|-------------|
 | operationId | Yes      | The operation, e.g. "SettingService/UpdateSetting" |
 | body        | Yes      | The operation's request body |
 
-It serves four changes.
+Use it for changes to instances, databases, projects, users, groups, roles, service accounts, sign-in, settings and policies, and to run a rollout with RolloutService/BatchRunTasks. call_api refuses an operation the user has to confirm and names this tool; send the same operation and body here.
 
-The approval rules for database changes: send SettingService/UpdateSetting with setting.name "settings/WORKSPACE_APPROVAL" and the whole rule list in setting.value.workspaceApproval.rules. Read the stored rules first with call_api SettingService/GetSetting, change only the rules whose source is CHANGE_DATABASE, and send every other rule as stored, in its order. Give each rule you add the source CHANGE_DATABASE. Send a rule's source, condition.expression, template.title, template.description and template.flow.roles; other fields are refused. Name each approver in template.flow.roles by its role name, such as roles/workspaceDBA. An approval check tries the CHANGE_DATABASE rules in order, and the first whose condition matches decides who approves a change. When none matches, the rules with no source, such as the Fallback Rule, decide, and a change that no rule matches needs no approval.
+Before the change, read what is stored with call_api, and read the operation's note with search_api: some requests replace a whole list, so send every entry back with the user's change made. Name the changed fields in updateMask.
 
-The masking rules: send OrgPolicyService/UpdatePolicy with policy.name "workspaces/{workspace}/policies/masking_rule", policy.type MASKING_RULE and the whole rule list in policy.maskingRulePolicy.rules, with allowMissing true when no rules are stored yet. Read the stored rules first with call_api OrgPolicyService/GetPolicy, and semantic types with call_api SettingService/GetSetting on settings/SEMANTIC_TYPES. Send each rule's id, condition.expression, condition.title and algorithm (fullMask, rangeMask, innerOuterMask or sha256Mask; preserve untouched legacy semanticType/md5Mask rules verbatim); other fields are refused, and the tool sets updateMask. Keep each stored rule's id, and give each new rule a new UUID. Masking tries the rules in order, and the first match decides the column's mask.
+The tool shows the user what changes and asks them in a form. It makes the change only when they accept; declining or cancelling changes nothing. Do not ask in chat first: the form is the question. A change that needs no confirmation runs at once. The form holds a few lines, so when a change is refused as too long, send it in parts and tell the user that it comes in parts.
 
-A PostgreSQL instance in a project: send InstanceService/CreateInstance with parent "projects/{project}", instanceId, and instance with title, engine POSTGRES, environment ("environments/{id}", or left out for none), activation, and one dataSources entry: type ADMIN, host, port, username, password, and optionally database, useSsl, verifyTlsCertificate and authenticationType PASSWORD; the tool sets its id. Other fields are refused, keys that name no field are ignored, and the default project cannot own an instance. Masking skips an instance that is not activated unless every instance is licensed; the create refuses activation true when no license is free, as on the Free plan. When the user accepts, Bytebase tests the connection and adds the instance only if it connects; its databases join the project for good.
-
-A workload identity for CI jobs in one GitHub or GitLab repository: send WorkloadIdentityService/CreateWorkloadIdentity in a project, with the fields search_api's note on it lists. When the user accepts, the tool creates it and grants it the GitOps Service Agent role in the project.
-
-The tool shows the user what changes and asks them to confirm in a form. It makes the change only when they accept; declining or cancelling changes nothing. Do not ask in chat first: the form is the question.
-
-Reading and changing the approval rules needs bb.settings.get and bb.settings.set, as in the console. Reading and changing the masking rules needs bb.policies.getMaskingRulePolicy and bb.policies.updateMaskingRulePolicy, bb.policies.createMaskingRulePolicy for the first save, and bb.settings.get for the semantic types. Adding an instance needs bb.instances.create, and a workload identity bb.workloadIdentities.create, bb.projects.getIamPolicy and bb.projects.setIamPolicy. call_api refuses each of these writes.`
+A new service account key or token is in this tool's result once and cannot be read again: give it to the user and store it nowhere else. The change needs the same Bytebase permissions as in the console. Some operations are never served over MCP, whatever the permission; search_api says which.`
 
 func (s *Server) registerAdministerWorkspaceTool() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -106,14 +104,14 @@ func (r adminRules) reread() string {
 	return "read the rules again with " + r.read + ", make the user's change to them, and call administer_workspace with the result"
 }
 
-type creationSubject struct{ nothing, verb string }
+type creationSubject struct{ tool, nothing, verb string }
 
 func (c creationSubject) action() string     { return c.verb }
 func (c creationSubject) unchanged() string  { return c.nothing }
 func (c creationSubject) notChanged() string { return c.nothing }
 func (creationSubject) revised() string      { return "the revised request" }
-func (creationSubject) reread() string {
-	return "call administer_workspace again to ask the user about the request as it is now"
+func (c creationSubject) reread() string {
+	return "call " + cmp.Or(c.tool, "administer_workspace") + " again to ask the user about the request as it is now"
 }
 
 var approvalSettingName = common.SettingNamePrefix + v1pb.Setting_WORKSPACE_APPROVAL.String()
@@ -134,6 +132,7 @@ func (*approvalRulesChange) requiredFeature() v1pb.PlanFeature {
 }
 
 func (s *Server) handleAdministerWorkspace(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
+	input.Body = camelCaseMasks(input.Body)
 	if endpoint, ok := s.openAPIIndex.GetEndpoint(input.OperationID); ok {
 		switch endpoint.Path {
 		case v1connect.SettingServiceUpdateSettingProcedure:
@@ -144,21 +143,24 @@ func (s *Server) handleAdministerWorkspace(ctx context.Context, req *mcp.CallToo
 			return s.administerInstance(ctx, req, input)
 		case v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure:
 			return s.administerIdentity(ctx, req, input)
+		case v1connect.RolloutServiceCreateRolloutProcedure, v1connect.RolloutServiceBatchRunTasksProcedure:
+			return s.administerRollout(ctx, req, endpoint.Path, input)
 		default:
+			return s.administerChange(ctx, req, endpoint.Path, input)
 		}
 	}
 	return formatToolError(&toolError{
-		Code:       "UNSUPPORTED_CHANGE",
-		Message:    fmt.Sprintf("administer_workspace does not change %q", input.OperationID),
-		Suggestion: "it changes the approval rules for database changes through SettingService/UpdateSetting and the masking rules through OrgPolicyService/UpdatePolicy, adds a PostgreSQL instance to a project through InstanceService/CreateInstance, and creates a workload identity for CI in a project through WorkloadIdentityService/CreateWorkloadIdentity; make other changes with the tool that serves them, or signed in to the Bytebase console",
+		Code:       "UNKNOWN_OPERATION",
+		Message:    fmt.Sprintf("Bytebase has no operation %q", input.OperationID),
+		Suggestion: "find the operation with search_api",
 	}), nil, nil
 }
 
 func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	link := s.consoleLink(ctx, "custom-approval")
-	change, err := parseApprovalRulesChange(input.Body, link)
+	change, err := parseApprovalRulesChange(input.Body)
 	if err != nil {
-		return formatToolError(err), nil, nil
+		return s.administerUncovered(ctx, req, v1connect.SettingServiceUpdateSettingProcedure, input, err)
 	}
 	unasked := unaskedWrite{
 		tool:      "administer_workspace",
@@ -177,7 +179,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	}
 	diff, err := diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), link)
 	if err != nil {
-		return formatToolError(err), nil, nil
+		return s.administerUncovered(ctx, req, change.confirmedProcedure(), input, err)
 	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the approval rules as they are stored.\nApproval rules: " + link
@@ -200,6 +202,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
+		Actions:   []auth.MCPAction{auth.MCPActionManageChangePolicies},
 		Digest:    auth.MCPValueDigest(stored),
 	})
 	body, err := protojson.Marshal(change.request)
@@ -243,7 +246,7 @@ var approvalRequestFields = map[string]bool{
 	"setting.value.workspace_approval.rules.template.flow.roles":  true,
 }
 
-func parseApprovalRulesChange(body map[string]any, link string) (*approvalRulesChange, error) {
+func parseApprovalRulesChange(body map[string]any) (*approvalRulesChange, error) {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return nil, &toolError{Code: "INVALID_REQUEST", Message: "the request body could not be read: " + err.Error()}
@@ -253,11 +256,7 @@ func parseApprovalRulesChange(body map[string]any, link string) (*approvalRulesC
 		return nil, &toolError{Code: "INVALID_REQUEST", Message: "the request body is not an UpdateSettingRequest: " + err.Error()}
 	}
 	if name := request.GetSetting().GetName(); name != approvalSettingName {
-		return nil, &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace does not change the setting %q", name),
-			Suggestion: "it changes " + approvalSettingName + "; change other settings signed in to the Bytebase console",
-		}
+		return nil, errGeneralForm
 	}
 	if request.GetSetting().GetValue().GetWorkspaceApproval() == nil {
 		return nil, &toolError{
@@ -266,12 +265,8 @@ func parseApprovalRulesChange(body map[string]any, link string) (*approvalRulesC
 			Suggestion: "send the whole rule list in setting.value.workspaceApproval.rules: the rules GetSetting returns, with the user's change made",
 		}
 	}
-	if field := unlistedField(request.ProtoReflect(), "", approvalRequestFields); field != "" {
-		return nil, &toolError{
-			Code:       "FIELD_NOT_SUPPORTED",
-			Message:    fmt.Sprintf("the request sets %s, which administer_workspace does not change", field),
-			Suggestion: "send setting.name and each rule's source, condition.expression, template.title, template.description and template.flow.roles only, or change the rules signed in to the Bytebase console: " + link,
-		}
+	if unlistedField(request.ProtoReflect(), "", approvalRequestFields) != "" {
+		return nil, errGeneralForm
 	}
 	return &approvalRulesChange{request: request}, nil
 }
@@ -377,8 +372,6 @@ type orderedRulesDiff struct {
 type ruleDiffSpec[R orderedRule] struct {
 	storedPath          string
 	allowedFields       map[string]bool
-	storedFieldKind     string
-	storedFieldListName string
 	storedDupMessage    string
 	requestedDupMessage string
 	link                string
@@ -420,14 +413,12 @@ func formatKeptRuleLine(valueChange, valuePhrase, beforeTitle, title string, ext
 	return fmt.Sprintf("%s%s: %s", strings.ToUpper(text[:1]), text[1:], condText())
 }
 
-func checkStoredRuleFields[R proto.Message](stored []R, path string, fields map[string]bool, kind, listName, link string) error {
+// checkStoredRuleFields leaves a request to the general form when a stored rule
+// has a field the ordered form cannot show and the write would drop.
+func checkStoredRuleFields[R proto.Message](stored []R, path string, fields map[string]bool) error {
 	for _, rule := range stored {
-		if field := unlistedField(rule.ProtoReflect(), path, fields); field != "" {
-			return &toolError{
-				Code:       "FIELD_NOT_SUPPORTED",
-				Message:    fmt.Sprintf("a stored %s rule sets %s, which the confirmation form cannot show and the write would drop, so %s were not changed", kind, field, listName),
-				Suggestion: "change the rules signed in to the Bytebase console: " + link,
-			}
+		if unlistedField(rule.ProtoReflect(), path, fields) != "" {
+			return errGeneralForm
 		}
 	}
 	return nil
@@ -437,7 +428,7 @@ func checkStoredRuleFields[R proto.Message](stored []R, path string, fields map[
 // condition expression, pricing kept-rule moves via longestCommonOrder.
 func diffOrderedRules[R orderedRule](stored, requested []R, spec ruleDiffSpec[R]) (*orderedRulesDiff, error) {
 	if spec.storedPath != "" {
-		if err := checkStoredRuleFields(stored, spec.storedPath, spec.allowedFields, spec.storedFieldKind, spec.storedFieldListName, spec.link); err != nil {
+		if err := checkStoredRuleFields(stored, spec.storedPath, spec.allowedFields); err != nil {
 			return nil, err
 		}
 	}
@@ -565,17 +556,13 @@ func diffOrderedRules[R orderedRule](stored, requested []R, spec ruleDiffSpec[R]
 // form does not show them. The rules for database changes are matched by their
 // condition, the text an approval check evaluates.
 func diffApprovalRules(stored, requested []*v1pb.WorkspaceApprovalSetting_Rule, link string) (*approvalRulesDiff, error) {
-	if err := checkStoredRuleFields(stored, approvalRulesPath, approvalRequestFields, "approval", "the approval rules", link); err != nil {
+	if err := checkStoredRuleFields(stored, approvalRulesPath, approvalRequestFields); err != nil {
 		return nil, err
 	}
 	storedOther, storedDB := splitApprovalRules(stored)
 	requestedOther, requestedDB := splitApprovalRules(requested)
 	if !slices.EqualFunc(storedOther, requestedOther, func(a, b *v1pb.WorkspaceApprovalSetting_Rule) bool { return proto.Equal(a, b) }) {
-		return nil, &toolError{
-			Code:       "OTHER_RULES_CHANGED",
-			Message:    "the request changes approval rules whose source is not CHANGE_DATABASE, and administer_workspace changes only the rules for database changes",
-			Suggestion: "give each rule for database changes the source CHANGE_DATABASE, and send every rule of another source as GetSetting returns it, in its order; or change the rules signed in to the Bytebase console: " + link,
-		}
+		return nil, errGeneralForm
 	}
 	var fallback []*v1pb.WorkspaceApprovalSetting_Rule
 	for _, rule := range storedOther {
@@ -1342,7 +1329,7 @@ func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolReques
 	switch choice, why := confirmationOutcome(reply.response); choice {
 	case confirmChoiceApply:
 	case confirmChoiceChange:
-		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call administer_workspace with %s.", why, subject.revised())
+		text := fmt.Sprintf("Not changed: %s. Ask them what to change, then call %s with %s.", why, unasked.tool, subject.revised())
 		if form.inSteps != "" {
 			text += " " + form.inSteps
 		}

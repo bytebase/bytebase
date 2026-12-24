@@ -8,8 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/masker"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -172,26 +172,43 @@ func formatRefusals(endpoints []*EndpointInfo) string {
 	return sb.String()
 }
 
-// endpointNote is what an agent must know about an endpoint that MCP serves
-// only in part.
+const (
+	asksFirst = "Send it through the administer_workspace tool, which asks the user to confirm first; call_api is refused. "
+
+	approvalRulesNote = "The approval rules (settings/WORKSPACE_APPROVAL) are replaced whole: read them first with SettingService/GetSetting, " +
+		"make the user's change, and send every other rule as stored, in its order, in setting.value.workspaceApproval.rules. " +
+		"Send a rule's source, condition.expression, template.title, template.description and template.flow.roles, and name each approver " +
+		"by its role name, such as roles/workspaceDBA. A check tries the rules of the request's own source in order (CHANGE_DATABASE, " +
+		"CREATE_DATABASE, REQUEST_ROLE, REQUEST_ACCESS), and the first whose condition matches decides who approves. When none matches, " +
+		"the rules with no source, such as the Fallback Rule, decide, and a request that no rule matches needs no approval. "
+
+	maskingRulesNote = "The masking rules are the policy \"workspaces/{workspace}/policies/masking_rule\" with type MASKING_RULE, replaced whole in " +
+		"policy.maskingRulePolicy.rules: read them first with OrgPolicyService/GetPolicy, and semantic types with SettingService/GetSetting on " +
+		"settings/SEMANTIC_TYPES. Set allowMissing when none are stored yet. Send each rule's id, condition.expression, condition.title and " +
+		"algorithm (fullMask, rangeMask, innerOuterMask or sha256Mask) rather than deprecated semanticType or md5Mask; untouched stored legacy rules are " +
+		"preserved verbatim. Keep each stored rule's id, and give each new rule a new UUID. The first match decides a column's mask. Conditions can match " +
+		"resource.semantic_type and resource.schema_name, and upper bounds on resource.classification_level (< or <=) must guard " +
+		"resource.classification_level > 0. "
+)
+
+// endpointNote is what an agent must know about an endpoint beyond its schema.
 func endpointNote(ep *EndpointInfo) string {
 	switch ep.Path {
 	case v1connect.SettingServiceUpdateSettingProcedure:
-		return "MCP sessions change only the approval rules for database changes, through the administer_workspace tool, " +
-			"which asks the user to confirm first. call_api is refused for every setting."
+		return asksFirst + "It changes every setting but the MCP access policy (settings/MCP). " + approvalRulesNote +
+			"The environments, the semantic types and the data classification are replaced whole too: an entry left out is deleted, " +
+			"and deleting an environment clears it from its databases and instances. Other settings change the fields in updateMask, " +
+			"written as \"value.workspace_profile.announcement\"."
 	case v1connect.OrgPolicyServiceUpdatePolicyProcedure:
-		return "MCP sessions change the workspace masking rules through the administer_workspace tool, and masking exemptions " +
-			"through grant_masking_exemption and revoke_masking_exemption; each asks the user to confirm first. " +
-			"For masking rules, author algorithm (fullMask, rangeMask, innerOuterMask, or sha256Mask) rather than deprecated semanticType or md5Mask " +
-			"(untouched stored legacy rules are preserved verbatim); conditions can match resource.semantic_type and resource.schema_name, " +
-			"and upper bounds on resource.classification_level (< or <=) must guard resource.classification_level > 0. " +
-			"call_api is refused for every policy."
+		return asksFirst + "For masking exemptions, prefer grant_masking_exemption and revoke_masking_exemption. " + maskingRulesNote
 	case v1connect.InstanceServiceCreateInstanceProcedure:
-		return "MCP sessions add a PostgreSQL instance that signs in with a user name and password to a project, through the administer_workspace tool, " +
-			"which asks the user to confirm first. call_api is refused for every instance."
+		return asksFirst + "Send parent \"projects/{project}\" for an instance that belongs to one project, for good, or leave parent out for one whose " +
+			"databases are assigned to projects later; the default project cannot own one. Send instanceId, and instance with title, engine, environment " +
+			"(\"environments/{id}\", or left out for none), activation, and dataSources with one entry of type ADMIN. Masking skips an instance that is " +
+			"not activated unless every instance is licensed, and activation true is refused when no license is free, as on the Free plan. " +
+			"Bytebase tests the connection first and adds the instance only if it connects."
 	case v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure:
-		return "MCP sessions create a workload identity for GitHub Actions or GitLab CI in a project through the administer_workspace tool, " +
-			"which asks the user to confirm first and then grants it the GitOps Service Agent role in the project. " +
+		return asksFirst + "For GitHub Actions or GitLab CI of one repository, the tool also grants the identity the GitOps Service Agent role in the project. " +
 			"Send parent \"projects/{project}\", workloadIdentityId (the name of its email, such as \"hr-ci\"), and workloadIdentity with title and " +
 			"workloadIdentityConfig: providerType GITHUB or GITLAB, and subjectPattern \"repo:{owner}/{repo}:*\" or \"project_path:{group}/{project}:*\". " +
 			"The tool sets the issuer and the audience \"bytebase\". Write the owner and repository as GitHub shows them, and put the owner's ID in the pattern " +
@@ -199,23 +216,33 @@ func endpointNote(ep *EndpointInfo) string {
 			"the owner's name after it is freed can sign in. The role's rollouts carry no issue, so no approval rule holds them. " +
 			"The pattern admits every job in the repository, which the GitOps workflows need: their checks run on pull requests and their deploys in " +
 			"environments, and the workflow's triggers decide which branch deploys; say so when the user asked for one branch. " +
-			"A workflow signs in with the identity's email. Patterns for a branch, an environment or every repository of an owner, other providers " +
-			"and other roles are set up in the console. call_api is refused for every workload identity write."
-	case v1connect.ProjectServiceSetIamPolicyProcedure:
-		return "A project's IAM policy changes over MCP only when administer_workspace grants a workload identity it creates the GitOps Service Agent role, " +
-			"after the user confirms. call_api is refused; change other members, roles and conditions signed in to the Bytebase console."
+			"A workflow signs in with the identity's email. An identity for another pattern or provider is created without a role; " +
+			"grant it one with ProjectService/SetIamPolicy."
+	case v1connect.ProjectServiceSetIamPolicyProcedure, v1connect.WorkspaceServiceSetIamPolicyProcedure:
+		return asksFirst + "It replaces the whole policy, so read it first with GetIamPolicy and send every binding back, with its condition, " +
+			"after the user's change. Send the etag you read."
+	case v1connect.DatabaseCatalogServiceUpdateDatabaseCatalogProcedure:
+		return asksFirst + "Name only the columns the user wants changed: the tool keeps everything the request leaves out. " +
+			"To remove a semantic type or a classification, send it as an empty string. The semantic types are the custom ones in settings/SEMANTIC_TYPES, by id, " +
+			"and the built-in ones, which that setting leaves out: " + builtinSemanticTypes() + "."
+	case v1connect.InstanceServiceUpdateInstanceProcedure, v1connect.InstanceServiceBatchUpdateInstancesProcedure:
+		return "Changing only the title, external link, sync interval or labels runs at once. For anything else, use the administer_workspace tool, " +
+			"which asks the user to confirm first. Change data sources with AddDataSource, UpdateDataSource and RemoveDataSource."
+	case v1connect.IssueServiceApproveIssueProcedure, v1connect.IssueServiceRejectIssueProcedure:
+		return "Use the decide_issue tool, which asks the user to confirm first; call_api is refused."
 	case v1connect.SettingServiceGetSettingProcedure:
 	default:
 		return ""
 	}
 	// Masking adds the built-in types to the saved ones
 	// (SemanticTypesSetting, backend/component/query/result_masker.go).
-	return fmt.Sprintf("MCP sessions read only these settings: %s. The user's own Bytebase permissions still apply. "+
-		"A setting the workspace has never saved returns \"setting <NAME> not found\". "+
-		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. "+
-		"The built-in entity types (bb.email, bb.phone, bb.person_name, bb.address, bb.birth_date, bb.national_id, bb.credit_card, bb.bank_account, bb.ip_address, bb.secret, bb.sensitive) "+
-		"and legacy types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, "+
-		"so \"not found\" for SEMANTIC_TYPES means only that no custom types are saved.", strings.Join(auth.MCPReadableSettingNames(), ", "))
+	return "MCP sessions read every setting but the MCP access policy (settings/MCP), with keys, passwords and tokens left blank. " +
+		"The user's own Bytebase permissions still apply. " +
+		"A setting the workspace has never saved returns \"setting <NAME> not found\". " +
+		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. " +
+		"The built-in entity types (bb.email, bb.phone, bb.person_name, bb.address, bb.birth_date, bb.national_id, bb.credit_card, bb.bank_account, bb.ip_address, bb.secret, bb.sensitive) " +
+		"and legacy types bb.default (full mask) and bb.default-partial (partial mask) always exist as well, " +
+		"so \"not found\" for SEMANTIC_TYPES means only that no custom types are saved."
 }
 
 func (*Server) formatEndpoints(endpoints []*EndpointInfo) string {
@@ -349,4 +376,13 @@ func (*Server) formatProperty(sb *strings.Builder, prop PropertyInfo) {
 	sb.WriteString(required)
 	sb.WriteString(desc)
 	sb.WriteString("\n")
+}
+
+// builtinSemanticTypes lists each built-in semantic type's ID and title.
+func builtinSemanticTypes() string {
+	var types []string
+	for _, semanticType := range masker.WithBuiltinSemanticTypes(nil) {
+		types = append(types, fmt.Sprintf("%q (%s)", semanticType.GetId(), semanticType.GetTitle()))
+	}
+	return strings.Join(types, ", ")
 }

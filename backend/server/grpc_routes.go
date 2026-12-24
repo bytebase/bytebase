@@ -191,7 +191,9 @@ func configureGrpcRouters(
 	// The order is the public chain's plus the MCP ceiling gate and the project
 	// limit, which sit inside audit, so their refusals are streamed like ACL's,
 	// and outside ACL, because they refuse whatever the caller's RBAC would have
-	// allowed. The limit reads the setting the gate stamps.
+	// allowed. The limit reads the setting the gate stamps. The confirmation is
+	// innermost: its form shows stored values, so only a caller who may make the
+	// change gets one.
 	internalMCPServer := connect.NewServer(
 		apiv1.ErrorInterceptor,
 		auth.NewInternalMCPAuthInterceptor(stores, secret, profile).Intercept,
@@ -200,6 +202,7 @@ func configureGrpcRouters(
 		apiv1.NewInternalMCPGateInterceptor(stores),
 		apiv1.NewMCPProjectLimitInterceptor(stores),
 		apiv1.NewACLInterceptor(stores, secret, iamManager, profile).Intercept,
+		apiv1.NewMCPConfirmInterceptor(stores, licenseService, iamManager, profile),
 	)
 	registerServices(internalMCPServer)
 	internalMCPMux := http.NewServeMux()

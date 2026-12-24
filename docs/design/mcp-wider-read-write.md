@@ -1,6 +1,6 @@
 # MCP: wider Read-write
 
-Status: approved · 2026-12-23 · part of the [MCP enhancement
+Status: implemented in this pull request · 2026-12-23 · part of the [MCP enhancement
 plan](https://github.com/bytebase/bytebase/pull/22430), pull request 17
 
 MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 72 of them, so that
@@ -119,6 +119,11 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 - **W10 An update that creates is the create.** With `allow_missing` and nothing stored under that
   name, the request has the row, the confirmation, the project limit, the refusals and the warnings
   of the create method. With something stored, `allow_missing` changes nothing.
+- **W11 MCP asks only about what the server could do.** A request with no ID or no contents for what
+  it creates, an ID that is malformed or already taken, a parent, role or environment that is not
+  valid, a target that does not exist, or one already in the state it asks for is refused with the
+  reason before the form. So is one from a user without the permission, or for a method, setting or
+  policy that the plan does not include. The agent corrects it without asking the user twice.
 
 ### What asks first
 
@@ -302,7 +307,7 @@ field the request sends, those outside the mask too, because the create saves th
 |---|---|
 | `UpdatePlan`, `UpdateIssueComment` | – as today |
 | `UpdateIssue` | – for a database change, as today. A role request is refused, by decision 39. An access request is refused, as in `CreateIssue`: `CreateAccessGrant` files it |
-| `UpdateProject` | As `CreateProject`: – with a title, labels and the console's five settings on, otherwise by setting. A setting left out is turned on in the same way |
+| `UpdateProject` | Never creates: the permission check answers that the project is not found, for every caller |
 | `UpdateWebhook` | `manage_projects`, also when only the title is in the mask |
 | `UpdateInstance`, `BatchUpdateInstances`, `UpdateDataSource` | `manage_instances`. The connection is tested first |
 | `UpdateDatabaseGroup` | `manage_databases` |
@@ -510,7 +515,8 @@ of a message and cuts a long one:
 - The whole message is at most four lines. A longer list goes under the choice, in at most ten rows,
   and the message says so, as for masking rules today. Full-screen Claude Code shows only the first
   of those rows, so whatever the change deletes, turns off or gives access to is named in the
-  message itself. A change that does not fit this way is refused, as step 2 says.
+  message itself. When the rows under the choice would be more than ten, short ones next to each
+  other share a row. A change that still does not fit is refused, as step 2 says.
 
 The generic path:
 
@@ -520,8 +526,10 @@ The generic path:
    every path in the mask, with a value turned off or cleared shown as such. A secret shows as
    "set", never its value, even when the request carries it: the user can ask the agent, which wrote
    the request. A webhook address is one, so the form shows only its host. Where the request
-   replaces a stored value, the form shows what is added, removed and changed. A change too long for
-   the form is refused, and the agent is told to split it.
+   replaces a stored value, the form shows what is added, removed and changed. A change made to many
+   resources is stated once, with their number, and their names go under the choice, so moving
+   twenty databases is one form. A change too long for the form is refused, and the agent is told to
+   split it, or to have the user make one that cannot be split in the console.
 3. **Bind** the answer to the request and, for a replacement, to the stored value the form showed.
 4. **Make** the write with a confirmed decision. The gate compares the decision with the request. A
    new key or token comes back once, in the tool's result, since no later read returns it.
@@ -532,7 +540,21 @@ check them all. It names one resource today, and a batch has several.
 
 For a replacement, the handler compares the value under the write's lock with the one the user saw,
 as the approval rules do today (`MCPValueDigest`). The digest is of the value as the API returns it,
-with secrets blanked.
+with secrets blanked. An update compares the fields its mask names, so a field the server keeps,
+such as an instance's last sync, does not refuse it. Where a write sends back fields the mask does
+not name, it is refused too when one of those changed since it read them. A batch compares each item
+and names a resource once. It is not atomic, so when it stops partway its result says how many items
+it saved. A result says that nothing changed only when the server refused the request: after a
+server failure, a write may have been saved, so the agent is told to read it again. The agent never
+sees the form, so a result repeats what the user confirmed, warnings included. A warning that comes
+from something other than what the request replaces, such as the permissions of the role an approval
+gives, is part of what the answer is bound to, so the question is asked again when it changes.
+
+Some rules hold for a whole workspace, and a request can pass a check before the write that no
+longer holds when it saves. The last admin is one: two requests can each take away one of the last
+two, through a group, the workspace's roles, or a deactivated user. So that check runs again inside
+each of those writes, under the lock they all take. A policy may name a group by its email or by its
+ID, and every check of what a group holds looks for both.
 
 ### Column classification
 
@@ -548,8 +570,16 @@ others. So over MCP:
   later change to that database.
 - A value is removed only by sending it empty. So the tool works from the JSON as sent: once
   decoded, a field left out and an empty one look the same.
-- The form lists each column or property with its new semantic type or classification, removals and
-  changes first. One form covers a database, however many tables, as far as the form has room.
+- The form groups the columns by what happens to them, and names a semantic type by its title:
+  `Semantic type "Email" on 12 columns: public.agents.email, …`. So one confirmation covers a
+  database, however many tables.
+- A value that is removed or replaced can loosen masking, so it comes first and every column it
+  covers is listed. A value set where there was none lists the columns that fit, then says how many
+  more there are. A form with no room for that much is refused, and the agent sends fewer values at
+  a time.
+- The result does not repeat the catalog, which can hold thousands of columns.
+- `search_api` lists the built-in semantic types with this method, since the semantic types setting
+  holds only the custom ones.
 
 The API method itself does not change for other callers.
 
@@ -569,8 +599,10 @@ request does not show:
   leaves unmasked.
 
 The review rules are a policy, and what a request turns on is not all that changes: a project's own
-policy replaces the workspace's, and one without `SYNTAX` turns every rule off. So the form shows
-the rules in effect before and after.
+policy replaces the workspace's, and one without `SYNTAX` turns every rule off. So the form compares
+the rules in effect before and after, and names those that go off or come on. Removing a policy does
+the same, since the workspace's then applies. A policy that is off changes none in effect, so its
+form shows the rules it keeps.
 
 The other settings change only the fields in the mask. One field of the workspace profile reaches
 further: a connection signed in through Bytebase's consent page is tied to the external URL, so
@@ -607,13 +639,17 @@ API callers see no change:
 | A custom role with no permissions | Save a role that does nothing |
 | A group with a member who is not a user, in self-hosted Bytebase | Save it, and give the group's roles to whoever signs up with that email |
 | A sync interval under 30 minutes, unless it turns the interval off | Sync again almost at once, all day |
+| A new project with fields that creating one does not save | Create it without them, and say nothing |
 
 ### What the forms warn about
 
 By W9, these forms say more than their fields do. This covers the forms of the generic path. The
 forms MCP already has keep their own text, except that `set_just_in_time_access` also says when
 requests are granted at once. "When" is part of the test: the sentence appears only if it is true of
-the request. A count stands for a list that may be long.
+the request. A count stands for a list that may be long. A sentence takes one row, and it stays in
+the message. A batch says each once for all its items. Reading one never fails a change that is
+valid: a database group's condition that fails on a database without a label it reads does not match
+it.
 
 The test decides, not this list. An effect found while building that passes the test gets a
 sentence and a row here.
@@ -621,14 +657,14 @@ sentence and a row here.
 | Change | What the form says | When |
 |---|---|---|
 | **Opens access** | | |
-| Giving a role, or approving a request for one, that can run DDL or DML in SQL Editor | In which environments it can, without approval. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
+| Giving a role, or approving a request for one, that can run DDL or DML in SQL Editor | In which environments it can, without approval, or how many when their names do not fit a line. A database with no environment counts as one more. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
 | Rolling out a change | That nobody approved it, and whether the project requires approval | No person did |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
 | Turning on "Allow access grants" or "Allow role requests" | That a request is granted at once | No rule covers those requests, or the rule names no approver |
 | Turning on "Allow access grants" | How many earlier grants work again | One is active and has not expired |
-| The review rules | The rules in effect before and after | One goes off that the request does not name |
-| Changing what a masking rule reads: a column's semantic type or classification, a semantic type, the data classification, or a database's environment or project | How many columns stop being masked | One does |
-| Adding or restoring an instance, or turning its activation off | That its data is not masked | The instance ends up not activated, the license covers instances one by one, and the workspace masks data |
+| The review rules | Which rules go off, and that every one does without `SYNTAX` | One goes off, whether or not the request names it |
+| Changing what a masking rule reads: a column's semantic type or classification, a semantic type, the data classification, or a database's environment or project, also when removing an environment or deleting a project moves it | How many columns stop being masked. Past 100 databases to read, that columns may, and in how many databases | One does |
+| Adding or restoring an instance, or turning its activation off | That its data is not masked | The instance ends up not activated, the license covers instances one by one, and the plan includes masking |
 | Removing a read-only data source | That queries then connect with the admin one | It is the only read-only one |
 | Moving a database to another project | The project it leaves, whose roles and policies stop applying. The move is refused if that project has changed since | Always |
 | Changing a group's members, or deleting it | The roles and masking exemptions the group holds, which its members gain or lose | It holds one |
@@ -650,7 +686,7 @@ sentence and a row here.
 | Changing who holds a workspace role, or a group's members, or deleting a group | That the user loses access to this workspace, and this connection stops | It ends their own membership |
 | Replacing a service account's key or the directory sync token | That the old one stops working at once | Always |
 | Changing or clearing the external URL | How many MCP connections it ends. For a new address, how many OAuth and OIDC providers must accept it before people can sign in through them. For none, that every provider and webhook stops working | There is one |
-| Turning an instance's activation off | That queries through its read-only data source fail, and that connections stop using the secret manager | It has one, and the license covers instances one by one |
+| Turning an instance's activation off | That queries through its read-only data source fail, and that connections stop using the secret manager. One sentence when both do | It has one, and the license covers instances one by one |
 | Removing the SharePoint application | How many projects can no longer export to SharePoint | One exports there |
 | Taking a basic permission from a custom role | That someone with only this role can no longer open the console | Someone holds it |
 | Turning off "Allow access grants" | How many active grants stop working | There is one |
@@ -659,9 +695,9 @@ sentence and a row here.
 | **Reaches further** | | |
 | Changing an instance's environment | How many databases move with it | One has none of its own |
 | Changing or clearing a database's environment | The environment it ends up in | It differs from the one in the request |
-| Removing an environment | How many databases and instances lose it | One is in it |
+| Removing an environment | How many databases and instances lose it. A database with its own then takes its instance's | One is in it |
 | Deleting an instance or a project whose databases move to the default project | How many move | One does |
-| Changing a database's labels or environment, or a database group's condition | The groups a database joins or leaves, or how many databases the group gains or loses | One does |
+| Changing a database's labels or environment, or a database group's condition | The groups a database joins or leaves, or how many databases the group gains or loses. Removing an environment says so too | One does |
 | Deleting a review config | How many environments and projects it is detached from | One uses it |
 | Saving data classification | How many projects switch to it | One uses another today |
 | Restoring a project | How many waiting task runs start again | There is one |
@@ -694,12 +730,11 @@ run, and no one is asked. An admin chose both settings, and the console works th
 
 **A release's plan with no issue.** A project that requires approval still lets such a plan run
 (`IssueRequiredForRollout` in `backend/component/review/rollout.go`). The rule is there for GitOps,
-where the change was reviewed in Git. The console allows it to anyone who may roll out, and MCP
-refuses it today (`rejectMCPOriginatedIssuelessRollout` in `backend/api/v1/rollout_service.go`). By
-decision 36 MCP serves it too. Creating that rollout asks even when nothing starts, because it
-closes the way to an approval: an issue linked later can no longer be checked. A client that cannot
-show a form is still refused. Any other plan with no issue is refused in such a project, as for
-every caller.
+where the change was reviewed in Git. The console allows it to anyone who may roll out. MCP refused
+it before this pull request, and by decision 36 serves it too. Creating that rollout asks even when
+nothing starts, because it closes the way to an approval: an issue linked later can no longer be
+checked. A client that cannot show a form is still refused. Any other plan with no issue is refused
+in such a project, as for every caller.
 
 ### Activating an access grant
 
@@ -752,8 +787,8 @@ The handler evaluates the rules before it saves anything, and saves the answer w
 `CreateAccessGrant` does today. Without a confirmation it refuses a request it would grant at once,
 and a tool then asks: `request_access_grant` for the requests it can make, and
 `administer_workspace` for the rest, such as an access request for several databases, or a retry.
-This replaces today's refusal (`refuseUnattendedMCPAccessGrant` in
-`backend/api/v1/access_grant_service.go`).
+This replaces today's refusal (`confirmUnattendedAccess` in
+`backend/api/v1/access_grant_service.go` now asks instead).
 
 Approving or rejecting a role request asks, as an access request does. Every one of these forms
 shows what would be granted and binds the answer to it. For a role: who gets it, which may not be
@@ -793,12 +828,11 @@ over MCP.
 
 ### Reading a task run's session
 
-`GetTaskRunSession` checks the task in the request, but not that the task run belongs to it, and it
-finds the session by the run's number alone (`TaskRunApplicationName` in
-`backend/plugin/db/driver.go`). Runs of two projects can share a number. So today a request can
-return another project's session on the same server. Decision 3 serves the task's own session, so
-the handler checks that the run belongs to the task, and the session's name tells projects apart
-within the 63 bytes PostgreSQL keeps, for every caller.
+`GetTaskRunSession` found the session by the run's number alone, and runs of two projects can share a
+number, so a request could return another project's session on the same server. Decision 3 serves the
+task's own session, so for every caller the handler checks that the run belongs to the task, and the
+session's name (`TaskRun.ApplicationName` in `backend/plugin/db/driver.go`) tells projects apart
+within the 63 bytes PostgreSQL keeps.
 
 ### Reads that could return a secret
 
@@ -840,11 +874,14 @@ page, so most of it follows by itself.
 
 | Part | Change |
 |---|---|
-| Full list | 22 capabilities, not 13: "All 22" for Read and write, "5 of 22" for Read only. D12, the States table and the tests say 13 today |
-| "This session may not" | The floor row's new text, shared with the settings page |
-| Summary | "Workspace administration" gains a line in view without opening the list: it includes users, roles and sign-in |
-| Caution | It says today that write queries run without asking in a client that can't ask. That stays true, and it now names rollouts too. It adds that risky administration changes ask first, and are refused there. It must not say that every change asks: an environment set to roll out on its own can run one that no rule needs approved |
-| Projects picked | Its line "Only the projects you pick. Workspace settings are not limited." names what that now includes: "Workspace settings, users and roles are not limited." |
+| "What this allows" | Removed. Its three rows only repeated the permission picked above them (Peter Zhu, 2026-12-23) |
+| The list | "Capabilities", folded, with "All 22" for Read and write and "5 of 22" for Read only. Opened, the rows sit in three groups: Database access, Changes and approvals, Workspace administration. Each group says how many of its rows are allowed, and each row keeps its place and shows ✓ or ✕ |
+| "Never allowed over MCP" | The last part of the list, with the floor row's new text |
+| Caution | It says that a session with write access also changes users, roles and sign-in, so that is in view without opening the list, and that in a client that can't ask, write queries and rollouts run without asking. It leaves out that risky administration changes are refused there: that is no risk, and on a phone the longer text hid the choice |
+| Projects picked | "Only the projects you pick. Workspace settings, users and roles are not limited." |
+
+The MCP settings page shows the same three groups. Customized mode can turn them into its
+checkboxes, as Neon does with its tool categories.
 
 **A connection approved before this release** as Read only stays so, and gains only the new reads.
 One that stores `mcp:read-write`, or no mode, follows the workspace (D15), so it gains the new
@@ -896,7 +933,7 @@ One pull request, by the plan's rule. It changes:
   masking salts, on reads and writes; `mcpReadableSettings` grows to every setting but the MCP
   access policy; `validate_only` on environments and approval rules, which saves nothing; the
   approval rules evaluated before an access request is saved or retried; a confirmation on
-  running a rollout, also in place of the refusal in `rejectMCPOriginatedIssuelessRollout`; the
+  running a rollout, also in place of the refusal of a plan with no issue; the
   create's checks on an update with `allow_missing`; a policy's type matching its name;
   `CreatePolicy` over MCP on a policy that exists.
 - **Audit.** `ListInstanceDatabase`, `TestIdentityProvider`, `TestWebhook` and `TestEmailSetting`
@@ -908,8 +945,9 @@ One pull request, by the plan's rule. It changes:
   page changes as above.
 - **In-console agent.** It runs every READ method without asking, through the user's own session,
   where MCP's narrowing does not apply. `apiCallNeedsConfirmation` in
-  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains an exception for `ListSettings`,
-  as it has for `GetSetting`. The other new reads return the same to both.
+  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains two exceptions: for
+  `ListSettings`, as it has for `GetSetting`, and for `GetTaskRunSession`, which it asked about
+  before this pull request. The other new reads return the same to both.
 - **Allowed projects.** [mcp-allowed-projects.md](mcp-allowed-projects.md) says that `UpdateSetting`
   over MCP changes only the approval rules, and that MCP refuses a rollout with no issue. It gains
   the new entries.
@@ -971,5 +1009,13 @@ and filing or retrying a role request.
   another API caller, who is not refused.
 - **Warnings.** Each row of "What the forms warn about", with its sentence in the message when its
   condition holds and without it when the condition does not.
-- **By hand**, in one client with forms and one without: classify columns across tables, delete a
-  project, rotate a service account key.
+- **Refused before the form.** Each clause of W11, as an admin, as a member without the permission,
+  and in a workspace whose plan lacks the feature: no form is shown.
+- **In an AI tool**, as [Test MCP changes in an AI tool](../agents/mcp-testing.md) says, in Claude
+  Code unless noted: classify and unclassify columns in many tables with custom and built-in semantic
+  types; add an instance; move many databases; create a project, a group, a role with a malformed ID
+  and a masking rule; deactivate a user who does not exist; ask to change the MCP access policy;
+  archive and purge a project; create a service account and rotate its key; roll out a change; delete
+  a group as a member; the same change from a connection limited to some projects, in Read only, with
+  MCP turned off, and after the target changed while the form was open; one change from a client that
+  shows no forms.

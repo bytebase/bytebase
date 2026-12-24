@@ -57,7 +57,7 @@ func (s *Server) registerCallTool() {
 	}, s.handleCallAPI)
 }
 
-func (s *Server) handleCallAPI(ctx context.Context, _ *mcp.CallToolRequest, input CallInput) (*mcp.CallToolResult, any, error) {
+func (s *Server) handleCallAPI(ctx context.Context, req *mcp.CallToolRequest, input CallInput) (*mcp.CallToolResult, any, error) {
 	// Validate input
 	if input.OperationID == "" {
 		return nil, nil, errors.New("operationId is required")
@@ -73,6 +73,11 @@ func (s *Server) handleCallAPI(ctx context.Context, _ *mcp.CallToolRequest, inpu
 	body := input.Body
 	if body == nil {
 		body = make(map[string]any)
+	}
+	body = withNewProjectSettings(endpoint.Path, body)
+
+	if isRolloutProcedure(endpoint.Path) && !canShowConfirmation(req) {
+		ctx = unaskedRolloutContext(ctx, endpoint.Path)
 	}
 
 	// Execute API request

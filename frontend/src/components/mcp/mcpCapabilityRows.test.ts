@@ -4,10 +4,15 @@ import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 import {
   isRowServed,
   MCP_CAPABILITY_CATEGORIES,
+  MCP_CAPABILITY_GROUPS,
   MCP_CAPABILITY_ROWS,
   servedRows,
 } from "./mcpCapabilityRows";
-import { isServingMode, MCP_CAPABILITY_CHOICES } from "./mcpPolicy";
+import {
+  isServingMode,
+  MCP_CAPABILITY_CHOICES,
+  type MCPMode,
+} from "./mcpPolicy";
 
 describe("mcpCapabilityRows", () => {
   // Each mode is a PREFIX of the one list. It is what lets a single ladder show
@@ -31,6 +36,7 @@ describe("mcpCapabilityRows", () => {
       "read-databases",
       "read-changes",
       "read-workspace",
+      "read-history",
       "read-policies",
     ]);
     expect(
@@ -39,6 +45,7 @@ describe("mcpCapabilityRows", () => {
       "read-databases",
       "read-changes",
       "read-workspace",
+      "read-history",
       "read-policies",
       "run-statements",
       "export",
@@ -47,8 +54,16 @@ describe("mcpCapabilityRows", () => {
       "approve",
       "data-access",
       "instances",
-      "workload-identities",
-      "policies",
+      "databases",
+      "projects",
+      "accounts",
+      "workspace-settings",
+      "connected-services",
+      "users",
+      "custom-roles",
+      "sign-in",
+      "change-policies",
+      "data-policies",
     ]);
   });
 
@@ -68,12 +83,26 @@ describe("mcpCapabilityRows", () => {
     ]);
   });
 
-  test("the read rows follow the categories one to one, in order", () => {
+  test("the groups hold every row once, and count what a mode serves", () => {
+    const groups = (mode: MCPMode) =>
+      MCP_CAPABILITY_GROUPS.map((group) => [
+        group.id,
+        group.rows.filter((row) => isRowServed(mode, row)).length,
+        group.rows.length,
+      ]);
+    expect(groups(MCPSetting_Capability.READ_ONLY)).toEqual([
+      ["databases", 1, 4],
+      ["changes", 1, 4],
+      ["workspace", 3, 14],
+    ]);
+    expect(groups(MCPSetting_Capability.READ_WRITE)).toEqual([
+      ["databases", 4, 4],
+      ["changes", 4, 4],
+      ["workspace", 14, 14],
+    ]);
     expect(
-      MCP_CAPABILITY_ROWS.filter((row) => row.tier === "read").map(
-        (row) => row.category
-      )
-    ).toEqual([...MCP_CAPABILITY_CATEGORIES]);
+      new Set(MCP_CAPABILITY_GROUPS.flatMap((group) => group.rows)).size
+    ).toBe(MCP_CAPABILITY_ROWS.length);
   });
 
   // isServingMode gates the ladder and the consent routing, and is the one mode

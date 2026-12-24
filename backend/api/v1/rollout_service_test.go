@@ -7,20 +7,25 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/bus"
+	"github.com/bytebase/bytebase/backend/component/dbfactory"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	_ "github.com/bytebase/bytebase/backend/plugin/db/drivers"
 	"github.com/bytebase/bytebase/backend/store"
 )
@@ -494,4 +499,314 @@ func TestBatchCancelTaskRunsDuringStart(t *testing.T) {
 	require.ErrorIs(t, startedCtx.Err(), context.Canceled, "a started task run must be signaled")
 	require.Equal(t, []storepb.TaskRun_Status{storepb.TaskRun_RUNNING, storepb.TaskRun_AVAILABLE}, statuses("project-b"))
 	require.NoError(t, otherCtx.Err())
+}
+
+// newRolloutConfirmationFixture returns a service over two projects that hold
+// the same plan, two tasks in prod, and a caller who may run them.
+func newRolloutConfirmationFixture(t *testing.T) (context.Context, *RolloutService, *store.Store) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+	db, s, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES
+			('project-a', 'default', 'Project A'),
+			('project-b', 'default', 'Project B');
+		INSERT INTO instance (resource_id, workspace, metadata) VALUES ('instance-a', 'default', '{"engine": "POSTGRES"}');
+		INSERT INTO plan (id, creator, project, name, description)
+			SELECT 101, 'creator@example.com', project, 'Add a column', ''
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project;
+		INSERT INTO task (id, project, plan_id, instance, db_name, environment, type, payload)
+			SELECT task.id, project, 101, 'instance-a', task.db_name, 'prod', 'DATABASE_MIGRATE', task.payload::jsonb
+			FROM unnest(ARRAY['project-a', 'project-b']) AS project,
+				(VALUES (101, 'orders', '{"enablePriorBackup": true}'), (102, 'users', '{}')) AS task(id, db_name, payload);
+	`)
+	require.NoError(t, err)
+	_, err = s.PatchIamPolicy(ctx, "default", storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: "roles/workspaceAdmin", Members: []string{common.FormatUserEmail("admin@example.com")}})
+		return nil
+	})
+	require.NoError(t, err)
+	b, err := bus.New()
+	require.NoError(t, err)
+	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "admin@example.com"})
+	return ctx, NewRolloutService(s, nil, b, nil, iam.NewManager(s, false)), s
+}
+
+// mcpRolloutSession is a session the gate has admitted under Read-write.
+func mcpRolloutSession(ctx context.Context) context.Context {
+	ctx = withMCPSettings(ctx, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, nil, false))
+	return context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+}
+
+func runBothTasks() *v1pb.BatchRunTasksRequest {
+	return &v1pb.BatchRunTasksRequest{
+		Parent: "projects/project-a/plans/101/rollout/stages/prod",
+		Tasks: []string{
+			common.FormatTask("project-a", 101, "prod", 101),
+			common.FormatTask("project-a", 101, "prod", 102),
+		},
+	}
+}
+
+func countTaskRuns(ctx context.Context, t *testing.T, s *store.Store, project string) int {
+	t.Helper()
+	runs, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{Workspace: "default", ProjectID: project})
+	require.NoError(t, err)
+	return len(runs)
+}
+
+func TestMCPRunsTasksOnlyWithTheUsersConfirmation(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newRolloutConfirmationFixture(t)
+
+	_, err := service.BatchRunTasks(mcpRolloutSession(ctx), runBothTasks())
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	asked := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, asked, "the refusal carries what the form shows")
+	require.Equal(t, "Add a column", asked.Title)
+	require.Equal(t, []string{"prod"}, asked.Environments)
+	require.Equal(t, 2, asked.DatabaseCount)
+	require.Equal(t, 1, asked.WithoutBackup, "users has prior backup off")
+	require.False(t, asked.ApprovedByPerson)
+	require.False(t, asked.ApprovalRequired)
+	require.Zero(t, countTaskRuns(ctx, t, s, "project-a"))
+}
+
+// confirmedRollout is a session whose user confirmed asked for procedure.
+func confirmedRollout(ctx context.Context, procedure string, asked *auth.MCPRollout) context.Context {
+	return auth.WithMCPConfirmedDecision(mcpRolloutSession(ctx), auth.MCPConfirmedDecision{
+		Procedure: procedure,
+		Resource:  "projects/project-a/plans/101",
+		Digest:    asked.Digest,
+	})
+}
+
+func TestMCPRunsTheConfirmedTasksAlone(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	ask := func(request *v1pb.BatchRunTasksRequest) *auth.MCPRollout {
+		_, err := service.BatchRunTasks(mcpRolloutSession(ctx), request)
+		asked := auth.MCPRolloutToConfirm(err)
+		require.NotNil(t, asked, "%v", err)
+		return asked
+	}
+	asked := ask(runBothTasks())
+	confirmed := confirmedRollout(ctx, v1connect.RolloutServiceBatchRunTasksProcedure, asked)
+
+	noBackup := runBothTasks()
+	noBackup.SkipPriorBackup = true
+	require.Equal(t, 2, ask(noBackup).WithoutBackup)
+	_, err := service.BatchRunTasks(confirmed, noBackup)
+	require.ErrorContains(t, err, "changed after the user was asked")
+	_, err = service.BatchRunTasks(confirmedRollout(ctx, v1connect.RolloutServiceCreateRolloutProcedure, asked), runBothTasks())
+	require.NotNil(t, auth.MCPRolloutToConfirm(err), "a confirmation of another procedure is none")
+
+	_, err = s.GetDB().ExecContext(ctx, `UPDATE task SET payload = '{}' WHERE project = 'project-a' AND id = 101`)
+	require.NoError(t, err)
+	_, err = service.BatchRunTasks(confirmed, runBothTasks())
+	require.ErrorContains(t, err, "changed after the user was asked")
+	require.Zero(t, countTaskRuns(ctx, t, s, "project-a"))
+
+	_, err = service.BatchRunTasks(confirmedRollout(ctx, v1connect.RolloutServiceBatchRunTasksProcedure, ask(runBothTasks())), runBothTasks())
+	require.NoError(t, err)
+	require.Equal(t, 2, countTaskRuns(ctx, t, s, "project-a"))
+	require.Zero(t, countTaskRuns(ctx, t, s, "project-b"))
+}
+
+func TestMCPRolloutConfirmationNamesTheScheduledTime(t *testing.T) {
+	t.Parallel()
+	ctx, service, _ := newRolloutConfirmationFixture(t)
+	at := time.Date(2099, 12, 24, 10, 30, 0, 0, time.UTC)
+	later := runBothTasks()
+	later.RunTime = timestamppb.New(at)
+	_, err := service.BatchRunTasks(mcpRolloutSession(ctx), later)
+	asked := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, asked, "%v", err)
+	require.NotNil(t, asked.RunTime)
+	require.True(t, at.Equal(*asked.RunTime))
+}
+
+func TestMCPRolloutConfirmationSaysWhetherAPersonApproved(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	ask := func() *auth.MCPRollout {
+		_, err := service.BatchRunTasks(mcpRolloutSession(ctx), runBothTasks())
+		asked := auth.MCPRolloutToConfirm(err)
+		require.NotNil(t, asked, "%v", err)
+		return asked
+	}
+	before := ask()
+	require.True(t, before.NoIssue)
+
+	_, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO issue (id, creator, project, plan_id, name, status, type, description, payload)
+		VALUES (301, 'creator@example.com', 'project-a', 101, 'Add a column', 'OPEN', 'DATABASE_CHANGE', '',
+			'{"approval": {"approvalFindingDone": true}}')`)
+	require.NoError(t, err)
+	noRule := ask()
+	require.False(t, noRule.NoIssue)
+	require.False(t, noRule.ApprovedByPerson, "an issue no rule matches was approved by nobody")
+	_, err = service.BatchRunTasks(confirmedRollout(ctx, v1connect.RolloutServiceBatchRunTasksProcedure, before), runBothTasks())
+	require.ErrorContains(t, err, "changed after the user was asked")
+
+	_, err = s.GetDB().ExecContext(ctx, `UPDATE issue SET payload =
+		'{"approval": {"approvalFindingDone": true, "approvalTemplate": {"flow": {"roles": ["roles/projectOwner"]}}, "approvers": [{"status": "APPROVED", "principal": "users/dba@example.com"}]}}'
+		WHERE project = 'project-a' AND id = 301`)
+	require.NoError(t, err)
+	require.True(t, ask().ApprovedByPerson)
+}
+
+func TestRunningTasksInTheConsoleNeedsNoConfirmation(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	_, err := service.BatchRunTasks(ctx, runBothTasks())
+	require.NoError(t, err)
+	require.Equal(t, 2, countTaskRuns(ctx, t, s, "project-a"))
+}
+
+// newCreateRolloutFixture adds a plan with no tasks yet, 201, that changes
+// orders with a sheet, and one that deploys a release, 202.
+func newCreateRolloutFixture(t *testing.T) (context.Context, *RolloutService, *store.Store) {
+	t.Helper()
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	_, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO db (instance, name, project, environment) VALUES ('instance-a', 'orders', 'project-a', 'prod');
+		INSERT INTO plan (id, creator, project, name, description, config) VALUES
+			(201, 'creator@example.com', 'project-a', 'Sheet plan', '',
+				'{"specs": [{"id": "spec-1", "changeDatabaseConfig": {"targets": ["instances/instance-a/databases/orders"], "sheetSha256": ""}}]}'),
+			(202, 'creator@example.com', 'project-a', 'Release plan', '',
+				'{"specs": [{"id": "spec-1", "changeDatabaseConfig": {"targets": ["instances/instance-a/databases/orders"], "release": "projects/project-a/releases/r1"}}]}');
+	`)
+	require.NoError(t, err)
+	return ctx, service, s
+}
+
+func rollOutOnItsOwn(ctx context.Context, t *testing.T, s *store.Store, environment string) {
+	t.Helper()
+	payload, err := protojson.Marshal(&storepb.RolloutPolicy{Automatic: true})
+	require.NoError(t, err)
+	_, err = s.CreatePolicy(ctx, &store.PolicyMessage{
+		Workspace: "default", ResourceType: storepb.Policy_ENVIRONMENT, Resource: common.FormatEnvironment(environment),
+		Type: storepb.Policy_ROLLOUT, Payload: string(payload), Enforce: true,
+	})
+	require.NoError(t, err)
+}
+
+func requireIssueApproval(ctx context.Context, t *testing.T, s *store.Store) {
+	t.Helper()
+	_, err := s.GetDB().ExecContext(ctx, `UPDATE project SET setting = '{"requireIssueApproval": true}' WHERE resource_id = 'project-a'`)
+	require.NoError(t, err)
+}
+
+func createRollout(plan int64) *v1pb.CreateRolloutRequest {
+	return &v1pb.CreateRolloutRequest{Parent: common.FormatPlan("project-a", plan)}
+}
+
+func TestMCPCreatesARolloutThatStartsNothing(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newCreateRolloutFixture(t)
+	_, err := service.CreateRollout(mcpRolloutSession(ctx), createRollout(201))
+	require.NoError(t, err)
+	require.Zero(t, countTaskRuns(ctx, t, s, "project-a"))
+}
+
+func TestMCPAsksBeforeARolloutThatStartsAtOnce(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newCreateRolloutFixture(t)
+	rollOutOnItsOwn(ctx, t, s, "prod")
+
+	_, err := service.CreateRollout(mcpRolloutSession(ctx), createRollout(201))
+	asked := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, asked, "%v", err)
+	require.True(t, asked.StartsNow)
+	require.Equal(t, []string{"prod"}, asked.Environments)
+	require.Equal(t, 1, asked.DatabaseCount)
+	require.Equal(t, 1, asked.WithoutBackup)
+
+	confirmed := confirmedRollout(ctx, v1connect.RolloutServiceCreateRolloutProcedure, asked)
+	_, err = service.CreateRollout(confirmed, createRollout(201))
+	require.NoError(t, err)
+	require.Equal(t, 1, countTaskRuns(ctx, t, s, "project-a"))
+
+	_, err = service.CreateRollout(mcpRolloutSession(ctx), createRollout(201))
+	require.NoError(t, err, "every task exists, so a second call starts none")
+}
+
+func TestMCPAsksBeforeAReleaseRolloutWithNoIssue(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newCreateRolloutFixture(t)
+	requireIssueApproval(ctx, t, s)
+
+	_, err := service.CreateRollout(mcpRolloutSession(ctx), createRollout(201))
+	require.ErrorContains(t, err, "issue", "only a release deploys with no issue, for every caller")
+	require.Nil(t, auth.MCPRolloutToConfirm(err))
+
+	_, err = service.CreateRollout(mcpRolloutSession(ctx), createRollout(202))
+	asked := auth.MCPRolloutToConfirm(err)
+	require.NotNil(t, asked, "%v", err)
+	require.False(t, asked.StartsNow)
+	require.True(t, asked.ApprovalRequired)
+	require.False(t, asked.ApprovedByPerson)
+
+	unasked := auth.WithMCPConfirmedDecision(mcpRolloutSession(ctx), auth.MCPConfirmedDecision{
+		Procedure: v1connect.RolloutServiceCreateRolloutProcedure, Unasked: true,
+	})
+	_, err = service.CreateRollout(unasked, createRollout(202))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	require.ErrorContains(t, err, "plan with no issue")
+	require.ErrorContains(t, err, "Bytebase console")
+
+	_, err = service.CreateRollout(confirmedRollout(ctx, v1connect.RolloutServiceCreateRolloutProcedure, asked), createRollout(202))
+	require.NoError(t, err)
+
+	_, err = service.CreateRollout(unasked, createRollout(202))
+	require.NoError(t, err, "a rollout that already lists every task changes nothing")
+}
+
+// TestMCPRunsTasksWhereTheClientHasNoForm covers a client that cannot ask,
+// whose agent asks in chat instead.
+func TestMCPRunsTasksWhereTheClientHasNoForm(t *testing.T) {
+	t.Parallel()
+	ctx, service, s := newRolloutConfirmationFixture(t)
+	unasked := auth.WithMCPConfirmedDecision(mcpRolloutSession(ctx), auth.MCPConfirmedDecision{
+		Procedure: v1connect.RolloutServiceBatchRunTasksProcedure, Unasked: true,
+	})
+	_, err := service.BatchRunTasks(unasked, runBothTasks())
+	require.NoError(t, err)
+	require.Equal(t, 2, countTaskRuns(ctx, t, s, "project-a"))
+}
+
+func TestGetTaskRunSessionRefusesARunOfAnotherTask(t *testing.T) {
+	t.Parallel()
+	metadata, stores, _ := testcontainer.NewMetadataDB(t)
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	_, err := metadata.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('project-a', 'default', 'Project A'), ('project-b', 'default', 'Project B');
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default');
+		INSERT INTO plan (id, creator, project, name, description)
+			SELECT 101, 'creator@example.com', project, 'Plan', '' FROM unnest(ARRAY['project-a', 'project-b']) AS project;
+		INSERT INTO task (id, project, plan_id, instance, environment, type) VALUES
+			(101, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_MIGRATE'), (102, 'project-a', 101, 'instance-a', 'prod', 'DATABASE_MIGRATE'),
+			(101, 'project-b', 101, 'instance-a', 'prod', 'DATABASE_MIGRATE');
+		INSERT INTO task_run (id, project, task_id, attempt, status) VALUES
+			(201, 'project-a', 101, 0, 'RUNNING'), (202, 'project-a', 102, 0, 'RUNNING'), (203, 'project-b', 101, 0, 'RUNNING');`)
+	require.NoError(t, err)
+	service := NewRolloutService(stores, dbfactory.New(stores, nil), nil, nil, nil)
+
+	session := func(taskRun string) error {
+		_, err := service.GetTaskRunSession(ctx, &v1pb.GetTaskRunSessionRequest{
+			Parent: "projects/project-a/plans/101/rollout/stages/prod/tasks/101/taskRuns/" + taskRun,
+		})
+		return err
+	}
+	for name, taskRun := range map[string]string{"another task's": "202", "another project's": "203", "no such run": "999"} {
+		err := session(taskRun)
+		require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), name)
+		require.ErrorContains(t, err, "task run "+taskRun+" not found in task 101", name)
+	}
+	require.ErrorContains(t, session("201"), "failed to get driver", "its own run goes on to the instance")
 }

@@ -11,8 +11,7 @@ export type MCPCapabilityTier = "read" | "write";
 
 /**
  * The categories, in list order. A row's category comes from the two questions
- * in D16 of docs/design/mcp-capability-ladder.md; it orders the list and is
- * never drawn.
+ * in D16 of docs/design/mcp-capability-ladder.md.
  */
 export const MCP_CAPABILITY_CATEGORIES = [
   "databases",
@@ -33,6 +32,7 @@ export type MCPCapabilityRowId =
   | "read-databases"
   | "read-changes"
   | "read-workspace"
+  | "read-history"
   | "read-policies"
   | "run-statements"
   | "export"
@@ -41,8 +41,16 @@ export type MCPCapabilityRowId =
   | "approve"
   | "data-access"
   | "instances"
-  | "workload-identities"
-  | "policies";
+  | "databases"
+  | "projects"
+  | "accounts"
+  | "workspace-settings"
+  | "connected-services"
+  | "users"
+  | "custom-roles"
+  | "sign-in"
+  | "change-policies"
+  | "data-policies";
 
 export interface MCPCapabilityRow {
   /** Keys the row's title under `settings.mcp.ladder.row.<id>.title`. */
@@ -65,12 +73,13 @@ export interface MCPCapabilityRow {
  * `run-statements` is the one row backed by no method: it names the statement
  * clamp (`mcp_sql_clamp.go`) that Read-write lifts, which is a real difference
  * between the modes that no method name shows. What no mode serves is not a row;
- * `MCPCapabilityList` renders it last among the refused rows.
+ * `MCPCapabilityList` renders it last, under its own heading.
  */
 export const MCP_CAPABILITY_ROWS: readonly MCPCapabilityRow[] = [
   { id: "read-databases", tier: "read", category: "databases" },
   { id: "read-changes", tier: "read", category: "changes" },
   { id: "read-workspace", tier: "read", category: "workspace" },
+  { id: "read-history", tier: "read", category: "workspace" },
   { id: "read-policies", tier: "read", category: "policies" },
   { id: "run-statements", tier: "write", category: "databases" },
   { id: "export", tier: "write", category: "databases" },
@@ -79,9 +88,40 @@ export const MCP_CAPABILITY_ROWS: readonly MCPCapabilityRow[] = [
   { id: "approve", tier: "write", category: "changes" },
   { id: "data-access", tier: "write", category: "changes" },
   { id: "instances", tier: "write", category: "workspace" },
-  { id: "workload-identities", tier: "write", category: "workspace" },
-  { id: "policies", tier: "write", category: "policies" },
+  { id: "databases", tier: "write", category: "workspace" },
+  { id: "projects", tier: "write", category: "workspace" },
+  { id: "accounts", tier: "write", category: "workspace" },
+  { id: "workspace-settings", tier: "write", category: "workspace" },
+  { id: "connected-services", tier: "write", category: "workspace" },
+  { id: "users", tier: "write", category: "policies" },
+  { id: "custom-roles", tier: "write", category: "policies" },
+  { id: "sign-in", tier: "write", category: "policies" },
+  { id: "change-policies", tier: "write", category: "policies" },
+  { id: "data-policies", tier: "write", category: "policies" },
 ];
+
+export type MCPCapabilityGroupId = "databases" | "changes" | "workspace";
+
+export interface MCPCapabilityGroup {
+  /** Keys the group's heading under `settings.mcp.ladder.group.<id>`. */
+  readonly id: MCPCapabilityGroupId;
+  readonly rows: readonly MCPCapabilityRow[];
+}
+
+const GROUP_OF: Record<MCPCapabilityCategory, MCPCapabilityGroupId> = {
+  databases: "databases",
+  changes: "changes",
+  workspace: "workspace",
+  policies: "workspace",
+};
+
+/** The rows as the pages show them: three groups, each in list order. */
+export const MCP_CAPABILITY_GROUPS: readonly MCPCapabilityGroup[] = (
+  ["databases", "changes", "workspace"] as const
+).map((id) => ({
+  id,
+  rows: MCP_CAPABILITY_ROWS.filter((row) => GROUP_OF[row.category] === id),
+}));
 
 /**
  * The bundle's copy of the ceiling the gate evaluates (`mcpServingClasses`,
@@ -112,6 +152,9 @@ export const servedRows = (mode: MCPMode): readonly MCPCapabilityRow[] =>
  */
 export const mcpTierKey = (tier: MCPCapabilityTier): string =>
   `settings.mcp.ladder.tier.${tier}`;
+
+export const mcpGroupKey = (group: MCPCapabilityGroup): string =>
+  `settings.mcp.ladder.group.${group.id}`;
 
 export const mcpRowKey = (row: MCPCapabilityRow): string =>
   `settings.mcp.ladder.row.${row.id}.title`;

@@ -3601,7 +3601,7 @@ Unlike SENSITIVE it says nothing about the API contract.</p></td>
         </table>
       
         <h3 id="bytebase.v1.MCPDenialReason">MCPDenialReason</h3>
-        <p>Why an MCP session may not call an RPC. The mechanism, not the wording: each</p><p>value names what its methods actually do, and the serving side turns that</p><p>into a sentence. A denial whose stated reason has drifted from the mechanism</p><p>is worse than a bare refusal, because it is the thing the next reader trusts</p><p>— so a method changing what it does changes its reason here.</p><p>One enum covers both refused classes, and every value belongs to exactly one</p><p>of them: values 1-8 name a mechanism that breaks the MCP boundary, which is</p><p>what FORBIDDEN means, and values 9-14 name a scope decision this phase took,</p><p>which is what EXCLUDED means. The distinction is real and lives on the class</p><p>annotation — a FORBIDDEN mechanism is a durable never, an EXCLUDED scope</p><p>decision is what a future admin-capable ceiling would argue with, one</p><p>population at a time. Splitting it across two enums as well only made the</p><p>nonsense states representable: a method could carry both, or carry the kind</p><p>that contradicts its class. Neither is expressible now, and the one check</p><p>left — the reason belongs to the class it is used on — is a table the gate</p><p>already keeps for the wording.</p>
+        <p>Why an MCP session may not call an RPC. The mechanism, not the wording: each</p><p>value names what its methods actually do, and the serving side turns that</p><p>into a sentence. A denial whose stated reason has drifted from the mechanism</p><p>is worse than a bare refusal, because it is the thing the next reader trusts</p><p>— so a method changing what it does changes its reason here.</p><p>One enum covers both refused classes, and every value belongs to exactly one</p><p>of them: values 1-6 name a mechanism that breaks the MCP boundary, which is</p><p>what FORBIDDEN means, and the others name a scope decision, which is what</p><p>EXCLUDED means. CI checks that a reason belongs to the class it is used on.</p>
         <table class="enum-table">
           <thead>
             <tr><td>Name</td><td>Number</td><td>Description</td></tr>
@@ -3655,47 +3655,9 @@ workspace token on the way out.</p></td>
                 <td><p>Leaves someone holding a principal the caller is not — by issuing its
 credential, carrying an existing one out to a host the caller named,
 choosing what will later be trusted to mint one, or redirecting where one
-gets delivered.</p></td>
-              </tr>
-            
-              <tr>
-                <td>REWRITES_SESSION_BOUNDARY</td>
-                <td>7</td>
-                <td><p>Rewrites the workspace configuration that governs the session making the
-call — the MCP switch itself, the sign-in and SSO settings, the mail
-relay that carries credential resets, and the AI endpoint the stored API
-key is sent to. A session that can widen its own ceiling is not bounded
-by it.
+gets delivered.
 
-No method carries it. UpdateSetting, which writes all of these, is WRITE,
-and the gate serves it only for a setting the user confirmed, which the
-MCP server offers for the approval rules alone.</p></td>
-              </tr>
-            
-              <tr>
-                <td>DRIVES_THE_APPROVAL_DECISION</td>
-                <td>8</td>
-                <td><p>Can let a change or an access request pass its approval without an
-approver deciding it: re-running the finding that sets the approval, which
-can clear the issue outright, or activating an access grant directly.</p></td>
-              </tr>
-            
-              <tr>
-                <td>ADMINISTERS_THE_WORKSPACE</td>
-                <td>9</td>
-                <td><p>Administers the workspace rather than doing database work: identity,
-credentials, access control, governance policy, billing, workspace and
-instance configuration, project lifecycle, and the operator&#39;s own audit
-trail.</p></td>
-              </tr>
-            
-              <tr>
-                <td>READS_OTHER_USERS_SQL</td>
-                <td>10</td>
-                <td><p>Returns SQL that other people wrote. The permission gating it reads as an
-ordinary list permission, so the exclusion is per method rather than per
-permission: these methods span the workspace or ignore the per-object
-sharing that keeps a saved query private.</p></td>
+The others: EXCLUDED.</p></td>
               </tr>
             
               <tr>
@@ -3715,35 +3677,9 @@ party, which puts whatever the caller passes outside the product.</p></td>
               </tr>
             
               <tr>
-                <td>RETURNS_A_STORED_SECRET</td>
-                <td>13</td>
-                <td><p>Returns a stored secret in its response body today. These are ordinary
-reads that belong in a serving class on their merits, and each is here
-because of a leak that a redaction on the read path would close — the
-product already redacts the same values elsewhere. This reason is
-therefore the one that is meant to go away: fixing the leak moves the
-method to READ, as a reviewed widening, rather than leaving a quiet
-exposure the moment the ceiling starts serving.
-
-No method carries it. The three leaks it was written for — project
-webhook URLs, the MySQL-family grant text, and the MFA enrollment
-secrets — are redacted on the read path, and their eight methods are
-READ. The value stays because the category is real and the next read
-found leaking should carry it rather than an invented one, and because
-retiring an enum value costs a reserved number for nothing.</p></td>
-              </tr>
-            
-              <tr>
-                <td>REDRAWS_GOVERNANCE_BOUNDARY</td>
-                <td>14</td>
-                <td><p>Changes which rules govern a database, or which databases a change that
-targets a database group runs on. Approval, SQL review and access rules
-key on a database&#39;s project and environment, and so do the masking rules
-that decide what a query returns. A database group selects databases by
-an expression that can read their environment and labels, and a change
-that targets a group runs on whichever databases the group selects when
-its rollout tasks are created. An agent that could redraw these would
-choose the checks on its own changes.</p></td>
+                <td>MANAGES_BILLING</td>
+                <td>15</td>
+                <td><p>Buys, changes or reads the workspace&#39;s subscription and payment details.</p></td>
               </tr>
             
           </tbody>
@@ -3793,17 +3729,9 @@ console; an agent acting for them does not get to.</p></td>
               <tr>
                 <td>EXCLUDED</td>
                 <td>4</td>
-                <td><p>Served by no MCP capability ceiling this phase ships, and not a durable
-never. These are workspace administration, the writes that change which
-rules govern a database, and the handful of methods that do something
-materially worse than the plain read permission they share suggests.
-
-The line against FORBIDDEN is reversibility. An admin-capable ceiling, if
-one is ever built, could legitimately serve an EXCLUDED method — that is a
-product decision nobody has made. It could never serve a FORBIDDEN one,
-because FORBIDDEN names a mechanism that breaks the MCP boundary itself.
-Keeping them apart is what stops a future widening from having to
-re-litigate the credential-minting set alongside the ordinary admin API.</p></td>
+                <td><p>Served by no MCP capability ceiling, which is a product decision and not a
+durable never: billing, a chat with the AI service, and an admin
+connection to a database.</p></td>
               </tr>
             
           </tbody>
@@ -4415,7 +4343,8 @@ whether the grant is still valid or has expired.</p></td>
                 <td>ActivateAccessGrant</td>
                 <td><a href="#bytebase.v1.ActivateAccessGrantRequest">ActivateAccessGrantRequest</a></td>
                 <td><a href="#bytebase.v1.AccessGrant">AccessGrant</a></td>
-                <td><p>Activates a pending access grant.</p></td>
+                <td><p>Activates a revoked access grant again. Its request must have been approved,
+and it must not have expired. An active grant is returned unchanged.</p></td>
               </tr>
             
               <tr>
@@ -33770,7 +33699,8 @@ test a url before saving it. </p></td>
                   <td>error</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The result of the test, empty if the test is successful. </p></td>
+                  <td><p>The result of the test, empty if the test is successful. It can quote the
+webhook&#39;s URL, which is a credential. </p></td>
                 </tr>
               
             </tbody>

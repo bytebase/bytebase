@@ -5,8 +5,7 @@ choice 2026-12-20, projects 2026-12-21)
 
 The OAuth consent page for MCP sessions (`/oauth2/consent`) is the page a person sees when an AI tool
 asks to connect to Bytebase. **It becomes a short page: the title names the AI tool, the person picks
-Read only or Read and write and which projects, a summary says what that allows, and the full
-capability list folds. The caution and the buttons stay on screen. The choices are stored with the
+Read only or Read and write and which projects, and the capability list folds. The caution and the buttons stay on screen. The choices are stored with the
 connection and enforced on every MCP call.**
 
 This is plan PR 6 of the MCP enhancement plan ([#22430](https://github.com/bytebase/bytebase/pull/22430)),
@@ -52,7 +51,7 @@ The card has three parts, in this order in the DOM, by keyboard and on screen.
 | Part | Holds |
 |---|---|
 | Header | Logo, the title naming the AI tool, the workspace, the signed-in account |
-| Body | Permission, "What this allows", then two folds: projects, and the full list |
+| Body | Permission, then two folds: projects, and the capabilities |
 | Footer | The bound caption, under Read and write the caution, the name line where Bytebase cannot confirm the tool (D10), then Cancel and Allow access |
 
 "Window" is the visible area, without a phone browser's toolbars. Invariants, in every supported
@@ -176,23 +175,23 @@ on every card, which teaches people to skip it.
 title, or the switcher where there is one, which a screen reader announces by that label, and "Signed
 in as" with the account's email. A person with two accounts sees which one the AI tool will act as.
 
-**D12 · The body is a summary, with the full list folded.** This changes D10 of
+**D12 · The capability list is folded, with no summary above it** (revised 2026-12-23, with
+[mcp-wider-read-write.md](mcp-wider-read-write.md)). This changes D10 of
 [mcp-capability-ladder.md](mcp-capability-ladder.md).
 
-- **"What this allows"** has one row per category, by the plan's plain names: Database access
-  (`databases`), Changes and approvals (`changes`), Workspace administration (`workspace` and
-  `policies`). Each reads "Read and write" when the chosen permission serves the category's write rows,
-  and "Read only" otherwise. Every category has a read row, so no row reads "Nothing" in this PR.
-- **"Full list"** is folded on load. Its toggle shows "All 13 capabilities" when every row is allowed,
-  and "N of 13 capabilities" otherwise. Opened, it is today's list: allowed rows with ✓, then the rest
-  with ✕, ending with the row no mode serves.
+- **"Capabilities"** is folded on load. Its toggle shows "All 22" when every row is allowed, and "N of
+  22" otherwise. Opened, it has three groups by the plan's plain names: Database access (`databases`),
+  Changes and approvals (`changes`), Workspace administration (`workspace` and `policies`). Each says
+  how many of its rows are allowed. A row keeps its place under either permission, and only its mark
+  changes. "Never allowed over MCP" ends the list.
+- **No summary.** Until 2026-12-23 "What this allows" repeated the picked permission once per
+  category. It added no fact to the choice above it, and the caution names what matters most.
 - **The bound and audit lines become one caption,** "Limited by your own Bytebase permissions.
   Recorded in the audit log.", on this page only. It stays pinned with the buttons, where the ladder's
-  D10 placed the two lines: it changes how the summary reads, so it is read before Allow (Peter Zhu,
-  2026-12-02).
+  D10 placed the two lines, so it is read before Allow (Peter Zhu, 2026-12-02).
 
-What it costs: the full list moves behind a click, and the ladder showed all of it on purpose. The
-summary, the caption and the caution always show.
+What it costs: the list moves behind a click, and the ladder showed all of it on purpose. The
+permission, the caption and the caution always show.
 
 ### The permission choice
 
@@ -207,7 +206,7 @@ summary, the caption and the caution always show.
 
 Each option has one line under it: Read only "Reads what this workspace allows.", Read and write
 "Also makes the changes this workspace allows." Read only promises what the gate and the SQL clamp
-enforce, not that no statement can have an effect (see `mcp_sql_clamp.go`). The summary, the full list's count and
+enforce, not that no statement can have an effect (see `mcp_sql_clamp.go`). The list's count and
 the caution follow the selection. Read and write is selected first (Peter Zhu, 2026-12-21): it is what
 the workspace allows and what such a connection gets today, and the person narrows it to Read only.
 The caution is therefore on screen when the page opens.
@@ -402,7 +401,7 @@ centered, so a height that changes in one frame moves the whole card in that fra
 |---|---|
 | A fold opens or closes; the caution strip, or a row that follows the permission, comes or goes | Its height eases |
 | The content of an open fold changes: the switch, a pick, the names arriving | Its height eases |
-| The words that follow a choice: the summary, a fold's value, the line under the switch | The new words fade in, 150ms |
+| The words that follow a choice: a fold's value, the line under the switch | The new words fade in, 150ms |
 | The "Add projects" panel | It fades and grows from its button, 150ms |
 
 - **A height eases over the part a person can see.** The full list is longer than the window, and the
@@ -442,9 +441,9 @@ centered, so a height that changes in one frame moves the whole card in that fra
 
 | State | Header | Body | Footer |
 |---|---|---|---|
-| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, summary all "Read and write", "All 13" | Caption, caution, name line (D10), Cancel, Allow access |
-| Read-write workspace, Read only selected | Same | Permission choice, summary all "Read only", "N of 13" | Caption, name line (D10), Cancel, Allow access |
-| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", summary, "N of 13" | Caption, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, "All 22" | Caption, caution, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read only selected | Same | Permission choice, "N of 22" | Caption, name line (D10), Cancel, Allow access |
+| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", "N of 22" | Caption, name line (D10), Cancel, Allow access |
 | Projects opened, any of the above | Same | The switch, then the available projects or the picks (D18) | Same; Allow access disabled while none is picked |
 | MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
 | Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |
@@ -455,7 +454,7 @@ centered, so a height that changes in one frame moves the whole card in that fra
 One PR: this doc first, then the code.
 
 - **Docs.** This file; D10 and the consent row of States in `mcp-capability-ladder.md`, which now
-  point here for the summary and the fold; the user docs' consent screenshot is a docs-site follow-up.
+  point here for the fold; the user docs' consent screenshot is a docs-site follow-up.
 - **Backend.**
   - `backend/api/auth/mcp_ceiling.go`: the grant's limit of D15, and the refusal wording of D16.
   - `backend/api/v1/mcp_gate.go`, `mcp_sql_clamp.go`, `actuator_service.go` and
@@ -483,16 +482,16 @@ One PR: this doc first, then the code.
     to `mcp:read-write`, so a write succeeds or is refused later (ACL, masking, the workspace). The
     grant's own refusal is tested at the gate, clamp and confirm layers above and in the browser.
 - **Frontend**, in `frontend/src/routes/auth/`: `OAuth2ConsentPage.tsx`, `MCPConsentCard.tsx`,
-  `MCPConsentCeiling.tsx`, `consentClientName.ts`, and the summary and fold, reusing
+  `MCPConsentCeiling.tsx`, `consentClientName.ts`, and the fold, reusing
   `frontend/src/components/mcp/MCPCapabilityList.tsx` and the rows' categories in
   `mcpCapabilityRows.ts`. Strings in every locale file: the title, Cancel, the name line, the
-  account row, the permission options, the summary's category names and values, the fold's count, the
+  account row, the permission options, the fold's count, the
   caption, the projects fold. The settings page's "applies to every session's next request" (`settings.mcp.policy.saved`,
   `settings.mcp.policy.tightening` and `settings.mcp.policy.tightening-change`) is no longer true of
   Read only connections after a raise, and all three say so. The ladder doc's consent and footer
   entries (D2, D4, D10, Copy, States) follow D12 and D15.
   - Component tests in `OAuth2ConsentPage.test.tsx`: each row of D13, the posted scope for each choice
-    (D14), the summary and count following the choice, the title and name line naming the tool, and
+    (D14), the count following the choice, the title and name line naming the tool, and
     each row of D10,
     (I7) under D4's bound, the header naming the account; each row of D18's table, and the posted
     `project` fields for each (D20).
@@ -520,7 +519,7 @@ One PR: this doc first, then the code.
 - **A project ID used again after a purge.** A connection held to the old project reaches the new one if
   the workspace and the person's roles allow it. The workspace's own list is pruned on purge.
 - **Skipped confirmations.** Plan PR 4 adds its row to this body.
-- **Customized mode.** Plan PR 9 changes what the summary's rows say.
+- **Customized mode.** Plan PR 9 can turn the list's three groups into its checkboxes.
 - **Where the sign-in returns.** D10 tells the person to cancel what they didn't start; showing the
   redirect host needs its own decision.
 - **Allow while the workspace is not loaded.** Allow renders before the page has loaded the current

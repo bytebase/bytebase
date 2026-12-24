@@ -78,8 +78,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Registers instances resolved from a vendor's control plane. Synchronous;
@@ -98,8 +97,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Prepares a Sample Project Instance for a project.
@@ -113,8 +111,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Updates a database instance.
@@ -132,8 +129,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Deletes or soft-deletes a database instance.
@@ -149,8 +145,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.delete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Restores a soft-deleted database instance.
@@ -169,8 +164,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.undelete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Syncs database schemas and metadata from an instance.
@@ -202,8 +196,7 @@ service InstanceService {
     };
     option (bytebase.v1.permission) = "bb.instances.get";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Syncs multiple instances in a single request.
@@ -236,8 +229,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Adds a read-only data source to an instance.
@@ -254,8 +246,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Removes a read-only data source from an instance.
@@ -272,8 +263,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Updates a data source configuration.
@@ -291,8 +281,7 @@ service InstanceService {
     option (bytebase.v1.permission) = "bb.instances.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = MINTS_CREDENTIAL_FOR_OTHERS;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 }
 

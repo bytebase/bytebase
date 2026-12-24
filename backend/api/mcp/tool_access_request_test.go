@@ -291,9 +291,6 @@ func TestRequestAccessGrantFilesNothingWhenTheDatabaseReadFails(t *testing.T) {
 
 func TestRequestAccessGrantPassesPermissionDenialsThrough(t *testing.T) {
 	for name, message := range map[string]string{
-		"a request no person would approve": "/bytebase.v1.AccessGrantService/CreateAccessGrant is not available to MCP sessions for this request because no approval rule requires a person to approve it, " +
-			"so the access would be granted at once with no human step. Ask a workspace admin to give access requests " +
-			"an approval rule that names an approver, or request the access in the Bytebase console.",
 		"a missing permission": `permission denied for method "/bytebase.v1.AccessGrantService/CreateAccessGrant", user does not have permission "bb.accessGrants.create", extra map[]`,
 		"a plan feature":       "feature FEATURE_JIT is a ENTERPRISE feature, please upgrade to access it",
 	} {

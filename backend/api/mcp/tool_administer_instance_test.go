@@ -170,7 +170,7 @@ func (m *instanceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body, _ := protojson.Marshal(&v1pb.Setting{Name: "settings/ENVIRONMENT", Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Environment{Environment: environments}}})
 		_, _ = w.Write(body)
 	case v1connect.InstanceServiceCreateInstanceProcedure:
-		call := approvalCall{}
+		call := approvalCall{preview: auth.IsMCPFormPreview(r.Context())}
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
@@ -338,7 +338,7 @@ func TestAdministerInstanceAddsJourneyOnesServer(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, asked.Message+string(schema), journeyOnePassword, "the form never shows the password")
 
-	confirmed := &auth.MCPConfirmedDecision{Procedure: v1connect.InstanceServiceCreateInstanceProcedure, Resource: journeyOneInstance}
+	confirmed := &auth.MCPConfirmedDecision{Procedure: v1connect.InstanceServiceCreateInstanceProcedure, Resource: journeyOneInstance, Actions: []auth.MCPAction{auth.MCPActionManageInstances}}
 	calls := mock.calls()
 	require.Len(t, calls, 2, "a connection test, then the create")
 	require.Equal(t, true, calls[0].body["validateOnly"])
@@ -596,45 +596,59 @@ func TestAdministerInstanceStatesTheConnectionDatabaseInTheDescription(t *testin
 	require.Equal(t, "Title \"HR Staging\", no password\nConnects to database \"hr_staging\", and syncs every database on the server.", description)
 }
 
+func TestAdministerInstanceLeavesTheRestToTheGeneralForm(t *testing.T) {
+	for name, edit := range map[string]func(request, instance, dataSource map[string]any){
+		"two data sources": func(_, instance, dataSource map[string]any) {
+			instance["dataSources"] = []any{dataSource, map[string]any{"id": "ro", "type": "READ_ONLY", "host": "localhost", "port": "5433", "username": "reader"}}
+		},
+		"no parent":                   func(request, _, _ map[string]any) { delete(request, "parent") },
+		"every project":               func(request, _, _ map[string]any) { request["parent"] = "projects/-" },
+		"a parent below a project":    func(request, _, _ map[string]any) { request["parent"] = "projects/hr/instances" },
+		"another engine":              func(_, instance, _ map[string]any) { instance["engine"] = "MYSQL" },
+		"cloud IAM sign-in":           func(_, _, dataSource map[string]any) { dataSource["authenticationType"] = "AWS_RDS_IAM" },
+		"a connection test requested": func(request, _, _ map[string]any) { request["validateOnly"] = true },
+		"the instance's name":         func(_, instance, _ map[string]any) { instance["name"] = "instances/hr-staging" },
+		"labels":                      func(_, instance, _ map[string]any) { instance["labels"] = map[string]any{"team": "hr"} },
+		"a CA certificate":            func(_, _, dataSource map[string]any) { dataSource["sslCa"] = "-----BEGIN CERTIFICATE-----" },
+		"an SSH tunnel":               func(_, _, dataSource map[string]any) { dataSource["sshHost"] = "bastion" },
+		"extra connection parameters": func(_, _, dataSource map[string]any) {
+			dataSource["extraConnectionParameters"] = map[string]any{"sslrootcert": "/etc/passwd"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newInstanceMock()
+			user := &asker{}
+			_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
+			body := instanceBody(t, edit)
+			res := callAdminister(t, session, instanceParams(body))
+			requireHandedOver(t, res, user, mock.calls(), body)
+		})
+	}
+}
+
 func TestAdministerInstanceRefusesBeforeAsking(t *testing.T) {
 	for name, tc := range map[string]struct {
 		edit func(request, instance, dataSource map[string]any)
 		want string
 	}{
-		"no parent":                {func(request, _, _ map[string]any) { delete(request, "parent") }, "UNSUPPORTED_CHANGE"},
-		"every project":            {func(request, _, _ map[string]any) { request["parent"] = "projects/-" }, "UNSUPPORTED_CHANGE"},
-		"a parent below a project": {func(request, _, _ map[string]any) { request["parent"] = "projects/hr/instances" }, "UNSUPPORTED_CHANGE"},
-		"the default project":      {func(request, _, _ map[string]any) { request["parent"] = "projects/default-ws-test" }, "cannot own an instance"},
-		"the old default project":  {func(request, _, _ map[string]any) { request["parent"] = "projects/default" }, "cannot own an instance"},
-		"another engine":           {func(_, instance, _ map[string]any) { instance["engine"] = "MYSQL" }, "adds PostgreSQL instances"},
-		"no data source":           {func(_, instance, _ map[string]any) { instance["dataSources"] = []any{} }, "has 0 data sources"},
-		"two data sources": {func(_, instance, dataSource map[string]any) {
-			instance["dataSources"] = []any{dataSource, map[string]any{"id": "ro", "type": "READ_ONLY", "host": "localhost", "port": "5433", "username": "reader"}}
-		}, "has 2 data sources"},
-		"cloud IAM sign-in":           {func(_, _, dataSource map[string]any) { dataSource["authenticationType"] = "AWS_RDS_IAM" }, "signs in with AWS_RDS_IAM"},
-		"an invalid instance ID":      {func(request, _, _ map[string]any) { request["instanceId"] = "HR_Staging" }, `the instance ID "HR_Staging" is not valid`},
-		"no title":                    {func(_, instance, _ map[string]any) { instance["title"] = "  " }, "the instance has no title"},
-		"an environment ID alone":     {func(_, instance, _ map[string]any) { instance["environment"] = "test" }, `the environment "test" is not an environment's name`},
-		"a read-only data source":     {func(_, _, dataSource map[string]any) { dataSource["type"] = "READ_ONLY" }, "the data source's type is READ_ONLY"},
-		"a host list":                 {func(_, _, dataSource map[string]any) { dataSource["host"] = "db1,db2" }, `the host "db1,db2" is not one host name or IP address`},
-		"a trailing comma":            {func(_, _, dataSource map[string]any) { dataSource["host"] = "db," }, `the host "db," is not one host name or IP address`},
-		"a Unix socket":               {func(_, _, dataSource map[string]any) { dataSource["host"] = "/var/run/postgresql" }, `the host "/var/run/postgresql" is not one host name or IP address`},
-		"a Windows socket path":       {func(_, _, dataSource map[string]any) { dataSource["host"] = `C:\pg` }, `the host "C:\\pg" is not one host name or IP address`},
-		"no host":                     {func(_, _, dataSource map[string]any) { dataSource["host"] = " " }, "the data source has no host"},
-		"no port":                     {func(_, _, dataSource map[string]any) { delete(dataSource, "port") }, `the port "" is not a number`},
-		"options after the port":      {func(_, _, dataSource map[string]any) { dataSource["port"] = "5432 host=other.example" }, "is not a number from 1 to 65535"},
-		"port zero":                   {func(_, _, dataSource map[string]any) { dataSource["port"] = "0" }, `the port "0" is not a number`},
-		"a port past 65535":           {func(_, _, dataSource map[string]any) { dataSource["port"] = "65536" }, `the port "65536" is not a number`},
-		"a signed port":               {func(_, _, dataSource map[string]any) { dataSource["port"] = "+5432" }, `the port "+5432" is not a number`},
-		"no username":                 {func(_, _, dataSource map[string]any) { delete(dataSource, "username") }, "the data source has no username"},
-		"a connection test requested": {func(request, _, _ map[string]any) { request["validateOnly"] = true }, "the request sets validate_only"},
-		"the instance's name":         {func(_, instance, _ map[string]any) { instance["name"] = "instances/hr-staging" }, "the request sets instance.name"},
-		"labels":                      {func(_, instance, _ map[string]any) { instance["labels"] = map[string]any{"team": "hr"} }, "the request sets instance.labels"},
-		"a CA certificate":            {func(_, _, dataSource map[string]any) { dataSource["sslCa"] = "-----BEGIN CERTIFICATE-----" }, "the request sets instance.data_sources.ssl_ca"},
-		"an SSH tunnel":               {func(_, _, dataSource map[string]any) { dataSource["sshHost"] = "bastion" }, "the request sets instance.data_sources.ssh_host"},
-		"extra connection parameters": {func(_, _, dataSource map[string]any) {
-			dataSource["extraConnectionParameters"] = map[string]any{"sslrootcert": "/etc/passwd"}
-		}, "the request sets instance.data_sources.extra_connection_parameters"},
+		"the default project":     {func(request, _, _ map[string]any) { request["parent"] = "projects/default-ws-test" }, "cannot own an instance"},
+		"the old default project": {func(request, _, _ map[string]any) { request["parent"] = "projects/default" }, "cannot own an instance"},
+		"no data source":          {func(_, instance, _ map[string]any) { instance["dataSources"] = []any{} }, "the instance has no data source"},
+		"an invalid instance ID":  {func(request, _, _ map[string]any) { request["instanceId"] = "HR_Staging" }, `the instance ID "HR_Staging" is not valid`},
+		"no title":                {func(_, instance, _ map[string]any) { instance["title"] = "  " }, "the instance has no title"},
+		"an environment ID alone": {func(_, instance, _ map[string]any) { instance["environment"] = "test" }, `the environment "test" is not an environment's name`},
+		"a read-only data source": {func(_, _, dataSource map[string]any) { dataSource["type"] = "READ_ONLY" }, "the data source's type is READ_ONLY"},
+		"a host list":             {func(_, _, dataSource map[string]any) { dataSource["host"] = "db1,db2" }, `the host "db1,db2" is not one host name or IP address`},
+		"a trailing comma":        {func(_, _, dataSource map[string]any) { dataSource["host"] = "db," }, `the host "db," is not one host name or IP address`},
+		"a Unix socket":           {func(_, _, dataSource map[string]any) { dataSource["host"] = "/var/run/postgresql" }, `the host "/var/run/postgresql" is not one host name or IP address`},
+		"a Windows socket path":   {func(_, _, dataSource map[string]any) { dataSource["host"] = `C:\pg` }, `the host "C:\\pg" is not one host name or IP address`},
+		"no host":                 {func(_, _, dataSource map[string]any) { dataSource["host"] = " " }, "the data source has no host"},
+		"no port":                 {func(_, _, dataSource map[string]any) { delete(dataSource, "port") }, `the port "" is not a number`},
+		"options after the port":  {func(_, _, dataSource map[string]any) { dataSource["port"] = "5432 host=other.example" }, "is not a number from 1 to 65535"},
+		"port zero":               {func(_, _, dataSource map[string]any) { dataSource["port"] = "0" }, `the port "0" is not a number`},
+		"a port past 65535":       {func(_, _, dataSource map[string]any) { dataSource["port"] = "65536" }, `the port "65536" is not a number`},
+		"a signed port":           {func(_, _, dataSource map[string]any) { dataSource["port"] = "+5432" }, `the port "+5432" is not a number`},
+		"no username":             {func(_, _, dataSource map[string]any) { delete(dataSource, "username") }, "the data source has no username"},
 		"a long instance ID and a host that leave no room": {func(request, _, dataSource map[string]any) {
 			request["instanceId"] = "a" + strings.Repeat("b", 61) + "c"
 			dataSource["host"] = strings.Repeat("h", 100) + ".example.com"

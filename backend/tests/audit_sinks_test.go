@@ -122,7 +122,7 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 	memberSession := openMCPSession(ctx, t, ctl, memberToken)
 	defer memberSession.Close()
 
-	// The issueless-rollout guard needs a plan with no issue. A refused
+	// The issue rule needs a plan with no issue. A refused
 	// CreateRollout creates nothing, so one plan serves both stdout runs.
 	guardSheet, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 		Parent: project,
@@ -304,16 +304,16 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 			},
 		},
 		{
-			name: "mcp/audited refused by the issueless-rollout guard in the handler", method: v1connect.RolloutServiceCreateRolloutProcedure, mcp: true, parent: project,
-			wantRow: true, wantWarning: true,
+			name: "mcp/audited refused by the issue rule in the handler", method: v1connect.RolloutServiceCreateRolloutProcedure, mcp: true, parent: project,
+			wantRow: true,
 			call: func(t *testing.T) {
 				setRequireIssueApproval(t, true)
 				defer setRequireIssueApproval(t, false)
 				out := callAPIOnSession(ctx, t, adminSession, "RolloutService/CreateRollout", map[string]any{
 					"parent": guardPlan.Name,
 				})
-				require.Equal(t, http.StatusForbidden, out.Status, out.Error)
-				require.Contains(t, out.Error, "plan with no issue")
+				require.Equal(t, http.StatusBadRequest, out.Status, out.Error)
+				require.Contains(t, out.Error, "the plan has no issue")
 			},
 		},
 		{
@@ -357,9 +357,9 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 			}, http.StatusForbidden),
 		},
 		{
-			name: "mcp/unaudited refused by the gate", method: v1connect.UserServiceListUsersProcedure, mcp: true, parent: workspace,
+			name: "mcp/unaudited refused by the gate", method: v1connect.SubscriptionServiceListPurchasePlansProcedure, mcp: true, parent: workspace,
 			wantWarning: true,
-			call:        mcpCall(adminSession, "UserService/ListUsers", map[string]any{}, http.StatusForbidden),
+			call:        mcpCall(adminSession, "SubscriptionService/ListPurchasePlans", map[string]any{}, http.StatusForbidden),
 		},
 		{
 			name: "mcp/unaudited refused in handler", method: v1connect.IssueServiceSearchIssuesProcedure, member: true, mcp: true, parent: workspace,

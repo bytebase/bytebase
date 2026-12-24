@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -345,4 +346,41 @@ func TestGetDBSchemaSnapshotSeesAnotherReplicasWrites(t *testing.T) {
 	other, err := reader.GetDBSchemaSnapshot(ctx, "other-workspace", "instance-a", "shared")
 	require.NoError(t, err)
 	require.Nil(t, other)
+}
+
+// The database "db" exists on both instances, each with its own config.
+func TestUpdateDBSchemaValidatesTheConfigItReplaces(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('instance-a', 'default'), ('instance-b', 'default');
+		INSERT INTO db (instance, name, project) VALUES ('instance-a', 'db', 'default'), ('instance-b', 'db', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+	config := func(schema string) *storepb.DatabaseConfig {
+		return &storepb.DatabaseConfig{Schemas: []*storepb.SchemaCatalog{{Name: schema}}}
+	}
+	stored := func(instance string) string {
+		schema, err := s.GetDBSchema(ctx, &store.FindDBSchemaMessage{Workspace: "default", InstanceID: instance, DatabaseName: "db"})
+		require.NoError(t, err)
+		return schema.GetConfig().GetSchemas()[0].GetName()
+	}
+	for _, instance := range []string{"instance-a", "instance-b"} {
+		_, err := s.UpsertDBSchema(ctx, instance, "db", schemaWithTable("t"), nil, time.Now())
+		require.NoError(t, err)
+		require.NoError(t, s.UpdateDBSchema(ctx, instance, "db", &store.UpdateDBSchemaMessage{Config: config(instance)}))
+	}
+
+	var replaced []string
+	update := func(refusal error) error {
+		return s.UpdateDBSchema(ctx, "instance-a", "db", &store.UpdateDBSchemaMessage{Config: config("new"), ValidateReplaced: func(previous *storepb.DatabaseConfig) error {
+			replaced = append(replaced, previous.GetSchemas()[0].GetName())
+			return refusal
+		}})
+	}
+	require.ErrorContains(t, update(errors.New("refused")), "refused")
+	require.Equal(t, "instance-a", stored("instance-a"))
+	require.NoError(t, update(nil))
+	require.Equal(t, []string{"instance-a", "instance-a"}, replaced)
+	require.Equal(t, "new", stored("instance-a"))
+	require.Equal(t, "instance-b", stored("instance-b"))
 }

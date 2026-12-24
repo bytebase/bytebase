@@ -71,6 +71,16 @@ func (*confirmationRequired) Error() string {
 // confirmationRequiredIn returns the refusal body carries, or nil when body is
 // another error.
 func confirmationRequiredIn(body json.RawMessage) *confirmationRequired {
+	info := confirmationInfoIn(body)
+	if info == nil {
+		return nil
+	}
+	return &confirmationRequired{environment: info.GetMetadata()["environment"], schema: info.GetMetadata()["schema"]}
+}
+
+// confirmationInfoIn returns the detail of a refusal that asks for the user's
+// confirmation, or nil.
+func confirmationInfoIn(body json.RawMessage) *errdetails.ErrorInfo {
 	var wire struct {
 		Details []struct {
 			Type  string `json:"type"`
@@ -87,11 +97,11 @@ func confirmationRequiredIn(body json.RawMessage) *confirmationRequired {
 		if err != nil {
 			continue
 		}
-		var info errdetails.ErrorInfo
-		if proto.Unmarshal(value, &info) != nil || info.GetDomain() != auth.MCPConfirmationDomain || info.GetReason() != auth.MCPConfirmationReason {
+		info := &errdetails.ErrorInfo{}
+		if proto.Unmarshal(value, info) != nil || info.GetDomain() != auth.MCPConfirmationDomain || info.GetReason() != auth.MCPConfirmationReason {
 			continue
 		}
-		return &confirmationRequired{environment: info.GetMetadata()["environment"], schema: info.GetMetadata()["schema"]}
+		return info
 	}
 	return nil
 }

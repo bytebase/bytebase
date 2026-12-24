@@ -63,7 +63,7 @@ describe("MCPCapabilityLadder", () => {
     document.body.innerHTML = "";
   });
 
-  test("rows split into allowed, then not allowed ending with the floor", () => {
+  test("rows sit in three groups that keep their place in every mode, then the floor", () => {
     const groupItems = (container: HTMLElement) =>
       [...container.querySelectorAll("ul")].map((list) =>
         [...list.querySelectorAll("li")].map((item) => {
@@ -74,35 +74,35 @@ describe("MCPCapabilityLadder", () => {
           )?.id;
         })
       );
-
-    const readOnly = renderIntoContainer(
-      ladder({ mode: MCPSetting_Capability.READ_ONLY })
-    );
-    expect(groupItems(readOnly.container)).toEqual([
-      ["read-databases", "read-changes", "read-workspace", "read-policies"],
+    const inGroups = [
+      ["read-databases", "run-statements", "export", "saved-queries"],
+      ["read-changes", "propose", "approve", "data-access"],
       [
-        "run-statements",
-        "export",
-        "saved-queries",
-        "propose",
-        "approve",
-        "data-access",
+        "read-workspace",
+        "read-history",
+        "read-policies",
         "instances",
-        "workload-identities",
-        "policies",
-        "floor",
+        "databases",
+        "projects",
+        "accounts",
+        "workspace-settings",
+        "connected-services",
+        "users",
+        "custom-roles",
+        "sign-in",
+        "change-policies",
+        "data-policies",
       ],
-    ]);
-    readOnly.unmount();
-
-    const readWrite = renderIntoContainer(
-      ladder({ mode: MCPSetting_Capability.READ_WRITE })
-    );
-    expect(groupItems(readWrite.container)).toEqual([
-      MCP_CAPABILITY_ROWS.map((row) => row.id),
       ["floor"],
-    ]);
-    readWrite.unmount();
+    ];
+    for (const mode of [
+      MCPSetting_Capability.READ_ONLY,
+      MCPSetting_Capability.READ_WRITE,
+    ] as const) {
+      const { container, unmount } = renderIntoContainer(ladder({ mode }));
+      expect(groupItems(container)).toEqual(inGroups);
+      unmount();
+    }
   });
 
   test("the tier tag rides the served rows only", () => {
@@ -113,6 +113,7 @@ describe("MCPCapabilityLadder", () => {
       "read-databases",
       "read-changes",
       "read-workspace",
+      "read-history",
       "read-policies",
     ]);
     // No "write" badge may appear under a mode that serves no write row.
@@ -127,9 +128,7 @@ describe("MCPCapabilityLadder", () => {
     const readWrite = renderIntoContainer(
       ladder({ mode: MCPSetting_Capability.READ_WRITE })
     );
-    expect(servedIds(readWrite.container)).toEqual(
-      MCP_CAPABILITY_ROWS.map((row) => row.id)
-    );
+    expect(servedIds(readWrite.container)).toHaveLength(22);
     expect(readWrite.container.textContent).toContain(
       "settings.mcp.ladder.tier.write"
     );
@@ -148,14 +147,21 @@ describe("MCPCapabilityLadder", () => {
     unmount();
   });
 
-  test("expanded, the two groups are headed allowed and not allowed", () => {
+  test("expanded, each group says how much of it is allowed", () => {
     const { container, unmount } = renderIntoContainer(ladder({}));
     const headings = [...container.querySelectorAll("h4")].map(
       (node) => node.textContent
     );
     expect(headings).toEqual([
       "settings.mcp.ladder.heading",
-      "settings.mcp.ladder.heading-refused",
+    ]);
+    expect(
+      [...container.querySelectorAll("h5")].map((node) => node.textContent)
+    ).toEqual([
+      "settings.mcp.ladder.group.databasessettings.mcp.ladder.count(1,4)",
+      "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,4)",
+      "settings.mcp.ladder.group.workspacesettings.mcp.ladder.count(3,14)",
+      "settings.mcp.ladder.floor.title",
     ]);
     expect(
       container

@@ -551,8 +551,12 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *v1pb.SetIamPol
 		Policy:           iamPolicy,
 		ExpectedEtag:     expectedEtag,
 		ValidateReplaced: validateReplaced,
+		KeepAdmin:        mcpSession(ctx),
 	})
 	if err != nil {
+		if errors.Is(err, store.ErrNoAdminLeft) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
+		}
 		if errors.Is(err, store.ErrIamPolicyEtagMismatch) {
 			return nil, connect.NewError(connect.CodeAborted, "there is concurrent update to the workspace iam policy, please refresh and try again")
 		}

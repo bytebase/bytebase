@@ -35,7 +35,6 @@ import {
   MCPConsentCaption,
   MCPConsentFullList,
   MCPConsentPermission,
-  MCPConsentSummary,
 } from "./MCPConsentCeiling";
 import { MCPConsentDisabled } from "./MCPConsentDisabled";
 import { MCPConsentReveal } from "./MCPConsentMotion";
@@ -492,7 +491,6 @@ export function OAuth2ConsentPage() {
         value={permission}
         onChange={setPermission}
       />
-      <MCPConsentSummary mode={mode} />
       <MCPConsentFolds>
         <MCPConsentProjects value={projects} onChange={setProjects} />
         <MCPConsentFullList mode={mode} />

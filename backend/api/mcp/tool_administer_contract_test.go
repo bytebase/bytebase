@@ -263,7 +263,7 @@ func TestInstanceFormStatesEveryValueTheRequestSets(t *testing.T) {
 	form := func(edit func(request, instance, dataSource map[string]any)) string {
 		c, err := parseInstanceCreation(instanceBody(t, edit), "ws-test")
 		require.NoError(t, err)
-		require.NoError(t, c.check("LINK"))
+		require.NoError(t, c.check())
 		form, err := instanceForm(ctx, c, true, "LINK")
 		require.NoError(t, err)
 		return form.message + "\n--\n" + form.description
@@ -307,7 +307,7 @@ func TestIdentityFormStatesEveryValueTheRequestSets(t *testing.T) {
 	form := func(edit func(request, config map[string]any)) string {
 		c, err := parseIdentityCreation(identityBody(t, edit))
 		require.NoError(t, err)
-		require.NoError(t, c.check("LINK"))
+		require.NoError(t, c.check())
 		c.fill()
 		form, err := identityForm(ctx, c, "LINK")
 		require.NoError(t, err)

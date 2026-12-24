@@ -311,6 +311,9 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProj
 	project, err := s.getProjectMessage(ctx, req.Project.Name)
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeNotFound && req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			// When allow_missing is true and project doesn't exist, create a new one
 			projectID, perr := common.GetProjectID(req.Project.Name)
 			if perr != nil {
@@ -334,6 +337,13 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProj
 	patch := &store.UpdateProjectMessage{
 		ResourceID: project.ResourceID,
 		Workspace:  project.Workspace,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.ProjectMessage) proto.Message {
+			// The patch carries every setting, as read above.
+			if !proto.Equal(previous.Setting, project.Setting) {
+				return nil
+			}
+			return convertToProject(previous, nil)
+		}),
 	}
 
 	projectSettings := proto.CloneOf(project.Setting)
@@ -437,7 +447,7 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProj
 	}
 
 	if err := s.store.UpdateProjects(ctx, patch); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &patch.ResourceID})
 	if err != nil {
@@ -942,6 +952,9 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 	}
 	if webhook == nil {
 		if req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			// When allow_missing is true and webhook doesn't exist, create a new one
 			// Call AddWebhook instead since we're creating a new webhook
 			return s.AddWebhook(ctx, &v1pb.AddWebhookRequest{
@@ -968,7 +981,7 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 			if err := webhookplugin.ValidateWebhookURL(updatedPayload.Type, updatedPayload.Url); err != nil {
 				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid webhook URL: %v", err).WithCause(err)
 			}
-		case "notification_type":
+		case "notification_type", "notification_types":
 			types, err := convertToStoreActivityTypes(req.Webhook.NotificationTypes)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -986,10 +999,17 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 
 	update := &store.UpdateProjectWebhookMessage{
 		Payload: updatedPayload,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.ProjectWebhookMessage) proto.Message {
+			// The payload is replaced whole, as read above.
+			if !proto.Equal(previous.Payload, webhook.Payload) {
+				return nil
+			}
+			return convertToProject(project, []*store.ProjectWebhookMessage{previous}).GetWebhooks()[0]
+		}),
 	}
 
 	if _, err := s.store.UpdateProjectWebhook(ctx, webhook.ResourceID, update); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -1290,6 +1310,29 @@ func requestedIamPolicyEtag(msg *v1pb.SetIamPolicyRequest) (string, error) {
 // replaces. The write runs that check under its row lock, since a policy read
 // earlier can change before the write lands.
 func validateIAMPolicy(
+	ctx context.Context,
+	stores *store.Store,
+	allowAllUsers bool,
+	msg *v1pb.SetIamPolicyRequest,
+) (func(previous *storepb.IamPolicy) error, error) {
+	check, err := iamPolicyCheck(ctx, stores, allowAllUsers, msg)
+	if err != nil {
+		return nil, err
+	}
+	return func(previous *storepb.IamPolicy) error {
+		shown, err := convertToV1IamPolicy(&store.IamPolicyMessage{Policy: previous})
+		if err != nil {
+			return err
+		}
+		if !storedAsConfirmed(ctx, shown) {
+			return errStoredChangedSinceAsked()
+		}
+		return check(previous)
+	}, nil
+}
+
+// iamPolicyCheck returns what refuses msg given the policy it replaces.
+func iamPolicyCheck(
 	ctx context.Context,
 	stores *store.Store,
 	allowAllUsers bool,

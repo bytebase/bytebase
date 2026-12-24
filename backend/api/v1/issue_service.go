@@ -839,6 +839,10 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 		return issueV1, nil
 	}
 
+	if err := s.checkMCPApprovalRetry(ctx, req, issue); err != nil {
+		return nil, err
+	}
+
 	approvalResult, err := review.FindAndApplyApprovalTemplate(ctx, s.store, s.licenseService, issue)
 	if err != nil {
 		// Surface the underlying cause (e.g. CEL error in the workspace
@@ -901,6 +905,41 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
 	return issueV1, nil
+}
+
+// checkMCPApprovalRetry refuses an MCP session's retry for a role request, and
+// asks the user before one that would grant access at once.
+func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.RetryIssueApprovalRequest, issue *store.IssueMessage) error {
+	if !mcpSession(ctx) {
+		return nil
+	}
+	switch issue.Type {
+	case storepb.Issue_ROLE_GRANT:
+		return permissionDeniedError(ctx, errors.New("an MCP session may not retry the approval of a role request, because that can grant the role. "+mcpConsoleWayOut))
+	case storepb.Issue_ACCESS_GRANT:
+		grant, err := getAccessGrant(ctx, s.store, common.FormatAccessGrant(issue.ProjectID, issue.Payload.GetAccessGrantId()))
+		if err != nil {
+			return err
+		}
+		project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
+		if err != nil {
+			return connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
+		}
+		if project == nil {
+			return connect.Errorf(connect.CodeNotFound, "project %q not found", issue.ProjectID)
+		}
+		approval, _, err := review.EvaluateAccessGrantApproval(ctx, s.store, project, grant.Payload)
+		if err != nil {
+			return connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+		}
+		if s.licenseService.IsFeatureEnabled(ctx, project.Workspace, v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW) != nil {
+			// The retry then finds that no approval is needed.
+			approval.ApprovalTemplate = nil
+		}
+		return confirmUnattendedAccess(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, request, approval, convertToAccessGrant(grant))
+	default:
+		return nil
+	}
 }
 
 // UpdateIssue updates the issue.

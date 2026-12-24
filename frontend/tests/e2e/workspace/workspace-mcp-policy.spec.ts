@@ -8,7 +8,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { MCP_CAPABILITY_ROWS } from "../../../src/components/mcp/mcpCapabilityRows";
+import {
+  MCP_CAPABILITY_GROUPS,
+  MCP_CAPABILITY_ROWS,
+} from "../../../src/components/mcp/mcpCapabilityRows";
 import enUS from "../../../src/locales/en-US.json";
 import { loadTestEnv, type TestEnv } from "../framework/env";
 import { BytebaseApiClient } from "../framework/api-client";
@@ -75,21 +78,18 @@ function row(page: Page, title: string) {
   return page.locator("li").filter({ hasText: title }).first();
 }
 
-// A row's text also carries its allowed mark and tier tag, so a group's rows
-// are matched as containing their titles, in order and exactly that many.
+// The rows of one mark, in the order shown. A row's text also carries its mark
+// and tier tag, so the rows are matched as containing their titles.
+function markedRows(page: Page, mark: "allowed" | "refused") {
+  return page.locator("li").filter({
+    has: page.getByText(COPY.ladder.mark[mark], { exact: true }),
+  });
+}
+
 const containing = (titles: string[]) =>
   titles.map(
     (title) => new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   );
-
-// The group that ends with what no mode allows, and the one before it.
-function refusedGroup(page: Page) {
-  return page.locator("ul").filter({ hasText: COPY.ladder.floor.text });
-}
-
-function allowedGroup(page: Page) {
-  return page.locator("ul").filter({ hasText: READ_ROWS[0] });
-}
 
 // Located by test id, not by label: the trigger's accessible name is the mode
 // summary only while collapsed and the list heading once expanded, so a
@@ -199,7 +199,7 @@ test.describe("MCP access policy capability ladder", () => {
     await expect(row(page, READ_ROWS[0])).toHaveCount(0);
   });
 
-  test("the list shows what the mode allows, then what it does not (M2)", async ({
+  test("the list groups every capability and marks what the mode allows (M2)", async ({
     page,
   }) => {
     await setCapability("READ_ONLY");
@@ -209,17 +209,19 @@ test.describe("MCP access policy capability ladder", () => {
     await expect(
       page.getByRole("heading", { name: COPY.ladder.heading, exact: true })
     ).toBeVisible();
-    await expect(
-      page.getByRole("heading", {
-        name: COPY.ladder["heading-refused"],
-        exact: true,
-      })
-    ).toBeVisible();
-    await expect(allowedGroup(page).locator("li")).toHaveText(
-      containing(READ_ROWS)
-    );
-    await expect(refusedGroup(page).locator("li")).toHaveText(
-      containing([...WRITE_ROWS, COPY.ladder.floor.text])
+    for (const group of MCP_CAPABILITY_GROUPS) {
+      await expect(
+        page.getByRole("heading", { name: COPY.ladder.group[group.id] })
+      ).toBeVisible();
+    }
+    await expect(markedRows(page, "allowed")).toHaveText(containing(READ_ROWS));
+    await expect(markedRows(page, "refused")).toHaveText(
+      containing([
+        ...MCP_CAPABILITY_GROUPS.flatMap((group) => group.rows)
+          .filter((row) => row.tier === "write")
+          .map((row) => rowTitle(row.id)),
+        COPY.ladder.floor.text,
+      ])
     );
     // The tier tag rides the served rows only, so the word "write" never
     // appears beside something Read-only allows.
@@ -297,7 +299,7 @@ test.describe("MCP access policy capability ladder", () => {
     await expect(
       page.getByRole("heading", { name: COPY.ladder.heading, exact: true })
     ).toBeVisible();
-    await expect(refusedGroup(page).locator("li")).toHaveText(
+    await expect(markedRows(page, "refused")).toHaveText(
       containing([COPY.ladder.floor.text])
     );
     for (const title of WRITE_ROWS) {

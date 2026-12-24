@@ -57,6 +57,10 @@ type UpdateDatabaseMessage struct {
 	// MetadataUpdates run inside a write transaction. Callbacks must not acquire
 	// another store connection; compute any required store reads before UpdateDatabase.
 	MetadataUpdates []func(*storepb.DatabaseMetadata)
+	// ValidateReplaced, when set, sees the project, environment and metadata of
+	// the stored database, locked until this write commits. Its error aborts the
+	// write.
+	ValidateReplaced func(previous *DatabaseMessage) error
 }
 
 // BatchUpdateDatabases is the message for batch updating databases.
@@ -349,6 +353,23 @@ func (s *Store) UpdateDatabase(ctx context.Context, patch *UpdateDatabaseMessage
 		if !ownership.exists {
 			return common.Errorf(common.NotFound, "database %s not found", common.FormatDatabase(patch.InstanceID, patch.DatabaseName))
 		}
+		metadata := &storepb.DatabaseMetadata{}
+		if patch.ValidateReplaced != nil || len(patch.MetadataUpdates) > 0 {
+			if err := common.ProtojsonUnmarshaler.Unmarshal(ownership.metadata, metadata); err != nil {
+				return errors.Wrapf(err, "failed to unmarshal metadata for database %q", common.FormatDatabase(patch.InstanceID, patch.DatabaseName))
+			}
+		}
+		if patch.ValidateReplaced != nil {
+			if err := patch.ValidateReplaced(&DatabaseMessage{
+				InstanceID:    patch.InstanceID,
+				DatabaseName:  patch.DatabaseName,
+				ProjectID:     ownership.projectID,
+				EnvironmentID: ownership.environmentID,
+				Metadata:      metadata,
+			}); err != nil {
+				return err
+			}
+		}
 		projectID, err := ownership.projectForUpdate(patch.ProjectID)
 		if err != nil {
 			return err
@@ -368,10 +389,6 @@ func (s *Store) UpdateDatabase(ctx context.Context, patch *UpdateDatabaseMessage
 			set.Comma("deleted = ?", *v)
 		}
 		if len(patch.MetadataUpdates) > 0 {
-			metadata := &storepb.DatabaseMetadata{}
-			if err := common.ProtojsonUnmarshaler.Unmarshal(ownership.metadata, metadata); err != nil {
-				return errors.Wrapf(err, "failed to unmarshal metadata for database %q", common.FormatDatabase(patch.InstanceID, patch.DatabaseName))
-			}
 			for _, update := range patch.MetadataUpdates {
 				update(metadata)
 			}
@@ -597,6 +614,7 @@ func lockDatabaseBatchInstances(ctx context.Context, tx *sql.Tx, targets []datab
 type databaseOwnership struct {
 	exists          bool
 	projectID       string
+	environmentID   *string
 	metadata        []byte
 	instanceProject *string
 }
@@ -632,10 +650,10 @@ func lockDatabaseOwnership(ctx context.Context, tx *sql.Tx, instanceID, database
 	ownership := &databaseOwnership{}
 	var databaseProject sql.NullString
 	if err := tx.QueryRowContext(ctx, `
-		SELECT project, metadata FROM db
+		SELECT project, environment, metadata FROM db
 		WHERE instance = $1 AND name = $2
 		FOR UPDATE
-	`, instanceID, databaseName).Scan(&databaseProject, &ownership.metadata); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	`, instanceID, databaseName).Scan(&databaseProject, &ownership.environmentID, &ownership.metadata); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.Wrapf(err, "failed to lock database %s", common.FormatDatabase(instanceID, databaseName))
 	}
 	if databaseProject.Valid {

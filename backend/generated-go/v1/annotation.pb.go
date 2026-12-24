@@ -165,17 +165,9 @@ const (
 	// merely exercising a permission: a human with the permission uses the
 	// console; an agent acting for them does not get to.
 	MCPMethodClass_FORBIDDEN MCPMethodClass = 3
-	// Served by no MCP capability ceiling this phase ships, and not a durable
-	// never. These are workspace administration, the writes that change which
-	// rules govern a database, and the handful of methods that do something
-	// materially worse than the plain read permission they share suggests.
-	//
-	// The line against FORBIDDEN is reversibility. An admin-capable ceiling, if
-	// one is ever built, could legitimately serve an EXCLUDED method — that is a
-	// product decision nobody has made. It could never serve a FORBIDDEN one,
-	// because FORBIDDEN names a mechanism that breaks the MCP boundary itself.
-	// Keeping them apart is what stops a future widening from having to
-	// re-litigate the credential-minting set alongside the ordinary admin API.
+	// Served by no MCP capability ceiling, which is a product decision and not a
+	// durable never: billing, a chat with the AI service, and an admin
+	// connection to a database.
 	MCPMethodClass_EXCLUDED MCPMethodClass = 4
 )
 
@@ -231,16 +223,9 @@ func (MCPMethodClass) EnumDescriptor() ([]byte, []int) {
 // — so a method changing what it does changes its reason here.
 //
 // One enum covers both refused classes, and every value belongs to exactly one
-// of them: values 1-8 name a mechanism that breaks the MCP boundary, which is
-// what FORBIDDEN means, and values 9-14 name a scope decision this phase took,
-// which is what EXCLUDED means. The distinction is real and lives on the class
-// annotation — a FORBIDDEN mechanism is a durable never, an EXCLUDED scope
-// decision is what a future admin-capable ceiling would argue with, one
-// population at a time. Splitting it across two enums as well only made the
-// nonsense states representable: a method could carry both, or carry the kind
-// that contradicts its class. Neither is expressible now, and the one check
-// left — the reason belongs to the class it is used on — is a table the gate
-// already keeps for the wording.
+// of them: values 1-6 name a mechanism that breaks the MCP boundary, which is
+// what FORBIDDEN means, and the others name a scope decision, which is what
+// EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 type MCPDenialReason int32
 
 const (
@@ -265,31 +250,7 @@ const (
 	// credential, carrying an existing one out to a host the caller named,
 	// choosing what will later be trusted to mint one, or redirecting where one
 	// gets delivered.
-	MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS MCPDenialReason = 6
-	// Rewrites the workspace configuration that governs the session making the
-	// call — the MCP switch itself, the sign-in and SSO settings, the mail
-	// relay that carries credential resets, and the AI endpoint the stored API
-	// key is sent to. A session that can widen its own ceiling is not bounded
-	// by it.
-	//
-	// No method carries it. UpdateSetting, which writes all of these, is WRITE,
-	// and the gate serves it only for a setting the user confirmed, which the
-	// MCP server offers for the approval rules alone.
-	MCPDenialReason_REWRITES_SESSION_BOUNDARY MCPDenialReason = 7
-	// Can let a change or an access request pass its approval without an
-	// approver deciding it: re-running the finding that sets the approval, which
-	// can clear the issue outright, or activating an access grant directly.
-	MCPDenialReason_DRIVES_THE_APPROVAL_DECISION MCPDenialReason = 8
-	// Administers the workspace rather than doing database work: identity,
-	// credentials, access control, governance policy, billing, workspace and
-	// instance configuration, project lifecycle, and the operator's own audit
-	// trail.
-	MCPDenialReason_ADMINISTERS_THE_WORKSPACE MCPDenialReason = 9
-	// Returns SQL that other people wrote. The permission gating it reads as an
-	// ordinary list permission, so the exclusion is per method rather than per
-	// permission: these methods span the workspace or ignore the per-object
-	// sharing that keeps a saved query private.
-	MCPDenialReason_READS_OTHER_USERS_SQL MCPDenialReason = 10
+	MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS MCPDenialReason = 6 // The others: EXCLUDED.
 	// Opens an admin-credentialed connection to the customer's database and
 	// returns live session state from it — including other sessions' in-flight,
 	// unmasked SQL. It shares a plain read permission with sibling methods that
@@ -298,30 +259,8 @@ const (
 	// Spends a stored workspace credential on an outbound call to a third
 	// party, which puts whatever the caller passes outside the product.
 	MCPDenialReason_SENDS_DATA_TO_A_THIRD_PARTY MCPDenialReason = 12
-	// Returns a stored secret in its response body today. These are ordinary
-	// reads that belong in a serving class on their merits, and each is here
-	// because of a leak that a redaction on the read path would close — the
-	// product already redacts the same values elsewhere. This reason is
-	// therefore the one that is meant to go away: fixing the leak moves the
-	// method to READ, as a reviewed widening, rather than leaving a quiet
-	// exposure the moment the ceiling starts serving.
-	//
-	// No method carries it. The three leaks it was written for — project
-	// webhook URLs, the MySQL-family grant text, and the MFA enrollment
-	// secrets — are redacted on the read path, and their eight methods are
-	// READ. The value stays because the category is real and the next read
-	// found leaking should carry it rather than an invented one, and because
-	// retiring an enum value costs a reserved number for nothing.
-	MCPDenialReason_RETURNS_A_STORED_SECRET MCPDenialReason = 13
-	// Changes which rules govern a database, or which databases a change that
-	// targets a database group runs on. Approval, SQL review and access rules
-	// key on a database's project and environment, and so do the masking rules
-	// that decide what a query returns. A database group selects databases by
-	// an expression that can read their environment and labels, and a change
-	// that targets a group runs on whichever databases the group selects when
-	// its rollout tasks are created. An agent that could redraw these would
-	// choose the checks on its own changes.
-	MCPDenialReason_REDRAWS_GOVERNANCE_BOUNDARY MCPDenialReason = 14
+	// Buys, changes or reads the workspace's subscription and payment details.
+	MCPDenialReason_MANAGES_BILLING MCPDenialReason = 15
 )
 
 // Enum value maps for MCPDenialReason.
@@ -334,14 +273,9 @@ var (
 		4:  "ENDS_SESSION",
 		5:  "ENDS_MEMBERSHIP",
 		6:  "MINTS_CREDENTIAL_FOR_OTHERS",
-		7:  "REWRITES_SESSION_BOUNDARY",
-		8:  "DRIVES_THE_APPROVAL_DECISION",
-		9:  "ADMINISTERS_THE_WORKSPACE",
-		10: "READS_OTHER_USERS_SQL",
 		11: "OPENS_AN_ADMIN_CONNECTION",
 		12: "SENDS_DATA_TO_A_THIRD_PARTY",
-		13: "RETURNS_A_STORED_SECRET",
-		14: "REDRAWS_GOVERNANCE_BOUNDARY",
+		15: "MANAGES_BILLING",
 	}
 	MCPDenialReason_value = map[string]int32{
 		"MCP_DENIAL_REASON_UNSPECIFIED": 0,
@@ -351,14 +285,9 @@ var (
 		"ENDS_SESSION":                  4,
 		"ENDS_MEMBERSHIP":               5,
 		"MINTS_CREDENTIAL_FOR_OTHERS":   6,
-		"REWRITES_SESSION_BOUNDARY":     7,
-		"DRIVES_THE_APPROVAL_DECISION":  8,
-		"ADMINISTERS_THE_WORKSPACE":     9,
-		"READS_OTHER_USERS_SQL":         10,
 		"OPENS_AN_ADMIN_CONNECTION":     11,
 		"SENDS_DATA_TO_A_THIRD_PARTY":   12,
-		"RETURNS_A_STORED_SECRET":       13,
-		"REDRAWS_GOVERNANCE_BOUNDARY":   14,
+		"MANAGES_BILLING":               15,
 	}
 )
 
@@ -508,7 +437,7 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\x04READ\x10\x01\x12\t\n" +
 	"\x05WRITE\x10\x02\x12\r\n" +
 	"\tFORBIDDEN\x10\x03\x12\f\n" +
-	"\bEXCLUDED\x10\x04*\xba\x03\n" +
+	"\bEXCLUDED\x10\x04*\xc9\x03\n" +
 	"\x0fMCPDenialReason\x12!\n" +
 	"\x1dMCP_DENIAL_REASON_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10MINTS_CREDENTIAL\x10\x01\x12\x15\n" +
@@ -517,15 +446,10 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\fENDS_SESSION\x10\x04\x12\x13\n" +
 	"\x0fENDS_MEMBERSHIP\x10\x05\x12\x1f\n" +
 	"\x1bMINTS_CREDENTIAL_FOR_OTHERS\x10\x06\x12\x1d\n" +
-	"\x19REWRITES_SESSION_BOUNDARY\x10\a\x12 \n" +
-	"\x1cDRIVES_THE_APPROVAL_DECISION\x10\b\x12\x1d\n" +
-	"\x19ADMINISTERS_THE_WORKSPACE\x10\t\x12\x19\n" +
-	"\x15READS_OTHER_USERS_SQL\x10\n" +
-	"\x12\x1d\n" +
 	"\x19OPENS_AN_ADMIN_CONNECTION\x10\v\x12\x1f\n" +
-	"\x1bSENDS_DATA_TO_A_THIRD_PARTY\x10\f\x12\x1b\n" +
-	"\x17RETURNS_A_STORED_SECRET\x10\r\x12\x1f\n" +
-	"\x1bREDRAWS_GOVERNANCE_BOUNDARY\x10\x0e:Z\n" +
+	"\x1bSENDS_DATA_TO_A_THIRD_PARTY\x10\f\x12\x13\n" +
+	"\x0fMANAGES_BILLING\x10\x0f\"\x04\b\a\x10\n" +
+	"\"\x04\b\r\x10\r\"\x04\b\x0e\x10\x0e*\x19REWRITES_SESSION_BOUNDARY*\x1cDRIVES_THE_APPROVAL_DECISION*\x19ADMINISTERS_THE_WORKSPACE*\x15READS_OTHER_USERS_SQL*\x17RETURNS_A_STORED_SECRET*\x1bREDRAWS_GOVERNANCE_BOUNDARY:Z\n" +
 	"\x18allow_without_credential\x12\x1e.google.protobuf.MethodOptions\x18\xa0\x8d\x06 \x01(\bR\x16allowWithoutCredential:@\n" +
 	"\n" +
 	"permission\x12\x1e.google.protobuf.MethodOptions\x18\xa1\x8d\x06 \x01(\tR\n" +

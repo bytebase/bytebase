@@ -113,6 +113,10 @@ type UpdateInstanceMessage struct {
 	// the instance lifecycle. It is only valid when archiving a resource-scoped
 	// workspace instance.
 	MoveDatabasesToProjectID *string
+
+	// ValidateReplaced, when set, sees the stored instance ResourceID names,
+	// locked until this write commits. Its error aborts the write.
+	ValidateReplaced func(previous *InstanceMessage) error
 }
 
 // FindInstanceMessage is the message for finding instances.
@@ -358,6 +362,17 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		return nil, errors.New("metadata and sync metadata cannot both be specified")
 	}
 
+	var secret string
+	if patch.ValidateReplaced != nil {
+		if patch.ResourceID == nil {
+			return nil, errors.New("only an update of one instance can be validated against the stored one")
+		}
+		var err error
+		if secret, err = s.GetAuthSecret(ctx); err != nil {
+			return nil, errors.Wrap(err, "failed to get auth secret")
+		}
+	}
+
 	set := qb.Q()
 
 	if v := patch.EnvironmentID; v != nil {
@@ -456,6 +471,15 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		}
 		before[workspace] = usage
 	}
+	if patch.ValidateReplaced != nil {
+		previous, err := lockInstance(ctx, tx, *patch.ResourceID, secret)
+		if err != nil {
+			return nil, err
+		}
+		if err := patch.ValidateReplaced(previous); err != nil {
+			return nil, err
+		}
+	}
 	commit := func() error {
 		if s.capacityResolver != nil && ((patch.Deleted != nil && !*patch.Deleted) || patch.Metadata.GetActivation()) {
 			for _, workspace := range workspaces {
@@ -509,6 +533,28 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	}
 
 	return nil, commit()
+}
+
+func lockInstance(ctx context.Context, tx *sql.Tx, resourceID, secret string) (*InstanceMessage, error) {
+	instance := &InstanceMessage{Metadata: &storepb.Instance{}}
+	var environment, project sql.NullString
+	var metadata []byte
+	if err := tx.QueryRowContext(ctx, `
+		SELECT resource_id, workspace, project, environment, deleted, metadata
+		FROM instance WHERE resource_id = $1 FOR NO KEY UPDATE`, resourceID,
+	).Scan(&instance.ResourceID, &instance.Workspace, &project, &environment, &instance.Deleted, &metadata); err != nil {
+		return nil, err
+	}
+	if environment.Valid {
+		instance.EnvironmentID = &environment.String
+	}
+	if project.Valid {
+		instance.ProjectID = &project.String
+	}
+	if err := common.ProtojsonUnmarshaler.Unmarshal(metadata, instance.Metadata); err != nil {
+		return nil, err
+	}
+	return instance, deobfuscateInstancesWith([]*InstanceMessage{instance}, secret)
 }
 
 func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit func() error, patch *UpdateInstanceMessage, q *qb.Query) (*InstanceMessage, error) {
@@ -780,7 +826,10 @@ func (s *Store) deobfuscateInstances(ctx context.Context, instances []*InstanceM
 	if err != nil {
 		return errors.Wrap(err, "failed to get auth secret")
 	}
+	return deobfuscateInstancesWith(instances, secret)
+}
 
+func deobfuscateInstancesWith(instances []*InstanceMessage, secret string) error {
 	for _, instance := range instances {
 		for _, ds := range instance.Metadata.GetDataSources() {
 			password, err := unobfuscate(ds.GetObfuscatedPassword(), secret)

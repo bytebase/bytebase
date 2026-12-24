@@ -43,6 +43,13 @@ type UpdateGroupMessage struct {
 	Title       *string
 	Description *string
 	Payload     *storepb.GroupPayload
+
+	// ValidateReplaced, when set, sees the stored group, locked until this write
+	// commits. Its error aborts the write.
+	ValidateReplaced func(previous *GroupMessage) error
+	// KeepAdmin refuses, with ErrNoAdminLeft, a write that takes the workspace's
+	// last admin away.
+	KeepAdmin bool
 }
 
 // GroupMessage is the message for a group.
@@ -393,10 +400,26 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 	// in the same transaction or every saved query shared with this group
 	// becomes unreachable to its members. Read the old token under the row lock
 	// the UPDATE below takes anyway.
-	var oldEmail sql.NullString
-	if err := tx.QueryRowContext(ctx,
-		`SELECT email FROM user_group WHERE id = $1 AND workspace = $2 FOR UPDATE`,
-		patch.ID, patch.Workspace).Scan(&oldEmail); err != nil {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, workspace, email, name, description, payload FROM user_group WHERE id = $1 AND workspace = $2 FOR UPDATE`,
+		patch.ID, patch.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	previous, err := scanGroups(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(previous) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	if patch.ValidateReplaced != nil {
+		if err := patch.ValidateReplaced(previous[0]); err != nil {
+			return nil, err
+		}
+	}
+	checkAdmin, err := s.guardAdmin(ctx, tx, patch.Workspace, patch.KeepAdmin)
+	if err != nil {
 		return nil, err
 	}
 
@@ -414,7 +437,7 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 		return nil, err
 	}
 
-	oldToken := groupPrincipalToken(patch.ID, oldEmail.String)
+	oldToken := groupPrincipalToken(patch.ID, previous[0].Email)
 	newToken := groupPrincipalToken(patch.ID, email.String)
 	if oldToken != newToken {
 		// Both needles are whole JSON strings built here rather than assembled
@@ -436,6 +459,9 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 		}
 	}
 
+	if err := checkAdmin(); err != nil {
+		return nil, err
+	}
 	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
 		return nil, err
 	}
@@ -458,6 +484,16 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 
 // DeleteGroup deletes a group.
 func (s *Store) DeleteGroup(ctx context.Context, workspace string, id string) error {
+	return s.removeGroup(ctx, workspace, id, false)
+}
+
+// DeleteGroupKeepingAdmin is DeleteGroup, but returns ErrNoAdminLeft when the
+// workspace would lose its last admin.
+func (s *Store) DeleteGroupKeepingAdmin(ctx context.Context, workspace string, id string) error {
+	return s.removeGroup(ctx, workspace, id, true)
+}
+
+func (s *Store) removeGroup(ctx context.Context, workspace string, id string, keepAdmin bool) error {
 	q := qb.Q().Space("DELETE FROM user_group WHERE id = ? AND workspace = ? RETURNING id", id, workspace)
 	query, args, err := q.ToSQL()
 	if err != nil {
@@ -466,7 +502,14 @@ func (s *Store) DeleteGroup(ctx context.Context, workspace string, id string) er
 
 	// Scanning the deleted row fails when the group does not exist.
 	return s.writeGroupMembership(ctx, workspace, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, query, args...).Scan(&id)
+		checkAdmin, err := s.guardAdmin(ctx, tx, workspace, keepAdmin)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, query, args...).Scan(&id); err != nil {
+			return err
+		}
+		return checkAdmin()
 	})
 }
 

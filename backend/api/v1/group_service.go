@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectproto"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -233,6 +234,9 @@ func (s *GroupService) UpdateGroup(ctx context.Context, req *v1pb.UpdateGroupReq
 
 	if group == nil {
 		if req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			groupEmail, err := common.GetGroupEmail(req.Group.Name)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -265,6 +269,10 @@ func (s *GroupService) UpdateGroup(ctx context.Context, req *v1pb.UpdateGroupReq
 	patch := &store.UpdateGroupMessage{
 		ID:        group.ID,
 		Workspace: group.Workspace,
+		KeepAdmin: mcpSession(ctx),
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.GroupMessage) proto.Message {
+			return convertToV1StoredGroup(previous)
+		}),
 	}
 	for _, path := range req.UpdateMask.Paths {
 		switch path {
@@ -290,7 +298,7 @@ func (s *GroupService) UpdateGroup(ctx context.Context, req *v1pb.UpdateGroupReq
 
 	groupMessage, err := s.store.UpdateGroup(ctx, patch)
 	if err != nil {
-		return nil, membershipWriteError(err)
+		return nil, groupWriteError(err)
 	}
 
 	result, err := s.convertToV1Group(groupMessage)
@@ -319,8 +327,12 @@ func (s *GroupService) DeleteGroup(ctx context.Context, req *v1pb.DeleteGroupReq
 		return nil, err
 	}
 
-	if err := s.store.DeleteGroup(ctx, group.Workspace, group.ID); err != nil {
-		return nil, membershipWriteError(err)
+	deleteGroup := s.store.DeleteGroup
+	if mcpSession(ctx) {
+		deleteGroup = s.store.DeleteGroupKeepingAdmin
+	}
+	if err := deleteGroup(ctx, group.Workspace, group.ID); err != nil {
+		return nil, groupWriteError(err)
 	}
 
 	return &emptypb.Empty{}, nil
@@ -385,7 +397,17 @@ func (*GroupService) convertToV1Group(groupMessage *store.GroupMessage) (*v1pb.G
 	if groupMessage == nil {
 		return nil, connect.NewError(connect.CodeNotFound, "cannot found group")
 	}
+	return convertToV1StoredGroup(groupMessage), nil
+}
 
+func groupWriteError(err error) error {
+	if errors.Is(err, store.ErrNoAdminLeft) {
+		return connect.NewError(connect.CodeFailedPrecondition, onlyAdminsReason)
+	}
+	return storeUpdateError(err, membershipWriteError)
+}
+
+func convertToV1StoredGroup(groupMessage *store.GroupMessage) *v1pb.Group {
 	group := &v1pb.Group{
 		Name:        utils.FormatGroupName(groupMessage),
 		Title:       groupMessage.Title,
@@ -409,7 +431,7 @@ func (*GroupService) convertToV1Group(groupMessage *store.GroupMessage) (*v1pb.G
 		group.Members = append(group.Members, m)
 	}
 
-	return group, nil
+	return group
 }
 
 func (s *GroupService) checkGroupPermission(ctx context.Context, group *store.GroupMessage) error {

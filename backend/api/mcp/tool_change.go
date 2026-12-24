@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -44,6 +45,7 @@ const (
 	rolloutPlanCheckPending = "PLAN_CHECK_PENDING"
 	rolloutPlanCheckError   = "PLAN_CHECK_ERROR"
 	rolloutCreateFailed     = "ROLLOUT_CREATE_FAILED"
+	rolloutNotConfirmed     = "NOT_CONFIRMED"
 )
 
 // planChecks.status enum constants.
@@ -153,6 +155,7 @@ propose_database_change(database="app", sql="UPDATE orders SET status='shipped' 
 - Plan checks run automatically; results included in response when available.
 - Requires bb.sheets.create, bb.plans.create, bb.issues.create permissions.
 - If createRollout=true but policy gates aren't satisfied, returns success with rolloutCreated=false and a reason.
+- With createRollout=true, the user confirms the rollout in a form. If they decline, the change stays filed and is not rolled out.
 - nextAction AWAIT_HUMAN_APPROVAL means the issue waits for its approvers. If the user is one of them, decide_issue asks them to confirm in this client and then approves; otherwise share links.issue with an approver.
 - Masked data: a masked column reads back as "******". That is a placeholder, not a value anything holds. Any change containing it is refused, because writing it back would overwrite the real value. Ask a human to make the change in the Bytebase console instead.
 `
@@ -165,6 +168,10 @@ func (s *Server) registerChangeTool() {
 }
 
 func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, input ChangeInput) (*mcp.CallToolResult, any, error) {
+	if result, output := s.answeredProposal(ctx, req); result != nil {
+		return result, output, nil
+	}
+
 	// Step 1: Validate input.
 	if input.Database == "" {
 		return nil, nil, errors.New("database is required")
@@ -217,66 +224,90 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 	nextAction := deriveNextAction(approvalStatus)
 
 	// Step 9: Conditionally create rollout.
-	rolloutCreated := false
-	rolloutName := ""
-	rolloutDeferredReason := ""
-
-	var err error
+	output := &ChangeOutput{
+		Database:           resolved.resourceName,
+		Project:            project,
+		ResolvedChangeType: changeType,
+		TargetCount:        1,
+		Sheet:              sheetName,
+		Plan:               planName,
+		PlanChecks:         planChecks,
+		Issue:              issueName,
+		NextAction:         nextAction,
+	}
 	switch {
 	case !input.CreateRollout:
-		rolloutDeferredReason = rolloutNotRequested
+		output.RolloutDeferredReason = rolloutNotRequested
 	case planChecks != nil && planChecks.Status == planCheckRunning:
-		rolloutDeferredReason = rolloutPlanCheckPending
-		nextAction = nextActionWaitPlanCheck
+		output.RolloutDeferredReason = rolloutPlanCheckPending
+		output.NextAction = nextActionWaitPlanCheck
 	case planChecksHaveErrors(planChecks):
-		rolloutDeferredReason = rolloutPlanCheckError
-		nextAction = nextActionFixSQLRetry
+		output.RolloutDeferredReason = rolloutPlanCheckError
+		output.NextAction = nextActionFixSQLRetry
 	case approvalStatus == "PENDING" || approvalStatus == "CHECKING":
-		rolloutDeferredReason = rolloutApprovalPending
-		nextAction = nextActionAwaitApproval
+		output.RolloutDeferredReason = rolloutApprovalPending
+		output.NextAction = nextActionAwaitApproval
 	case approvalStatus == "REJECTED":
-		rolloutDeferredReason = rolloutApprovalRejected
-		nextAction = nextActionFixSQLRetry
+		output.RolloutDeferredReason = rolloutApprovalRejected
+		output.NextAction = nextActionFixSQLRetry
 	default:
-		rolloutName, err = s.createRollout(ctx, planName)
-		if err != nil {
-			rolloutDeferredReason = rolloutCreateFailed
-			warnings = append(warnings, fmt.Sprintf("rollout creation failed: %s", err.Error()))
-			// Keep nextAction from step 8 — do NOT assume APPROVAL_PENDING.
-		} else {
-			rolloutCreated = true
-			nextAction = nextActionMonitorRollout
+		if result := s.rollOutProposal(ctx, req, output, &warnings); result != nil {
+			return result, nil, nil
 		}
 	}
 
-	// Step 10: Build response.
-	externalURL, _ := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, getWorkspaceID(ctx))
-	output := &ChangeOutput{
-		Database:              resolved.resourceName,
-		Project:               project,
-		ResolvedChangeType:    changeType,
-		TargetCount:           1,
-		Sheet:                 sheetName,
-		Plan:                  planName,
-		PlanChecks:            planChecks,
-		Issue:                 issueName,
-		RolloutCreated:        rolloutCreated,
-		Rollout:               rolloutName,
-		RolloutDeferredReason: rolloutDeferredReason,
-		NextAction:            nextAction,
-		Links: ChangeLinks{
-			Issue: buildResourceURL(externalURL, issueName),
-			Plan:  buildResourceURL(externalURL, planName),
-		},
-	}
-	if rolloutCreated {
-		output.Links.Rollout = buildResourceURL(externalURL, rolloutName)
-	}
+	result, structured := s.changeResult(ctx, output, warnings)
+	return result, structured, nil
+}
 
-	text := formatChangeOutput(output, warnings)
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{&mcp.TextContent{Text: text}},
-	}, output, nil
+// rollOutProposal creates the rollout of the change just filed, and records in
+// output how that went. It returns the form when the user confirms it first.
+func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, output *ChangeOutput, warnings *[]string) *mcp.CallToolResult {
+	failed := func(err error) {
+		output.RolloutDeferredReason = rolloutCreateFailed
+		*warnings = append(*warnings, fmt.Sprintf("rollout creation failed: %s", err.Error()))
+	}
+	resp, required, err := s.startRollout(ctx, req, proposedRollout(output.Plan, ""))
+	if err != nil {
+		failed(errors.Wrap(err, "create rollouts request failed"))
+		return nil
+	}
+	if required == nil {
+		rollout, err := createdRollout(resp)
+		if err != nil {
+			failed(err)
+			return nil
+		}
+		output.RolloutCreated, output.Rollout = true, rollout
+		output.NextAction = nextActionMonitorRollout
+		return nil
+	}
+	// An older client answers one form per call.
+	if _, answered := elicitedDatabaseChoice(req); answered {
+		output.RolloutDeferredReason = rolloutNotConfirmed
+		*warnings = append(*warnings, fmt.Sprintf(
+			"the rollout needs the user's confirmation, and this call already asked which database to use: call administer_workspace with RolloutService/CreateRollout and the body {\"parent\": %q} to ask", output.Plan))
+		return nil
+	}
+	result, err := s.askToRollOutProposal(ctx, &filedProposal{Output: output, Warnings: *warnings}, required)
+	if err != nil {
+		failed(err)
+		return nil
+	}
+	return result
+}
+
+// changeResult reports output with its console links.
+func (s *Server) changeResult(ctx context.Context, output *ChangeOutput, warnings []string) (*mcp.CallToolResult, *ChangeOutput) {
+	externalURL, _ := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, getWorkspaceID(ctx))
+	output.Links = ChangeLinks{
+		Issue: buildResourceURL(externalURL, output.Issue),
+		Plan:  buildResourceURL(externalURL, output.Plan),
+	}
+	if output.RolloutCreated {
+		output.Links.Rollout = buildResourceURL(externalURL, output.Rollout)
+	}
+	return textResult(formatChangeOutput(output, warnings)), output
 }
 
 type filedChange struct {
@@ -470,9 +501,15 @@ func (s *Server) createIssue(ctx context.Context, project, title, planName, desc
 
 // createRollout creates a rollout for a plan.
 func (s *Server) createRollout(ctx context.Context, planName string) (string, error) {
-	return s.callAPI(ctx, "/bytebase.v1.RolloutService/CreateRollout", "create rollouts", "bb.rollouts.create", map[string]any{
-		"parent": planName,
-	})
+	resp, err := s.apiRequest(ctx, v1connect.RolloutServiceCreateRolloutProcedure, map[string]any{"parent": planName})
+	if err != nil {
+		return "", errors.Wrap(err, "create rollouts request failed")
+	}
+	return createdRollout(resp)
+}
+
+func createdRollout(resp *apiResponse) (string, error) {
+	return resourceNameIn(resp, "create rollouts", "bb.rollouts.create")
 }
 
 // deriveNextAction maps approvalStatus to the next agent action.
@@ -549,6 +586,10 @@ func (s *Server) callAPI(ctx context.Context, path, operation, permission string
 	if err != nil {
 		return "", errors.Wrapf(err, "%s request failed", operation)
 	}
+	return resourceNameIn(resp, operation, permission)
+}
+
+func resourceNameIn(resp *apiResponse, operation, permission string) (string, error) {
 	if err := checkAPIResponse(resp, operation, permission); err != nil {
 		return "", err
 	}

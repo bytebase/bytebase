@@ -63,8 +63,7 @@ service SavedQueryService {
     option (google.api.method_signature) = "parent";
     option (bytebase.v1.permission) = "bb.savedQueries.list";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = READS_OTHER_USERS_SQL;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Search saved queries in one project. Returns content previews of the
@@ -159,8 +158,7 @@ service SavedQueryService {
     option (google.api.http) = {get: "/v1/{resource=projects/*/savedQueries/*}:getPolicy"};
     option (google.api.method_signature) = "resource";
     option (bytebase.v1.auth_method) = CUSTOM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Replace a saved query's sharing policy in full. `policy.etag` must match
@@ -175,8 +173,7 @@ service SavedQueryService {
     option (google.api.method_signature) = "resource,policy";
     option (bytebase.v1.auth_method) = CUSTOM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 }
 

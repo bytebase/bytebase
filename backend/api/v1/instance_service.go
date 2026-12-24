@@ -903,6 +903,9 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 	instance, err := getInstanceMessage(ctx, s.store, req.Instance.Name)
 	if err != nil {
 		if strings.Contains(err.Error(), "not found") && req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			// When allow_missing is true and instance doesn't exist, create a new one
 			projectID, instanceID, ierr := common.GetInstanceResourceName(req.Instance.Name)
 			if ierr != nil {
@@ -922,10 +925,15 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 	}
 
 	metadata := proto.CloneOf(instance.Metadata)
+	// Read here, since the check of the stored instance runs inside the write.
+	unified := mcpSession(ctx) && s.licenseService.IsUnifiedInstanceLicense(ctx, common.GetWorkspaceIDFromContext(ctx))
 	patch := &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,
 		Metadata:   metadata,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.InstanceMessage) proto.Message {
+			return convertToV1Instance(previous, unified || previous.Metadata.GetActivation())
+		}),
 	}
 	updateSyncInterval := false
 	for _, path := range req.UpdateMask.Paths {
@@ -1192,7 +1200,7 @@ func (s *InstanceService) BatchSyncInstances(ctx context.Context, req *v1pb.Batc
 		})
 	}
 	if err := wp.Wait(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, partlyDone(ctx, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err), "the instances it does not name were synced")
 	}
 	return &v1pb.BatchSyncInstancesResponse{}, nil
 }
@@ -1227,10 +1235,10 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 		}
 	}
 	response := &v1pb.BatchUpdateInstancesResponse{}
-	for _, updateReq := range req.GetRequests() {
-		updated, err := s.UpdateInstance(ctx, updateReq)
+	for i, updateReq := range req.GetRequests() {
+		updated, err := s.UpdateInstance(withConfirmedItem(ctx, i), updateReq)
 		if err != nil {
-			return nil, err
+			return nil, savedItems(ctx, err, i, len(req.GetRequests()))
 		}
 		response.Instances = append(response.Instances, updated)
 	}
@@ -1336,6 +1344,9 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 	}
 	if dataSource == nil {
 		if req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			return s.AddDataSource(ctx, &v1pb.AddDataSourceRequest{
 				Name:         req.Name,
 				DataSource:   req.DataSource,
@@ -1406,15 +1417,28 @@ func (s *InstanceService) UpdateDataSource(ctx context.Context, req *v1pb.Update
 	}
 
 	instance, err = s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
-		ResourceID: &instance.ResourceID,
-		Workspace:  instance.Workspace,
-		Metadata:   metadata,
+		ResourceID:       &instance.ResourceID,
+		Workspace:        instance.Workspace,
+		Metadata:         metadata,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, storedDataSourceIn(req.DataSource.Id)),
 	})
 	if err != nil {
 		return nil, instanceWriteError(err)
 	}
 	result := s.convertToV1Instance(ctx, instance)
 	return result, nil
+}
+
+// storedDataSourceIn returns a data source of an instance by ID, or nil.
+func storedDataSourceIn(id string) func(*store.InstanceMessage) proto.Message {
+	return func(instance *store.InstanceMessage) proto.Message {
+		for _, dataSource := range convertDataSources(instance.Metadata.GetDataSources()) {
+			if dataSource.GetId() == id {
+				return dataSource
+			}
+		}
+		return nil
+	}
 }
 
 // applyDataSourceUpdateMask patches dataSource in place with the fields the
@@ -1753,5 +1777,5 @@ func instanceWriteError(err error) error {
 	if mapped := capacityError(err); mapped != nil {
 		return mapped
 	}
-	return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	return storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 }

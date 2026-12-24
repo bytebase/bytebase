@@ -1,9 +1,11 @@
 package store_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -268,4 +270,259 @@ func TestMCPSavesOfDifferentFieldsBothLand(t *testing.T) {
 	require.NoError(t, <-listSaved)
 
 	requireMCPSetting(t, fixture, storepb.MCPSetting_DISABLED, []string{"default", "beta"})
+}
+
+// TestMCPEffectCounts holds two projects with the same plan, issue and task IDs
+// in one workspace, and a second workspace with the same environment.
+func TestMCPEffectCounts(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, "")
+	ctx, s := fixture.ctx, fixture.store
+	_, err := fixture.db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id, payload) VALUES ('mine', '{}'), ('theirs', '{}');
+		INSERT INTO principal (name, email, password_hash) VALUES ('Alice', 'alice@example.com', 'x'), ('Bob', 'bob@example.com', 'x');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('a', 'mine', 'A'), ('b', 'mine', 'B'), ('c', 'theirs', 'C');
+		INSERT INTO instance (resource_id, workspace, project, environment, deleted, metadata) VALUES
+			('i', 'mine', NULL, 'prod', false, '{"engine": "POSTGRES"}'), ('own', 'mine', 'a', 'test', false, '{"engine": "POSTGRES"}'),
+			('dead', 'mine', NULL, 'prod', true, '{"engine": "POSTGRES"}'), ('t', 'theirs', NULL, 'prod', false, '{"engine": "POSTGRES"}');
+		INSERT INTO db (instance, name, project, environment, deleted) VALUES
+			('i', 'd1', 'a', NULL, false), ('i', 'd2', 'b', 'test', false), ('i', 'd3', 'a', NULL, true),
+			('own', 'd1', 'a', NULL, false), ('dead', 'd1', 'a', NULL, false), ('t', 'd1', 'c', 'test', false);
+		INSERT INTO db_schema (instance, db_name, config) VALUES
+			('i', 'd1', '{"schemas": [{"name": "s", "tables": [{"name": "t", "columns": [{"name": "c", "semanticType": "x"}]}]}]}'),
+			('i', 'd2', '{}'), ('own', 'd1', '{"schemas": [{"name": "s", "tables": [{"name": "t", "columns": [{"name": "c", "classification": "1"}]}]}]}'),
+			('t', 'd1', '{"schemas": [{"name": "s", "tables": [{"name": "t", "columns": [{"name": "c", "semanticType": "x"}]}]}]}');
+		INSERT INTO oauth2_client (client_id, client_secret_hash, config) VALUES ('c1', 'x', '{}'), ('c2', 'x', '{}');
+		INSERT INTO oauth2_refresh_token (token_hash, client_id, user_email, workspace, expires_at) VALUES
+			('1', 'c1', 'alice@example.com', 'mine', now() + interval '1 day'), ('2', 'c1', 'alice@example.com', 'mine', now() + interval '1 day'),
+			('3', 'c1', 'bob@example.com', 'mine', now() + interval '1 day'), ('4', 'c2', 'bob@example.com', 'mine', now() - interval '1 day'),
+			('5', 'c2', 'alice@example.com', 'theirs', now() + interval '1 day');
+		INSERT INTO access_grant (id, project, creator, status, expire_time) VALUES
+			('1', 'a', 'alice@example.com', 'ACTIVE', now() + interval '1 day'), ('2', 'a', 'alice@example.com', 'ACTIVE', now() - interval '1 day'),
+			('3', 'a', 'alice@example.com', 'PENDING', now() + interval '1 day'), ('4', 'b', 'alice@example.com', 'ACTIVE', now() + interval '1 day');
+		INSERT INTO service_account (email, name, workspace, project, service_key_hash) VALUES ('bot@a', 'Bot', 'mine', 'a', 'x');
+		INSERT INTO saved_query (resource_id, creator, project, name, statement) VALUES
+			('q1', 'bot@a', 'a', 'q', ''), ('q2', 'bot@a', 'b', 'q', ''), ('q3', 'alice@example.com', 'c', 'q', '');`)
+	require.NoError(t, err)
+	for _, project := range []string{"a", "b"} {
+		_, err := fixture.db.ExecContext(ctx, `
+			INSERT INTO plan (project, id, creator, name, description, config)
+				SELECT $1, n, 'alice@example.com', 'p', '', '{"specs": [{"changeDatabaseConfig": {"targets": ["projects/a/databaseGroups/g"]}}]}' FROM generate_series(1, 2) n`, project)
+		require.NoError(t, err)
+		_, err = fixture.db.ExecContext(ctx, `INSERT INTO task (id, project, plan_id, instance, db_name, type) VALUES (1, $1, 1, 'i', 'd1', 'DATABASE_MIGRATE'), (2, $1, 1, 'dead', 'd1', 'DATABASE_MIGRATE')`, project)
+		require.NoError(t, err)
+		_, err = fixture.db.ExecContext(ctx, `INSERT INTO task_run (id, project, task_id, attempt, status) VALUES (1, $1, 1, 0, 'FAILED'), (2, $1, 1, 1, 'PENDING'), (3, $1, 2, 0, 'PENDING')`, project)
+		require.NoError(t, err)
+	}
+	_, err = fixture.db.ExecContext(ctx, `
+		INSERT INTO issue (id, creator, project, plan_id, name, status, type) VALUES (1, 'alice@example.com', 'a', 2, 'i', 'DONE', 'DATABASE_CHANGE'), (1, 'alice@example.com', 'b', 2, 'i', 'OPEN', 'DATABASE_CHANGE')`)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		environments         []string
+		databases, instances int
+	}{{[]string{"prod"}, 1, 1}, {[]string{"prod", "test"}, 3, 2}} {
+		databases, err := s.ListDatabasesInEnvironments(ctx, "mine", tc.environments)
+		require.NoError(t, err)
+		require.Len(t, databases, tc.databases, "%v", tc.environments)
+		instances, err := s.CountInstancesInEnvironments(ctx, "mine", tc.environments)
+		require.NoError(t, err)
+		require.Equal(t, tc.instances, instances, "%v", tc.environments)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		count func() (int, error)
+		want  int
+	}{
+		{"connections", func() (int, error) { return s.CountMCPConnections(ctx, "mine") }, 2},
+		{"another workspace's connections", func() (int, error) { return s.CountMCPConnections(ctx, "theirs") }, 1},
+		{"active grants", func() (int, error) { return s.CountActiveAccessGrants(ctx, "a") }, 1},
+		{"waiting task runs", func() (int, error) { return s.CountWaitingTaskRuns(ctx, "a") }, 1},
+		{"waiting task runs of a project without any", func() (int, error) { return s.CountWaitingTaskRuns(ctx, "c") }, 0},
+		{"open plans", func() (int, error) { return s.CountOpenPlansTargeting(ctx, "a", "projects/a/databaseGroups/g") }, 1},
+		{"another project's open plans", func() (int, error) { return s.CountOpenPlansTargeting(ctx, "b", "projects/a/databaseGroups/g") }, 2},
+		{"open plans for another target", func() (int, error) { return s.CountOpenPlansTargeting(ctx, "a", "projects/a/databaseGroups/h") }, 0},
+	} {
+		got, err := tc.count()
+		require.NoError(t, err, tc.name)
+		require.Equal(t, tc.want, got, tc.name)
+	}
+
+	projects, reached, err := s.ProjectsAndInstancesInEnvironments(ctx, "mine", []string{"prod", "test"})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"b"}, projects)
+	require.ElementsMatch(t, []string{"instances/i", "instances/dead", "projects/a/instances/own"}, reached)
+	projects, reached, err = s.ProjectsAndInstancesInEnvironments(ctx, "theirs", []string{"prod", "test"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"c"}, projects)
+	require.Equal(t, []string{"instances/t"}, reached)
+
+	projects, err = s.ProjectsWithHistoryOnInstance(ctx, "mine", "i")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"a", "b"}, projects)
+	projects, err = s.ProjectsWithHistoryOnInstance(ctx, "theirs", "i")
+	require.NoError(t, err)
+	require.Empty(t, projects)
+
+	projects, err = s.ProjectsChangedByPurge(ctx, "mine", []string{"a"})
+	require.NoError(t, err)
+	require.Contains(t, projects, "b", "it owns a saved query made by an account of the purged project")
+	require.NotContains(t, projects, "c")
+
+	databases, losing, err := s.CountChangedByPurge(ctx, "mine", []string{"a"})
+	require.NoError(t, err)
+	require.Equal(t, [2]int{2, 1}, [2]int{databases, losing}, "an owned instance goes with its project, one of the workspace stays")
+	databases, losing, err = s.CountChangedByPurge(ctx, "mine", []string{"a", "b"})
+	require.NoError(t, err)
+	require.Equal(t, [2]int{3, 0}, [2]int{databases, losing})
+
+	cataloged, err := s.ListCatalogedDatabases(ctx, "mine")
+	require.NoError(t, err)
+	var names []string
+	for _, database := range cataloged {
+		names = append(names, database.InstanceID+"/"+database.DatabaseName)
+	}
+	require.ElementsMatch(t, []string{"i/d1", "own/d1"}, names)
+}
+
+func TestListDBSchemas(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, "")
+	ctx, s := fixture.ctx, fixture.store
+	_, err := fixture.db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id, payload) VALUES ('mine', '{}'), ('theirs', '{}');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('a', 'mine', 'A'), ('c', 'theirs', 'C');
+		INSERT INTO instance (resource_id, workspace, metadata) VALUES
+			('i', 'mine', '{"engine": "POSTGRES"}'), ('j', 'mine', '{"engine": "POSTGRES"}'), ('t', 'theirs', '{"engine": "POSTGRES"}');
+		INSERT INTO db (instance, name, project) VALUES ('i', 'same', 'a'), ('i', 'only', 'a'), ('i', 'unsynced', 'a'), ('j', 'same', 'a'), ('j', 'only', 'a'), ('t', 'same', 'c');
+		INSERT INTO db_schema (instance, db_name, metadata) SELECT instance, name, jsonb_build_object('name', instance || '.' || name) FROM db WHERE name != 'unsynced'`)
+	require.NoError(t, err)
+	// Each database shares its name with one on another instance.
+	i, j, theirs := store.DatabaseKey{InstanceID: "i", DatabaseName: "only"}, store.DatabaseKey{InstanceID: "j", DatabaseName: "same"}, store.DatabaseKey{InstanceID: "t", DatabaseName: "same"}
+	schemas, err := s.ListDBSchemas(ctx, "mine", []store.DatabaseKey{i, j, theirs, {InstanceID: "i", DatabaseName: "unsynced"}})
+	require.NoError(t, err)
+	require.Len(t, schemas, 2)
+	require.Equal(t, "i.only", schemas[i].GetProto().GetName())
+	require.Equal(t, "j.same", schemas[j].GetProto().GetName())
+}
+
+// Each check must see what a writer it waited for saved, in its own scope, and
+// abort the write.
+func TestValidateReplacedSeesTheLockedRow(t *testing.T) {
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO server_config (payload) VALUES ('{"authSecret": "secret"}');
+		INSERT INTO workspace (resource_id) VALUES ('other');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('p', 'default', 'before'), ('q', 'default', 'elsewhere');
+		INSERT INTO role (workspace, resource_id, name, description, permissions) VALUES ('default', 'r', 'before', '', '{}'), ('other', 'r2', 'elsewhere', '', '{}');
+		INSERT INTO user_group (workspace, id, name) VALUES ('default', 'g', 'before'), ('other', 'g2', 'elsewhere');
+		INSERT INTO idp (workspace, resource_id, name, domain, type, config) VALUES ('default', 's', 'before', '', 'OIDC', '{}');
+		INSERT INTO review_config (id, workspace, name) VALUES ('c', 'default', 'before'), ('c2', 'other', 'elsewhere');
+		INSERT INTO service_account (email, name, workspace, service_key_hash) VALUES ('a@service.bytebase.com', 'before', 'default', 'x'), ('b@service.bytebase.com', 'elsewhere', 'other', 'x');
+		INSERT INTO workload_identity (email, name, workspace) VALUES ('a@workload.bytebase.com', 'before', 'default'), ('b@workload.bytebase.com', 'elsewhere', 'other');
+		INSERT INTO db_group (project, resource_id, name) VALUES ('p', 'dg', 'before'), ('q', 'dg', 'elsewhere');
+		INSERT INTO project_webhook (resource_id, project, payload) VALUES ('w', 'p', '{"title": "before"}'), ('w2', 'q', '{"title": "elsewhere"}');
+		INSERT INTO instance (workspace, resource_id, metadata) VALUES ('default', 'i', '{"title": "before"}'), ('other', 'j', '{"title": "elsewhere"}');
+		INSERT INTO db (instance, name, project, metadata) VALUES ('i', 'd', 'p', '{"release": "before"}'), ('j', 'd', 'q', '{"release": "elsewhere"}');`)
+	ctx, s := fixture.ctx, fixture.store
+	refused, title := errors.New("refused"), "mine"
+	for _, tc := range []struct {
+		table, column, scope string
+		update               func(saw func(string) error) error
+	}{
+		{"role", "name", "workspace = 'default' AND resource_id = 'r'", func(saw func(string) error) error {
+			_, err := s.UpdateRole(ctx, &store.UpdateRoleMessage{Workspace: "default", ResourceID: "r", Name: &title, ValidateReplaced: func(previous *store.RoleMessage) error { return saw(previous.Name) }})
+			return err
+		}},
+		{"user_group", "name", "workspace = 'default' AND id = 'g'", func(saw func(string) error) error {
+			_, err := s.UpdateGroup(ctx, &store.UpdateGroupMessage{Workspace: "default", ID: "g", Title: &title, ValidateReplaced: func(previous *store.GroupMessage) error { return saw(previous.Title) }})
+			return err
+		}},
+		{"idp", "name", "resource_id = 's'", func(saw func(string) error) error {
+			_, err := s.UpdateIdentityProvider(ctx, &store.UpdateIdentityProviderMessage{ResourceID: "s", Title: &title, ValidateReplaced: func(previous *store.IdentityProviderMessage) error { return saw(previous.Title) }})
+			return err
+		}},
+		{"review_config", "name", "id = 'c'", func(saw func(string) error) error {
+			_, err := s.UpdateReviewConfig(ctx, &store.PatchReviewConfigMessage{Workspace: "default", ID: "c", Name: &title, ValidateReplaced: func(previous *store.ReviewConfigMessage) error { return saw(previous.Name) }})
+			return err
+		}},
+		{"service_account", "name", "email = 'a@service.bytebase.com'", func(saw func(string) error) error {
+			_, err := s.UpdateServiceAccount(ctx, &store.ServiceAccountMessage{Workspace: "default", Email: "a@service.bytebase.com"}, &store.UpdateServiceAccountMessage{Name: &title, ValidateReplaced: func(previous *store.ServiceAccountMessage) error { return saw(previous.Name) }})
+			return err
+		}},
+		{"workload_identity", "name", "email = 'a@workload.bytebase.com'", func(saw func(string) error) error {
+			_, err := s.UpdateWorkloadIdentity(ctx, &store.WorkloadIdentityMessage{Workspace: "default", Email: "a@workload.bytebase.com"}, &store.UpdateWorkloadIdentityMessage{Name: &title, ValidateReplaced: func(previous *store.WorkloadIdentityMessage) error { return saw(previous.Name) }})
+			return err
+		}},
+		{"db_group", "name", "project = 'p' AND resource_id = 'dg'", func(saw func(string) error) error {
+			_, err := s.UpdateDatabaseGroup(ctx, "p", "dg", &store.UpdateDatabaseGroupMessage{Title: &title, ValidateReplaced: func(previous *store.DatabaseGroupMessage) error { return saw(previous.Title) }})
+			return err
+		}},
+		{"project", "name", "resource_id = 'p'", func(saw func(string) error) error {
+			return s.UpdateProjects(ctx, &store.UpdateProjectMessage{Workspace: "default", ResourceID: "p", Title: &title, ValidateReplaced: func(previous *store.ProjectMessage) error { return saw(previous.Title) }})
+		}},
+		{"project_webhook", "payload.title", "resource_id = 'w'", func(saw func(string) error) error {
+			_, err := s.UpdateProjectWebhook(ctx, "w", &store.UpdateProjectWebhookMessage{Payload: &storepb.ProjectWebhook{Title: title}, ValidateReplaced: func(previous *store.ProjectWebhookMessage) error { return saw(previous.Payload.GetTitle()) }})
+			return err
+		}},
+		{"instance", "metadata.title", "resource_id = 'i'", func(saw func(string) error) error {
+			id := "i"
+			_, err := s.UpdateInstance(ctx, &store.UpdateInstanceMessage{Workspace: "default", ResourceID: &id, Metadata: &storepb.Instance{Title: title}, ValidateReplaced: func(previous *store.InstanceMessage) error { return saw(previous.Metadata.GetTitle()) }})
+			return err
+		}},
+		{"db", "metadata.release", "instance = 'i' AND name = 'd'", func(saw func(string) error) error {
+			_, err := s.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{InstanceID: "i", DatabaseName: "d",
+				MetadataUpdates:  []func(*storepb.DatabaseMetadata){func(metadata *storepb.DatabaseMetadata) { metadata.Release = title }},
+				ValidateReplaced: func(previous *store.DatabaseMessage) error { return saw(previous.Metadata.GetRelease()) },
+			})
+			return err
+		}},
+	} {
+		t.Run(tc.table, func(t *testing.T) {
+			column, field, isJSON := strings.Cut(tc.column, ".")
+			value, set := column, column+" = 'theirs'"
+			if isJSON {
+				value, set = column+"->>'"+field+"'", column+` = '{"`+field+`": "theirs"}'`
+			}
+			theirs, err := fixture.db.BeginTx(ctx, nil)
+			require.NoError(t, err)
+			defer theirs.Rollback()
+			_, err = theirs.ExecContext(ctx, "UPDATE "+tc.table+" SET "+set+" WHERE "+tc.scope)
+			require.NoError(t, err)
+			var seen string
+			done := make(chan error, 1)
+			answer := refused
+			update := func() error {
+				return tc.update(func(previous string) error {
+					seen = previous
+					if tc.table == "instance" || tc.table == "project" {
+						// What a new row that references this one takes.
+						if _, err := fixture.db.ExecContext(ctx, "SELECT 1 FROM "+tc.table+" WHERE "+tc.scope+" FOR KEY SHARE NOWAIT"); err != nil {
+							return err
+						}
+					}
+					return answer
+				})
+			}
+			go func() { done <- update() }()
+			waitForLocked(t, fixture.db, 1)
+			require.NoError(t, theirs.Commit())
+			require.ErrorIs(t, <-done, refused)
+			require.Equal(t, "theirs", seen)
+			stored := func(scope string) string {
+				var stored string
+				require.NoError(t, fixture.db.QueryRowContext(ctx, "SELECT string_agg("+value+", ',') FROM "+tc.table+" WHERE "+scope).Scan(&stored))
+				return stored
+			}
+			require.Equal(t, "theirs", stored(tc.scope))
+
+			answer = nil
+			require.NoError(t, update())
+			require.Equal(t, title, stored(tc.scope))
+			if tc.table != "idp" {
+				require.Contains(t, stored("NOT ("+tc.scope+")"), "elsewhere")
+				require.NotContains(t, stored("NOT ("+tc.scope+")"), title)
+			}
+		})
+	}
 }

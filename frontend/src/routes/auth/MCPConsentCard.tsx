@@ -249,14 +249,9 @@ export function MCPConsentActions({
   );
 }
 
-/** The gap and label column shared by the header's facts and the body's summary. */
-export const MCP_CONSENT_FACT_CLASS = "sm:gap-6";
-export const MCP_CONSENT_FACT_COLUMN_CLASS = "sm:w-58 sm:shrink-0";
-const FACT_CLASS = MCP_CONSENT_FACT_CLASS;
-const FACT_LABEL_CLASS = cn(
-  "text-sm font-medium text-control-light",
-  MCP_CONSENT_FACT_COLUMN_CLASS
-);
+const FACT_CLASS = "sm:gap-6";
+const FACT_LABEL_CLASS =
+  "text-sm font-medium text-control-light sm:w-58 sm:shrink-0";
 
 /** A line of small print in the footer, ruled off from what is above it. */
 export const MCP_CONSENT_FOOTER_LINE_CLASS =

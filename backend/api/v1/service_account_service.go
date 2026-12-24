@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -32,11 +33,10 @@ func NewServiceAccountService(store *store.Store, profile *config.Profile) *Serv
 	}
 }
 
-// CreateServiceAccount creates a new service account.
-func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, request *v1pb.CreateServiceAccountRequest) (*v1pb.ServiceAccount, error) {
+// parentProject returns the project that parent names, or nil for the workspace.
+func (s *ServiceAccountService) parentProject(parent string) (*string, error) {
 	// Parse parent to determine workspace vs project level
 	var projectID *string
-	parent := request.Parent
 	switch {
 	case strings.HasPrefix(parent, common.ProjectNamePrefix):
 		// project-level service account: parent = "projects/{project}"
@@ -54,6 +54,15 @@ func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, reques
 
 	if projectID == nil && s.profile.SaaS {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "donot support create workload identity in workspace")
+	}
+	return projectID, nil
+}
+
+// CreateServiceAccount creates a new service account.
+func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, request *v1pb.CreateServiceAccountRequest) (*v1pb.ServiceAccount, error) {
+	projectID, err := s.parentProject(request.Parent)
+	if err != nil {
+		return nil, err
 	}
 
 	serviceAccountID := request.ServiceAccountId
@@ -233,7 +242,11 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 	}
 
 	var newServiceKey string
-	patch := &store.UpdateServiceAccountMessage{}
+	patch := &store.UpdateServiceAccountMessage{
+		ValidateReplaced: updateAsConfirmed(ctx, request.UpdateMask.Paths, func(previous *store.ServiceAccountMessage) proto.Message {
+			return convertToServiceAccount(previous)
+		}),
+	}
 
 	for _, path := range request.UpdateMask.Paths {
 		switch path {
@@ -259,7 +272,9 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 
 	updatedSA, err := s.store.UpdateServiceAccount(ctx, sa, patch)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to update service account: %v", err).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error {
+			return connect.Errorf(connect.CodeInternal, "failed to update service account: %v", err).WithCause(err)
+		})
 	}
 
 	result := convertToServiceAccount(updatedSA)

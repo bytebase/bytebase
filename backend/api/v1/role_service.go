@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -134,6 +135,9 @@ func (s *RoleService) UpdateRole(ctx context.Context, req *v1pb.UpdateRoleReques
 	}
 	if role == nil {
 		if req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			return s.CreateRole(ctx, &v1pb.CreateRoleRequest{
 				Role:   req.Role,
 				RoleId: roleID,
@@ -142,8 +146,9 @@ func (s *RoleService) UpdateRole(ctx context.Context, req *v1pb.UpdateRoleReques
 		return nil, connect.Errorf(connect.CodeNotFound, "role not found: %s", roleID)
 	}
 	patch := &store.UpdateRoleMessage{
-		ResourceID: roleID,
-		Workspace:  workspaceID,
+		ResourceID:       roleID,
+		Workspace:        workspaceID,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.RoleMessage) proto.Message { return convertToRole(previous) }),
 	}
 	for _, path := range req.UpdateMask.Paths {
 		switch path {
@@ -173,7 +178,9 @@ func (s *RoleService) UpdateRole(ctx context.Context, req *v1pb.UpdateRoleReques
 
 	roleMessage, err := s.store.UpdateRole(ctx, patch)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to update role: %v", err).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error {
+			return connect.Errorf(connect.CodeInternal, "failed to update role: %v", err).WithCause(err)
+		})
 	}
 	return convertToRole(roleMessage), nil
 }

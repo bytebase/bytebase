@@ -48,8 +48,7 @@ const journeyFourBody = `{
 
 // journeyFourResult is what the entry returns once both writes are made.
 const journeyFourResult = `Created: workload identity "` + journeyFourEmail + `" in project "hr", with the GitOps Service Agent role there. ` +
-	"A workflow signs in with that email as BYTEBASE_WORKLOAD_IDENTITY: get the workflow files with get_gitops_workflow, or on the GitOps page. " +
-	"MCP cannot change or remove a workload identity: change or remove it in the console.\n" +
+	"A workflow signs in with that email as BYTEBASE_WORKLOAD_IDENTITY: get the workflow files with get_gitops_workflow, or on the GitOps page.\n" +
 	"GitOps: https://bb.example.com/projects/hr/gitops\n" +
 	"Workload identities: https://bb.example.com/projects/hr/workload-identities"
 
@@ -140,7 +139,7 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
 	}
 	record := func() approvalCall {
-		call := approvalCall{}
+		call := approvalCall{preview: auth.IsMCPFormPreview(r.Context())}
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
@@ -234,7 +233,7 @@ func signedIdentityState(t *testing.T, s *Server, body map[string]any, askedAt t
 	t.Helper()
 	change, err := parseIdentityCreation(body)
 	require.NoError(t, err)
-	require.NoError(t, change.check(""))
+	require.NoError(t, change.check())
 	change.fill()
 	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
 	form, err := identityForm(alice, change, "")
@@ -285,6 +284,7 @@ func TestAdministerIdentityCreatesJourneyFoursIdentityWithItsRole(t *testing.T) 
 	require.Equal(t, &auth.MCPConfirmedDecision{
 		Procedure: v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
 		Resource:  "workloadIdentities/" + journeyFourEmail,
+		Actions:   []auth.MCPAction{auth.MCPActionManageServiceAccounts},
 	}, creations[0].confirmed)
 
 	require.Len(t, grants, 1)
@@ -298,7 +298,7 @@ func TestAdministerIdentityCreatesJourneyFoursIdentityWithItsRole(t *testing.T) 
 			"etag": "`+journeyFourEtag+`"
 		}
 	}`, jsonString(t, grants[0].body), "the grant adds the identity and keeps every stored binding, with the etag it read")
-	require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.ProjectServiceSetIamPolicyProcedure, Resource: "projects/hr"}, grants[0].confirmed)
+	require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.ProjectServiceSetIamPolicyProcedure, Resource: "projects/hr", Actions: []auth.MCPAction{auth.MCPActionManageServiceAccounts}}, grants[0].confirmed)
 
 	require.Equal(t, journeyFourResult, resultText(t, res))
 	output, err := json.Marshal(res.StructuredContent)
@@ -394,6 +394,42 @@ func TestReadIdentityRepositoryNamesTheRepositoryAndItsIDs(t *testing.T) {
 	}
 }
 
+func TestAdministerIdentityLeavesTheRestToTheGeneralForm(t *testing.T) {
+	for name, edit := range map[string]func(request, config map[string]any){
+		"another provider": func(_, config map[string]any) { config["providerType"] = "OIDC" },
+		"no provider":      func(_, config map[string]any) { delete(config, "providerType") },
+		"another issuer": func(_, config map[string]any) {
+			config["issuerUrl"] = "https://ghe.example.com/_services/token"
+		},
+		"GitHub's issuer on GitLab": func(_, config map[string]any) {
+			config["providerType"], config["subjectPattern"], config["issuerUrl"] = "GITLAB", "project_path:acme/deploy:*", "https://token.actions.githubusercontent.com"
+		},
+		"a key URL": func(_, config map[string]any) { config["jwksUrl"] = "https://keys.example.com/jwks" },
+		"an email": func(request, _ map[string]any) {
+			request["workloadIdentity"].(map[string]any)["email"] = journeyFourEmail
+		},
+		"another audience":     func(_, config map[string]any) { config["allowedAudiences"] = []any{"sts.amazonaws.com"} },
+		"a second audience":    func(_, config map[string]any) { config["allowedAudiences"] = []any{"bytebase", "sts.amazonaws.com"} },
+		"a workspace identity": func(request, _ map[string]any) { request["parent"] = "workspaces/ws-test" },
+		"every project":        func(request, _ map[string]any) { request["parent"] = "projects/-" },
+		"a branch pattern": func(_, config map[string]any) {
+			config["subjectPattern"] = "repo:example-org/hr-migrations:ref:refs/heads/main"
+		},
+		"every repository": func(_, config map[string]any) { config["subjectPattern"] = "repo:example-org/*" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newIdentityMock()
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, session := connectToIdentityServer(t, mock, newTestServerStore(), &mcp.ClientOptions{ElicitationHandler: user.handle})
+			body := identityBody(t, edit)
+			res := callAdminister(t, session, identityParams(body))
+			creations, grants, _ := mock.calls()
+			requireHandedOver(t, res, user, creations, body)
+			require.Empty(t, grants, "no role is granted")
+		})
+	}
+}
+
 func TestAdministerIdentityRefusesBeforeAsking(t *testing.T) {
 	for name, tc := range map[string]struct {
 		edit func(request, config map[string]any)
@@ -402,26 +438,6 @@ func TestAdministerIdentityRefusesBeforeAsking(t *testing.T) {
 		// shares.
 		words string
 	}{
-		"another provider": {func(_, config map[string]any) { config["providerType"] = "OIDC" }, "UNSUPPORTED_CHANGE", "creates identities for GitHub Actions and GitLab CI"},
-		"no provider":      {func(_, config map[string]any) { delete(config, "providerType") }, "UNSUPPORTED_CHANGE", "creates identities for GitHub Actions and GitLab CI"},
-		"another issuer": {func(_, config map[string]any) {
-			config["issuerUrl"] = "https://ghe.example.com/_services/token"
-		}, "UNSUPPORTED_CHANGE", "the issuer administer_workspace sets"},
-		"GitHub's issuer on GitLab": {func(_, config map[string]any) {
-			config["providerType"], config["subjectPattern"], config["issuerUrl"] = "GITLAB", "project_path:acme/deploy:*", "https://token.actions.githubusercontent.com"
-		}, "UNSUPPORTED_CHANGE", "the issuer administer_workspace sets for GITLAB"},
-		"a key URL": {func(_, config map[string]any) { config["jwksUrl"] = "https://keys.example.com/jwks" }, "FIELD_NOT_SUPPORTED", ""},
-		"an email": {func(request, _ map[string]any) {
-			request["workloadIdentity"].(map[string]any)["email"] = journeyFourEmail
-		}, "FIELD_NOT_SUPPORTED", ""},
-		"another audience":     {func(_, config map[string]any) { config["allowedAudiences"] = []any{"sts.amazonaws.com"} }, "UNSUPPORTED_CHANGE", "sets the audience"},
-		"a second audience":    {func(_, config map[string]any) { config["allowedAudiences"] = []any{"bytebase", "sts.amazonaws.com"} }, "UNSUPPORTED_CHANGE", "sets the audience"},
-		"a workspace identity": {func(request, _ map[string]any) { request["parent"] = "workspaces/ws-test" }, "UNSUPPORTED_CHANGE", "creates a workload identity in a project"},
-		"every project":        {func(request, _ map[string]any) { request["parent"] = "projects/-" }, "UNSUPPORTED_CHANGE", "creates a workload identity in a project"},
-		"a branch pattern": {func(_, config map[string]any) {
-			config["subjectPattern"] = "repo:example-org/hr-migrations:ref:refs/heads/main"
-		}, "UNSUPPORTED_CHANGE", "does not name one repository with every job in it"},
-		"every repository": {func(_, config map[string]any) { config["subjectPattern"] = "repo:example-org/*" }, "UNSUPPORTED_CHANGE", "does not name one repository with every job in it"},
 		"a path too long to fit": {func(_, config map[string]any) {
 			config["subjectPattern"] = "repo:" + strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100) + ":*"
 		}, "CHANGE_TOO_LONG", "this workload identity needs 5 lines"},
@@ -806,8 +822,7 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 			text := resultText(t, res)
 			require.True(t, strings.HasPrefix(text, `Created workload identity "`+journeyFourEmail+`" in project "hr", but Bytebase did not grant it the GitOps Service Agent role: `), text)
 			require.Contains(t, text, tc.reason)
-			require.Contains(t, text, "It can sign in, and it does not have that role until it is granted signed in to the console. "+
-				"MCP cannot change or remove a workload identity: change or remove it in the console.")
+			require.Contains(t, text, "It can sign in, and it does not have that role until it is granted signed in to the console.")
 			require.True(t, strings.HasSuffix(text, "\nMembers: https://bb.example.com/projects/hr/members\n"+
 				"Workload identities: https://bb.example.com/projects/hr/workload-identities"), text)
 			output, err := json.Marshal(res.StructuredContent)
@@ -895,8 +910,7 @@ func TestAdministerIdentityReadsBackAGrantThatDidNotFinish(t *testing.T) {
 				return
 			}
 			require.True(t, strings.HasPrefix(text, tc.wantPrefix), text)
-			require.Contains(t, text, ". It can sign in. If the members page does not list it with that role, grant the role there, signed in to the console. "+
-				"MCP cannot change or remove a workload identity: change or remove it in the console.")
+			require.Contains(t, text, ". It can sign in. If the members page does not list it with that role, grant the role there, signed in to the console.")
 			require.True(t, strings.HasSuffix(text, "\nMembers: https://bb.example.com/projects/hr/members\n"+
 				"Workload identities: https://bb.example.com/projects/hr/workload-identities"), text)
 			output, err := json.Marshal(res.StructuredContent)

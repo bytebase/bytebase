@@ -67,7 +67,7 @@ func (m *maskingMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_SemanticType{SemanticType: &v1pb.SemanticTypeSetting{Types: m.types}}}})
 		_, _ = w.Write(body)
 	case v1connect.OrgPolicyServiceUpdatePolicyProcedure:
-		call := approvalCall{}
+		call := approvalCall{preview: auth.IsMCPFormPreview(r.Context())}
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
@@ -127,7 +127,7 @@ func connectToMaskingServer(t *testing.T, mock *maskingMock, opts *mcp.ClientOpt
 
 func signedMaskingState(t *testing.T, s *Server, stored []*v1pb.MaskingRulePolicy_MaskingRule, body map[string]any, askedAt time.Time) string {
 	t.Helper()
-	change, err := parseMaskingRulesChange(body, "ws-test", "")
+	change, err := parseMaskingRulesChange(body, "ws-test")
 	require.NoError(t, err)
 	types := semanticTypesFromSetting(nil)
 	diff, err := diffMaskingRules(stored, change.request.GetPolicy().GetMaskingRulePolicy().GetRules(), types, "")
@@ -231,7 +231,7 @@ func TestAdministerMaskingRulesAsksForTheJourneyRuleOnAWorkspaceWithNone(t *test
 	calls := mock.calls()
 	require.Len(t, calls, 1)
 	require.Equal(t, body, calls[0].body)
-	require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, Resource: maskingPolicyName}, calls[0].confirmed)
+	require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, Resource: maskingPolicyName, Actions: []auth.MCPAction{auth.MCPActionManageDataPolicies}}, calls[0].confirmed)
 	output, err := json.Marshal(res.StructuredContent)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"operationId":"OrgPolicyService/UpdatePolicy","changed":true,
@@ -617,7 +617,7 @@ func TestMaskingFormDisambiguatesCollidingScopesAndTypeLabels(t *testing.T) {
 	require.Contains(t, unwrapMessage(form.description), "1. untitled (kept), Full mask: "+conditionText(first))
 }
 
-func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
+func TestAdministerMaskingRulesLeavesTheRestToTheGeneralForm(t *testing.T) {
 	prod := algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))
 	withPolicy := func(fn func(*v1pb.UpdatePolicyRequest)) *v1pb.UpdatePolicyRequest {
 		r := maskingRequest(true, proto.CloneOf(prod))
@@ -628,6 +628,39 @@ func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
 	described.Condition.Description = "set through the API"
 	located := algMaskingRule("r9", "Stored", `resource.environment_id == "test"`, fullMaskAlg(""))
 	located.Condition.Location = "set through the API"
+	for name, tc := range map[string]struct {
+		stored  []*v1pb.MaskingRulePolicy_MaskingRule
+		request *v1pb.UpdatePolicyRequest
+	}{
+		"another policy":               {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/masking_exemption" })},
+		"another workspace":            {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-other/policies/masking_rule" })},
+		"policy type in capitals":      {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/MASKING_RULE" })},
+		"another policy type":          {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Type = v1pb.PolicyType_MASKING_EXEMPTION })},
+		"inherit from parent":          {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.InheritFromParent = true })},
+		"condition description":        {request: maskingRequest(true, described)},
+		"stored condition description": {stored: []*v1pb.MaskingRulePolicy_MaskingRule{described}, request: maskingRequest(true, prod)},
+		"condition location":           {request: maskingRequest(true, located)},
+		"stored condition location":    {stored: []*v1pb.MaskingRulePolicy_MaskingRule{located}, request: maskingRequest(true, prod)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &maskingMock{}
+			mock.setStored(tc.stored...)
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
+			body := maskingBody(t, tc.request)
+			res := callAdminister(t, session, maskingParams(body))
+			requireHandedOver(t, res, user, mock.calls(), body)
+		})
+	}
+}
+
+func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
+	prod := algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))
+	withPolicy := func(fn func(*v1pb.UpdatePolicyRequest)) *v1pb.UpdatePolicyRequest {
+		r := maskingRequest(true, proto.CloneOf(prod))
+		fn(r)
+		return r
+	}
 	bothSet := algMaskingRule("r1", "Both", `resource.environment_id == "prod"`, fullMaskAlg(""))
 	bothSet.SemanticType = "bb.default" //nolint:staticcheck // tests rejecting both algorithm and legacy semantic_type
 
@@ -641,17 +674,8 @@ func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
 		request *v1pb.UpdatePolicyRequest
 		want    string
 	}{
-		"another policy":                      {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/masking_exemption" }), want: "UNSUPPORTED_CHANGE"},
-		"another workspace":                   {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-other/policies/masking_rule" }), want: "UNSUPPORTED_CHANGE"},
-		"policy type in capitals":             {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/MASKING_RULE" }), want: "UNSUPPORTED_CHANGE"},
-		"another policy type":                 {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Type = v1pb.PolicyType_MASKING_EXEMPTION }), want: "UNSUPPORTED_CHANGE"},
 		"no rule list":                        {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Policy = nil }), want: "no policy.maskingRulePolicy"},
 		"another update mask":                 {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.UpdateMask.Paths = []string{"enforce"} }), want: "updateMask"},
-		"inherit from parent":                 {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.InheritFromParent = true }), want: "policy.inherit_from_parent"},
-		"condition description":               {request: maskingRequest(true, described), want: "policy.masking_rule_policy.rules.condition.description"},
-		"stored condition description":        {stored: []*v1pb.MaskingRulePolicy_MaskingRule{described}, request: maskingRequest(true, prod), want: "a stored masking rule sets policy.masking_rule_policy.rules.condition.description"},
-		"condition location":                  {request: maskingRequest(true, located), want: "policy.masking_rule_policy.rules.condition.location"},
-		"stored condition location":           {stored: []*v1pb.MaskingRulePolicy_MaskingRule{located}, request: maskingRequest(true, prod), want: "a stored masking rule sets policy.masking_rule_policy.rules.condition.location"},
 		"no id":                               {request: maskingRequest(true, algMaskingRule("", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))), want: "rule 1 has no id"},
 		"duplicate id":                        {request: maskingRequest(true, prod, algMaskingRule("r1", "Test", `resource.environment_id == "test"`, fullMaskAlg(""))), want: "two rules have the id"},
 		"kept rule with new id":               {stored: []*v1pb.MaskingRulePolicy_MaskingRule{prod}, request: maskingRequest(true, algMaskingRule("r2", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))), want: "the stored rule for that condition has the id"},
@@ -1082,7 +1106,7 @@ func TestAdministerMaskingRulesRequestNormalizationAndFieldClassification(t *tes
 			if mask != nil {
 				body[key] = mask
 			}
-			change, err := parseMaskingRulesChange(body, "ws-test", "")
+			change, err := parseMaskingRulesChange(body, "ws-test")
 			require.NoError(t, err, "%s: %v", key, mask)
 			require.Equal(t, []string{"masking_rule_policy"}, change.request.GetUpdateMask().GetPaths())
 		}
@@ -1091,7 +1115,7 @@ func TestAdministerMaskingRulesRequestNormalizationAndFieldClassification(t *tes
 	req := maskingRequest(true, algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg("")))
 	req.Policy.Enforce = true
 	req.Policy.ResourceType = v1pb.PolicyResourceType_WORKSPACE
-	_, err := parseMaskingRulesChange(maskingBody(t, req), "ws-test", "")
+	_, err := parseMaskingRulesChange(maskingBody(t, req), "ws-test")
 	require.NoError(t, err)
 
 	requireEveryFieldClassified(t, (&v1pb.UpdatePolicyRequest{}).ProtoReflect().Descriptor(), "", maskingRequestFields, map[string]bool{

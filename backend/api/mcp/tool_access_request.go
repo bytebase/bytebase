@@ -11,6 +11,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/review"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -36,7 +37,7 @@ type RequestAccessGrantOutput struct {
 	Link          string `json:"link"`
 }
 
-const requestAccessGrantDescription = `Request an access grant: time-boxed permission to run one read-only statement on one Bytebase database, optionally with results unmasked or exported. A person approves the request in Bytebase before it takes effect.
+const requestAccessGrantDescription = `Request an access grant: time-boxed permission to run one read-only statement on one Bytebase database, optionally with results unmasked or exported. A person approves the request in Bytebase before it takes effect. Where no approval rule sends it to a person, the user confirms it in this client and it applies at once.
 
 | Parameter     | Required | Description |
 |---------------|----------|-------------|
@@ -61,7 +62,7 @@ func (s *Server) registerRequestAccessGrantTool() {
 	}, s.handleRequestAccessGrant)
 }
 
-func (s *Server) handleRequestAccessGrant(ctx context.Context, _ *mcp.CallToolRequest, input RequestAccessGrantInput) (*mcp.CallToolResult, any, error) {
+func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallToolRequest, input RequestAccessGrantInput) (*mcp.CallToolResult, any, error) {
 	if input.DurationHours < 1 {
 		return formatToolError(&toolError{
 			Code:       "INVALID_ARGUMENT",
@@ -77,16 +78,31 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, _ *mcp.CallToolRe
 	if err := s.readResource(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, input.Database, "get databases", "bb.databases.get", &database); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	resp, err := s.apiRequest(ctx, v1connect.AccessGrantServiceCreateAccessGrantProcedure, accessGrantBody(database.Project, input))
+	request, err := decodeOperation(v1connect.AccessGrantServiceCreateAccessGrantProcedure, accessGrantBody(database.Project, input))
 	if err != nil {
-		return formatToolError(errors.Wrapf(err, "failed to request access to %s", input.Database)), nil, nil
+		return formatToolError(err), nil, nil
+	}
+	const notRequested = "no access was requested"
+	resp, _, ended, err := s.sendAsking(ctx, req, v1connect.AccessGrantServiceCreateAccessGrantProcedure, request,
+		creationSubject{tool: "request_access_grant", nothing: notRequested},
+		unaskedWrite{
+			tool:      "request_access_grant",
+			notDone:   notRequested,
+			inConsole: "request the access signed in to the Bytebase console: " + s.consoleLink(ctx, ""),
+		})
+	if err != nil {
+		return formatToolError(err), nil, nil
+	}
+	if ended != nil {
+		return ended, nil, nil
 	}
 	if err := checkAPIResponse(resp, "request access grants", "bb.accessGrants.create"); err != nil {
 		return formatToolError(err), nil, nil
 	}
 	var grant struct {
-		Name  string `json:"name"`
-		Issue string `json:"issue"`
+		Name   string `json:"name"`
+		Issue  string `json:"issue"`
+		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(resp.Body, &grant); err != nil {
 		return formatToolError(errors.Wrapf(err, "requested access to %s, but the response could not be read", input.Database)), nil, nil
@@ -97,6 +113,11 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, _ *mcp.CallToolRe
 		Issue:         grant.Issue,
 		DurationHours: input.DurationHours,
 		Link:          link,
+	}
+	if grant.Status == v1pb.AccessGrant_ACTIVE.String() {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
+			"Granted %s: %s for %s. It applies now, since no approval rule sends it to a person.\nIssue: %s\n%s",
+			grant.Name, describeRequestedAccess(input), hours(input.DurationHours), link, useNow(input.Export))}}}, output, nil
 	}
 	approval, next := "A person approves it in Bytebase before it takes effect.", useAfterApproval(input.Export)
 	if step := s.unapprovableStep(ctx, grant.Issue); step != nil {
@@ -138,10 +159,18 @@ func wayAroundUnapprovableStep(unmask bool) string {
 // useAfterApproval says how to run the statement once the grant applies. Only
 // SQLService/Export uses a grant's export, and query_database caps its rows.
 func useAfterApproval(export bool) string {
+	return "Once it is approved, " + useGrant(export)
+}
+
+func useNow(export bool) string {
+	return "To use it, " + useGrant(export)
+}
+
+func useGrant(export bool) string {
 	if export {
-		return fmt.Sprintf(`Once it is approved, pass the statement unchanged, with the same schema and container, to call_api(operationId="SQLService/Export") to export the results, or to query_database to read up to %d rows.`, maxQueryLimit)
+		return fmt.Sprintf(`pass the statement unchanged, with the same schema and container, to call_api(operationId="SQLService/Export") to export the results, or to query_database to read up to %d rows.`, maxQueryLimit)
 	}
-	return "Once it is approved, rerun the statement unchanged with query_database, with the same schema and container."
+	return "rerun the statement unchanged with query_database, with the same schema and container."
 }
 
 func hours(n int32) string {

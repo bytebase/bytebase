@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -42,6 +43,18 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
+	}
+	if mcpSession(ctx) && action != review.ActionRequest {
+		issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectIDs: []string{projectID}, UID: &issueUID})
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
+		}
+		// The workflow answers for a missing issue.
+		if issue != nil {
+			if err := refuseUnconfirmedMCPIssueType(ctx, issue.Type); err != nil {
+				return nil, err
+			}
+		}
 	}
 	result, err := s.reviewWorkflow.ReviewIssue(ctx, review.IssueInput{
 		Workspace:           common.GetWorkspaceIDFromContext(ctx),
@@ -124,6 +137,29 @@ func confirmedUpdateTime(ctx context.Context) *time.Time {
 		return nil
 	}
 	return &confirmed.IssueUpdateTime
+}
+
+// refuseUnconfirmedMCPIssueType refuses an MCP decision whose confirmation does
+// not cover issueType. The gate sees only the issue's name, so it accepts either
+// action.
+func refuseUnconfirmedMCPIssueType(ctx context.Context, issueType storepb.Issue_Type) error {
+	if !mcpSession(ctx) {
+		return nil
+	}
+	var action auth.MCPAction
+	switch issueType {
+	case storepb.Issue_DATABASE_CHANGE:
+		action = auth.MCPActionDecideChanges
+	case storepb.Issue_ACCESS_GRANT, storepb.Issue_ROLE_GRANT:
+		action = auth.MCPActionDecideAccessRequests
+	default:
+	}
+	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
+	if ok && action != "" && slices.Contains(confirmed.Actions, action) {
+		return nil
+	}
+	return permissionDeniedError(ctx, errors.New(
+		"an MCP session may not decide this issue: the user's confirmation does not cover an issue of this type. Use the decide_issue tool, which asks the user to confirm"))
 }
 
 func mapReviewError(ctx context.Context, err error, action review.Action) error {

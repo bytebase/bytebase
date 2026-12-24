@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -141,6 +142,9 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 	identityProviderMessage, err := s.getIdentityProviderMessage(ctx, req.IdentityProvider.Name)
 	if err != nil {
 		if req.AllowMissing && connect.CodeOf(err) == connect.CodeNotFound {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			id, err := common.GetIdentityProviderID(req.IdentityProvider.Name)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -157,6 +161,9 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 	domain := identityProviderMessage.Domain
 	patch := &store.UpdateIdentityProviderMessage{
 		ResourceID: identityProviderMessage.ResourceID,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.IdentityProviderMessage) proto.Message {
+			return convertToIdentityProvider(previous)
+		}),
 	}
 	for _, path := range req.UpdateMask.Paths {
 		switch path {
@@ -211,7 +218,7 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 
 	identityProviderMessage, err = s.store.UpdateIdentityProvider(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 	identityProvider := convertToIdentityProvider(identityProviderMessage)
 	return identityProvider, nil

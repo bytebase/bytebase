@@ -17,6 +17,9 @@ import (
 // UpdateDBSchemaMessage is the message for updating db schema.
 type UpdateDBSchemaMessage struct {
 	Config *storepb.DatabaseConfig
+	// ValidateReplaced, when set, runs inside the write transaction against the
+	// locked config. An error it returns fails the write.
+	ValidateReplaced func(previous *storepb.DatabaseConfig) error
 }
 
 type FindDBSchemaMessage struct {
@@ -219,31 +222,96 @@ func (s *Store) UpdateDBSchema(ctx context.Context, instanceID, databaseName str
 		return errors.Wrapf(err, "failed to build sql")
 	}
 
-	err = s.withDatabaseWrite(ctx, instanceID, databaseName, func(tx *sql.Tx) error {
+	return s.withDatabaseWrite(ctx, instanceID, databaseName, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "SELECT 1 FROM db_schema WHERE instance = $1 AND db_name = $2 FOR UPDATE", instanceID, databaseName)
 		return err
 	}, func(tx *sql.Tx, _ *databaseOwnership) error {
+		if patch.ValidateReplaced != nil {
+			var config []byte
+			if err := tx.QueryRowContext(ctx, "SELECT config FROM db_schema WHERE instance = $1 AND db_name = $2", instanceID, databaseName).Scan(&config); err != nil {
+				return errors.Wrapf(err, "failed to read the stored config")
+			}
+			previous := &storepb.DatabaseConfig{}
+			if err := common.ProtojsonUnmarshaler.Unmarshal(config, previous); err != nil {
+				return errors.Wrapf(err, "failed to unmarshal the stored config")
+			}
+			if err := patch.ValidateReplaced(previous); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx, query, args...)
 		return err
 	})
-	if err != nil {
-		return err
-	}
+}
 
-	return nil
+// ListDBSchemas returns the synced schemas of databases, without their dumps. A
+// database that has never synced has none.
+func (s *Store) ListDBSchemas(ctx context.Context, workspace string, databases []DatabaseKey) (map[DatabaseKey]*DatabaseMetadata, error) {
+	if len(databases) == 0 {
+		return nil, nil
+	}
+	instanceIDs, names := make([]string, 0, len(databases)), make([]string, 0, len(databases))
+	for _, key := range databases {
+		instanceIDs, names = append(instanceIDs, key.InstanceID), append(names, key.DatabaseName)
+	}
+	list, err := s.ListInstances(ctx, &FindInstanceMessage{Workspace: workspace, ResourceIDs: &instanceIDs, ShowDeleted: true})
+	if err != nil {
+		return nil, err
+	}
+	instances := map[string]*InstanceMessage{}
+	for _, instance := range list {
+		instances[instance.ResourceID] = instance
+	}
+	query, args, err := qb.Q().Space(`
+		SELECT db_schema.instance, db_schema.db_name, db_schema.metadata, db_schema.config
+		FROM db_schema
+		JOIN instance ON instance.resource_id = db_schema.instance
+		WHERE instance.workspace = ?
+			AND (db_schema.instance, db_schema.db_name) IN (SELECT * FROM unnest(?::TEXT[], ?::TEXT[]))`,
+		workspace, instanceIDs, names).ToSQL()
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to build sql")
+	}
+	rows, err := s.GetDB().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	schemas := map[DatabaseKey]*DatabaseMetadata{}
+	for rows.Next() {
+		var key DatabaseKey
+		var metadata, config []byte
+		if err := rows.Scan(&key.InstanceID, &key.DatabaseName, &metadata, &config); err != nil {
+			return nil, err
+		}
+		instance := instances[key.InstanceID]
+		if instance == nil {
+			continue
+		}
+		dbMetadata, err := newDatabaseMetadataOf(metadata, nil, config, instance)
+		if err != nil {
+			return nil, err
+		}
+		schemas[key] = dbMetadata
+	}
+	return schemas, rows.Err()
 }
 
 func (s *Store) convertMetadataAndConfig(ctx context.Context, metadata, schema, config []byte, workspaceID string, instanceID string) (*DatabaseMetadata, error) {
+	instance, err := s.GetInstance(ctx, &FindInstanceMessage{Workspace: workspaceID, ResourceID: &instanceID})
+	if err != nil {
+		return nil, err
+	}
+	return newDatabaseMetadataOf(metadata, schema, config, instance)
+}
+
+func newDatabaseMetadataOf(metadata, schema, config []byte, instance *InstanceMessage) (*DatabaseMetadata, error) {
 	var databaseSchema metadatapb.DatabaseSchemaMetadata
 	var databaseConfig storepb.DatabaseConfig
 	if err := common.ProtojsonUnmarshaler.Unmarshal(metadata, &databaseSchema); err != nil {
 		return nil, err
 	}
 	if err := common.ProtojsonUnmarshaler.Unmarshal(config, &databaseConfig); err != nil {
-		return nil, err
-	}
-	instance, err := s.GetInstance(ctx, &FindInstanceMessage{Workspace: workspaceID, ResourceID: &instanceID})
-	if err != nil {
 		return nil, err
 	}
 	dbMetadata := NewDatabaseMetadata(&databaseSchema, schema, &databaseConfig, instance.Metadata.GetEngine(), IsObjectCaseSensitive(instance))

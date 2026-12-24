@@ -2954,9 +2954,9 @@
           "policy-label": "Chính sách không gian làm việc",
           "title": "Truy cập MCP đang tắt"
         },
-        "full-list": "Danh sách đầy đủ",
-        "full-list-all": "Tất cả {{total}} khả năng",
-        "full-list-some": "{{count}} trên {{total}} khả năng",
+        "full-list": "Khả năng",
+        "full-list-all": "Tất cả {{total}}",
+        "full-list-some": "{{count}} trên {{total}}",
         "permission": {
           "label": "Quyền",
           "read-only": {
@@ -2972,17 +2972,9 @@
           "all": "Tất cả dự án khả dụng",
           "none-picked": "Chọn ít nhất một dự án",
           "switch": "Tất cả dự án khả dụng",
-          "switch-off": "Chỉ các dự án bạn chọn. Cài đặt không gian làm việc không bị giới hạn.",
+          "switch-off": "Chỉ các dự án bạn chọn. Cài đặt không gian làm việc, người dùng và vai trò không bị giới hạn.",
           "switch-on": "Bao gồm cả các dự án bạn có thể truy cập sau này."
         },
-        "summary": {
-          "changes": "Thay đổi và phê duyệt",
-          "databases": "Truy cập cơ sở dữ liệu",
-          "title": "Những gì được phép",
-          "workspace": "Quản trị workspace"
-        },
-        "title": "Phiên này có thể",
-        "title-refused": "Phiên này không thể",
         "undisclosed": {
           "line": {
             "nothing-approved": "Chưa có gì được phê duyệt và chưa có gì được kết nối"
@@ -3001,7 +2993,7 @@
           }
         },
         "unverified": "Bytebase không thể xác nhận yêu cầu này đến từ {{clientName}}. Nếu bạn không khởi tạo nó, hãy chọn Hủy.",
-        "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
+        "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật, kể cả với người dùng, vai trò và cách đăng nhập. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi và triển khai sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
       },
       "title": "Kết nối {{clientName}} với Bytebase",
       "workspace-label": "Workspace"
@@ -4324,32 +4316,56 @@
         "example": "Liệt kê tất cả các dự án trong phiên bản Bytebase của tôi"
       },
       "ladder": {
+        "count": "Cho phép {{allowed}} trên {{total}}",
         "disabled": "Không cho phép gì; không phiên MCP nào có thể kết nối.",
         "docs-link": "Mỗi khả năng bao gồm những gì",
         "floor": {
-          "text": "Thay đổi chính sách truy cập MCP, tạo khóa tài khoản dịch vụ, đổi mật khẩu, email hoặc MFA của người dùng, hiển thị bí mật đã lưu, mở phiên chế độ Admin, đọc hoặc xuất nhật ký kiểm toán, hoặc đọc lịch sử truy vấn của người dùng khác"
+          "text": "Thay đổi chính sách truy cập MCP, đăng nhập hoặc đổi mật khẩu, email hay MFA của người dùng, kết thúc phiên của bạn, rời hoặc xóa workspace, mở phiên chế độ Admin, dùng trò chuyện AI, thay đổi thanh toán, hoặc hiển thị bí mật đã lưu bên ngoài nhật ký kiểm toán",
+          "title": "Không bao giờ được phép qua MCP"
         },
-        "heading": "Chính sách này cho phép",
-        "heading-refused": "Chính sách này không cho phép",
+        "group": {
+          "changes": "Thay đổi và phê duyệt",
+          "databases": "Truy cập cơ sở dữ liệu",
+          "workspace": "Quản trị workspace"
+        },
+        "heading": "Những gì chính sách này cho phép",
         "mark": {
           "allowed": "Được phép",
           "refused": "Không được phép"
         },
         "row": {
+          "accounts": {
+            "title": "Quản lý tài khoản dịch vụ và workload identity"
+          },
           "approve": {
             "title": "Phê duyệt hoặc từ chối Issue"
           },
+          "change-policies": {
+            "title": "Quản lý chính sách thay đổi cơ sở dữ liệu: quy tắc phê duyệt, SQL review, triển khai và môi trường"
+          },
+          "connected-services": {
+            "title": "Quản lý dịch vụ đã kết nối: AI, ứng dụng trò chuyện, email và xuất dữ liệu"
+          },
+          "custom-roles": {
+            "title": "Tạo, sửa và xóa vai trò tùy chỉnh"
+          },
           "data-access": {
             "title": "Quản lý quyền truy cập dữ liệu: các lượt cấp quyền truy cập và miễn trừ che giấu"
+          },
+          "data-policies": {
+            "title": "Quản lý chính sách truy cập dữ liệu: che giấu, giới hạn truy vấn, và quy tắc phê duyệt yêu cầu truy cập và vai trò"
+          },
+          "databases": {
+            "title": "Quản lý cơ sở dữ liệu và nhóm cơ sở dữ liệu"
           },
           "export": {
             "title": "Xuất kết quả truy vấn"
           },
           "instances": {
-            "title": "Thêm và đồng bộ phiên bản và cơ sở dữ liệu"
+            "title": "Quản lý phiên bản"
           },
-          "policies": {
-            "title": "Thay đổi chính sách: quy tắc phê duyệt, quy tắc che giấu và cài đặt cấp quyền truy cập"
+          "projects": {
+            "title": "Quản lý dự án"
           },
           "propose": {
             "title": "Đề xuất và triển khai thay đổi cơ sở dữ liệu"
@@ -4360,11 +4376,14 @@
           "read-databases": {
             "title": "Đọc lược đồ và dữ liệu cơ sở dữ liệu"
           },
+          "read-history": {
+            "title": "Đọc nhật ký kiểm toán và truy vấn của người dùng khác"
+          },
           "read-policies": {
-            "title": "Đọc thành viên, vai trò và chính sách"
+            "title": "Đọc người dùng, tài khoản, vai trò, chính sách và cài đặt"
           },
           "read-workspace": {
-            "title": "Đọc dự án, phiên bản và cơ sở dữ liệu"
+            "title": "Đọc dự án, phiên bản, cơ sở dữ liệu và gói của workspace"
           },
           "run-statements": {
             "title": "Chạy câu lệnh DML và DDL"
@@ -4372,13 +4391,19 @@
           "saved-queries": {
             "title": "Quản lý truy vấn đã lưu"
           },
-          "workload-identities": {
-            "title": "Tạo workload identity cho GitOps"
+          "sign-in": {
+            "title": "Quản lý đăng nhập: nhà cung cấp, quy tắc và đồng bộ thư mục"
+          },
+          "users": {
+            "title": "Quản lý người dùng, nhóm và phân công vai trò"
+          },
+          "workspace-settings": {
+            "title": "Quản lý cài đặt workspace"
           }
         },
         "summary": {
-          "read-only": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, thành viên, vai trò và chính sách; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được gì",
-          "read-write": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, thành viên, vai trò và chính sách; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, quản lý quyền truy cập dữ liệu và truy vấn đã lưu, thêm phiên bản, tạo workload identity và thay đổi chính sách"
+          "read-only": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, nhật ký kiểm toán, người dùng, vai trò, chính sách và cài đặt; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được kết quả truy vấn",
+          "read-write": "Đọc mọi thứ chế độ chỉ đọc đọc được; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, và quản lý quyền truy cập dữ liệu, truy vấn đã lưu, phiên bản, cơ sở dữ liệu, dự án, người dùng, vai trò, đăng nhập, cài đặt và chính sách"
         },
         "tier": {
           "read": "đọc",

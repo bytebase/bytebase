@@ -390,7 +390,7 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolReq
 			Suggestion: "call the tool again to ask the user about the exemptions as they are now",
 		}), nil, nil
 	}
-	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy})
+	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy, Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}})
 	resp, err := s.apiRequest(confirmedCtx, write.confirmedProcedure(), body)
 	if err != nil {
 		return formatToolError(errors.Wrapf(err, "failed to update %s", write.policy)), nil, nil

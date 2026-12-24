@@ -82,9 +82,9 @@ func (*maskingRulesChange) requiredFeature() v1pb.PlanFeature {
 
 func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	link := s.consoleLink(ctx, "global-masking")
-	change, err := parseMaskingRulesChange(input.Body, getWorkspaceID(ctx), link)
+	change, err := parseMaskingRulesChange(input.Body, getWorkspaceID(ctx))
 	if err != nil {
-		return formatToolError(err), nil, nil
+		return s.administerUncovered(ctx, req, v1connect.OrgPolicyServiceUpdatePolicyProcedure, input, err)
 	}
 	unasked := unaskedWrite{tool: "administer_workspace", notDone: "the masking rules were not changed", inConsole: "change them signed in to the Bytebase console: " + link}
 	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
@@ -107,7 +107,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	}
 	diff, err := diffMaskingRules(stored, change.request.GetPolicy().GetMaskingRulePolicy().GetRules(), types, link)
 	if err != nil {
-		return formatToolError(err), nil, nil
+		return s.administerUncovered(ctx, req, v1connect.OrgPolicyServiceUpdatePolicyProcedure, input, err)
 	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the masking rules as they are stored.\nMasking rules: " + link
@@ -121,7 +121,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, unasked, "the masking rules, the semantic types or this request"); result != nil {
 		return result, nil, nil
 	}
-	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: change.confirmedProcedure(), Resource: change.confirmedResource()})
+	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: change.confirmedProcedure(), Resource: change.confirmedResource(), Actions: []auth.MCPAction{auth.MCPActionManageDataPolicies}})
 	body, err := protojson.Marshal(change.request)
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
@@ -137,7 +137,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link}, nil
 }
 
-func parseMaskingRulesChange(body map[string]any, workspace, link string) (*maskingRulesChange, error) {
+func parseMaskingRulesChange(body map[string]any, workspace string) (*maskingRulesChange, error) {
 	body = maps.Clone(body)
 	for _, key := range []string{"updateMask", "update_mask"} {
 		if body[key] == "masking_rule_policy" {
@@ -154,11 +154,7 @@ func parseMaskingRulesChange(body map[string]any, workspace, link string) (*mask
 	}
 	want := common.WorkspacePrefix + workspace + "/" + common.PolicyNamePrefix + "masking_rule"
 	if name := request.GetPolicy().GetName(); name != want || request.GetPolicy().GetType() != v1pb.PolicyType_MASKING_RULE {
-		return nil, &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace does not change the policy %q of type %s", name, request.GetPolicy().GetType()),
-			Suggestion: "it changes this workspace's masking rules, " + want + " with type MASKING_RULE; change other policies signed in to the Bytebase console",
-		}
+		return nil, errGeneralForm
 	}
 	if request.GetPolicy().GetMaskingRulePolicy() == nil {
 		return nil, ruleInvalidErr("the request has no policy.maskingRulePolicy, so it holds no rule list", "send the whole rule list in policy.maskingRulePolicy.rules: the rules GetPolicy returns, with the user's change made")
@@ -167,12 +163,8 @@ func parseMaskingRulesChange(body map[string]any, workspace, link string) (*mask
 		return nil, ruleInvalidErr(fmt.Sprintf("the request's updateMask is %q, and the masking rules change through masking_rule_policy alone", paths), "leave updateMask out: the tool sets it")
 	}
 	request.UpdateMask = &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}}
-	if field := unlistedField(request.ProtoReflect(), "", maskingRequestFields); field != "" {
-		return nil, &toolError{
-			Code:       "FIELD_NOT_SUPPORTED",
-			Message:    fmt.Sprintf("the request sets %s, which administer_workspace does not change", field),
-			Suggestion: "send policy.name, policy.type, updateMask, allowMissing and each rule's id, condition.expression, condition.title and algorithm (or preserved legacy semanticType) only, or change the rules signed in to the Bytebase console: " + link,
-		}
+	if unlistedField(request.ProtoReflect(), "", maskingRequestFields) != "" {
+		return nil, errGeneralForm
 	}
 	if err := checkMaskingRules(request.GetPolicy().GetMaskingRulePolicy().GetRules()); err != nil {
 		return nil, err
@@ -278,7 +270,6 @@ func diffMaskingRules(stored, requested []*v1pb.MaskingRulePolicy_MaskingRule, t
 	}
 	res, err := diffOrderedRules(stored, requested, ruleDiffSpec[*v1pb.MaskingRulePolicy_MaskingRule]{
 		storedPath: maskingRulesPath, allowedFields: maskingRequestFields,
-		storedFieldKind: "masking", storedFieldListName: "the masking rules",
 		storedDupMessage:    "two stored masking rules have the condition %q, so the form could not tell which one changes",
 		requestedDupMessage: "two requested masking rules have the condition %q, and only the first could ever match",
 		link:                link, room: descriptionLines, words: masksPassed,

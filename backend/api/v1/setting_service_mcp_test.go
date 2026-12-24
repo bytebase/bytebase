@@ -2,15 +2,19 @@ package v1
 
 import (
 	"context"
+	"database/sql"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
@@ -18,6 +22,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -348,4 +353,273 @@ func TestUpdateMCPSettingProjectScope(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, v1pb.MCPSetting_ALL_PROJECTS, got.ProjectScope)
 	require.Empty(t, got.AllowedProjects)
+}
+
+func TestListSettingsForMCPSessions(t *testing.T) {
+	t.Parallel()
+	const salt = "mcp-test-salt-7f3a"
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	for name, value := range map[storepb.SettingName]proto.Message{
+		storepb.SettingName_MCP: &storepb.MCPSetting{},
+		storepb.SettingName_AI:  &storepb.AISetting{ApiKey: "test-secret-ai"},
+		storepb.SettingName_EMAIL: &storepb.EmailSetting{Type: storepb.EmailSetting_SMTP, Config: &storepb.EmailSetting_Smtp{
+			Smtp: &storepb.EmailSetting_SMTPConfig{Host: "smtp.example.com", Password: "test-secret-mail"},
+		}},
+		storepb.SettingName_WORKSPACE_PROFILE: &storepb.WorkspaceProfileSetting{DirectorySyncTokenHash: "test-secret-sync"},
+		storepb.SettingName_APP_IM: &storepb.AppIMSetting{Settings: []*storepb.AppIMSetting_IMSetting{{
+			Type: storepb.WebhookType_SLACK, Payload: &storepb.AppIMSetting_IMSetting_Slack{Slack: &storepb.AppIMSetting_Slack{Token: "test-secret-chat"}},
+		}}},
+		storepb.SettingName_SEMANTIC_TYPES: &storepb.SemanticTypeSetting{Types: []*storepb.SemanticTypeSetting_SemanticType{md5SemanticType(salt)}},
+	} {
+		_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: name, Workspace: "default", Value: value})
+		require.NoError(t, err)
+	}
+	list := func(mcp bool) (names []string, serialized string) {
+		resp, err := service.ListSettings(settingCallerContext("admin@example.com", mcp), &v1pb.ListSettingsRequest{})
+		require.NoError(t, err)
+		for _, setting := range resp.GetSettings() {
+			names = append(names, setting.GetName())
+		}
+		encoded, err := protojson.Marshal(resp)
+		require.NoError(t, err)
+		return names, string(encoded)
+	}
+
+	names, serialized := list(true)
+	require.NotContains(t, names, "settings/MCP")
+	require.Contains(t, names, "settings/SEMANTIC_TYPES")
+	require.NotContains(t, serialized, salt)
+	require.NotContains(t, serialized, "test-secret")
+
+	names, serialized = list(false)
+	require.Contains(t, names, "settings/MCP")
+	require.Contains(t, serialized, salt)
+	require.NotContains(t, serialized, "test-secret")
+}
+
+func md5SemanticType(salt string) *storepb.SemanticTypeSetting_SemanticType {
+	return &storepb.SemanticTypeSetting_SemanticType{
+		Id: "hashed", Title: "Hashed", Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_Md5Mask{Md5Mask: &storepb.Algorithm_MD5Mask{Salt: salt}}},
+	}
+}
+
+func TestMCPWriteOfSemanticTypesKeepsTheSalt(t *testing.T) {
+	t.Parallel()
+	const salt = "mcp-test-salt-7f3a"
+	hashed := func(title, salt string) *v1pb.SemanticTypeSetting_SemanticType {
+		return &v1pb.SemanticTypeSetting_SemanticType{
+			Id: "hashed", Title: title, Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{Salt: salt}}},
+		}
+	}
+	for name, tc := range map[string]struct {
+		mcp  bool
+		sent string
+		want string
+	}{
+		"MCP sends back what it read": {true, "", salt},
+		"MCP sets a salt":             {true, "another", "another"},
+		"the console clears it":       {false, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+			_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{
+				Name: storepb.SettingName_SEMANTIC_TYPES, Workspace: "default",
+				Value: &storepb.SemanticTypeSetting{Types: []*storepb.SemanticTypeSetting_SemanticType{md5SemanticType(salt)}},
+			})
+			require.NoError(t, err)
+
+			resp, err := service.UpdateSetting(settingCallerContext("admin@example.com", tc.mcp), &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{
+				Name:  "settings/SEMANTIC_TYPES",
+				Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_SemanticType{SemanticType: &v1pb.SemanticTypeSetting{Types: []*v1pb.SemanticTypeSetting_SemanticType{hashed("Renamed", tc.sent)}}}},
+			}})
+			require.NoError(t, err)
+			if tc.mcp {
+				require.Empty(t, resp.GetValue().GetSemanticType().GetTypes()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+			}
+			setting, err := stores.GetSetting(context.Background(), "default", storepb.SettingName_SEMANTIC_TYPES)
+			require.NoError(t, err)
+			types, ok := setting.Value.(*storepb.SemanticTypeSetting)
+			require.True(t, ok)
+			require.Equal(t, "Renamed", types.GetTypes()[0].GetTitle())
+			require.Equal(t, tc.want, types.GetTypes()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+		})
+	}
+}
+
+// environmentSettingFixture stores two environments, and an instance and its
+// database in each.
+func environmentSettingFixture(t *testing.T) (*SettingService, *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace (resource_id) VALUES ('default');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('hr', 'default', 'HR');
+		INSERT INTO instance (resource_id, workspace, environment) VALUES ('test-pg', 'default', 'test'), ('prod-pg', 'default', 'prod');
+		INSERT INTO db (instance, project, name, environment) VALUES ('test-pg', 'hr', 'app', 'test'), ('prod-pg', 'hr', 'app', 'prod');`)
+	require.NoError(t, err)
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_ENVIRONMENT, Workspace: "default", Value: &storepb.EnvironmentSetting{
+		Environments: []*storepb.EnvironmentSetting_Environment{{Id: "test", Title: "Test"}, {Id: "prod", Title: "Prod"}},
+	}})
+	require.NoError(t, err)
+	_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_WORKSPACE, common.FormatWorkspace("default"), func(policy *storepb.IamPolicy) error {
+		policy.Bindings = append(policy.Bindings, &storepb.Binding{Role: "roles/workspaceAdmin", Members: []string{common.FormatUserEmail("admin@example.com")}})
+		return nil
+	})
+	require.NoError(t, err)
+	return &SettingService{store: stores, profile: &config.Profile{}, licenseService: newEnterpriseLicenseService(ctx, t, stores), iamManager: iam.NewManager(stores, false)}, stores
+}
+
+func TestRemovingAnEnvironment(t *testing.T) {
+	t.Parallel()
+	removeTest := &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{
+		Name: "settings/ENVIRONMENT",
+		Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_Environment{Environment: &v1pb.EnvironmentSetting{
+			Environments: []*v1pb.EnvironmentSetting_Environment{{Id: "prod", Title: "Prod"}},
+		}}},
+	}}
+	// holds returns the environments, and those of the instance and the database
+	// that started in test.
+	holds := func(t *testing.T, stores *store.Store) (ids []string, instance, database string) {
+		ctx := context.Background()
+		environments, err := stores.GetEnvironment(ctx, "default")
+		require.NoError(t, err)
+		for _, environment := range environments.GetEnvironments() {
+			ids = append(ids, environment.GetId())
+		}
+		var instanceEnvironment, databaseEnvironment sql.NullString
+		require.NoError(t, stores.GetDB().QueryRowContext(ctx, `
+			SELECT instance.environment, db.environment FROM instance JOIN db ON db.instance = instance.resource_id WHERE instance.resource_id = 'test-pg'`,
+		).Scan(&instanceEnvironment, &databaseEnvironment))
+		return ids, instanceEnvironment.String, databaseEnvironment.String
+	}
+	requireUntouched := func(t *testing.T, stores *store.Store, environments ...string) {
+		t.Helper()
+		ids, instance, database := holds(t, stores)
+		require.Equal(t, environments, ids)
+		require.Equal(t, "test", instance)
+		require.Equal(t, "test", database)
+	}
+
+	t.Run("validating it changes nothing", func(t *testing.T) {
+		t.Parallel()
+		service, stores := environmentSettingFixture(t)
+		request := proto.CloneOf(removeTest)
+		request.ValidateOnly = true
+		_, err := service.UpdateSetting(settingCallerContext("admin@example.com", false), request)
+		require.NoError(t, err)
+		requireUntouched(t, stores, "test", "prod")
+	})
+
+	t.Run("it clears the environment of what was in it", func(t *testing.T) {
+		t.Parallel()
+		service, stores := environmentSettingFixture(t)
+		_, err := service.UpdateSetting(settingCallerContext("admin@example.com", false), removeTest)
+		require.NoError(t, err)
+		ids, instance, database := holds(t, stores)
+		require.Equal(t, []string{"prod"}, ids)
+		require.Empty(t, instance)
+		require.Empty(t, database)
+	})
+
+	t.Run("a confirmation covers only the environments shown", func(t *testing.T) {
+		t.Parallel()
+		service, stores := environmentSettingFixture(t)
+		callerCtx := settingCallerContext("admin@example.com", true)
+		shown, err := service.GetSetting(callerCtx, &v1pb.GetSettingRequest{Name: "settings/ENVIRONMENT"})
+		require.NoError(t, err)
+		confirmed := auth.WithMCPConfirmedDecision(callerCtx, auth.MCPConfirmedDecision{
+			Procedure: v1connect.SettingServiceUpdateSettingProcedure,
+			Request:   auth.MCPRequestDigest(removeTest),
+			Digest:    auth.MCPValueDigest(shown),
+		})
+		_, err = stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_ENVIRONMENT, Workspace: "default", Value: &storepb.EnvironmentSetting{
+			Environments: []*storepb.EnvironmentSetting_Environment{{Id: "test", Title: "Test"}, {Id: "prod", Title: "Prod"}, {Id: "staging", Title: "Staging"}},
+		}})
+		require.NoError(t, err)
+
+		_, err = service.UpdateSetting(confirmed, removeTest)
+		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), err)
+		require.ErrorContains(t, err, "changed after the user was asked")
+		requireUntouched(t, stores, "test", "prod", "staging")
+	})
+}
+
+func TestMCPConfirmationOfASettingThatIsReplacedWhole(t *testing.T) {
+	t.Parallel()
+	callerCtx := settingCallerContext("admin@example.com", true)
+	for name, tc := range map[string]struct {
+		request       *v1pb.UpdateSettingRequest
+		before, since proto.Message
+	}{
+		"semantic types": {
+			request: &v1pb.UpdateSettingRequest{AllowMissing: true, Setting: &v1pb.Setting{Name: "settings/SEMANTIC_TYPES", Value: &v1pb.SettingValue{
+				Value: &v1pb.SettingValue_SemanticType{SemanticType: &v1pb.SemanticTypeSetting{Types: []*v1pb.SemanticTypeSetting_SemanticType{{Id: "mine", Title: "Mine"}}}},
+			}}},
+			before: &storepb.SemanticTypeSetting{Types: []*storepb.SemanticTypeSetting_SemanticType{md5SemanticType("salt")}},
+			since:  &storepb.SemanticTypeSetting{Types: []*storepb.SemanticTypeSetting_SemanticType{md5SemanticType("salt"), {Id: "theirs", Title: "Theirs"}}},
+		},
+		"data classification": {
+			request: &v1pb.UpdateSettingRequest{AllowMissing: true, Setting: &v1pb.Setting{Name: "settings/DATA_CLASSIFICATION", Value: &v1pb.SettingValue{
+				Value: &v1pb.SettingValue_DataClassification{DataClassification: &v1pb.DataClassificationSetting{}},
+			}}},
+			since: &storepb.DataClassificationSetting{Configs: []*storepb.DataClassificationSetting_DataClassificationConfig{{Id: "theirs", Title: "Theirs"}}},
+		},
+		"approval rules": {
+			request: &v1pb.UpdateSettingRequest{AllowMissing: true, Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL", Value: &v1pb.SettingValue{
+				Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{}},
+			}}},
+			before: &storepb.WorkspaceApprovalSetting{},
+			since: &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
+				Source: storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE, Condition: &expr.Expr{Expression: "true"},
+				Template: &storepb.ApprovalTemplate{Title: "Theirs", Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			}}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			service, stores := environmentSettingFixture(t)
+			forms := newMCPForms(stores, service.licenseService, service.iamManager, service.profile)
+			settingName, err := convertStringToSettingName(strings.TrimPrefix(tc.request.GetSetting().GetName(), "settings/"))
+			require.NoError(t, err)
+			save := func(value proto.Message) {
+				_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: settingName, Workspace: "default", Value: value})
+				require.NoError(t, err)
+			}
+			stored := func() proto.Message {
+				setting, err := stores.GetSetting(context.Background(), "default", settingName)
+				require.NoError(t, err)
+				return setting.Value
+			}
+			// confirm is what the user agrees to now.
+			confirm := func() context.Context {
+				_, shown, err := forms.describe(callerCtx, v1connect.SettingServiceUpdateSettingProcedure, tc.request)
+				require.NoError(t, err)
+				return auth.WithMCPConfirmedDecision(callerCtx, auth.MCPConfirmedDecision{
+					Procedure: v1connect.SettingServiceUpdateSettingProcedure,
+					Request:   auth.MCPRequestDigest(tc.request),
+					Digest:    auth.MCPValueDigest(shown),
+				})
+			}
+			if tc.before != nil {
+				save(tc.before)
+			}
+			confirmed := confirm()
+			save(tc.since)
+			_, err = service.UpdateSetting(confirmed, tc.request)
+			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), err)
+			require.True(t, proto.Equal(tc.since, stored()), "the other admin's edit stands")
+
+			validate := proto.CloneOf(tc.request)
+			validate.ValidateOnly = true
+			_, err = service.UpdateSetting(confirm(), validate)
+			require.NoError(t, err)
+			require.True(t, proto.Equal(tc.since, stored()), "validating saves nothing")
+
+			_, err = service.UpdateSetting(confirm(), tc.request)
+			require.NoError(t, err)
+			require.False(t, proto.Equal(tc.since, stored()))
+		})
+	}
 }

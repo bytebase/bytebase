@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/omni/v1review"
@@ -107,6 +108,9 @@ func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *v1pb.
 	}
 	if existed == nil {
 		if req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			return s.CreateReviewConfig(ctx, &v1pb.CreateReviewConfigRequest{
 				ReviewConfig: req.ReviewConfig,
 			})
@@ -117,6 +121,9 @@ func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *v1pb.
 	patch := &store.PatchReviewConfigMessage{
 		ID:        id,
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.GetPaths(), func(previous *store.ReviewConfigMessage) proto.Message {
+			return convertToV1StoredReviewConfig(previous)
+		}),
 	}
 
 	for _, path := range req.UpdateMask.Paths {
@@ -143,7 +150,7 @@ func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *v1pb.
 
 	message, err := s.store.UpdateReviewConfig(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 	result, err := s.convertToV1ReviewConfig(ctx, message)
 	if err != nil {
@@ -243,20 +250,22 @@ func (s *ReviewConfigService) convertToV1ReviewConfig(ctx context.Context, revie
 	return reviewConfigs[0], nil
 }
 
+// convertToV1StoredReviewConfig converts what the config's own row holds, which
+// leaves out the resources it applies to.
+func convertToV1StoredReviewConfig(message *store.ReviewConfigMessage) *v1pb.ReviewConfig {
+	return &v1pb.ReviewConfig{
+		Name:    common.FormatReviewConfig(message.ID),
+		Title:   message.Name,
+		Enabled: message.Enforce,
+		Rules:   ConvertToV1PBSQLReviewRules(message.Payload.GetSqlReviewRules()),
+	}
+}
+
 func (s *ReviewConfigService) convertToV1ReviewConfigs(ctx context.Context, reviewConfigMessages []*store.ReviewConfigMessage) ([]*v1pb.ReviewConfig, error) {
 	configs := make([]*v1pb.ReviewConfig, 0, len(reviewConfigMessages))
 	configByName := make(map[string]*v1pb.ReviewConfig, len(reviewConfigMessages))
 	for _, message := range reviewConfigMessages {
-		payload := message.Payload
-		if payload == nil {
-			payload = &storepb.ReviewConfigPayload{}
-		}
-		config := &v1pb.ReviewConfig{
-			Name:    common.FormatReviewConfig(message.ID),
-			Title:   message.Name,
-			Enabled: message.Enforce,
-			Rules:   ConvertToV1PBSQLReviewRules(payload.SqlReviewRules),
-		}
+		config := convertToV1StoredReviewConfig(message)
 		configs = append(configs, config)
 		configByName[config.Name] = config
 	}

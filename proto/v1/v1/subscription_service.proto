@@ -17,8 +17,7 @@ service SubscriptionService {
   rpc GetSubscription(GetSubscriptionRequest) returns (Subscription) {
     option (google.api.http) = {get: "/v1/subscription"};
     option (google.api.method_signature) = "";
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Exports active VCS users as CSV.
@@ -28,7 +27,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // Uploads an enterprise license (self-hosted only).
@@ -41,7 +40,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // CreatePurchase creates a new subscription purchase (SaaS only).
@@ -55,7 +54,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // UpdatePurchase updates an existing subscription (SaaS only).
@@ -69,7 +68,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // CancelPurchase cancels an active subscription (SaaS only).
@@ -82,7 +81,7 @@ service SubscriptionService {
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // GetPaymentInfo returns payment details for the current subscription (SaaS only).
@@ -91,7 +90,7 @@ service SubscriptionService {
     option (bytebase.v1.permission) = "bb.subscription.manage";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // VerifyCheckoutSession verifies a Stripe Checkout Session status (SaaS only).
@@ -100,14 +99,14 @@ service SubscriptionService {
     option (bytebase.v1.permission) = "bb.subscription.manage";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 
   // ListPurchasePlans returns available plans for self-service purchase.
   rpc ListPurchasePlans(ListPurchasePlansRequest) returns (ListPurchasePlansResponse) {
     option (google.api.http) = {get: "/v1/subscription/plans"};
     option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_denial_reason) = MANAGES_BILLING;
   }
 }
 

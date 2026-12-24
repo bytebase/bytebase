@@ -50,7 +50,9 @@ paths:
       tags:
         - bytebase.v1.AccessGrantService
       summary: ActivateAccessGrant
-      description: Activates a pending access grant.
+      description: |-
+        Activates a revoked access grant again. Its request must have been approved,
+         and it must not have expired. An active grant is returned unchanged.
       operationId: bytebase.v1.AccessGrantService.ActivateAccessGrant
       parameters:
         - name: Connect-Protocol-Version
@@ -18313,14 +18315,9 @@ components:
         - ENDS_SESSION
         - ENDS_MEMBERSHIP
         - MINTS_CREDENTIAL_FOR_OTHERS
-        - REWRITES_SESSION_BOUNDARY
-        - DRIVES_THE_APPROVAL_DECISION
-        - ADMINISTERS_THE_WORKSPACE
-        - READS_OTHER_USERS_SQL
         - OPENS_AN_ADMIN_CONNECTION
         - SENDS_DATA_TO_A_THIRD_PARTY
-        - RETURNS_A_STORED_SECRET
-        - REDRAWS_GOVERNANCE_BOUNDARY
+        - MANAGES_BILLING
       description: |-
         Why an MCP session may not call an RPC. The mechanism, not the wording: each
          value names what its methods actually do, and the serving side turns that
@@ -18329,16 +18326,9 @@ components:
          — so a method changing what it does changes its reason here.
 
          One enum covers both refused classes, and every value belongs to exactly one
-         of them: values 1-8 name a mechanism that breaks the MCP boundary, which is
-         what FORBIDDEN means, and values 9-14 name a scope decision this phase took,
-         which is what EXCLUDED means. The distinction is real and lives on the class
-         annotation — a FORBIDDEN mechanism is a durable never, an EXCLUDED scope
-         decision is what a future admin-capable ceiling would argue with, one
-         population at a time. Splitting it across two enums as well only made the
-         nonsense states representable: a method could carry both, or carry the kind
-         that contradicts its class. Neither is expressible now, and the one check
-         left — the reason belongs to the class it is used on — is a table the gate
-         already keeps for the wording.
+         of them: values 1-6 name a mechanism that breaks the MCP boundary, which is
+         what FORBIDDEN means, and the others name a scope decision, which is what
+         EXCLUDED means. CI checks that a reason belongs to the class it is used on.
     bytebase.v1.MCPMethodClass:
       type: string
       title: MCPMethodClass
@@ -25786,7 +25776,9 @@ components:
         error:
           type: string
           title: error
-          description: The result of the test, empty if the test is successful.
+          description: |-
+            The result of the test, empty if the test is successful. It can quote the
+             webhook's URL, which is a credential.
       title: TestWebhookResponse
       additionalProperties: false
     bytebase.v1.TriggerMetadata:

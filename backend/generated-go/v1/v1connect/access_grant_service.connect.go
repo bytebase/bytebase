@@ -97,7 +97,8 @@ type AccessGrantServiceClient interface {
 	ListAccessGrants(context.Context, *v1.ListAccessGrantsRequest) (*v1.ListAccessGrantsResponse, error)
 	// Creates an access grant.
 	CreateAccessGrant(context.Context, *v1.CreateAccessGrantRequest) (*v1.AccessGrant, error)
-	// Activates a pending access grant.
+	// Activates a revoked access grant again. Its request must have been approved,
+	// and it must not have expired. An active grant is returned unchanged.
 	ActivateAccessGrant(context.Context, *v1.ActivateAccessGrantRequest) (*v1.AccessGrant, error)
 	// Revokes an active access grant.
 	RevokeAccessGrant(context.Context, *v1.RevokeAccessGrantRequest) (*v1.AccessGrant, error)
@@ -119,7 +120,8 @@ type AccessGrantServiceHandler interface {
 	ListAccessGrants(context.Context, *v1.ListAccessGrantsRequest) (*v1.ListAccessGrantsResponse, error)
 	// Creates an access grant.
 	CreateAccessGrant(context.Context, *v1.CreateAccessGrantRequest) (*v1.AccessGrant, error)
-	// Activates a pending access grant.
+	// Activates a revoked access grant again. Its request must have been approved,
+	// and it must not have expired. An active grant is returned unchanged.
 	ActivateAccessGrant(context.Context, *v1.ActivateAccessGrantRequest) (*v1.AccessGrant, error)
 	// Revokes an active access grant.
 	RevokeAccessGrant(context.Context, *v1.RevokeAccessGrantRequest) (*v1.AccessGrant, error)

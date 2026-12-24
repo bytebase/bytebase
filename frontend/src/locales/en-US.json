@@ -2954,9 +2954,9 @@
           "policy-label": "Workspace policy",
           "title": "MCP access is turned off"
         },
-        "full-list": "Full list",
-        "full-list-all": "All {{total}} capabilities",
-        "full-list-some": "{{count}} of {{total}} capabilities",
+        "full-list": "Capabilities",
+        "full-list-all": "All {{total}}",
+        "full-list-some": "{{count}} of {{total}}",
         "permission": {
           "label": "Permission",
           "read-only": {
@@ -2972,17 +2972,9 @@
           "all": "All available",
           "none-picked": "Pick at least one",
           "switch": "All available projects",
-          "switch-off": "Only the projects you pick. Workspace settings are not limited.",
+          "switch-off": "Only the projects you pick. Workspace settings, users and roles are not limited.",
           "switch-on": "Includes projects you can access later."
         },
-        "summary": {
-          "changes": "Changes and approvals",
-          "databases": "Database access",
-          "title": "What this allows",
-          "workspace": "Workspace administration"
-        },
-        "title": "This session may",
-        "title-refused": "This session may not",
         "undisclosed": {
           "line": {
             "nothing-approved": "Nothing has been approved and nothing is connected"
@@ -3001,7 +2993,7 @@
           }
         },
         "unverified": "Bytebase can't confirm this request comes from {{clientName}}. If you didn't start it, select Cancel.",
-        "write-caution": "An AI session with write access makes real changes. In clients that can't ask for confirmation, write queries run without asking. Approve only on a machine you control."
+        "write-caution": "An AI session with write access makes real changes, including to users, roles and sign-in. In clients that can't ask for confirmation, write queries and rollouts run without asking. Approve only on a machine you control."
       },
       "title": "Connect {{clientName}} to Bytebase",
       "workspace-label": "Workspace"
@@ -4324,32 +4316,56 @@
         "example": "List all projects in my Bytebase instance"
       },
       "ladder": {
+        "count": "{{allowed}} of {{total}} allowed",
         "disabled": "Nothing is allowed; no MCP session can connect.",
         "docs-link": "What each capability covers",
         "floor": {
-          "text": "Change the MCP access policy, create a service account key, change a user's password, email or MFA, show a stored secret, open an Admin mode session, read or export the audit log, or read other users' query history"
+          "text": "Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret",
+          "title": "Never allowed over MCP"
         },
-        "heading": "This policy allows",
-        "heading-refused": "This policy does not allow",
+        "group": {
+          "changes": "Changes and approvals",
+          "databases": "Database access",
+          "workspace": "Workspace administration"
+        },
+        "heading": "What this policy allows",
         "mark": {
           "allowed": "Allowed",
           "refused": "Not allowed"
         },
         "row": {
+          "accounts": {
+            "title": "Manage service accounts and workload identities"
+          },
           "approve": {
             "title": "Approve or reject issues"
           },
+          "change-policies": {
+            "title": "Manage policies for database changes: approval rules, SQL review, rollout and environments"
+          },
+          "connected-services": {
+            "title": "Manage connected services: AI, chat apps, mail and export"
+          },
+          "custom-roles": {
+            "title": "Create, edit and delete custom roles"
+          },
           "data-access": {
             "title": "Manage data access: access grants and masking exemptions"
+          },
+          "data-policies": {
+            "title": "Manage policies for data access: masking, query limits, and approval rules for access and role requests"
+          },
+          "databases": {
+            "title": "Manage databases and database groups"
           },
           "export": {
             "title": "Export query results"
           },
           "instances": {
-            "title": "Add and sync instances and databases"
+            "title": "Manage instances"
           },
-          "policies": {
-            "title": "Change policies: approval rules, masking rules and access-grant settings"
+          "projects": {
+            "title": "Manage projects"
           },
           "propose": {
             "title": "Propose and roll out database changes"
@@ -4360,11 +4376,14 @@
           "read-databases": {
             "title": "Read database schemas and data"
           },
+          "read-history": {
+            "title": "Read the audit log and other users' queries"
+          },
           "read-policies": {
-            "title": "Read members, roles and policies"
+            "title": "Read users, accounts, roles, policies and settings"
           },
           "read-workspace": {
-            "title": "Read projects, instances and databases"
+            "title": "Read projects, instances, databases and the workspace's plan"
           },
           "run-statements": {
             "title": "Run DML and DDL statements"
@@ -4372,13 +4391,19 @@
           "saved-queries": {
             "title": "Manage saved queries"
           },
-          "workload-identities": {
-            "title": "Create workload identities for GitOps"
+          "sign-in": {
+            "title": "Manage sign-in: providers, rules and directory sync"
+          },
+          "users": {
+            "title": "Manage users, groups and role assignments"
+          },
+          "workspace-settings": {
+            "title": "Manage workspace settings"
           }
         },
         "summary": {
-          "read-only": "Read schemas, data, plans, rollouts, issues, access grants, projects, instances, databases, members, roles and policies; a request carrying anything that cannot be shown to be a read is refused, and nothing is exported",
-          "read-write": "Read schemas, data, plans, rollouts, issues, access grants, projects, instances, databases, members, roles and policies; run statements, export, propose and roll out changes, approve, manage data access and saved queries, add instances, create workload identities and change policies"
+          "read-only": "Read schemas, data, plans, rollouts, issues, access grants, projects, instances, databases, the audit log, users, roles, policies and settings; a request carrying anything that cannot be shown to be a read is refused, and query results are not exported",
+          "read-write": "Read everything Read-only reads; run statements, export, propose and roll out changes, approve, and manage data access, saved queries, instances, databases, projects, users, roles, sign-in, settings and policies"
         },
         "tier": {
           "read": "read",

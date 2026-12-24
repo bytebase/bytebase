@@ -102,10 +102,10 @@ create a row. After the merge:
 signed-in member reads, returns `capability` and `project_scope` and leaves `allowed_projects` out,
 so a member does not learn the names of projects they cannot see.
 
-An MCP session cannot change this setting. `UpdateSetting` over MCP changes only the approval
-rules, after the user confirms (`refuseUnconfirmed` in `backend/api/v1/mcp_gate.go`), and MCP
-cannot read the list: `GetSetting` does not serve it (`mcpReadableSettings` in
-`backend/api/auth/auth.go`), and actuator info leaves it out.
+An MCP session can neither read nor change this setting. `UpdateSetting` and `GetSetting` serve every
+other setting over MCP and refuse this one (`mcpRequestKindTable` in
+`backend/api/v1/mcp_request_kind.go`, `mcpReadableSettings` in `backend/api/auth/auth.go`), and
+actuator info leaves the list out.
 
 ### Storage and rolling upgrades
 
@@ -305,8 +305,7 @@ under `instances/{i}`. A workspace resolution the entry does not allow is refuse
 **R7 · Changes.** A change runs with the instance's admin data source, and nothing analyzes which
 databases its statement reads, so on MySQL `INSERT INTO allowed.t SELECT * FROM excluded.t`,
 proposed into an allowed project, would be checked as a change to `allowed` only. Review does not
-stop it: a rollout can run without an issue when the project does not require issue approval
-(`rejectMCPOriginatedIssuelessRollout`), and an issue no approval rule matches is approved without
+stop it: a rollout can run without an issue, after the user confirms it, and an issue no approval rule matches is approved without
 a reviewer. So under selected projects, MCP may not make a call that can lead to a change running
 when any target is on a shared instance or is now owned by a project that is not allowed. Those
 calls are the ones that write a plan or start its checks (create or update a plan, including one

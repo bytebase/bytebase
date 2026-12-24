@@ -136,17 +136,9 @@ export enum MCPMethodClass {
   FORBIDDEN = 3,
 
   /**
-   * Served by no MCP capability ceiling this phase ships, and not a durable
-   * never. These are workspace administration, the writes that change which
-   * rules govern a database, and the handful of methods that do something
-   * materially worse than the plain read permission they share suggests.
-   *
-   * The line against FORBIDDEN is reversibility. An admin-capable ceiling, if
-   * one is ever built, could legitimately serve an EXCLUDED method — that is a
-   * product decision nobody has made. It could never serve a FORBIDDEN one,
-   * because FORBIDDEN names a mechanism that breaks the MCP boundary itself.
-   * Keeping them apart is what stops a future widening from having to
-   * re-litigate the credential-minting set alongside the ordinary admin API.
+   * Served by no MCP capability ceiling, which is a product decision and not a
+   * durable never: billing, a chat with the AI service, and an admin
+   * connection to a database.
    *
    * @generated from enum value: EXCLUDED = 4;
    */
@@ -166,16 +158,9 @@ export declare const MCPMethodClassSchema: GenEnum<MCPMethodClass>;
  * — so a method changing what it does changes its reason here.
  *
  * One enum covers both refused classes, and every value belongs to exactly one
- * of them: values 1-8 name a mechanism that breaks the MCP boundary, which is
- * what FORBIDDEN means, and values 9-14 name a scope decision this phase took,
- * which is what EXCLUDED means. The distinction is real and lives on the class
- * annotation — a FORBIDDEN mechanism is a durable never, an EXCLUDED scope
- * decision is what a future admin-capable ceiling would argue with, one
- * population at a time. Splitting it across two enums as well only made the
- * nonsense states representable: a method could carry both, or carry the kind
- * that contradicts its class. Neither is expressible now, and the one check
- * left — the reason belongs to the class it is used on — is a table the gate
- * already keeps for the wording.
+ * of them: values 1-6 name a mechanism that breaks the MCP boundary, which is
+ * what FORBIDDEN means, and the others name a scope decision, which is what
+ * EXCLUDED means. CI checks that a reason belongs to the class it is used on.
  *
  * @generated from enum bytebase.v1.MCPDenialReason
  */
@@ -233,53 +218,11 @@ export enum MCPDenialReason {
    * choosing what will later be trusted to mint one, or redirecting where one
    * gets delivered.
    *
+   * The others: EXCLUDED.
+   *
    * @generated from enum value: MINTS_CREDENTIAL_FOR_OTHERS = 6;
    */
   MINTS_CREDENTIAL_FOR_OTHERS = 6,
-
-  /**
-   * Rewrites the workspace configuration that governs the session making the
-   * call — the MCP switch itself, the sign-in and SSO settings, the mail
-   * relay that carries credential resets, and the AI endpoint the stored API
-   * key is sent to. A session that can widen its own ceiling is not bounded
-   * by it.
-   *
-   * No method carries it. UpdateSetting, which writes all of these, is WRITE,
-   * and the gate serves it only for a setting the user confirmed, which the
-   * MCP server offers for the approval rules alone.
-   *
-   * @generated from enum value: REWRITES_SESSION_BOUNDARY = 7;
-   */
-  REWRITES_SESSION_BOUNDARY = 7,
-
-  /**
-   * Can let a change or an access request pass its approval without an
-   * approver deciding it: re-running the finding that sets the approval, which
-   * can clear the issue outright, or activating an access grant directly.
-   *
-   * @generated from enum value: DRIVES_THE_APPROVAL_DECISION = 8;
-   */
-  DRIVES_THE_APPROVAL_DECISION = 8,
-
-  /**
-   * Administers the workspace rather than doing database work: identity,
-   * credentials, access control, governance policy, billing, workspace and
-   * instance configuration, project lifecycle, and the operator's own audit
-   * trail.
-   *
-   * @generated from enum value: ADMINISTERS_THE_WORKSPACE = 9;
-   */
-  ADMINISTERS_THE_WORKSPACE = 9,
-
-  /**
-   * Returns SQL that other people wrote. The permission gating it reads as an
-   * ordinary list permission, so the exclusion is per method rather than per
-   * permission: these methods span the workspace or ignore the per-object
-   * sharing that keeps a saved query private.
-   *
-   * @generated from enum value: READS_OTHER_USERS_SQL = 10;
-   */
-  READS_OTHER_USERS_SQL = 10,
 
   /**
    * Opens an admin-credentialed connection to the customer's database and
@@ -300,38 +243,11 @@ export enum MCPDenialReason {
   SENDS_DATA_TO_A_THIRD_PARTY = 12,
 
   /**
-   * Returns a stored secret in its response body today. These are ordinary
-   * reads that belong in a serving class on their merits, and each is here
-   * because of a leak that a redaction on the read path would close — the
-   * product already redacts the same values elsewhere. This reason is
-   * therefore the one that is meant to go away: fixing the leak moves the
-   * method to READ, as a reviewed widening, rather than leaving a quiet
-   * exposure the moment the ceiling starts serving.
+   * Buys, changes or reads the workspace's subscription and payment details.
    *
-   * No method carries it. The three leaks it was written for — project
-   * webhook URLs, the MySQL-family grant text, and the MFA enrollment
-   * secrets — are redacted on the read path, and their eight methods are
-   * READ. The value stays because the category is real and the next read
-   * found leaking should carry it rather than an invented one, and because
-   * retiring an enum value costs a reserved number for nothing.
-   *
-   * @generated from enum value: RETURNS_A_STORED_SECRET = 13;
+   * @generated from enum value: MANAGES_BILLING = 15;
    */
-  RETURNS_A_STORED_SECRET = 13,
-
-  /**
-   * Changes which rules govern a database, or which databases a change that
-   * targets a database group runs on. Approval, SQL review and access rules
-   * key on a database's project and environment, and so do the masking rules
-   * that decide what a query returns. A database group selects databases by
-   * an expression that can read their environment and labels, and a change
-   * that targets a group runs on whichever databases the group selects when
-   * its rollout tasks are created. An agent that could redraw these would
-   * choose the checks on its own changes.
-   *
-   * @generated from enum value: REDRAWS_GOVERNANCE_BOUNDARY = 14;
-   */
-  REDRAWS_GOVERNANCE_BOUNDARY = 14,
+  MANAGES_BILLING = 15,
 }
 
 /**

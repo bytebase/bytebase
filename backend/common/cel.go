@@ -184,6 +184,17 @@ func ValidateProjectMemberCELExpr(expression *expr.Expr) (cel.Program, error) {
 }
 
 func EvalBindingCondition(expression string, requestTime time.Time) (bool, error) {
+	return evalBindingCondition(expression, map[string]any{CELAttributeRequestTime: requestTime})
+}
+
+// EvalBindingConditionIn is EvalBindingCondition for a database in environment.
+func EvalBindingConditionIn(expression string, requestTime time.Time, environment string) (bool, error) {
+	return evalBindingCondition(expression, map[string]any{CELAttributeRequestTime: requestTime, CELAttributeResourceEnvironmentID: environment})
+}
+
+// evalBindingCondition reports whether expression can hold given attributes. An
+// attribute left out may have any value.
+func evalBindingCondition(expression string, attributes map[string]any) (bool, error) {
 	if expression == "" {
 		return true, nil
 	}
@@ -195,12 +206,12 @@ func EvalBindingCondition(expression string, requestTime time.Time) (bool, error
 	if iss != nil && iss.Err() != nil {
 		return false, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
 	}
-	// Enable partial evaluation because only request.time is supplied here.
+	// Enable partial evaluation because only some attributes are supplied here.
 	prg, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
 	if err != nil {
 		return false, errors.Wrap(err, "failed to construct program")
 	}
-	vars, err := e.PartialVars(map[string]any{CELAttributeRequestTime: requestTime})
+	vars, err := e.PartialVars(attributes)
 	if err != nil {
 		return false, errors.Wrap(err, "failed to get vars")
 	}
@@ -208,7 +219,7 @@ func EvalBindingCondition(expression string, requestTime time.Time) (bool, error
 	if err != nil {
 		return false, errors.Wrap(err, "failed to eval cel expr")
 	}
-	// A residual expression means the request.time check did not evaluate to false.
+	// A residual expression means the supplied attributes did not evaluate to false.
 	if !celtypes.IsBool(out) {
 		return true, nil
 	}

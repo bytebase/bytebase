@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/review"
@@ -221,7 +222,7 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *v1p
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to evaluate the approval rules for this access grant: %v", err).WithCause(err)
 	}
-	if err := refuseUnattendedMCPAccessGrant(ctx, approval); err != nil {
+	if err := confirmUnattendedAccess(ctx, v1connect.AccessGrantServiceCreateAccessGrantProcedure, req, approval, ag); err != nil {
 		return nil, err
 	}
 
@@ -279,9 +280,10 @@ func (s *AccessGrantService) CreateAccessGrant(ctx context.Context, request *v1p
 	return convertToAccessGrant(grant), nil
 }
 
-// refuseUnattendedMCPAccessGrant refuses an MCP session's request that would
-// count as approved on creation: an approved grant takes effect at once.
-func refuseUnattendedMCPAccessGrant(ctx context.Context, approval *storepb.IssuePayloadApproval) error {
+// confirmUnattendedAccess asks the user before an MCP request for grant that
+// counts as approved with no person involved: an approved grant takes effect at
+// once.
+func confirmUnattendedAccess(ctx context.Context, procedure string, request proto.Message, approval *storepb.IssuePayloadApproval, grant *v1pb.AccessGrant) error {
 	approved, err := utils.CheckApprovalApproved(approval)
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to check the approval finding: %v", err).WithCause(err)
@@ -289,11 +291,11 @@ func refuseUnattendedMCPAccessGrant(ctx context.Context, approval *storepb.Issue
 	if !approved || !mcpSession(ctx) {
 		return nil
 	}
-	return permissionDeniedError(ctx, errors.Errorf(
-		"%s is not available to MCP sessions for this request because no approval rule requires a person to approve it, "+
-			"so the access would be granted at once with no human step. Ask a workspace admin to give access requests "+
-			"an approval rule that names an approver, or request the access in the Bytebase console.",
-		v1connect.AccessGrantServiceCreateAccessGrantProcedure))
+	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}}}
+	b.title("Grant access", "Grant yourself access with no approval")
+	b.accessGrant(grant)
+	_, err = confirmMCPChange(ctx, procedure, request, b.change, nil)
+	return err
 }
 
 // refuseAccessGrantWithoutJIT refuses a request in a project that does not allow
@@ -347,21 +349,67 @@ func (s *AccessGrantService) validateAccessGrantTargets(ctx context.Context, pro
 	return project, engine, nil
 }
 
-// ActivateAccessGrant activates a pending access grant.
+// ActivateAccessGrant activates a revoked access grant whose request was approved.
 func (s *AccessGrantService) ActivateAccessGrant(ctx context.Context, request *v1pb.ActivateAccessGrantRequest) (*v1pb.AccessGrant, error) {
 	if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_JIT); err != nil {
 		return nil, featureAccessError(err)
 	}
 
-	grant, err := activateAccessGrant(ctx, s.store, request.Name, false /* do not refresh expire time */)
+	grant, err := getAccessGrant(ctx, s.store, request.Name)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to get access grant: %v", err).WithCause(err)
+		return nil, err
+	}
+	if err := s.refuseUnapprovedActivation(ctx, grant); err != nil {
+		return nil, err
+	}
+	if grant.Status != storepb.AccessGrant_ACTIVE {
+		grant, err = activateAccessGrant(ctx, s.store, request.Name, false /* do not refresh expire time */)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	return convertToAccessGrant(grant), nil
 }
 
-func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantName string, refreshExpireTime bool) (*store.AccessGrantMessage, error) {
+// refuseUnapprovedActivation refuses to activate a grant that has expired or
+// that nobody approved. A revoked grant may never have been approved, so its
+// request's approval decides.
+func (s *AccessGrantService) refuseUnapprovedActivation(ctx context.Context, grant *store.AccessGrantMessage) error {
+	if grant.ExpireTime != nil && !grant.ExpireTime.After(time.Now()) {
+		return connect.NewError(connect.CodeFailedPrecondition, "the access grant has expired, so request a new one")
+	}
+	switch grant.Status {
+	case storepb.AccessGrant_ACTIVE:
+		return nil
+	case storepb.AccessGrant_PENDING:
+		return connect.NewError(connect.CodeFailedPrecondition, "the access grant is waiting for approval")
+	default:
+	}
+	var approved bool
+	if issueUID := grant.Payload.GetIssueId(); issueUID != 0 {
+		issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{
+			Workspace:  common.GetWorkspaceIDFromContext(ctx),
+			ProjectIDs: []string{grant.ProjectID},
+			UID:        &issueUID,
+		})
+		if err != nil {
+			return connect.Errorf(connect.CodeInternal, "failed to get the access grant's request: %v", err).WithCause(err)
+		}
+		if issue != nil && issue.Payload.GetAccessGrantId() == grant.ID {
+			approved, err = utils.CheckIssueApproved(issue)
+			if err != nil {
+				return connect.Errorf(connect.CodeInternal, "failed to check the approval of the access grant's request: %v", err).WithCause(err)
+			}
+		}
+	}
+	if !approved {
+		return connect.NewError(connect.CodeFailedPrecondition, "the request for this access grant was not approved")
+	}
+	return nil
+}
+
+func getAccessGrant(ctx context.Context, stores *store.Store, accessGrantName string) (*store.AccessGrantMessage, error) {
 	projectID, accessGrantID, err := common.GetProjectIDAccessGrantID(accessGrantName)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -378,6 +426,14 @@ func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantNa
 	if grant == nil {
 		return nil, connect.Errorf(connect.CodeNotFound, "access grant %q not found", accessGrantName)
 	}
+	return grant, nil
+}
+
+func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantName string, refreshExpireTime bool) (*store.AccessGrantMessage, error) {
+	grant, err := getAccessGrant(ctx, stores, accessGrantName)
+	if err != nil {
+		return nil, err
+	}
 
 	update := &store.UpdateAccessGrantMessage{
 		Status: new(storepb.AccessGrant_ACTIVE),
@@ -388,7 +444,7 @@ func activateAccessGrant(ctx context.Context, stores *store.Store, accessGrantNa
 		update.ExpireTime = new(time.Now().Add(grant.Payload.RequestedDuration.AsDuration()))
 	}
 
-	updated, err := stores.UpdateAccessGrant(ctx, accessGrantID, update)
+	updated, err := stores.UpdateAccessGrant(ctx, grant.ID, update)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to activate access grant: %v", err).WithCause(err)
 	}

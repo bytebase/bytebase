@@ -32,10 +32,6 @@ var identityIssuers = map[v1pb.WorkloadIdentityConfig_ProviderType]string{
 // GitOps workflows request.
 const identityAudience = "bytebase"
 
-// identityConsoleOnly ends each result of a create that stored the identity:
-// the gate refuses its update and its delete over MCP.
-const identityConsoleOnly = "MCP cannot change or remove a workload identity: change or remove it in the console."
-
 // identityRole is the role the entry grants: the console's default, which the
 // GitOps workflows need.
 var (
@@ -110,12 +106,12 @@ func readIdentityRepository(config *v1pb.WorkloadIdentityConfig) (identityReposi
 func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	change, err := parseIdentityCreation(input.Body)
 	if err != nil {
-		return formatToolError(err), nil, nil
+		return s.administerUncovered(ctx, req, v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, input, err)
 	}
 	project := common.FormatProject(change.projectID)
 	link := s.consoleLink(ctx, project+"/workload-identities")
-	if err := change.check(link); err != nil {
-		return formatToolError(err), nil, nil
+	if err := change.check(); err != nil {
+		return s.administerUncovered(ctx, req, v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, input, err)
 	}
 	change.fill()
 	unasked := unaskedWrite{
@@ -143,6 +139,7 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
+		Actions:   []auth.MCPAction{auth.MCPActionManageServiceAccounts},
 	})
 	body, err := protojson.Marshal(change.request)
 	if err != nil {
@@ -165,13 +162,13 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 		if unconfirmed {
 			outcome = fmt.Sprintf("but Bytebase could not confirm whether it has the %s role: %s. It can sign in. If the members page does not list it with that role, grant the role there, signed in to the console.", identityRoleTitle, why)
 		}
-		text := fmt.Sprintf("Created workload identity %q in project %q, %s %s\nMembers: %s\nWorkload identities: %s",
-			change.email, change.projectID, outcome, identityConsoleOnly, membersLink, link)
+		text := fmt.Sprintf("Created workload identity %q in project %q, %s\nMembers: %s\nWorkload identities: %s",
+			change.email, change.projectID, outcome, membersLink, link)
 		return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: membersLink}, nil
 	}
 	gitopsLink := s.consoleLink(ctx, project+"/gitops")
-	text := fmt.Sprintf("Created: workload identity %q in project %q, with the %s role there. A workflow signs in with that email as BYTEBASE_WORKLOAD_IDENTITY: get the workflow files with get_gitops_workflow, or on the GitOps page. %s\nGitOps: %s\nWorkload identities: %s",
-		change.email, change.projectID, identityRoleTitle, identityConsoleOnly, gitopsLink, link)
+	text := fmt.Sprintf("Created: workload identity %q in project %q, with the %s role there. A workflow signs in with that email as BYTEBASE_WORKLOAD_IDENTITY: get the workflow files with get_gitops_workflow, or on the GitOps page.\nGitOps: %s\nWorkload identities: %s",
+		change.email, change.projectID, identityRoleTitle, gitopsLink, link)
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: gitopsLink}, nil
 }
 
@@ -194,6 +191,7 @@ func (s *Server) grantIdentityRole(ctx context.Context, c *identityCreation) (st
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: v1connect.ProjectServiceSetIamPolicyProcedure,
 		Resource:  project,
+		Actions:   []auth.MCPAction{auth.MCPActionManageServiceAccounts},
 	})
 	resp, err := s.apiRequest(confirmedCtx, v1connect.ProjectServiceSetIamPolicyProcedure, json.RawMessage(body))
 	why = refusal(resp, err)
@@ -281,11 +279,7 @@ func parseIdentityCreation(body map[string]any) (*identityCreation, error) {
 	parent := request.GetParent()
 	projectID, err := common.GetProjectID(parent)
 	if err != nil || projectID == "-" {
-		return nil, &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace creates a workload identity in a project, and the request's parent is %q", parent),
-			Suggestion: `set parent to the project's name, such as "projects/hr"`,
-		}
+		return nil, errGeneralForm
 	}
 	return &identityCreation{
 		request:   request,
@@ -296,43 +290,23 @@ func parseIdentityCreation(body map[string]any) (*identityCreation, error) {
 
 // check refuses what the form could not state. The create refuses the rest,
 // an identity ID it cannot keep among them, after the user confirms.
-func (c *identityCreation) check(link string) error {
-	if field := unlistedField(c.request.ProtoReflect(), "", identityRequestFields); field != "" {
-		return &toolError{
-			Code:       "FIELD_NOT_SUPPORTED",
-			Message:    fmt.Sprintf("the request sets %s, which administer_workspace does not take", field),
-			Suggestion: "send parent, workloadIdentityId and workloadIdentity with title and workloadIdentityConfig: providerType and subjectPattern only; the tool sets the issuer and the audience. Set up anything else signed in to the Bytebase console: " + link,
-		}
+func (c *identityCreation) check() error {
+	if unlistedField(c.request.ProtoReflect(), "", identityRequestFields) != "" {
+		return errGeneralForm
 	}
 	config := c.config()
 	issuer, ok := identityIssuers[config.GetProviderType()]
 	if !ok {
-		return &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace creates identities for GitHub Actions and GitLab CI, and the request's provider is %s", config.GetProviderType()),
-			Suggestion: "set workloadIdentityConfig.providerType to GITHUB or GITLAB, or set up another provider signed in to the Bytebase console: " + link,
-		}
+		return errGeneralForm
 	}
 	if sent := config.GetIssuerUrl(); sent != "" && sent != issuer {
-		return &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("the issuer %q is not %s, the issuer administer_workspace sets for %s", sent, issuer, config.GetProviderType()),
-			Suggestion: "leave issuerUrl out; GitHub Enterprise Server and self-managed GitLab are set up signed in to the Bytebase console: " + link,
-		}
+		return errGeneralForm
 	}
 	if sent := config.GetAllowedAudiences(); len(sent) > 0 && !slices.Equal(sent, []string{identityAudience}) {
-		return &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace sets the audience %q, the one the GitOps workflows request, and the request sends %s", identityAudience, quoteAll(sent)),
-			Suggestion: "leave allowedAudiences out, or set up another audience signed in to the Bytebase console: " + link,
-		}
+		return errGeneralForm
 	}
 	if _, ok := readIdentityRepository(config); !ok {
-		return &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("the subject pattern %q does not name one repository with every job in it, which is what administer_workspace creates an identity for", config.GetSubjectPattern()),
-			Suggestion: `send "repo:OWNER/REPO:*" for GitHub, with "@OWNER_ID" after the owner when you know it, or "project_path:GROUP/PROJECT:*" for GitLab. A pattern for a branch, an environment, pull requests or every repository of an owner is set up signed in to the Bytebase console: ` + link,
-		}
+		return errGeneralForm
 	}
 	return nil
 }
