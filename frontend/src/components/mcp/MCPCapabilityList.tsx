@@ -79,7 +79,7 @@ export function MCPCapabilityList({
 }
 
 const GROUP_HEADING_CLASS =
-  "flex flex-wrap items-baseline gap-x-2 text-xs font-medium text-main";
+  "flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-main";
 
 function GroupCount({
   group,
@@ -90,7 +90,7 @@ function GroupCount({
 }) {
   const { t } = useTranslation();
   return (
-    <span className="font-normal text-control-light">
+    <span className="text-xs font-normal text-control-light">
       {t("settings.mcp.ladder.count", {
         allowed: group.rows.filter((row) => isRowServed(mode, row)).length,
         total: group.rows.length,

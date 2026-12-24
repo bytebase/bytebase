@@ -4320,7 +4320,7 @@
         "disabled": "Không cho phép gì; không phiên MCP nào có thể kết nối.",
         "docs-link": "Mỗi khả năng bao gồm những gì",
         "floor": {
-          "text": "Thay đổi chính sách truy cập MCP, đăng nhập hoặc đổi mật khẩu, email hay MFA của người dùng, kết thúc phiên của bạn, rời hoặc xóa workspace, mở phiên chế độ Admin, dùng trò chuyện AI, thay đổi thanh toán, hoặc hiển thị bí mật đã lưu bên ngoài nhật ký kiểm toán",
+          "text": "Thay đổi chính sách truy cập MCP, đăng nhập hoặc đổi mật khẩu, email hay MFA của người dùng, kết thúc phiên của bạn, rời hoặc xóa workspace, mở phiên chế độ Admin, dùng trò chuyện AI, thay đổi thanh toán, đọc lịch sử truy vấn hoặc truy vấn đã lưu chưa chia sẻ của người dùng khác, hoặc hiển thị bí mật đã lưu bên ngoài nhật ký kiểm toán",
           "title": "Không bao giờ được phép qua MCP"
         },
         "group": {
@@ -4370,20 +4370,20 @@
           "propose": {
             "title": "Đề xuất và triển khai thay đổi cơ sở dữ liệu"
           },
+          "read-audit-log": {
+            "title": "Đọc nhật ký kiểm toán"
+          },
           "read-changes": {
             "title": "Đọc kế hoạch, triển khai, Issue và các lượt cấp quyền truy cập"
           },
           "read-databases": {
             "title": "Đọc lược đồ và dữ liệu cơ sở dữ liệu"
           },
-          "read-history": {
-            "title": "Đọc nhật ký kiểm toán và truy vấn của người dùng khác"
-          },
           "read-policies": {
             "title": "Đọc người dùng, tài khoản, vai trò, chính sách và cài đặt"
           },
           "read-workspace": {
-            "title": "Đọc dự án, phiên bản, cơ sở dữ liệu và gói của workspace"
+            "title": "Đọc thông tin cơ bản của workspace: dự án, phiên bản và cơ sở dữ liệu"
           },
           "run-statements": {
             "title": "Chạy câu lệnh DML và DDL"

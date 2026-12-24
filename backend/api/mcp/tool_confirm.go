@@ -74,6 +74,13 @@ type checkedWrite interface {
 	requestToCheck() any
 }
 
+// followedWrite is a checkedWrite that the tool completes with a second write,
+// which its form promises too.
+type followedWrite interface {
+	checkedWrite
+	checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error
+}
+
 // auditedWrite is a write whose audit row names another resource than its
 // confirmation does.
 type auditedWrite interface {
@@ -294,6 +301,11 @@ func (s *Server) askToConfirm(ctx context.Context, w askedWrite, digest []byte, 
 	}
 	if checked, ok := w.(checkedWrite); ok {
 		if err := s.checkWithServer(ctx, w.confirmedProcedure(), checked.requestToCheck(), unasked); err != nil {
+			return formatToolError(err)
+		}
+	}
+	if followed, ok := w.(followedWrite); ok {
+		if err := followed.checkSecondWrite(ctx, s, unasked); err != nil {
 			return formatToolError(err)
 		}
 	}

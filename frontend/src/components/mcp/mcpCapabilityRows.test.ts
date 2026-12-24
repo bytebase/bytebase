@@ -36,7 +36,7 @@ describe("mcpCapabilityRows", () => {
       "read-databases",
       "read-changes",
       "read-workspace",
-      "read-history",
+      "read-audit-log",
       "read-policies",
     ]);
     expect(
@@ -45,7 +45,7 @@ describe("mcpCapabilityRows", () => {
       "read-databases",
       "read-changes",
       "read-workspace",
-      "read-history",
+      "read-audit-log",
       "read-policies",
       "run-statements",
       "export",

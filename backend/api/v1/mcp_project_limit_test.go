@@ -644,10 +644,6 @@ func TestMCPProjectLimitCheckOfAdministration(t *testing.T) {
 		{"the audit log of a project left out", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "projects/excluded"}, refused},
 		{"the workspace's audit log", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "workspaces/default"}, refused},
 		{"exporting the workspace's audit log", withDefault, v1connect.AuditLogServiceExportAuditLogsProcedure, &v1pb.ExportAuditLogsRequest{Parent: "workspaces/default"}, refused},
-		{"other users' queries in an allowed project", allowed, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/allowed"}, 0},
-		{"other users' queries across projects", withDefault, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
-		{"other users' queries across projects, by the older method", withDefault, v1connect.SQLServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
-		{"other users' saved queries across projects", withDefault, v1connect.SavedQueryServiceListSavedQueriesProcedure, &v1pb.ListSavedQueriesRequest{Parent: "projects/-"}, refused},
 
 		{"a service account of a project left out", withDefault, v1connect.ServiceAccountServiceGetServiceAccountProcedure, &v1pb.GetServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},
 		{"a workspace service account", allowed, v1connect.ServiceAccountServiceDeleteServiceAccountProcedure, &v1pb.DeleteServiceAccountRequest{Name: "serviceAccounts/ci@service.bytebase.com"}, 0},

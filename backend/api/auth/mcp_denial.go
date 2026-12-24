@@ -84,6 +84,7 @@ var mcpDenialReasons = map[v1pb.MCPDenialReason]MCPDenialWording{
 	// a FORBIDDEN method breaks the MCP boundary. The class on each row keeps the
 	// two apart.
 	v1pb.MCPDenialReason_MANAGES_BILLING:             {v1pb.MCPMethodClass_EXCLUDED, "it buys, changes or reads the workspace's subscription, and no MCP mode serves billing"},
+	v1pb.MCPDenialReason_READS_OTHER_USERS_SQL:       {v1pb.MCPMethodClass_EXCLUDED, "it lists SQL that other people wrote, and MCP never shows another user's query history or unshared saved queries"},
 	v1pb.MCPDenialReason_OPENS_AN_ADMIN_CONNECTION:   {v1pb.MCPMethodClass_EXCLUDED, "it opens an admin-credentialed connection to the database and returns other sessions' live, unmasked SQL"},
 	v1pb.MCPDenialReason_SENDS_DATA_TO_A_THIRD_PARTY: {v1pb.MCPMethodClass_EXCLUDED, "it spends a stored workspace credential to send whatever the caller passes to a third party"},
 }

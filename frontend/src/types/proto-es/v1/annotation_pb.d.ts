@@ -137,8 +137,8 @@ export enum MCPMethodClass {
 
   /**
    * Served by no MCP capability ceiling, which is a product decision and not a
-   * durable never: billing, a chat with the AI service, and an admin
-   * connection to a database.
+   * durable never: billing, a chat with the AI service, an admin connection to
+   * a database, and lists of other people's SQL.
    *
    * @generated from enum value: EXCLUDED = 4;
    */
@@ -223,6 +223,14 @@ export enum MCPDenialReason {
    * @generated from enum value: MINTS_CREDENTIAL_FOR_OTHERS = 6;
    */
   MINTS_CREDENTIAL_FOR_OTHERS = 6,
+
+  /**
+   * Lists SQL that other people wrote, which no console page does: their query
+   * history, or saved queries they did not share.
+   *
+   * @generated from enum value: READS_OTHER_USERS_SQL = 10;
+   */
+  READS_OTHER_USERS_SQL = 10,
 
   /**
    * Opens an admin-credentialed connection to the customer's database and

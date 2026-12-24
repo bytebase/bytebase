@@ -63,7 +63,8 @@ service SavedQueryService {
     option (google.api.method_signature) = "parent";
     option (bytebase.v1.permission) = "bb.savedQueries.list";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = READ;
+    option (bytebase.v1.mcp_method_class) = EXCLUDED;
+    option (bytebase.v1.mcp_denial_reason) = READS_OTHER_USERS_SQL;
   }
 
   // Search saved queries in one project. Returns content previews of the

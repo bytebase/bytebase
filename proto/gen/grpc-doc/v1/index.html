@@ -3661,6 +3661,13 @@ The others: EXCLUDED.</p></td>
               </tr>
             
               <tr>
+                <td>READS_OTHER_USERS_SQL</td>
+                <td>10</td>
+                <td><p>Lists SQL that other people wrote, which no console page does: their query
+history, or saved queries they did not share.</p></td>
+              </tr>
+            
+              <tr>
                 <td>OPENS_AN_ADMIN_CONNECTION</td>
                 <td>11</td>
                 <td><p>Opens an admin-credentialed connection to the customer&#39;s database and
@@ -3730,8 +3737,8 @@ console; an agent acting for them does not get to.</p></td>
                 <td>EXCLUDED</td>
                 <td>4</td>
                 <td><p>Served by no MCP capability ceiling, which is a product decision and not a
-durable never: billing, a chat with the AI service, and an admin
-connection to a database.</p></td>
+durable never: billing, a chat with the AI service, an admin connection to
+a database, and lists of other people&#39;s SQL.</p></td>
               </tr>
             
           </tbody>

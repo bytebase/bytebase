@@ -30,8 +30,7 @@ func newConsoleParityFixture(t *testing.T) (context.Context, *mcpForms) {
 		INSERT INTO principal (name, email, password_hash) VALUES ('Bob', 'bob@example.com', 'unused');
 		INSERT INTO project (resource_id, workspace, name) VALUES ('project-b', 'default', 'Project B');
 		INSERT INTO instance (resource_id, workspace, metadata) VALUES ('prod', 'default', '{"title": "Prod", "engine": "POSTGRES"}');
-		INSERT INTO idp (workspace, resource_id, name, domain, type, config) VALUES ('default', 'okta', 'Okta', '', 'OIDC', '{"issuer": "https://okta.example.com", "clientId": "c", "clientSecret": "s", "fieldMapping": {"identifier": "email"}}');
-		INSERT INTO saved_query (resource_id, creator, project, name, statement) VALUES ('mine', 'bob@example.com', 'project-a', 'Mine', ''), ('theirs', 'creator@example.com', 'project-a', 'Theirs', ''), ('hidden', 'creator@example.com', 'project-b', 'Hidden', '');`)
+		INSERT INTO idp (workspace, resource_id, name, domain, type, config) VALUES ('default', 'okta', 'Okta', '', 'OIDC', '{"issuer": "https://okta.example.com", "clientId": "c", "clientSecret": "s", "fieldMapping": {"identifier": "email"}}');`)
 	require.NoError(t, err)
 	for _, setting := range []struct {
 		name  storepb.SettingName
@@ -53,13 +52,7 @@ func newConsoleParityFixture(t *testing.T) (context.Context, *mcpForms) {
 		return nil
 	})
 	require.NoError(t, err)
-	// Bob may share saved queries in project-a, and may not read who has them.
 	_, err = stores.CreateRole(ctx, &store.RoleMessage{Workspace: "default", ResourceID: "sharer", Name: "Sharer", Permissions: map[permission.Permission]bool{permission.SavedQueriesSetIamPolicy: true}})
-	require.NoError(t, err)
-	_, err = stores.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, "projects/project-a", func(policy *storepb.IamPolicy) error {
-		policy.Bindings = []*storepb.Binding{{Role: "roles/sharer", Members: []string{"users/bob@example.com"}}}
-		return nil
-	})
 	require.NoError(t, err)
 	return ctx, newMCPForms(stores, newEnterpriseLicenseService(ctx, t, stores), iam.NewManager(stores, false), &config.Profile{}, nil)
 }
@@ -127,6 +120,7 @@ func TestMCPRefusesWhatTheConsoleDoesNotOffer(t *testing.T) {
 	const (
 		createIDP     = v1connect.IdentityProviderServiceCreateIdentityProviderProcedure
 		updateIDP     = v1connect.IdentityProviderServiceUpdateIdentityProviderProcedure
+		testIDP       = v1connect.IdentityProviderServiceTestIdentityProviderProcedure
 		updateSetting = v1connect.SettingServiceUpdateSettingProcedure
 		updateGroup   = v1connect.GroupServiceUpdateGroupProcedure
 		createProject = v1connect.ProjectServiceCreateProjectProcedure
@@ -161,6 +155,9 @@ func TestMCPRefusesWhatTheConsoleDoesNotOffer(t *testing.T) {
 			provider.Name = "idps/new"
 			return provider
 		}(), UpdateMask: mask("title"), AllowMissing: true}, "client_secret"},
+
+		{"test a provider with every field", testIDP, &v1pb.TestIdentityProviderRequest{IdentityProvider: oidc(noSecret)}, ""},
+		{"test a provider with no user mapping", testIDP, &v1pb.TestIdentityProviderRequest{IdentityProvider: oidc(func(c *v1pb.OIDCIdentityProviderConfig) { c.FieldMapping = nil })}, "field_mapping.identifier"},
 
 		{"change a group's email", updateGroup, &v1pb.UpdateGroupRequest{Group: renamed, UpdateMask: mask("email")}, "lose the roles"},
 		{"send a group's email unchanged", updateGroup, &v1pb.UpdateGroupRequest{Group: group(), UpdateMask: mask("email")}, ""},
@@ -304,28 +301,111 @@ func TestMCPKeepsAWorkspaceAdmin(t *testing.T) {
 	require.NoError(t, err, "another API caller is not refused")
 }
 
-func TestMCPRefusesSharingASavedQueryBlind(t *testing.T) {
+// Both users' role covers every saved query in the project.
+func TestMCPFindsOnlySavedQueriesOfTheUserOrSharedWithThem(t *testing.T) {
 	t.Parallel()
 	ctx, forms := newConsoleParityFixture(t)
-	admin := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
-	bob := context.WithValue(admin, common.UserContextKey, &store.UserMessage{Email: "bob@example.com", Name: "Bob"})
-	for _, tc := range []struct {
-		name, savedQuery string
-		ctx              context.Context
-		refused          bool
-	}{
-		{"someone else's, by a user who may not read who has it", "projects/project-a/savedQueries/theirs", bob, true},
-		{"someone else's, by a user who may", "projects/project-a/savedQueries/theirs", admin, false},
-		{"your own", "projects/project-a/savedQueries/mine", bob, false},
-		// The handler answers that it does not exist.
-		{"one you may not share", "projects/project-b/savedQueries/hidden", bob, false},
-	} {
-		request := &v1pb.SetSavedQueryPolicyRequest{Resource: tc.savedQuery, Policy: &v1pb.SavedQueryPolicy{}}
-		err := forms.refuseWhatTheConsoleDoesNotOffer(tc.ctx, v1connect.SavedQueryServiceSetSavedQueryPolicyProcedure, request)
-		if !tc.refused {
-			require.NoError(t, err, tc.name)
-			continue
+	service := forms.savedQueries
+	_, err := forms.store.CreateRole(ctx, &store.RoleMessage{Workspace: "default", ResourceID: "librarian", Name: "Librarian", Permissions: map[permission.Permission]bool{
+		permission.SavedQueriesCreate: true, permission.SavedQueriesSearch: true, permission.SavedQueriesGet: true, permission.SavedQueriesUpdate: true,
+		permission.SavedQueriesDelete: true, permission.SavedQueriesGetIamPolicy: true, permission.SavedQueriesSetIamPolicy: true,
+	}})
+	require.NoError(t, err)
+	_, err = forms.store.PatchIamPolicy(ctx, "default", storepb.Policy_PROJECT, "projects/project-a", func(policy *storepb.IamPolicy) error {
+		policy.Bindings = []*storepb.Binding{{Role: "roles/librarian", Members: []string{"users/creator@example.com", "users/bob@example.com"}}}
+		return nil
+	})
+	require.NoError(t, err)
+	bob := context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "bob@example.com", Name: "Bob"})
+	const parent = "projects/project-a"
+	create := func(ctx context.Context, title, member string) string {
+		created, err := service.CreateSavedQuery(ctx, &v1pb.CreateSavedQueryRequest{Parent: parent, SavedQuery: &v1pb.SavedQuery{Title: title, Folder: title, Content: []byte("SELECT 1")}})
+		require.NoError(t, err)
+		if member != "" {
+			policy, err := service.GetSavedQueryPolicy(ctx, &v1pb.GetSavedQueryPolicyRequest{Resource: created.Name})
+			require.NoError(t, err)
+			policy.Bindings = []*v1pb.SavedQueryBinding{{Level: v1pb.SavedQueryBinding_VIEWER, Members: []string{member}}}
+			_, err = service.SetSavedQueryPolicy(ctx, &v1pb.SetSavedQueryPolicyRequest{Resource: created.Name, Policy: policy})
+			require.NoError(t, err)
 		}
-		require.ErrorContains(t, err, "who it is shared with", tc.name)
+		return created.Name
+	}
+	requests := []struct {
+		name string
+		send func(ctx context.Context, name string) error
+	}{
+		{"read", func(ctx context.Context, name string) error {
+			_, err := service.GetSavedQuery(ctx, &v1pb.GetSavedQueryRequest{Name: name})
+			return err
+		}},
+		{"change", func(ctx context.Context, name string) error {
+			_, err := service.UpdateSavedQuery(ctx, &v1pb.UpdateSavedQueryRequest{SavedQuery: &v1pb.SavedQuery{Name: name, Content: []byte("SELECT 2")}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"content"}}})
+			return err
+		}},
+		{"star", func(ctx context.Context, name string) error {
+			_, err := service.UpdateSavedQueryStar(ctx, &v1pb.UpdateSavedQueryStarRequest{Name: name, Starred: true})
+			return err
+		}},
+		{"see who has it", func(ctx context.Context, name string) error {
+			_, err := service.GetSavedQueryPolicy(ctx, &v1pb.GetSavedQueryPolicyRequest{Resource: name})
+			return err
+		}},
+		{"share", func(ctx context.Context, name string) error {
+			policy, err := service.GetSavedQueryPolicy(bob, &v1pb.GetSavedQueryPolicyRequest{Resource: name})
+			if err != nil {
+				return err
+			}
+			_, err = service.SetSavedQueryPolicy(ctx, &v1pb.SetSavedQueryPolicyRequest{Resource: name, Policy: policy})
+			return err
+		}},
+		{"delete", func(ctx context.Context, name string) error {
+			_, err := service.DeleteSavedQuery(ctx, &v1pb.DeleteSavedQueryRequest{Name: name})
+			return err
+		}},
+	}
+	search := func(ctx context.Context) (titles, folders []string) {
+		found, err := service.SearchSavedQueries(ctx, &v1pb.SearchSavedQueriesRequest{Parent: parent})
+		require.NoError(t, err)
+		for _, savedQuery := range found.SavedQueries {
+			titles = append(titles, savedQuery.Title)
+		}
+		tree, err := service.SearchSavedQueryFolders(ctx, &v1pb.SearchSavedQueryFoldersRequest{Parent: parent})
+		require.NoError(t, err)
+		return titles, tree.Folders
+	}
+	for _, caller := range []struct {
+		name         string
+		ctx          context.Context
+		seesUnshared bool
+	}{
+		{"over MCP", context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}), false},
+		{"in the console", ctx, true},
+	} {
+		_, err := forms.store.GetDB().ExecContext(ctx, `DELETE FROM saved_query`)
+		require.NoError(t, err)
+		unshared := create(bob, "unshared", "")
+		readable := []string{create(ctx, "own", ""), create(bob, "shared", "user:creator@example.com"), create(bob, "grouped", "group:admins@example.com")}
+		visible := []string{"own", "shared", "grouped"}
+		if caller.seesUnshared {
+			visible = append(visible, "unshared")
+		}
+		titles, folders := search(caller.ctx)
+		require.ElementsMatch(t, visible, titles, caller.name)
+		require.ElementsMatch(t, visible, folders, caller.name)
+
+		for _, request := range requests {
+			err := request.send(caller.ctx, unshared)
+			if caller.seesUnshared {
+				require.NoError(t, err, "%s: %s an unshared one", caller.name, request.name)
+			} else {
+				require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "%s: %s an unshared one: %v", caller.name, request.name, err)
+			}
+			if request.name == "share" {
+				continue
+			}
+			for _, name := range readable {
+				require.NoError(t, request.send(caller.ctx, name), "%s: %s %s", caller.name, request.name, name)
+			}
+		}
 	}
 }

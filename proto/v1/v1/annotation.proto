@@ -96,8 +96,8 @@ enum MCPMethodClass {
   // console; an agent acting for them does not get to.
   FORBIDDEN = 3;
   // Served by no MCP capability ceiling, which is a product decision and not a
-  // durable never: billing, a chat with the AI service, and an admin
-  // connection to a database.
+  // durable never: billing, a chat with the AI service, an admin connection to
+  // a database, and lists of other people's SQL.
   EXCLUDED = 4;
 }
 
@@ -112,8 +112,8 @@ enum MCPMethodClass {
 // what FORBIDDEN means, and the others name a scope decision, which is what
 // EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 enum MCPDenialReason {
-  reserved 7 to 10, 13, 14;
-  reserved "REWRITES_SESSION_BOUNDARY", "DRIVES_THE_APPROVAL_DECISION", "ADMINISTERS_THE_WORKSPACE", "READS_OTHER_USERS_SQL", "RETURNS_A_STORED_SECRET", "REDRAWS_GOVERNANCE_BOUNDARY";
+  reserved 7 to 9, 13, 14;
+  reserved "REWRITES_SESSION_BOUNDARY", "DRIVES_THE_APPROVAL_DECISION", "ADMINISTERS_THE_WORKSPACE", "RETURNS_A_STORED_SECRET", "REDRAWS_GOVERNANCE_BOUNDARY";
 
   // No reason recorded. The method is still denied — mcp_method_class is what
   // enforces — and the denial falls back to generic wording. CI rejects this
@@ -143,6 +143,9 @@ enum MCPDenialReason {
   MINTS_CREDENTIAL_FOR_OTHERS = 6;
   // The others: EXCLUDED.
 
+  // Lists SQL that other people wrote, which no console page does: their query
+  // history, or saved queries they did not share.
+  READS_OTHER_USERS_SQL = 10;
   // Opens an admin-credentialed connection to the customer's database and
   // returns live session state from it — including other sessions' in-flight,
   // unmasked SQL. It shares a plain read permission with sibling methods that

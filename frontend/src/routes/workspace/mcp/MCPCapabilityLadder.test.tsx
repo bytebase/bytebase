@@ -79,7 +79,7 @@ describe("MCPCapabilityLadder", () => {
       ["read-changes", "propose", "approve", "data-access"],
       [
         "read-workspace",
-        "read-history",
+        "read-audit-log",
         "read-policies",
         "instances",
         "databases",
@@ -113,7 +113,7 @@ describe("MCPCapabilityLadder", () => {
       "read-databases",
       "read-changes",
       "read-workspace",
-      "read-history",
+      "read-audit-log",
       "read-policies",
     ]);
     // No "write" badge may appear under a mode that serves no write row.

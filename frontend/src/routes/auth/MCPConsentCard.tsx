@@ -307,7 +307,9 @@ export function MCPConsentFold({
       className="border-t border-block-border"
     >
       <CollapsibleTrigger className="group min-h-11 gap-x-3 text-sm">
-        <span className="shrink-0 font-medium text-main">{label}</span>
+        <span className="shrink-0 text-base font-semibold text-main">
+          {label}
+        </span>
         <span className="ml-auto min-w-0 truncate text-control">{value}</span>
         <ChevronDown
           className="size-4 shrink-0 text-control-light transition-transform duration-200 group-data-[panel-open]:rotate-180 motion-reduce:transition-none"

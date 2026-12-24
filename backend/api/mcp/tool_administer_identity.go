@@ -76,6 +76,19 @@ func (c *identityCreation) confirmedRequest() proto.Message { return c.request }
 
 func (c *identityCreation) requestToCheck() any { return c.request }
 
+// checkSecondWrite checks the grant. A policy accepts an identity that does not
+// exist yet.
+func (c *identityCreation) checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error {
+	grant, why := s.identityGrant(ctx, c)
+	if why != "" {
+		return &toolError{Code: "REQUEST_REFUSED", Message: fmt.Sprintf("%s: %s", unasked.notDone, why)}
+	}
+	if grant == nil {
+		return nil
+	}
+	return s.checkWithServer(ctx, v1connect.ProjectServiceSetIamPolicyProcedure, grant, unasked)
+}
+
 // auditedResource is the create's parent, as the audit interceptor names it.
 func (c *identityCreation) auditedResource() string { return common.FormatProject(c.projectID) }
 
@@ -174,19 +187,33 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: gitopsLink}, nil
 }
 
-// grantIdentityRole adds the new identity to the role's binding that has no
-// condition, or appends that binding, with the etag of the policy it read. It
-// returns why the grant was not made, or "", and whether it may have been made
-// anyway.
-func (s *Server) grantIdentityRole(ctx context.Context, c *identityCreation) (string, bool) {
+// identityGrant is the request that adds the identity to the role's binding that
+// has no condition, or appends that binding, with the etag of the policy it
+// read. It is nil when the identity is there already. The string is why the
+// policy could not be read, or "".
+func (s *Server) identityGrant(ctx context.Context, c *identityCreation) (*v1pb.SetIamPolicyRequest, string) {
 	project := common.FormatProject(c.projectID)
 	member := common.WorkloadIdentityBindingPrefix + c.email
 	policy, why := s.readIamPolicy(ctx, project)
 	if why != "" {
-		return "the project's IAM policy could not be read: " + why, false
+		return nil, "the project's IAM policy could not be read: " + why
+	}
+	if hasRole(policy, identityRole, member) {
+		return nil, ""
 	}
 	addToRole(policy, identityRole, member)
-	body, err := protojson.Marshal(&v1pb.SetIamPolicyRequest{Resource: project, Policy: policy})
+	return &v1pb.SetIamPolicyRequest{Resource: project, Policy: policy}, ""
+}
+
+// grantIdentityRole makes the identityGrant. It returns why the grant was not
+// made, or "", and whether it may have been made anyway.
+func (s *Server) grantIdentityRole(ctx context.Context, c *identityCreation) (string, bool) {
+	grant, why := s.identityGrant(ctx, c)
+	if why != "" || grant == nil {
+		return why, false
+	}
+	project := grant.Resource
+	body, err := protojson.Marshal(grant)
 	if err != nil {
 		return "the grant could not be built: " + err.Error(), false
 	}
@@ -202,7 +229,7 @@ func (s *Server) grantIdentityRole(ctx context.Context, c *identityCreation) (st
 	}
 	// Only a read that holds the grant settles it: a call past its deadline may
 	// still be storing the grant.
-	if stored, readWhy := s.readIamPolicy(ctx, project); readWhy == "" && hasRole(stored, identityRole, member) {
+	if stored, readWhy := s.readIamPolicy(ctx, project); readWhy == "" && hasRole(stored, identityRole, common.WorkloadIdentityBindingPrefix+c.email) {
 		return "", false
 	}
 	return why, true

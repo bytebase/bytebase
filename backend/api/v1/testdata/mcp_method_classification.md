@@ -16,9 +16,9 @@ served by no ceiling.
 
 | Class | Methods | Meaning |
 |---|---|---|
-| READ | 90 | served to a read-only session and above |
+| READ | 87 | served to a read-only session and above |
 | WRITE | 102 | served to a read-write session only |
-| EXCLUDED | 10 | served by no ceiling this phase ships |
+| EXCLUDED | 13 | served by no ceiling this phase ships |
 | FORBIDDEN | 21 | never served, whatever the ceiling |
 | MCP_METHOD_CLASS_UNSPECIFIED | 0 | unclassified — CI rejects this, and the gate refuses it |
 | **total** | **223** | |
@@ -144,7 +144,7 @@ served by no ceiling.
 | ProjectService/UpdateProject | WRITE | — | bb.projects.update |
 | ProjectService/UpdateWebhook | WRITE | — | bb.projects.update |
 | QueryHistoryService/GetQueryHistory | READ | — | — |
-| QueryHistoryService/ListQueryHistories | READ | — | bb.queryHistories.list |
+| QueryHistoryService/ListQueryHistories | EXCLUDED | READS_OTHER_USERS_SQL | bb.queryHistories.list |
 | QueryHistoryService/SearchQueryHistories | READ | — | — |
 | ReleaseService/CheckRelease | WRITE | — | bb.releases.check |
 | ReleaseService/CreateRelease | WRITE | — | bb.releases.create |
@@ -182,14 +182,14 @@ served by no ceiling.
 | SQLService/AdminExecute | EXCLUDED | OPENS_AN_ADMIN_CONNECTION | bb.sql.admin |
 | SQLService/Export | WRITE | — | bb.databases.get |
 | SQLService/GetQueryHistory | READ | — | — |
-| SQLService/ListQueryHistories | READ | — | bb.queryHistories.list |
+| SQLService/ListQueryHistories | EXCLUDED | READS_OTHER_USERS_SQL | bb.queryHistories.list |
 | SQLService/Query | READ | — | bb.databases.get |
 | SQLService/SearchQueryHistories | READ | — | — |
 | SavedQueryService/CreateSavedQuery | WRITE | — | bb.savedQueries.create |
 | SavedQueryService/DeleteSavedQuery | WRITE | — | — |
 | SavedQueryService/GetSavedQuery | READ | — | — |
 | SavedQueryService/GetSavedQueryPolicy | READ | — | — |
-| SavedQueryService/ListSavedQueries | READ | — | bb.savedQueries.list |
+| SavedQueryService/ListSavedQueries | EXCLUDED | READS_OTHER_USERS_SQL | bb.savedQueries.list |
 | SavedQueryService/MoveMySavedQueries | WRITE | — | — |
 | SavedQueryService/SearchSavedQueries | READ | — | — |
 | SavedQueryService/SearchSavedQueryFolders | READ | — | — |

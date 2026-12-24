@@ -27,7 +27,7 @@ const (
 	mcpRowReadDatabases     mcpRow = "read-databases"
 	mcpRowReadChanges       mcpRow = "read-changes"
 	mcpRowReadWorkspace     mcpRow = "read-workspace"
-	mcpRowReadHistory       mcpRow = "read-history"
+	mcpRowReadAuditLog      mcpRow = "read-audit-log"
 	mcpRowReadPolicies      mcpRow = "read-policies"
 	mcpRowRunStatements     mcpRow = "run-statements"
 	mcpRowExport            mcpRow = "export"
@@ -241,11 +241,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.WorkspaceServiceListWorkspacesProcedure:                inRow(mcpRowReadWorkspace),
 	v1connect.SubscriptionServiceGetSubscriptionProcedure:            inRow(mcpRowReadWorkspace),
 
-	v1connect.AuditLogServiceSearchAuditLogsProcedure:        inRow(mcpRowReadHistory),
-	v1connect.AuditLogServiceExportAuditLogsProcedure:        inRow(mcpRowReadHistory),
-	v1connect.QueryHistoryServiceListQueryHistoriesProcedure: inRow(mcpRowReadHistory),
-	v1connect.SQLServiceListQueryHistoriesProcedure:          inRow(mcpRowReadHistory),
-	v1connect.SavedQueryServiceListSavedQueriesProcedure:     inRow(mcpRowReadHistory),
+	v1connect.AuditLogServiceSearchAuditLogsProcedure: inRow(mcpRowReadAuditLog),
+	v1connect.AuditLogServiceExportAuditLogsProcedure: inRow(mcpRowReadAuditLog),
 
 	v1connect.ProjectServiceGetIamPolicyProcedure:                   inRow(mcpRowReadPolicies),
 	v1connect.WorkspaceServiceGetIamPolicyProcedure:                 inRow(mcpRowReadPolicies),

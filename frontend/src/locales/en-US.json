@@ -4320,7 +4320,7 @@
         "disabled": "Nothing is allowed; no MCP session can connect.",
         "docs-link": "What each capability covers",
         "floor": {
-          "text": "Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret",
+          "text": "Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, read another user's query history or unshared saved queries, or, outside the audit log, show a stored secret",
           "title": "Never allowed over MCP"
         },
         "group": {
@@ -4370,20 +4370,20 @@
           "propose": {
             "title": "Propose and roll out database changes"
           },
+          "read-audit-log": {
+            "title": "Read the audit log"
+          },
           "read-changes": {
             "title": "Read plans, rollouts, issues and access grants"
           },
           "read-databases": {
             "title": "Read database schemas and data"
           },
-          "read-history": {
-            "title": "Read the audit log and other users' queries"
-          },
           "read-policies": {
             "title": "Read users, accounts, roles, policies and settings"
           },
           "read-workspace": {
-            "title": "Read projects, instances, databases and the workspace's plan"
+            "title": "Read workspace basics: projects, instances and databases"
           },
           "run-statements": {
             "title": "Run DML and DDL statements"

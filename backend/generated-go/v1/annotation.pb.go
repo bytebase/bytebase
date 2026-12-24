@@ -166,8 +166,8 @@ const (
 	// console; an agent acting for them does not get to.
 	MCPMethodClass_FORBIDDEN MCPMethodClass = 3
 	// Served by no MCP capability ceiling, which is a product decision and not a
-	// durable never: billing, a chat with the AI service, and an admin
-	// connection to a database.
+	// durable never: billing, a chat with the AI service, an admin connection to
+	// a database, and lists of other people's SQL.
 	MCPMethodClass_EXCLUDED MCPMethodClass = 4
 )
 
@@ -251,6 +251,9 @@ const (
 	// choosing what will later be trusted to mint one, or redirecting where one
 	// gets delivered.
 	MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS MCPDenialReason = 6 // The others: EXCLUDED.
+	// Lists SQL that other people wrote, which no console page does: their query
+	// history, or saved queries they did not share.
+	MCPDenialReason_READS_OTHER_USERS_SQL MCPDenialReason = 10
 	// Opens an admin-credentialed connection to the customer's database and
 	// returns live session state from it — including other sessions' in-flight,
 	// unmasked SQL. It shares a plain read permission with sibling methods that
@@ -273,6 +276,7 @@ var (
 		4:  "ENDS_SESSION",
 		5:  "ENDS_MEMBERSHIP",
 		6:  "MINTS_CREDENTIAL_FOR_OTHERS",
+		10: "READS_OTHER_USERS_SQL",
 		11: "OPENS_AN_ADMIN_CONNECTION",
 		12: "SENDS_DATA_TO_A_THIRD_PARTY",
 		15: "MANAGES_BILLING",
@@ -285,6 +289,7 @@ var (
 		"ENDS_SESSION":                  4,
 		"ENDS_MEMBERSHIP":               5,
 		"MINTS_CREDENTIAL_FOR_OTHERS":   6,
+		"READS_OTHER_USERS_SQL":         10,
 		"OPENS_AN_ADMIN_CONNECTION":     11,
 		"SENDS_DATA_TO_A_THIRD_PARTY":   12,
 		"MANAGES_BILLING":               15,
@@ -437,7 +442,7 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\x04READ\x10\x01\x12\t\n" +
 	"\x05WRITE\x10\x02\x12\r\n" +
 	"\tFORBIDDEN\x10\x03\x12\f\n" +
-	"\bEXCLUDED\x10\x04*\xc9\x03\n" +
+	"\bEXCLUDED\x10\x04*\xcd\x03\n" +
 	"\x0fMCPDenialReason\x12!\n" +
 	"\x1dMCP_DENIAL_REASON_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10MINTS_CREDENTIAL\x10\x01\x12\x15\n" +
@@ -445,11 +450,12 @@ const file_v1_annotation_proto_rawDesc = "" +
 	"\x12TAKES_OVER_ACCOUNT\x10\x03\x12\x10\n" +
 	"\fENDS_SESSION\x10\x04\x12\x13\n" +
 	"\x0fENDS_MEMBERSHIP\x10\x05\x12\x1f\n" +
-	"\x1bMINTS_CREDENTIAL_FOR_OTHERS\x10\x06\x12\x1d\n" +
+	"\x1bMINTS_CREDENTIAL_FOR_OTHERS\x10\x06\x12\x19\n" +
+	"\x15READS_OTHER_USERS_SQL\x10\n" +
+	"\x12\x1d\n" +
 	"\x19OPENS_AN_ADMIN_CONNECTION\x10\v\x12\x1f\n" +
 	"\x1bSENDS_DATA_TO_A_THIRD_PARTY\x10\f\x12\x13\n" +
-	"\x0fMANAGES_BILLING\x10\x0f\"\x04\b\a\x10\n" +
-	"\"\x04\b\r\x10\r\"\x04\b\x0e\x10\x0e*\x19REWRITES_SESSION_BOUNDARY*\x1cDRIVES_THE_APPROVAL_DECISION*\x19ADMINISTERS_THE_WORKSPACE*\x15READS_OTHER_USERS_SQL*\x17RETURNS_A_STORED_SECRET*\x1bREDRAWS_GOVERNANCE_BOUNDARY:Z\n" +
+	"\x0fMANAGES_BILLING\x10\x0f\"\x04\b\a\x10\t\"\x04\b\r\x10\r\"\x04\b\x0e\x10\x0e*\x19REWRITES_SESSION_BOUNDARY*\x1cDRIVES_THE_APPROVAL_DECISION*\x19ADMINISTERS_THE_WORKSPACE*\x17RETURNS_A_STORED_SECRET*\x1bREDRAWS_GOVERNANCE_BOUNDARY:Z\n" +
 	"\x18allow_without_credential\x12\x1e.google.protobuf.MethodOptions\x18\xa0\x8d\x06 \x01(\bR\x16allowWithoutCredential:@\n" +
 	"\n" +
 	"permission\x12\x1e.google.protobuf.MethodOptions\x18\xa1\x8d\x06 \x01(\tR\n" +

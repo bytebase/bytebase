@@ -81,15 +81,15 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 
 | Category | Tier | Row | Sub-items, published in the docs | Classified methods the wording must cover |
 |---|---|---|---|---|
-| Databases | read | Read database schemas and data | Schemas, tables, columns and their definitions · Run read-only queries · Under Read-only, a request is refused whole unless every statement is shown to be a read that returns data; how deeply that can be checked varies by engine, and on some engines no statement can be shown to be a read at all · Each instance's database roles · Your own query history · Saved queries you have access to, and who they are shared with | 14 READ methods: `GetSavedQueryPolicy`, schema reads (4: `GetDatabaseMetadata`, `GetDatabaseSchema`, `GetDatabaseSDLSchema`, `GetSchemaString`), `SQLService/Query`, query history (4), saved-query reads (3), `InstanceRoleService/ListInstanceRoles` |
+| Databases | read | Read database schemas and data | Schemas, tables, columns and their definitions · Run read-only queries · Under Read-only, a request is refused whole unless every statement is shown to be a read that returns data; how deeply that can be checked varies by engine, and on some engines no statement can be shown to be a read at all · Each instance's database roles · Your own query history · Your own saved queries and those shared with you, and who they are shared with | 14 READ methods: `GetSavedQueryPolicy`, schema reads (4: `GetDatabaseMetadata`, `GetDatabaseSchema`, `GetDatabaseSDLSchema`, `GetSchemaString`), `SQLService/Query`, query history (4), saved-query reads (3), `InstanceRoleService/ListInstanceRoles` |
 | Changes and access | read | Read plans, rollouts, issues and access grants | Plans and plan checks · Rollouts, task runs and logs · Issues and comments · Releases · Rollback previews · The session of a running task · Changelogs and revisions · SQL sheets you have access to, which hold the statements of plans, releases and revisions · Access grants, including pending requests | 27 READ methods: `GetTaskRunSession`, issue (6), plan (3), rollout (6) and release (3) reads, changelog reads (2), revision reads (2), `GetSheet`, access-grant reads (3, with `SearchMyAccessGrants`) |
-| Workspace | read | Read projects, instances, databases and the workspace's plan | Projects · Instances · Databases and database groups · Workload identities and who can sign in as them · Your own session and workspace facts · The plan and what it includes | 20 READ methods |
-| Workspace | read | Read the audit log and other users' queries | Search and export the audit log, as the console does · Query history and saved queries of other users, where your role lets you see them | 5 READ methods: `SearchAuditLogs`, `ExportAuditLogs`, both `ListQueryHistories`, `ListSavedQueries` |
+| Workspace | read | Read workspace basics: projects, instances and databases | Projects · Instances · Databases and database groups · Workload identities and who can sign in as them · Your own session and workspace facts · The plan and what it includes | 20 READ methods |
+| Workspace | read | Read the audit log | Search and export the audit log, as the console does, with the SQL its entries hold | 2 READ methods: `SearchAuditLogs`, `ExportAuditLogs` |
 | Policies | read | Read users, accounts, roles, policies and settings | Users, service accounts, groups and who holds which role · Roles and their permissions · Sign-in providers, without their secrets · Every policy type · Every setting but the MCP access policy, without stored secrets · Each database's column classification · SQL review configs | 24 READ methods |
-| — | — | *Read-only serves the rows above* | | 90 methods |
+| — | — | *Read-only serves the rows above* | | 87 methods |
 | Databases | write | Run DML and DDL statements | INSERT, UPDATE, DELETE, CREATE, ALTER, DROP through queries, as far as the engine and the user's own permissions allow · Where the user's MCP client supports confirmations, a query that is not a read as far as the engine can check it runs only after the user confirms it · In other clients such a query can run without asking | Not a method: the statement clamp in `mcp_sql_clamp.go`, which Read-write lifts. A statement Bytebase cannot show is a read runs only through the `query_database` tool, which asks the user to confirm it when the client can show the form (`mcp_sql_write.go`) |
 | Databases | write | Export query results | Export results as files. Data leaves Bytebase · Only statements Bytebase can show are reads | 1 WRITE method: `SQLService/Export`, which requires the user's own `bb.sql.export` on the data it reads, from a role or a matching export grant, and runs only statements Bytebase can show are reads |
-| Databases | write | Manage saved queries | Create, edit, move, star and delete saved queries | 5 WRITE methods: `CreateSavedQuery`, `UpdateSavedQuery`, `UpdateSavedQueryStar`, `MoveMySavedQueries`, `DeleteSavedQuery` |
+| Databases | write | Manage saved queries | Create, edit, move, star, share and delete saved queries: the user's own, and those shared with them | 6 WRITE methods: `CreateSavedQuery`, `UpdateSavedQuery`, `UpdateSavedQueryStar`, `MoveMySavedQueries`, `DeleteSavedQuery`, `SetSavedQueryPolicy` |
 | Changes and access | write | Propose and roll out database changes | *Propose:* Create sheets · Create and edit plans and issues · Run plan checks and reviews · Create, delete and restore releases · Create and delete revisions · Generate schema diffs. The project's approval policy decides whether a change needs approval · *Roll out:* Create a rollout · Run, skip or cancel its tasks, under the project's approval policy | 26 WRITE methods. Propose: 22 WRITE methods: sheet, plan, issue, release and revision writes, `RequestIssue`, `RunReview`, `DiffSchema`, `DiffMetadata`. Roll out: 4 WRITE methods: `CreateRollout`, `BatchRunTasks`, `BatchSkipTasks`, `BatchCancelTaskRuns` |
 | Changes and access | write | Approve or reject issues | Each decision is confirmed in the user's MCP client before it is made · Role requests too: the form shows the role, the person and the scope · The approval rules and the project's self-approval setting apply, as in the console | 2 WRITE methods: `ApproveIssue`, `RejectIssue`, served only through the `decide_issue` tool |
 | Changes and access | write | Manage data access: access grants and masking exemptions | *Access grants:* Ask for a time-boxed grant to run a specific statement, optionally with results unmasked or exported; the statement must be a read as far as the engine can check it · The grant starts only after it is approved, and a request that would need no one's approval is refused · A grant applies only where the project allows access grants · Revoke an active grant · *Masking exemptions:* Exempt one member from masking for a database, a schema, a table or a column, or for every database in a project, with an optional expiry · Each exemption and each removal is confirmed in the user's MCP client before it is made · Exempted data shows unmasked in query and export results | 2 WRITE methods and one use of a third. Access grants: `AccessGrantService/CreateAccessGrant` and `RevokeAccessGrant`, served like any WRITE method. Masking exemptions: `OrgPolicyService/UpdatePolicy`, served only through the `grant_masking_exemption` and `revoke_masking_exemption` tools, which ask the user to confirm, then add one exemption entry or remove one member from the entries whose condition matches exactly; other policy types and `CreatePolicy` and `DeletePolicy` stay refused |
@@ -104,8 +104,8 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | Policies | write | Manage sign-in: providers, rules and directory sync | Sign-in providers · Sign-up, MFA and password rules · A new directory sync token, shown once | 5 WRITE methods, and `UpdateSetting` for the sign-in fields |
 | Policies | write | Manage policies for database changes: approval rules, SQL review, rollout and environments | | The SQL review config writes, and `UpdateSetting` and the policy methods for those types |
 | Policies | write | Manage policies for data access: masking, query limits, and approval rules for access and role requests | | `UpdateDatabaseCatalog`, and `UpdateSetting` and the policy methods for those types |
-| — | — | *Read-write serves the rows above* | | 192 methods. A change that is hard to undo, gives access or loosens a rule is confirmed in the user's MCP client first |
-| — | floor | Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret | | 31 methods, FORBIDDEN or EXCLUDED |
+| — | — | *Read-write serves the rows above* | | 189 methods. A change that is hard to undo, gives access or loosens a rule is confirmed in the user's MCP client first |
+| — | floor | Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, read another user's query history or unshared saved queries, or, outside the audit log, show a stored secret | | 34 methods, FORBIDDEN or EXCLUDED |
 
 Every row is displayed under every mode — served, or muted with a ✕ — and against every engine a
 workspace happens to hold, so **every line on this card must be true on both axes: mode and engine.**
@@ -388,7 +388,7 @@ capability covers", opens the MCP docs page at its "What each mode allows" headi
 (`https://docs.bytebase.com/integrations/mcp#what-each-mode-allows`), whose table lists each row's
 sub-items (The rows, middle column). No method names, no permission names, no counts. The row no mode serves is
 the last row, under its own heading (D14), because it is what a security-minded admin reads first and
-what keeps the list honest about the 31 methods no mode reaches. There is no constants line under
+what keeps the list honest about the 34 methods no mode reaches. There is no constants line under
 the list; the facts it would carry (capped by the user's own permissions, what the audit log
 records) are the section description (D4).
 
@@ -571,9 +571,9 @@ a user who does not trust the agent with a setting changes it in the console.
 
 **D14 — Three groups by subject, instead of one list with dividers.** Since 2026-12-23 the rows sit
 under Database access, Changes and approvals, and Workspace administration, which holds D16's
-Workspace and Policies. Each heading counts what the mode allows, a row keeps its place in every mode
-and only its mark changes, and the row no mode serves is last, under "Never allowed over MCP". Until
-then there were two groups, "This policy allows" and "This policy does not allow". With 22 rows, that
+Workspace and Policies. Each heading is 14px medium over the 14px rows, never smaller, and counts what
+the mode allows, a row keeps its place in every mode and only its mark changes, and the row no mode
+serves is last, under "Never allowed over MCP". Until then there were two groups, "This policy allows" and "This policy does not allow". With 22 rows, that
 made an admin find one subject in two long lists, and moved rows when the mode changed.
 
 The first version drew one list of all sixteen rows with "Read-only stops here" and "Read-write
@@ -602,8 +602,8 @@ identities, where one verb is served. The table keeps every part apart, so a cus
 needs one as its own switch can split a row again, and "Keeping the rows true" applies to each part
 unchanged.
 
-The read rows follow the categories, but for the audit log and other users' queries: an admin may
-allow reading the inventory and not what other people ran. Schema reads join data reads, since an agent reads
+The read rows follow the categories, but for the audit log: an admin may
+allow reading the inventory and not what other people did. Schema reads join data reads, since an agent reads
 the schema before it writes the query; the inventory that "Read schemas and metadata" also held
 moves to the workspace read row.
 
@@ -715,14 +715,15 @@ under
   sub-item.
 - Row titles: the table above, verbatim. Sub-items: the docs page, from the same table. A title
   uses the console's own noun: "workload identities", not "CI identities", which no screen says.
-- The row no mode serves: "Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret". It names, item by item, what no
+- The row no mode serves: "Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, read another user's query history or unshared saved queries, or, outside the audit log, show a stored secret". It names, item by item, what no
   mode does. The verbs claim only what is refused **whatever the caller's permissions** and by
   **whatever effect** a served method has.
-  That second rule cost three drafts. MCP's ceiling removes methods by class; it never adds
-  per-row privacy, so an ownership claim — "never read other people's SQL", then
-  "never browse everyone's saved SQL" — is false at whatever permission level makes it true in the
-  console: `GetSavedQuery` reaches SQL shared by a binding, and `searchScope` drops all scoping for
-  a caller holding project-wide `bb.savedQueries.get`. A fourth draft added "or
+  That second rule cost three drafts. MCP's ceiling removes methods by class, so an ownership claim
+  ("never read other people's SQL", then "never browse everyone's saved SQL") was false: a saved query
+  can be shared, and a project-wide `bb.savedQueries.get` reached the rest. Since 2026-12-23 the text
+  names "another user's query history or unshared saved queries", and it is true: the methods that list
+  them are refused, and the saved query handlers hold an MCP session to its own and shared ones whatever
+  the role ([mcp-wider-read-write.md](mcp-wider-read-write.md), decision 25). A fourth draft added "or
   send data to a third party" and was false on the effect axis: `CreateIssue` is served under
   Read-write and its webhook posts the title and description outward. It is not replaced by a row
   caveat — the webhook fires identically for an issue a human files in the console, so it is a

@@ -939,6 +939,7 @@ EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 | MINTS_CREDENTIAL_FOR_OTHERS | 6 | Leaves someone holding a principal the caller is not — by issuing its credential, carrying an existing one out to a host the caller named, choosing what will later be trusted to mint one, or redirecting where one gets delivered.
 
 The others: EXCLUDED. |
+| READS_OTHER_USERS_SQL | 10 | Lists SQL that other people wrote, which no console page does: their query history, or saved queries they did not share. |
 | OPENS_AN_ADMIN_CONNECTION | 11 | Opens an admin-credentialed connection to the customer&#39;s database and returns live session state from it — including other sessions&#39; in-flight, unmasked SQL. It shares a plain read permission with sibling methods that only read Bytebase&#39;s own store. |
 | SENDS_DATA_TO_A_THIRD_PARTY | 12 | Spends a stored workspace credential on an outbound call to a third party, which puts whatever the caller passes outside the product. |
 | MANAGES_BILLING | 15 | Buys, changes or reads the workspace&#39;s subscription and payment details. |
@@ -967,7 +968,7 @@ product promises as well as what it serves.
 | READ | 1 | Served to a read-only MCP session and above. |
 | WRITE | 2 | Served to a read-write MCP session only. This is a serving mode, not a verb: a method that only reads still belongs here when a read-only session has no business calling it — taking a copy of data out of the product, or generating migration DDL from a schema the caller supplied. |
 | FORBIDDEN | 3 | Never reachable by an MCP session, whatever the caller&#39;s own permissions are. These methods escape the MCP boundary rather than merely exercising a permission: a human with the permission uses the console; an agent acting for them does not get to. |
-| EXCLUDED | 4 | Served by no MCP capability ceiling, which is a product decision and not a durable never: billing, a chat with the AI service, and an admin connection to a database. |
+| EXCLUDED | 4 | Served by no MCP capability ceiling, which is a product decision and not a durable never: billing, a chat with the AI service, an admin connection to a database, and lists of other people&#39;s SQL. |
 
 
  

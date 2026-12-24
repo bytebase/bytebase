@@ -189,10 +189,8 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 
 	v1connect.QueryHistoryServiceSearchQueryHistoriesProcedure: mcpLimitParentProject,
 	v1connect.QueryHistoryServiceGetQueryHistoryProcedure:      {workspace: true, projects: requiredNameProject},
-	v1connect.QueryHistoryServiceListQueryHistoriesProcedure:   mcpLimitParentProject,
 	v1connect.SQLServiceSearchQueryHistoriesProcedure:          mcpLimitParentProject,
 	v1connect.SQLServiceGetQueryHistoryProcedure:               {workspace: true, projects: requiredNameProject},
-	v1connect.SQLServiceListQueryHistoriesProcedure:            mcpLimitParentProject,
 
 	v1connect.ReleaseServiceGetReleaseProcedure:            mcpLimitProject,
 	v1connect.ReleaseServiceListReleasesProcedure:          mcpLimitProject,
@@ -240,7 +238,6 @@ var mcpProjectLimitTable = map[string]mcpProjectLimitEntry{
 	v1connect.SavedQueryServiceUpdateSavedQueryStarProcedure:    mcpLimitProject,
 	v1connect.SavedQueryServiceMoveMySavedQueriesProcedure:      mcpLimitProject,
 	v1connect.SavedQueryServiceDeleteSavedQueryProcedure:        mcpLimitProject,
-	v1connect.SavedQueryServiceListSavedQueriesProcedure:        mcpLimitParentProject,
 	v1connect.SavedQueryServiceGetSavedQueryPolicyProcedure:     mcpLimitProject,
 	v1connect.SavedQueryServiceSetSavedQueryPolicyProcedure:     mcpLimitProject,
 

@@ -32,7 +32,7 @@ export type MCPCapabilityRowId =
   | "read-databases"
   | "read-changes"
   | "read-workspace"
-  | "read-history"
+  | "read-audit-log"
   | "read-policies"
   | "run-statements"
   | "export"
@@ -79,7 +79,7 @@ export const MCP_CAPABILITY_ROWS: readonly MCPCapabilityRow[] = [
   { id: "read-databases", tier: "read", category: "databases" },
   { id: "read-changes", tier: "read", category: "changes" },
   { id: "read-workspace", tier: "read", category: "workspace" },
-  { id: "read-history", tier: "read", category: "workspace" },
+  { id: "read-audit-log", tier: "read", category: "workspace" },
   { id: "read-policies", tier: "read", category: "policies" },
   { id: "run-statements", tier: "write", category: "databases" },
   { id: "export", tier: "write", category: "databases" },

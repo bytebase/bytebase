@@ -1342,6 +1342,8 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		"an instance ID that is taken":        {"InstanceService/CreateInstance", map[string]any{"instanceId": "pg", "instance": server("environments/prod")}, "exists already"},
 		"an instance in no environment":       {"InstanceService/CreateInstance", map[string]any{"instanceId": "new", "instance": server("environments/none")}, `environment "none" not found`},
 		"instances imported to a workspace":   {"InstanceService/ImportInstances", map[string]any{"parent": "workspaces/ws-test"}, "invalid instance parent"},
+		"an import whose second ID is taken":  {"InstanceService/ImportInstances", neonImport("environments/prod", "new", "pg"), "imports[1]: This instance ID already exists"},
+		"an import to no environment":         {"InstanceService/ImportInstances", neonImport("environments/none", "new"), `environment "none" not found`},
 		"a data source that is not there":     {"InstanceService/RemoveDataSource", map[string]any{"name": "instances/pg", "dataSource": map[string]any{"id": "none"}}, "not found"},
 		"an instance that is active":          {"InstanceService/UndeleteInstance", map[string]any{"name": "instances/pg"}, "already active"},
 		"a project that is active":            {"ProjectService/UndeleteProject", map[string]any{"name": "projects/hr"}, "already active"},
@@ -1428,8 +1430,11 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		"an export folder that is not one":     {"ProjectService/UpdateProject", export("not a url"), "SharePoint"},
 		"a test email with no server":          {"SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": map[string]any{"from": "bb@example.com", "type": "SMTP"}}, "smtp config is nil"},
 		"a sign-in test with no settings":      {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "Okta", "type": "OIDC"}}, "OIDC configuration is required"},
-		"a sign-in test with no sign-in":       {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": oidc}, "missing OIDC context"},
-		"a member of no known kind":            {"ProjectService/SetIamPolicy", map[string]any{"resource": "projects/hr", "policy": grant("roles/projectOwner", "bob@example.com")}, "bob@example.com"},
+		"a sign-in test with no user mapping": {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "LDAP", "type": "LDAP", "config": map[string]any{"ldapConfig": map[string]any{
+			"host": "ldap.example.com", "port": 389, "bindDn": "cn=b", "bindPassword": "p", "baseDn": "dc=example", "userFilter": "(uid=%s)",
+		}}}}, "field_mapping.identifier"},
+		"a sign-in test with no sign-in": {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": oidc}, "missing OIDC context"},
+		"a member of no known kind":      {"ProjectService/SetIamPolicy", map[string]any{"resource": "projects/hr", "policy": grant("roles/projectOwner", "bob@example.com")}, "bob@example.com"},
 	} {
 		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 		res := w.administer(t, user, tc.operation, tc.body)
@@ -1608,7 +1613,7 @@ func TestAdministerWorkspaceRefusesWhatIsOverTheLimitBeforeItAsks(t *testing.T) 
 	}{
 		"one instance more":     {"InstanceService/CreateInstance", map[string]any{"instanceId": "new", "instance": instance("admin")}, "maximum instance count"},
 		"one more in a project": {"InstanceService/CreateInstance", map[string]any{"parent": "projects/hr", "instanceId": "new", "instance": instance("")}, "maximum instance count"},
-		"an instance imported":  {"InstanceService/ImportInstances", map[string]any{"parent": "projects/hr", "neonCredential": map[string]any{"apiKey": "k"}, "imports": []any{map[string]any{"instanceId": "new", "instance": map[string]any{"title": "New"}, "username": "bb", "connectionDatabase": "app", "neonBranch": map[string]any{"projectId": "quiet-sun-1", "branchId": "br-quiet-sun-1"}}}}, "maximum instance count"},
+		"an instance imported":  {"InstanceService/ImportInstances", neonImport("environments/prod", "new"), "maximum instance count"},
 		"an instance restored":  {"InstanceService/UndeleteInstance", map[string]any{"name": "instances/gone"}, "maximum instance count"},
 		"a user who comes back": {"UserService/UndeleteUser", map[string]any{"name": "users/gone@example.com"}, "exceeding the limit"},
 	} {
@@ -1619,6 +1624,83 @@ func TestAdministerWorkspaceRefusesWhatIsOverTheLimitBeforeItAsks(t *testing.T) 
 		require.Contains(t, resultText(t, res), tc.says, name)
 	}
 	require.Equal(t, before, w.one(t, counts))
+}
+
+// The free plan has room for one more instance, and none of its items alone is
+// over that.
+func TestAdministerWorkspaceCountsABatchTogetherBeforeItAsks(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `
+		UPDATE setting SET value = value - 'license' WHERE workspace = 'ws-test' AND name = 'SYSTEM';
+		INSERT INTO instance (resource_id, workspace, environment, metadata) SELECT 'pg' || n, 'ws-test', 'prod', '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}' FROM generate_series(1, 9) n;`)
+	created := func(id string) map[string]any {
+		return map[string]any{"instance": map[string]any{"name": "instances/" + id, "title": "X", "engine": "POSTGRES", "environment": "environments/prod", "dataSources": []any{map[string]any{"id": "admin", "type": "ADMIN", "host": "db.example.com"}}}, "updateMask": "title", "allowMissing": true}
+	}
+	for name, tc := range map[string]struct {
+		operation string
+		body      map[string]any
+	}{
+		"two imported":           {"InstanceService/ImportInstances", neonImport("environments/prod", "new1", "new2")},
+		"two created by updates": {"InstanceService/BatchUpdateInstances", map[string]any{"requests": []any{created("new1"), created("new2")}}},
+	} {
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		res := w.administer(t, user, tc.operation, tc.body)
+		require.Zero(t, user.asked.Load(), "%s: %s", name, resultText(t, res))
+		require.True(t, res.IsError, name)
+		require.Contains(t, resultText(t, res), "maximum instance count", name)
+	}
+	require.Equal(t, "9", w.one(t, `SELECT count(*)::text FROM instance`))
+	message, _, _ := w.form(t, "InstanceService/ImportInstances", neonImport("environments/prod", "new1"))
+	require.Contains(t, message, "Import instances", "one more fits")
+}
+
+// One more instance may be activated, and the limit holds after each update of a
+// batch, in order.
+func TestAdministerWorkspaceCountsActivationsTogetherBeforeItAsks(t *testing.T) {
+	w := newAdministration(t)
+	two := 2
+	w.stores.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+		return store.CapacityLimits{Instances: store.InstanceLimits{Activated: &two}}, nil
+	})
+	w.exec(t, `
+		INSERT INTO instance (resource_id, workspace, environment, metadata) SELECT 'pg' || n, 'ws-test', 'prod', jsonb_build_object('title', 'PG ' || n, 'engine', 'POSTGRES', 'activation', n = 1, 'dataSources', '[{"id": "admin", "type": "ADMIN"}]'::jsonb) FROM generate_series(1, 3) n;`)
+	batch := func(updates ...any) map[string]any { return map[string]any{"requests": updates} }
+	set := func(id string, activation bool) map[string]any {
+		return map[string]any{"instance": map[string]any{"name": "instances/" + id, "activation": activation}, "updateMask": "activation"}
+	}
+	const update = "InstanceService/BatchUpdateInstances"
+	for name, tc := range map[string]struct {
+		operation string
+		body      map[string]any
+	}{
+		"two activated":                     {update, batch(set("pg2", true), set("pg3", true))},
+		"two activated before one is freed": {update, batch(set("pg2", true), set("pg3", true), set("pg1", false))},
+		"two imported":                      {"InstanceService/ImportInstances", neonImport("environments/prod", "new1", "new2")},
+	} {
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		res := w.administer(t, user, tc.operation, tc.body)
+		require.Zero(t, user.asked.Load(), "%s: %s", name, resultText(t, res))
+		require.True(t, res.IsError, name)
+		require.Contains(t, resultText(t, res), "maximum activated instance count", name)
+		require.Equal(t, "pg1", w.one(t, `SELECT string_agg(resource_id, ',') FROM instance WHERE (metadata->>'activation')::boolean`), name)
+	}
+
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := w.administer(t, user, update, batch(set("pg1", false), set("pg2", true), set("pg3", true)))
+	require.False(t, res.IsError, resultText(t, res))
+	require.Equal(t, "pg2,pg3", w.one(t, `SELECT string_agg(resource_id, ',' ORDER BY resource_id) FROM instance WHERE (metadata->>'activation')::boolean`))
+}
+
+func neonImport(environment string, ids ...string) map[string]any {
+	var imports []any
+	for _, id := range ids {
+		imports = append(imports, map[string]any{
+			"instanceId": id, "instance": map[string]any{"title": "New", "environment": environment},
+			"username": "bb", "connectionDatabase": "app",
+			"neonBranch": map[string]any{"projectId": "quiet-sun-1", "branchId": "br-" + id},
+		})
+	}
+	return map[string]any{"parent": "projects/hr", "neonCredential": map[string]any{"apiKey": "k"}, "imports": imports}
 }
 
 func TestAdministerWorkspaceMovesManyDatabasesInOneForm(t *testing.T) {

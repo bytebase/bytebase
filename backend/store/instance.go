@@ -48,6 +48,12 @@ func lockInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string) (insta
 // CheckInstanceCapacity preflights one new inactive instance before provisioning.
 // It reserves nothing; CreateInstance checks again when registering the instance.
 func (s *Store) CheckInstanceCapacity(ctx context.Context, workspace string) error {
+	return s.CheckInstanceGrowth(ctx, workspace, 1, 0)
+}
+
+// CheckInstanceGrowth checks the limits as one write that adds count instances
+// and activates activated more would. It reserves nothing.
+func (s *Store) CheckInstanceGrowth(ctx context.Context, workspace string, count, activated int) error {
 	if s.capacityResolver == nil {
 		return errors.New("instance capacity resolver is not configured")
 	}
@@ -61,7 +67,8 @@ func (s *Store) CheckInstanceCapacity(ctx context.Context, workspace string) err
 		return err
 	}
 	after := before
-	after.count++
+	after.count += count
+	after.activated += activated
 	return s.checkInstanceQuota(ctx, tx, workspace, before, after)
 }
 

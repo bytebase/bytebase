@@ -4320,7 +4320,7 @@
         "disabled": "No se permite nada; ninguna sesión MCP puede conectarse.",
         "docs-link": "Qué cubre cada capacidad",
         "floor": {
-          "text": "Cambiar la política de acceso MCP, iniciar sesión o cambiar la contraseña, el correo o el MFA de un usuario, cerrar su sesión, abandonar o eliminar el workspace, abrir una sesión de modo Admin, usar el chat de IA, cambiar la facturación o, fuera del registro de auditoría, mostrar un secreto almacenado",
+          "text": "Cambiar la política de acceso MCP, iniciar sesión o cambiar la contraseña, el correo o el MFA de un usuario, cerrar su sesión, abandonar o eliminar el workspace, abrir una sesión de modo Admin, usar el chat de IA, cambiar la facturación, leer el historial de consultas o las consultas guardadas no compartidas de otro usuario o, fuera del registro de auditoría, mostrar un secreto almacenado",
           "title": "Nunca permitido por MCP"
         },
         "group": {
@@ -4370,20 +4370,20 @@
           "propose": {
             "title": "Proponer y desplegar cambios de base de datos"
           },
+          "read-audit-log": {
+            "title": "Leer el registro de auditoría"
+          },
           "read-changes": {
             "title": "Leer planes, despliegues, issues y concesiones de acceso"
           },
           "read-databases": {
             "title": "Leer esquemas y datos de bases de datos"
           },
-          "read-history": {
-            "title": "Leer el registro de auditoría y las consultas de otros usuarios"
-          },
           "read-policies": {
             "title": "Leer usuarios, cuentas, roles, políticas y ajustes"
           },
           "read-workspace": {
-            "title": "Leer proyectos, instancias, bases de datos y el plan del workspace"
+            "title": "Leer lo básico del workspace: proyectos, instancias y bases de datos"
           },
           "run-statements": {
             "title": "Ejecutar sentencias DML y DDL"

@@ -3,9 +3,9 @@
 Status: implemented in this pull request · 2026-12-23 · part of the [MCP enhancement
 plan](https://github.com/bytebase/bytebase/pull/22430), pull request 17
 
-MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 72 of them, so that
-an agent can do what its user may do in the console, except five groups of actions and the MCP
-access policy. A risky action asks the user to confirm first.** 31 methods stay refused.
+MCP refuses 103 of the 223 v1 API methods in every mode. **Read-write will serve 69 of them, so that
+an agent can do what its user may do in the console, except six groups of actions and the MCP
+access policy. A risky action asks the user to confirm first.** 34 methods stay refused.
 
 This document gives every one of the 103 a refused group, or a capability row, a category and an
 answer on asking first. Two later enhancements read it:
@@ -58,8 +58,9 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 22. Users, members and groups share a row. Custom roles are another, and sign-in another.
 23. A confirmation's title keeps to the length limits today's forms follow.
 24. The confirmations follow the rows. An action that asks does so under the row it is in.
-25. MCP lists other people's query history for a user who may read it. This narrows the last group
-    of decision 1.
+25. MCP never shows another person's query history, or a saved query that is not shared with the
+    user, in any mode. The console offers neither, whatever the user's role. The audit log still
+    shows SQL as in decision 9.
 26. An access request and a role request follow one rule. One that needs an approver waits, even
     when nobody holds the approver's role. One that needs no approval goes through.
     That includes a workspace with no rule for it, as in the console: Bytebase cannot tell whether
@@ -76,8 +77,8 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
     [When a confirmation warns](mcp-capability-ladder.md#when-a-confirmation-warns) keeps the test,
     for this design and for what MCP serves later.
 33. MCP shows which plan the workspace is on. This narrows the billing group of decision 1.
-34. MCP shares a saved query wherever the console lets the same user share it, whoever created it.
-    This ends the last group of decision 1.
+34. MCP changes who a saved query is shared with wherever the console lets the same user do so, also
+    for one that somebody else created and shared with them.
 35. A role or group change may remove the user's own access. This narrows the membership group of
     decision 1.
 36. MCP rolls out a release's plan that has no issue wherever the console does, also in a project
@@ -88,6 +89,7 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
     undone, and a prior backup does not cover every case or engine.
 39. Filing or retrying a role request is left out of this pull request, and MCP keeps refusing it.
     It waits for BYT-10777 and BYT-10841. Approving or rejecting one is served.
+40. In the capability list, a category's title is never smaller than the capabilities under it.
 
 ## Rules
 
@@ -128,8 +130,10 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
   The permission is checked first, so no other refusal tells a caller about something they may not
   read. This holds for every form that saves a setting or a resource, whichever tool shows it.
   The checks before the form are the save's own: the save runs up to its first write, or its write
-  is rolled back, so the two cannot differ. Only a check that contacts another server, such as a
-  chat app's credentials, waits for the answer.
+  is rolled back, so the two cannot differ. A request that saves several things is checked as a
+  whole: its items count together against a limit, and a tool that makes a second write checks that
+  one too. Only a check that contacts another server, such as a chat app's credentials, waits for the
+  answer.
 - **W12 A "no" ends the call.** The answer is read before the request is sent again, since what asked
   a moment ago may no longer ask. The result then points to nothing that would make the change.
 
@@ -160,12 +164,14 @@ These meet a rule or come close to one, and do not ask:
 | Ending the user's session, membership or workspace | 3 | `AuthService/Logout`, `WorkspaceService/LeaveWorkspace`, `WorkspaceService/DeleteWorkspace` |
 | An admin connection to a database | 1 | `SQLService/AdminExecute` |
 | Chatting with the AI service | 1 | `AIService/Chat`. An AI SQL review is not in this group: `RunReview` is served today, and sends a change to the AI service where an admin turned the review on |
+| Other people's SQL | 3 | `QueryHistoryService/ListQueryHistories`, `SQLService/ListQueryHistories`, `SavedQueryService/ListSavedQueries` |
 | Billing and subscription | 8 | `SubscriptionService`: `UploadLicense`, `ListPurchasePlans`, `GetPaymentInfo`, `CreatePurchase`, `UpdatePurchase`, `CancelPurchase`, `VerifyCheckoutSession`, `ExportVCSProviderUsers` |
 
-These requests to served methods are refused too, the second by W7:
+These requests to served methods are refused too, the third by W7:
 
 | Request | Group |
 |---|---|
+| A saved query that somebody else created and that is not shared with the user, directly or through a group. No request finds it, also when the user's role covers every saved query in the project and the console would open it from its link | Other people's SQL |
 | `UserService/DeleteUser` on the user themselves | Not a group. The console does not offer it, so W8 |
 | `IdentityProviderService/TestIdentityProvider` with a user's sign-in: an LDAP user name and password, or an OAuth or OIDC code. Only an LDAP connection can be tested without one | User credentials |
 | Reading or changing the MCP access policy through `SettingService`: the mode, the allowed projects and the confirmations people may skip | Not a group. Decision 18. MCP cannot read it today either |
@@ -183,7 +189,7 @@ write's transaction.
 
 ## The rows
 
-After this change MCP serves 192 methods: 90 as READ and 102 as WRITE. Read-only serves the READ
+After this change MCP serves 189 methods: 87 as READ and 102 as WRITE. Read-only serves the READ
 ones. There are 22 rows, five of them reads. "Now" and "Added" count methods, and a method that
 serves several rows is counted once.
 
@@ -191,8 +197,8 @@ serves several rows is counted once.
 |---|---|---|---|---|
 | Databases | read | Read database schemas and data | 13 | 1 |
 | Changes and access | read | Read plans, rollouts, issues and access grants | 26 | 1 |
-| Workspace | read | **Read projects, instances, databases and the workspace's plan** (was "Read projects, instances and databases") | 19 | 1 |
-| Workspace | read | **Read the audit log and other users' queries** | 0 | 5 |
+| Workspace | read | **Read workspace basics: projects, instances and databases** (was "Read projects, instances and databases") | 19 | 1 |
+| Workspace | read | **Read the audit log** | 0 | 2 |
 | Policies | read | **Read users, accounts, roles, policies and settings** (was "Read members, roles and policies") | 16 | 8 |
 | Databases | write | Run DML and DDL statements | – | – |
 | Databases | write | Export query results | 1 | 0 |
@@ -230,8 +236,9 @@ credential from the request.
 
 **The floor row** names what no mode serves: *Change the MCP access policy, sign in or change a
 user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode
-session, use AI chat, change billing, or, outside the audit log, show a stored secret.* "Create a
-service account key", "read or export the audit log" and "read other users' query history" leave it.
+session, use AI chat, change billing, read another user's query history or unshared saved queries,
+or, outside the audit log, show a stored secret.* "Create a service account key" and "read or export
+the audit log" leave it.
 
 ## Request kinds
 
@@ -359,14 +366,13 @@ still refused, since the request names that project.
 | Method | Row | Asks | Selected projects |
 |---|---|---|---|
 | `SavedQueryService/GetSavedQueryPolicy` | Read database schemas and data | – | Project |
-| `SubscriptionService/GetSubscription` | Read projects, instances, databases and the workspace's plan | – | Workspace |
+| `SubscriptionService/GetSubscription` | Read workspace basics: projects, instances and databases | – | Workspace |
 | `RolloutService/GetTaskRunSession` | Read plans, rollouts, issues and access grants | – | Project and Instance: activity is read for the whole server |
 | `UserService/GetUser`, `BatchGetUsers`, `ListUsers` | Read users, accounts, roles, policies and settings | – | Workspace |
 | `ServiceAccountService/GetServiceAccount`, `ListServiceAccounts` | Same | – | Project, for a project's account; otherwise Workspace |
 | `IdentityProviderService/GetIdentityProvider`, `ListIdentityProviders` | Same | – | Workspace |
 | `SettingService/ListSettings` | Same | – | Workspace |
-| `AuditLogService/SearchAuditLogs`, `ExportAuditLogs` | Read the audit log and other users' queries | – | The request must name an allowed project |
-| `QueryHistoryService/ListQueryHistories`, `SQLService/ListQueryHistories`, `SavedQueryService/ListSavedQueries` | Same | – | The request must name an allowed project |
+| `AuditLogService/SearchAuditLogs`, `ExportAuditLogs` | Read the audit log | – | The request must name an allowed project |
 
 ### Databases, changes and access (WRITE)
 
@@ -637,9 +643,8 @@ API callers see no change:
 
 | Request | What the API would do |
 |---|---|
-| Sharing a saved query someone else created, by a user who may not read who it is shared with | Change the sharing without showing them what it was |
 | Deleting the last sign-in provider while password and email-code sign-in are off | Leave nobody a way to sign in |
-| A sign-in provider without a field the console requires, such as its issuer, client ID or user mapping | Save it, and fail each sign-in |
+| A sign-in provider, saved or tested, without a field the console requires, such as its issuer, client ID or user mapping | Save it, and fail each sign-in |
 | Changing a group's email | Drop the roles granted to the group, which are stored under the old email |
 | An idle timeout under one hour, or a password rotation under one day, unless it turns the limit off | Sign people out every few minutes |
 | Removing the last environment | Clear the environment of every database and instance |
@@ -813,27 +818,24 @@ fix may hold back a request that no rule covers, by decision 26. `refuseGrantIss
 `backend/api/v1/mcp_gate.go` and the same refusal in the issue handler stay until then. The refusal
 in the `decide_issue` tool goes away now, since deciding on a role request is served.
 
-### The audit log and query history
+### The audit log and other people's SQL
 
 MCP returns what the console shows the same user: every entry with its request, response and status.
 The user's own permission decides which log they read, `bb.auditLogs.search` or
 `bb.auditLogs.export` on the workspace or a project. That brings three things with it:
 
-- **Other people's SQL.** A query's entry holds its statement, by decisions 9 and 25.
+- **Other people's SQL.** A query's entry holds its statement, by decision 9.
 - **Older credentials.** Entries written before today's redaction can hold one
   ([audit-payload-redaction-from-proto.md](audit-payload-redaction-from-proto.md)). The console
   shows them too, and that document says to treat them as disclosed and rotate them.
 - **Batches across projects.** Each project's log keeps the batch's whole request and response. So
   under selected projects, an allowed project's log can show what a batch did in a project left out.
 
-The query history lists every user's statements in a project. No console page shows it, so the
-permission `bb.queryHistories.list` alone decides who reads it. By default a workspace admin has it
-for every project, and a project owner for their own.
-
-`ListSavedQueries` is served with it. It returns full statements, private ones included, under its
-own permission, `bb.savedQueries.list`. By default its holders can already read all of them through
-`SearchSavedQueries`. A custom role with only that permission, such as an auditor's, gains this read
-over MCP.
+The console has no page that lists other people's query history or their unshared saved queries, so
+by decision 25 MCP shows neither. The three methods that list them stay refused. The methods for one
+saved query, and the search, answer an MCP session only about the user's own saved queries and those
+shared with them or with a group of theirs. An unshared one is not found, as for a user without the
+role. Without this, `bb.savedQueries.get` on the project, which its owner has, would show them all.
 
 ### Reading a task run's session
 
@@ -857,7 +859,7 @@ Each newly served read was checked against its handler.
 | `ListInstanceDatabase`, saved query policy | No secret |
 | `GetSubscription` | The plan, its limits, features and end date, and the licensed organization's name. No license key, payment method or invoice. Every signed-in user can read it in the console |
 | Audit log | As the console shows it, above |
-| Query history, saved queries | The statements as the users wrote them |
+| Query history, saved queries | The user's own statements, and the saved queries shared with them |
 
 ## Methods served in part today
 
@@ -1008,8 +1010,9 @@ and filing or retrying a role request.
   the form and the write; each row of "Rolling out a change", with the change approved by a person,
   by no rule and not at all, in an environment that rolls out on its own and in one that does not,
   in a client with forms and without, and with a plan changed or an issue linked after the form;
-  every setting read with no secret in it; the query history listed by a project owner, in their
-  project and in another; saved queries listed by a role that may only list them; a fallback rule
+  every setting read with no secret in it; a saved query of somebody else, not shared, shared with the
+  user and shared with their group, read, searched for, changed, starred, deleted and shared by a
+  project owner, over MCP and not; a fallback rule
   confirmed under one name only, which is refused; a webhook test that fails, with no address in its
   audit entry; a project's first review rule policy, without `SYNTAX`, whose form says that every
   rule goes off; approval rules changed for one source, for the fallback, and by a removal, each

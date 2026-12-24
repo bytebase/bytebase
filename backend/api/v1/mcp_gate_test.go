@@ -535,7 +535,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 }
 
 // TestExcludedClassMembership pins which RPCs no MCP mode serves by decision:
-// the admin connection, the AI chat and billing.
+// the admin connection, the AI chat, billing and other people's SQL.
 func TestExcludedClassMembership(t *testing.T) {
 	t.Parallel()
 	var got []string
@@ -555,6 +555,9 @@ func TestExcludedClassMembership(t *testing.T) {
 		v1connect.SubscriptionServiceCancelPurchaseProcedure,
 		v1connect.SubscriptionServiceVerifyCheckoutSessionProcedure,
 		v1connect.SubscriptionServiceExportVCSProviderUsersProcedure,
+		v1connect.QueryHistoryServiceListQueryHistoriesProcedure,
+		v1connect.SQLServiceListQueryHistoriesProcedure,
+		v1connect.SavedQueryServiceListSavedQueriesProcedure,
 	}, got)
 }
 

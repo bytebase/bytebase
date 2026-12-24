@@ -11,7 +11,6 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/permission"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -42,10 +41,10 @@ func parityOf[R proto.Message](check func(ctx context.Context, f *mcpForms, requ
 // API does not. Only MCP requests pass through it, so other API callers keep
 // what they can do today.
 var mcpConsoleParity = map[string]mcpParityCheck{
-	v1connect.SavedQueryServiceSetSavedQueryPolicyProcedure:          parityOf(refuseBlindSharing),
 	v1connect.IdentityProviderServiceDeleteIdentityProviderProcedure: parityOf(refuseRemovingLastSignIn),
 	v1connect.IdentityProviderServiceCreateIdentityProviderProcedure: parityOf(refuseIncompleteNewProvider),
 	v1connect.IdentityProviderServiceUpdateIdentityProviderProcedure: parityOf(refuseIncompleteProvider),
+	v1connect.IdentityProviderServiceTestIdentityProviderProcedure:   parityOf(refuseTestingIncompleteProvider),
 	v1connect.GroupServiceCreateGroupProcedure:                       parityOf(refuseNewGroupOfNonUsers),
 	v1connect.GroupServiceUpdateGroupProcedure:                       parityOf(refuseGroupUpdate),
 	v1connect.GroupServiceDeleteGroupProcedure:                       parityOf(refuseDeletingAdminGroup),
@@ -75,39 +74,6 @@ func (f *mcpForms) refuseWhatTheConsoleDoesNotOffer(ctx context.Context, procedu
 		return connect.NewError(connect.CodeFailedPrecondition, reason)
 	}
 	return nil
-}
-
-func refuseBlindSharing(ctx context.Context, f *mcpForms, r *v1pb.SetSavedQueryPolicyRequest) (string, error) {
-	user, ok := GetUserFromContext(ctx)
-	projectID, id, err := common.GetProjectIDSavedQueryID(r.GetResource())
-	if err != nil {
-		return "", connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	if !ok {
-		return "", nil
-	}
-	savedQuery, err := f.store.GetSavedQuery(ctx, &store.FindSavedQueryMessage{
-		ProjectIDs:     []string{projectID},
-		Workspace:      common.GetWorkspaceIDFromContext(ctx),
-		ResourceID:     &id,
-		PrincipalEmail: user.Email,
-	})
-	if err != nil {
-		return "", connect.Errorf(connect.CodeInternal, "failed to get saved query: %v", err).WithCause(err)
-	}
-	if savedQuery == nil {
-		return "", nil
-	}
-	canShare, err := f.savedQueries.hasSavedQueryPermission(ctx, user, savedQuery, permission.SavedQueriesSetIamPolicy)
-	if err != nil || !canShare {
-		// The handler hides that the saved query exists.
-		return "", err
-	}
-	canRead, err := f.savedQueries.hasSavedQueryPermission(ctx, user, savedQuery, permission.SavedQueriesGetIamPolicy)
-	if err != nil || canRead {
-		return "", err
-	}
-	return "you may not read who it is shared with, so sharing it here would replace a list you cannot see", nil
 }
 
 func refuseRemovingLastSignIn(ctx context.Context, f *mcpForms, r *v1pb.DeleteIdentityProviderRequest) (string, error) {
@@ -158,8 +124,13 @@ func refuseIncompleteProvider(ctx context.Context, f *mcpForms, r *v1pb.UpdateId
 	return "", nil
 }
 
+func refuseTestingIncompleteProvider(_ context.Context, _ *mcpForms, r *v1pb.TestIdentityProviderRequest) (string, error) {
+	return incompleteProvider(r.GetIdentityProvider(), false, false), nil
+}
+
 // incompleteProvider names the fields the console requires and provider leaves
-// out. An update keeps a secret that is not sent, so only a create needs one.
+// out. An update or a test uses the stored secret for one that is not sent, so
+// only a create needs one.
 func incompleteProvider(provider *v1pb.IdentityProvider, withTitle, creates bool) string {
 	var missing []string
 	need := func(name string, set bool) {
