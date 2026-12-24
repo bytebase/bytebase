@@ -211,15 +211,15 @@ func (s *AuthService) ldapUserInfo(ctx context.Context, idpID string, idp *store
 	idpConfig := idp.Config.GetLdapConfig()
 	ldapIDP, err := ldap.NewIdentityProvider(
 		ldap.IdentityProviderConfig{
-			Host:             idpConfig.Host,
-			Port:             int(idpConfig.Port),
-			SkipTLSVerify:    idpConfig.SkipTlsVerify,
-			BindDN:           idpConfig.BindDn,
-			BindPassword:     idpConfig.BindPassword,
-			BaseDN:           idpConfig.BaseDn,
-			UserFilter:       idpConfig.UserFilter,
-			SecurityProtocol: idpConfig.SecurityProtocol,
-			FieldMapping:     idpConfig.FieldMapping,
+			Host:             idpConfig.GetHost(),
+			Port:             int(idpConfig.GetPort()),
+			SkipTLSVerify:    idpConfig.GetSkipTlsVerify(),
+			BindDN:           idpConfig.GetBindDn(),
+			BindPassword:     idpConfig.GetBindPassword(),
+			BaseDN:           idpConfig.GetBaseDn(),
+			UserFilter:       idpConfig.GetUserFilter(),
+			SecurityProtocol: idpConfig.GetSecurityProtocol(),
+			FieldMapping:     idpConfig.GetFieldMapping(),
 		},
 	)
 	if err != nil {

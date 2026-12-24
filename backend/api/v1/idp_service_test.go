@@ -2,11 +2,17 @@ package v1
 
 import (
 	"context"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectinprocess"
+	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -14,6 +20,7 @@ import (
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -190,4 +197,276 @@ func TestSelfHostedSSOAfterLicenseExpiry(t *testing.T) {
 	returning, err := auth.getOrCreateUserWithIDP(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, first.Email, returning.Email)
+}
+
+// identityProviderKind builds complete requests for one provider type. Its
+// addresses refuse connections, so a test that passes every check fails on them.
+type identityProviderKind struct {
+	kind v1pb.IdentityProviderType
+	// field is the path of the config in the provider.
+	field string
+	// secret is the name of the secret in the provider package's errors.
+	secret      string
+	unreachable string
+	config      func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig
+}
+
+var identityProviderKinds = []identityProviderKind{
+	{
+		kind: v1pb.IdentityProviderType_OAUTH2, field: "config.oauth2_config", secret: "clientSecret", unreachable: "failed to exchange access token",
+		config: func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig {
+			return &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_Oauth2Config{Oauth2Config: &v1pb.OAuth2IdentityProviderConfig{
+				ClientId: "test", ClientSecret: secret, TokenUrl: "http://127.0.0.1:1", UserInfoUrl: "http://127.0.0.1:1", FieldMapping: mapping,
+			}}}
+		},
+	},
+	{
+		kind: v1pb.IdentityProviderType_OIDC, field: "config.oidc_config", secret: "clientSecret", unreachable: "create new provider",
+		config: func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig {
+			return &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_OidcConfig{OidcConfig: &v1pb.OIDCIdentityProviderConfig{
+				ClientId: "test", ClientSecret: secret, Issuer: "http://127.0.0.1:1", FieldMapping: mapping,
+			}}}
+		},
+	},
+	{
+		kind: v1pb.IdentityProviderType_LDAP, field: "config.ldap_config", secret: "bindPassword", unreachable: "failed to test connection",
+		config: func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig {
+			return &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_LdapConfig{LdapConfig: &v1pb.LDAPIdentityProviderConfig{
+				Host: "127.0.0.1", Port: 1, BindDn: "cn=test", BindPassword: secret, BaseDn: "dc=example", UserFilter: "(uid=%s)", FieldMapping: mapping,
+			}}}
+		},
+	},
+}
+
+func (k identityProviderKind) testRequest(name string, config *v1pb.IdentityProviderConfig) *v1pb.TestIdentityProviderRequest {
+	req := &v1pb.TestIdentityProviderRequest{IdentityProvider: &v1pb.IdentityProvider{Name: name, Type: k.kind, Config: config}}
+	switch k.kind {
+	case v1pb.IdentityProviderType_OAUTH2:
+		req.Context = &v1pb.TestIdentityProviderRequest_Oauth2Context{Oauth2Context: &v1pb.OAuth2IdentityProviderTestRequestContext{Code: "test"}}
+	case v1pb.IdentityProviderType_OIDC:
+		req.Context = &v1pb.TestIdentityProviderRequest_OidcContext{OidcContext: &v1pb.OIDCIdentityProviderTestRequestContext{Code: "test"}}
+	default:
+	}
+	return req
+}
+
+// newIdentityProviderClients serves the handlers behind ErrorInterceptor, so a
+// panic fails one case with the error a caller sees.
+func newIdentityProviderClients(t *testing.T) (*store.Store, v1connect.IdentityProviderServiceClient, v1connect.AuthServiceClient) {
+	t.Helper()
+	const workspace = "local"
+	sub, createWorkspace := newTestSubscriptionService(t, false)
+	ctx := createWorkspace(t, workspace)
+	installTestLicense(ctx, t, sub.licenseService, workspace, v1pb.PlanType_ENTERPRISE)
+	profile := &config.Profile{ExternalURL: "https://example.com"}
+	server := connect.NewServer(ErrorInterceptor, func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			return next(context.WithValue(ctx, common.WorkspaceIDContextKey, workspace), spec, stream)
+		}
+	})
+	v1connect.RegisterIdentityProviderServiceHandler(server, NewIdentityProviderService(sub.store, sub.licenseService, profile))
+	v1connect.RegisterAuthServiceHandler(server, NewAuthService(sub.store, "test-secret", sub.licenseService, profile))
+	client := connect.NewClient(connectinprocess.New(server))
+	return sub.store, v1connect.NewIdentityProviderServiceClient(client), v1connect.NewAuthServiceClient(client)
+}
+
+func TestIdentityProviderRequiresConfigAndFieldMapping(t *testing.T) {
+	ctx := t.Context()
+	_, client, _ := newIdentityProviderClients(t)
+	configMask := &fieldmaskpb.FieldMask{Paths: []string{"config"}}
+	mapping := &v1pb.FieldMapping{Identifier: "email"}
+
+	for i, k := range identityProviderKinds {
+		other := identityProviderKinds[(i+1)%len(identityProviderKinds)]
+		id := strings.ToLower(k.kind.String())
+		name := common.IdentityProviderNamePrefix + id
+		_, err := client.CreateIdentityProvider(ctx, &v1pb.CreateIdentityProviderRequest{
+			IdentityProviderId: id, IdentityProvider: &v1pb.IdentityProvider{Type: k.kind, Config: k.config("secret", mapping)},
+		})
+		require.NoError(t, err)
+
+		methods := map[string]func(*v1pb.IdentityProviderConfig) error{
+			"create": func(config *v1pb.IdentityProviderConfig) error {
+				_, err := client.CreateIdentityProvider(ctx, &v1pb.CreateIdentityProviderRequest{
+					IdentityProviderId: id + "-new", IdentityProvider: &v1pb.IdentityProvider{Type: k.kind, Config: config},
+				})
+				return err
+			},
+			"update": func(config *v1pb.IdentityProviderConfig) error {
+				_, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+					IdentityProvider: &v1pb.IdentityProvider{Name: name, Config: config}, UpdateMask: configMask,
+				})
+				return err
+			},
+			"update that creates": func(config *v1pb.IdentityProviderConfig) error {
+				_, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+					IdentityProvider: &v1pb.IdentityProvider{Name: name + "-missing", Type: k.kind, Config: config}, UpdateMask: configMask, AllowMissing: true,
+				})
+				return err
+			},
+			"test": func(config *v1pb.IdentityProviderConfig) error {
+				_, err := client.TestIdentityProvider(ctx, k.testRequest(name, config))
+				return err
+			},
+		}
+		for method, call := range methods {
+			t.Run(id+"/"+method, func(t *testing.T) {
+				for _, tc := range []struct {
+					name   string
+					config *v1pb.IdentityProviderConfig
+					want   string
+				}{
+					{"no config", nil, k.field + " is required"},
+					{"config of another type", other.config("secret", mapping), k.field + " is required"},
+					{"no field mapping", k.config("secret", nil), k.field + ".field_mapping is required"},
+				} {
+					t.Run(tc.name, func(t *testing.T) {
+						err := call(tc.config)
+						require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+						require.ErrorContains(t, err, tc.want)
+					})
+				}
+				t.Run("complete", func(t *testing.T) {
+					err := call(k.config("secret", mapping))
+					if method == "test" {
+						require.ErrorContains(t, err, k.unreachable)
+						return
+					}
+					require.NoError(t, err)
+				})
+			})
+		}
+	}
+
+	// A mask without config leaves the config out of the update, complete or not.
+	renamed, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+		IdentityProvider: &v1pb.IdentityProvider{Name: "idps/oauth2", Title: "Renamed", Config: identityProviderKinds[0].config("secret", nil)},
+		UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Renamed", renamed.Title)
+}
+
+func TestStoredIdentityProviderMissingPart(t *testing.T) {
+	ctx := t.Context()
+	stores, client, auth := newIdentityProviderClients(t)
+	mapping := &v1pb.FieldMapping{Identifier: "email"}
+
+	for _, tc := range []struct {
+		name string
+		// damage is the SQL that turns the config of a saved provider into the damaged one.
+		damage      string
+		readable    bool
+		signInError string
+	}{
+		{"no field mapping", "config - 'fieldMapping'", true, "fieldMapping.identifier"},
+		{"config that cannot be decoded", "'[]'", false, "is empty but required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range identityProviderKinds {
+				id := strings.ToLower(k.kind.String())
+				name := common.IdentityProviderNamePrefix + id
+				damage := func(t *testing.T) {
+					t.Helper()
+					_, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+						IdentityProvider: &v1pb.IdentityProvider{Name: name, Type: k.kind, Config: k.config("secret", mapping)},
+						UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+						AllowMissing:     true,
+					})
+					require.NoError(t, err)
+					result, err := stores.GetDB().ExecContext(ctx, `UPDATE idp SET config = `+tc.damage+` WHERE resource_id = $1`, id)
+					require.NoError(t, err)
+					rows, err := result.RowsAffected()
+					require.NoError(t, err)
+					require.EqualValues(t, 1, rows)
+				}
+				requireDamaged := func(t *testing.T, provider *v1pb.IdentityProvider) {
+					t.Helper()
+					require.Equal(t, name, provider.Name)
+					if !tc.readable {
+						require.Nil(t, provider.Config)
+						return
+					}
+					// Only the mapping is missing, so putting it back gives the complete config without its secret.
+					require.Empty(t, cmp.Diff(k.config("", &v1pb.FieldMapping{}), provider.Config, protocmp.Transform()))
+				}
+
+				t.Run(id+"/get", func(t *testing.T) {
+					damage(t)
+					provider, err := client.GetIdentityProvider(ctx, &v1pb.GetIdentityProviderRequest{Name: name})
+					require.NoError(t, err)
+					requireDamaged(t, provider)
+				})
+				t.Run(id+"/list", func(t *testing.T) {
+					damage(t)
+					resp, err := client.ListIdentityProviders(ctx, &v1pb.ListIdentityProvidersRequest{Parent: "workspaces/local"})
+					require.NoError(t, err)
+					i := slices.IndexFunc(resp.IdentityProviders, func(p *v1pb.IdentityProvider) bool { return p.Name == name })
+					require.NotEqual(t, -1, i)
+					requireDamaged(t, resp.IdentityProviders[i])
+				})
+				for _, field := range []string{"title", "domain"} {
+					t.Run(id+"/update "+field, func(t *testing.T) {
+						damage(t)
+						provider, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+							IdentityProvider: &v1pb.IdentityProvider{Name: name, Title: "Renamed", Domain: "example.com"},
+							UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{field}},
+						})
+						require.NoError(t, err)
+						requireDamaged(t, provider)
+					})
+				}
+				for _, secret := range []string{"secret", ""} {
+					t.Run(id+"/repair with secret "+strconv.Quote(secret), func(t *testing.T) {
+						damage(t)
+						repaired, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+							IdentityProvider: &v1pb.IdentityProvider{Name: name, Config: k.config(secret, mapping)},
+							UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+						})
+						require.NoError(t, err)
+						require.Empty(t, cmp.Diff(k.config("", mapping), repaired.Config, protocmp.Transform()))
+					})
+				}
+				t.Run(id+"/sign in", func(t *testing.T) {
+					damage(t)
+					req := &v1pb.LoginRequest{IdpName: name, Email: "member@example.com", Password: "test"}
+					switch k.kind {
+					case v1pb.IdentityProviderType_OAUTH2:
+						req.IdpContext = &v1pb.IdentityProviderContext{Context: &v1pb.IdentityProviderContext_Oauth2Context{Oauth2Context: &v1pb.OAuth2IdentityProviderContext{Code: "test"}}}
+					case v1pb.IdentityProviderType_OIDC:
+						req.IdpContext = &v1pb.IdentityProviderContext{Context: &v1pb.IdentityProviderContext_OidcContext{OidcContext: &v1pb.OIDCIdentityProviderContext{Code: "test"}}}
+					default:
+					}
+					_, err := auth.Login(ctx, req)
+					require.ErrorContains(t, err, tc.signInError)
+				})
+			}
+		})
+	}
+}
+
+func TestIdentityProviderTestNeedsSecretOfItsType(t *testing.T) {
+	ctx := t.Context()
+	_, client, _ := newIdentityProviderClients(t)
+	mapping := &v1pb.FieldMapping{Identifier: "email"}
+	for _, k := range identityProviderKinds {
+		_, err := client.CreateIdentityProvider(ctx, &v1pb.CreateIdentityProviderRequest{
+			IdentityProviderId: strings.ToLower(k.kind.String()),
+			IdentityProvider:   &v1pb.IdentityProvider{Type: k.kind, Config: k.config("secret", mapping)},
+		})
+		require.NoError(t, err)
+	}
+	for _, k := range identityProviderKinds {
+		for _, stored := range identityProviderKinds {
+			t.Run(k.kind.String()+" with the secret of "+stored.kind.String(), func(t *testing.T) {
+				name := common.IdentityProviderNamePrefix + strings.ToLower(stored.kind.String())
+				_, err := client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+				if stored.kind == k.kind {
+					require.ErrorContains(t, err, k.unreachable)
+					return
+				}
+				require.ErrorContains(t, err, k.secret)
+			})
+		}
+	}
 }

@@ -34,10 +34,10 @@ type IdentityProvider struct {
 // configuration.
 func NewIdentityProvider(ctx context.Context, config *storepb.OIDCIdentityProviderConfig) (*IdentityProvider, error) {
 	for v, field := range map[string]string{
-		config.Issuer:                  "issuer",
-		config.ClientId:                "clientId",
-		config.ClientSecret:            "clientSecret",
-		config.FieldMapping.Identifier: "fieldMapping.identifier",
+		config.GetIssuer():                       "issuer",
+		config.GetClientId():                     "clientId",
+		config.GetClientSecret():                 "clientSecret",
+		config.GetFieldMapping().GetIdentifier(): "fieldMapping.identifier",
 	} {
 		if v == "" {
 			return nil, errors.Errorf("the field %q is empty but required", field)

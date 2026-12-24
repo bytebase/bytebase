@@ -29,11 +29,11 @@ type IdentityProvider struct {
 // NewIdentityProvider initializes a new OAuth2 Identity Provider with the given configuration.
 func NewIdentityProvider(config *storepb.OAuth2IdentityProviderConfig) (*IdentityProvider, error) {
 	for v, field := range map[string]string{
-		config.ClientId:                "clientId",
-		config.ClientSecret:            "clientSecret",
-		config.TokenUrl:                "tokenUrl",
-		config.UserInfoUrl:             "userInfoUrl",
-		config.FieldMapping.Identifier: "fieldMapping.identifier",
+		config.GetClientId():                     "clientId",
+		config.GetClientSecret():                 "clientSecret",
+		config.GetTokenUrl():                     "tokenUrl",
+		config.GetUserInfoUrl():                  "userInfoUrl",
+		config.GetFieldMapping().GetIdentifier(): "fieldMapping.identifier",
 	} {
 		if v == "" {
 			return nil, errors.Errorf(`the field "%s" is empty but required`, field)

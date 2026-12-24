@@ -59,12 +59,12 @@ type IdentityProviderConfig struct {
 // configuration.
 func NewIdentityProvider(config IdentityProviderConfig) (*IdentityProvider, error) {
 	for v, field := range map[string]string{
-		config.Host:                    "host",
-		config.BindDN:                  "bindDn",
-		config.BindPassword:            "bindPassword",
-		config.BaseDN:                  "baseDn",
-		config.UserFilter:              "userFilter",
-		config.FieldMapping.Identifier: "fieldMapping.identifier",
+		config.Host:                         "host",
+		config.BindDN:                       "bindDn",
+		config.BindPassword:                 "bindPassword",
+		config.BaseDN:                       "baseDn",
+		config.UserFilter:                   "userFilter",
+		config.FieldMapping.GetIdentifier(): "fieldMapping.identifier",
 	} {
 		if v == "" {
 			return nil, errors.Errorf("the field %q is empty but required", field)
