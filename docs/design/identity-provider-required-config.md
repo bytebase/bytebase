@@ -61,6 +61,10 @@ written by hand can lack a part. One such row must not stop an administrator fro
 workspace's providers or from repairing it. So code that reads a stored config treats a missing part
 as empty, and the check in D4 then refuses to sign anyone in with it.
 
+**D7 · An update never replaces a stored secret it could not read.** An update that leaves out the
+client secret or bind password keeps the stored one. If the stored config cannot be decoded, the
+secret in it cannot be kept, so the update is refused with `INVALID_ARGUMENT` and asks for the secret.
+
 ## What the server answers
 
 The first table covers a request that would be accepted today, apart from the part it lacks. It holds
@@ -83,8 +87,10 @@ for an empty secret, and says that the secret is required.
 | Update its `config` with a complete one | Saved, which repairs it |
 | Sign in with it | Refused; the message says that the mapping's identifier is required |
 
-A stored provider whose whole config is missing or cannot be decoded gets the same answers, except that
-it is returned without a config, and the sign-in message may name another required value.
+A stored provider whose config is empty, or cannot be decoded, gets the same answers, with three
+differences. The sign-in message may name another required value. An empty config is returned as an
+empty config of the provider's type, and one that cannot be decoded is not returned. An update of a
+config that cannot be decoded must include the secret (D7).
 
 ## Compatibility
 
@@ -95,8 +101,8 @@ No request that works today is refused. The refused requests already failed, wit
 One PR: the check and its use in `backend/api/v1/idp_service.go`, and nil-safe reads of the stored
 config there, in `auth_service_idp.go`, and in the three packages under `backend/plugin/idp`. The
 error of an OAuth2 test includes its cause, as the errors of OIDC and LDAP tests do. The tests sit
-beside the code and have one case per provider type for each cell of the tables above, and one for a
-stored config that cannot be decoded.
+beside the code and have one case per provider type for each cell of the tables above, and for a
+stored config that is empty or cannot be decoded.
 
 ## Not in this PR
 

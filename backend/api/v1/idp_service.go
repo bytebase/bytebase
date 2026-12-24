@@ -183,15 +183,27 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 		switch identityProviderMessage.Type {
 		case storepb.IdentityProviderType_OAUTH2:
 			if req.IdentityProvider.Config.GetOauth2Config().ClientSecret == "" {
-				patch.Config.GetOauth2Config().ClientSecret = identityProviderMessage.Config.GetOauth2Config().GetClientSecret()
+				stored := identityProviderMessage.Config.GetOauth2Config()
+				if stored == nil {
+					return nil, unreadableSecretError("config.oauth2_config.client_secret")
+				}
+				patch.Config.GetOauth2Config().ClientSecret = stored.ClientSecret
 			}
 		case storepb.IdentityProviderType_OIDC:
 			if req.IdentityProvider.Config.GetOidcConfig().ClientSecret == "" {
-				patch.Config.GetOidcConfig().ClientSecret = identityProviderMessage.Config.GetOidcConfig().GetClientSecret()
+				stored := identityProviderMessage.Config.GetOidcConfig()
+				if stored == nil {
+					return nil, unreadableSecretError("config.oidc_config.client_secret")
+				}
+				patch.Config.GetOidcConfig().ClientSecret = stored.ClientSecret
 			}
 		case storepb.IdentityProviderType_LDAP:
 			if req.IdentityProvider.Config.GetLdapConfig().BindPassword == "" {
-				patch.Config.GetLdapConfig().BindPassword = identityProviderMessage.Config.GetLdapConfig().GetBindPassword()
+				stored := identityProviderMessage.Config.GetLdapConfig()
+				if stored == nil {
+					return nil, unreadableSecretError("config.ldap_config.bind_password")
+				}
+				patch.Config.GetLdapConfig().BindPassword = stored.BindPassword
 			}
 		default:
 		}
@@ -644,6 +656,12 @@ func convertIdentityProviderConfigToStore(identityProviderConfig *v1pb.IdentityP
 		}
 	}
 	return nil
+}
+
+// unreadableSecretError refuses an update that would keep a stored secret, when
+// the stored config cannot be decoded. Saving it would erase the secret.
+func unreadableSecretError(field string) error {
+	return connect.Errorf(connect.CodeInvalidArgument, "%s is required because the stored one cannot be read", field)
 }
 
 // validIdentityProviderConfig checks that a request carries every message that

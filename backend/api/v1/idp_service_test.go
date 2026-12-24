@@ -3,7 +3,6 @@ package v1
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -205,36 +204,42 @@ type identityProviderKind struct {
 	kind v1pb.IdentityProviderType
 	// field is the path of the config in the provider.
 	field string
-	// secret is the name of the secret in the provider package's errors.
-	secret      string
-	unreachable string
-	config      func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig
+	// secret is the name of the secret in the provider package's errors, and
+	// secretPath its path in the provider.
+	secret, secretPath string
+	unreachable        string
+	config             func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig
+	// empty is the config that the API returns when no value is stored.
+	empty *v1pb.IdentityProviderConfig
 }
 
 var identityProviderKinds = []identityProviderKind{
 	{
-		kind: v1pb.IdentityProviderType_OAUTH2, field: "config.oauth2_config", secret: "clientSecret", unreachable: "failed to exchange access token",
+		kind: v1pb.IdentityProviderType_OAUTH2, field: "config.oauth2_config", secret: "clientSecret", secretPath: "config.oauth2_config.client_secret", unreachable: "failed to exchange access token",
 		config: func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig {
 			return &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_Oauth2Config{Oauth2Config: &v1pb.OAuth2IdentityProviderConfig{
 				ClientId: "test", ClientSecret: secret, TokenUrl: "http://127.0.0.1:1", UserInfoUrl: "http://127.0.0.1:1", FieldMapping: mapping,
 			}}}
 		},
+		empty: &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_Oauth2Config{Oauth2Config: &v1pb.OAuth2IdentityProviderConfig{FieldMapping: &v1pb.FieldMapping{}}}},
 	},
 	{
-		kind: v1pb.IdentityProviderType_OIDC, field: "config.oidc_config", secret: "clientSecret", unreachable: "create new provider",
+		kind: v1pb.IdentityProviderType_OIDC, field: "config.oidc_config", secret: "clientSecret", secretPath: "config.oidc_config.client_secret", unreachable: "create new provider",
 		config: func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig {
 			return &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_OidcConfig{OidcConfig: &v1pb.OIDCIdentityProviderConfig{
 				ClientId: "test", ClientSecret: secret, Issuer: "http://127.0.0.1:1", FieldMapping: mapping,
 			}}}
 		},
+		empty: &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_OidcConfig{OidcConfig: &v1pb.OIDCIdentityProviderConfig{FieldMapping: &v1pb.FieldMapping{}}}},
 	},
 	{
-		kind: v1pb.IdentityProviderType_LDAP, field: "config.ldap_config", secret: "bindPassword", unreachable: "failed to test connection",
+		kind: v1pb.IdentityProviderType_LDAP, field: "config.ldap_config", secret: "bindPassword", secretPath: "config.ldap_config.bind_password", unreachable: "failed to test connection",
 		config: func(secret string, mapping *v1pb.FieldMapping) *v1pb.IdentityProviderConfig {
 			return &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_LdapConfig{LdapConfig: &v1pb.LDAPIdentityProviderConfig{
 				Host: "127.0.0.1", Port: 1, BindDn: "cn=test", BindPassword: secret, BaseDn: "dc=example", UserFilter: "(uid=%s)", FieldMapping: mapping,
 			}}}
 		},
+		empty: &v1pb.IdentityProviderConfig{Config: &v1pb.IdentityProviderConfig_LdapConfig{LdapConfig: &v1pb.LDAPIdentityProviderConfig{FieldMapping: &v1pb.FieldMapping{}}}},
 	},
 }
 
@@ -347,6 +352,47 @@ func TestIdentityProviderRequiresConfigAndFieldMapping(t *testing.T) {
 	require.Equal(t, "Renamed", renamed.Title)
 }
 
+func TestIdentityProviderRequiresPlanAndExternalURLFirst(t *testing.T) {
+	const workspace = "local"
+	sub, createWorkspace := newTestSubscriptionService(t, false)
+	ctx := createWorkspace(t, workspace)
+	_, err := sub.store.UpsertSetting(ctx, &store.SettingMessage{
+		Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: workspace, Value: &storepb.WorkspaceProfileSetting{},
+	})
+	require.NoError(t, err)
+	withURL := NewIdentityProviderService(sub.store, sub.licenseService, &config.Profile{ExternalURL: "https://example.com"})
+	withoutURL := NewIdentityProviderService(sub.store, sub.licenseService, &config.Profile{})
+
+	for _, k := range identityProviderKinds {
+		t.Run(k.kind.String(), func(t *testing.T) {
+			id := strings.ToLower(k.kind.String())
+			create := &v1pb.CreateIdentityProviderRequest{
+				IdentityProviderId: id,
+				IdentityProvider:   &v1pb.IdentityProvider{Type: k.kind, Config: k.config("secret", &v1pb.FieldMapping{Identifier: "email"})},
+			}
+			installTestLicense(ctx, t, sub.licenseService, workspace, v1pb.PlanType_ENTERPRISE)
+			provider, err := withURL.CreateIdentityProvider(ctx, create)
+			require.NoError(t, err)
+
+			incomplete := k.config("secret", nil)
+			create.IdentityProvider.Config = incomplete
+			_, err = withoutURL.CreateIdentityProvider(ctx, create)
+			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+			_, err = withoutURL.TestIdentityProvider(ctx, k.testRequest(provider.Name, incomplete))
+			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+
+			installTestLicense(ctx, t, sub.licenseService, workspace, v1pb.PlanType_TEAM)
+			_, err = withURL.CreateIdentityProvider(ctx, create)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			_, err = withURL.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+				IdentityProvider: &v1pb.IdentityProvider{Name: provider.Name, Config: incomplete},
+				UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+			})
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		})
+	}
+}
+
 func TestStoredIdentityProviderMissingPart(t *testing.T) {
 	ctx := t.Context()
 	stores, client, auth := newIdentityProviderClients(t)
@@ -355,12 +401,14 @@ func TestStoredIdentityProviderMissingPart(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// damage is the SQL that turns the config of a saved provider into the damaged one.
-		damage      string
-		readable    bool
+		damage string
+		// read is the config that the API returns for the damaged one.
+		read        func(identityProviderKind) *v1pb.IdentityProviderConfig
 		signInError string
 	}{
-		{"no field mapping", "config - 'fieldMapping'", true, "fieldMapping.identifier"},
-		{"config that cannot be decoded", "'[]'", false, "is empty but required"},
+		{"no field mapping", "config - 'fieldMapping'", func(k identityProviderKind) *v1pb.IdentityProviderConfig { return k.config("", &v1pb.FieldMapping{}) }, "fieldMapping.identifier"},
+		{"empty config", "'{}'", func(k identityProviderKind) *v1pb.IdentityProviderConfig { return k.empty }, "is empty but required"},
+		{"config that cannot be decoded", "'[]'", func(identityProviderKind) *v1pb.IdentityProviderConfig { return nil }, "is empty but required"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, k := range identityProviderKinds {
@@ -383,12 +431,7 @@ func TestStoredIdentityProviderMissingPart(t *testing.T) {
 				requireDamaged := func(t *testing.T, provider *v1pb.IdentityProvider) {
 					t.Helper()
 					require.Equal(t, name, provider.Name)
-					if !tc.readable {
-						require.Nil(t, provider.Config)
-						return
-					}
-					// Only the mapping is missing, so putting it back gives the complete config without its secret.
-					require.Empty(t, cmp.Diff(k.config("", &v1pb.FieldMapping{}), provider.Config, protocmp.Transform()))
+					require.Empty(t, cmp.Diff(tc.read(k), provider.Config, protocmp.Transform()))
 				}
 
 				t.Run(id+"/get", func(t *testing.T) {
@@ -405,28 +448,62 @@ func TestStoredIdentityProviderMissingPart(t *testing.T) {
 					require.NotEqual(t, -1, i)
 					requireDamaged(t, resp.IdentityProviders[i])
 				})
-				for _, field := range []string{"title", "domain"} {
-					t.Run(id+"/update "+field, func(t *testing.T) {
-						damage(t)
-						provider, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
-							IdentityProvider: &v1pb.IdentityProvider{Name: name, Title: "Renamed", Domain: "example.com"},
-							UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{field}},
-						})
+				t.Run(id+"/update title", func(t *testing.T) {
+					damage(t)
+					provider, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+						IdentityProvider: &v1pb.IdentityProvider{Name: name, Title: tc.name},
+						UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+					})
+					require.NoError(t, err)
+					require.Equal(t, tc.name, provider.Title)
+					requireDamaged(t, provider)
+				})
+				t.Run(id+"/update domain", func(t *testing.T) {
+					damage(t)
+					domain := strings.ReplaceAll(tc.name, " ", "-") + ".example.com"
+					provider, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+						IdentityProvider: &v1pb.IdentityProvider{Name: name, Domain: domain},
+						UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"domain"}},
+					})
+					require.NoError(t, err)
+					require.Equal(t, domain, provider.Domain)
+					requireDamaged(t, provider)
+				})
+				repair := func(secret string) (*v1pb.IdentityProvider, error) {
+					return client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+						IdentityProvider: &v1pb.IdentityProvider{Name: name, Config: k.config(secret, mapping)},
+						UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+					})
+				}
+				t.Run(id+"/repair", func(t *testing.T) {
+					damage(t)
+					repaired, err := repair("secret")
+					require.NoError(t, err)
+					require.Empty(t, cmp.Diff(k.config("", mapping), repaired.Config, protocmp.Transform()))
+					_, err = client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+					require.ErrorContains(t, err, k.unreachable)
+				})
+				t.Run(id+"/repair without the secret", func(t *testing.T) {
+					damage(t)
+					repaired, err := repair("")
+					if tc.read(k) == nil {
+						require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+						require.ErrorContains(t, err, k.secretPath+" is required")
+						provider, err := client.GetIdentityProvider(ctx, &v1pb.GetIdentityProviderRequest{Name: name})
 						require.NoError(t, err)
 						requireDamaged(t, provider)
-					})
-				}
-				for _, secret := range []string{"secret", ""} {
-					t.Run(id+"/repair with secret "+strconv.Quote(secret), func(t *testing.T) {
-						damage(t)
-						repaired, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
-							IdentityProvider: &v1pb.IdentityProvider{Name: name, Config: k.config(secret, mapping)},
-							UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"config"}},
-						})
-						require.NoError(t, err)
-						require.Empty(t, cmp.Diff(k.config("", mapping), repaired.Config, protocmp.Transform()))
-					})
-				}
+						return
+					}
+					require.NoError(t, err)
+					require.Empty(t, cmp.Diff(k.config("", mapping), repaired.Config, protocmp.Transform()))
+					// The test borrows the stored secret, so it gets past the secret check only if the update kept it.
+					want := k.unreachable
+					if tc.name == "empty config" {
+						want = k.secret
+					}
+					_, err = client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+					require.ErrorContains(t, err, want)
+				})
 				t.Run(id+"/sign in", func(t *testing.T) {
 					damage(t)
 					req := &v1pb.LoginRequest{IdpName: name, Email: "member@example.com", Password: "test"}
