@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
+	annotationsproto "google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -213,6 +214,11 @@ func (f *mcpForms) describe(ctx context.Context, procedure string, request proto
 	}
 	if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok && confirmed.Procedure == procedure && confirmed.Request == nil && !confirmed.Unasked {
 		return nil, nil, nil
+	}
+	for _, one := range append(batchItems(request), request) {
+		if err := refuseMissingContents(one); err != nil {
+			return nil, nil, err
+		}
 	}
 	b := &mcpFormBuilder{mcpForms: f, change: &auth.MCPChange{}, kinds: mcpRequestKindTable[procedure](request)}
 	if err := form(ctx, b, request); err != nil {
@@ -479,8 +485,8 @@ func init() {
 			if err != nil {
 				return err
 			}
-			b.title("Reactivate", "Reactivate an access grant of %q", strings.TrimPrefix(stored.GetCreator(), common.UserNamePrefix))
-			b.accessGrant(stored)
+			b.title("Reactivate", "Reactivate an access grant")
+			b.accessGrant(stored, strings.TrimPrefix(stored.GetCreator(), common.UserNamePrefix))
 			return nil
 		}),
 	}
@@ -998,12 +1004,25 @@ func (b *mcpFormBuilder) reviewRules(ctx context.Context, parent string, own *v1
 	return nil
 }
 
-func (b *mcpFormBuilder) accessGrant(grant *v1pb.AccessGrant) {
-	var targets []string
+// accessGrant says what grant opens, and to whom unless that is the caller. Who
+// and where share one line of the message, and move under the choice when their
+// names do not fit it.
+func (b *mcpFormBuilder) accessGrant(grant *v1pb.AccessGrant, person string) {
+	const line = 70
+	var names []string
 	for _, target := range grant.GetTargets() {
-		targets = append(targets, strconv.Quote(target))
+		names = append(names, strconv.Quote(target))
 	}
-	b.lead("On %s", strings.Join(targets, ", "))
+	text, count := "On "+strings.Join(names, ", "), "On "+countOf(len(names), "database")
+	if person != "" {
+		names = append([]string{strconv.Quote(person)}, names...)
+		text, count = "For "+names[0]+", on "+strings.Join(names[1:], ", "), "For 1 person, on "+countOf(len(names)-1, "database")
+	}
+	if len(text) <= line {
+		b.lead("%s", text)
+	} else {
+		b.change.Facts = append(b.change.Facts, auth.MCPFact{Text: count, Leads: true, Items: names})
+	}
 	ends := "never"
 	if grant.GetExpireTime() != nil {
 		ends = grant.GetExpireTime().AsTime().UTC().Format("2006-01-02 15:04 MST")
@@ -1043,6 +1062,21 @@ func requestResource(request proto.Message) (resource proto.Message, name string
 		return resource.Interface(), name
 	}
 	return request, ""
+}
+
+// refuseMissingContents refuses a request with no value for a message its API
+// requires. A handler may read one without looking.
+func refuseMissingContents(request proto.Message) error {
+	reflected := request.ProtoReflect()
+	fields := reflected.Descriptor().Fields()
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if field.Kind() == protoreflect.MessageKind && !field.IsList() && !field.IsMap() && !reflected.Has(field) &&
+			hasFieldBehavior(field, annotationsproto.FieldBehavior_REQUIRED) {
+			return connect.Errorf(connect.CodeInvalidArgument, "%s must be set", field.Name())
+		}
+	}
+	return nil
 }
 
 func batchItems(request proto.Message) []proto.Message {

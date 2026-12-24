@@ -128,6 +128,7 @@ func newAdministration(t *testing.T) *administration {
 
 	v1connect.RegisterOrgPolicyServiceHandler(server, apiv1.NewOrgPolicyService(stores, licenses, iamManager))
 	v1connect.RegisterIssueServiceHandler(server, apiv1.NewIssueService(stores, nil, nil, licenses, iamManager, profile))
+	v1connect.RegisterAccessGrantServiceHandler(server, apiv1.NewAccessGrantService(stores, licenses, nil, nil))
 
 	factory := dbfactory.New(stores, licenses)
 	v1connect.RegisterInstanceServiceHandler(server, apiv1.NewInstanceService(stores, revalidationSecret, profile, licenses, factory, schemasync.NewSyncer(stores, factory, licenses, nil), nil))
@@ -596,6 +597,12 @@ func TestAdministerWorkspaceWarnsAboutPeople(t *testing.T) {
 		}}}
 	}
 	named := func(name string) map[string]any { return map[string]any{"name": name} }
+	const over = `request.time < timestamp("2020-01-01T00:00:00Z")`
+	expiredAdmin := map[string]any{"resource": "workspaces/ws-test", "policy": map[string]any{"bindings": []any{
+		map[string]any{"role": "roles/workspaceAdmin", "members": []any{"user:bob@example.com"}},
+		map[string]any{"role": "roles/workspaceAdmin", "members": []any{"user:alice@example.com"}, "condition": map[string]any{"expression": over}},
+		map[string]any{"role": "roles/workspaceMember", "members": []any{"user:carol@example.com"}},
+	}}}
 
 	w.requireWarnings(t, []warned{
 		{"a role that changes data", "ProjectService/SetIamPolicy", give("roles/projectOwner", ""), []string{editor + " in any environment."}, nil},
@@ -604,6 +611,7 @@ func TestAdministerWorkspaceWarnsAboutPeople(t *testing.T) {
 		{"a role that changes data where no environment is set", "ProjectService/SetIamPolicy", give("roles/projectOwner", `resource.environment_id in ["", "test"]`), []string{`They can change data without approval in "test" or no environment.`}, nil},
 		{"a role that changes data only where no environment is set", "ProjectService/SetIamPolicy", give("roles/projectOwner", `resource.environment_id == ""`), []string{"They can change data without approval where no environment is set."}, nil},
 		{"a role that changes data in more environments than a line has room for", "ProjectService/SetIamPolicy", give("roles/projectOwner", `resource.environment_id != ""`), []string{editor + " in 3 environments."}, nil},
+		{"a role that has ended", "ProjectService/SetIamPolicy", give("roles/projectOwner", over), nil, []string{editor}},
 		{"a role that only reads", "ProjectService/SetIamPolicy", give("roles/reader", ""), nil, []string{editor, ownAccess}},
 		{"a workspace policy without the user", "WorkspaceService/SetIamPolicy", workspace("user:bob@example.com"), []string{ownAccess}, nil},
 		{"a workspace policy with the user through a group", "WorkspaceService/SetIamPolicy", workspace("group:admins@example.com", "user:bob@example.com"), nil, []string{ownAccess}},
@@ -621,12 +629,29 @@ func TestAdministerWorkspaceWarnsAboutPeople(t *testing.T) {
 		{"a new directory sync token", "WorkspaceService/RotateDirectorySyncToken", map[string]any{"name": "workspaces/ws-test"}, []string{"The current token stops working at once.", "The token can create users and change emails, " + outside + "."}, nil},
 	})
 
+	w.exec(t, `
+		UPDATE policy SET payload = jsonb_build_object('bindings', jsonb_build_array(
+			jsonb_build_object('role', 'roles/workspaceAdmin', 'members', jsonb_build_array('users/alice@example.com', 'users/bob@example.com')),
+			jsonb_build_object('role', 'roles/workspaceAdmin', 'members', jsonb_build_array('users/alice@example.com'), 'condition', jsonb_build_object('expression', '`+over+`')),
+			jsonb_build_object('role', 'roles/workspaceMember', 'members', jsonb_build_array('users/carol@example.com'))
+		)) WHERE workspace = 'ws-test' AND resource_type = 'WORKSPACE' AND type = 'IAM'`)
+	w.requireWarnings(t, []warned{
+		{"a workspace policy whose role for the user has ended", "WorkspaceService/SetIamPolicy", expiredAdmin, []string{ownAccess}, nil},
+	})
+
 	// Only a client that loses its access has an own-membership warning, so the
 	// group that gives alice hers is checked once her direct role is gone.
 	w.exec(t, `UPDATE policy SET payload = '{"bindings": [{"role": "roles/workspaceAdmin", "members": ["groups/admins", "users/bob@example.com"]}]}' WHERE workspace = 'ws-test' AND resource_type = 'WORKSPACE' AND type = 'IAM'`)
 	w.requireWarnings(t, []warned{
 		{"leaving the group that gives access", "GroupService/UpdateGroup", group("admins@example.com", "bob@example.com"), []string{ownAccess}, nil},
 		{"deleting the group that gives access", "GroupService/DeleteGroup", named("groups/admins@example.com"), []string{ownAccess}, nil},
+	})
+
+	w.exec(t, `
+		UPDATE policy SET payload = jsonb_build_object('bindings', jsonb_build_array(jsonb_build_object('role', 'roles/reader', 'members', jsonb_build_array('groups/ops'), 'condition', jsonb_build_object('expression', '`+over+`')))) WHERE resource = 'projects/hr' AND type = 'IAM';
+		UPDATE policy SET payload = jsonb_build_object('exemptions', jsonb_build_array(jsonb_build_object('members', jsonb_build_array('groups/ops'), 'condition', jsonb_build_object('expression', 'resource.column_name == "a" && `+over+`')))) WHERE resource = 'projects/hr' AND type = 'MASKING_EXEMPTION';`)
+	w.requireWarnings(t, []warned{
+		{"a group whose roles have ended", "GroupService/DeleteGroup", named("groups/ops@example.com"), nil, []string{"through it"}},
 	})
 }
 
@@ -739,6 +764,7 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 		{"another external URL", "SettingService/UpdateSetting", externalURL("https://new.example.com"), []string{"Ends 2 MCP connections.", "Sign-in through 1 provider stops until each accepts the new address."}, []string{"webhook"}},
 		{"no external URL", "SettingService/UpdateSetting", externalURL(""), []string{"Ends 2 MCP connections.", "Stops 1 sign-in provider and 1 webhook."}, []string{"accepts"}},
 		{"an app without its secret", "SettingService/UpdateSetting", setting("APP_IM", "value.app_im.feishu", map[string]any{"appIm": map[string]any{"settings": []any{map[string]any{"type": "FEISHU", "feishu": map[string]any{"appId": "b"}}}}}), []string{"Feishu loses its stored app secret, which the request leaves out."}, nil},
+		{"an app with no credentials", "SettingService/UpdateSetting", setting("APP_IM", "value.app_im.feishu", map[string]any{"appIm": map[string]any{"settings": []any{map[string]any{"type": "FEISHU"}}}}), []string{"Feishu: removed"}, []string{"credentials set"}},
 		{"an app with all it needs", "SettingService/UpdateSetting", setting("APP_IM", "value.app_im.feishu", map[string]any{"appIm": map[string]any{"settings": []any{map[string]any{"type": "FEISHU", "feishu": map[string]any{"appId": "b", "appSecret": "t"}}}}}), nil, []string{"loses"}},
 		{"no SharePoint", "SettingService/UpdateSetting", setting("EXPORT", "value.export.sharepoint.tenant_id,value.export.sharepoint.client_id", map[string]any{"export": map[string]any{}}), []string{"1 project can no longer export to SharePoint."}, nil},
 		{"another mail server", "SettingService/UpdateSetting", email("smtp.new.example.com", "q"), []string{mail}, []string{"stored secret"}},
@@ -774,6 +800,21 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 	store(someAccess, someRoles, allRoles, allElse)
 	w.requireWarnings(t, []warned{
 		{"removing a rule that a fallback one covers", "SettingService/UpdateSetting", approval(someAccess, someRoles, allElse), nil, []string{noLonger}},
+	})
+
+	// No rule here matches everything, so some requests need no approval already.
+	inTest := `resource.environment_id == "test"`
+	prodChange, testChange := rule("CHANGE_DATABASE", inProd, admin), rule("CHANGE_DATABASE", inTest, admin)
+	const mayNot = "Some database changes may no longer need approval."
+	store(prodChange, testChange)
+	w.requireWarnings(t, []warned{
+		{"removing one of two rules", "SettingService/UpdateSetting", approval(testChange), []string{mayNot}, nil},
+		{"a rule that names no approver ahead of one that does", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", `statement.affected_rows < 10`), prodChange, testChange), []string{"> statement.affected_rows < 10, with no approval needed"}, []string{mayNot}},
+		{"a rule that loses its approvers", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inProd), testChange), []string{`> resource.environment_id == "prod", with no approval needed (was`}, []string{mayNot}},
+		{"another approver", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inProd, "roles/projectOwner"), testChange), nil, []string{"need approval"}},
+		{"the rules in another order", "SettingService/UpdateSetting", approval(testChange, prodChange), nil, []string{"need approval"}},
+		{"one more rule", "SettingService/UpdateSetting", approval(prodChange, testChange, rule("CHANGE_DATABASE", `statement.affected_rows > 100`, admin)), nil, []string{"need approval"}},
+		{"a rule that names no approver after those that do", "SettingService/UpdateSetting", approval(prodChange, testChange, rule("CHANGE_DATABASE", `statement.affected_rows > 100`)), nil, []string{"need approval"}},
 	})
 }
 
@@ -1086,6 +1127,27 @@ func TestAdministerWorkspaceTestsAConnectionBeforeSavingIt(t *testing.T) {
 		require.False(t, res.IsError, "%s: %s", tc.name, resultText(t, res))
 		require.Equal(t, target.GetPort(), port(), tc.name)
 	}
+}
+
+// The connection test comes before the save, so an instance the batch adds may
+// still wait for the license an earlier update frees.
+func TestAdministerWorkspaceTestsAnInstanceThatTakesALicenseTheBatchFrees(t *testing.T) {
+	w := newAdministration(t)
+	target := testcontainer.SharedTargetPgContainer(t)
+	one := 1
+	w.stores.SetCapacityResolver(false, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+		return store.CapacityLimits{Instances: store.InstanceLimits{Activated: &one}}, nil
+	})
+	w.exec(t, `UPDATE setting SET value = '{}' WHERE name = 'SYSTEM'`) // A plan without masking leaves out its warning, so the form fits.
+	w.exec(t, `INSERT INTO instance (resource_id, workspace, metadata) VALUES ('old', 'ws-test', '{"title": "Old", "engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}')`)
+	res := w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, "InstanceService/BatchUpdateInstances", map[string]any{"requests": []any{
+		map[string]any{"instance": map[string]any{"name": "instances/old", "activation": false}, "updateMask": "activation"},
+		map[string]any{"instance": map[string]any{"name": "instances/new", "title": "New", "engine": "POSTGRES", "activation": true, "dataSources": []any{
+			map[string]any{"id": "admin", "type": "ADMIN", "host": target.GetHost(), "port": target.GetPort(), "username": "postgres", "password": "root-password"},
+		}}, "updateMask": "activation", "allowMissing": true},
+	}})
+	require.False(t, res.IsError, resultText(t, res))
+	require.Equal(t, "new", w.one(t, `SELECT string_agg(resource_id, ',') FROM instance WHERE (metadata->>'activation')::boolean`))
 }
 
 func TestAdministerWorkspaceTellsApartColumnsWithDotsInTheirNames(t *testing.T) {

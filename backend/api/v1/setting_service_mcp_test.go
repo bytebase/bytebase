@@ -447,6 +447,45 @@ func TestMCPWriteOfSemanticTypesKeepsTheSalt(t *testing.T) {
 	}
 }
 
+func TestMCPWriteOfSemanticTypesKeepsASaltChangedWhileItWaits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	service, stores := setupSemanticTypeTestService(t, map[string]string{"admin@example.com": "roles/workspaceAdmin"})
+	stored := func(salt string) *store.SettingMessage {
+		return &store.SettingMessage{Name: storepb.SettingName_SEMANTIC_TYPES, Workspace: "default", Value: &storepb.SemanticTypeSetting{
+			Types: []*storepb.SemanticTypeSetting_SemanticType{md5SemanticType(salt)},
+		}}
+	}
+	_, err := stores.UpsertSetting(ctx, stored("old"))
+	require.NoError(t, err)
+	tx, err := stores.GetDB().BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	rotated, err := protojson.Marshal(stored("rotated").Value)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, `UPDATE setting SET value = $1 WHERE name = 'SEMANTIC_TYPES'`, string(rotated))
+	require.NoError(t, err)
+	saved := make(chan error, 1)
+	go func() {
+		_, err := service.UpdateSetting(settingCallerContext("admin@example.com", true), &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{
+			Name: "settings/SEMANTIC_TYPES",
+			Value: &v1pb.SettingValue{Value: &v1pb.SettingValue_SemanticType{SemanticType: &v1pb.SemanticTypeSetting{Types: []*v1pb.SemanticTypeSetting_SemanticType{{
+				Id: "hashed", Title: "Renamed", Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Md5Mask{Md5Mask: &v1pb.Algorithm_MD5Mask{}}},
+			}}}}},
+		}})
+		saved <- err
+	}()
+	waitForOneLocked(t, stores)
+	require.NoError(t, tx.Commit())
+	require.NoError(t, <-saved)
+	setting, err := stores.GetSetting(ctx, "default", storepb.SettingName_SEMANTIC_TYPES)
+	require.NoError(t, err)
+	types, ok := setting.Value.(*storepb.SemanticTypeSetting)
+	require.True(t, ok)
+	require.Equal(t, "Renamed", types.GetTypes()[0].GetTitle())
+	require.Equal(t, "rotated", types.GetTypes()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+}
+
 // environmentSettingFixture stores two environments, and an instance and its
 // database in each.
 func environmentSettingFixture(t *testing.T) (*SettingService, *store.Store) {
@@ -543,6 +582,60 @@ func TestRemovingAnEnvironment(t *testing.T) {
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), err)
 		require.ErrorContains(t, err, "changed after the user was asked")
 		requireUntouched(t, stores, "test", "prod", "staging")
+	})
+
+	t.Run("a change saved while it waits leaves everything as it was", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		service, stores := environmentSettingFixture(t)
+		callerCtx := settingCallerContext("admin@example.com", true)
+		shown, err := service.GetSetting(callerCtx, &v1pb.GetSettingRequest{Name: "settings/ENVIRONMENT"})
+		require.NoError(t, err)
+		confirmed := auth.WithMCPConfirmedDecision(callerCtx, auth.MCPConfirmedDecision{
+			Procedure: v1connect.SettingServiceUpdateSettingProcedure,
+			Request:   auth.MCPRequestDigest(removeTest),
+			Digest:    auth.MCPValueDigest(shown),
+		})
+		tx, err := stores.GetDB().BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		_, err = tx.ExecContext(ctx, `UPDATE setting SET value = '{"environments": [{"id": "test", "title": "Renamed"}, {"id": "prod", "title": "Prod"}]}' WHERE name = 'ENVIRONMENT'`)
+		require.NoError(t, err)
+		saved := make(chan error, 1)
+		go func() {
+			_, err := service.UpdateSetting(confirmed, removeTest)
+			saved <- err
+		}()
+		waitForOneLocked(t, stores)
+		require.NoError(t, tx.Commit())
+		require.ErrorContains(t, <-saved, "changed after the user was asked")
+		requireUntouched(t, stores, "test", "prod")
+	})
+
+	t.Run("an environment added while it waits is cleared too", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		service, stores := environmentSettingFixture(t)
+		tx, err := stores.GetDB().BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer tx.Rollback()
+		_, err = tx.ExecContext(ctx, `
+			UPDATE setting SET value = '{"environments": [{"id": "test", "title": "Test"}, {"id": "prod", "title": "Prod"}, {"id": "staging", "title": "Staging"}]}' WHERE name = 'ENVIRONMENT';
+			UPDATE instance SET environment = 'staging' WHERE resource_id = 'test-pg';
+			UPDATE db SET environment = 'staging' WHERE instance = 'test-pg'`)
+		require.NoError(t, err)
+		saved := make(chan error, 1)
+		go func() {
+			_, err := service.UpdateSetting(settingCallerContext("admin@example.com", false), removeTest)
+			saved <- err
+		}()
+		waitForOneLocked(t, stores)
+		require.NoError(t, tx.Commit())
+		require.NoError(t, <-saved)
+		ids, instance, database := holds(t, stores)
+		require.Equal(t, []string{"prod"}, ids)
+		require.Empty(t, instance)
+		require.Empty(t, database)
 	})
 }
 

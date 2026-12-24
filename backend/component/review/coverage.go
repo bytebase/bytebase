@@ -2,6 +2,7 @@ package review
 
 import (
 	"fmt"
+	"slices"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
@@ -13,27 +14,46 @@ type Coverage struct {
 	Approved, Open bool
 }
 
-// CoverageOf tries the rules in the order the evaluator does: the source's own,
-// then the fallback ones.
+// CoverageOf reads rules for one source.
 func CoverageOf(rules []*storepb.WorkspaceApprovalSetting_Rule, source storepb.WorkspaceApprovalSetting_Rule_Source) Coverage {
 	var c Coverage
+	all := false
+	for _, rule := range rulesTried(rules, source) {
+		if namesApprover(rule) {
+			c.Approved = true
+		} else {
+			c.Open = true
+		}
+		all = all || matchesAll(rule)
+	}
+	c.Open = c.Open || !all
+	return c
+}
+
+// rulesTried returns the rules that can match a request from source, in the
+// order the evaluator tries them: the source's own, then the fallback ones.
+func rulesTried(rules []*storepb.WorkspaceApprovalSetting_Rule, source storepb.WorkspaceApprovalSetting_Rule_Source) []*storepb.WorkspaceApprovalSetting_Rule {
+	var tried []*storepb.WorkspaceApprovalSetting_Rule
 	for _, from := range []storepb.WorkspaceApprovalSetting_Rule_Source{source, storepb.WorkspaceApprovalSetting_Rule_SOURCE_UNSPECIFIED} {
 		for _, rule := range rules {
 			if rule.GetSource() != from || rule.GetCondition().GetExpression() == "" {
 				continue
 			}
-			if len(rule.GetTemplate().GetFlow().GetRoles()) == 0 {
-				c.Open = true
-			} else {
-				c.Approved = true
-			}
-			if rule.GetCondition().GetExpression() == "true" {
-				return c
+			tried = append(tried, rule)
+			if matchesAll(rule) {
+				return tried
 			}
 		}
 	}
-	c.Open = true
-	return c
+	return tried
+}
+
+func matchesAll(rule *storepb.WorkspaceApprovalSetting_Rule) bool {
+	return rule.GetCondition().GetExpression() == "true"
+}
+
+func namesApprover(rule *storepb.WorkspaceApprovalSetting_Rule) bool {
+	return len(rule.GetTemplate().GetFlow().GetRoles()) > 0
 }
 
 // GrantedAtOnce says that requests, such as "Access requests", are granted with
@@ -47,4 +67,16 @@ func (c Coverage) GrantedAtOnce(requests string) string {
 	default:
 		return fmt.Sprintf("%s are granted at once: no rule names an approver.", requests)
 	}
+}
+
+// MayLoseApproval reports whether a rule that sends requests from source to an
+// approver goes, and no rule of after with its condition, or for every request,
+// takes its place. It compares conditions as written, so a reworded one counts.
+func MayLoseApproval(before, after []*storepb.WorkspaceApprovalSetting_Rule, source storepb.WorkspaceApprovalSetting_Rule_Source) bool {
+	tried := rulesTried(after, source)
+	return slices.ContainsFunc(rulesTried(before, source), func(was *storepb.WorkspaceApprovalSetting_Rule) bool {
+		return namesApprover(was) && !slices.ContainsFunc(tried, func(is *storepb.WorkspaceApprovalSetting_Rule) bool {
+			return matchesAll(is) || is.GetCondition().GetExpression() == was.GetCondition().GetExpression()
+		})
+	})
 }

@@ -185,7 +185,8 @@ func (b *mcpFormBuilder) chatApps(request *v1pb.UpdateSettingRequest) {
 		app := path[strings.LastIndex(path, ".")+1:]
 		sent := false
 		for _, setting := range request.GetSetting().GetValue().GetAppIm().GetSettings() {
-			if strings.EqualFold(setting.GetType().String(), app) {
+			// The save removes an app that comes with no credentials.
+			if strings.EqualFold(setting.GetType().String(), app) && setting.GetPayload() != nil {
 				sent = true
 				b.fact("%s: credentials set", capitalizeFirst(app))
 			}

@@ -162,8 +162,8 @@ func hostOf(address string) string {
 	return strings.ToLower(u.Host)
 }
 
-// warnApprovalRules names what loses approval because its last rule, or the
-// rule that matched whatever the others did not, goes.
+// warnApprovalRules names what loses approval, or may, as rules go. A rule that
+// names no approver says so on its own line.
 func (b *mcpFormBuilder) warnApprovalRules(before []*storepb.WorkspaceApprovalSetting_Rule, sent []*v1pb.WorkspaceApprovalSetting_Rule) {
 	after := make([]*storepb.WorkspaceApprovalSetting_Rule, 0, len(sent))
 	for _, rule := range sent {
@@ -177,7 +177,7 @@ func (b *mcpFormBuilder) warnApprovalRules(before []*storepb.WorkspaceApprovalSe
 		v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE, v1pb.WorkspaceApprovalSetting_Rule_CREATE_DATABASE,
 		v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ROLE, v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS,
 	}
-	var none, some []string
+	var none, some, maybe []string
 	for _, source := range sources {
 		was, is := review.CoverageOf(before, storepb.WorkspaceApprovalSetting_Rule_Source(source)), review.CoverageOf(after, storepb.WorkspaceApprovalSetting_Rule_Source(source))
 		switch {
@@ -185,6 +185,8 @@ func (b *mcpFormBuilder) warnApprovalRules(before []*storepb.WorkspaceApprovalSe
 			none = append(none, approvalSourceText(source))
 		case !was.Open && is.Open:
 			some = append(some, approvalSourceText(source))
+		case review.MayLoseApproval(before, after, storepb.WorkspaceApprovalSetting_Rule_Source(source)):
+			maybe = append(maybe, approvalSourceText(source))
 		default:
 		}
 	}
@@ -197,6 +199,9 @@ func (b *mcpFormBuilder) warnApprovalRules(before []*storepb.WorkspaceApprovalSe
 	}
 	if len(some) > 0 {
 		b.lead("Some %s no longer need approval.", joinAnd(some))
+	}
+	if len(maybe) > 0 {
+		b.lead("Some %s may no longer need approval.", joinAnd(maybe))
 	}
 }
 

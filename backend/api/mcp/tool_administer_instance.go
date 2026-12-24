@@ -93,11 +93,11 @@ func (c *instanceCreation) environmentID() string {
 func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	change, err := parseInstanceCreation(input.Body, getWorkspaceID(ctx))
 	if err != nil {
-		return s.administerUncovered(ctx, req, v1connect.InstanceServiceCreateInstanceProcedure, input, err)
+		return s.administerUncovered(ctx, req, v1connect.InstanceServiceCreateInstanceProcedure, "", input, err)
 	}
 	link := s.consoleLink(ctx, common.FormatProject(change.projectID)+"/instances/new")
 	if err := change.check(); err != nil {
-		return s.administerUncovered(ctx, req, v1connect.InstanceServiceCreateInstanceProcedure, input, err)
+		return s.administerUncovered(ctx, req, v1connect.InstanceServiceCreateInstanceProcedure, "", input, err)
 	}
 	unasked := unaskedWrite{
 		tool:      "administer_workspace",

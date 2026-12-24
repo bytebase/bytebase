@@ -90,9 +90,9 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | Databases | write | Run DML and DDL statements | INSERT, UPDATE, DELETE, CREATE, ALTER, DROP through queries, as far as the engine and the user's own permissions allow · Where the user's MCP client supports confirmations, a query that is not a read as far as the engine can check it runs only after the user confirms it · In other clients such a query can run without asking | Not a method: the statement clamp in `mcp_sql_clamp.go`, which Read-write lifts. A statement Bytebase cannot show is a read runs only through the `query_database` tool, which asks the user to confirm it when the client can show the form (`mcp_sql_write.go`) |
 | Databases | write | Export query results | Export results as files. Data leaves Bytebase · Only statements Bytebase can show are reads | 1 WRITE method: `SQLService/Export`, which requires the user's own `bb.sql.export` on the data it reads, from a role or a matching export grant, and runs only statements Bytebase can show are reads |
 | Databases | write | Manage saved queries | Create, edit, move, star, share and delete saved queries, where the user may in the console | 6 WRITE methods: `CreateSavedQuery`, `UpdateSavedQuery`, `UpdateSavedQueryStar`, `MoveMySavedQueries`, `DeleteSavedQuery`, `SetSavedQueryPolicy` |
-| Changes and access | write | Propose and roll out database changes | *Propose:* Create sheets · Create and edit plans and issues · Run plan checks and reviews · Create, delete and restore releases · Create and delete revisions · Generate schema diffs. The project's approval policy decides whether a change needs approval · *Roll out:* Create a rollout · Run, skip or cancel its tasks, under the project's approval policy | 26 WRITE methods. Propose: 22 WRITE methods: sheet, plan, issue, release and revision writes, `RequestIssue`, `RunReview`, `DiffSchema`, `DiffMetadata`. Roll out: 4 WRITE methods: `CreateRollout`, `BatchRunTasks`, `BatchSkipTasks`, `BatchCancelTaskRuns` |
+| Changes and access | write | Propose and roll out database changes | *Propose:* Create sheets · Create and edit plans and issues · Run plan checks and reviews · Check again whether an issue needs approval · Create, delete and restore releases · Create and delete revisions · Generate schema diffs. The project's approval policy decides whether a change needs approval · *Roll out:* Create a rollout · Run, skip or cancel its tasks, under the project's approval policy | 27 WRITE methods. Propose: 23 WRITE methods: sheet, plan, issue, release and revision writes, `RequestIssue`, `RunReview`, `RetryIssueApproval`, `DiffSchema`, `DiffMetadata`. Roll out: 4 WRITE methods: `CreateRollout`, `BatchRunTasks`, `BatchSkipTasks`, `BatchCancelTaskRuns` |
 | Changes and access | write | Approve or reject issues | Each decision is confirmed in the user's MCP client before it is made · Role requests too: the form shows the role, the person and the scope · The approval rules and the project's self-approval setting apply, as in the console | 2 WRITE methods: `ApproveIssue`, `RejectIssue`, served only through the `decide_issue` tool |
-| Changes and access | write | Manage data access: access grants and masking exemptions | *Access grants:* Ask for a time-boxed grant to run a specific statement, optionally with results unmasked or exported; the statement must be a read as far as the engine can check it · The grant starts only after it is approved, and a request that would need no one's approval is refused · A grant applies only where the project allows access grants · Revoke an active grant · *Masking exemptions:* Exempt one member from masking for a database, a schema, a table or a column, or for every database in a project, with an optional expiry · Each exemption and each removal is confirmed in the user's MCP client before it is made · Exempted data shows unmasked in query and export results | 2 WRITE methods and one use of a third. Access grants: `AccessGrantService/CreateAccessGrant` and `RevokeAccessGrant`, served like any WRITE method. Masking exemptions: `OrgPolicyService/UpdatePolicy`, served only through the `grant_masking_exemption` and `revoke_masking_exemption` tools, which ask the user to confirm, then add one exemption entry or remove one member from the entries whose condition matches exactly; other policy types and `CreatePolicy` and `DeletePolicy` stay refused |
+| Changes and access | write | Manage data access: access grants and masking exemptions | *Access grants:* Ask for a time-boxed grant to run a specific statement, optionally with results unmasked or exported; the statement must be a read as far as the engine can check it · The grant starts once it is approved; a request that needs no one's approval starts at once, after the user confirms it · A grant applies only where the project allows access grants · Revoke an active grant, and make a revoked one active again · *Masking exemptions:* Exempt one member from masking for a database, a schema, a table or a column, or for every database in a project, with an optional expiry · Each exemption and each removal is confirmed in the user's MCP client before it is made · Exempted data shows unmasked in query and export results | 3 WRITE methods, and the policy methods for one type. Access grants: `AccessGrantService/CreateAccessGrant`, `RevokeAccessGrant` and `ActivateAccessGrant`. Masking exemptions: the `OrgPolicyService` writes for `MASKING_EXEMPTION`, each confirmed first: `grant_masking_exemption` and `revoke_masking_exemption` change one member, `administer_workspace` the whole policy |
 | Workspace | write | Manage instances | Add, edit, sync, deactivate, delete and restore instances of every engine · Add, change and remove their data sources | 14 WRITE methods |
 | Workspace | write | Manage databases and database groups | Sync databases · Move a database to another project · Change its environment and labels · Create, edit and delete database groups | 7 WRITE methods |
 | Workspace | write | Manage projects | Create, edit, archive, restore and delete projects · Webhooks | 8 WRITE methods |
@@ -153,7 +153,7 @@ annotation names.**
 
 The same axis caught a second verb in the same sentence one round later, and the tell was
 vocabulary. "Never … open an admin connection" reads as a denial-reason
-(`OPENS_AN_ADMIN_CONNECTION`, carried only by `AdminExecute` and `GetTaskRunSession`) and is false as
+(`OPENS_AN_ADMIN_CONNECTION`, carried only by `AdminExecute`) and is false as
 plumbing: `resolveDataSourceID` falls through to the ADMIN data source for any instance with no
 read-only one, in either mode, and `sql_service.go` opens it with
 `ReadOnly: clamped || type == READ_ONLY` — so under Read-write an ordinary MCP query runs on the
@@ -296,15 +296,11 @@ activating it.
 `query_database` needs no early read: its form opens only on `Query`'s answer that a statement may
 write, and `Query` applies the read-only clamp before it gives that answer.
 
-The members row shows who holds which role, the groups and their members, each role's permissions
-and every policy type, so an agent can tell which people an approval step waits on. Two choices in
-its wording are deliberate. It says *members*, not users: `UserService` reads stay EXCLUDED, so a
-member is the email in a binding, not an account record. And it names what it serves rather than
-"other policies" or "settings". `GetSetting` serves four settings by name: the approval rules behind
-the project's approval policy, which the propose and rollout rows speak of, and the environments,
-semantic types and data classification. The gate refuses every other setting name, and
-`ListSettings` stays EXCLUDED because it returns them all. An MCP read of the semantic types leaves
-out the MD5 masking salt.
+The policies read row shows who holds which role, the users, accounts and groups, each role's
+permissions, and every policy type, so an agent can tell which people an approval step waits on.
+`GetSetting` and `ListSettings` return every setting but the MCP access policy, since an agent that
+changes a setting has to read it first. Stored secrets come back blank, and an MCP read also leaves
+out the MD5 masking salts.
 
 The row states no bound of its own; the section's shared line limits every session by the user's
 Bytebase permissions. That line has to say permissions rather than what the console shows, because
@@ -319,18 +315,14 @@ because it rests on `SearchQueryHistories` pinning the creator, which no row tou
 ### The verb rule
 
 The verb names the row's effect on the customer's databases. *Read*: none. *Propose*: none until it
-is approved. *Request*: none until it is approved, and then access to one statement's results,
-unmasked or exported if asked for. *Approve*: none directly; the issue proceeds: a change rolls out
-as the project's rollout policy allows, and an access request takes effect. Role requests stay in
-the console. *Grant*: direct and standing: an exempted member sees the covered data unmasked in
-query and export results until the exemption ends or is revoked. *Run* and *Roll out*: direct. *Export*: data leaves the product. *Add*,
-*Sync* and *Create*: something new the workspace manages, which opens a standing path: an added
-instance's databases join a project for good, a sync registers a database created on the server
-since the last one in the instance's project, and a created workload identity can roll out without
-approval, so each title names what it adds, syncs or creates. *Change*, on the policies row:
-the rules every later case runs under, and a masking rule among them decides what every later query
-and export returns, which is why the title names masking rules rather than "policies" alone. *Manage*: configuration
-only, no data path, unless its object names the effect. Within a tier the verb repeats; it changes
+is approved. *Request*: none until it is approved, or at once, after the user confirms it, when no
+rule names an approver; then access to one statement's results, unmasked or exported if asked for. *Approve*: none directly; the issue proceeds: a change rolls out
+as the project's rollout policy allows, and an access or role request takes effect. Filing a role
+request stays in the console. *Grant*: direct and standing: an exempted member sees the covered data unmasked in
+query and export results until the exemption ends or is revoked. *Run* and *Roll out*: direct. *Export*: data leaves the product.
+*Manage*: create, edit and delete one kind of object, or set one kind of rule. It says nothing of a
+data path, so its object has to: the policies rows name masking and approval rules, because those
+decide what every later query returns and what every later change needs. Within a tier the verb repeats; it changes
 only where the effect changes.
 
 A row that joins parts with different verbs leads with one head verb (D15), and then the head's
@@ -355,13 +347,11 @@ Per row: *Propose* over Create (Create fits the method names but hides that the 
 policy may still require approval); *Export* over Read or Download (Read hides the egress hazard,
 which is why Export is WRITE-class in the first place); *Manage* over Update or Maintain (Update
 reads as a data change, Maintain is vague); *Request* over Propose (a proposal waits for approval
-only when the project's approval policy says so, a session's request always does, and what an approved request
-gives is access to data, not a change); *Approve* stays out of the propose row,
+only when the project's approval policy says so, and what a request gives is access to data, not a
+change); *Approve* stays out of the propose row,
 because deciding someone's proposal or request is a different effect from filing one, and out of
 the policies row, because it decides one issue while the approval rules decide every later one
-(D16). *Create*, not Manage, for workload identities: creating one is the only identity write served
-(`UpdateWorkloadIdentity` is FORBIDDEN, deleting and restoring are EXCLUDED), so Manage would
-claim edits the session cannot make. Rollouts join proposals in one row and
+(D16). Rollouts join proposals in one row and
 DML/DDL keeps a row of its own, because a custom policy will want "run approved rollouts, but no
 ad-hoc SQL" — the workflow the product exists for — and that line falls between two rows.
 
@@ -591,14 +581,12 @@ and delete custom roles". A row that joins different things leads with a head th
 what they share, then names every part after a colon, so the list reads as complete: "Manage
 sign-in: providers, rules and directory sync", "Manage data access: access
 grants and masking exemptions". "Including" and "such as" are not used, because either reads as a
-sample and promises changes the session cannot make: the MCP access policy itself, every other
-setting and every other policy type stay refused. A head verb that stands for several parts' verbs
+sample and leaves an admin to guess the rest, such as whether the MCP access policy itself is in it. A head verb that stands for several parts' verbs
 has to name the effect in its object (the verb rule).
 
 Rows that stay alone: running DML and DDL, which an admin chooses or refuses Read-write over, since
 it runs outside any review; exporting, where data leaves Bytebase; approving and rejecting issues,
-a decision on one case that is apart from the rules behind it (D16); saved queries; and CI
-identities, where one verb is served. The table keeps every part apart, so a custom policy that
+a decision on one case that is apart from the rules behind it (D16); saved queries; and custom roles. The table keeps every part apart, so a custom policy that
 needs one as its own switch can split a row again, and "Keeping the rows true" applies to each part
 unchanged.
 
@@ -650,7 +638,7 @@ across two rows would make neither title true alone.
 
 **Tie-break.** A row takes the category of its head object, and a method that serves only that
 object follows the row. Creating a workload identity also grants it a project role through
-`ProjectService/SetIamPolicy`, and the row stays Workspace, with GitOps named in its title.
+`ProjectService/SetIamPolicy`, and the row stays Workspace.
 
 **Order.** Reads before writes, so Read-only's allowed group stays a prefix (Principle). Within a
 tier the categories run Databases, Changes and access, Workspace, Policies. That is also the order
@@ -659,9 +647,9 @@ every write, filing, checking and rolling out changes are the only writes in ste
 policy writes are the rarest. Within a category, the most used row first, by judgment where the
 log is silent, since most reads are unaudited.
 
-**Not drawn.** The category orders the list and is not shown on either surface. With reads first,
-every category would appear twice under Read-write, once among the reads and once among the writes,
-and a heading per category would double the groups D14 reduced to two. The docs table carries the
+**Drawn as three.** The rows appear under D14's three groups, and a group shows its categories in
+this order. The category itself is not shown: Workspace and Policies share a group, since an admin
+looks for both under administration. The docs table carries the
 category as a column, and `mcpCapabilityRows.ts` records it per row, so a test can hold the order to
 this rule.
 

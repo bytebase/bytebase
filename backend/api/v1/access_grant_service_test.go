@@ -335,6 +335,7 @@ func TestMCPAsksBeforeUnattendedAccess(t *testing.T) {
 
 	require.NoError(t, confirmUnattendedAccess(mcpSessionContext(), procedure, request, ownerApproves, grant), "a person approves it")
 	require.NoError(t, confirmUnattendedAccess(console, procedure, request, noTemplate, grant), "the console does not ask")
+	require.Empty(t, changeToConfirm(t, confirmUnattendedAccess(auth.WithMCPAnswered(mcpSessionContext()), procedure, request, ownerApproves, grant)).Digest, "the user answered about access with no approval, not a request for it")
 	noFlow := &storepb.IssuePayloadApproval{ApprovalFindingDone: true, ApprovalTemplate: &storepb.ApprovalTemplate{}}
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(confirmUnattendedAccess(mcpSessionContext(), procedure, request, noFlow, grant)))
 

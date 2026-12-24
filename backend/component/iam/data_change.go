@@ -26,7 +26,7 @@ type RoleGrant struct {
 
 // DataChangeWarning says where grants let people change data in SQL Editor, and
 // is empty when they do not. A grant with no environment condition does
-// everywhere.
+// everywhere until it ends.
 func (m *Manager) DataChangeWarning(ctx context.Context, workspaceID string, grants ...*RoleGrant) (string, error) {
 	environments, err := m.store.GetEnvironment(ctx, workspaceID)
 	if err != nil {
@@ -43,7 +43,11 @@ func (m *Manager) DataChangeWarning(ctx context.Context, workspaceID string, gra
 			continue
 		}
 		if !strings.Contains(grant.Condition, common.CELAttributeResourceEnvironmentID) {
-			everywhere = true
+			holds, err := common.EvalBindingCondition(grant.Condition, time.Now())
+			if err != nil {
+				return "", errors.Wrapf(err, "invalid condition for %s", grant.Role)
+			}
+			everywhere = everywhere || holds
 			continue
 		}
 		allowedIn := func(environmentID string) (bool, error) {

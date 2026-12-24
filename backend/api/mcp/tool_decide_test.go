@@ -680,6 +680,21 @@ func TestDecideIssueDescribesARoleRequest(t *testing.T) {
 			`Condition: "resource.environment_id == \"dev\" || request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
 			"Ends: as its condition says.",
 		},
+		"with an end it denies": {
+			`(request.time < timestamp("2026-12-31T00:00:00Z")) == false`,
+			`Condition: "(request.time < timestamp(\"2026-12-31T00:00:00Z\")) == false"`,
+			"Ends: as its condition says.",
+		},
+		"with an end in a name": {
+			`resource.database_name == 'request.time < timestamp("2026-12-31T00:00:00Z")'`,
+			`Condition: "resource.database_name == 'request.time < timestamp(\"2026-12-31T00:00:00Z\")'"`,
+			"Ends: as its condition says.",
+		},
+		"with an end among other terms": {
+			`(resource.environment_id == "dev" || resource.environment_id == "test") && request.time < timestamp("2026-12-31T00:00:00Z")`,
+			`Condition: "(resource.environment_id == \"dev\" || resource.environment_id == \"test\") && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
+			"Ends: 2026-12-31 00:00 UTC.",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, strings.Join([]string{

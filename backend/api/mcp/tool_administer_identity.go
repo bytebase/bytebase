@@ -121,12 +121,12 @@ func readIdentityRepository(config *v1pb.WorkloadIdentityConfig) (identityReposi
 func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	change, err := parseIdentityCreation(input.Body)
 	if err != nil {
-		return s.administerUncovered(ctx, req, v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, input, err)
+		return s.administerUncovered(ctx, req, v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, "", input, err)
 	}
 	project := common.FormatProject(change.projectID)
 	link := s.consoleLink(ctx, project+"/workload-identities")
 	if err := change.check(); err != nil {
-		return s.administerUncovered(ctx, req, v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, input, err)
+		return s.administerUncovered(ctx, req, v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, "", input, err)
 	}
 	change.fill()
 	unasked := unaskedWrite{

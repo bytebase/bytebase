@@ -254,10 +254,8 @@ const (
 	// Lists SQL that other people wrote, which no console page does: their query
 	// history, or saved queries they did not share.
 	MCPDenialReason_READS_OTHER_USERS_SQL MCPDenialReason = 10
-	// Opens an admin-credentialed connection to the customer's database and
-	// returns live session state from it — including other sessions' in-flight,
-	// unmasked SQL. It shares a plain read permission with sibling methods that
-	// only read Bytebase's own store.
+	// Runs any SQL on the instance's admin connection, without checking the
+	// statement or masking the result.
 	MCPDenialReason_OPENS_AN_ADMIN_CONNECTION MCPDenialReason = 11
 	// Spends a stored workspace credential on an outbound call to a third
 	// party, which puts whatever the caller passes outside the product.

@@ -78,9 +78,17 @@ func (in *mcpConfirmInterceptor) confirm(ctx context.Context, procedure string, 
 		return nil, err
 	}
 	if change == nil {
+		if auth.IsMCPAnswered(ctx) && mcpAsksWithGeneralForm(procedure) {
+			return nil, noLongerAsks()
+		}
 		return ctx, nil
 	}
 	return confirmMCPChange(ctx, procedure, request, change, stored)
+}
+
+// noLongerAsks asks about a change with no digest, which matches no answer.
+func noLongerAsks() error {
+	return auth.MCPChangeConfirmationRequired(&auth.MCPChange{})
 }
 
 // confirmMCPChange returns the context the write runs under, or the refusal that
@@ -209,9 +217,13 @@ func updateAsConfirmed[M any](ctx context.Context, paths []string, convert func(
 }
 
 // createAsConfirmed refuses the create an update becomes when nothing is stored,
-// if the user confirmed an update.
+// if the user confirmed an update or was not asked because the update needed no
+// confirmation.
 func createAsConfirmed(ctx context.Context) error {
 	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
+	if !ok && mcpSession(ctx) && !checkingOnly(ctx) {
+		return connect.NewError(connect.CodeFailedPrecondition, "what this updates was deleted meanwhile, and the user confirms creating it again first, so nothing changed: send the request again to ask them")
+	}
 	if ok && confirmed.Request != nil && confirmed.Digest != nil {
 		return errStoredChangedSinceAsked()
 	}

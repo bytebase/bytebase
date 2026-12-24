@@ -18,7 +18,7 @@ served by no ceiling.
 |---|---|---|
 | READ | 87 | served to a read-only session and above |
 | WRITE | 102 | served to a read-write session only |
-| EXCLUDED | 13 | served by no ceiling this phase ships |
+| EXCLUDED | 13 | served in no mode |
 | FORBIDDEN | 21 | never served, whatever the ceiling |
 | MCP_METHOD_CLASS_UNSPECIFIED | 0 | unclassified — CI rejects this, and the gate refuses it |
 | **total** | **223** | |

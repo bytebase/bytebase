@@ -288,12 +288,18 @@ func confirmUnattendedAccess(ctx context.Context, procedure string, request prot
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to check the approval finding: %v", err).WithCause(err)
 	}
-	if !approved || !mcpSession(ctx) {
+	if !mcpSession(ctx) {
+		return nil
+	}
+	if !approved {
+		if auth.IsMCPAnswered(ctx) {
+			return noLongerAsks()
+		}
 		return nil
 	}
 	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}}}
 	b.title("Grant access", "Grant yourself access with no approval")
-	b.accessGrant(grant)
+	b.accessGrant(grant, "")
 	_, err = confirmMCPChange(ctx, procedure, request, b.change, nil)
 	return err
 }

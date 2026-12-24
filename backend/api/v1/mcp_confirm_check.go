@@ -290,8 +290,13 @@ func (f *mcpForms) checkSave(ctx context.Context, procedure string, request prot
 	// The answer covers the save, and the audit log describes it.
 	ctx = auth.WithoutMCPConfirmedDecision(ctx)
 	ctx = withSetServiceData(ctx, func(*anypb.Any) {})
+	_, validateOnly := validateOnlyField(request)
+	var limit *store.CapacityError
 	switch err := check(ctx, f, withoutValidateOnly(request)); {
 	case errors.Is(err, errChecksPassed):
+		return nil
+	case validateOnly && errors.As(err, &limit):
+		// Only a save counts against a limit.
 		return nil
 	case err != nil:
 		return err

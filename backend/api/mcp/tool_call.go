@@ -74,7 +74,7 @@ func (s *Server) handleCallAPI(ctx context.Context, req *mcp.CallToolRequest, in
 	if body == nil {
 		body = make(map[string]any)
 	}
-	body = withNewProjectSettings(endpoint.Path, body)
+	body = camelCaseMasks(withNewProjectSettings(endpoint.Path, body))
 
 	if isRolloutProcedure(endpoint.Path) && !canShowConfirmation(req) {
 		ctx = unaskedRolloutContext(ctx, endpoint.Path)

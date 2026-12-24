@@ -78,12 +78,13 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 	if err := s.readResource(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, input.Database, "get databases", "bb.databases.get", &database); err != nil {
 		return formatToolError(err), nil, nil
 	}
-	request, err := decodeOperation(v1connect.AccessGrantServiceCreateAccessGrantProcedure, accessGrantBody(database.Project, input))
+	const procedure = v1connect.AccessGrantServiceCreateAccessGrantProcedure
+	request, err := decodeOperation(procedure, accessGrantBody(database.Project, input))
 	if err != nil {
 		return formatToolError(err), nil, nil
 	}
 	const notRequested = "no access was requested"
-	resp, _, ended, err := s.sendAsking(ctx, req, v1connect.AccessGrantServiceCreateAccessGrantProcedure, request,
+	resp, _, ended, err := s.sendAsking(ctx, req, &administrationChange{procedure: procedure, request: request},
 		creationSubject{tool: "request_access_grant", nothing: notRequested},
 		unaskedWrite{
 			tool:      "request_access_grant",

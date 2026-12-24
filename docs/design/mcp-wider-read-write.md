@@ -124,7 +124,8 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 - **W11 MCP asks only about what the server could do.** A request with no ID or no contents for what
   it creates, an ID that is malformed or already taken, a parent, role or environment that is not
   valid, a target that does not exist, or one already in the state it asks for is refused with the
-  reason before the form. So is one from a user without the permission, or for a method, setting or
+  reason before the form. So is a request, or an item of a batch, without a message its method
+  requires. So is one from a user without the permission, or for a method, setting or
   policy that the plan does not include, one over the plan's limit of users or instances, and one
   that something running stands in the way of. The agent corrects it without asking the user twice.
   The permission is checked first, so no other refusal tells a caller about something they may not
@@ -132,10 +133,15 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
   The checks before the form are the save's own: the save runs up to its first write, or its write
   is rolled back, so the two cannot differ. A request that saves several things is checked as a
   whole: its items count together against a limit, in their order, so one may use what an earlier one
-  frees, and a tool that makes a second write checks that one too. Only a check that contacts another
+  frees, and a tool that makes a second write checks that one too. A connection test counts against no
+  limit, since it saves nothing. Only a check that contacts another
   server, such as a chat app's credentials, waits for the answer.
-- **W12 A "no" ends the call.** The answer is read before the request is sent again, since what asked
-  a moment ago may no longer ask. The result then points to nothing that would make the change.
+- **W12 A "no" ends the call, and an answer never runs as a request nobody asked about.** The answer
+  is read, and its age checked, before the request is sent again, since what asked a moment ago may
+  no longer ask, or may now have the form of another tool. The result of a "no" points to nothing
+  that would make the change. A request the user was asked about runs only with the decision they
+  gave: if what is stored has changed so that it would no longer ask, or would ask something else, it
+  is refused as out of date.
 
 ### What asks first
 
@@ -551,6 +557,11 @@ The generic path:
 name of every action the form covered, since one request can need two. The gate and the handler
 check them all. It names one resource today, and a batch has several.
 
+A setting's side effects are part of its save. Removing an environment clears it from its instances
+and databases in the same transaction, after the comparison below, so a refused save clears nothing
+and an environment added meanwhile is not missed. A masking salt the request could not see is filled
+in from the locked value.
+
 For a replacement, the handler compares the value under the write's lock with the one the user saw,
 as the approval rules do today (`MCPValueDigest`). The digest is of the value as the API returns it,
 with secrets blanked. An update compares the fields its mask names, so a field the server keeps,
@@ -568,7 +579,9 @@ Some rules hold for a whole workspace, and a request can pass a check before the
 longer holds when it saves. The last admin is one: two requests can each take away one of the last
 two, through a group, the workspace's roles, or a deactivated user. So that check runs again inside
 each of those writes, under the lock they all take. A policy may name a group by its email or by its
-ID, and every check of what a group holds looks for both.
+ID, and every check of what a group holds looks for both. A role or a masking exemption whose
+condition has expired gives nothing, so no check or warning counts it. When a condition ends is read
+from the parsed condition: an end that only one branch of it sets is not shown as the end.
 
 ### Column classification
 
@@ -674,6 +687,7 @@ sentence and a row here.
 | Giving a role, or approving a request for one, that can run DDL or DML in SQL Editor | In which environments it can, without approval, or how many when their names do not fit a line. A database with no environment counts as one more. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
 | Rolling out a change | That nobody approved it, and whether the project requires approval | No person did |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
+| Removing an approval rule, or its approvers | That some changes or requests may no longer need approval | It named an approver, and no rule with the same condition, or for everything, still does |
 | Turning on "Allow access grants" or "Allow role requests" | That a request is granted at once | No rule covers those requests, or the rule names no approver |
 | Turning on "Allow access grants" | How many earlier grants work again | One is active and has not expired |
 | The review rules | Which rules go off, and that every one does without `SYNTAX` | One goes off, whether or not the request names it |
@@ -732,6 +746,9 @@ MCP runs rollouts today without asking. By decision 38 it asks:
   a time is set.
 - **The answer is bound** to the plan, its tasks and its approval as the form showed them. If one
   has changed, the request is refused.
+- **Each answer has its own result.** "Change it in chat" tells the agent to ask what to change, a
+  "no" ends the call, and an answer that came too late is refused as out of date and can be asked
+  again.
 - **`propose_database_change`** with `createRollout` shows the same form when its rollout would ask.
   If the user declines, the change stays filed and is not rolled out.
 - **A client that cannot show a form** runs a rollout as today. Refusing it there would push an
@@ -959,11 +976,12 @@ One pull request, by the plan's rule. It changes:
   page changes as above.
 - **In-console agent.** It runs every READ method without asking, through the user's own session,
   where MCP's narrowing does not apply. `apiCallNeedsConfirmation` in
-  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains four exceptions: for
+  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains six exceptions: for
   `ListSettings`, as it has for `GetSetting`; for `GetTaskRunSession`, which it asked about before
-  this pull request; and for `SearchSavedQueries` and `SearchSavedQueryFolders`,
-  which leave out other people's unshared queries only over MCP. The other new reads return the
-  same to both.
+  this pull request; for `SearchSavedQueries` and `SearchSavedQueryFolders`,
+  which leave out other people's unshared queries only over MCP; and for `SearchAuditLogs` and
+  `ExportAuditLogs`, which hold other people's SQL and, without a project, cover the whole
+  workspace. The other new reads return the same to both.
 - **Allowed projects.** [mcp-allowed-projects.md](mcp-allowed-projects.md) says that `UpdateSetting`
   over MCP changes only the approval rules, and that MCP refuses a rollout with no issue. It gains
   the new entries.

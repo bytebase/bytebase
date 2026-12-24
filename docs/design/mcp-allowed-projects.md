@@ -103,7 +103,7 @@ signed-in member reads, returns `capability` and `project_scope` and leaves `all
 so a member does not learn the names of projects they cannot see.
 
 An MCP session can neither read nor change this setting. `UpdateSetting` and `GetSetting` serve every
-other setting over MCP and refuse this one (`mcpRequestKindTable` in
+other setting over MCP and refuse this one, and `ListSettings` leaves it out (`mcpRequestKindTable` in
 `backend/api/v1/mcp_request_kind.go`, `mcpReadableSettings` in `backend/api/auth/auth.go`), and
 actuator info leaves the list out.
 
@@ -185,7 +185,8 @@ name a project in a field the resolver does not read, and each has an extractor:
 | `IssueService/SearchIssues` | `parent` | `projects/{p}`; `projects/-` falls to R2 |
 | `QueryHistoryService/SearchQueryHistories`, `SQLService/SearchQueryHistories` | `parent` | `projects/{p}` |
 | `QueryHistoryService/GetQueryHistory`, `SQLService/GetQueryHistory` | `name` | `projects/{p}/...` |
-| `WorkloadIdentityService/GetWorkloadIdentity` | `name` | The project in the identity's email; a workspace identity names none |
+| `AuditLogService/SearchAuditLogs`, `ExportAuditLogs` | `parent` | `projects/{p}`; a request that names no project is refused |
+| `WorkloadIdentityService` and `ServiceAccountService`, for one account | `name` | The project in the account's email; a workspace account names none |
 
 A `project` term in a list's `filter` names that project too, wherever the method takes one
 (`InstanceService/ListInstances`, `GroupService/ListGroups` and any other). So does every resource
@@ -217,7 +218,7 @@ change cannot open them.
 
 **R3 · Workspace configuration.** Objects outside every project stay under the mode and the user's
 permissions: settings MCP may read, roles, groups, the workspace and its IAM policy, review
-configs, workspace and environment policies, workspace workload identities, workspace instances and
+configs, workspace and environment policies, workspace service accounts and workload identities, users, sign-in providers, workspace instances and
 their roles, CEL parsing, actuator info, the signed-in user. Configuration can mention a project or
 a database by name: an approval or masking rule condition, an IAM condition, the projects a review
 config is attached to, an instance's sync list or a data source's default database, a MariaDB
@@ -234,6 +235,17 @@ databases it discovers there. Listing its
 databases (`ListDatabases` under `instances/{i}`) is filtered by R2 instead. `CreateInstance` is
 refused under selected projects, since a new instance, or one created in an allowed project, can
 point at a server that holds excluded databases.
+
+The same reasons cover the other calls that reach a whole instance or open a connection:
+
+| Call | Under selected projects |
+|---|---|
+| `UpdateInstance`, `BatchUpdateInstances`, `UndeleteInstance`, `RemoveDataSource`, `ListInstanceDatabase` for a stored instance | Refused on a shared instance, as a sync is |
+| `DeleteInstance` | The same, and a purge is also refused when it deletes the history or tasks of a project that is not allowed |
+| `DeleteProject`, `BatchDeleteProjects` with `purge` | Refused when the purge changes a project that is not allowed, the default project it moves databases to included |
+| `AddDataSource`, `UpdateDataSource`, `ImportInstances`, `DiscoverNeonBranches`, `PrepareSampleProjectInstance`, `ListInstanceDatabase` for a connection in the request | Always refused, as `CreateInstance` is |
+| `RolloutService/GetTaskRunSession` | Refused on a shared instance, since activity is read for the whole server |
+| `UpdateSetting` that removes an environment | Refused while a database or an instance this rule covers is in it |
 
 **R5 · Statements.** In `Query` and `Export`, the request database is covered by R1. The statement
 may read and write other databases on the same instance, and the existing check holds those to the
@@ -311,7 +323,8 @@ when any target is on a shared instance or is now owned by a project that is not
 calls are the ones that write a plan or start its checks (create or update a plan, including one
 `allow_missing` creates; run plan checks; check a release) and the ones that can move an issue
 toward a rollout (create or update an issue, approve it, run its review, resolve a review thread,
-reopen it, create a rollout, run tasks). Reopening an issue puts it back before the approval runner,
+reopen it, check again whether it needs approval, create a rollout, run tasks), and restoring an
+archived project, whose waiting task runs start again. Reopening an issue puts it back before the approval runner,
 which can approve and roll it out with no reviewer. An issue call is judged by every target of the plan the handler uses:
 the stored issue's plan, or, for an issue the call creates (`allow_missing` on an update), the sent plan's ID in the issue's own
 project, since the handler ignores the project the plan name carries. Reopening a thread releases

@@ -472,8 +472,12 @@ func isServerSetField(field protoreflect.FieldDescriptor) bool {
 		}
 	default:
 	}
+	return hasFieldBehavior(field, annotationsproto.FieldBehavior_OUTPUT_ONLY)
+}
+
+func hasFieldBehavior(field protoreflect.FieldDescriptor, behavior annotationsproto.FieldBehavior) bool {
 	behaviors, ok := proto.GetExtension(field.Options(), annotationsproto.E_FieldBehavior).([]annotationsproto.FieldBehavior)
-	return ok && slices.Contains(behaviors, annotationsproto.FieldBehavior_OUTPUT_ONLY)
+	return ok && slices.Contains(behaviors, behavior)
 }
 
 // isMCPWrapperField reports a field that only wraps the value the title already

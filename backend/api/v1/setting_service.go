@@ -141,6 +141,51 @@ func settingForCaller(ctx context.Context, setting *store.SettingMessage) (*v1pb
 	return message, nil
 }
 
+// mergeSemanticTypes returns the semantic types sent as they are saved over
+// stored. An algorithm that is stored as sent is not checked, so types from
+// before v1.1 do not block an unrelated edit or a Terraform round trip.
+func mergeSemanticTypes(stored *storepb.SemanticTypeSetting, sent *v1pb.SemanticTypeSetting, keepSalts bool) (*storepb.SemanticTypeSetting, error) {
+	next := masker.SemanticTypeSettingFromV1(sent)
+	if next == nil {
+		next = &storepb.SemanticTypeSetting{}
+	}
+	if keepSalts {
+		keepMaskingSalts(stored.GetTypes(), next.GetTypes())
+	}
+	storedAlgorithms := map[string]*storepb.Algorithm{}
+	for _, tp := range stored.GetTypes() {
+		storedAlgorithms[tp.GetId()] = tp.GetAlgorithm()
+	}
+	idMap := make(map[string]bool)
+	for _, tp := range next.Types {
+		// An empty id marks an untagged column, so no semantic type may claim it.
+		if tp.Id == "" {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id cannot be empty: %s", tp.Title)
+		}
+		if tp.Title == "" {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "category title cannot be empty: %s", tp.Id)
+		}
+		if masker.IsBuiltinSemanticTypeID(tp.Id) {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id %q is reserved for built-in semantic types", tp.Id)
+		}
+		if idMap[tp.Id] {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "duplicate semantic type id: %s", tp.Id)
+		}
+		if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
+			tp.Algorithm = nil
+		}
+		if tp.GetAlgorithm() != nil {
+			if prevAlg, existed := storedAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
+				if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
+					return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+				}
+			}
+		}
+		idMap[tp.Id] = true
+	}
+	return next, nil
+}
+
 // keepMaskingSalts gives each MD5 algorithm sent without a salt the stored one,
 // since an MCP session reads the setting without salts.
 func keepMaskingSalts(stored, sent []*storepb.SemanticTypeSetting_SemanticType) {
@@ -240,7 +285,6 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 	var mergeStored func(current proto.Message) (proto.Message, error)
 	var resetClassification bool
 	var classificationConfigID string
-	var removedEnvironments []string
 
 	switch storeSettingName {
 	case storepb.SettingName_MCP:
@@ -321,51 +365,17 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 		resetClassification = true
 		storeSettingValue = payload
 	case storepb.SettingName_SEMANTIC_TYPES:
-		storeSemanticTypeSetting := masker.SemanticTypeSettingFromV1(request.Setting.Value.GetSemanticType())
-		if storeSemanticTypeSetting == nil {
-			storeSemanticTypeSetting = &storepb.SemanticTypeSetting{}
+		// A save merges again, onto the locked row.
+		mergeStored = func(current proto.Message) (proto.Message, error) {
+			return mergeSemanticTypes(messageAs[*storepb.SemanticTypeSetting](current), request.Setting.Value.GetSemanticType(), mcpSession(ctx))
 		}
-		existingAlgorithms := make(map[string]*storepb.Algorithm)
+		stored := &storepb.SemanticTypeSetting{}
 		if existedSetting != nil {
-			if existing, ok := existedSetting.Value.(*storepb.SemanticTypeSetting); ok {
-				if mcpSession(ctx) {
-					keepMaskingSalts(existing.GetTypes(), storeSemanticTypeSetting.GetTypes())
-				}
-				for _, tp := range existing.GetTypes() {
-					existingAlgorithms[tp.GetId()] = tp.GetAlgorithm()
-				}
-			}
+			stored = messageAs[*storepb.SemanticTypeSetting](existedSetting.Value)
 		}
-		idMap := make(map[string]bool)
-		for _, tp := range storeSemanticTypeSetting.Types {
-			// An empty id marks an untagged column, so no semantic type may claim it.
-			if tp.Id == "" {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id cannot be empty: %s", tp.Title)
-			}
-			if tp.Title == "" {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "category title cannot be empty: %s", tp.Id)
-			}
-			if masker.IsBuiltinSemanticTypeID(tp.Id) {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id %q is reserved for built-in semantic types", tp.Id)
-			}
-			if idMap[tp.Id] {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "duplicate semantic type id: %s", tp.Id)
-			}
-			if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
-				tp.Algorithm = nil
-			}
-			if tp.GetAlgorithm() != nil {
-				// Skip strict validation when an existing stored algorithm is unchanged so
-				// pre-v1.1 types do not block unrelated edits or Terraform round-trips.
-				if prevAlg, existed := existingAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
-					if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
-						return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-					}
-				}
-			}
-			idMap[tp.Id] = true
+		if storeSettingValue, err = mergeStored(stored); err != nil {
+			return nil, err
 		}
-		storeSettingValue = storeSemanticTypeSetting
 	case storepb.SettingName_AI:
 		return s.updateAISetting(ctx, request, workspaceID)
 	case storepb.SettingName_EXPORT:
@@ -375,22 +385,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 			return nil, serr
 		}
 
-		environmentSetting := convertEnvironmentSetting(request.Setting.Value.GetEnvironment())
-		oldEnvironmentSetting, err := s.store.GetEnvironment(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.Errorf(connect.CodeInternal, "failed to get old environment setting with error: %v", err)
-		}
-		newEnvIDMap := map[string]bool{}
-		for _, env := range environmentSetting.Environments {
-			newEnvIDMap[env.Id] = true
-		}
-		for _, env := range oldEnvironmentSetting.Environments {
-			if !newEnvIDMap[env.Id] {
-				removedEnvironments = append(removedEnvironments, env.Id)
-			}
-		}
-
-		storeSettingValue = environmentSetting
+		storeSettingValue = convertEnvironmentSetting(request.Setting.Value.GetEnvironment())
 	case storepb.SettingName_EMAIL:
 		if s.profile.SaaS {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "email setting cannot be changed in SaaS mode")
@@ -432,16 +427,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 	if storeSettingName == storepb.SettingName_EMAIL {
 		confirmedPaths = request.GetUpdateMask().GetPaths()
 	}
-	if existedSetting != nil {
-		if err := settingAsConfirmed(ctx, storeSettingName, existedSetting.Value, true, confirmedPaths); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.clearEnvironments(ctx, workspaceID, removedEnvironments); err != nil {
-		return nil, err
-	}
-
-	setting, err := s.store.UpsertSettingAtomic(ctx, workspaceID, storeSettingName, func(current proto.Message, existed bool) (proto.Message, error) {
+	next := func(current proto.Message, existed bool) (proto.Message, error) {
 		if err := settingAsConfirmed(ctx, storeSettingName, current, existed, confirmedPaths); err != nil {
 			return nil, err
 		}
@@ -452,7 +438,13 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 			return mergeStored(current)
 		}
 		return storeSettingValue, nil
-	}, nil)
+	}
+	var setting *store.SettingMessage
+	if storeSettingName == storepb.SettingName_ENVIRONMENT {
+		setting, err = s.store.UpsertEnvironmentSetting(ctx, workspaceID, next)
+	} else {
+		setting, err = s.store.UpsertSettingAtomic(ctx, workspaceID, storeSettingName, next, nil)
+	}
 	if err != nil {
 		var connectErr *connect.Error
 		if errors.As(err, &connectErr) {
@@ -538,29 +530,6 @@ func mergeEmailSetting(stored, payload *storepb.EmailSetting, paths []string) (*
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	return merged, nil
-}
-
-// clearEnvironments leaves the instances and databases of removed environments
-// without one.
-func (s *SettingService) clearEnvironments(ctx context.Context, workspaceID string, removed []string) error {
-	none := ""
-	for _, id := range removed {
-		if _, err := s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
-			EnvironmentID:       &none,
-			FindByEnvironmentID: &id,
-			Workspace:           workspaceID,
-		}); err != nil {
-			return connect.Errorf(connect.CodeInternal, "failed to unset environment %v for instances: %v", id, err).WithCause(err)
-		}
-		if err := s.store.BatchUpdateDatabases(ctx, nil, &store.BatchUpdateDatabases{
-			Workspace:           workspaceID,
-			EnvironmentID:       &none,
-			FindByEnvironmentID: &id,
-		}); err != nil {
-			return connect.Errorf(connect.CodeInternal, "failed to unset environment %v for databases: %v", id, err).WithCause(err)
-		}
-	}
-	return nil
 }
 
 // updateAISetting merges the update mask onto the locked AI setting row, so a

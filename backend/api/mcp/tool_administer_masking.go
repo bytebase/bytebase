@@ -86,7 +86,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	link := s.consoleLink(ctx, "global-masking")
 	change, err := parseMaskingRulesChange(input.Body, getWorkspaceID(ctx))
 	if err != nil {
-		return s.administerUncovered(ctx, req, v1connect.OrgPolicyServiceUpdatePolicyProcedure, input, err)
+		return s.administerUncovered(ctx, req, v1connect.OrgPolicyServiceUpdatePolicyProcedure, "", input, err)
 	}
 	unasked := unaskedWrite{tool: "administer_workspace", notDone: "the masking rules were not changed", inConsole: "change them signed in to the Bytebase console: " + link}
 	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
@@ -109,7 +109,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	}
 	diff, err := diffMaskingRules(stored, change.request.GetPolicy().GetMaskingRulePolicy().GetRules(), types, link)
 	if err != nil {
-		return s.administerUncovered(ctx, req, v1connect.OrgPolicyServiceUpdatePolicyProcedure, input, err)
+		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
 	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the masking rules as they are stored.\nMasking rules: " + link
@@ -158,11 +158,11 @@ func parseMaskingRulesChange(body map[string]any, workspace string) (*maskingRul
 	if name := request.GetPolicy().GetName(); name != want || request.GetPolicy().GetType() != v1pb.PolicyType_MASKING_RULE {
 		return nil, errGeneralForm
 	}
+	if paths := request.GetUpdateMask().GetPaths(); len(paths) > 0 && !slices.Equal(paths, []string{"masking_rule_policy"}) {
+		return nil, errGeneralForm
+	}
 	if request.GetPolicy().GetMaskingRulePolicy() == nil {
 		return nil, ruleInvalidErr("the request has no policy.maskingRulePolicy, so it holds no rule list", "send the whole rule list in policy.maskingRulePolicy.rules: the rules GetPolicy returns, with the user's change made")
-	}
-	if paths := request.GetUpdateMask().GetPaths(); len(paths) > 0 && !slices.Equal(paths, []string{"masking_rule_policy"}) {
-		return nil, ruleInvalidErr(fmt.Sprintf("the request's updateMask is %q, and the masking rules change through masking_rule_policy alone", paths), "leave updateMask out: the tool sets it")
 	}
 	request.UpdateMask = &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}}
 	if unlistedField(request.ProtoReflect(), "", maskingRequestFields) != "" {

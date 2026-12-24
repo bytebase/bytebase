@@ -940,7 +940,7 @@ EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 
 The others: EXCLUDED. |
 | READS_OTHER_USERS_SQL | 10 | Lists SQL that other people wrote, which no console page does: their query history, or saved queries they did not share. |
-| OPENS_AN_ADMIN_CONNECTION | 11 | Opens an admin-credentialed connection to the customer&#39;s database and returns live session state from it — including other sessions&#39; in-flight, unmasked SQL. It shares a plain read permission with sibling methods that only read Bytebase&#39;s own store. |
+| OPENS_AN_ADMIN_CONNECTION | 11 | Runs any SQL on the instance&#39;s admin connection, without checking the statement or masking the result. |
 | SENDS_DATA_TO_A_THIRD_PARTY | 12 | Spends a stored workspace credential on an outbound call to a third party, which puts whatever the caller passes outside the product. |
 | MANAGES_BILLING | 15 | Buys, changes or reads the workspace&#39;s subscription and payment details. |
 

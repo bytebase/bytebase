@@ -27,13 +27,17 @@ import (
 type administrationChange struct {
 	procedure string
 	request   proto.Message
+	// resource is set when a tool's own form handed the request over after it read
+	// what is stored. What is stored then decides which form asks, so both sign the
+	// same resource and each reads an answer to the other's form.
+	resource string
 }
 
 func (c *administrationChange) confirmedProcedure() string { return c.procedure }
 
-// confirmedResource is empty: the digest covers the whole request, and with it
-// every resource a batch names.
-func (*administrationChange) confirmedResource() string { return "" }
+// confirmedResource may be empty: the digest covers the whole request, and with
+// it every resource a batch names.
+func (c *administrationChange) confirmedResource() string { return c.resource }
 
 func (c *administrationChange) confirmedRequest() proto.Message { return c.request }
 
@@ -43,10 +47,11 @@ var administrationSubject = creationSubject{nothing: "nothing changed"}
 // cover, which the general form then asks about.
 var errGeneralForm = errors.New("the general form asks about this request")
 
-// administerUncovered refuses with err, or asks with the general form.
-func (s *Server) administerUncovered(ctx context.Context, req *mcp.CallToolRequest, procedure string, input AdministerWorkspaceInput, err error) (*mcp.CallToolResult, any, error) {
+// administerUncovered refuses with err, or asks with the general form. resource
+// is what the operation's own form signs, if it had read what is stored.
+func (s *Server) administerUncovered(ctx context.Context, req *mcp.CallToolRequest, procedure, resource string, input AdministerWorkspaceInput, err error) (*mcp.CallToolResult, any, error) {
 	if errors.Is(err, errGeneralForm) {
-		return s.administerChange(ctx, req, procedure, input)
+		return s.administerChange(ctx, req, procedure, resource, input)
 	}
 	return formatToolError(err), nil, nil
 }
@@ -54,7 +59,7 @@ func (s *Server) administerUncovered(ctx context.Context, req *mcp.CallToolReque
 // administerChange makes any change MCP serves. It sends the request first to
 // learn whether it asks: one that does not ask has then run, and one that does
 // comes back with what the form shows.
-func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest, procedure string, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
+func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest, procedure, resource string, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	input.Body = withNewProjectSettings(procedure, input.Body)
 	request, err := decodeOperation(procedure, input.Body)
 	if err != nil {
@@ -69,7 +74,7 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 	if field := request.ProtoReflect().Descriptor().Fields().ByName("validate_only"); field != nil {
 		validated = request.ProtoReflect().Get(field).Bool()
 	}
-	resp, asked, ended, err := s.sendAsking(ctx, req, procedure, request, administrationSubject, unaskedWrite{
+	resp, asked, ended, err := s.sendAsking(ctx, req, &administrationChange{procedure: procedure, request: request, resource: resource}, administrationSubject, unaskedWrite{
 		tool:      "administer_workspace",
 		notDone:   "nothing changed",
 		inConsole: "make the change signed in to the Bytebase console: " + s.consoleLink(ctx, ""),
@@ -87,22 +92,27 @@ func (s *Server) administerChange(ctx context.Context, req *mcp.CallToolRequest,
 	return administered(input, resp, asked, validated)
 }
 
-// sendAsking sends request, and asks the user first when the server wants it
-// confirmed. It returns the server's answer and what the user confirmed, if
-// anything, or the result that ends the call.
-func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, procedure string, request proto.Message, subject creationSubject, unasked unaskedWrite) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
+// sendAsking sends change's request, and asks the user first when the server
+// wants it confirmed. It returns the server's answer and what the user confirmed,
+// if anything, or the result that ends the call.
+func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, change *administrationChange, subject creationSubject, unasked unaskedWrite) (*apiResponse, *auth.MCPChange, *mcp.CallToolResult, error) {
+	procedure, request := change.procedure, change.request
 	body, err := protojson.Marshal(request)
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "failed to build the request")
 	}
-	change := &administrationChange{procedure: procedure, request: request}
+	preview := auth.WithMCPFormPreview(ctx)
 	// Read first: what asked before may not ask now, and would then be made.
 	if reply, answered := s.signedReply(ctx, req, change, nil); answered {
 		if result := notConfirmed(reply, "", subject, unasked); result != nil {
 			return nil, nil, result, nil
 		}
+		if reply.expired {
+			return nil, nil, nil, staleConfirmation(reply.staleReason(""), subject)
+		}
+		preview = auth.WithMCPAnswered(preview)
 	}
-	resp, err := s.apiRequest(auth.WithMCPFormPreview(ctx), procedure, json.RawMessage(body))
+	resp, err := s.apiRequest(preview, procedure, json.RawMessage(body))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -140,7 +150,7 @@ func (s *Server) sendAsking(ctx context.Context, req *mcp.CallToolRequest, proce
 		return nil, nil, nil, err
 	}
 	if resp.Status >= http.StatusBadRequest && auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body)) != nil {
-		return nil, nil, nil, &toolError{Code: "STALE_CONFIRMATION", Message: "what this changes is no longer what the user was asked about, so " + subject.notChanged(), Suggestion: subject.reread()}
+		return nil, nil, nil, staleConfirmation("what this changes is no longer what the user was asked about", subject)
 	}
 	return resp, asked, nil, nil
 }

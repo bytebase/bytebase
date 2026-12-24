@@ -187,18 +187,27 @@ func EvalBindingCondition(expression string, requestTime time.Time) (bool, error
 	return evalBindingCondition(expression, map[string]any{CELAttributeRequestTime: requestTime})
 }
 
+// EvalMaskingExemptionCondition is EvalBindingCondition for a masking exemption.
+func EvalMaskingExemptionCondition(expression string, requestTime time.Time) (bool, error) {
+	return evalCondition(MaskingExemptionCELEnv, expression, map[string]any{CELAttributeRequestTime: requestTime})
+}
+
 // EvalBindingConditionIn is EvalBindingCondition for a database in environment.
 func EvalBindingConditionIn(expression string, requestTime time.Time, environment string) (bool, error) {
 	return evalBindingCondition(expression, map[string]any{CELAttributeRequestTime: requestTime, CELAttributeResourceEnvironmentID: environment})
 }
 
-// evalBindingCondition reports whether expression can hold given attributes. An
-// attribute left out may have any value.
 func evalBindingCondition(expression string, attributes map[string]any) (bool, error) {
+	return evalCondition(IAMConditionCELEnv, expression, attributes)
+}
+
+// evalCondition reports whether expression can hold given attributes. An
+// attribute left out may have any value.
+func evalCondition(env func() (*cel.Env, error), expression string, attributes map[string]any) (bool, error) {
 	if expression == "" {
 		return true, nil
 	}
-	e, err := IAMConditionCELEnv()
+	e, err := env()
 	if err != nil {
 		return false, errors.Wrap(err, "failed to new cel env")
 	}

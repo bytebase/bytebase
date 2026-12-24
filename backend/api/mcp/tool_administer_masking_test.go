@@ -636,10 +636,16 @@ func TestAdministerMaskingRulesLeavesTheRestToTheGeneralForm(t *testing.T) {
 		stored  []*v1pb.MaskingRulePolicy_MaskingRule
 		request *v1pb.UpdatePolicyRequest
 	}{
-		"another policy":               {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/masking_exemption" })},
-		"another workspace":            {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-other/policies/masking_rule" })},
-		"policy type in capitals":      {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/MASKING_RULE" })},
-		"another policy type":          {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Type = v1pb.PolicyType_MASKING_EXEMPTION })},
+		"another policy":          {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/masking_exemption" })},
+		"another workspace":       {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-other/policies/masking_rule" })},
+		"policy type in capitals": {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Name = "workspaces/ws-test/policies/MASKING_RULE" })},
+		"another policy type":     {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Type = v1pb.PolicyType_MASKING_EXEMPTION })},
+		"another mask": {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) {
+			r.UpdateMask = &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy", "enforce"}}
+		})},
+		"another field alone": {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) {
+			r.Policy.Policy, r.UpdateMask = nil, &fieldmaskpb.FieldMask{Paths: []string{"enforce"}}
+		})},
 		"inherit from parent":          {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.InheritFromParent = true })},
 		"condition description":        {request: maskingRequest(true, described)},
 		"stored condition description": {stored: []*v1pb.MaskingRulePolicy_MaskingRule{described}, request: maskingRequest(true, prod)},
@@ -680,7 +686,6 @@ func TestAdministerMaskingRulesRefusesBeforeAsking(t *testing.T) {
 		want    string
 	}{
 		"no rule list":                        {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.Policy.Policy = nil }), want: "no policy.maskingRulePolicy"},
-		"another update mask":                 {request: withPolicy(func(r *v1pb.UpdatePolicyRequest) { r.UpdateMask.Paths = []string{"enforce"} }), want: "updateMask"},
 		"no id":                               {request: maskingRequest(true, algMaskingRule("", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))), want: "rule 1 has no id"},
 		"duplicate id":                        {request: maskingRequest(true, prod, algMaskingRule("r1", "Test", `resource.environment_id == "test"`, fullMaskAlg(""))), want: "two rules have the id"},
 		"kept rule with new id":               {stored: []*v1pb.MaskingRulePolicy_MaskingRule{prod}, request: maskingRequest(true, algMaskingRule("r2", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))), want: "the stored rule for that condition has the id"},

@@ -67,21 +67,30 @@ func (s *Server) startRollout(ctx context.Context, req *mcp.CallToolRequest, run
 	return resp, nil, nil
 }
 
-// answeredRollout reads the answer to run's form. It returns the context that
-// carries the confirmation, or why nothing runs. asked is false when the call
+// rolloutAnswer is what the user's answer to a rollout's form means: the context
+// that carries their confirmation, or why nothing runs.
+type rolloutAnswer struct {
+	confirmed context.Context
+	why       string
+	// revise is set when the user wants something changed first, and expired when
+	// they confirmed too late.
+	revise, expired bool
+}
+
+// answeredRollout reads the answer to run's form. It returns nil when the call
 // answers no form this server signed for run.
-func (s *Server) answeredRollout(ctx context.Context, run *rolloutRun, response mcp.InputResponse, state string) (confirmed context.Context, why string, asked bool) {
+func (s *Server) answeredRollout(ctx context.Context, run *rolloutRun, response mcp.InputResponse, state string) *rolloutAnswer {
 	digest, askedAt, signed := s.verifyConfirmationState(ctx, run, state)
 	if !signed {
-		return nil, "", false
+		return nil
 	}
 	if choice, why := confirmationOutcome(response); choice != confirmChoiceApply {
-		return nil, why, true
+		return &rolloutAnswer{why: why, revise: choice == confirmChoiceChange}
 	}
 	if time.Since(askedAt) > confirmationLifetime {
-		return nil, fmt.Sprintf("the user was asked more than %d minutes ago", int(confirmationLifetime.Minutes())), true
+		return &rolloutAnswer{why: fmt.Sprintf("the user was asked more than %d minutes ago", int(confirmationLifetime.Minutes())), expired: true}
 	}
-	return auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: run.procedure, Resource: run.plan, Digest: digest}), "", true
+	return &rolloutAnswer{confirmed: auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: run.procedure, Resource: run.plan, Digest: digest})}
 }
 
 func (s *Server) askToRollOut(ctx context.Context, run *rolloutRun, rollout *auth.MCPRollout) (*mcp.CallToolResult, error) {
@@ -164,7 +173,11 @@ func rolloutForm(ctx context.Context, plan string, r *auth.MCPRollout) (*adminFo
 		for _, line := range layout.lines {
 			changes = append(changes, formChange{text: line})
 		}
-		if form, _ := fitLayout(ctx, formLayout{question: question, changes: changes, description: rolloutDescription(r, layout.under)}); form != nil {
+		description, fits := rolloutDescription(r, layout.under)
+		if !fits {
+			continue
+		}
+		if form, _ := fitLayout(ctx, formLayout{question: question, changes: changes, description: description}); form != nil {
 			return form, nil
 		}
 	}
@@ -188,8 +201,9 @@ func approvalRule(r *auth.MCPRollout) string {
 }
 
 // rolloutDescription lists under the choice what the message leaves out, the
-// plan's title, and as many databases as the rows left hold.
-func rolloutDescription(r *auth.MCPRollout, under []string) string {
+// plan's title, and as many databases as the rows left hold. It reports whether
+// the rest fits.
+func rolloutDescription(r *auth.MCPRollout, under []string) (string, bool) {
 	var rows []string
 	for _, line := range under {
 		if line != "" {
@@ -214,7 +228,7 @@ func rolloutDescription(r *auth.MCPRollout, under []string) string {
 	if more := r.DatabaseCount - named; more > 0 {
 		rows = append(rows, fmt.Sprintf("and %s", countNoun(more, "more database")))
 	}
-	return strings.Join(rows, "\n")
+	return strings.Join(rows, "\n"), len(rows) <= descriptionLines
 }
 
 func countNoun(n int, noun string) string {
@@ -248,12 +262,16 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 
 	if canShowConfirmation(req) {
 		if response, state, answered := confirmationAnswer(req); answered {
-			confirmed, why, asked := s.answeredRollout(ctx, run, response, state)
-			if why != "" {
-				return textResult(fmt.Sprintf("Not rolled out: %s, so nothing ran. Do not retry unless the user asks.\nPlan: %s", why, link)), nil, nil
-			}
-			if asked {
-				ctx = confirmed
+			switch answer := s.answeredRollout(ctx, run, response, state); {
+			case answer == nil:
+			case answer.expired:
+				return formatToolError(&toolError{Code: "STALE_CONFIRMATION", Message: answer.why + ", so nothing ran", Suggestion: "send the same request again to ask them"}), nil, nil
+			case answer.revise:
+				return textResult(fmt.Sprintf("Not rolled out: %s, so nothing ran. Ask them what to change, then call administer_workspace again.\nPlan: %s", answer.why, link)), nil, nil
+			case answer.confirmed == nil:
+				return textResult(fmt.Sprintf("Not rolled out: %s, so nothing ran. Do not retry unless the user asks.\nPlan: %s", answer.why, link)), nil, nil
+			default:
+				ctx = answer.confirmed
 			}
 		}
 	}
@@ -280,7 +298,11 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 		text = "Bytebase accepted the tasks to run now, or at the run time if one was set. A task that is done or already running does not run again. Read RolloutService/ListTaskRuns for what started."
 	}
 	text += "\nPlan: " + link
-	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link}, nil
+	var response any
+	if err := json.Unmarshal(resp.Body, &response); err != nil {
+		response = string(resp.Body)
+	}
+	return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Changed: true, Message: text, Link: link, Response: response}, nil
 }
 
 // filedStateSeparator is in neither half: both are URL-safe base64 with dots.
@@ -334,17 +356,24 @@ func (s *Server) answeredProposal(ctx context.Context, req *mcp.CallToolRequest)
 		return nil, nil
 	}
 	run := proposedRollout(proposal.Output.Plan, filed)
-	confirmed, why, asked := s.answeredRollout(ctx, run, response, signed)
-	if !asked {
+	answer := s.answeredRollout(ctx, run, response, signed)
+	if answer == nil {
 		return nil, nil
 	}
 	output := proposal.Output
-	if why != "" {
+	if answer.confirmed == nil {
 		output.RolloutDeferredReason, output.NextAction = rolloutNotConfirmed, nextActionAwaitUser
-		warnings := slices.Concat(proposal.Warnings, []string{"the change is filed and was not rolled out: " + why + ". Do not roll it out unless the user asks."})
-		return s.changeResult(ctx, output, warnings)
+		next := "Do not roll it out unless the user asks."
+		switch {
+		case answer.revise:
+			next = "Ask them what to change."
+		case answer.expired:
+			next = fmt.Sprintf("To ask them again, call administer_workspace with RolloutService/CreateRollout and the body {\"parent\": %q}.", output.Plan)
+		default:
+		}
+		return s.changeResult(ctx, output, append(slices.Clone(proposal.Warnings), "the change is filed and was not rolled out: "+answer.why+". "+next))
 	}
-	rollout, err := s.createRollout(confirmed, output.Plan)
+	rollout, err := s.createRollout(answer.confirmed, output.Plan)
 	if err != nil {
 		output.RolloutDeferredReason = rolloutCreateFailed
 		return s.changeResult(ctx, output, append(proposal.Warnings, "rollout creation failed: "+err.Error()))

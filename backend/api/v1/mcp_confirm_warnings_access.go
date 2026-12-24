@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -37,6 +39,9 @@ func warnWorkspaceMembers(ctx context.Context, b *mcpFormBuilder, r *v1pb.SetIam
 	}
 	var after []string
 	for _, binding := range r.GetPolicy().GetBindings() {
+		if !stillHolds(common.EvalBindingCondition, binding.GetCondition()) {
+			continue
+		}
 		for _, member := range binding.GetMembers() {
 			stored, err := convertToStoreIamPolicyMember(member)
 			if err != nil {
@@ -141,6 +146,9 @@ func (b *mcpFormBuilder) warnGroupMembers(ctx context.Context, name string, memb
 	}
 	var inWorkspace []string
 	for _, binding := range policy.Policy.GetBindings() {
+		if !stillHolds(common.EvalBindingCondition, binding.GetCondition()) {
+			continue
+		}
 		inWorkspace = append(inWorkspace, binding.GetMembers()...)
 	}
 	if !containsAny(inWorkspace, names) {
@@ -149,8 +157,15 @@ func (b *mcpFormBuilder) warnGroupMembers(ctx context.Context, name string, memb
 	return b.warnOwnAccess(ctx, inWorkspace, names, members)
 }
 
+// stillHolds reports whether what condition limits has not ended. A condition
+// that cannot be read grants nothing.
+func stillHolds(eval func(string, time.Time) (bool, error), condition *expr.Expr) bool {
+	holds, err := eval(condition.GetExpression(), time.Now())
+	return err == nil && holds
+}
+
 // held counts the roles and masking exemptions of the one member known by names,
-// in the workspace and its projects.
+// in the workspace and its projects, leaving out those that have ended.
 func (b *mcpFormBuilder) held(ctx context.Context, names ...string) (string, error) {
 	roles, err := b.countBindings(ctx, storepb.Policy_IAM, func(payload string) (int, error) {
 		policy := &storepb.IamPolicy{}
@@ -159,7 +174,7 @@ func (b *mcpFormBuilder) held(ctx context.Context, names ...string) (string, err
 		}
 		count := 0
 		for _, binding := range policy.GetBindings() {
-			if containsAny(binding.GetMembers(), names) {
+			if containsAny(binding.GetMembers(), names) && stillHolds(common.EvalBindingCondition, binding.GetCondition()) {
 				count++
 			}
 		}
@@ -175,7 +190,7 @@ func (b *mcpFormBuilder) held(ctx context.Context, names ...string) (string, err
 		}
 		count := 0
 		for _, exemption := range policy.GetExemptions() {
-			if containsAny(exemption.GetMembers(), names) {
+			if containsAny(exemption.GetMembers(), names) && stillHolds(common.EvalMaskingExemptionCondition, exemption.GetCondition()) {
 				count++
 			}
 		}

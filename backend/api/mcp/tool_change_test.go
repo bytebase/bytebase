@@ -1231,6 +1231,7 @@ func TestChange_KeepsTheFiledChangeWhenItsRolloutIsNotConfirmed(t *testing.T) {
 			api := newRolloutAPI()
 			result, text := callRolloutTool(t, connectToRolloutServer(t, api, &asker{answer: answer}), "propose_database_change", proposeWithRollout)
 			require.False(t, result.IsError, text)
+			require.Equal(t, answer.Action == "accept", strings.Contains(text, "Ask them what to change"), text)
 			require.Contains(t, text, `"rolloutCreated":false`)
 			require.Contains(t, text, "NOT_CONFIRMED")
 			require.Contains(t, text, `"nextAction":"AWAIT_USER_REQUEST"`, "nothing points the agent at another way to run it")
@@ -1303,6 +1304,13 @@ func TestAdministerWorkspaceRunsConfirmedTasks(t *testing.T) {
 	_, text = callRolloutTool(t, connectToRolloutServer(t, declined, &asker{answer: &mcpsdk.ElicitResult{Action: "decline"}}), "administer_workspace", arguments)
 	require.Contains(t, text, "nothing ran")
 	_, ran = declined.decisions()
+	require.Empty(t, ran)
+
+	changed := newRolloutAPI()
+	_, text = callRolloutTool(t, connectToRolloutServer(t, changed, &asker{answer: confirmAnswer(confirmChoiceChange)}), "administer_workspace", arguments)
+	require.Contains(t, text, "nothing ran. Ask them what to change")
+	require.NotContains(t, text, "Do not retry")
+	_, ran = changed.decisions()
 	require.Empty(t, ran)
 
 	for code, want := range map[connect.Code]string{
@@ -1400,4 +1408,15 @@ func TestRolloutFormListsAsManyDatabasesAsFit(t *testing.T) {
 	require.Len(t, rows, 10)
 	require.Equal(t, `Plan: "Add a column"`, rows[0])
 	require.Equal(t, "and 32 more databases", rows[9])
+}
+
+func TestRolloutFormRefusesEnvironmentsItHasNoRoomFor(t *testing.T) {
+	rollout := auth.MCPRollout{Title: "r1", StartsNow: true, DatabaseCount: 40}
+	for i := range 40 {
+		rollout.Environments = append(rollout.Environments, fmt.Sprintf("environment-with-a-long-name-%d", i))
+	}
+	_, err := rolloutForm(context.Background(), "projects/hr/plans/7", &rollout)
+	var refusal *toolError
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, "CHANGE_TOO_LONG", refusal.Code)
 }

@@ -233,10 +233,8 @@ export enum MCPDenialReason {
   READS_OTHER_USERS_SQL = 10,
 
   /**
-   * Opens an admin-credentialed connection to the customer's database and
-   * returns live session state from it — including other sessions' in-flight,
-   * unmasked SQL. It shares a plain read permission with sibling methods that
-   * only read Bytebase's own store.
+   * Runs any SQL on the instance's admin connection, without checking the
+   * statement or masking the result.
    *
    * @generated from enum value: OPENS_AN_ADMIN_CONNECTION = 11;
    */

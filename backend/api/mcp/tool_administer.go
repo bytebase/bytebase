@@ -148,7 +148,7 @@ func (s *Server) handleAdministerWorkspace(ctx context.Context, req *mcp.CallToo
 		case v1connect.RolloutServiceCreateRolloutProcedure, v1connect.RolloutServiceBatchRunTasksProcedure:
 			return s.administerRollout(ctx, req, endpoint.Path, input)
 		default:
-			return s.administerChange(ctx, req, endpoint.Path, input)
+			return s.administerChange(ctx, req, endpoint.Path, "", input)
 		}
 	}
 	return formatToolError(&toolError{
@@ -162,7 +162,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	link := s.consoleLink(ctx, "custom-approval")
 	change, err := parseApprovalRulesChange(input.Body)
 	if err != nil {
-		return s.administerUncovered(ctx, req, v1connect.SettingServiceUpdateSettingProcedure, input, err)
+		return s.administerUncovered(ctx, req, v1connect.SettingServiceUpdateSettingProcedure, "", input, err)
 	}
 	unasked := unaskedWrite{
 		tool:      "administer_workspace",
@@ -181,7 +181,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	}
 	diff, err := diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), link)
 	if err != nil {
-		return s.administerUncovered(ctx, req, change.confirmedProcedure(), input, err)
+		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
 	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the approval rules as they are stored.\nApproval rules: " + link
@@ -1349,13 +1349,13 @@ func (s *Server) confirmAdminChange(ctx context.Context, req *mcp.CallToolReques
 		return result
 	}
 	if why := reply.staleReason(shown + " no longer read as they did when the user was asked"); why != "" {
-		return formatToolError(&toolError{
-			Code:       "STALE_CONFIRMATION",
-			Message:    why + ", so " + subject.notChanged(),
-			Suggestion: subject.reread(),
-		})
+		return formatToolError(staleConfirmation(why, subject))
 	}
 	return nil
+}
+
+func staleConfirmation(why string, subject adminSubject) *toolError {
+	return &toolError{Code: "STALE_CONFIRMATION", Message: why + ", so " + subject.notChanged(), Suggestion: subject.reread()}
 }
 
 func quotedTitle(title string) string {

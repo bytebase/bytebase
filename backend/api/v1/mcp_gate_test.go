@@ -1081,7 +1081,7 @@ func renderMCPInventory(rows []mcpClassification) string {
 	}{
 		{v1pb.MCPMethodClass_READ, "served to a read-only session and above"},
 		{v1pb.MCPMethodClass_WRITE, "served to a read-write session only"},
-		{v1pb.MCPMethodClass_EXCLUDED, "served by no ceiling this phase ships"},
+		{v1pb.MCPMethodClass_EXCLUDED, "served in no mode"},
 		{v1pb.MCPMethodClass_FORBIDDEN, "never served, whatever the ceiling"},
 		{v1pb.MCPMethodClass_MCP_METHOD_CLASS_UNSPECIFIED, "unclassified — CI rejects this, and the gate refuses it"},
 	} {
@@ -1654,9 +1654,6 @@ func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
 // line, end to end through the real audit interceptor. Every method below is
 // refused and carries no audit annotation, so its refusal is never stored and
 // reaches the stdout stream only because the gate marks it.
-//
-// TestWebhook is here because it is an EXCLUDED method whose request carries a
-// credential.
 //
 // Each request below carries a secret or an unbounded body, which is why the
 // lines are checked for what they wrote as well as that they wrote. The gate

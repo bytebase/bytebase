@@ -256,6 +256,21 @@ func IsMCPFormPreview(ctx context.Context) bool {
 	return ok && preview
 }
 
+// mcpAnsweredKey is unexported for the reason mcpConfirmedDecisionKey is.
+type mcpAnsweredKey struct{}
+
+// WithMCPAnswered marks a request the user has answered a form about. One that
+// no longer asks is refused, since it is not what they answered.
+func WithMCPAnswered(ctx context.Context) context.Context {
+	return context.WithValue(ctx, mcpAnsweredKey{}, true)
+}
+
+// IsMCPAnswered reports whether ctx carries WithMCPAnswered's mark.
+func IsMCPAnswered(ctx context.Context) bool {
+	answered, ok := ctx.Value(mcpAnsweredKey{}).(bool)
+	return ok && answered
+}
+
 func confirmationRequired(key string, shown any, message string) error {
 	encoded, err := json.Marshal(shown)
 	if err != nil {

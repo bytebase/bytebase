@@ -3670,10 +3670,8 @@ history, or saved queries they did not share.</p></td>
               <tr>
                 <td>OPENS_AN_ADMIN_CONNECTION</td>
                 <td>11</td>
-                <td><p>Opens an admin-credentialed connection to the customer&#39;s database and
-returns live session state from it — including other sessions&#39; in-flight,
-unmasked SQL. It shares a plain read permission with sibling methods that
-only read Bytebase&#39;s own store.</p></td>
+                <td><p>Runs any SQL on the instance&#39;s admin connection, without checking the
+statement or masking the result.</p></td>
               </tr>
             
               <tr>

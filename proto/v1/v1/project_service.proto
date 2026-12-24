@@ -88,8 +88,6 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    // An MCP session reaches it only through the set_just_in_time_access tool,
-    // after the user confirms the change in the MCP client.
     option (bytebase.v1.mcp_method_class) = WRITE;
   }
 

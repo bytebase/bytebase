@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -479,8 +478,6 @@ func (s *Server) describeIssueDecision(ctx context.Context, decision *issueDecis
 	return strings.Join(append(lines, last), "\n"), nil
 }
 
-var roleEndClause = regexp.MustCompile(`request\.time\s*<\s*timestamp\("([^"]+)"\)`)
-
 // describeRoleGrant says who a role request gives which role, and when it ends.
 // The end is read from the condition, which becomes the role binding; the
 // request's own expiration is not enforced.
@@ -495,12 +492,30 @@ func describeRoleGrant(project string, issue issueView) (lines []string, ends st
 	if !strings.Contains(condition, "request.time") {
 		return lines, "Ends: never."
 	}
-	if clauses := roleEndClause.FindAllStringSubmatch(condition, -1); len(clauses) == 1 && !strings.ContainsAny(condition, "|!?") {
-		if end, err := time.Parse(time.RFC3339, clauses[0][1]); err == nil {
-			return lines, "Ends: " + end.UTC().Format("2006-01-02 15:04 MST") + "."
-		}
+	if end, ok := conditionEnd(condition); ok {
+		return lines, "Ends: " + end.UTC().Format("2006-01-02 15:04 MST") + "."
 	}
 	return lines, "Ends: as its condition says."
+}
+
+// conditionEnd returns when condition stops holding, if one of the terms that
+// must all hold sets the one end.
+func conditionEnd(condition string) (time.Time, bool) {
+	parsed, ok := parseCEL(common.IAMConditionCELEnv, condition)
+	if !ok {
+		return time.Time{}, false
+	}
+	var ends []string
+	for _, term := range conjuncts(parsed.Expr()) {
+		if end, ok := exemptionExpiry(term); ok {
+			ends = append(ends, end)
+		}
+	}
+	if len(ends) != 1 {
+		return time.Time{}, false
+	}
+	end, err := time.Parse(time.RFC3339, ends[0])
+	return end, err == nil
 }
 
 func (s *Server) describePlan(ctx context.Context, plan *planView) ([]string, error) {
