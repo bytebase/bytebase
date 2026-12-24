@@ -216,34 +216,27 @@ export function InstanceDetailView({
 
   const handleLabelsApply = useCallback(
     async (labelsList: { [key: string]: string }[]) => {
-      try {
-        await useAppStore.getState().batchUpdateDatabases(
-          create(BatchUpdateDatabasesRequestSchema, {
-            parent: "-",
-            requests: selectedDatabasesRef.current.map((database, i) =>
-              create(UpdateDatabaseRequestSchema, {
-                database: create(DatabaseSchema$, {
-                  ...database,
-                  labels: labelsList[i],
-                }),
-                updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
-              })
-            ),
-          })
-        );
-        refresh();
-        pushNotification({
-          module: "bytebase",
-          style: "SUCCESS",
-          title: t("common.updated"),
-        });
-      } catch {
-        pushNotification({
-          module: "bytebase",
-          style: "CRITICAL",
-          title: t("common.failed"),
-        });
-      }
+      await useAppStore.getState().batchUpdateDatabases(
+        create(BatchUpdateDatabasesRequestSchema, {
+          parent: "-",
+          requests: selectedDatabasesRef.current.map((database, i) =>
+            create(UpdateDatabaseRequestSchema, {
+              database: create(DatabaseSchema$, {
+                ...database,
+                labels: labelsList[i],
+              }),
+              updateMask: create(FieldMaskSchema, { paths: ["labels"] }),
+            })
+          ),
+        }),
+        { skipErrorNotification: true }
+      );
+      refresh();
+      pushNotification({
+        module: "bytebase",
+        style: "SUCCESS",
+        title: t("common.updated"),
+      });
     },
     [refresh, t]
   );

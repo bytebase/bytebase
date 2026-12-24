@@ -88,7 +88,7 @@ vi.mock("@/components/ui/popover", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, render }: { children: React.ReactNode; render?: React.ReactElement }) => children ?? render,
 }));
 
 vi.mock("@/components/MaxRowCountSelect", () => ({
@@ -212,6 +212,9 @@ describe("QueryContextSettingPopover", () => {
     );
     render();
     expect(container.querySelector("[data-testid='popover']")).not.toBeNull();
+    const trigger = container.querySelector("[data-testid='popover-trigger'] button");
+    expect(trigger).toHaveAttribute("aria-label", "sql-editor.query-context.settings");
+    expect(trigger).toHaveAttribute("type", "button");
     // The SVG icon (ChevronDown) should be present somewhere in the trigger
     expect(container.querySelector("svg")).not.toBeNull();
     unmount();

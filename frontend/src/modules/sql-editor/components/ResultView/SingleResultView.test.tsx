@@ -161,7 +161,7 @@ vi.mock("@/components/ui/switch", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, render }: { children: React.ReactNode; render?: React.ReactElement }) => render ?? <>{children}</>,
 }));
 
 vi.mock("@/modules/sql-editor/hooks/useSQLEditorState", () => ({
@@ -205,6 +205,7 @@ vi.mock("@/stores/app", () => {
   // plan view reads the database's synced metadata through it; an empty
   // catalog is what a test that has not set one up should see.
   const state = {
+    notify: vi.fn(),
     getDatabaseMetadata: () => ({ schemas: [] }),
     getOrFetchDatabaseMetadata: async () => undefined,
     metadataByName: {},
@@ -252,6 +253,7 @@ vi.mock("./context", () => ({
   ),
   useSelectionContext: () => ({
     canCopyAsInsert: false,
+    copying: false,
     copy: vi.fn(),
   }),
 }));
@@ -414,7 +416,7 @@ describe("SingleResultView document view", () => {
     expect(screen.getByTestId("result-table")).toBeInTheDocument();
   });
 
-  test("keeps export recovery outside the non-wrapping result toolbar", () => {
+  test("keeps export recovery outside the wrapping result toolbar", () => {
     const { container } = render(
       <SingleResultView
         disallowCopyingData={false}
@@ -426,7 +428,7 @@ describe("SingleResultView document view", () => {
       />
     );
     const toolbar = container.querySelector(".result-toolbar");
-    expect(toolbar).not.toBeNull();
+    expect(toolbar).toHaveClass("flex-wrap");
     expect(toolbar?.previousElementSibling).toBe(screen.getByRole("alert"));
     expect(screen.getByTestId("result-table").parentElement).toHaveClass("min-h-32");
   });
@@ -594,7 +596,8 @@ describe("SingleResultView document view", () => {
     expect(screen.queryByText("sql-editor.json-view")).not.toBeInTheDocument();
   });
 
-  test("copies JSON", () => {
+  test("copies JSON", async () => {
+    writeTextToClipboard.mockResolvedValueOnce(true);
     render(
       <SingleResultView
         disallowCopyingData={false}
@@ -605,7 +608,9 @@ describe("SingleResultView document view", () => {
       />
     );
 
-    fireEvent.click(screen.getByText("common.copy-all"));
+    const copy = screen.getByRole("button", { name: "common.copy-all" });
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.querySelector(".lucide-check")).not.toBeNull());
 
     expect(writeTextToClipboard).toHaveBeenCalledWith(
       expect.stringContaining('"ssn": "******"')

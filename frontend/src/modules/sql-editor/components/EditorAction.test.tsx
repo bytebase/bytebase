@@ -130,7 +130,7 @@ vi.mock("@/components/ui/button", () => ({
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, render }: { children: React.ReactNode; render?: React.ReactElement }) => render ?? <>{children}</>,
 }));
 
 vi.mock("@/components/ui/popover", () => ({
@@ -295,7 +295,7 @@ describe("EditorAction", () => {
     ).find((el) => el.textContent?.includes("limit")) as
       | HTMLButtonElement
       | undefined;
-    expect(runButton).not.toBeUndefined();
+    expect(runButton).toHaveTextContent("common.run");
     expect(runButton?.disabled).toBe(false);
 
     act(() => {

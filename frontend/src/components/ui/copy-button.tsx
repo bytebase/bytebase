@@ -1,5 +1,5 @@
-import { Check, Copy } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, LoaderCircle } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -38,25 +38,29 @@ export function CopyButton({
   children,
 }: CopyButtonProps) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [status, setStatus] = useState<"idle" | "pending" | "copied">("idle");
+  const pending = status === "pending";
+  const copied = status === "copied";
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setStatus("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
-  const handleCopy = useCallback(async () => {
+  const handleCopy = async () => {
+    if (pending) return;
     const text = typeof content === "function" ? content() : content;
     if (!text) return;
-    const ok = await writeTextToClipboard(text);
+    setStatus("pending");
+    const ok = await writeTextToClipboard(text).catch(() => false);
+    setStatus(ok ? "copied" : "idle");
     useAppStore.getState().notify({
       module: "bytebase",
       style: ok ? "SUCCESS" : "CRITICAL",
       title: ok ? t("common.copied") : t("common.copy-failed"),
     });
-    if (!ok) return;
-    setCopied(true);
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(false), 2000);
-  }, [content, t]);
+  };
 
   const hasText = children !== undefined;
   const resolvedSize =
@@ -67,45 +71,36 @@ export function CopyButton({
     resolvedSize === "sm"
       ? copyControlIconSize.compactLabel
       : controlSize[resolvedSize].iconSize;
+  const Icon = pending ? LoaderCircle : copied ? Check : Copy;
+  const iconClassName = cn(
+    pending && "animate-spin",
+    copied && resolvedAppearance !== "solid" && "text-success"
+  );
+  const buttonProps = {
+    type: "button" as const,
+    variant,
+    appearance: resolvedAppearance,
+    size: resolvedSize,
+    disabled,
+    "aria-busy": pending || undefined,
+    "aria-disabled": pending || undefined,
+    onClick: handleCopy,
+    className,
+  };
   const button = !hasText ? (
     <IconButton
-      type="button"
-      icon={copied ? Check : Copy}
-      iconClassName={cn(
-        copied && resolvedAppearance !== "solid" && "text-success"
-      )}
-      variant={variant}
-      appearance={resolvedAppearance}
-      size={resolvedSize}
-      disabled={disabled}
-      onClick={handleCopy}
+      {...buttonProps}
+      icon={Icon}
+      iconClassName={iconClassName}
       aria-label={accessibleLabel}
-      className={className}
     />
   ) : (
-    <Button
-      type="button"
-      variant={variant}
-      appearance={resolvedAppearance}
-      size={resolvedSize}
-      disabled={disabled}
-      onClick={handleCopy}
-      aria-label={label}
-      className={className}
-    >
-      {copied ? (
-        // On a solid button the check takes the button's own text color.
-        <Check
-          size={iconSize}
-          aria-hidden="true"
-          className={cn(
-            "shrink-0",
-            resolvedAppearance !== "solid" && "text-success"
-          )}
-        />
-      ) : (
-        <Copy size={iconSize} className="shrink-0" aria-hidden="true" />
-      )}
+    <Button {...buttonProps} aria-label={label}>
+      <Icon
+        size={iconSize}
+        aria-hidden="true"
+        className={cn("shrink-0", iconClassName)}
+      />
       {children}
     </Button>
   );

@@ -16,6 +16,10 @@ describe("IconButton", () => {
     render(<IconButton icon={X} size={size} aria-label="Close" />);
     const button = screen.getByRole("button", { name: "Close" });
     expect(button).toHaveClass(height, "text-control", "hover:bg-control-bg");
+    expect(button).toHaveClass(
+      "focus-visible:ring-indicator",
+      "focus-visible:ring-offset-background"
+    );
     const icon = button.querySelector("svg")!;
     expect(icon).toHaveAttribute("width", String(iconSize));
     expect(icon).toHaveAttribute("height", String(iconSize));

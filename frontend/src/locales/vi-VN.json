@@ -1165,8 +1165,10 @@
       "node": {
         "add": "Thêm nút",
         "approver": "Người phê duyệt",
-        "delete": "Xóa nút phê duyệt",
+        "delete": "Xóa bước {{step}}",
         "description": "Chỉ cần một phê duyệt trên nút này khi có nhiều người phê duyệt.",
+        "move-down": "Di chuyển bước {{step}} xuống",
+        "move-up": "Di chuyển bước {{step}} lên",
         "nodes": "Nút phê duyệt",
         "order": "Thứ tự"
       },
@@ -2862,7 +2864,9 @@
       "key-necessary": "Khóa là bắt buộc",
       "max-value-length-exceeded": "Độ dài giá trị không được vượt quá {{length}} ký tự",
       "value-necessary": "Giá trị là bắt buộc"
-    }
+    },
+    "remove-label": "Xóa nhãn {{key}}",
+    "update-failed": "Không thể cập nhật nhãn. Các thay đổi vẫn được giữ lại. Hãy thử lại."
   },
   "landing": {
     "ai-placeholder": "Hỏi về không gian làm việc này hoặc nhập @ để chọn tài nguyên",
@@ -4997,7 +5001,9 @@
     "plan-view": "Kế hoạch",
     "previous-row": "Dòng trước",
     "query-context": {
-      "admin-data-source-is-disallowed-to-query": "Nguồn dữ liệu quản trị không được phép truy vấn."
+      "admin-data-source-is-disallowed-to-query": "Nguồn dữ liệu quản trị không được phép truy vấn.",
+      "limit": "giới hạn",
+      "settings": "Cài đặt truy vấn"
     },
     "query-history-not-found": "Không tìm thấy lịch sử truy vấn hoặc không còn truy cập được",
     "query-plan-estimated": "Một kế hoạch mới, vừa được tạo. Có thể khác với kế hoạch đã chạy.",

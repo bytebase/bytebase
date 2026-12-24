@@ -302,46 +302,6 @@
 }
 
 @layer utilities {
-  .btn-primary {
-    @apply select-none inline-flex border border-transparent rounded-xs text-accent-text bg-accent hover:bg-accent-hover disabled:bg-accent disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-normal {
-    @apply select-none inline-flex border border-control-border rounded-xs text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-secondary {
-    @apply select-none inline-flex items-center text-main hover:text-control-hover disabled:opacity-50 disabled:cursor-not-allowed text-sm leading-5 font-normal focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-small {
-    @apply select-none inline-flex border border-control-border rounded-xs text-control bg-white hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed px-2 text-xs leading-5 focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-select {
-    @apply text-sm select-none text-main bg-white border border-control-border disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed rounded-xs text-left cursor-default focus:outline-hidden focus:ring-1 focus:ring-control focus:border-control;
-  }
-
-  .btn-cancel {
-    @apply select-none inline-flex text-control rounded-xs hover:bg-control-bg-hover disabled:bg-control-bg disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-icon {
-    @apply cursor-pointer flex flex-row items-center select-none rounded-full text-control bg-transparent hover:text-control-hover disabled:opacity-50 disabled:cursor-not-allowed focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-1;
-  }
-
-  .btn-icon-primary {
-    @apply select-none rounded-full text-white bg-accent hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-1;
-  }
-
-  .btn-danger {
-    @apply select-none inline-flex border border-transparent rounded-xs text-accent-text bg-error hover:bg-error-hover disabled:bg-error disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
-  .btn-success {
-    @apply select-none inline-flex border border-transparent rounded-xs text-accent-text bg-success hover:bg-success-hover disabled:bg-success disabled:opacity-50 disabled:cursor-not-allowed h-8 items-center px-3 text-compact font-medium focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
-  }
-
   .tab {
     @apply rounded-xs text-control font-normal text-sm focus:ring-control focus:outline-hidden focus-visible:ring-2 focus:ring-offset-2;
   }

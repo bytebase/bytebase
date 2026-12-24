@@ -1165,8 +1165,10 @@
       "node": {
         "add": "Agregar nodo",
         "approver": "Aprobador",
-        "delete": "Eliminar nodo de aprobación",
+        "delete": "Eliminar el paso {{step}}",
         "description": "Solo se requiere una aprobación en este nodo cuando hay múltiples aprobadores.",
+        "move-down": "Bajar el paso {{step}}",
+        "move-up": "Subir el paso {{step}}",
         "nodes": "Nodos de aprobación",
         "order": "Orden"
       },
@@ -2862,7 +2864,9 @@
       "key-necessary": "Se requiere una clave",
       "max-value-length-exceeded": "La longitud del valor no puede exceder {{length}} caracteres",
       "value-necessary": "Se requiere un valor"
-    }
+    },
+    "remove-label": "Quitar la etiqueta {{key}}",
+    "update-failed": "No se pudieron actualizar las etiquetas. Se conservan tus cambios. Inténtalo de nuevo."
   },
   "landing": {
     "ai-placeholder": "Pregunta sobre este espacio de trabajo o escribe @ para seleccionar un recurso",
@@ -4997,7 +5001,9 @@
     "plan-view": "Plan",
     "previous-row": "Fila anterior",
     "query-context": {
-      "admin-data-source-is-disallowed-to-query": "No se permite realizar consultas a la fuente de datos del administrador."
+      "admin-data-source-is-disallowed-to-query": "No se permite realizar consultas a la fuente de datos del administrador.",
+      "limit": "límite",
+      "settings": "Configuración de la consulta"
     },
     "query-history-not-found": "Historial de consultas no encontrado o ya no accesible",
     "query-plan-estimated": "Un plan nuevo, calculado ahora mismo. Puede diferir del plan que se ejecutó.",
