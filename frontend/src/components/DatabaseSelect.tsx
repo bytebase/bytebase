@@ -142,9 +142,13 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
     [getDatabaseByName]
   );
 
-  const { options, instanceLabels } = useMemo(() => {
+  // A search can hide the other database without resolving the ambiguity.
+  const selectedCollisions = useRef(new Map<string, string>());
+  const { options, instanceLabels, committedCollisions } = useMemo(() => {
     const page = new Map(databases.map((db) => [db.name, db]));
-    const names = new Set([...page.keys(), ...selectedValues.filter(Boolean)]);
+    const selected = new Set(selectedValues.filter(Boolean));
+    const names = new Set([...page.keys(), ...selected]);
+    const committedCollisions = new Map<string, string>();
     const instanceLabels = new Map<string, string>();
     const seen = new Set<string>();
     const collisions = new Set<string>();
@@ -169,7 +173,14 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
         databaseName,
       }): ComboboxOption => {
         // An instance ID alone can repeat under different project parents.
-        const instanceLabel = collisions.has(label) ? instance : title;
+        const ambiguous =
+          collisions.has(label) ||
+          (selected.has(name) &&
+            selectedCollisions.current.get(name) === label);
+        if (ambiguous && selected.has(name)) {
+          committedCollisions.set(name, label);
+        }
+        const instanceLabel = ambiguous ? instance : title;
         instanceLabels.set(name, instanceLabel);
         const noEnvironment =
           requireEnvironment === true && !database?.effectiveEnvironment;
@@ -195,8 +206,12 @@ export function DatabaseSelect(props: DatabaseSelectProps) {
         };
       }
     );
-    return { options, instanceLabels };
+    return { options, instanceLabels, committedCollisions };
   }, [databases, selectedValues, requireEnvironment, resolveDatabase, t]);
+
+  useEffect(() => {
+    selectedCollisions.current = committedCollisions;
+  }, [committedCollisions]);
 
   const commonProps = {
     placeholder: placeholder ?? t("database.select"),
