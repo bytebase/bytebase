@@ -186,8 +186,9 @@ modes show the same rows as a list.
 - **A category is a shaded band in one list,** heavier than the capability names and never smaller.
   "Never allowed over MCP" is the last band, and its text has no switch.
 - **A read or write mark always looks the same.** It says what the capability is, and the switch says
-  whether it is on. A row that is off is not an error, so no list, on this page or the consent page,
-  marks it in red.
+  whether it is on.
+- **Where a list has no switches, the icon for "not allowed" is gray, not red** (Peter Zhu), since it
+  is not an error. That covers the other modes and the consent page.
 - **"Allow all projects" is a row of the same kind,** so every switch on the page is in one column.
 - **Save policy stays in view** while the list is longer than the window.
 - **The first time, the switches start from the mode the workspace is on,** so nothing changes until the
