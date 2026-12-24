@@ -637,13 +637,47 @@ behavior:
 - Required fields, disabled state, pending state, and server errors MUST remain
   understandable without color alone.
 
+### Select And Combobox
+
+- Use `Select` for a list users can scan, such as export formats. Use
+  `Combobox` when users need to search by name or context, including remote
+  or paginated resources. Search filters options; it does not create a value.
+- Both controls support `multiple`. Choose it when more than one value is
+  allowed, independently of whether users need search.
+- **Single selection:** Show one value on one line and a trailing checkmark
+  on the selected option. Picking a value replaces the previous choice and
+  closes the list. Keep the chevron and any clear action visible when text
+  truncates.
+- **Multiple selection:** Show a leading checkbox indicator on each option.
+  The row is one selection target, not a button containing another control.
+  Toggling an option keeps the list open. Wrap chips onto new lines without
+  shrinking their remove targets. Removing a chip MUST NOT open the list or
+  clear other values. Keep any clear-all action distinct from chip removal.
+- **Identity:** Track selections by stable value, not label or list position.
+  Show enough context to distinguish resources in options, selected values,
+  chips and accessible removal names. For databases, use `instance / database`.
+  If display names collide, use a unique resource identifier. Keep the
+  distinguishing text visible when a long name truncates.
+- **Search and paging:** Keep selected values and their labels when the
+  result set changes. Show the resource identifier while a name is unresolved.
+  Distinguish loading, an empty source, no matches and a failed request.
+  Allow retry without losing existing selections.
+- **Keyboard and labels:** Give the field a persistent accessible name.
+  In the open list, arrow keys move focus without changing the selection.
+  Enter selects or toggles. Escape closes the list and returns focus to the
+  trigger without undoing committed choices. Keep focus distinct from
+  selection. Name each remove action with its target and keep focus in the
+  field after removal. Disabled or read-only fields MUST NOT offer removal
+  or clearing.
+
+See the [single and multiple selection mockups](../design/product-ui-redesign.md#select-and-combobox).
+
 ### Choice Controls
 
-- Choose the control from the decision, not merely the number of options.
-  First ask whether users need to see the alternatives together to understand
-  or compare the choice. If they do, use a visible `RadioGroup`; if they do
-  not, use `Select` to keep the form compact. A small option count alone does
-  not make either control correct.
+- For a list of options, choose by the decision, not the option count.
+  If users need to compare alternatives, show radio buttons for one choice
+  or checkboxes for several. Otherwise, choose [Select or Combobox](#select-and-combobox)
+  based on how users find a value.
 - Use the shared `Switch` for one stateful binary setting, regardless of
   whether the surrounding form saves it immediately or later. Its label names
   the enabled behavior or state, such as "Use SSH tunnel", "Production
@@ -688,11 +722,6 @@ behavior:
   because it has a small number of options. For example, identity-provider
   types need visible descriptions and feature availability so users can choose
   the integration model before they enter a configuration flow.
-- Use the shared `Select` dropdown for many, familiar, or low-context mutually
-  exclusive options where compactness is more useful than comparison, such as
-  themes, export formats, environments, and webhook destinations. It MAY also
-  be used for two peer values when space is constrained and comparison is
-  unnecessary.
 - Do not use `SegmentedControl` for ordinary form values. Reserve it for
   compact view or mode controls outside forms.
 
