@@ -3804,6 +3804,7 @@
     "delete-warning-with-resources": "「{{name}}」は次のリソースによって使用されます:"
   },
   "resource-id": {
+    "automatic": "自動生成",
     "cannot-be-changed-later": "作成後に変更することはできません。",
     "description": "{{resource}} ID は一意の識別子です。作成後に変更することはできません。",
     "self": "{{resource}} ID",

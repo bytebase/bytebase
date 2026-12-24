@@ -576,6 +576,14 @@ function FormError({
   );
 }
 
+function FormFieldFeedback({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+      {children}
+    </div>
+  );
+}
+
 function FormCharacterCount({
   id,
   value,
@@ -588,7 +596,7 @@ function FormCharacterCount({
   return (
     <span
       id={id}
-      className="block text-end text-xs tabular-nums text-control-light"
+      className="ms-auto shrink-0 whitespace-nowrap text-end text-xs tabular-nums text-control-light"
     >
       {value.length.toLocaleString()} / {limit.toLocaleString()}
     </span>
@@ -601,6 +609,7 @@ export {
   FormControlRow,
   FormError,
   FormField,
+  FormFieldFeedback,
   FormFieldGroup,
   FormLabel,
   FormSection,

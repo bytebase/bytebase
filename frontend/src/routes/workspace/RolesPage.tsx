@@ -22,6 +22,7 @@ import {
   FormCharacterCount,
   FormError,
   FormField,
+  FormFieldFeedback,
   FormFieldGroup,
   FormLabel,
   FormTitle,
@@ -598,18 +599,19 @@ function RoleSheet({
                 }
                 maxLength={titleLimit}
               />
-              {titleError && (
-                <FormError id="role-sheet-title-error">
-                  {t("role.setting.title-required")}
-                </FormError>
-              )}
-
               {!readOnly && (
-                <FormCharacterCount
-                  id="role-sheet-title-count"
-                  value={editRole.title}
-                  limit={titleLimit}
-                />
+                <FormFieldFeedback>
+                  {titleError && (
+                    <FormError id="role-sheet-title-error">
+                      {t("role.setting.title-required")}
+                    </FormError>
+                  )}
+                  <FormCharacterCount
+                    id="role-sheet-title-count"
+                    value={editRole.title}
+                    limit={titleLimit}
+                  />
+                </FormFieldFeedback>
               )}
 
               {/* Resource ID — inline below title */}

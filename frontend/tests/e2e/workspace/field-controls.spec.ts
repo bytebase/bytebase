@@ -14,6 +14,15 @@ async function visibleRows(field: Locator) {
   });
 }
 
+async function firstTextLine(locator: Locator) {
+  return locator.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const { top, right, height } = range.getClientRects()[0];
+    return { top, right, height };
+  });
+}
+
 for (const width of [390, 1440]) {
   test(`role validation keeps the description and count at ${width}px`, async ({
     page,
@@ -25,9 +34,28 @@ for (const width of [390, 1440]) {
     const title = dialog.getByRole("textbox", { name: "Title", exact: true });
     const description = dialog.getByRole("textbox", { name: "Description" });
     await expect(title).toHaveAttribute("required");
+    // Let the sheet finish sliding in before measuring text positions.
+    await title.click({ trial: true });
+    await page.evaluate(() => document.fonts.ready);
+    const automatic = dialog.getByText("Automatic", { exact: true });
+    const edit = dialog.getByRole("button", { name: "Edit", exact: true });
+    const initial = await firstTextLine(automatic);
+    const action = await firstTextLine(edit);
+    expect(action.top).toBeCloseTo(initial.top, 0);
+    expect(action.height).toBeCloseTo(initial.height, 0);
+    await title.focus();
+    await title.blur();
+    await expect(title).toHaveAttribute("aria-invalid", "true");
+    expect((await firstTextLine(automatic)).top).toBeCloseTo(initial.top, 0);
+
     await title.fill("x".repeat(201));
     await expect(title).toHaveValue("x".repeat(200));
     await expect(title).toHaveAccessibleDescription("200 / 200");
+    const longId = dialog.getByText(/^x{200}-/);
+    await expect(longId).toBeVisible();
+    const editBox = (await edit.boundingBox())!;
+    expect((await firstTextLine(longId)).right).toBeLessThan(editBox.x);
+    expect(editBox.x + editBox.width).toBeLessThanOrEqual(width);
     await title.fill("Reviewer");
     await description.fill("Review proposed changes.");
     await expect(description).toHaveCSS("resize", "vertical");
@@ -37,12 +65,35 @@ for (const width of [390, 1440]) {
     await expect(title).toHaveAccessibleDescription(
       "Enter a role title. 0 / 200"
     );
-    await expect(dialog.getByRole("alert")).toHaveCount(1);
+    const error = dialog.getByRole("alert");
+    const counter = dialog.getByText("0 / 200", { exact: true });
+    await expect(error).toHaveCount(1);
+    await expect(dialog.getByText("Automatic", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("It cannot be changed later.")).toHaveCount(0);
+    const fieldBox = (await title.boundingBox())!;
+    const errorBox = (await error.boundingBox())!;
+    const counterBox = (await counter.boundingBox())!;
+    expect(errorBox.y).toBeCloseTo(counterBox.y, 0);
+    expect(errorBox.x + errorBox.width).toBeLessThan(counterBox.x);
+    expect(counterBox.x + counterBox.width).toBeCloseTo(
+      fieldBox.x + fieldBox.width,
+      0
+    );
     await expect(description).toHaveValue("Review proposed changes.");
     await expect(description).toHaveAccessibleDescription("24 / 1,000");
     await expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
     await title.fill("Reviewer");
     await expect(title).toHaveAccessibleDescription("8 / 200");
+    const hint = dialog.getByText("It cannot be changed later.");
+    await expect(hint).toBeVisible();
+    const generated = await firstTextLine(dialog.getByText(/^reviewer-/));
+    const generatedEdit = await firstTextLine(edit);
+    expect(generated.top).toBeCloseTo(initial.top, 0);
+    expect(generatedEdit.top).toBeCloseTo(generated.top, 0);
+    expect(generatedEdit.right - generated.right).toBeCloseTo(
+      action.right - initial.right,
+      0
+    );
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     await description.fill("x".repeat(1001));
     await expect(description).toHaveValue("x".repeat(1000));
@@ -50,6 +101,23 @@ for (const width of [390, 1440]) {
     await expect(description).toBeInViewport({ ratio: 1 });
   });
 }
+
+test("read-only project ID centers its copy action beside the value", async ({
+  page,
+}) => {
+  const env = loadTestEnv();
+  await page.goto(`${env.baseURL}/${env.project}/settings`);
+  const value = page.getByText(env.project.split("/").pop()!, { exact: true });
+  const copy = page.getByRole("button", { name: "Copy resource ID" });
+  await expect(copy).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const idBox = (await value.boundingBox())!;
+  const copyBox = (await copy.boundingBox())!;
+  expect(copyBox.x).toBeGreaterThan(idBox.x + idBox.width);
+  expect(
+    Math.abs(copyBox.y + copyBox.height / 2 - (idBox.y + idBox.height / 2))
+  ).toBeLessThanOrEqual(1);
+});
 
 test("built-in roles use focusable, selectable read-only fields", async ({
   page,

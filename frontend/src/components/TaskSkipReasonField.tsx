@@ -4,6 +4,7 @@ import {
   FormCharacterCount,
   FormError,
   FormField,
+  FormFieldFeedback,
   FormLabel,
 } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
@@ -44,12 +45,14 @@ export function TaskSkipReasonField({
         onChange={(event) => onChange(event.target.value)}
         value={value}
       />
-      {invalid && (
-        <FormError id={`${id}-error`}>
-          {t("task.skip-reason-required")}
-        </FormError>
-      )}
-      <FormCharacterCount id={`${id}-count`} value={value} limit={limit} />
+      <FormFieldFeedback>
+        {invalid && (
+          <FormError id={`${id}-error`}>
+            {t("task.skip-reason-required")}
+          </FormError>
+        )}
+        <FormCharacterCount id={`${id}-count`} value={value} limit={limit} />
+      </FormFieldFeedback>
     </FormField>
   );
 }

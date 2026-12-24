@@ -3804,6 +3804,7 @@
     "delete-warning-with-resources": "以下资源使用了“{{name}}”："
   },
   "resource-id": {
+    "automatic": "自动生成",
     "cannot-be-changed-later": "创建之后无法修改。",
     "description": "{{resource}} ID 是一个唯一的标识符。创建之后无法修改。",
     "self": "{{resource}} ID",

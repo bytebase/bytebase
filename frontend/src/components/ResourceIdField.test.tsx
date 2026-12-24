@@ -28,6 +28,8 @@ describe("ResourceIdField", () => {
     );
     await waitFor(() => expect(onValidationChange).toHaveBeenCalledWith(false));
     expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByText("resource-id.automatic")).toBeVisible();
+    expect(view.queryByText("resource-id.cannot-be-changed-later")).toBeNull();
     fireEvent.click(view.getByRole("button"));
     const field = view.getByRole("textbox", { name: "resource-id.self" });
     expect(field).toBeRequired();
@@ -39,6 +41,21 @@ describe("ResourceIdField", () => {
     expect(field).not.toHaveAttribute("aria-invalid");
   });
 
+  test("read-only IDs offer copy without editing or creation hints", () => {
+    const view = render(
+      <ResourceIdField resourceName="Project" value="payments" readonly />
+    );
+    expect(view.getByText("payments")).toBeVisible();
+    expect(
+      view.getByRole("button", { name: "common.copy-resource-id" })
+    ).toBeVisible();
+    expect(view.queryByRole("button", { name: "common.edit" })).toBeNull();
+    expect(view.queryByText("resource-id.cannot-be-changed-later")).toBeNull();
+
+    view.rerender(<ResourceIdField resourceName="Project" value="" readonly />);
+    expect(view.container).toBeEmptyDOMElement();
+  });
+
   test("forwards autocomplete to the editable input", () => {
     const { container } = render(
       <ResourceIdField
@@ -47,6 +64,8 @@ describe("ResourceIdField", () => {
         autoComplete="off"
       />
     );
+    expect(container).toHaveTextContent("resource-id.cannot-be-changed-later");
+    expect(container).not.toHaveTextContent("resource-id.automatic");
     fireEvent.click(container.querySelector("button")!);
 
     expect(container.querySelector("input")).toHaveAttribute(

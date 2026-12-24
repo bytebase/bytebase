@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import type { ValidatedMessage } from "@/types";
 import { randomString } from "@/utils";
 
@@ -239,36 +240,42 @@ export const ResourceIdField = forwardRef<
       }
     >
       {!editing ? (
-        <div className="textinfolabel text-sm flex items-start flex-wrap gap-x-1">
-          <div className="flex min-w-0 items-center gap-x-1">
-            {t("resource-id.self", { resource: resourceName })}:
-            {value ? (
-              <span className="text-control min-w-0 wrap-anywhere font-medium mr-1 inline-flex items-center gap-x-1">
-                {value}
-                {readonly && (
-                  <CopyButton
-                    content={value}
-                    label={t("common.copy-resource-id")}
-                  />
-                )}
-              </span>
-            ) : (
-              <span className="text-control-placeholder italic">-</span>
+        <div className="textinfolabel text-sm flex flex-wrap items-baseline gap-x-2">
+          <div
+            className={cn(
+              "flex min-w-0 gap-x-2",
+              readonly ? "items-center" : "items-baseline"
             )}
-          </div>
-          {!readonly && (
-            <div>
-              <span>{t("resource-id.cannot-be-changed-later")}</span>
+          >
+            <span className="min-w-0 wrap-anywhere">
+              {t("resource-id.self", { resource: resourceName })}:{" "}
+              {value ? (
+                <span className="text-control font-medium">{value}</span>
+              ) : (
+                <span>{t("resource-id.automatic")}</span>
+              )}
+            </span>
+            {readonly ? (
+              <CopyButton
+                content={value}
+                label={t("common.copy-resource-id")}
+              />
+            ) : (
               <Button
                 type="button"
                 appearance="link"
-                size="md"
-                className="ml-1 h-auto p-0 font-medium hover:opacity-80"
+                size="lg"
+                className="h-auto shrink-0 p-0"
                 onClick={() => setManualEdit(true)}
               >
                 {t("common.edit")}
               </Button>
-            </div>
+            )}
+          </div>
+          {!readonly && value && (
+            <span className="text-xs wrap-anywhere">
+              {t("resource-id.cannot-be-changed-later")}
+            </span>
           )}
         </div>
       ) : (
