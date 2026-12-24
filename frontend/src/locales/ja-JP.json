@@ -5333,7 +5333,6 @@
         "renewal-pending": "更新手続き中です。お支払いの確認後にシート数を変更できます。",
         "retry-reduction": "現在 {{seats}} 席を使用中です。更新時に上限が下がっても、既存のメンバーは引き続きアクセスできます。",
         "scheduled": "{{date}} に上限が {{seats}} シートに変更されます。",
-        "sign-in": "Google・GitHub ログイン",
         "title": "Cloud",
         "total-seats": "合計シート数",
         "unavailable": "現在、シートを追加購入できません。",

@@ -48,6 +48,9 @@ func (s *IdentityProviderService) GetIdentityProvider(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSSOPolicy(ctx, s.licenseService, identityProviderMessage.Workspace); err != nil {
+		return nil, err
+	}
 	identityProvider := convertToIdentityProvider(identityProviderMessage)
 	return identityProvider, nil
 }
@@ -208,6 +211,9 @@ func (s *IdentityProviderService) DeleteIdentityProvider(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSSOPolicy(ctx, s.licenseService, identityProvider.Workspace); err != nil {
+		return nil, err
+	}
 
 	if err := s.store.DeleteIdentityProvider(ctx, identityProvider.ResourceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
@@ -222,14 +228,13 @@ func identityProviderFeature(kind storepb.IdentityProviderType, domain string) v
 	return v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO
 }
 
-// Existing self-hosted providers remain usable after license expiry, but a
-// policy read failure must not be mistaken for an expired license.
+// Stored providers remain usable after expiry, but a policy read failure must not grant access.
 func checkSSOPolicy(ctx context.Context, licenses *enterprise.LicenseService, workspaceID string) error {
 	if workspaceID == "" {
-		return nil // Global sign-in providers are deployment-owned.
+		return nil // Global providers have no workspace license.
 	}
 	if _, err := licenses.FeaturePolicy(ctx, workspaceID); err != nil {
-		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
+		return featureAccessError(err)
 	}
 	return nil
 }
@@ -239,14 +244,10 @@ func workspaceSSOUnavailable() error {
 }
 
 func listAvailableIdentityProviders(ctx context.Context, stores *store.Store, licenses *enterprise.LicenseService, saas bool, workspaceID string) ([]*store.IdentityProviderMessage, error) {
-	if saas && workspaceID != "" {
+	if saas {
 		return nil, nil
 	}
-	find := &store.FindIdentityProviderMessage{}
-	if workspaceID != "" {
-		find.Workspace = &workspaceID
-	}
-	providers, err := stores.ListIdentityProviders(ctx, find)
+	providers, err := stores.ListIdentityProviders(ctx, &store.FindIdentityProviderMessage{Workspace: &workspaceID})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -475,10 +476,6 @@ func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context
 	if identityProvider == nil {
 		return nil, connect.Errorf(connect.CodeNotFound, "identity provider %q not found", name)
 	}
-	if err := checkSSOPolicy(ctx, s.licenseService, wsID); err != nil {
-		return nil, err
-	}
-
 	return identityProvider, nil
 }
 

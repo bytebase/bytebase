@@ -530,7 +530,7 @@ describe("SubscriptionPage", () => {
     ).toEqual([
       "dynamic.subscription.features.FEATURE_APPROVAL_WORKFLOW.title",
       "dynamic.subscription.features.FEATURE_DATA_MASKING.title",
-      "subscription.plan.cloud.sign-in",
+      "dynamic.subscription.features.FEATURE_GOOGLE_AND_GITHUB_SSO.title",
       "dynamic.subscription.features.FEATURE_AUDIT_LOG.title",
     ]);
     expect(container).toHaveTextContent("4/18");

@@ -163,12 +163,13 @@ func (s *AuthService) resolveAuthenticationWorkspaceID(ctx context.Context, work
 // listLoginIdentityProviders returns global providers in SaaS mode and
 // workspace providers in self-hosted deployments.
 func (s *AuthService) listLoginIdentityProviders(ctx context.Context, workspaceID string) ([]*v1pb.LoginIdentityProvider, error) {
-	if s.profile.SaaS {
-		workspaceID = ""
+	find := &store.FindIdentityProviderMessage{}
+	if !s.profile.SaaS {
+		find.Workspace = &workspaceID
 	}
-	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
+	identityProviders, err := s.store.ListIdentityProviders(ctx, find)
 	if err != nil {
-		return nil, err
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list login identity providers: %v", err).WithCause(err)
 	}
 
 	var loginIdentityProviders []*v1pb.LoginIdentityProvider

@@ -5333,7 +5333,6 @@
         "renewal-pending": "Đang chờ gia hạn. Bạn có thể thay đổi số chỗ sau khi thanh toán được xác nhận.",
         "retry-reduction": "Đang dùng {{seats}} chỗ. Thành viên hiện tại vẫn có quyền truy cập khi giới hạn giảm vào kỳ gia hạn.",
         "scheduled": "Giới hạn sẽ chuyển thành {{seats}} chỗ vào {{date}}.",
-        "sign-in": "Đăng nhập bằng Google và GitHub",
         "title": "Cloud",
         "total-seats": "Tổng số chỗ",
         "unavailable": "Hiện không thể mua thêm chỗ.",
