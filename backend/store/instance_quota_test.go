@@ -223,3 +223,44 @@ func TestInstanceQuotaUnavailable(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, count)
 }
+
+func TestCheckInstanceGrowthFollowsTheWritesInOrder(t *testing.T) {
+	t.Parallel()
+	ctx, _, s := newInstanceProjectFixture(t)
+	for i := range 3 {
+		metadata := testInstanceMetadata()
+		metadata.Activation = true
+		_, err := s.CreateInstance(ctx, &store.InstanceMessage{ResourceID: fmt.Sprintf("active-%d", i), Workspace: "default", Metadata: metadata})
+		require.NoError(t, err)
+	}
+	add, activate, free := store.InstanceGrowth{Count: 1}, store.InstanceGrowth{Activated: 1}, store.InstanceGrowth{Activated: -1}
+	for name, tc := range map[string]struct {
+		count, activated int
+		writes           []store.InstanceGrowth
+		refused          store.CapacityResource
+		resolved         int
+	}{
+		"one is freed before it is used": {9, 3, []store.InstanceGrowth{free, activate}, "", 1},
+		"one is used before it is freed": {9, 3, []store.InstanceGrowth{activate, free}, store.CapacityActivatedInstances, 1},
+		"over the limit, one freed":      {9, 2, []store.InstanceGrowth{free, activate}, store.CapacityActivatedInstances, 1},
+		"over the limit, two freed":      {9, 2, []store.InstanceGrowth{free, free, activate}, "", 1},
+		"only freed":                     {1, 1, []store.InstanceGrowth{free, free}, "", 0},
+		"several within the limits":      {5, 9, []store.InstanceGrowth{add, activate, add}, "", 1},
+		"the last one is over the count": {5, 9, []store.InstanceGrowth{add, add, add}, store.CapacityInstances, 1},
+	} {
+		resolved := 0
+		s.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+			resolved++
+			return store.CapacityLimits{Instances: store.InstanceLimits{Count: &tc.count, Activated: &tc.activated}}, nil
+		})
+		err := s.CheckInstanceGrowth(ctx, "default", tc.writes...)
+		var limit *store.CapacityError
+		if tc.refused == "" {
+			require.NoError(t, err, name)
+		} else {
+			require.ErrorAs(t, err, &limit, name)
+			require.Equal(t, tc.refused, limit.Resource, name)
+		}
+		require.Equal(t, tc.resolved, resolved, "%s: the limits are read once", name)
+	}
+}

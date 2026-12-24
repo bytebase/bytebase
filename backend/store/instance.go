@@ -65,36 +65,48 @@ func (s *Store) CheckInstanceGrowth(ctx context.Context, workspace string, write
 		return err
 	}
 	defer tx.Rollback()
-	usage, err := lockInstanceQuota(ctx, tx, workspace)
+	before, err := lockInstanceQuota(ctx, tx, workspace)
 	if err != nil {
 		return err
 	}
+	after := make([]instanceQuotaUsage, 0, len(writes))
+	next := before
 	for _, write := range writes {
-		after := instanceQuotaUsage{count: usage.count + write.Count, activated: usage.activated + write.Activated}
-		if err := s.checkInstanceQuota(ctx, tx, workspace, usage, after); err != nil {
-			return err
-		}
-		usage = after
+		next.count += write.Count
+		next.activated += write.Activated
+		after = append(after, next)
 	}
-	return nil
+	return s.checkInstanceQuota(ctx, tx, workspace, before, after...)
 }
 
-func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before, after instanceQuotaUsage) error {
-	if s.capacityResolver == nil || (after.count <= before.count && after.activated <= before.activated) {
+// checkInstanceQuota checks each step of a workspace's usage against the one
+// before it, and resolves the limits once.
+func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before instanceQuotaUsage, after ...instanceQuotaUsage) error {
+	if s.capacityResolver == nil {
 		return nil
 	}
-	resolved, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
-	if err != nil {
-		return err
-	}
-	limits := resolved.Instances
-	if limits.Count != nil {
-		if err := checkCapacity(CapacityInstances, before.count, after.count, *limits.Count); err != nil {
-			return err
+	var limits *InstanceLimits
+	for _, next := range after {
+		if next.count > before.count || next.activated > before.activated {
+			if limits == nil {
+				resolved, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
+				if err != nil {
+					return err
+				}
+				limits = &resolved.Instances
+			}
+			if limits.Count != nil {
+				if err := checkCapacity(CapacityInstances, before.count, next.count, *limits.Count); err != nil {
+					return err
+				}
+			}
+			if limits.Activated != nil {
+				if err := checkCapacity(CapacityActivatedInstances, before.activated, next.activated, *limits.Activated); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	if limits.Activated != nil {
-		return checkCapacity(CapacityActivatedInstances, before.activated, after.activated, *limits.Activated)
+		before = next
 	}
 	return nil
 }
