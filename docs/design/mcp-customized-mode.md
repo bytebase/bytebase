@@ -45,10 +45,10 @@ nineteen: each already holds actions that an admin who allows one would allow wi
 Listing an instance's database roles moves from the first split row to "Read workspace basics:
 projects, instances and databases", because reading an instance already returns them.
 
-Other people's query history is in no row: wider Read-write refuses it in every mode. Saved queries
-follow the console (Peter Zhu). A search finds the person's own and those shared with them, and a
-role that can open an unshared one from its link can open it by name over MCP. The page does not
-mention that case.
+Other people's query history belongs to "Read the audit log", for a user whose role can list it, so
+turning that row off turns off both (Peter Zhu). Saved queries follow the console (Peter Zhu). A
+search finds the person's own and those shared with them, and a role that can open an unshared one
+from its link can open it by name over MCP. The page does not mention that case.
 
 ### Rows that work with another row
 
