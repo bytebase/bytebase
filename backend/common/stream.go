@@ -1,3 +1,4 @@
+//nolint:revive
 package common
 
 import "connectrpc.com/connect/v2"
