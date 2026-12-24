@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -37,18 +37,18 @@ func TestMCPGateServesAndRefusesByClass(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
-	workspaceName := workspace.Msg.Name
+	workspaceName := workspace.Name
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-gate",
 		Project:   &v1pb.Project{Title: "MCP gate"},
-	}))
+	})
 	a.NoError(err)
-	projectName := project.Msg.Name
+	projectName := project.Name
 
 	// Pinned so this test does not depend on the resolved default: the WRITE
 	// arm below is about what the gate serves at READ_WRITE.
@@ -98,12 +98,12 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-grant-issue",
 		Project:   &v1pb.Project{Title: "MCP grant issue"},
-	}))
+	})
 	a.NoError(err)
-	projectName := project.Msg.Name
+	projectName := project.Name
 
 	// CreateIssue and CreateAccessGrant are WRITE. Pinned so this test does not
 	// depend on the resolved default.
@@ -200,7 +200,7 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	a.Contains(accessGrantIssue.Error, "request_access_grant", "and the tool an agent files it with")
 	a.NotContains(accessGrantIssue.Error, "Bytebase console")
 
-	target := createPgDatabaseOn(ctx, t, ctl, project.Msg, createPgInstance(ctx, t, ctl, "instance"), uniqueDB("db")).Name
+	target := createPgDatabaseOn(ctx, t, ctl, project, createPgInstance(ctx, t, ctl, "instance"), uniqueDB("db")).Name
 	requestAccess := map[string]any{
 		"parent": projectName,
 		"accessGrant": map[string]any{
@@ -210,8 +210,8 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 			"ttl":     "3600s",
 		},
 	}
-	consoleCreate := func() (*connect.Response[v1pb.AccessGrant], error) {
-		return ctl.accessGrantServiceClient.CreateAccessGrant(ctx, connect.NewRequest(&v1pb.CreateAccessGrantRequest{
+	consoleCreate := func() (*v1pb.AccessGrant, error) {
+		return ctl.accessGrantServiceClient.CreateAccessGrant(ctx, &v1pb.CreateAccessGrantRequest{
 			Parent: projectName,
 			AccessGrant: &v1pb.AccessGrant{
 				Targets:    []string{target},
@@ -219,14 +219,14 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 				Reason:     "a person asks the same",
 				Expiration: &v1pb.AccessGrant_Ttl{Ttl: durationpb.New(time.Hour)},
 			},
-		}))
+		})
 	}
 	rowCounts := func() (int, int) {
-		grants, err := ctl.accessGrantServiceClient.ListAccessGrants(ctx, connect.NewRequest(&v1pb.ListAccessGrantsRequest{Parent: projectName}))
+		grants, err := ctl.accessGrantServiceClient.ListAccessGrants(ctx, &v1pb.ListAccessGrantsRequest{Parent: projectName})
 		a.NoError(err)
-		issues, err := ctl.issueServiceClient.ListIssues(ctx, connect.NewRequest(&v1pb.ListIssuesRequest{Parent: projectName}))
+		issues, err := ctl.issueServiceClient.ListIssues(ctx, &v1pb.ListIssuesRequest{Parent: projectName})
 		a.NoError(err)
-		return len(grants.Msg.AccessGrants), len(issues.Msg.Issues)
+		return len(grants.AccessGrants), len(issues.Issues)
 	}
 
 	// The project does not allow just-in-time access yet.
@@ -266,19 +266,19 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	var pending v1pb.AccessGrant
 	a.NoError(common.ProtojsonUnmarshaler.Unmarshal([]byte(filed.RawResponse), &pending))
 	a.Equal(v1pb.AccessGrant_PENDING, pending.Status)
-	issue, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: pending.Issue}))
+	issue, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: pending.Issue})
 	a.NoError(err)
-	a.Equal([]string{"roles/projectOwner"}, issue.Msg.GetApprovalTemplate().GetFlow().GetRoles())
-	a.Equal(v1pb.ApprovalStatus_PENDING, issue.Msg.ApprovalStatus)
+	a.Equal([]string{"roles/projectOwner"}, issue.GetApprovalTemplate().GetFlow().GetRoles())
+	a.Equal(v1pb.ApprovalStatus_PENDING, issue.ApprovalStatus)
 
 	activate := callAPIOnSession(ctx, t, session, "AccessGrantService/ActivateAccessGrant", map[string]any{
 		"name": pending.Name,
 	})
 	a.Equal(http.StatusForbidden, activate.Status)
 	a.Contains(activate.Error, "approv", "refused as an approval decision, not as workspace administration")
-	still, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, connect.NewRequest(&v1pb.GetAccessGrantRequest{Name: pending.Name}))
+	still, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
-	a.Equal(v1pb.AccessGrant_PENDING, still.Msg.Status)
+	a.Equal(v1pb.AccessGrant_PENDING, still.Status)
 
 	// call_api cannot carry a confirmation, so the gate refuses its approval.
 	unconfirmed := callAPIOnSession(ctx, t, session, "IssueService/ApproveIssue", map[string]any{"name": pending.Issue})
@@ -291,43 +291,43 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	refused, refusedText := decideIssueOnSession(ctx, t, session, pending.Issue, "approve")
 	a.True(refused, refusedText)
 	a.Contains(refusedText, "self-approval is not allowed")
-	still, err = ctl.accessGrantServiceClient.GetAccessGrant(ctx, connect.NewRequest(&v1pb.GetAccessGrantRequest{Name: pending.Name}))
+	still, err = ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
-	a.Equal(v1pb.AccessGrant_PENDING, still.Msg.Status)
+	a.Equal(v1pb.AccessGrant_PENDING, still.Status)
 
 	// With self-approval on, the same confirmed approval goes through: the
 	// requester holds the step's role as the project's creator, and the grant
 	// starts.
-	_, err = ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	_, err = ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project:    &v1pb.Project{Name: projectName, AllowSelfApproval: true},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_self_approval"}},
-	}))
+	})
 	a.NoError(err)
 	failed, approvedText := decideIssueOnSession(ctx, t, session, pending.Issue, "approve")
 	a.False(failed, approvedText)
 	a.Contains(approvedText, "Approved "+pending.Issue)
-	approved, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, connect.NewRequest(&v1pb.GetAccessGrantRequest{Name: pending.Name}))
+	approved, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
-	a.Equal(v1pb.AccessGrant_ACTIVE, approved.Msg.Status)
+	a.Equal(v1pb.AccessGrant_ACTIVE, approved.Status)
 	a.Equal(int32(3), asked.Load(), "turning just-in-time access on and each decision ask the user once")
 
 	// Once the work is done, the session revokes the grant it was given.
 	revoked := callAPIOnSession(ctx, t, session, "AccessGrantService/RevokeAccessGrant", map[string]any{"name": pending.Name})
 	a.Equal(http.StatusOK, revoked.Status, revoked.Error)
-	after, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, connect.NewRequest(&v1pb.GetAccessGrantRequest{Name: pending.Name}))
+	after, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
-	a.Equal(v1pb.AccessGrant_REVOKED, after.Msg.Status)
+	a.Equal(v1pb.AccessGrant_REVOKED, after.Status)
 
 	consoleRequest := func() *v1pb.AccessGrant {
 		granted, err := consoleCreate()
 		a.NoError(err)
-		return granted.Msg
+		return granted
 	}
 	consolePending := consoleRequest()
 	a.Equal(v1pb.AccessGrant_PENDING, consolePending.Status, "under the seeded rule, a console request waits as before")
-	consoleIssue, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{Name: consolePending.Issue}))
+	consoleIssue, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{Name: consolePending.Issue})
 	a.NoError(err)
-	a.Equal([]string{"roles/projectOwner"}, consoleIssue.Msg.GetApprovalTemplate().GetFlow().GetRoles())
+	a.Equal([]string{"roles/projectOwner"}, consoleIssue.GetApprovalTemplate().GetFlow().GetRoles())
 
 	for _, tc := range []struct {
 		name  string
@@ -340,7 +340,7 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 		}}},
 		{"no rule at all", nil},
 	} {
-		_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+		_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 			AllowMissing: true,
 			Setting: &v1pb.Setting{
 				Name: "settings/WORKSPACE_APPROVAL",
@@ -348,7 +348,7 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 					WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{Rules: tc.rules},
 				}},
 			},
-		}))
+		})
 		a.NoError(err, tc.name)
 		grantsBefore, issuesBefore := rowCounts()
 		refused := callAPIOnSession(ctx, t, session, "AccessGrantService/CreateAccessGrant", requestAccess)
@@ -370,14 +370,14 @@ func TestMCPDeveloperApprovesTheirOwnAccessRequest(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-developer-grant",
 		Project:   &v1pb.Project{Title: "MCP developer grant", AllowSelfApproval: true},
-	}))
+	})
 	a.NoError(err)
-	a.NoError(ctl.allowJustInTimeAccess(ctx, project.Msg))
+	a.NoError(ctl.allowJustInTimeAccess(ctx, project))
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
-	_, err = ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err = ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/WORKSPACE_APPROVAL",
@@ -389,30 +389,30 @@ func TestMCPDeveloperApprovesTheirOwnAccessRequest(t *testing.T) {
 				}}},
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	instance := createPgInstance(ctx, t, ctl, "instance")
 	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, project.Msg, instance, nil, dbName, ""))
+	a.NoError(ctl.createDatabase(ctx, project, instance, nil, dbName, ""))
 
 	email, password := "developer@example.com", "1024bytebase"
-	developer, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	developer, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Email: email, Password: password, Title: "Developer"},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, developer.Msg.Workspace, "user:"+email, "roles/workspaceMember")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, developer.Workspace, "user:"+email, "roles/workspaceMember")
 	a.NoError(err)
-	policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{Resource: project.Msg.Name}))
+	policy, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{Resource: project.Name})
 	a.NoError(err)
-	policy.Msg.Bindings = append(policy.Msg.Bindings, &v1pb.Binding{Role: "roles/projectDeveloper", Members: []string{"user:" + email}})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{Resource: project.Msg.Name, Policy: policy.Msg}))
+	policy.Bindings = append(policy.Bindings, &v1pb.Binding{Role: "roles/projectDeveloper", Members: []string{"user:" + email}})
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{Resource: project.Name, Policy: policy})
 	a.NoError(err)
-	login, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{Email: email, Password: password}))
+	login, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{Email: email, Password: password})
 	a.NoError(err)
 
 	var asked atomic.Int32
-	session := openMCPSessionWithOptions(ctx, t, ctl, login.Msg.Token, &mcp.ClientOptions{
+	session := openMCPSessionWithOptions(ctx, t, ctl, login.Token, &mcp.ClientOptions{
 		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
 			asked.Add(1)
 			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"choice": "apply"}}, nil
@@ -420,7 +420,7 @@ func TestMCPDeveloperApprovesTheirOwnAccessRequest(t *testing.T) {
 	})
 	defer session.Close()
 	filed := callAPIOnSession(ctx, t, session, "AccessGrantService/CreateAccessGrant", map[string]any{
-		"parent": project.Msg.Name,
+		"parent": project.Name,
 		"accessGrant": map[string]any{
 			"targets": []string{fmt.Sprintf("%s/databases/%s", instance.Name, dbName)},
 			"query":   "SELECT 1",
@@ -438,9 +438,9 @@ func TestMCPDeveloperApprovesTheirOwnAccessRequest(t *testing.T) {
 	a.False(failed, text)
 	a.Contains(text, "Approved "+pending.Issue)
 	a.Equal(int32(1), asked.Load(), "the user is shown the request and asked once")
-	approved, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, connect.NewRequest(&v1pb.GetAccessGrantRequest{Name: pending.Name}))
+	approved, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
-	a.Equal(v1pb.AccessGrant_ACTIVE, approved.Msg.Status)
+	a.Equal(v1pb.AccessGrant_ACTIVE, approved.Status)
 }
 
 func decideIssueOnSession(ctx context.Context, t *testing.T, session *mcp.ClientSession, issue, decision string) (bool, string) {
@@ -483,14 +483,14 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 	// customer turned the gate on.
 	project := ctl.project
 	project.RequireIssueApproval = true
-	updated, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	updated, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project:    project,
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"require_issue_approval"}},
-	}))
+	})
 	a.NoError(err)
-	a.True(updated.Msg.RequireIssueApproval)
+	a.True(updated.RequireIssueApproval)
 
-	releaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, connect.NewRequest(&v1pb.CreateReleaseRequest{
+	releaseResp, err := ctl.releaseServiceClient.CreateRelease(ctx, &v1pb.CreateReleaseRequest{
 		Parent: ctl.project.Name,
 		Release: &v1pb.Release{
 			Type: v1pb.Release_VERSIONED,
@@ -500,27 +500,27 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 				Statement: []byte("CREATE TABLE mcp_rollout_guard(id INT);"),
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
-	planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: ctl.project.Name,
 		Plan: &v1pb.Plan{Specs: []*v1pb.Plan_Spec{{
 			Id: uuid.NewString(),
 			Config: &v1pb.Plan_Spec_ChangeDatabaseConfig{
 				ChangeDatabaseConfig: &v1pb.Plan_ChangeDatabaseConfig{
 					Targets: []string{target},
-					Release: releaseResp.Msg.Name,
+					Release: releaseResp.Name,
 				},
 			},
 		}}},
-	}))
+	})
 	a.NoError(err)
 
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
 
 	rollout := callAPIOnSession(ctx, t, session, "RolloutService/CreateRollout", map[string]any{
-		"parent": planResp.Msg.Name,
+		"parent": planResp.Name,
 	})
 	a.Equal(http.StatusForbidden, rollout.Status,
 		"an MCP session must not start an issueless change on a project that requires approval: %s", rollout.Error)
@@ -530,11 +530,11 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 	// The control: the same call, same plan, same setting, on the public
 	// chain. The GitOps agent holds no issue permission at all, so it must be
 	// unaffected.
-	consoleRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{
-		Parent: planResp.Msg.Name,
-	}))
+	consoleRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
+		Parent: planResp.Name,
+	})
 	a.NoError(err, "the guard binds MCP sessions and nothing else")
-	a.NotEmpty(consoleRollout.Msg.Name)
+	a.NotEmpty(consoleRollout.Name)
 }
 
 // TestMCPDefaultRowIsReadOnly pins the safe default persisted by workspace
@@ -550,10 +550,10 @@ func TestMCPDefaultRowIsReadOnly(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-unset",
 		Project:   &v1pb.Project{Title: "MCP default ceiling"},
-	}))
+	})
 	a.NoError(err)
 
 	// No setMCPCapability anywhere in this test: workspace creation owns the
@@ -566,7 +566,7 @@ func TestMCPDefaultRowIsReadOnly(t *testing.T) {
 	defer session.Close()
 
 	sheet := callAPIOnSession(ctx, t, session, "SheetService/CreateSheet", map[string]any{
-		"parent": project.Msg.Name,
+		"parent": project.Name,
 		"sheet":  map[string]any{"content": base64.StdEncoding.EncodeToString([]byte("SELECT 1;"))},
 	})
 	a.Equal(http.StatusForbidden, sheet.Status,
@@ -581,17 +581,17 @@ func TestMCPGrantsAndRevokesAMaskingExemption(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-exemption",
 		Project:   &v1pb.Project{Title: "MCP exemption"},
-	}))
+	})
 	a.NoError(err)
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 	instance := createPgInstance(ctx, t, ctl, "instance")
 	dbName := generateRandomString("db")
-	a.NoError(ctl.createDatabase(ctx, project.Msg, instance, nil, dbName, ""))
+	a.NoError(ctl.createDatabase(ctx, project, instance, nil, dbName, ""))
 	database := fmt.Sprintf("%s/databases/%s", instance.Name, dbName)
-	policyName := project.Msg.Name + "/policies/masking_exemption"
+	policyName := project.Name + "/policies/masking_exemption"
 
 	var asked atomic.Int32
 	session := openMCPSessionWithOptions(ctx, t, ctl, ctl.authInterceptor.token, &mcp.ClientOptions{
@@ -611,13 +611,13 @@ func TestMCPGrantsAndRevokesAMaskingExemption(t *testing.T) {
 	a.Contains(direct.Error, "grant_masking_exemption")
 
 	failed, granted := callToolOnSession(ctx, t, session, "grant_masking_exemption", map[string]any{
-		"project": project.Msg.Name, "member": "user:demo@example.com", "database": database,
+		"project": project.Name, "member": "user:demo@example.com", "database": database,
 		"table": "employee", "columns": []string{"salary", "bonus"}, "expireTime": "2099-01-01T00:00:00Z",
 	})
 	a.False(failed, granted)
-	policy, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	policy, err := ctl.orgPolicyServiceClient.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	exemptions := policy.Msg.GetMaskingExemptionPolicy().GetExemptions()
+	exemptions := policy.GetMaskingExemptionPolicy().GetExemptions()
 	a.Len(exemptions, 1)
 	a.Equal([]string{"user:demo@example.com"}, exemptions[0].Members)
 	condition := exemptions[0].GetCondition().GetExpression()
@@ -625,11 +625,11 @@ func TestMCPGrantsAndRevokesAMaskingExemption(t *testing.T) {
 		strings.TrimPrefix(instance.Name, "instances/"), dbName), condition)
 
 	failed, revoked := callToolOnSession(ctx, t, session, "revoke_masking_exemption", map[string]any{
-		"project": project.Msg.Name, "member": "user:demo@example.com", "condition": condition,
+		"project": project.Name, "member": "user:demo@example.com", "condition": condition,
 	})
 	a.False(failed, revoked)
-	policy, err = ctl.orgPolicyServiceClient.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	policy, err = ctl.orgPolicyServiceClient.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	a.Empty(policy.Msg.GetMaskingExemptionPolicy().GetExemptions())
+	a.Empty(policy.GetMaskingExemptionPolicy().GetExemptions())
 	a.Equal(int32(2), asked.Load(), "the grant and the revoke each ask the user once")
 }

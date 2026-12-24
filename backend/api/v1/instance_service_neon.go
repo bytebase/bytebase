@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -15,22 +16,22 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/neon"
 )
 
-func (s *InstanceService) DiscoverNeonBranches(ctx context.Context, req *connect.Request[v1pb.DiscoverNeonBranchesRequest]) (*connect.Response[v1pb.DiscoverNeonBranchesResponse], error) {
+func (s *InstanceService) DiscoverNeonBranches(ctx context.Context, req *v1pb.DiscoverNeonBranchesRequest) (*v1pb.DiscoverNeonBranchesResponse, error) {
 	var violations []*errdetails.BadRequest_FieldViolation
-	if err := validateNeonAPIKey(req.Msg.ApiKey); err != nil {
+	if err := validateNeonAPIKey(req.ApiKey); err != nil {
 		violations = append(violations, fieldViolation("api_key", err.Error()))
 	}
-	if req.Msg.ProjectId != "" && !neon.ValidResourceID(req.Msg.ProjectId) {
+	if req.ProjectId != "" && !neon.ValidResourceID(req.ProjectId) {
 		violations = append(violations, fieldViolation("project_id", "must be a valid Neon project ID"))
 	}
-	size := int(req.Msg.PageSize)
+	size := int(req.PageSize)
 	if size < 0 {
 		violations = append(violations, fieldViolation("page_size", "must not be negative"))
 	}
 	if len(violations) > 0 {
 		return nil, newBadRequestError(violations...)
 	}
-	if _, err := s.getProjectInstanceParent(ctx, req.Msg.Parent); err != nil {
+	if _, err := s.getProjectInstanceParent(ctx, req.Parent); err != nil {
 		return nil, importDestinationError(err)
 	}
 	if size == 0 {
@@ -39,13 +40,13 @@ func (s *InstanceService) DiscoverNeonBranches(ctx context.Context, req *connect
 	if size > 100 {
 		size = 100
 	}
-	cursor, err := decodeNeonPageToken(s.secret, req.Msg.PageToken, common.GetWorkspaceIDFromContext(ctx), req.Msg.GetParent(), req.Msg.ProjectId)
+	cursor, err := decodeNeonPageToken(s.secret, req.PageToken, common.GetWorkspaceIDFromContext(ctx), req.GetParent(), req.ProjectId)
 	if err != nil {
 		return nil, neonVendorError(neon.ErrInvalidPageToken)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	page, err := neon.NewClient(req.Msg.ApiKey).DiscoverPage(ctx, req.Msg.ProjectId, size, cursor)
+	page, err := neon.NewClient(req.ApiKey).DiscoverPage(ctx, req.ProjectId, size, cursor)
 	if err != nil {
 		return nil, neonVendorError(err)
 	}
@@ -67,13 +68,13 @@ func (s *InstanceService) DiscoverNeonBranches(ctx context.Context, req *connect
 		response.Failures = append(response.Failures, &v1pb.NeonProjectDiscoveryFailure{ProjectId: failure.ProjectID, Status: importStatus(neonVendorError(failure.Error))})
 	}
 	if page.NextPageToken != "" {
-		token, err := encodeNeonPageToken(s.secret, page.NextPageToken, common.GetWorkspaceIDFromContext(ctx), req.Msg.GetParent(), req.Msg.ProjectId)
+		token, err := encodeNeonPageToken(s.secret, page.NextPageToken, common.GetWorkspaceIDFromContext(ctx), req.GetParent(), req.ProjectId)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.New("could not encode discovery cursor"))
+			return nil, connect.NewError(connect.CodeInternal, "could not encode discovery cursor")
 		}
 		response.NextPageToken = token
 	}
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // neonImportResolver resolves a Neon branch source to a PostgreSQL instance
@@ -109,7 +110,7 @@ func neonVendorError(err error) *connect.Error {
 	}
 	switch {
 	case errors.Is(err, neon.ErrInvalidArgument):
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("check the Neon project, branch, and role identifiers"))
+		return connect.NewError(connect.CodeInvalidArgument, "check the Neon project, branch, and role identifiers")
 	case errors.Is(err, neon.ErrInvalidPageToken):
 		return newReasonError(connect.CodeInvalidArgument, reasonInvalidPageToken, "Invalid discovery page token", nil)
 	case errors.Is(err, neon.ErrDatabaseNotFound):
@@ -141,8 +142,8 @@ func neonVendorError(err error) *connect.Error {
 		case api.StatusCode == 429:
 			result := vendorError(connect.CodeResourceExhausted, reasonVendorRateLimited, "Neon rate limit exceeded")
 			if api.RetryAfter > 0 {
-				if detail, e := connect.NewErrorDetail(&errdetails.RetryInfo{RetryDelay: durationpb.New(api.RetryAfter)}); e == nil {
-					result.AddDetail(detail)
+				if detail, e := connectproto.NewErrorDetail(&errdetails.RetryInfo{RetryDelay: durationpb.New(api.RetryAfter)}); e == nil {
+					result = result.WithDetail(detail)
 				}
 			}
 			return result

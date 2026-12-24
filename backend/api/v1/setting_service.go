@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/pkg/errors"
 
 	"google.golang.org/protobuf/proto"
@@ -61,10 +62,10 @@ func NewSettingService(
 }
 
 // ListSettings lists all settings.
-func (s *SettingService) ListSettings(ctx context.Context, _ *connect.Request[v1pb.ListSettingsRequest]) (*connect.Response[v1pb.ListSettingsResponse], error) {
+func (s *SettingService) ListSettings(ctx context.Context, _ *v1pb.ListSettingsRequest) (*v1pb.ListSettingsResponse, error) {
 	settings, err := s.store.ListSettings(ctx, &store.FindSettingMessage{Workspace: common.GetWorkspaceIDFromContext(ctx)})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list settings: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list settings: %v", err)
 	}
 
 	response := &v1pb.ListSettingsResponse{}
@@ -74,29 +75,29 @@ func (s *SettingService) ListSettings(ctx context.Context, _ *connect.Request[v1
 		}
 		settingMessage, err := convertToSettingMessage(setting)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 		}
 		response.Settings = append(response.Settings, settingMessage)
 	}
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // GetSetting gets the setting by name.
-func (s *SettingService) GetSetting(ctx context.Context, request *connect.Request[v1pb.GetSettingRequest]) (*connect.Response[v1pb.Setting], error) {
-	settingName, err := common.GetSettingName(request.Msg.Name)
+func (s *SettingService) GetSetting(ctx context.Context, request *v1pb.GetSettingRequest) (*v1pb.Setting, error) {
+	settingName, err := common.GetSettingName(request.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("setting name is invalid: %v", err))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "setting name is invalid: %v", err)
 	}
 	if settingName == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("setting name is empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "setting name is empty")
 	}
 
 	storeSettingName, err := convertStringToSettingName(settingName)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid setting name: %v", err))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid setting name: %v", err)
 	}
 	if s.isSettingDisallowed(storeSettingName) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("setting is not available"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "setting is not available")
 	}
 
 	var perm permission.Permission
@@ -108,26 +109,26 @@ func (s *SettingService) GetSetting(ctx context.Context, request *connect.Reques
 	default:
 		perm = permission.SettingsGet
 	}
-	if err := s.checkSettingPermission(ctx, request, perm); err != nil {
+	if err := s.checkSettingPermission(ctx, perm); err != nil {
 		return nil, err
 	}
 
 	setting, err := s.store.GetSetting(ctx, common.GetWorkspaceIDFromContext(ctx), storeSettingName)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get setting: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get setting: %v", err)
 	}
 	if setting == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("setting %s not found", settingName))
+		return nil, connect.Errorf(connect.CodeNotFound, "setting %s not found", settingName)
 	}
 	// Only return whitelisted setting.
 	settingMessage, err := convertToSettingMessage(setting)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
 	if mcpSession(ctx) {
 		stripMaskingSalts(settingMessage)
 	}
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }
 
 // stripMaskingSalts blanks the MD5 salt of every semantic type in the setting.
@@ -144,28 +145,28 @@ func stripMaskingSalts(setting *v1pb.Setting) {
 }
 
 // SetSetting set the setting by name.
-func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest]) (*connect.Response[v1pb.Setting], error) {
+func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.UpdateSettingRequest) (*v1pb.Setting, error) {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	settingName, err := common.GetSettingName(request.Msg.Setting.Name)
+	settingName, err := common.GetSettingName(request.Setting.Name)
 	if err != nil {
 		return nil, err
 	}
 	if settingName == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("setting name is empty"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "setting name is empty")
 	}
 	storeSettingName, err := convertStringToSettingName(settingName)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid setting name: %v", err))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid setting name: %v", err)
 	}
 	if s.isSettingDisallowed(storeSettingName) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("setting is not available"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "setting is not available")
 	}
 	if s.profile.IsFeatureUnavailable(settingName) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("feature %s is unavailable in current mode", settingName))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "feature %s is unavailable in current mode", settingName)
 	}
 
 	var perm permission.Permission
@@ -177,7 +178,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 	default:
 		perm = permission.SettingsSet
 	}
-	if err := s.checkSettingPermission(ctx, request, perm); err != nil {
+	if err := s.checkSettingPermission(ctx, perm); err != nil {
 		return nil, err
 	}
 
@@ -185,10 +186,10 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 
 	existedSetting, err := s.store.GetSetting(ctx, workspaceID, storeSettingName)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find setting %s with error: %v", settingName, err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find setting %s with error: %v", settingName, err)
 	}
-	if existedSetting == nil && !request.Msg.AllowMissing {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("setting %s not found", settingName))
+	if existedSetting == nil && !request.AllowMissing {
+		return nil, connect.Errorf(connect.CodeNotFound, "setting %s not found", settingName)
 	}
 	// audit log.
 	if setServiceData, ok := getSetServiceDataFromContext(ctx); ok && existedSetting != nil {
@@ -218,9 +219,9 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		}
 
 		payload := &storepb.WorkspaceApprovalSetting{}
-		for _, rule := range request.Msg.Setting.Value.GetWorkspaceApproval().Rules {
+		for _, rule := range request.Setting.Value.GetWorkspaceApproval().Rules {
 			if rule.Source == v1pb.WorkspaceApprovalSetting_Rule_Source(3) {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("EXPORT_DATA approval source is removed from the API"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "EXPORT_DATA approval source is removed from the API")
 			}
 
 			if err := common.ValidateApprovalExprForSource(rule.GetCondition().GetExpression(), storepb.WorkspaceApprovalSetting_Rule_Source(rule.Source)); err != nil {
@@ -228,7 +229,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 			}
 
 			if err := validateApprovalTemplate(rule.Template); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid approval template: %v, err: %v", rule.Template, err))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid approval template: %v, err: %v", rule.Template, err)
 			}
 
 			flow := convertApprovalFlow(rule.Template.Flow)
@@ -253,36 +254,36 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_CLASSIFICATION); err != nil {
 			return nil, featureAccessError(err)
 		}
-		payload := convertDataClassificationSetting(request.Msg.Setting.Value.GetDataClassification())
+		payload := convertDataClassificationSetting(request.Setting.Value.GetDataClassification())
 		// it's a temporary solution to limit only 1 classification config before we support manage it in the UX.
 		if len(payload.Configs) > 1 {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("only support define 1 classification config for now"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "only support define 1 classification config for now")
 		}
 		if len(payload.Configs) == 1 {
 			config := payload.Configs[0]
 			if len(config.Classification) == 0 {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing classification map"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "missing classification map")
 			}
 			if len(config.Levels) == 0 {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("levels must not be empty"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "levels must not be empty")
 			}
 			// Validate that level numbers are unique and consecutive starting from 1.
 			seen := make(map[int32]bool, len(config.Levels))
 			for _, level := range config.Levels {
 				if seen[level.Level] {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate level number: %d", level.Level))
+					return nil, connect.Errorf(connect.CodeInvalidArgument, "duplicate level number: %d", level.Level)
 				}
 				seen[level.Level] = true
 			}
 			for i := 1; i <= len(config.Levels); i++ {
 				if !seen[int32(i)] {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("levels must be consecutive integers starting from 1, missing level %d", i))
+					return nil, connect.Errorf(connect.CodeInvalidArgument, "levels must be consecutive integers starting from 1, missing level %d", i)
 				}
 			}
 			// Validate that classification level references are valid.
 			for id, c := range config.Classification {
 				if c.Level != nil && (*c.Level < 1 || *c.Level > int32(len(config.Levels))) {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("classification %q references invalid level %d", id, *c.Level))
+					return nil, connect.Errorf(connect.CodeInvalidArgument, "classification %q references invalid level %d", id, *c.Level)
 				}
 			}
 			classificationConfigID = config.Id
@@ -290,7 +291,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		resetClassification = true
 		storeSettingValue = payload
 	case storepb.SettingName_SEMANTIC_TYPES:
-		storeSemanticTypeSetting := masker.SemanticTypeSettingFromV1(request.Msg.Setting.Value.GetSemanticType())
+		storeSemanticTypeSetting := masker.SemanticTypeSettingFromV1(request.Setting.Value.GetSemanticType())
 		if storeSemanticTypeSetting == nil {
 			storeSemanticTypeSetting = &storepb.SemanticTypeSetting{}
 		}
@@ -306,16 +307,16 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		for _, tp := range storeSemanticTypeSetting.Types {
 			// An empty id marks an untagged column, so no semantic type may claim it.
 			if tp.Id == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("semantic type id cannot be empty: %s", tp.Title))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id cannot be empty: %s", tp.Title)
 			}
 			if tp.Title == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("category title cannot be empty: %s", tp.Id))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "category title cannot be empty: %s", tp.Id)
 			}
 			if masker.IsBuiltinSemanticTypeID(tp.Id) {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("semantic type id %q is reserved for built-in semantic types", tp.Id))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id %q is reserved for built-in semantic types", tp.Id)
 			}
 			if idMap[tp.Id] {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate semantic type id: %s", tp.Id))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "duplicate semantic type id: %s", tp.Id)
 			}
 			if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
 				tp.Algorithm = nil
@@ -325,7 +326,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 				// pre-v1.1 types do not block unrelated edits or Terraform round-trips.
 				if prevAlg, existed := existingAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
 					if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
-						return nil, connect.NewError(connect.CodeInvalidArgument, err)
+						return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 					}
 				}
 			}
@@ -337,14 +338,14 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 	case storepb.SettingName_EXPORT:
 		return s.updateExportSetting(ctx, request, workspaceID)
 	case storepb.SettingName_ENVIRONMENT:
-		if serr := s.validateEnvironments(ctx, workspaceID, request.Msg.Setting.Value.GetEnvironment().GetEnvironments()); serr != nil {
+		if serr := s.validateEnvironments(ctx, workspaceID, request.Setting.Value.GetEnvironment().GetEnvironments()); serr != nil {
 			return nil, serr
 		}
 
-		environmentSetting := convertEnvironmentSetting(request.Msg.Setting.Value.GetEnvironment())
+		environmentSetting := convertEnvironmentSetting(request.Setting.Value.GetEnvironment())
 		oldEnvironmentSetting, err := s.store.GetEnvironment(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get old environment setting with error: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get old environment setting with error: %v", err)
 		}
 		newEnvIDMap := map[string]bool{}
 		for _, env := range environmentSetting.Environments {
@@ -359,14 +360,14 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 					FindByEnvironmentID: &env.Id,
 					Workspace:           common.GetWorkspaceIDFromContext(ctx),
 				}); err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to unset environment %v for instances", env.Id))
+					return nil, connect.Errorf(connect.CodeInternal, "failed to unset environment %v for instances: %v", env.Id, err).WithCause(err)
 				}
 				if err := s.store.BatchUpdateDatabases(ctx, nil, &store.BatchUpdateDatabases{
 					Workspace:           common.GetWorkspaceIDFromContext(ctx),
 					EnvironmentID:       &emptyStr,
 					FindByEnvironmentID: &env.Id,
 				}); err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to unset environment %v for databases", env.Id))
+					return nil, connect.Errorf(connect.CodeInternal, "failed to unset environment %v for databases: %v", env.Id, err).WithCause(err)
 				}
 			}
 		}
@@ -374,24 +375,24 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		storeSettingValue = environmentSetting
 	case storepb.SettingName_EMAIL:
 		if s.profile.SaaS {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email setting cannot be changed in SaaS mode"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "email setting cannot be changed in SaaS mode")
 		}
-		if request.Msg.UpdateMask == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
+		if request.UpdateMask == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "update mask is required")
 		}
-		payload := convertEmailSetting(request.Msg.Setting.Value.GetEmail())
+		payload := convertEmailSetting(request.Setting.Value.GetEmail())
 		if payload == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email setting is required"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "email setting is required")
 		}
 
 		oldEmailSetting := &storepb.EmailSetting{}
 		if existing, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_EMAIL); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to get email setting: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get email setting: %v", err)
 		} else if existing != nil {
 			oldEmailSetting = proto.CloneOf(existing.Value.(*storepb.EmailSetting))
 		}
 
-		for _, path := range request.Msg.UpdateMask.Paths {
+		for _, path := range request.UpdateMask.Paths {
 			switch path {
 			case "value.email.from":
 				oldEmailSetting.From = payload.From
@@ -402,7 +403,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 			case "value.email.smtp":
 				newSMTP := payload.GetSmtp()
 				if newSMTP == nil {
-					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("smtp config is required when updating smtp"))
+					return nil, connect.NewError(connect.CodeInvalidArgument, "smtp config is required when updating smtp")
 				}
 				// Preserve existing password if new password is empty.
 				if newSMTP.Password == "" {
@@ -412,25 +413,25 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 				}
 				oldEmailSetting.Config = &storepb.EmailSetting_Smtp{Smtp: newSMTP}
 			default:
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %v", path))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
 			}
 		}
 
 		// Validate the final state.
 		if err := validateEmailSetting(oldEmailSetting); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 
 		storeSettingValue = oldEmailSetting
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported setting %v", storeSettingName))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported setting %v", storeSettingName)
 	}
 
-	if request.Msg.ValidateOnly {
-		return connect.NewResponse(&v1pb.Setting{
-			Name:  request.Msg.Setting.Name,
-			Value: request.Msg.Setting.Value,
-		}), nil
+	if request.ValidateOnly {
+		return &v1pb.Setting{
+			Name:  request.Setting.Name,
+			Value: request.Setting.Value,
+		}, nil
 	}
 
 	setting, err := s.store.UpsertSetting(ctx, &store.SettingMessage{
@@ -439,14 +440,14 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 		Value:     storeSettingValue,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to set setting: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to set setting: %v", err)
 	}
 
 	// It's a temporary solution to map the classification to all projects before we support it in the UX.
 	if resetClassification {
 		projects, err := s.store.ListProjects(ctx, &store.FindProjectMessage{Workspace: workspaceID, ShowDeleted: false})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to list projects with error: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to list projects with error: %v", err)
 		}
 
 		batchUpdate := []*store.UpdateProjectMessage{}
@@ -460,51 +461,51 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *connect.Req
 			})
 		}
 		if err = s.store.UpdateProjects(ctx, batchUpdate...); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to patch project classification with error: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to patch project classification with error: %v", err)
 		}
 	}
 
 	settingMessage, err := convertToSettingMessage(setting)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
 
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }
 
 // updateAISetting merges the update mask onto the locked AI setting row, so a
 // save cannot restore a field outside its mask from a stale read, such as
 // turning AI or the AI SQL review back on after another admin turned it off.
 // Workspace creation does not seed this row, so a missing row starts empty.
-func (s *SettingService) updateAISetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest], workspaceID string) (*connect.Response[v1pb.Setting], error) {
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
+func (s *SettingService) updateAISetting(ctx context.Context, request *v1pb.UpdateSettingRequest, workspaceID string) (*v1pb.Setting, error) {
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update mask is required")
 	}
-	payload := convertAISetting(request.Msg.Setting.Value.GetAi())
-	paths := request.Msg.UpdateMask.Paths
+	payload := convertAISetting(request.Setting.Value.GetAi())
+	paths := request.UpdateMask.Paths
 	if s.profile.SaaS && !canUpdateAISettingInSaaS(paths) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("only the AI SQL review can be changed in SaaS mode"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "only the AI SQL review can be changed in SaaS mode")
 	}
 
-	if request.Msg.ValidateOnly {
+	if request.ValidateOnly {
 		stored, err := s.store.GetAISetting(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find AI setting: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to find AI setting: %v", err)
 		}
 		if _, err := mergeAISetting(stored, payload, paths); err != nil {
 			return nil, err
 		}
-		return connect.NewResponse(&v1pb.Setting{
-			Name:  request.Msg.Setting.Name,
-			Value: request.Msg.Setting.Value,
-		}), nil
+		return &v1pb.Setting{
+			Name:  request.Setting.Name,
+			Value: request.Setting.Value,
+		}, nil
 	}
 
 	var lockedBefore *storepb.AISetting
 	setting, err := s.store.UpsertSettingAtomic(ctx, workspaceID, storepb.SettingName_AI, func(current proto.Message, existed bool) (proto.Message, error) {
 		stored, ok := current.(*storepb.AISetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_AI))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", storepb.SettingName_AI)
 		}
 		// A setting that did not exist has no before-image.
 		if existed {
@@ -536,14 +537,14 @@ func (s *SettingService) updateAISetting(ctx context.Context, request *connect.R
 		if errors.As(err, &connectErr) {
 			return nil, err
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to set setting: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to set setting: %v", err)
 	}
 
 	settingMessage, err := convertToSettingMessage(setting)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }
 
 func canUpdateAISettingInSaaS(paths []string) bool {
@@ -569,15 +570,15 @@ func mergeAISetting(stored, payload *storepb.AISetting, paths []string) (*storep
 		case "value.ai.sql_review_enabled":
 			merged.SqlReviewEnabled = payload.GetSqlReviewEnabled()
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %v", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
 		}
 	}
 	if merged.Enabled {
 		if merged.Endpoint == "" || merged.Model == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("API endpoint and model are required"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "API endpoint and model are required")
 		}
 		if merged.ApiKey == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("API key is required"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "API key is required")
 		}
 	}
 	return merged, nil
@@ -586,29 +587,29 @@ func mergeAISetting(stored, payload *storepb.AISetting, paths []string) (*storep
 // updateExportSetting merges the update mask onto the locked EXPORT setting
 // row, as updateAISetting does. Workspace creation does not seed this row, so a
 // missing row starts empty.
-func (s *SettingService) updateExportSetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest], workspaceID string) (*connect.Response[v1pb.Setting], error) {
+func (s *SettingService) updateExportSetting(ctx context.Context, request *v1pb.UpdateSettingRequest, workspaceID string) (*v1pb.Setting, error) {
 	if s.profile.SaaS {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("SharePoint export is not available in Bytebase Cloud"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "SharePoint export is not available in Bytebase Cloud")
 	}
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT); err != nil {
 		return nil, featureAccessError(err)
 	}
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update mask is required")
 	}
-	payload := convertExportSetting(request.Msg.Setting.Value.GetExport())
-	paths := request.Msg.UpdateMask.Paths
+	payload := convertExportSetting(request.Setting.Value.GetExport())
+	paths := request.UpdateMask.Paths
 
-	if request.Msg.ValidateOnly {
+	if request.ValidateOnly {
 		stored := &storepb.ExportSetting{}
 		existing, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_EXPORT)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find export setting: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to find export setting: %v", err)
 		}
 		if existing != nil {
 			value, ok := existing.Value.(*storepb.ExportSetting)
 			if !ok {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_EXPORT))
+				return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", storepb.SettingName_EXPORT)
 			}
 			stored = value
 		}
@@ -622,16 +623,16 @@ func (s *SettingService) updateExportSetting(ctx context.Context, request *conne
 			Value:     merged,
 		})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 		}
-		return connect.NewResponse(settingMessage), nil
+		return settingMessage, nil
 	}
 
 	var lockedBefore *storepb.ExportSetting
 	setting, err := s.store.UpsertSettingAtomic(ctx, workspaceID, storepb.SettingName_EXPORT, func(current proto.Message, existed bool) (proto.Message, error) {
 		stored, ok := current.(*storepb.ExportSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_EXPORT))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", storepb.SettingName_EXPORT)
 		}
 		if existed {
 			lockedBefore = stored
@@ -661,14 +662,14 @@ func (s *SettingService) updateExportSetting(ctx context.Context, request *conne
 		if errors.As(err, &connectErr) {
 			return nil, err
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to set setting: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to set setting: %v", err)
 	}
 
 	settingMessage, err := convertToSettingMessage(setting)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }
 
 // mergeExportSetting applies the update mask to a copy of stored and validates
@@ -692,7 +693,7 @@ func mergeExportSetting(stored, payload *storepb.ExportSetting, paths []string) 
 				sharePoint.ClientSecret = secret
 			}
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %v", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
 		}
 	}
 	if sharePoint.TenantId == "" && sharePoint.ClientId == "" {
@@ -700,7 +701,7 @@ func mergeExportSetting(stored, payload *storepb.ExportSetting, paths []string) 
 		return merged, nil
 	}
 	if sharePoint.TenantId == "" || sharePoint.ClientId == "" || sharePoint.ClientSecret == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("tenant ID, client ID, and client secret are all required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "tenant ID, client ID, and client secret are all required")
 	}
 	merged.Sharepoint = sharePoint
 	return merged, nil
@@ -725,15 +726,15 @@ var appIMSettingMaskPath = map[string]storepb.WebhookType{
 // different providers at once cannot each merge onto the same stale snapshot
 // and have the later write restore the other's provider from it. The row is
 // seeded at workspace creation, so the primitive always finds it.
-func (s *SettingService) updateAppIMSetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest], workspaceID string, user *store.UserMessage) (*connect.Response[v1pb.Setting], error) {
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
+func (s *SettingService) updateAppIMSetting(ctx context.Context, request *v1pb.UpdateSettingRequest, workspaceID string, user *store.UserMessage) (*v1pb.Setting, error) {
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update mask is required")
 	}
-	payload, err := convertAppIMSetting(request.Msg.Setting.Value.GetAppIm())
+	payload, err := convertAppIMSetting(request.Setting.Value.GetAppIm())
 	if err != nil {
 		return nil, err
 	}
-	if err := preflightAppIMPaths(ctx, payload, request.Msg.UpdateMask.Paths, user); err != nil {
+	if err := preflightAppIMPaths(ctx, payload, request.UpdateMask.Paths, user); err != nil {
 		return nil, err
 	}
 
@@ -741,21 +742,21 @@ func (s *SettingService) updateAppIMSetting(ctx context.Context, request *connec
 	apply := func(current proto.Message) (proto.Message, error) {
 		stored, ok := current.(*storepb.AppIMSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_APP_IM))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", storepb.SettingName_APP_IM)
 		}
 		// The audit before-image is the row this merge actually ran against,
 		// not the possibly stale pre-lock snapshot captured by UpdateSetting.
 		lockedBefore = proto.CloneOf(stored)
-		return mergeAppIMSetting(stored, payload, request.Msg.UpdateMask.Paths)
+		return mergeAppIMSetting(stored, payload, request.UpdateMask.Paths)
 	}
 
-	if request.Msg.ValidateOnly {
+	if request.ValidateOnly {
 		fresh, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_APP_IM)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find setting %s with error: %v", storepb.SettingName_APP_IM, err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to find setting %s with error: %v", storepb.SettingName_APP_IM, err)
 		}
 		if fresh == nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("cannot find setting %v", storepb.SettingName_APP_IM))
+			return nil, connect.Errorf(connect.CodeInternal, "cannot find setting %v", storepb.SettingName_APP_IM)
 		}
 		merged, err := apply(fresh.Value)
 		if err != nil {
@@ -773,7 +774,7 @@ func (s *SettingService) updateAppIMSetting(ctx context.Context, request *connec
 		if errors.As(err, &connectErr) {
 			return nil, err
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to set setting: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to set setting: %v", err)
 	}
 
 	// Re-capture the audit before-image from the locked row the merge ran
@@ -796,21 +797,21 @@ func (s *SettingService) updateAppIMSetting(ctx context.Context, request *connec
 
 	settingMessage, err := convertToSettingMessage(setting)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }
 
-func newAppIMSettingResponse(workspaceID string, value proto.Message) (*connect.Response[v1pb.Setting], error) {
+func newAppIMSettingResponse(workspaceID string, value proto.Message) (*v1pb.Setting, error) {
 	settingMessage, err := convertToSettingMessage(&store.SettingMessage{
 		Name:      storepb.SettingName_APP_IM,
 		Workspace: workspaceID,
 		Value:     value,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }
 
 // preflightAppIMPaths validates the credentials of every provider the mask
@@ -822,7 +823,7 @@ func preflightAppIMPaths(ctx context.Context, payload *storepb.AppIMSetting, pat
 	for _, path := range paths {
 		imType, ok := appIMSettingMaskPath[path]
 		if !ok {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %v", path))
+			return connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
 		}
 		incoming := findIMSetting(payload.GetSettings(), imType)
 		if incoming == nil || incoming.GetPayload() == nil {
@@ -846,7 +847,7 @@ func mergeAppIMSetting(stored, payload *storepb.AppIMSetting, paths []string) (*
 	for _, path := range paths {
 		imType, ok := appIMSettingMaskPath[path]
 		if !ok {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %v", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
 		}
 		incoming := findIMSetting(payload.GetSettings(), imType)
 		if incoming == nil || incoming.GetPayload() == nil {
@@ -891,10 +892,10 @@ func validateIMSetting(ctx context.Context, setting *storepb.AppIMSetting_IMSett
 	case storepb.WebhookType_TEAMS:
 		err = teams.Validate(ctx, setting.GetTeams().GetTenantId(), setting.GetTeams().GetClientId(), setting.GetTeams().GetClientSecret(), user.Email)
 	default:
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("unsupported IM type %v", setting.GetType()))
+		return connect.Errorf(connect.CodeInvalidArgument, "unsupported IM type %v", setting.GetType())
 	}
 	if err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "validation failed"))
+		return connect.Errorf(connect.CodeInvalidArgument, "validation failed: %v", err).WithCause(err)
 	}
 	return nil
 }
@@ -906,11 +907,11 @@ func validateIMSetting(ctx context.Context, setting *storepb.AppIMSetting_IMSett
 // concurrent write (another admin, emergency SQL) can never be silently
 // reverted by a merge based on a stale read. Validate-only requests run the
 // same merge and validations against a snapshot and write nothing.
-func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, request *connect.Request[v1pb.UpdateSettingRequest], workspaceID string) (*connect.Response[v1pb.Setting], error) {
-	if request.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update mask is required"))
+func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, request *v1pb.UpdateSettingRequest, workspaceID string) (*v1pb.Setting, error) {
+	if request.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update mask is required")
 	}
-	payload := convertWorkspaceProfileSetting(request.Msg.Setting.Value.GetWorkspaceProfile())
+	payload := convertWorkspaceProfileSetting(request.Setting.Value.GetWorkspaceProfile())
 	// License, store, and profile checks run before the row-locking
 	// transaction so apply stays free of database reads.
 	if err := s.preflightWorkspaceProfilePaths(ctx, workspaceID, request, payload); err != nil {
@@ -920,7 +921,7 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 	apply := func(current proto.Message) (proto.Message, error) {
 		oldSetting, ok := current.(*storepb.WorkspaceProfileSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_WORKSPACE_PROFILE))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", storepb.SettingName_WORKSPACE_PROFILE)
 		}
 		// The audit before-image is the row this merge actually ran against,
 		// not the possibly stale pre-lock snapshot captured by UpdateSetting.
@@ -929,30 +930,30 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 			return nil, err
 		}
 		if len(oldSetting.Domains) == 0 && oldSetting.EnforceIdentityDomain {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("identity domain can be enforced only when workspace domains are set"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "identity domain can be enforced only when workspace domains are set")
 		}
 		return oldSetting, nil
 	}
 
-	if request.Msg.ValidateOnly {
+	if request.ValidateOnly {
 		freshSetting, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_WORKSPACE_PROFILE)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find setting %s with error: %v", storepb.SettingName_WORKSPACE_PROFILE, err))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to find setting %s with error: %v", storepb.SettingName_WORKSPACE_PROFILE, err)
 		}
 		if freshSetting == nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("cannot find setting %v", storepb.SettingName_WORKSPACE_PROFILE))
+			return nil, connect.Errorf(connect.CodeInternal, "cannot find setting %v", storepb.SettingName_WORKSPACE_PROFILE)
 		}
 		profileValue, ok := freshSetting.Value.(*storepb.WorkspaceProfileSetting)
 		if !ok {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("invalid setting value type for %s", storepb.SettingName_WORKSPACE_PROFILE))
+			return nil, connect.Errorf(connect.CodeInternal, "invalid setting value type for %s", storepb.SettingName_WORKSPACE_PROFILE)
 		}
 		if _, err := apply(profileValue); err != nil {
 			return nil, err
 		}
-		return connect.NewResponse(&v1pb.Setting{
-			Name:  request.Msg.Setting.Name,
-			Value: request.Msg.Setting.Value,
-		}), nil
+		return &v1pb.Setting{
+			Name:  request.Setting.Name,
+			Value: request.Setting.Value,
+		}, nil
 	}
 
 	// Runtime derivatives (audit stdout flag, debug log level, pprof gate)
@@ -992,7 +993,7 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 		if errors.As(err, &connectErr) {
 			return nil, err
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to set setting: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to set setting: %v", err)
 	}
 
 	// Re-capture the audit before-image from the locked row the merge ran
@@ -1015,9 +1016,9 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 
 	settingMessage, err := convertToSettingMessage(setting)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }
 
 // preflightWorkspaceProfilePaths runs the update-mask validations that need
@@ -1027,18 +1028,18 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 // nested read wanting a second connection is a bounded-pool starvation cycle.
 // None of these checks depend on the locked row's state, so hoisting them is
 // behavior-preserving. May normalize payload fields (e.g. external_url).
-func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, workspaceID string, request *connect.Request[v1pb.UpdateSettingRequest], payload *storepb.WorkspaceProfileSetting) error {
-	for _, path := range request.Msg.UpdateMask.Paths {
+func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, workspaceID string, request *v1pb.UpdateSettingRequest, payload *storepb.WorkspaceProfileSetting) error {
+	for _, path := range request.UpdateMask.Paths {
 		switch path {
 		case "value.workspace_profile.enable_debug":
 			// Debug flips the process-global log level and pprof exposure; on
 			// a shared SaaS replica that would affect other workspaces.
 			if s.profile.SaaS {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("the enable_debug cannot be changed in SaaS mode"))
+				return connect.NewError(connect.CodeInvalidArgument, "the enable_debug cannot be changed in SaaS mode")
 			}
 		case "value.workspace_profile.disallow_signup":
 			if s.profile.SaaS {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("the disallow_signup cannot be changed in SaaS mode"))
+				return connect.NewError(connect.CodeInvalidArgument, "the disallow_signup cannot be changed in SaaS mode")
 			}
 			if payload.DisallowSignup {
 				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DISALLOW_SELF_SERVICE_SIGNUP); err != nil {
@@ -1047,16 +1048,16 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			}
 		case "value.workspace_profile.external_url":
 			if s.profile.SaaS {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("the external_url cannot be changed in SaaS mode"))
+				return connect.NewError(connect.CodeInvalidArgument, "the external_url cannot be changed in SaaS mode")
 			}
 			// Prevent changing external URL via UI when it's set via command-line flag
 			if s.profile.ExternalURL != "" {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("external URL is managed via --external-url command-line flag and cannot be changed through the UI"))
+				return connect.NewError(connect.CodeInvalidArgument, "external URL is managed via --external-url command-line flag and cannot be changed through the UI")
 			}
 			if payload.ExternalUrl != "" {
 				externalURL, err := config.NormalizeExternalURL(payload.ExternalUrl)
 				if err != nil {
-					return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid external url: %v", err))
+					return connect.Errorf(connect.CodeInvalidArgument, "invalid external url: %v", err)
 				}
 				payload.ExternalUrl = externalURL
 			}
@@ -1069,7 +1070,7 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 				return featureAccessError(err)
 			}
 			if payload.RefreshTokenDuration != nil && payload.RefreshTokenDuration.Seconds > 0 && payload.RefreshTokenDuration.AsDuration() < time.Hour {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("refresh token duration should be at least one hour"))
+				return connect.NewError(connect.CodeInvalidArgument, "refresh token duration should be at least one hour")
 			}
 		case "value.workspace_profile.inactive_session_timeout":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
@@ -1092,20 +1093,20 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			}
 		case "value.workspace_profile.allow_email_code_signin":
 			if s.profile.SaaS {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("allow_email_code_signin cannot be changed in SaaS mode"))
+				return connect.NewError(connect.CodeInvalidArgument, "allow_email_code_signin cannot be changed in SaaS mode")
 			}
 			if payload.AllowEmailCodeSignin {
 				emailSetting, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_EMAIL)
 				if err != nil {
-					return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to load email setting"))
+					return connect.Errorf(connect.CodeInternal, "failed to load email setting: %v", err).WithCause(err)
 				}
 				if emailSetting == nil {
-					return connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("cannot enable email code signin without an EMAIL setting"))
+					return connect.NewError(connect.CodeFailedPrecondition, "cannot enable email code signin without an EMAIL setting")
 				}
 			}
 		case "value.workspace_profile.disallow_password_signin":
 			if s.profile.SaaS {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("the disallow_password_signin cannot be changed in SaaS mode"))
+				return connect.NewError(connect.CodeInvalidArgument, "the disallow_password_signin cannot be changed in SaaS mode")
 			}
 			if payload.DisallowPasswordSignin {
 				// We should still allow users to turn it off.
@@ -1116,17 +1117,17 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 				settingWsID := common.GetWorkspaceIDFromContext(ctx)
 				identityProviders, err := s.store.ListIdentityProviders(ctx, &store.FindIdentityProviderMessage{Workspace: &settingWsID})
 				if err != nil {
-					return connect.NewError(connect.CodeInternal, errors.Errorf("failed to list identity providers: %v", err))
+					return connect.Errorf(connect.CodeInternal, "failed to list identity providers: %v", err)
 				}
 				if len(identityProviders) == 0 {
-					return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("cannot disallow password signin when no identity provider is set"))
+					return connect.NewError(connect.CodeInvalidArgument, "cannot disallow password signin when no identity provider is set")
 				}
 			}
 		case "value.workspace_profile.enable_audit_log_stdout":
 			// Audit stdout output is process-global; on a shared SaaS replica
 			// it would affect other workspaces.
 			if s.profile.SaaS {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("the enable_audit_log_stdout cannot be changed in SaaS mode"))
+				return connect.NewError(connect.CodeInvalidArgument, "the enable_audit_log_stdout cannot be changed in SaaS mode")
 			}
 			if payload.EnableAuditLogStdout {
 				// Require TEAM or ENTERPRISE license
@@ -1149,11 +1150,11 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 				return featureAccessError(err)
 			}
 			if payload.PasswordRestriction != nil && payload.PasswordRestriction.MinLength < 8 {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid password minimum length: must be at least 8"))
+				return connect.NewError(connect.CodeInvalidArgument, "invalid password minimum length: must be at least 8")
 			}
 		case "value.workspace_profile.task_run_log_retention_days":
 			if payload.TaskRunLogRetentionDays < 0 {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("task run log retention days cannot be negative"))
+				return connect.NewError(connect.CodeInvalidArgument, "task run log retention days cannot be negative")
 			}
 		default:
 			// Unknown paths are rejected by the merge pass.
@@ -1168,8 +1169,8 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 // preflightWorkspaceProfilePaths — because it executes inside the row-locking
 // transaction. Only validations that are payload-local or need the merged
 // state live here.
-func mergeWorkspaceProfilePaths(request *connect.Request[v1pb.UpdateSettingRequest], payload *storepb.WorkspaceProfileSetting, oldSetting *storepb.WorkspaceProfileSetting) error {
-	for _, path := range request.Msg.UpdateMask.Paths {
+func mergeWorkspaceProfilePaths(request *v1pb.UpdateSettingRequest, payload *storepb.WorkspaceProfileSetting, oldSetting *storepb.WorkspaceProfileSetting) error {
+	for _, path := range request.UpdateMask.Paths {
 		switch path {
 		case "value.workspace_profile.enable_debug":
 			oldSetting.EnableDebug = payload.EnableDebug
@@ -1205,7 +1206,7 @@ func mergeWorkspaceProfilePaths(request *connect.Request[v1pb.UpdateSettingReque
 			oldSetting.MaximumRoleExpiration = payload.MaximumRoleExpiration
 		case "value.workspace_profile.domains":
 			if err := validateDomains(payload.Domains); err != nil {
-				return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid domains, error %v", err))
+				return connect.Errorf(connect.CodeInvalidArgument, "invalid domains, error %v", err)
 			}
 			oldSetting.Domains = payload.Domains
 		case "value.workspace_profile.enforce_identity_domain":
@@ -1238,17 +1239,17 @@ func mergeWorkspaceProfilePaths(request *connect.Request[v1pb.UpdateSettingReque
 		case "value.workspace_profile.task_run_log_retention_days":
 			oldSetting.TaskRunLogRetentionDays = payload.TaskRunLogRetentionDays
 		default:
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %v", path))
+			return connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
 		}
 	}
 	return nil
 }
 
 // TestEmailSetting sends a test email using the provided config.
-func (s *SettingService) TestEmailSetting(ctx context.Context, req *connect.Request[v1pb.TestEmailSettingRequest]) (*connect.Response[v1pb.TestEmailSettingResponse], error) {
-	emailSetting := convertEmailSetting(req.Msg.EmailSetting)
+func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEmailSettingRequest) (*v1pb.TestEmailSettingResponse, error) {
+	emailSetting := convertEmailSetting(req.EmailSetting)
 	if emailSetting == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("email_setting is required"))
+		return nil, connect.NewError(connect.CodeInvalidArgument, "email_setting is required")
 	}
 
 	// Substitute stored password if not provided.
@@ -1265,46 +1266,46 @@ func (s *SettingService) TestEmailSetting(ctx context.Context, req *connect.Requ
 
 	sender, err := mailer.NewSender(emailSetting)
 	if err != nil {
-		return connect.NewResponse(&v1pb.TestEmailSettingResponse{ //nolint:nilerr
+		return &v1pb.TestEmailSettingResponse{ //nolint:nilerr
 			Success: false,
 			Error:   err.Error(),
-		}), nil
+		}, nil
 	}
 
 	err = sender.Send(ctx, &mailer.SendRequest{
-		To:       []string{req.Msg.To},
+		To:       []string{req.To},
 		Subject:  "Bytebase email config test",
 		TextBody: "This is a test email from Bytebase to verify your email configuration.",
 	})
 	if err != nil {
-		return connect.NewResponse(&v1pb.TestEmailSettingResponse{ //nolint:nilerr
+		return &v1pb.TestEmailSettingResponse{ //nolint:nilerr
 			Success: false,
 			Error:   err.Error(),
-		}), nil
+		}, nil
 	}
 
-	return connect.NewResponse(&v1pb.TestEmailSettingResponse{
+	return &v1pb.TestEmailSettingResponse{
 		Success: true,
-	}), nil
+	}, nil
 }
 
-func (s *SettingService) checkSettingPermission(ctx context.Context, req connect.AnyRequest, perm permission.Permission) error {
+func (s *SettingService) checkSettingPermission(ctx context.Context, perm permission.Permission) error {
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	ok, err := s.iamManager.CheckPermission(ctx, perm, user, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission with error: %v", err.Error()))
+		return connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err.Error())
 	}
 	if !ok {
 		err := permissionDeniedError(ctx, errors.Errorf("user does not have permission %q", perm))
-		if detail, detailErr := connect.NewErrorDetail(&v1pb.PermissionDeniedDetail{
-			Method:              req.Spec().Procedure,
+		if detail, detailErr := connectproto.NewErrorDetail(&v1pb.PermissionDeniedDetail{
+			Method:              currentProcedure(ctx),
 			RequiredPermissions: []string{string(perm)},
 		}); detailErr == nil {
-			err.AddDetail(detail)
+			err = err.WithDetail(detail)
 		}
 		return err
 	}
@@ -1389,23 +1390,23 @@ func validateSQLEditorCustomTheme(t *storepb.SQLEditorThemeSetting) error {
 		return nil // built-in reference or unset
 	}
 	if t.Id == "" {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("sql_editor_custom_theme.id is required"))
+		return connect.NewError(connect.CodeInvalidArgument, "sql_editor_custom_theme.id is required")
 	}
 	if t.Name == "" {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("sql_editor_custom_theme.name is required"))
+		return connect.NewError(connect.CodeInvalidArgument, "sql_editor_custom_theme.name is required")
 	}
 	// monaco_base is a registered VSCode color-theme id (e.g. "vs", "vs-dark",
 	// "Dark Modern"). The valid set is owned by the frontend theme service, so the
 	// server only requires it be non-empty rather than hardcoding the vocabulary.
 	if t.MonacoBase == "" {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("sql_editor_custom_theme.monaco_base is required"))
+		return connect.NewError(connect.CodeInvalidArgument, "sql_editor_custom_theme.monaco_base is required")
 	}
 	if len(t.Tokens) == 0 {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("sql_editor_custom_theme.tokens is required"))
+		return connect.NewError(connect.CodeInvalidArgument, "sql_editor_custom_theme.tokens is required")
 	}
 	for k, v := range t.Tokens {
 		if !isOpaqueColor(v) {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("sql_editor_custom_theme token %s invalid", k))
+			return connect.Errorf(connect.CodeInvalidArgument, "sql_editor_custom_theme token %s invalid", k)
 		}
 	}
 	return nil
@@ -1416,10 +1417,10 @@ func validateAnnouncementTheme(t *storepb.WorkspaceProfileSetting_Announcement_A
 		return nil
 	}
 	if !isOpaqueColor(t.Background) {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("announcement theme background invalid"))
+		return connect.NewError(connect.CodeInvalidArgument, "announcement theme background invalid")
 	}
 	if !isOpaqueColor(t.Text) {
-		return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("announcement theme text invalid"))
+		return connect.NewError(connect.CodeInvalidArgument, "announcement theme text invalid")
 	}
 	return nil
 }
@@ -1428,16 +1429,16 @@ func (s *SettingService) validateEnvironments(ctx context.Context, workspaceID s
 	used := map[string]bool{}
 	for _, env := range envs {
 		if env.Title == "" {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("environment title cannot be empty"))
+			return connect.NewError(connect.CodeInvalidArgument, "environment title cannot be empty")
 		}
 		if !common.IsValidResourceID(env.Id) {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid environment ID %v", env.Id))
+			return connect.Errorf(connect.CodeInvalidArgument, "invalid environment ID %v", env.Id)
 		}
 		if used[env.Id] {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("duplicate environment ID %v", env.Id))
+			return connect.Errorf(connect.CodeInvalidArgument, "duplicate environment ID %v", env.Id)
 		}
 		if env.Color != nil && !isOpaqueColor(env.Color) {
-			return connect.NewError(connect.CodeInvalidArgument, errors.Errorf("environment color invalid"))
+			return connect.NewError(connect.CodeInvalidArgument, "environment color invalid")
 		}
 		if v, ok := env.Tags["protected"]; ok && v == "protected" {
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_ENVIRONMENT_TIERS); err != nil {
@@ -1474,14 +1475,14 @@ func validateEmailSetting(setting *storepb.EmailSetting) error {
 // replaceConfirmedApprovalRules writes the approval rules an MCP user confirmed,
 // under the setting's row lock. The stored rules must still be the ones the form
 // showed, or another admin's edit made since would be lost.
-func (s *SettingService) replaceConfirmedApprovalRules(ctx context.Context, workspaceID string, rules *storepb.WorkspaceApprovalSetting, shownDigest []byte) (*connect.Response[v1pb.Setting], error) {
+func (s *SettingService) replaceConfirmedApprovalRules(ctx context.Context, workspaceID string, rules *storepb.WorkspaceApprovalSetting, shownDigest []byte) (*v1pb.Setting, error) {
 	setting, err := s.store.UpdateSettingAtomic(ctx, workspaceID, storepb.SettingName_WORKSPACE_APPROVAL, func(current proto.Message) (proto.Message, error) {
 		shown, err := convertToSettingMessage(&store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: workspaceID, Value: current})
 		if err != nil {
 			return nil, err
 		}
 		if !bytes.Equal(auth.MCPValueDigest(shown.GetValue().GetWorkspaceApproval()), shownDigest) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the approval rules changed after the user was asked to confirm this change"))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "the approval rules changed after the user was asked to confirm this change")
 		}
 		return rules, nil
 	}, nil)
@@ -1490,11 +1491,11 @@ func (s *SettingService) replaceConfirmedApprovalRules(ctx context.Context, work
 		if errors.As(err, &connectErr) {
 			return nil, connectErr
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to set the approval rules"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to set the approval rules: %v", err).WithCause(err)
 	}
 	settingMessage, err := convertToSettingMessage(setting)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to convert setting message: %v", err))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
 	}
-	return connect.NewResponse(settingMessage), nil
+	return settingMessage, nil
 }

@@ -8,16 +8,17 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -41,7 +42,7 @@ func TestFailedLoginWithoutWorkspaceIsSkipped(t *testing.T) {
 		method: v1connect.AuthServiceLoginProcedure,
 		rerr: connect.NewError(
 			connect.CodeUnauthenticated,
-			errors.New("invalid email or password"),
+			"invalid email or password",
 		),
 	})
 	require.NoError(t, err)
@@ -62,7 +63,7 @@ func TestFailedLoginWithHandlerWorkspaceCreatesSingleAuditRow(t *testing.T) {
 		handlerAuditWorkspaceID: auditTestWorkspace,
 		rerr: connect.NewError(
 			connect.CodeUnauthenticated,
-			errors.New("invalid email or password"),
+			"invalid email or password",
 		),
 	})
 	require.NoError(t, err)
@@ -141,15 +142,15 @@ func TestStreamingAuditPersistedBeforeSend(t *testing.T) {
 			}),
 			profile: &config.Profile{},
 		}
-		handler := interceptor.WrapStreamingHandler(func(_ context.Context, conn connect.StreamingHandlerConn) error {
-			if err := conn.Receive(&v1pb.AdminExecuteRequest{}); err != nil {
+		handler := interceptor.Intercept(func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
+			if err := stream.Receive(&v1pb.AdminExecuteRequest{}); err != nil {
 				return err
 			}
-			return conn.Send(&v1pb.AdminExecuteResponse{})
+			return stream.Send(&v1pb.AdminExecuteResponse{})
 		})
 
 		ctx := newAuditTestContext(&common.AuthContext{Audit: true})
-		a.NoError(handler(ctx, &auditRecorderConn{recorder: recorder}))
+		a.NoError(handler(ctx, testSpec(v1connect.SQLServiceAdminExecuteProcedure), &fakeServerStream{onSend: func() { recorder.record("send") }}))
 
 		a.Equal([]string{"audit", "send"}, recorder.events,
 			"audit entry must be durably persisted before the response becomes observable to the client")
@@ -166,18 +167,36 @@ func TestStreamingAuditPersistedBeforeSend(t *testing.T) {
 			}),
 			profile: &config.Profile{},
 		}
-		handler := interceptor.WrapStreamingHandler(func(_ context.Context, conn connect.StreamingHandlerConn) error {
-			if err := conn.Receive(&v1pb.AdminExecuteRequest{}); err != nil {
+		handler := interceptor.Intercept(func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
+			if err := stream.Receive(&v1pb.AdminExecuteRequest{}); err != nil {
 				return err
 			}
-			return conn.Send(&v1pb.AdminExecuteResponse{})
+			return stream.Send(&v1pb.AdminExecuteResponse{})
 		})
 
 		ctx := newAuditTestContext(&common.AuthContext{Audit: true})
-		a.ErrorIs(handler(ctx, &auditRecorderConn{recorder: recorder}), persistErr)
+		a.ErrorIs(handler(ctx, testSpec(v1connect.SQLServiceAdminExecuteProcedure), &fakeServerStream{onSend: func() { recorder.record("send") }}), persistErr)
 		a.Equal([]string{"audit"}, recorder.events,
 			"response must not be delivered when the audit entry cannot be persisted")
 	})
+}
+
+func TestUnaryAuditStoredBeforeSend(t *testing.T) {
+	t.Parallel()
+	in, writer := newRecordingAuditInterceptor()
+	sent := false
+	writer.onInsert = func() { require.False(t, sent, "the row must be stored before the client sees the response") }
+	stream := &fakeServerStream{onSend: func() { sent = true }}
+	serve := in.Intercept(admitted(func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
+		return stream.Send(&v1pb.QueryResponse{})
+	}))
+	ctx := newAuditTestContext(&common.AuthContext{
+		Audit:     true,
+		Resources: []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace}},
+	})
+	require.NoError(t, serve(ctx, testSpec(v1connect.SQLServiceQueryProcedure), stream))
+	require.True(t, sent)
+	require.Len(t, writer.stored(), 1)
 }
 
 // auditOrderRecorder records the order of audit persistence ("audit") and
@@ -190,26 +209,73 @@ func (r *auditOrderRecorder) record(event string) {
 	r.events = append(r.events, event)
 }
 
-// auditRecorderConn is a connect.StreamingHandlerConn fake whose Send stands
-// in for the moment the response becomes observable to the client.
-type auditRecorderConn struct {
-	connect.StreamingHandlerConn
-	recorder *auditOrderRecorder
+// fakeServerStream is a transport that delivers request, when set, to each
+// Receive and keeps what is sent.
+type fakeServerStream struct {
+	connect.ServerStream
+	request proto.Message
+	sent    []any
+	// onSend runs when a response becomes observable to the client.
+	onSend func()
 }
 
-func (*auditRecorderConn) Spec() connect.Spec {
-	return connect.Spec{Procedure: v1connect.SQLServiceAdminExecuteProcedure}
-}
-
-func (*auditRecorderConn) Peer() connect.Peer { return connect.Peer{} }
-
-func (*auditRecorderConn) RequestHeader() http.Header { return http.Header{} }
-
-func (*auditRecorderConn) Receive(any) error { return nil }
-
-func (c *auditRecorderConn) Send(any) error {
-	c.recorder.record("send")
+func (s *fakeServerStream) Receive(msg any) error {
+	if s.request != nil {
+		if message, ok := msg.(proto.Message); ok {
+			proto.Merge(message, s.request)
+		}
+	}
 	return nil
+}
+
+func (s *fakeServerStream) Send(msg any) error {
+	if s.onSend != nil {
+		s.onSend()
+	}
+	s.sent = append(s.sent, msg)
+	return nil
+}
+
+// testSpec is the spec the generated code gives procedure. A procedure that
+// does not exist gets no schema.
+func testSpec(procedure string) connect.Spec {
+	spec := connect.Spec{Procedure: procedure, StreamType: connect.StreamTypeUnary}
+	name := protoreflect.FullName(strings.ReplaceAll(strings.TrimPrefix(procedure, "/"), "/", "."))
+	descriptor, err := protoregistry.GlobalFiles.FindDescriptorByName(name)
+	if err != nil {
+		return spec
+	}
+	if method, ok := descriptor.(protoreflect.MethodDescriptor); ok {
+		spec.Schema = method
+		if method.IsStreamingClient() && method.IsStreamingServer() {
+			spec.StreamType = connect.StreamTypeBidi
+		}
+	}
+	return spec
+}
+
+// unaryHandler is a service method whose request the test does not look at.
+type unaryHandler func(context.Context) (proto.Message, error)
+
+// callUnary serves procedure as a unary call behind interceptors, the first outermost, and
+// runs handler the way the generated code runs a service method.
+func callUnary(ctx context.Context, procedure string, request proto.Message, handler unaryHandler, interceptors ...connect.ServerInterceptor) error {
+	serve := func(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+		if err := stream.Receive(request.ProtoReflect().New().Interface()); err != nil {
+			return err
+		}
+		response, err := handler(ctx)
+		if err != nil {
+			return err
+		}
+		return stream.Send(response)
+	}
+	for _, interceptor := range slices.Backward(interceptors) {
+		serve = interceptor(serve)
+	}
+	spec := testSpec(procedure)
+	spec.StreamType = connect.StreamTypeUnary
+	return serve(ctx, spec, &fakeServerStream{request: request})
 }
 
 func TestLifecycleAuditResource(t *testing.T) {
@@ -279,17 +345,6 @@ func TestLifecycleAuditResource(t *testing.T) {
 
 const auditTestWorkspace = "ws-audit"
 
-// specRequest overrides a request's Spec so the interceptors see a full
-// procedure name — connect.NewRequest alone leaves it empty.
-type specRequest struct {
-	connect.AnyRequest
-	procedure string
-}
-
-func (r *specRequest) Spec() connect.Spec {
-	return connect.Spec{Procedure: r.procedure}
-}
-
 // auditLogWriterFunc adapts a function to audit.LogWriter.
 type auditLogWriterFunc func(context.Context, string, *storepb.AuditLog) error
 
@@ -337,10 +392,10 @@ func newRecordingAuditInterceptor() (*AuditInterceptor, *recordingLogWriter) {
 
 // admitted stands in for the ACL interceptor's admission, for a test that
 // runs the audit interceptor around a handler with no ACL between them.
-func admitted(handler connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+func admitted(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		setHandlerReached(ctx)
-		return handler(ctx, req)
+		return next(ctx, spec, stream)
 	}
 }
 
@@ -437,14 +492,10 @@ func TestAuditRowCarriesMCPDelegationProvenance(t *testing.T) {
 			Resources:      []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace}},
 			DelegatedGrant: grant,
 		}
-		next := func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
-			return connect.NewResponse(&v1pb.QueryResponse{}), nil
+		next := func(context.Context) (proto.Message, error) {
+			return &v1pb.QueryResponse{}, nil
 		}
-		req := &specRequest{
-			AnyRequest: connect.NewRequest(&v1pb.QueryRequest{Name: "instances/i/databases/d"}),
-			procedure:  "/bytebase.v1.SQLService/Query",
-		}
-		_, err := in.WrapUnary(admitted(next))(newAuditTestContext(authCtx), req)
+		err := callUnary(newAuditTestContext(authCtx), "/bytebase.v1.SQLService/Query", &v1pb.QueryRequest{Name: "instances/i/databases/d"}, next, in.Intercept, admitted)
 		require.NoError(t, err)
 	}
 
@@ -569,7 +620,7 @@ func TestAuditRowCarriesFederatedIdentity(t *testing.T) {
 			request:                 &v1pb.ExchangeTokenRequest{Email: "ci@workload.bytebase.com"},
 			method:                  v1connect.AuthServiceExchangeTokenProcedure,
 			handlerAuditWorkspaceID: auditTestWorkspace,
-			rerr:                    connect.NewError(connect.CodeUnauthenticated, errors.New("token validation failed")),
+			rerr:                    connect.NewError(connect.CodeUnauthenticated, "token validation failed"),
 		})
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
@@ -597,14 +648,10 @@ func TestAuditParentsDeduplicated(t *testing.T) {
 		},
 		DelegatedGrant: &common.DelegatedGrant{CorrelationID: "corr-dedup"},
 	}
-	next := func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
-		return connect.NewResponse(&v1pb.QueryResponse{}), nil
+	next := func(context.Context) (proto.Message, error) {
+		return &v1pb.QueryResponse{}, nil
 	}
-	req := &specRequest{
-		AnyRequest: connect.NewRequest(&v1pb.QueryRequest{Name: "instances/i/databases/d"}),
-		procedure:  "/bytebase.v1.SQLService/Query",
-	}
-	_, err := in.WrapUnary(admitted(next))(newAuditTestContext(authCtx), req)
+	err := callUnary(newAuditTestContext(authCtx), "/bytebase.v1.SQLService/Query", &v1pb.QueryRequest{Name: "instances/i/databases/d"}, next, in.Intercept, admitted)
 	require.NoError(t, err)
 
 	var parents []string
@@ -678,16 +725,16 @@ func TestAuditSinks(t *testing.T) {
 		{name: "audited validate-only refused by gate", audited: true, validateOnly: true, outcome: outcomeRefusedByGate, wantLine: true, wantWarning: true},
 	}
 
-	handler := func(outcome auditCallOutcome) connect.UnaryFunc {
-		return func(ctx context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
+	handler := func(outcome auditCallOutcome) unaryHandler {
+		return func(ctx context.Context) (proto.Message, error) {
 			switch outcome {
 			case outcomeRefusedInHandler:
 				common.SetPermissionDenied(ctx)
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
+				return nil, connect.NewError(connect.CodePermissionDenied, "permission denied")
 			case outcomeFailedInHandler:
-				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("setting is locked"))
+				return nil, connect.NewError(connect.CodeFailedPrecondition, "setting is locked")
 			case outcomeOK:
-				return connect.NewResponse(&v1pb.Setting{Name: "settings/AI"}), nil
+				return &v1pb.Setting{Name: "settings/AI"}, nil
 			default:
 				return nil, errors.Errorf("handler reached on outcome %d", outcome)
 			}
@@ -720,24 +767,22 @@ func TestAuditSinks(t *testing.T) {
 						MCPMethodClass: v1pb.MCPMethodClass_WRITE,
 					}
 					ctx := newAuditTestContext(authCtx)
-					var call connect.UnaryFunc
-					if chain == "public" {
-						call = in.WrapUnary(aclIn.WrapUnary(handler(tc.outcome)))
-					} else {
+					interceptors := []connect.ServerInterceptor{in.Intercept, aclIn.Intercept}
+					if chain == "internal" {
 						authCtx.DelegatedGrant = &common.DelegatedGrant{CorrelationID: name, Scope: "mcp:read-write"}
 						if tc.outcome == outcomeRefusedByGate {
 							authCtx.MCPMethodClass = v1pb.MCPMethodClass_FORBIDDEN
 						}
 						// The gate serves an MCP setting update only with the user's confirmation.
 						ctx = auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: procedure, Resource: settingName})
-						call = in.WrapUnary(gate.WrapUnary(aclIn.WrapUnary(handler(tc.outcome))))
+						interceptors = []connect.ServerInterceptor{in.Intercept, gate, aclIn.Intercept}
 					}
 					request := &v1pb.UpdateSettingRequest{
 						Setting:      &v1pb.Setting{Name: settingName},
 						ValidateOnly: tc.validateOnly,
 					}
 					before := len(lines())
-					_, err := call(ctx, &specRequest{AnyRequest: connect.NewRequest(request), procedure: procedure})
+					err := callUnary(ctx, procedure, request, handler(tc.outcome), interceptors...)
 					if tc.outcome == outcomeOK {
 						require.NoError(t, err)
 					} else {
@@ -795,12 +840,8 @@ func TestAuditStreamSurvivesAFailedInsert(t *testing.T) {
 	}
 	in.profile.RuntimeEnableAuditLogStdout.Store(true)
 
-	next := func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
-		return connect.NewResponse(&v1pb.QueryResponse{}), nil
-	}
-	req := &specRequest{
-		AnyRequest: connect.NewRequest(&v1pb.QueryRequest{Name: "instances/i/databases/d"}),
-		procedure:  "/bytebase.v1.SQLService/Query",
+	next := func(context.Context) (proto.Message, error) {
+		return &v1pb.QueryResponse{}, nil
 	}
 	authCtx := &common.AuthContext{
 		Audit: true,
@@ -809,7 +850,8 @@ func TestAuditStreamSurvivesAFailedInsert(t *testing.T) {
 			{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace},
 		},
 	}
-	_, err := in.WrapUnary(admitted(next))(newAuditTestContext(authCtx), req)
+	err := callUnary(newAuditTestContext(authCtx), "/bytebase.v1.SQLService/Query",
+		&v1pb.QueryRequest{Name: "instances/i/databases/d"}, next, in.Intercept, admitted)
 	require.NoError(t, err, "a failed audit insert must not fail the call")
 	require.Len(t, writer.stored(), 1, "the insert stops at the first failure")
 	require.Len(t, lines(), 2, "both lines are written, whatever the insert did")
@@ -860,17 +902,13 @@ func TestValidateOnlyAuditSkipAppliesOnlyToSuccess(t *testing.T) {
 			Resources:      []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace}},
 			DelegatedGrant: &common.DelegatedGrant{CorrelationID: correlationID},
 		}
-		next := func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
+		next := func(context.Context) (proto.Message, error) {
 			if rerr != nil {
 				return nil, rerr
 			}
-			return connect.NewResponse(&v1pb.Instance{Name: "instances/probe"}), nil
+			return &v1pb.Instance{Name: "instances/probe"}, nil
 		}
-		req := &specRequest{
-			AnyRequest: connect.NewRequest(request),
-			procedure:  "/bytebase.v1.InstanceService/UpdateDataSource",
-		}
-		_, err := in.WrapUnary(admitted(next))(newAuditTestContext(authCtx), req)
+		err := callUnary(newAuditTestContext(authCtx), "/bytebase.v1.InstanceService/UpdateDataSource", request, next, in.Intercept, admitted)
 		if rerr == nil {
 			require.NoError(t, err)
 		} else {
@@ -880,7 +918,7 @@ func TestValidateOnlyAuditSkipAppliesOnlyToSuccess(t *testing.T) {
 
 	t.Run("a denied validate-only call is recorded", func(t *testing.T) {
 		denial := connect.NewError(connect.CodePermissionDenied,
-			errors.New("permission denied for the data source"))
+			"permission denied for the data source")
 		invoke(t, "corr-validate-only-denied", retargetRequest(true), denial)
 
 		rows := rowsByCorrelation(captured.stored(), "corr-validate-only-denied")
@@ -922,7 +960,7 @@ func TestValidateOnlyAuditSkipAppliesOnlyToSuccess(t *testing.T) {
 		// host. It is also the bulk of what the change adds, since the
 		// instance form dials before every save.
 		failedDial := connect.NewError(connect.CodeInvalidArgument,
-			errors.New("failed to connect to attacker.example.com: connection refused"))
+			"failed to connect to attacker.example.com: connection refused")
 		invoke(t, "corr-validate-only-dial-failed", retargetRequest(true), failedDial)
 
 		rows := rowsByCorrelation(captured.stored(), "corr-validate-only-dial-failed")
@@ -932,7 +970,7 @@ func TestValidateOnlyAuditSkipAppliesOnlyToSuccess(t *testing.T) {
 	})
 
 	t.Run("a denied ordinary call is recorded", func(t *testing.T) {
-		denial := connect.NewError(connect.CodePermissionDenied, errors.New("denied"))
+		denial := connect.NewError(connect.CodePermissionDenied, "denied")
 		invoke(t, "corr-plain-denied", retargetRequest(false), denial)
 
 		rows := rowsByCorrelation(captured.stored(), "corr-plain-denied")

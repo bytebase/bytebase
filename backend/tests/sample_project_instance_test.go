@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -13,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/jackc/pgx/v5"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
@@ -69,14 +71,14 @@ func TestPrepareSampleProjectInstanceLifecycle(t *testing.T) {
 	ctx, fixture := newSampleProjectInstanceFixture(t, func() time.Time { return now }, "sample-lifecycle")
 	runner := samplerunner.NewRunner(fixture.manager)
 
-	prepared, err := fixture.service.PrepareSampleProjectInstance(ctx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+	prepared, err := fixture.service.PrepareSampleProjectInstance(ctx, &v1pb.PrepareSampleProjectInstanceRequest{
 		Parent: common.FormatProject(fixture.projectID),
-	}))
+	})
 	require.NoError(t, err)
-	require.Equal(t, "Sample Project Instance", prepared.Msg.Title)
-	require.Equal(t, v1pb.Engine_POSTGRES, prepared.Msg.Engine)
-	require.Equal(t, "environments/test", prepared.Msg.GetEnvironment())
-	require.False(t, prepared.Msg.Activation)
+	require.Equal(t, "Sample Project Instance", prepared.Title)
+	require.Equal(t, v1pb.Engine_POSTGRES, prepared.Engine)
+	require.Equal(t, "environments/test", prepared.GetEnvironment())
+	require.False(t, prepared.Activation)
 	activatedInstanceCount, err := fixture.store.GetActivatedInstanceCount(ctx, fixture.workspaceID)
 	require.NoError(t, err)
 	require.Zero(t, activatedInstanceCount)
@@ -85,7 +87,7 @@ func TestPrepareSampleProjectInstanceLifecycle(t *testing.T) {
 	allocation := fixture.allocation(ctx, t)
 	require.Equal(t, fixture.workspaceID, record.workspace)
 	require.Equal(t, fixture.projectID, record.project)
-	require.Equal(t, prepared.Msg.Name, common.FormatProjectInstance(record.project, record.instance))
+	require.Equal(t, prepared.Name, common.FormatProjectInstance(record.project, record.instance))
 	require.Equal(t, allocation.Database, record.database)
 	require.Equal(t, allocation.Role, record.role)
 	require.False(t, record.createdAt.IsZero())
@@ -104,11 +106,11 @@ func TestPrepareSampleProjectInstanceLifecycle(t *testing.T) {
 	require.NoError(t, fixture.target.sampleEmployeeCount(ctx, allocation, func(count int) bool { return count > 0 }))
 	fixture.target.assertSeededOwnershipAndDDL(ctx, t, allocation)
 
-	repeated, err := fixture.service.PrepareSampleProjectInstance(ctx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+	repeated, err := fixture.service.PrepareSampleProjectInstance(ctx, &v1pb.PrepareSampleProjectInstanceRequest{
 		Parent: common.FormatProject(fixture.projectID),
-	}))
+	})
 	require.NoError(t, err)
-	require.Equal(t, prepared.Msg.Name, repeated.Msg.Name)
+	require.Equal(t, prepared.Name, repeated.Name)
 	require.Equal(t, 1, fixture.sampleRecordCount(ctx, t))
 	require.True(t, fixture.target.databaseExists(ctx, allocation.Database))
 	require.True(t, fixture.target.roleExists(ctx, allocation.Role))
@@ -159,7 +161,7 @@ func TestPrepareSampleProjectInstanceLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, database)
 	require.False(t, database.Deleted)
-	_, err = fixture.service.UndeleteInstance(ctx, connect.NewRequest(&v1pb.UndeleteInstanceRequest{Name: prepared.Msg.Name}))
+	_, err = fixture.service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: prepared.Name})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	archived, err := fixture.store.GetInstance(ctx, &store.FindInstanceMessage{
 		Workspace:   fixture.workspaceID,
@@ -169,9 +171,9 @@ func TestPrepareSampleProjectInstanceLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, archived.Deleted)
 
-	_, err = fixture.service.PrepareSampleProjectInstance(ctx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+	_, err = fixture.service.PrepareSampleProjectInstance(ctx, &v1pb.PrepareSampleProjectInstanceRequest{
 		Parent: common.FormatProject(fixture.projectID),
-	}))
+	})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
 
@@ -229,9 +231,9 @@ func TestPrepareSampleProjectInstanceRejectsConsumedEntitlementAfterProjectDelet
 	_, err = fixture.store.GetDB().ExecContext(ctx, `UPDATE project SET deleted = TRUE WHERE workspace = $1 AND resource_id = $2`, fixture.workspaceID, fixture.projectID)
 	require.NoError(t, err)
 
-	_, err = fixture.service.PrepareSampleProjectInstance(ctx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+	_, err = fixture.service.PrepareSampleProjectInstance(ctx, &v1pb.PrepareSampleProjectInstanceRequest{
 		Parent: common.FormatProject(fixture.projectID),
-	}))
+	})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
 
@@ -245,25 +247,28 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 	t.Run("ACL denies callers without project permission", func(t *testing.T) {
 		iamManager := iam.NewManager(fixture.store, true)
 		aclInterceptor := apiv1.NewACLInterceptor(fixture.store, "", iamManager, fixture.profile)
-		injectIdentity := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-			return func(requestCtx context.Context, request connect.AnyRequest) (connect.AnyResponse, error) {
+		injectIdentity := func(next connect.ServerFunc) connect.ServerFunc {
+			return func(requestCtx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 				requestCtx = context.WithValue(requestCtx, common.WorkspaceIDContextKey, fixture.workspaceID)
 				requestCtx = context.WithValue(requestCtx, common.AuthContextKey, &common.AuthContext{
 					AuthMethod: common.AuthMethodIAM,
 					Permission: string(permission.InstancesCreate),
 				})
 				requestCtx = context.WithValue(requestCtx, common.UserContextKey, &store.UserMessage{Email: "denied@example.com"})
-				return next(requestCtx, request)
+				return next(requestCtx, spec, stream)
 			}
-		})
-		_, handler := v1connect.NewInstanceServiceHandler(fixture.service, connect.WithInterceptors(injectIdentity, aclInterceptor))
-		server := httptest.NewServer(handler)
+		}
+		connectServer := connect.NewServer(injectIdentity, aclInterceptor.Intercept)
+		v1connect.RegisterInstanceServiceHandler(connectServer, fixture.service)
+		mux := http.NewServeMux()
+		connecthttp.Mount(mux, connectServer)
+		server := httptest.NewServer(mux)
 		t.Cleanup(server.Close)
-		client := v1connect.NewInstanceServiceClient(server.Client(), server.URL)
+		client := v1connect.NewInstanceServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
 
-		_, err := client.PrepareSampleProjectInstance(context.Background(), connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+		_, err := client.PrepareSampleProjectInstance(context.Background(), &v1pb.PrepareSampleProjectInstanceRequest{
 			Parent: common.FormatProject(fixture.projectID),
-		}))
+		})
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		require.Zero(t, fixture.sampleRecordCount(ctx, t))
 	})
@@ -278,11 +283,11 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 		`, projectID, workspaceID)
 		require.NoError(t, err)
 		requestCtx := context.WithValue(ctx, common.WorkspaceIDContextKey, workspaceID)
-		prepared, err := fixture.service.PrepareSampleProjectInstance(requestCtx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+		prepared, err := fixture.service.PrepareSampleProjectInstance(requestCtx, &v1pb.PrepareSampleProjectInstanceRequest{
 			Parent: common.FormatProject(projectID),
-		}))
+		})
 		require.NoError(t, err)
-		require.Empty(t, prepared.Msg.GetEnvironment())
+		require.Empty(t, prepared.GetEnvironment())
 	})
 
 	concurrentCtx, concurrentProjectID := fixture.newWorkspaceProject(ctx, t, "concurrent")
@@ -294,9 +299,9 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 			wg.Go(func() {
 				requestCtx, cancel := context.WithTimeout(concurrentCtx, 15*time.Second)
 				defer cancel()
-				_, err := fixture.service.PrepareSampleProjectInstance(requestCtx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+				_, err := fixture.service.PrepareSampleProjectInstance(requestCtx, &v1pb.PrepareSampleProjectInstanceRequest{
 					Parent: common.FormatProject(concurrentProjectID),
-				}))
+				})
 				results <- err
 			})
 		}
@@ -315,9 +320,9 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 
 	t.Run("cross-project repeat is rejected", func(t *testing.T) {
 		otherProjectID := fixture.addProject(concurrentCtx, t, "sample-workspace-concurrent", "other")
-		_, err := fixture.service.PrepareSampleProjectInstance(concurrentCtx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+		_, err := fixture.service.PrepareSampleProjectInstance(concurrentCtx, &v1pb.PrepareSampleProjectInstanceRequest{
 			Parent: common.FormatProject(otherProjectID),
-		}))
+		})
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	})
 
@@ -341,9 +346,9 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 
 	t.Run("missing target resources are cleaned idempotently", func(t *testing.T) {
 		missingCtx, missingProjectID := fixture.newWorkspaceProject(ctx, t, "missing")
-		_, err := fixture.service.PrepareSampleProjectInstance(missingCtx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+		_, err := fixture.service.PrepareSampleProjectInstance(missingCtx, &v1pb.PrepareSampleProjectInstanceRequest{
 			Parent: common.FormatProject(missingProjectID),
-		}))
+		})
 		require.NoError(t, err)
 		record := fixture.sampleRecordFor(missingCtx, t, "sample-workspace-missing")
 		require.NoError(t, fixture.target.dropResources(missingCtx, testAllocation{
@@ -358,9 +363,9 @@ func TestPrepareSampleProjectInstanceAdditionalLifecycleCoverage(t *testing.T) {
 
 	t.Run("cleanup terminates role sessions outside the sample database", func(t *testing.T) {
 		sessionCtx, sessionProjectID := fixture.newWorkspaceProject(ctx, t, "external-session")
-		_, err := fixture.service.PrepareSampleProjectInstance(sessionCtx, connect.NewRequest(&v1pb.PrepareSampleProjectInstanceRequest{
+		_, err := fixture.service.PrepareSampleProjectInstance(sessionCtx, &v1pb.PrepareSampleProjectInstanceRequest{
 			Parent: common.FormatProject(sessionProjectID),
-		}))
+		})
 		require.NoError(t, err)
 		record := fixture.sampleRecordFor(sessionCtx, t, "sample-workspace-external-session")
 		allocation := testAllocation{

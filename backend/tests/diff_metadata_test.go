@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -28,22 +28,22 @@ func TestDiffMetadata(t *testing.T) {
 	database := ctl.createTestDatabase(ctx, t)
 
 	// Fetch the synced current metadata as the baseline for the target.
-	metadataResp, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, connect.NewRequest(&v1pb.GetDatabaseMetadataRequest{
+	metadataResp, err := ctl.databaseServiceClient.GetDatabaseMetadata(ctx, &v1pb.GetDatabaseMetadataRequest{
 		Name: database.Name + "/metadata",
-	}))
+	})
 	a.NoError(err)
-	currentMetadata := metadataResp.Msg
+	currentMetadata := metadataResp
 
 	// 0. A no-op target (the fetched metadata unchanged) must produce an empty
 	// diff. This pins the store→v1→store round-trip fidelity the reshape
 	// depends on: the source no longer passes through the v1 conversion, so
 	// any field the converter drops would surface here as spurious DDL.
-	noopResp, err := ctl.databaseServiceClient.DiffMetadata(ctx, connect.NewRequest(&v1pb.DiffMetadataRequest{
+	noopResp, err := ctl.databaseServiceClient.DiffMetadata(ctx, &v1pb.DiffMetadataRequest{
 		Name:           database.Name,
 		TargetMetadata: currentMetadata,
-	}))
+	})
 	a.NoError(err)
-	a.Empty(noopResp.Msg.Diff)
+	a.Empty(noopResp.Diff)
 
 	// Target = current schema plus one new table in the public schema.
 	targetMetadata, ok := proto.Clone(currentMetadata).(*v1pb.DatabaseMetadata)
@@ -64,21 +64,21 @@ func TestDiffMetadata(t *testing.T) {
 	})
 
 	// 1. The owner diffs the database's current schema against the target.
-	diffResp, err := ctl.databaseServiceClient.DiffMetadata(ctx, connect.NewRequest(&v1pb.DiffMetadataRequest{
+	diffResp, err := ctl.databaseServiceClient.DiffMetadata(ctx, &v1pb.DiffMetadataRequest{
 		Name:           database.Name,
 		TargetMetadata: targetMetadata,
-	}))
+	})
 	a.NoError(err)
-	a.Contains(diffResp.Msg.Diff, "CREATE TABLE")
-	a.Contains(diffResp.Msg.Diff, "t_diff")
+	a.Contains(diffResp.Diff, "CREATE TABLE")
+	a.Contains(diffResp.Diff, "t_diff")
 	// The one-table addition must not drag along spurious drops or alters.
-	a.NotContains(diffResp.Msg.Diff, "DROP")
-	a.NotContains(diffResp.Msg.Diff, "ALTER")
+	a.NotContains(diffResp.Diff, "DROP")
+	a.NotContains(diffResp.Diff, "ALTER")
 
 	// 2. Target metadata is required.
-	_, err = ctl.databaseServiceClient.DiffMetadata(ctx, connect.NewRequest(&v1pb.DiffMetadataRequest{
+	_, err = ctl.databaseServiceClient.DiffMetadata(ctx, &v1pb.DiffMetadataRequest{
 		Name: database.Name,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 
@@ -86,79 +86,79 @@ func TestDiffMetadata(t *testing.T) {
 	// without a project role is denied.
 	memberEmail := fmt.Sprintf("member-%s@example.com", generateRandomString("u"))
 	memberPassword := "1024bytebase"
-	memberUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	memberUser, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{
 			Email:    memberEmail,
 			Password: memberPassword,
 			Title:    "Member User",
 		},
-	}))
+	})
 	a.NoError(err)
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, memberUser.Msg.Workspace, fmt.Sprintf("user:%s", memberEmail), "roles/workspaceMember")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, memberUser.Workspace, fmt.Sprintf("user:%s", memberEmail), "roles/workspaceMember")
 	a.NoError(err)
 
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loginResp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    memberEmail,
 		Password: memberPassword,
-	}))
+	})
 	a.NoError(err)
-	ctl.authInterceptor.token = loginResp.Msg.Token
+	ctl.authInterceptor.token = loginResp.Token
 
-	_, err = ctl.databaseServiceClient.DiffMetadata(ctx, connect.NewRequest(&v1pb.DiffMetadataRequest{
+	_, err = ctl.databaseServiceClient.DiffMetadata(ctx, &v1pb.DiffMetadataRequest{
 		Name:           database.Name,
 		TargetMetadata: targetMetadata,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
 	// 4. Project viewer reads schemas but does not author changes: still
 	// denied with the grant boundary chosen for this permission.
 	ctl.authInterceptor.token = ownerToken
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	policy := policyResp.Msg
+	policy := policyResp
 	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
 		Role:    "roles/projectViewer",
 		Members: []string{fmt.Sprintf("user:%s", memberEmail)},
 	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: ctl.project.Name,
 		Policy:   policy,
-	}))
+	})
 	a.NoError(err)
 
-	ctl.authInterceptor.token = loginResp.Msg.Token
-	_, err = ctl.databaseServiceClient.DiffMetadata(ctx, connect.NewRequest(&v1pb.DiffMetadataRequest{
+	ctl.authInterceptor.token = loginResp.Token
+	_, err = ctl.databaseServiceClient.DiffMetadata(ctx, &v1pb.DiffMetadataRequest{
 		Name:           database.Name,
 		TargetMetadata: targetMetadata,
-	}))
+	})
 	a.Error(err)
 	a.Equal(connect.CodePermissionDenied, connect.CodeOf(err))
 
 	// 5. Project developer authors schema changes: the diff succeeds.
 	ctl.authInterceptor.token = ownerToken
-	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err = ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	policy = policyResp.Msg
+	policy = policyResp
 	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
 		Role:    "roles/projectDeveloper",
 		Members: []string{fmt.Sprintf("user:%s", memberEmail)},
 	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: ctl.project.Name,
 		Policy:   policy,
-	}))
+	})
 	a.NoError(err)
 
-	ctl.authInterceptor.token = loginResp.Msg.Token
-	developerDiffResp, err := ctl.databaseServiceClient.DiffMetadata(ctx, connect.NewRequest(&v1pb.DiffMetadataRequest{
+	ctl.authInterceptor.token = loginResp.Token
+	developerDiffResp, err := ctl.databaseServiceClient.DiffMetadata(ctx, &v1pb.DiffMetadataRequest{
 		Name:           database.Name,
 		TargetMetadata: targetMetadata,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(diffResp.Msg.Diff, developerDiffResp.Msg.Diff)
+	a.Equal(diffResp.Diff, developerDiffResp.Diff)
 }

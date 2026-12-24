@@ -2,16 +2,16 @@ package auth
 
 import (
 	"context"
-	"net/http"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -19,17 +19,12 @@ import (
 	"github.com/bytebase/bytebase/backend/store"
 )
 
-type fakeStreamConn struct {
-	connect.StreamingHandlerConn
-	header  http.Header
+type fakeServerStream struct {
+	connect.ServerStream
 	receive func() error
 }
 
-func (*fakeStreamConn) Spec() connect.Spec {
-	return connect.Spec{Procedure: v1connect.SQLServiceAdminExecuteProcedure}
-}
-func (c *fakeStreamConn) RequestHeader() http.Header { return c.header }
-func (c *fakeStreamConn) Receive(any) error          { return c.receive() }
+func (s *fakeServerStream) Receive(any) error { return s.receive() }
 
 func TestStreamRefusesMessagesAfterDeactivation(t *testing.T) {
 	const (
@@ -48,14 +43,13 @@ func TestStreamRefusesMessagesAfterDeactivation(t *testing.T) {
 	require.NoError(t, err)
 	token, err := GenerateAccessToken(user.Email, workspaceID, secret, time.Hour)
 	require.NoError(t, err)
-	conn := &fakeStreamConn{
-		header:  http.Header{"Authorization": {"Bearer " + token}},
-		receive: func() error { return nil },
-	}
+	conn := &fakeServerStream{receive: func() error { return nil }}
 
 	served := false
 	in := New(stores, secret, nil, nil, &config.Profile{})
-	err = in.WrapStreamingHandler(func(_ context.Context, stream connect.StreamingHandlerConn) error {
+	server := connect.NewServer(in.Intercept)
+	spec := connect.Spec{Procedure: v1connect.SQLServiceAdminExecuteProcedure, StreamType: connect.StreamTypeBidi}
+	server.Register(connect.Method{Spec: spec, Handler: func(_ context.Context, _ connect.Spec, stream connect.ServerStream) error {
 		served = true
 		require.NoError(t, stream.Receive(nil))
 		// The user is deactivated while the stream waits for the next message.
@@ -64,7 +58,10 @@ func TestStreamRefusesMessagesAfterDeactivation(t *testing.T) {
 			return err
 		}
 		return stream.Receive(nil)
-	})(ctx, conn)
+	}})
+	info := &connect.CallInfo{}
+	info.RequestHeader().Set("Authorization", "Bearer "+token)
+	err = server.Call(ctx, spec.Procedure, info, conn)
 	require.True(t, served)
 	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 	require.ErrorContains(t, err, "deactivated")
@@ -115,12 +112,11 @@ func TestLongLivedAccessToken(t *testing.T) {
 
 func TestStreamReceiveChecks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		conn := &fakeStreamConn{receive: func() error { return nil }}
-		stream := &authStreamingConn{
-			StreamingHandlerConn: conn,
-			tokenExpiry:          time.Now().Add(time.Hour),
-			checkUser:            func() error { return nil },
-		}
+		conn := &fakeServerStream{receive: func() error { return nil }}
+		tokenExpiry := time.Now().Add(time.Hour)
+		stream := &common.HookedStream{ServerStream: conn, OnReceive: func(any) error {
+			return checkStreamAccess(tokenExpiry, func() error { return nil })
+		}}
 		require.NoError(t, stream.Receive(nil))
 
 		// The token expires while Receive waits.

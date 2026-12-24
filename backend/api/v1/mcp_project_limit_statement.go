@@ -8,10 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"github.com/pkg/errors"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
 	pganalysis "github.com/bytebase/omni/pg/analysis"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -121,7 +122,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 	}
 	shared, err := s.store.InstancesHoldingDatabaseOutside(ctx, limit.workspace, []string{instance.ResourceID}, limit.projects)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if !shared[instance.ResourceID] {
 		return nil
@@ -140,7 +141,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		if database != nil && readsTables(spans) {
 			schema, err := s.store.GetDBSchemaSnapshot(ctx, limit.workspace, instance.ResourceID, database.DatabaseName)
 			if err != nil {
-				return connect.NewError(connect.CodeInternal, err)
+				return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 			}
 			if schema == nil {
 				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(database))
@@ -235,7 +236,7 @@ func (s *SQLService) readsAView(ctx context.Context, workspace string, instance 
 		}
 		schema, err := s.store.GetDBSchemaSnapshot(ctx, workspace, instance.ResourceID, database.DatabaseName)
 		if err != nil {
-			return false, connect.NewError(connect.CodeInternal, err)
+			return false, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		if schema == nil {
 			return true, nil

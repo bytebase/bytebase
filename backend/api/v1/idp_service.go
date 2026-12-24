@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -43,25 +43,25 @@ func NewIdentityProviderService(store *store.Store, licenseService *enterprise.L
 }
 
 // GetIdentityProvider gets an identity provider.
-func (s *IdentityProviderService) GetIdentityProvider(ctx context.Context, req *connect.Request[v1pb.GetIdentityProviderRequest]) (*connect.Response[v1pb.IdentityProvider], error) {
-	identityProviderMessage, err := s.getIdentityProviderMessage(ctx, req.Msg.Name)
+func (s *IdentityProviderService) GetIdentityProvider(ctx context.Context, req *v1pb.GetIdentityProviderRequest) (*v1pb.IdentityProvider, error) {
+	identityProviderMessage, err := s.getIdentityProviderMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
 	identityProvider := convertToIdentityProvider(identityProviderMessage)
-	return connect.NewResponse(identityProvider), nil
+	return identityProvider, nil
 }
 
 // ListIdentityProviders lists the identity providers of the parent workspace.
-func (s *IdentityProviderService) ListIdentityProviders(ctx context.Context, req *connect.Request[v1pb.ListIdentityProvidersRequest]) (*connect.Response[v1pb.ListIdentityProvidersResponse], error) {
-	workspaceID, err := common.GetWorkspaceID(req.Msg.Parent)
+func (s *IdentityProviderService) ListIdentityProviders(ctx context.Context, req *v1pb.ListIdentityProvidersRequest) (*v1pb.ListIdentityProvidersResponse, error) {
+	workspaceID, err := common.GetWorkspaceID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	// The permission was checked against the credential's workspace, so that is
 	// the only workspace this request may name.
 	if workspaceID != common.GetWorkspaceIDFromContext(ctx) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("cannot list the identity providers of another workspace"))
+		return nil, connect.NewError(connect.CodePermissionDenied, "cannot list the identity providers of another workspace")
 	}
 
 	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
@@ -74,18 +74,18 @@ func (s *IdentityProviderService) ListIdentityProviders(ctx context.Context, req
 		identityProvider := convertToIdentityProvider(identityProviderMessage)
 		response.IdentityProviders = append(response.IdentityProviders, identityProvider)
 	}
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 // CreateIdentityProvider creates an identity provider.
-func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, req *connect.Request[v1pb.CreateIdentityProviderRequest]) (*connect.Response[v1pb.IdentityProvider], error) {
+func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, req *v1pb.CreateIdentityProviderRequest) (*v1pb.IdentityProvider, error) {
 	if s.profile.SaaS {
 		return nil, workspaceSSOUnavailable()
 	}
-	if req.Msg.IdentityProvider == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("identity provider must be set"))
+	if req.IdentityProvider == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "identity provider must be set")
 	}
-	idp := req.Msg.IdentityProvider
+	idp := req.IdentityProvider
 	if err := s.checkFeatureAvailable(ctx, storepb.IdentityProviderType(idp.Type), idp.Domain, idp.Config.GetOauth2Config()); err != nil {
 		return nil, err
 	}
@@ -94,58 +94,58 @@ func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, re
 		return nil, err
 	}
 
-	if !common.IsValidResourceID(req.Msg.IdentityProviderId) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid identity provider ID %v", req.Msg.IdentityProviderId))
+	if !common.IsValidResourceID(req.IdentityProviderId) {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid identity provider ID %v", req.IdentityProviderId)
 	}
-	if strings.ToLower(req.Msg.IdentityProvider.Domain) != req.Msg.IdentityProvider.Domain {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("domain name must use lower-case"))
+	if strings.ToLower(req.IdentityProvider.Domain) != req.IdentityProvider.Domain {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "domain name must use lower-case")
 	}
-	if err := validIdentityProviderConfig(req.Msg.IdentityProvider.Type, req.Msg.IdentityProvider.Config); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	if err := validIdentityProviderConfig(req.IdentityProvider.Type, req.IdentityProvider.Config); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 	identityProviderMessage := &store.IdentityProviderMessage{
 		Workspace:  common.GetWorkspaceIDFromContext(ctx),
-		ResourceID: req.Msg.IdentityProviderId,
-		Title:      req.Msg.IdentityProvider.Title,
-		Domain:     req.Msg.IdentityProvider.Domain,
-		Type:       storepb.IdentityProviderType(req.Msg.IdentityProvider.Type),
-		Config:     convertIdentityProviderConfigToStore(req.Msg.IdentityProvider.GetConfig()),
+		ResourceID: req.IdentityProviderId,
+		Title:      req.IdentityProvider.Title,
+		Domain:     req.IdentityProvider.Domain,
+		Type:       storepb.IdentityProviderType(req.IdentityProvider.Type),
+		Config:     convertIdentityProviderConfigToStore(req.IdentityProvider.GetConfig()),
 	}
-	if req.Msg.ValidateOnly {
+	if req.ValidateOnly {
 		identityProvider := convertToIdentityProvider(identityProviderMessage)
-		return connect.NewResponse(identityProvider), nil
+		return identityProvider, nil
 	}
 
 	identityProviderMessage, err := s.store.CreateIdentityProvider(ctx, identityProviderMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("identity provider ID %q already exists", req.Msg.IdentityProviderId))
+			return nil, connect.Errorf(connect.CodeAlreadyExists, "identity provider ID %q already exists", req.IdentityProviderId)
 		}
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create identity provider"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create identity provider: %v", err).WithCause(err)
 	}
 	identityProvider := convertToIdentityProvider(identityProviderMessage)
-	return connect.NewResponse(identityProvider), nil
+	return identityProvider, nil
 }
 
 // UpdateIdentityProvider updates an identity provider.
-func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, req *connect.Request[v1pb.UpdateIdentityProviderRequest]) (*connect.Response[v1pb.IdentityProvider], error) {
-	if req.Msg.IdentityProvider == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("identity provider must be set"))
+func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, req *v1pb.UpdateIdentityProviderRequest) (*v1pb.IdentityProvider, error) {
+	if req.IdentityProvider == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "identity provider must be set")
 	}
-	if req.Msg.UpdateMask == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("update_mask must be set"))
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
 	}
-	identityProviderMessage, err := s.getIdentityProviderMessage(ctx, req.Msg.IdentityProvider.Name)
+	identityProviderMessage, err := s.getIdentityProviderMessage(ctx, req.IdentityProvider.Name)
 	if err != nil {
-		if req.Msg.AllowMissing && connect.CodeOf(err) == connect.CodeNotFound {
-			id, err := common.GetIdentityProviderID(req.Msg.IdentityProvider.Name)
+		if req.AllowMissing && connect.CodeOf(err) == connect.CodeNotFound {
+			id, err := common.GetIdentityProviderID(req.IdentityProvider.Name)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
-			return s.CreateIdentityProvider(ctx, connect.NewRequest(&v1pb.CreateIdentityProviderRequest{
+			return s.CreateIdentityProvider(ctx, &v1pb.CreateIdentityProviderRequest{
 				IdentityProviderId: id,
-				IdentityProvider:   req.Msg.IdentityProvider,
-			}))
+				IdentityProvider:   req.IdentityProvider,
+			})
 		}
 		return nil, err
 	}
@@ -156,41 +156,41 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 	patch := &store.UpdateIdentityProviderMessage{
 		ResourceID: identityProviderMessage.ResourceID,
 	}
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "title":
-			patch.Title = &req.Msg.IdentityProvider.Title
+			patch.Title = &req.IdentityProvider.Title
 		case "domain":
-			if strings.ToLower(req.Msg.IdentityProvider.Domain) != req.Msg.IdentityProvider.Domain {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("domain name must use lower-case"))
+			if strings.ToLower(req.IdentityProvider.Domain) != req.IdentityProvider.Domain {
+				return nil, connect.NewError(connect.CodeInvalidArgument, "domain name must use lower-case")
 			}
-			domain = req.Msg.IdentityProvider.Domain
+			domain = req.IdentityProvider.Domain
 			patch.Domain = &domain
 		case "config":
-			endpoints = req.Msg.IdentityProvider.Config.GetOauth2Config()
+			endpoints = req.IdentityProvider.Config.GetOauth2Config()
 		default:
 		}
 	}
 	if err := s.checkFeatureAvailable(ctx, identityProviderMessage.Type, domain, endpoints); err != nil {
 		return nil, err
 	}
-	if slices.Contains(req.Msg.UpdateMask.Paths, "config") {
-		if err := validIdentityProviderConfig(v1pb.IdentityProviderType(identityProviderMessage.Type), req.Msg.IdentityProvider.Config); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	if slices.Contains(req.UpdateMask.Paths, "config") {
+		if err := validIdentityProviderConfig(v1pb.IdentityProviderType(identityProviderMessage.Type), req.IdentityProvider.Config); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
-		patch.Config = convertIdentityProviderConfigToStore(req.Msg.IdentityProvider.Config)
+		patch.Config = convertIdentityProviderConfigToStore(req.IdentityProvider.Config)
 		// Don't update client secret if it's empty string.
 		switch identityProviderMessage.Type {
 		case storepb.IdentityProviderType_OAUTH2:
-			if req.Msg.IdentityProvider.Config.GetOauth2Config().ClientSecret == "" {
+			if req.IdentityProvider.Config.GetOauth2Config().ClientSecret == "" {
 				patch.Config.GetOauth2Config().ClientSecret = identityProviderMessage.Config.GetOauth2Config().ClientSecret
 			}
 		case storepb.IdentityProviderType_OIDC:
-			if req.Msg.IdentityProvider.Config.GetOidcConfig().ClientSecret == "" {
+			if req.IdentityProvider.Config.GetOidcConfig().ClientSecret == "" {
 				patch.Config.GetOidcConfig().ClientSecret = identityProviderMessage.Config.GetOidcConfig().ClientSecret
 			}
 		case storepb.IdentityProviderType_LDAP:
-			if req.Msg.IdentityProvider.Config.GetLdapConfig().BindPassword == "" {
+			if req.IdentityProvider.Config.GetLdapConfig().BindPassword == "" {
 				patch.Config.GetLdapConfig().BindPassword = identityProviderMessage.Config.GetLdapConfig().BindPassword
 			}
 		default:
@@ -199,23 +199,23 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 
 	identityProviderMessage, err = s.store.UpdateIdentityProvider(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	identityProvider := convertToIdentityProvider(identityProviderMessage)
-	return connect.NewResponse(identityProvider), nil
+	return identityProvider, nil
 }
 
 // DeleteIdentityProvider deletes an identity provider.
-func (s *IdentityProviderService) DeleteIdentityProvider(ctx context.Context, req *connect.Request[v1pb.DeleteIdentityProviderRequest]) (*connect.Response[emptypb.Empty], error) {
-	identityProvider, err := s.getIdentityProviderMessage(ctx, req.Msg.Name)
+func (s *IdentityProviderService) DeleteIdentityProvider(ctx context.Context, req *v1pb.DeleteIdentityProviderRequest) (*emptypb.Empty, error) {
+	identityProvider, err := s.getIdentityProviderMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
 	}
 
 	if err := s.store.DeleteIdentityProvider(ctx, identityProvider.ResourceID); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 func identityProviderFeature(kind storepb.IdentityProviderType, domain string) v1pb.PlanFeature {
@@ -259,7 +259,7 @@ func supportsCustomSSO(ctx context.Context, licenses *enterprise.LicenseService,
 	}
 	policy, err := licenses.FeaturePolicy(ctx, workspaceID)
 	if err != nil {
-		return false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	const feature = v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO
 	return policy.HasFeature(feature) || policy.MinimumPlan(feature) != v1pb.PlanType_PLAN_TYPE_UNSPECIFIED, nil
@@ -275,13 +275,13 @@ func checkSSOAccess(ctx context.Context, licenses *enterprise.LicenseService, wo
 		return err
 	}
 	if !custom && !builtIn {
-		return connect.NewError(connect.CodePermissionDenied, errors.New("custom identity providers are unavailable in this workspace"))
+		return connect.NewError(connect.CodePermissionDenied, "custom identity providers are unavailable in this workspace")
 	}
 	return nil
 }
 
 func workspaceSSOUnavailable() error {
-	return connect.NewError(connect.CodePermissionDenied, errors.New("workspace identity providers are not available in SaaS mode"))
+	return connect.NewError(connect.CodePermissionDenied, "workspace identity providers are not available in SaaS mode")
 }
 
 func listAvailableIdentityProviders(ctx context.Context, stores *store.Store, licenses *enterprise.LicenseService, saas bool, workspaceID string) ([]*store.IdentityProviderMessage, error) {
@@ -294,7 +294,7 @@ func listAvailableIdentityProviders(ctx context.Context, stores *store.Store, li
 	}
 	providers, err := stores.ListIdentityProviders(ctx, find)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if len(providers) == 0 {
 		return providers, nil
@@ -320,13 +320,13 @@ func (s *IdentityProviderService) checkFeatureAvailable(ctx context.Context, kin
 }
 
 // TestIdentityProvider tests an identity provider connection.
-func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req *connect.Request[v1pb.TestIdentityProviderRequest]) (*connect.Response[v1pb.TestIdentityProviderResponse], error) {
+func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req *v1pb.TestIdentityProviderRequest) (*v1pb.TestIdentityProviderResponse, error) {
 	if s.profile.SaaS {
 		return nil, workspaceSSOUnavailable()
 	}
-	identityProvider := req.Msg.IdentityProvider
+	identityProvider := req.IdentityProvider
 	if identityProvider == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("identity provider not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "identity provider not found")
 	}
 	builtIn := builtInSSO(storepb.IdentityProviderType(identityProvider.Type), identityProvider.Domain, identityProvider.Config.GetOauth2Config())
 	if err := checkSSOAccess(ctx, s.licenseService, common.GetWorkspaceIDFromContext(ctx), builtIn); err != nil {
@@ -347,28 +347,28 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 				return nil, err
 			}
 			if storedIdentityProvider == nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("identity provider %s not found", identityProvider.Name))
+				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
 			}
 			identityProvider.Config.GetOauth2Config().ClientSecret = storedIdentityProvider.Config.GetOauth2Config().ClientSecret
 		}
-		oauth2Context := req.Msg.GetOauth2Context()
+		oauth2Context := req.GetOauth2Context()
 		if oauth2Context == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing OAuth2 context"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing OAuth2 context")
 		}
 		identityProviderConfig := convertIdentityProviderConfigToStore(identityProvider.Config)
 		oauth2IdentityProvider, err := oauth2.NewIdentityProvider(identityProviderConfig.GetOauth2Config())
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to new oauth2 identity provider"))
+			return nil, connect.NewError(connect.CodeInternal, "failed to new oauth2 identity provider")
 		}
 
 		redirectURL := fmt.Sprintf("%s/oauth/callback", externalURL)
 		token, err := oauth2IdentityProvider.ExchangeToken(ctx, redirectURL, oauth2Context.Code)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to exchange access token, error: %s", err.Error()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to exchange access token, error: %s", err.Error())
 		}
 		userInfo, claims, err := oauth2IdentityProvider.UserInfo(token)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to get user info, error: %s", err.Error()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get user info, error: %s", err.Error())
 		}
 
 		claimsMap := make(map[string]string)
@@ -387,39 +387,39 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 				userInfoMap["phone"] = userInfo.Phone
 			}
 		}
-		return connect.NewResponse(&v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}), nil
+		return &v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}, nil
 	case v1pb.IdentityProviderType_OIDC:
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOidcConfig().ClientSecret == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find identity provider, error: %s", err.Error()))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to find identity provider, error: %s", err.Error())
 			}
 			if storedIdentityProvider == nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("identity provider %s not found", identityProvider.Name))
+				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
 			}
 			identityProvider.Config.GetOidcConfig().ClientSecret = storedIdentityProvider.Config.GetOidcConfig().ClientSecret
 		}
 
-		oidcContext := req.Msg.GetOidcContext()
+		oidcContext := req.GetOidcContext()
 		if oidcContext == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing OIDC context"))
+			return nil, connect.NewError(connect.CodeInvalidArgument, "missing OIDC context")
 		}
 
 		identityProviderConfig := convertIdentityProviderConfigToStore(identityProvider.Config)
 		oidcIdentityProvider, err := oidc.NewIdentityProvider(ctx, identityProviderConfig.GetOidcConfig())
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create new OIDC identity provider"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to create new OIDC identity provider: %v", err).WithCause(err)
 		}
 
 		redirectURL := fmt.Sprintf("%s/oidc/callback", externalURL)
 		token, err := oidcIdentityProvider.ExchangeToken(ctx, redirectURL, oidcContext.Code)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to exchange access token, error: %s", err.Error()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to exchange access token, error: %s", err.Error())
 		}
 		userInfo, claims, err := oidcIdentityProvider.UserInfo(ctx, token, "")
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to get user info, error: %s", err.Error()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get user info, error: %s", err.Error())
 		}
 
 		claimsMap := make(map[string]string)
@@ -441,16 +441,16 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 				userInfoMap["groups"] = fmt.Sprintf("%v", userInfo.Groups)
 			}
 		}
-		return connect.NewResponse(&v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}), nil
+		return &v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}, nil
 	case v1pb.IdentityProviderType_LDAP:
 		// Retrieve bind password from stored identity provider if not provided.
 		if identityProvider.Config.GetLdapConfig().BindPassword == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to find identity provider, error: %s", err.Error()))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to find identity provider, error: %s", err.Error())
 			}
 			if storedIdentityProvider == nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Errorf("identity provider %s not found", identityProvider.Name))
+				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
 			}
 			identityProvider.Config.GetLdapConfig().BindPassword = storedIdentityProvider.Config.GetLdapConfig().BindPassword
 		}
@@ -469,19 +469,19 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			},
 		)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create new LDAP identity provider"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to create new LDAP identity provider: %v", err).WithCause(err)
 		}
 
 		// With user credentials, run the full sign-in flow (search with the user
 		// filter, bind as the matched user, read attributes) so the base DN, user
 		// filter, and field mapping are actually verified.
-		if ldapContext := req.Msg.GetLdapContext(); ldapContext != nil {
+		if ldapContext := req.GetLdapContext(); ldapContext != nil {
 			if ldapContext.Username == "" || ldapContext.Password == "" {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("username and password are required to test LDAP sign-in"))
+				return nil, connect.NewError(connect.CodeInvalidArgument, "username and password are required to test LDAP sign-in")
 			}
 			userInfo, attributes, err := ldapIdentityProvider.TestAuthenticate(ldapContext.Username, ldapContext.Password)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to test sign-in, error: %s", err.Error()))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to test sign-in, error: %s", err.Error())
 			}
 			userInfoMap := make(map[string]string)
 			if userInfo.Identifier != "" {
@@ -493,19 +493,19 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			if userInfo.Phone != "" {
 				userInfoMap["phone"] = userInfo.Phone
 			}
-			return connect.NewResponse(&v1pb.TestIdentityProviderResponse{Claims: attributes, UserInfo: userInfoMap}), nil
+			return &v1pb.TestIdentityProviderResponse{Claims: attributes, UserInfo: userInfoMap}, nil
 		}
 
 		// Without credentials, only connectivity and the service-account bind can
 		// be verified.
 		conn, err := ldapIdentityProvider.Connect()
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("failed to test connection, error: %s", err.Error()))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to test connection, error: %s", err.Error())
 		}
 		_ = conn.Close()
-		return connect.NewResponse(&v1pb.TestIdentityProviderResponse{Claims: make(map[string]string)}), nil
+		return &v1pb.TestIdentityProviderResponse{Claims: make(map[string]string)}, nil
 	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("identity provider type %s not supported", identityProvider.Type.String()))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "identity provider type %s not supported", identityProvider.Type.String())
 	}
 }
 
@@ -515,7 +515,7 @@ func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context
 	}
 	identityProviderID, err := common.GetIdentityProviderID(name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	wsID := common.GetWorkspaceIDFromContext(ctx)
@@ -524,10 +524,10 @@ func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context
 		ResourceID: &identityProviderID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if identityProvider == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("identity provider %q not found", name))
+		return nil, connect.Errorf(connect.CodeNotFound, "identity provider %q not found", name)
 	}
 	if err := checkStoredSSO(ctx, s.licenseService, identityProvider); err != nil {
 		return nil, err

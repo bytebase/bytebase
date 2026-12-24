@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pquerna/otp/totp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -34,7 +34,7 @@ func TestReadPathHidesTheWebhookURL(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 
 	project := ctl.createTestProject(ctx, t, "webhook-redaction")
-	added, err := ctl.projectServiceClient.AddWebhook(ctx, connect.NewRequest(&v1pb.AddWebhookRequest{
+	added, err := ctl.projectServiceClient.AddWebhook(ctx, &v1pb.AddWebhookRequest{
 		Project: project.Name,
 		Webhook: &v1pb.Webhook{
 			Type:              v1pb.WebhookType_SLACK,
@@ -42,44 +42,44 @@ func TestReadPathHidesTheWebhookURL(t *testing.T) {
 			Url:               slackWebhookURL,
 			NotificationTypes: []v1pb.Activity_Type{v1pb.Activity_ISSUE_CREATED},
 		},
-	}))
+	})
 	a.NoError(err)
-	a.Len(added.Msg.Webhooks, 1)
+	a.Len(added.Webhooks, 1)
 
 	// The write RPC's own response goes through the same converter. The caller
 	// supplied the URL, so losing it costs nothing, and keeping the rule in one
 	// place is what stops a read from finding a way around it.
-	a.Empty(added.Msg.Webhooks[0].Url)
+	a.Empty(added.Webhooks[0].Url)
 
-	get, err := ctl.projectServiceClient.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{Name: project.Name}))
+	get, err := ctl.projectServiceClient.GetProject(ctx, &v1pb.GetProjectRequest{Name: project.Name})
 	a.NoError(err)
-	list, err := ctl.projectServiceClient.ListProjects(ctx, connect.NewRequest(&v1pb.ListProjectsRequest{}))
+	list, err := ctl.projectServiceClient.ListProjects(ctx, &v1pb.ListProjectsRequest{})
 	a.NoError(err)
-	batch, err := ctl.projectServiceClient.BatchGetProjects(ctx, connect.NewRequest(&v1pb.BatchGetProjectsRequest{
+	batch, err := ctl.projectServiceClient.BatchGetProjects(ctx, &v1pb.BatchGetProjectsRequest{
 		Names: []string{project.Name},
-	}))
+	})
 	a.NoError(err)
-	search, err := ctl.projectServiceClient.SearchProjects(ctx, connect.NewRequest(&v1pb.SearchProjectsRequest{}))
+	search, err := ctl.projectServiceClient.SearchProjects(ctx, &v1pb.SearchProjectsRequest{})
 	a.NoError(err)
 
 	// A client that reads a project and writes it straight back sends the URL it
 	// never received, which has to be refused rather than saved over a working
 	// webhook. The validator is what refuses it, and this is the RPC that has
 	// to still be calling the validator.
-	readBack, err := ctl.projectServiceClient.GetProject(ctx, connect.NewRequest(&v1pb.GetProjectRequest{Name: project.Name}))
+	readBack, err := ctl.projectServiceClient.GetProject(ctx, &v1pb.GetProjectRequest{Name: project.Name})
 	a.NoError(err)
-	_, err = ctl.projectServiceClient.UpdateWebhook(ctx, connect.NewRequest(&v1pb.UpdateWebhookRequest{
-		Webhook:    readBack.Msg.Webhooks[0],
+	_, err = ctl.projectServiceClient.UpdateWebhook(ctx, &v1pb.UpdateWebhookRequest{
+		Webhook:    readBack.Webhooks[0],
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"url"}},
-	}))
+	})
 	a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err),
 		"writing the read-back webhook back must be refused, not saved")
 
 	read := map[string][]*v1pb.Project{
-		"GetProject":       {get.Msg},
-		"ListProjects":     list.Msg.Projects,
-		"BatchGetProjects": batch.Msg.Projects,
-		"SearchProjects":   search.Msg.Projects,
+		"GetProject":       {get},
+		"ListProjects":     list.Projects,
+		"BatchGetProjects": batch.Projects,
+		"SearchProjects":   search.Projects,
 	}
 	for rpc, projects := range read {
 		var found bool
@@ -111,43 +111,43 @@ func TestEnrollmentSecretsLiveOnlyInTheMintingResponses(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 
 	userName := common.FormatUserEmail("demo@example.com")
-	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
-	a.NotEmpty(minted.Msg.OtpSecret, "the minting response is the only place the console can read the TOTP seed")
-	a.NotEmpty(minted.Msg.RecoveryCodes, "and the only place it can read the recovery codes")
-	a.NotNil(minted.Msg.ExpireTime, "the countdown needs to know when the window closes")
+	a.NotEmpty(minted.OtpSecret, "the minting response is the only place the console can read the TOTP seed")
+	a.NotEmpty(minted.RecoveryCodes, "and the only place it can read the recovery codes")
+	a.NotNil(minted.ExpireTime, "the countdown needs to know when the window closes")
 
 	// The enrollment completes against the seed the console was handed, which
 	// is what makes it safe for the reads to carry nothing.
-	otp, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+	otp, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+	_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 		Name:           userName,
 		OtpCode:        otp,
 		Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: "1024bytebase"}},
-		PendingVersion: minted.Msg.PendingVersion,
-	}))
+		PendingVersion: minted.PendingVersion,
+	})
 	a.NoError(err)
 
 	// A fresh code, not a replay of EnableMFA's: promotion is the moment MFA
 	// starts gating logins, and the download screen in between outlives one
 	// ~30s TOTP window.
-	confirmOTP, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+	confirmOTP, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 	a.NoError(err)
-	confirmed, err := ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	confirmed, err := ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		OtpCode:        confirmOTP,
 		Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: "1024bytebase"}},
-		PendingVersion: minted.Msg.PendingVersion,
-	}))
+		PendingVersion: minted.PendingVersion,
+	})
 	a.NoError(err)
-	a.True(confirmed.Msg.MfaEnabled, "confirming the codes is what makes the factor live")
+	a.True(confirmed.MfaEnabled, "confirming the codes is what makes the factor live")
 
-	current, err := ctl.userServiceClient.GetCurrentUser(ctx, connect.NewRequest(&emptypb.Empty{}))
+	current, err := ctl.userServiceClient.GetCurrentUser(ctx, &emptypb.Empty{})
 	a.NoError(err)
-	a.True(current.Msg.MfaEnabled, "the read still reports that a factor exists")
+	a.True(current.MfaEnabled, "the read still reports that a factor exists")
 }
 
 // TestMCPServesTheReadsTheRedactionFreed is the regression this batch exists to
@@ -166,14 +166,14 @@ func TestMCPServesTheReadsTheRedactionFreed(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	project, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	project, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: "mcp-freed-reads",
 		Project:   &v1pb.Project{Title: "MCP freed reads"},
-	}))
+	})
 	a.NoError(err)
-	projectName := project.Msg.Name
+	projectName := project.Name
 
-	_, err = ctl.projectServiceClient.AddWebhook(ctx, connect.NewRequest(&v1pb.AddWebhookRequest{
+	_, err = ctl.projectServiceClient.AddWebhook(ctx, &v1pb.AddWebhookRequest{
 		Project: projectName,
 		Webhook: &v1pb.Webhook{
 			Type:              v1pb.WebhookType_SLACK,
@@ -181,12 +181,12 @@ func TestMCPServesTheReadsTheRedactionFreed(t *testing.T) {
 			Url:               slackWebhookURL,
 			NotificationTypes: []v1pb.Activity_Type{v1pb.Activity_ISSUE_CREATED},
 		},
-	}))
+	})
 	a.NoError(err)
 
-	_, err = ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+	_, err = ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 		Name: common.FormatUserEmail("demo@example.com"),
-	}))
+	})
 	a.NoError(err)
 
 	// The two instance reads need something to read. A PostgreSQL instance is
@@ -196,7 +196,7 @@ func TestMCPServesTheReadsTheRedactionFreed(t *testing.T) {
 	// real server output in the converter's own test. What these two rows are
 	// for is the classification — the reads are served at all.
 	pgContainer := sharedPgTarget(t)
-	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instance, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: "mcp-freed-instance",
 		Instance: &v1pb.Instance{
 			SyncDatabases: &v1pb.SyncDatabases{},
@@ -206,9 +206,9 @@ func TestMCPServesTheReadsTheRedactionFreed(t *testing.T) {
 			Activation:    true,
 			DataSources:   []*v1pb.DataSource{pgContainer.adminDataSource()},
 		},
-	}))
+	})
 	a.NoError(err)
-	instanceName := instance.Msg.Name
+	instanceName := instance.Name
 
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
@@ -297,34 +297,34 @@ func TestMFAReplacementPromotesTheNewAuthenticator(t *testing.T) {
 			a.NoError(err)
 			return &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_OtpCode{OtpCode: live}}
 		}
-		minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+		minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 			Name: userName,
-		}))
+		})
 		a.NoError(err)
-		otp, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+		otp, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 		a.NoError(err)
-		_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+		_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 			Name:           userName,
 			OtpCode:        otp,
 			Credential:     proof(),
-			PendingVersion: minted.Msg.PendingVersion,
-		}))
+			PendingVersion: minted.PendingVersion,
+		})
 		a.NoError(err)
 		confirm := &v1pb.ConfirmRecoveryCodesRequest{
 			Name:           userName,
 			Credential:     proof(),
-			PendingVersion: minted.Msg.PendingVersion,
+			PendingVersion: minted.PendingVersion,
 		}
 		if liveSecret == "" {
 			// Only a first-time enrollment re-proves the new device here; a
 			// replacement is proven with the factor it is replacing.
-			confirmOTP, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+			confirmOTP, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 			a.NoError(err)
 			confirm.OtpCode = confirmOTP
 		}
-		_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(confirm))
+		_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, confirm)
 		a.NoError(err)
-		return minted.Msg.OtpSecret
+		return minted.OtpSecret
 	}
 
 	firstSecret := enroll("")
@@ -338,22 +338,22 @@ func TestMFAReplacementPromotesTheNewAuthenticator(t *testing.T) {
 	ctl.authInterceptor.token = ""
 	defer func() { ctl.authInterceptor.token = adminToken }()
 
-	mfaStart, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	mfaStart, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    "demo@example.com",
 		Password: "1024bytebase",
-	}))
+	})
 	a.NoError(err)
-	mfaTempToken := mfaStart.Msg.GetMfaTempToken()
+	mfaTempToken := mfaStart.GetMfaTempToken()
 	a.NotEmpty(mfaTempToken, "the account must still require a second factor")
 
 	otp, err := totp.GenerateCode(replacementSecret, time.Now())
 	a.NoError(err)
-	loggedIn, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loggedIn, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		OtpCode:      &otp,
 		MfaTempToken: &mfaTempToken,
-	}))
+	})
 	a.NoError(err, "a code from the newly enrolled authenticator must be accepted")
-	a.NotEmpty(loggedIn.Msg.Token)
+	a.NotEmpty(loggedIn.Token)
 }
 
 // TestSupersededPendingStateIsRefused covers two flows racing for the one
@@ -369,51 +369,51 @@ func TestSupersededPendingStateIsRefused(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 
 	userName := common.FormatUserEmail("demo@example.com")
-	enrolled, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+	enrolled, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
-	otp, err := totp.GenerateCode(enrolled.Msg.OtpSecret, time.Now())
+	otp, err := totp.GenerateCode(enrolled.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+	_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 		Name:           userName,
 		OtpCode:        otp,
 		Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: "1024bytebase"}},
-		PendingVersion: enrolled.Msg.PendingVersion,
-	}))
+		PendingVersion: enrolled.PendingVersion,
+	})
 	a.NoError(err)
-	confirmOTP, err := totp.GenerateCode(enrolled.Msg.OtpSecret, time.Now())
+	confirmOTP, err := totp.GenerateCode(enrolled.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		OtpCode:        confirmOTP,
 		Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: "1024bytebase"}},
-		PendingVersion: enrolled.Msg.PendingVersion,
-	}))
+		PendingVersion: enrolled.PendingVersion,
+	})
 	a.NoError(err)
 
 	// Tab one opens the regeneration view and is shown a code set.
-	regenerated, err := ctl.userServiceClient.RegenerateRecoveryCodes(ctx, connect.NewRequest(&v1pb.RegenerateRecoveryCodesRequest{
+	regenerated, err := ctl.userServiceClient.RegenerateRecoveryCodes(ctx, &v1pb.RegenerateRecoveryCodesRequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
 
 	// Tab two starts replacing the authenticator, which takes over the one
 	// pending slot.
-	replacement, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+	replacement, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
-	a.NotEqual(enrolled.Msg.OtpSecret, replacement.Msg.OtpSecret)
+	a.NotEqual(enrolled.OtpSecret, replacement.OtpSecret)
 
 	// Tab one saves its codes and confirms, proving the live factor it has.
-	liveOTPForConfirm, err := totp.GenerateCode(enrolled.Msg.OtpSecret, time.Now())
+	liveOTPForConfirm, err := totp.GenerateCode(enrolled.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_OtpCode{OtpCode: liveOTPForConfirm}},
-		PendingVersion: regenerated.Msg.PendingVersion,
-	}))
+		PendingVersion: regenerated.PendingVersion,
+	})
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err),
 		"a confirmation whose pending state was superseded must be refused")
 
@@ -423,21 +423,21 @@ func TestSupersededPendingStateIsRefused(t *testing.T) {
 	ctl.authInterceptor.token = ""
 	defer func() { ctl.authInterceptor.token = adminToken }()
 
-	mfaStart, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	mfaStart, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    "demo@example.com",
 		Password: "1024bytebase",
-	}))
+	})
 	a.NoError(err)
-	mfaTempToken := mfaStart.Msg.GetMfaTempToken()
+	mfaTempToken := mfaStart.GetMfaTempToken()
 	a.NotEmpty(mfaTempToken)
-	liveOTP, err := totp.GenerateCode(enrolled.Msg.OtpSecret, time.Now())
+	liveOTP, err := totp.GenerateCode(enrolled.OtpSecret, time.Now())
 	a.NoError(err)
-	loggedIn, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loggedIn, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		OtpCode:      &liveOTP,
 		MfaTempToken: &mfaTempToken,
-	}))
+	})
 	a.NoError(err, "the authenticator the user actually enrolled must still work")
-	a.NotEmpty(loggedIn.Msg.Token)
+	a.NotEmpty(loggedIn.Token)
 }
 
 // TestConfirmationCannotRevivePendingStateItRaced pins the promotion's version
@@ -453,41 +453,41 @@ func TestConfirmationCannotRevivePendingStateItRaced(t *testing.T) {
 	ctl, ctx := startWorkspace(ctx, t)
 
 	userName := common.FormatUserEmail("demo@example.com")
-	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, connect.NewRequest(&v1pb.StartMFAEnrollmentRequest{
+	minted, err := ctl.userServiceClient.StartMFAEnrollment(ctx, &v1pb.StartMFAEnrollmentRequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
-	otp, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+	otp, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.EnableMFA(ctx, connect.NewRequest(&v1pb.EnableMFARequest{
+	_, err = ctl.userServiceClient.EnableMFA(ctx, &v1pb.EnableMFARequest{
 		Name:           userName,
 		OtpCode:        otp,
 		Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: "1024bytebase"}},
-		PendingVersion: minted.Msg.PendingVersion,
-	}))
+		PendingVersion: minted.PendingVersion,
+	})
 	a.NoError(err)
 
 	// The pending state is cleared out from under the open enrollment, the way
 	// DisableMFA clears it for an account being recovered. No CredentialProof:
 	// nothing was ever promoted, so there is no factor to prove.
-	_, err = ctl.userServiceClient.DisableMFA(ctx, connect.NewRequest(&v1pb.DisableMFARequest{
+	_, err = ctl.userServiceClient.DisableMFA(ctx, &v1pb.DisableMFARequest{
 		Name: userName,
-	}))
+	})
 	a.NoError(err)
 
 	// The stale tab confirms with the version it was handed.
-	staleOTP, err := totp.GenerateCode(minted.Msg.OtpSecret, time.Now())
+	staleOTP, err := totp.GenerateCode(minted.OtpSecret, time.Now())
 	a.NoError(err)
-	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, connect.NewRequest(&v1pb.ConfirmRecoveryCodesRequest{
+	_, err = ctl.userServiceClient.ConfirmRecoveryCodes(ctx, &v1pb.ConfirmRecoveryCodesRequest{
 		Name:           userName,
 		OtpCode:        staleOTP,
 		Credential:     &v1pb.CredentialProof{Proof: &v1pb.CredentialProof_CurrentPassword{CurrentPassword: "1024bytebase"}},
-		PendingVersion: minted.Msg.PendingVersion,
-	}))
+		PendingVersion: minted.PendingVersion,
+	})
 	a.Equal(connect.CodeFailedPrecondition, connect.CodeOf(err),
 		"a confirmation whose pending state is gone must be refused")
 
-	current, err := ctl.userServiceClient.GetCurrentUser(ctx, connect.NewRequest(&emptypb.Empty{}))
+	current, err := ctl.userServiceClient.GetCurrentUser(ctx, &emptypb.Empty{})
 	a.NoError(err)
-	a.False(current.Msg.MfaEnabled, "MFA must stay off once it has been disabled")
+	a.False(current.MfaEnabled, "MFA must stay off once it has been disabled")
 }

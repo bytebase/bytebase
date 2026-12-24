@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
@@ -102,7 +103,7 @@ func GetRefreshTokenCookie(origin, token string, duration time.Duration) *http.C
 }
 
 // GetRefreshTokenFromCookie extracts the refresh token from request headers.
-func GetRefreshTokenFromCookie(header http.Header) string {
+func GetRefreshTokenFromCookie(header common.HeaderReader) string {
 	for _, cookie := range header.Values("Cookie") {
 		for _, part := range strings.Split(cookie, ";") {
 			part = strings.TrimSpace(part)

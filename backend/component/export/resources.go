@@ -3,9 +3,9 @@ package export
 import (
 	"context"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+
 	omnianalysis "github.com/bytebase/omni/analysis"
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
@@ -41,7 +41,7 @@ func GetResources(
 		DatabaseName: &databaseName,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to fetch database: %v", err).WithCause(err)
 	}
 	if database == nil {
 		return nil, nil
@@ -52,7 +52,7 @@ func GetResources(
 		DatabaseName: database.DatabaseName,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to fetch database schema"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to fetch database schema: %v", err).WithCause(err)
 	}
 
 	var result []omnianalysis.ColumnResource
@@ -69,7 +69,7 @@ func GetResources(
 					DatabaseName: &sourceColumn.Database,
 				})
 				if err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database %v in instance %v", sourceColumn.Database, instance.ResourceID))
+					return nil, connect.Errorf(connect.CodeInternal, "failed to get database %v in instance %v: %v", sourceColumn.Database, instance.ResourceID, err).WithCause(err)
 				}
 				if resourceDB == nil {
 					continue
@@ -80,7 +80,7 @@ func GetResources(
 					DatabaseName: resourceDB.DatabaseName,
 				})
 				if err != nil {
-					return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get database schema %v in instance %v", sourceColumn.Database, instance.ResourceID))
+					return nil, connect.Errorf(connect.CodeInternal, "failed to get database schema %v in instance %v: %v", sourceColumn.Database, instance.ResourceID, err).WithCause(err)
 				}
 			}
 			resource := sourceColumn

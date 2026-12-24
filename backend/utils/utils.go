@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/google/cel-go/cel"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -117,7 +117,7 @@ func UpdateProjectPolicyFromRoleGrantIssue(ctx context.Context, stores *store.St
 		return errors.Wrapf(err, "failed to find user %s", email)
 	}
 	if newUser == nil {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("user %s not found", email))
+		return connect.Errorf(connect.CodeInternal, "user %s not found", email)
 	}
 	memberName := formatMemberNameByType(newUser)
 
@@ -194,12 +194,12 @@ func matchDatabaseGroup(ctx context.Context, prog cel.Program, database *store.D
 		common.CELAttributeResourceDatabaseLabels: database.Metadata.Labels,
 	})
 	if err != nil {
-		return false, connect.NewError(connect.CodeInternal, err)
+		return false, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	val, err := res.ConvertToNative(reflect.TypeFor[bool]())
 	if err != nil {
-		return false, connect.NewError(connect.CodeInternal, errors.New("expect bool result"))
+		return false, connect.NewError(connect.CodeInternal, "expect bool result")
 	}
 	if boolVal, ok := val.(bool); ok && boolVal {
 		return true, nil

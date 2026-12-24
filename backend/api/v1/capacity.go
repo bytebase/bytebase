@@ -4,7 +4,8 @@ import (
 	"errors"
 	"strconv"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -14,19 +15,19 @@ import (
 // Capacity errors are distinct from IAM denials and feature upgrade prompts.
 func capacityError(err error) error {
 	if errors.Is(err, enterprise.ErrPolicyUnavailable) {
-		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable)
+		return connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	var limit *store.CapacityError
 	if !errors.As(err, &limit) {
 		return nil
 	}
-	result := connect.NewError(connect.CodeResourceExhausted, limit)
-	if detail, err := connect.NewErrorDetail(&errdetails.ErrorInfo{
+	result := connect.NewError(connect.CodeResourceExhausted, limit.Error()).WithCause(limit)
+	if detail, err := connectproto.NewErrorDetail(&errdetails.ErrorInfo{
 		Domain:   "bytebase.com",
 		Reason:   "CAPACITY_EXCEEDED",
 		Metadata: capacityMetadata(limit),
 	}); err == nil {
-		result.AddDetail(detail)
+		result = result.WithDetail(detail)
 	}
 	return result
 }

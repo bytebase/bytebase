@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
@@ -44,10 +43,10 @@ func TestMCPToolCallParity(t *testing.T) {
 	// EXCLUDED for returning the incoming-webhook URL, since a probe the gate
 	// refuses tests the gate rather than parity; the URL is write-only now and
 	// the project reads are READ, so the choice is no longer forced.
-	direct, err := ctl.workspaceServiceClient.ListWorkspaces(ctx, connect.NewRequest(&v1pb.ListWorkspacesRequest{}))
+	direct, err := ctl.workspaceServiceClient.ListWorkspaces(ctx, &v1pb.ListWorkspacesRequest{})
 	a.NoError(err)
 	var directNames []string
-	for _, w := range direct.Msg.Workspaces {
+	for _, w := range direct.Workspaces {
 		directNames = append(directNames, w.Name)
 	}
 	a.NotEmpty(directNames)
@@ -111,9 +110,9 @@ func TestMCPCannotMintPlainUserToken(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, connect.NewRequest(&v1pb.GetWorkspaceRequest{
+	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
 		Name: "workspaces/-",
-	}))
+	})
 	a.NoError(err)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "bb-e2e", Version: "0"}, nil)
@@ -128,7 +127,7 @@ func TestMCPCannotMintPlainUserToken(t *testing.T) {
 		Name: "call_api",
 		Arguments: map[string]any{
 			"operationId": "AuthService/SwitchWorkspace",
-			"body":        map[string]any{"workspace": workspace.Msg.Name},
+			"body":        map[string]any{"workspace": workspace.Name},
 		},
 	})
 	a.NoError(err)

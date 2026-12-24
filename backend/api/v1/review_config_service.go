@@ -6,11 +6,12 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
-	"github.com/bytebase/omni/v1review"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/emptypb"
+
+	"github.com/bytebase/omni/v1review"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -33,11 +34,11 @@ func NewReviewConfigService(store *store.Store) *ReviewConfigService {
 }
 
 // CreateReviewConfig creates a new review config.
-func (s *ReviewConfigService) CreateReviewConfig(ctx context.Context, req *connect.Request[v1pb.CreateReviewConfigRequest]) (*connect.Response[v1pb.ReviewConfig], error) {
-	if err := validateSQLReviewRules(req.Msg.ReviewConfig.Rules); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+func (s *ReviewConfigService) CreateReviewConfig(ctx context.Context, req *v1pb.CreateReviewConfigRequest) (*v1pb.ReviewConfig, error) {
+	if err := validateSQLReviewRules(req.ReviewConfig.Rules); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	reviewConfigMessage, err := convertToReviewConfigMessage(req.Msg.ReviewConfig)
+	reviewConfigMessage, err := convertToReviewConfigMessage(req.ReviewConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -47,70 +48,70 @@ func (s *ReviewConfigService) CreateReviewConfig(ctx context.Context, req *conne
 	created, err := s.store.CreateReviewConfig(ctx, reviewConfigMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, connect.NewError(connect.CodeAlreadyExists, errors.Errorf("review config ID %q already exists", reviewConfigMessage.ID))
+			return nil, connect.Errorf(connect.CodeAlreadyExists, "review config ID %q already exists", reviewConfigMessage.ID)
 		}
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	result, err := s.convertToV1ReviewConfig(ctx, created)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(result), nil
+	return result, nil
 }
 
 // ListReviewConfigs lists the review configs.
-func (s *ReviewConfigService) ListReviewConfigs(ctx context.Context, _ *connect.Request[v1pb.ListReviewConfigsRequest]) (*connect.Response[v1pb.ListReviewConfigsResponse], error) {
+func (s *ReviewConfigService) ListReviewConfigs(ctx context.Context, _ *v1pb.ListReviewConfigsRequest) (*v1pb.ListReviewConfigsResponse, error) {
 	messages, err := s.store.ListReviewConfigs(ctx, &store.FindReviewConfigMessage{Workspace: common.GetWorkspaceIDFromContext(ctx)})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
 	reviewConfigs, err := s.convertToV1ReviewConfigs(ctx, messages)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	return connect.NewResponse(&v1pb.ListReviewConfigsResponse{ReviewConfigs: reviewConfigs}), nil
+	return &v1pb.ListReviewConfigsResponse{ReviewConfigs: reviewConfigs}, nil
 }
 
 // GetReviewConfig gets the review config.
-func (s *ReviewConfigService) GetReviewConfig(ctx context.Context, req *connect.Request[v1pb.GetReviewConfigRequest]) (*connect.Response[v1pb.ReviewConfig], error) {
-	id, err := common.GetReviewConfigID(req.Msg.Name)
+func (s *ReviewConfigService) GetReviewConfig(ctx context.Context, req *v1pb.GetReviewConfigRequest) (*v1pb.ReviewConfig, error) {
+	id, err := common.GetReviewConfigID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	message, err := s.store.GetReviewConfig(ctx, common.GetWorkspaceIDFromContext(ctx), id)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	if message == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("cannot found review config %s", req.Msg.Name))
+		return nil, connect.Errorf(connect.CodeNotFound, "cannot found review config %s", req.Name)
 	}
 	result, err := s.convertToV1ReviewConfig(ctx, message)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(result), nil
+	return result, nil
 }
 
 // UpdateReviewConfig updates the review config.
-func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *connect.Request[v1pb.UpdateReviewConfigRequest]) (*connect.Response[v1pb.ReviewConfig], error) {
-	id, err := common.GetReviewConfigID(req.Msg.ReviewConfig.Name)
+func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *v1pb.UpdateReviewConfigRequest) (*v1pb.ReviewConfig, error) {
+	id, err := common.GetReviewConfigID(req.ReviewConfig.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	existed, err := s.store.GetReviewConfig(ctx, common.GetWorkspaceIDFromContext(ctx), id)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get review config %q", id))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get review config %q: %v", id, err).WithCause(err)
 	}
 	if existed == nil {
-		if req.Msg.AllowMissing {
-			return s.CreateReviewConfig(ctx, connect.NewRequest(&v1pb.CreateReviewConfigRequest{
-				ReviewConfig: req.Msg.ReviewConfig,
-			}))
+		if req.AllowMissing {
+			return s.CreateReviewConfig(ctx, &v1pb.CreateReviewConfigRequest{
+				ReviewConfig: req.ReviewConfig,
+			})
 		}
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("review config %q not found", id))
+		return nil, connect.Errorf(connect.CodeNotFound, "review config %q not found", id)
 	}
 
 	patch := &store.PatchReviewConfigMessage{
@@ -118,48 +119,48 @@ func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *conne
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
 	}
 
-	for _, path := range req.Msg.UpdateMask.Paths {
+	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "title":
-			patch.Name = &req.Msg.ReviewConfig.Title
+			patch.Name = &req.ReviewConfig.Title
 		case "rules":
-			if err := validateSQLReviewRules(req.Msg.ReviewConfig.Rules); err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			if err := validateSQLReviewRules(req.ReviewConfig.Rules); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 			}
-			ruleList, err := ConvertToSQLReviewRules(req.Msg.ReviewConfig.Rules)
+			ruleList, err := ConvertToSQLReviewRules(req.ReviewConfig.Rules)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to convert rules"))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to convert rules: %v", err).WithCause(err)
 			}
 			patch.Payload = &storepb.ReviewConfigPayload{
 				SqlReviewRules: ruleList,
 			}
 		case "enabled":
-			patch.Enforce = &req.Msg.ReviewConfig.Enabled
+			patch.Enforce = &req.ReviewConfig.Enabled
 		default:
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid update mask path %q", path))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %q", path)
 		}
 	}
 
 	message, err := s.store.UpdateReviewConfig(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	result, err := s.convertToV1ReviewConfig(ctx, message)
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(result), nil
+	return result, nil
 }
 
 // DeleteReviewConfig deletes the review config.
-func (s *ReviewConfigService) DeleteReviewConfig(ctx context.Context, req *connect.Request[v1pb.DeleteReviewConfigRequest]) (*connect.Response[emptypb.Empty], error) {
-	id, err := common.GetReviewConfigID(req.Msg.Name)
+func (s *ReviewConfigService) DeleteReviewConfig(ctx context.Context, req *v1pb.DeleteReviewConfigRequest) (*emptypb.Empty, error) {
+	id, err := common.GetReviewConfigID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
 	if err := s.store.DeleteReviewConfig(ctx, common.GetWorkspaceIDFromContext(ctx), id); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to delete review config"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to delete review config: %v", err).WithCause(err)
 	}
 
 	policyType := storepb.Policy_TAG
@@ -168,25 +169,25 @@ func (s *ReviewConfigService) DeleteReviewConfig(ctx context.Context, req *conne
 		Type:      &policyType,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list tag policy"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list tag policy: %v", err).WithCause(err)
 	}
 	for _, policy := range policies {
 		payload := &storepb.TagPolicy{}
 		if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), payload); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to unmarshal rollout policy payload"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to unmarshal rollout policy payload: %v", err).WithCause(err)
 		}
 		reviewConfigName, ok := payload.Tags[common.ReservedTagReviewConfig]
 		if !ok {
 			continue
 		}
-		if reviewConfigName != req.Msg.Name {
+		if reviewConfigName != req.Name {
 			continue
 		}
 		delete(payload.Tags, common.ReservedTagReviewConfig)
 
 		payloadBytes, err := protojson.Marshal(payload)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to marshal tag policy"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to marshal tag policy: %v", err).WithCause(err)
 		}
 		updatedPolicy, err := s.store.UpdatePolicy(ctx, &store.UpdatePolicyMessage{
 			ResourceType: policy.ResourceType,
@@ -196,29 +197,29 @@ func (s *ReviewConfigService) DeleteReviewConfig(ctx context.Context, req *conne
 			Payload:      new(string(payloadBytes)),
 		})
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to update tag policy"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to update tag policy: %v", err).WithCause(err)
 		}
 		if updatedPolicy == nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Errorf("tag policy %q not found", policy.Resource))
+			return nil, connect.Errorf(connect.CodeInternal, "tag policy %q not found", policy.Resource)
 		}
 	}
 
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
 func convertToReviewConfigMessage(reviewConfig *v1pb.ReviewConfig) (*store.ReviewConfigMessage, error) {
 	ruleList, err := ConvertToSQLReviewRules(reviewConfig.Rules)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to convert rules"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert rules: %v", err).WithCause(err)
 	}
 
 	id, err := common.GetReviewConfigID(reviewConfig.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid config name %s", reviewConfig.Name))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid config name %s: %v", reviewConfig.Name, err).WithCause(err)
 	}
 
 	if !common.IsValidResourceID(id) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid config id %v", reviewConfig.Name))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid config id %v", reviewConfig.Name)
 	}
 
 	return &store.ReviewConfigMessage{
@@ -267,18 +268,18 @@ func (s *ReviewConfigService) convertToV1ReviewConfigs(ctx context.Context, revi
 		ShowAll:   false,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list tag policy"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list tag policy: %v", err).WithCause(err)
 	}
 
 	environments, err := s.store.GetEnvironment(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get environments"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get environments: %v", err).WithCause(err)
 	}
 
 	for _, policy := range tagPolicies {
 		p := &v1pb.TagPolicy{}
 		if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), p); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to unmarshal tag policy"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to unmarshal tag policy: %v", err).WithCause(err)
 		}
 		config, ok := configByName[p.Tags[common.ReservedTagReviewConfig]]
 		if !ok {
@@ -306,7 +307,7 @@ func (s *ReviewConfigService) convertToV1ReviewConfigs(ctx context.Context, revi
 				ShowDeleted: false,
 			})
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get project %s", projectID))
+				return nil, connect.Errorf(connect.CodeInternal, "failed to get project %s: %v", projectID, err).WithCause(err)
 			}
 			if project == nil {
 				continue

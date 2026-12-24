@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -37,11 +37,11 @@ func TestWorkloadIdentityConfigValidation(t *testing.T) {
 		}
 	}
 	create := func(id string, config *v1pb.WorkloadIdentityConfig) error {
-		_, err := service.CreateWorkloadIdentity(ctx, connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{
+		_, err := service.CreateWorkloadIdentity(ctx, &v1pb.CreateWorkloadIdentityRequest{
 			Parent:             "workspaces/default",
 			WorkloadIdentityId: id,
 			WorkloadIdentity:   &v1pb.WorkloadIdentity{Title: id, WorkloadIdentityConfig: config},
-		}))
+		})
 		return err
 	}
 
@@ -72,14 +72,14 @@ func TestWorkloadIdentityConfigValidation(t *testing.T) {
 	})
 
 	update := func(config *v1pb.WorkloadIdentityConfig, paths ...string) error {
-		_, err := service.UpdateWorkloadIdentity(ctx, connect.NewRequest(&v1pb.UpdateWorkloadIdentityRequest{
+		_, err := service.UpdateWorkloadIdentity(ctx, &v1pb.UpdateWorkloadIdentityRequest{
 			WorkloadIdentity: &v1pb.WorkloadIdentity{
 				Name:                   "workloadIdentities/wi-valid@workload.bytebase.com",
 				Title:                  "renamed",
 				WorkloadIdentityConfig: config,
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: paths},
-		}))
+		})
 		return err
 	}
 	t.Run("update rejects an unbindable config", func(t *testing.T) {
@@ -117,7 +117,7 @@ func TestCreateWorkloadIdentityChecksItsProject(t *testing.T) {
 	service := &WorkloadIdentityService{store: stores, profile: &config.Profile{}}
 
 	create := func(parent, id string) error {
-		_, err := service.CreateWorkloadIdentity(ctx, connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{
+		_, err := service.CreateWorkloadIdentity(ctx, &v1pb.CreateWorkloadIdentityRequest{
 			Parent:             parent,
 			WorkloadIdentityId: id,
 			WorkloadIdentity: &v1pb.WorkloadIdentity{Title: id, WorkloadIdentityConfig: &v1pb.WorkloadIdentityConfig{
@@ -126,7 +126,7 @@ func TestCreateWorkloadIdentityChecksItsProject(t *testing.T) {
 				AllowedAudiences: []string{"bytebase"},
 				SubjectPattern:   "repo:acme-corp/deploy:*",
 			}},
-		}))
+		})
 		return err
 	}
 	stored := func(t *testing.T, email string) bool {

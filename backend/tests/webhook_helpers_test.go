@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
@@ -119,23 +118,23 @@ func countWebhooksFor(c *webhookCollector, projectName, eventTitle string, resou
 func (ctl *controller) createTestProject(ctx context.Context, t *testing.T, prefix string) *v1pb.Project {
 	t.Helper()
 	pid := generateRandomString(prefix)
-	resp, err := ctl.projectServiceClient.CreateProject(ctx, connect.NewRequest(&v1pb.CreateProjectRequest{
+	resp, err := ctl.projectServiceClient.CreateProject(ctx, &v1pb.CreateProjectRequest{
 		ProjectId: pid,
 		Project: &v1pb.Project{
 			Name:              fmt.Sprintf("projects/%s", pid),
 			Title:             prefix,
 			AllowSelfApproval: true,
 		},
-	}))
+	})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 // addWebhookForEvents adds a Slack webhook to the project subscribed to the
 // given event types only.
 func addWebhookForEvents(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project, url string, events []v1pb.Activity_Type) {
 	t.Helper()
-	_, err := ctl.projectServiceClient.AddWebhook(ctx, connect.NewRequest(&v1pb.AddWebhookRequest{
+	_, err := ctl.projectServiceClient.AddWebhook(ctx, &v1pb.AddWebhookRequest{
 		Project: project.Name,
 		Webhook: &v1pb.Webhook{
 			Type:              v1pb.WebhookType_SLACK,
@@ -143,7 +142,7 @@ func addWebhookForEvents(ctx context.Context, t *testing.T, ctl *controller, pro
 			Url:               url,
 			NotificationTypes: events,
 		},
-	}))
+	})
 	require.NoError(t, err)
 }
 
@@ -200,19 +199,19 @@ func createPlanWithSpecs(ctx context.Context, t *testing.T, ctl *controller, pro
 			},
 		})
 	}
-	resp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+	resp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 		Parent: project.Name,
 		Plan:   &v1pb.Plan{Specs: planSpecs},
-	}))
+	})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 func createRolloutOnly(ctx context.Context, t *testing.T, ctl *controller, plan *v1pb.Plan) *v1pb.Rollout {
 	t.Helper()
-	resp, err := ctl.rolloutServiceClient.CreateRollout(ctx, connect.NewRequest(&v1pb.CreateRolloutRequest{Parent: plan.Name}))
+	resp, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{Parent: plan.Name})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 // runAllTasks materializes the rollout and starts every task in every stage.
@@ -227,10 +226,10 @@ func runAllTasks(ctx context.Context, t *testing.T, ctl *controller, plan *v1pb.
 		if len(taskNames) == 0 {
 			continue
 		}
-		_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+		_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 			Parent: stage.Name,
 			Tasks:  taskNames,
-		}))
+		})
 		require.NoError(t, err)
 	}
 	return rollout
@@ -238,9 +237,9 @@ func runAllTasks(ctx context.Context, t *testing.T, ctl *controller, plan *v1pb.
 
 func refreshRollout(ctx context.Context, t *testing.T, ctl *controller, rollout *v1pb.Rollout) *v1pb.Rollout {
 	t.Helper()
-	resp, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{Name: rollout.Name}))
+	resp, err := ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{Name: rollout.Name})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 // findTaskByDB scans the rollout for a task targeting dbResource.
@@ -260,21 +259,21 @@ func findTaskByDB(t *testing.T, rollout *v1pb.Rollout, dbResource string) (stage
 func runTaskByDB(ctx context.Context, t *testing.T, ctl *controller, rollout *v1pb.Rollout, dbResource string) {
 	t.Helper()
 	stageName, taskName := findTaskByDB(t, rollout, dbResource)
-	_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+	_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 		Parent: stageName,
 		Tasks:  []string{taskName},
-	}))
+	})
 	require.NoError(t, err)
 }
 
 func skipTaskByDB(ctx context.Context, t *testing.T, ctl *controller, rollout *v1pb.Rollout, dbResource string) {
 	t.Helper()
 	stageName, taskName := findTaskByDB(t, rollout, dbResource)
-	_, err := ctl.rolloutServiceClient.BatchSkipTasks(ctx, connect.NewRequest(&v1pb.BatchSkipTasksRequest{
+	_, err := ctl.rolloutServiceClient.BatchSkipTasks(ctx, &v1pb.BatchSkipTasksRequest{
 		Parent: stageName,
 		Tasks:  []string{taskName},
 		Reason: "test: skip task by db",
-	}))
+	})
 	require.NoError(t, err)
 }
 
@@ -295,10 +294,10 @@ func retryFailedTasks(ctx context.Context, t *testing.T, ctl *controller, rollou
 	}
 	require.NotEmpty(t, perStage)
 	for stageName, names := range perStage {
-		_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, connect.NewRequest(&v1pb.BatchRunTasksRequest{
+		_, err := ctl.rolloutServiceClient.BatchRunTasks(ctx, &v1pb.BatchRunTasksRequest{
 			Parent: stageName,
 			Tasks:  names,
-		}))
+		})
 		require.NoError(t, err)
 	}
 }
@@ -419,16 +418,16 @@ func clearWorkspaceApprovalRules(ctx context.Context, t *testing.T, ctl *control
 // "restore" wipe the workspace's real config.
 func snapshotWorkspaceApproval(ctx context.Context, t *testing.T, ctl *controller) *v1pb.WorkspaceApprovalSetting {
 	t.Helper()
-	resp, err := ctl.settingServiceClient.GetSetting(ctx, connect.NewRequest(&v1pb.GetSettingRequest{
+	resp, err := ctl.settingServiceClient.GetSetting(ctx, &v1pb.GetSettingRequest{
 		Name: "settings/WORKSPACE_APPROVAL",
-	}))
+	})
 	require.NoError(t, err, "snapshot WORKSPACE_APPROVAL setting")
-	return resp.Msg.Value.GetWorkspaceApproval() // may be nil when no rules are set
+	return resp.Value.GetWorkspaceApproval() // may be nil when no rules are set
 }
 
 func writeWorkspaceApproval(ctx context.Context, t *testing.T, ctl *controller, value *v1pb.WorkspaceApprovalSetting) {
 	t.Helper()
-	_, err := ctl.settingServiceClient.UpdateSetting(ctx, connect.NewRequest(&v1pb.UpdateSettingRequest{
+	_, err := ctl.settingServiceClient.UpdateSetting(ctx, &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/WORKSPACE_APPROVAL",
@@ -436,7 +435,7 @@ func writeWorkspaceApproval(ctx context.Context, t *testing.T, ctl *controller, 
 				Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: value},
 			},
 		},
-	}))
+	})
 	require.NoError(t, err, "write WORKSPACE_APPROVAL setting")
 }
 
@@ -449,7 +448,7 @@ func restoreWorkspaceApproval(t *testing.T, ctl *controller, prior *v1pb.Workspa
 	if restored == nil {
 		restored = &v1pb.WorkspaceApprovalSetting{}
 	}
-	if _, err := ctl.settingServiceClient.UpdateSetting(context.Background(), connect.NewRequest(&v1pb.UpdateSettingRequest{
+	if _, err := ctl.settingServiceClient.UpdateSetting(context.Background(), &v1pb.UpdateSettingRequest{
 		AllowMissing: true,
 		Setting: &v1pb.Setting{
 			Name: "settings/WORKSPACE_APPROVAL",
@@ -457,20 +456,20 @@ func restoreWorkspaceApproval(t *testing.T, ctl *controller, prior *v1pb.Workspa
 				Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: restored},
 			},
 		},
-	})); err != nil {
+	}); err != nil {
 		t.Errorf("failed to restore WORKSPACE_APPROVAL setting in cleanup: %v", err)
 	}
 }
 
 func disableSelfApproval(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project) {
 	t.Helper()
-	_, err := ctl.projectServiceClient.UpdateProject(ctx, connect.NewRequest(&v1pb.UpdateProjectRequest{
+	_, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
 		Project: &v1pb.Project{
 			Name:              project.Name,
 			AllowSelfApproval: false,
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_self_approval"}},
-	}))
+	})
 	require.NoError(t, err)
 }
 
@@ -484,27 +483,27 @@ func provisionApprover(ctx context.Context, t *testing.T, ctl *controller, proje
 	email := fmt.Sprintf("approver-%s@example.com", suffix)
 	password := "1024bytebase"
 
-	newUser, err := ctl.userServiceClient.CreateUser(ctx, connect.NewRequest(&v1pb.CreateUserRequest{
+	newUser, err := ctl.userServiceClient.CreateUser(ctx, &v1pb.CreateUserRequest{
 		User: &v1pb.User{Email: email, Password: password, Title: "Approver " + suffix},
-	}))
+	})
 	require.NoError(t, err)
 
-	_, err = ctl.addMemberToWorkspaceIAM(ctx, newUser.Msg.Workspace, fmt.Sprintf("user:%s", email), "roles/workspaceMember")
+	_, err = ctl.addMemberToWorkspaceIAM(ctx, newUser.Workspace, fmt.Sprintf("user:%s", email), "roles/workspaceMember")
 	require.NoError(t, err)
 
-	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, connect.NewRequest(&v1pb.GetIamPolicyRequest{
+	policyResp, err := ctl.projectServiceClient.GetIamPolicy(ctx, &v1pb.GetIamPolicyRequest{
 		Resource: project.Name,
-	}))
+	})
 	require.NoError(t, err)
-	policy := policyResp.Msg
+	policy := policyResp
 	policy.Bindings = append(policy.Bindings, &v1pb.Binding{
 		Role:    projectRole,
 		Members: []string{fmt.Sprintf("user:%s", email)},
 	})
-	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, connect.NewRequest(&v1pb.SetIamPolicyRequest{
+	_, err = ctl.projectServiceClient.SetIamPolicy(ctx, &v1pb.SetIamPolicyRequest{
 		Resource: project.Name,
 		Policy:   policy,
-	}))
+	})
 	require.NoError(t, err)
 
 	return testApprover{Email: email, Password: password}
@@ -514,14 +513,14 @@ func provisionApprover(ctx context.Context, t *testing.T, ctl *controller, proje
 // and restores the original token via defer.
 func withImpersonation(ctx context.Context, t *testing.T, ctl *controller, who testApprover, fn func()) {
 	t.Helper()
-	loginResp, err := ctl.authServiceClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+	loginResp, err := ctl.authServiceClient.Login(ctx, &v1pb.LoginRequest{
 		Email:    who.Email,
 		Password: who.Password,
-	}))
+	})
 	require.NoError(t, err)
 
 	original := ctl.authInterceptor.token
-	ctl.authInterceptor.token = loginResp.Msg.Token
+	ctl.authInterceptor.token = loginResp.Token
 	defer func() { ctl.authInterceptor.token = original }()
 
 	fn()
@@ -529,7 +528,7 @@ func withImpersonation(ctx context.Context, t *testing.T, ctl *controller, who t
 
 func createIssueForPlan(ctx context.Context, t *testing.T, ctl *controller, project *v1pb.Project, plan *v1pb.Plan, title string) *v1pb.Issue {
 	t.Helper()
-	resp, err := ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+	resp, err := ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 		Parent: project.Name,
 		Issue: &v1pb.Issue{
 			Title:       title,
@@ -537,17 +536,17 @@ func createIssueForPlan(ctx context.Context, t *testing.T, ctl *controller, proj
 			Type:        v1pb.Issue_DATABASE_CHANGE,
 			Plan:        plan.Name,
 		},
-	}))
+	})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 func approveIssueAs(ctx context.Context, t *testing.T, ctl *controller, issue *v1pb.Issue, who testApprover) {
 	t.Helper()
 	withImpersonation(ctx, t, ctl, who, func() {
-		_, err := ctl.issueServiceClient.ApproveIssue(ctx, connect.NewRequest(&v1pb.ApproveIssueRequest{
+		_, err := ctl.issueServiceClient.ApproveIssue(ctx, &v1pb.ApproveIssueRequest{
 			Name: issue.Name,
-		}))
+		})
 		require.NoError(t, err)
 	})
 }
@@ -555,10 +554,10 @@ func approveIssueAs(ctx context.Context, t *testing.T, ctl *controller, issue *v
 func rejectIssueAs(ctx context.Context, t *testing.T, ctl *controller, issue *v1pb.Issue, who testApprover, comment string) {
 	t.Helper()
 	withImpersonation(ctx, t, ctl, who, func() {
-		_, err := ctl.issueServiceClient.RejectIssue(ctx, connect.NewRequest(&v1pb.RejectIssueRequest{
+		_, err := ctl.issueServiceClient.RejectIssue(ctx, &v1pb.RejectIssueRequest{
 			Name:    issue.Name,
 			Comment: comment,
-		}))
+		})
 		require.NoError(t, err)
 	})
 }
@@ -568,10 +567,10 @@ func rejectIssueAs(ctx context.Context, t *testing.T, ctl *controller, issue *v1
 // Run with the default ctl token, which is the demo user used as default creator.
 func requestIssueAsCreator(ctx context.Context, t *testing.T, ctl *controller, issue *v1pb.Issue, comment string) {
 	t.Helper()
-	_, err := ctl.issueServiceClient.RequestIssue(ctx, connect.NewRequest(&v1pb.RequestIssueRequest{
+	_, err := ctl.issueServiceClient.RequestIssue(ctx, &v1pb.RequestIssueRequest{
 		Name:    issue.Name,
 		Comment: comment,
-	}))
+	})
 	require.NoError(t, err)
 }
 
@@ -585,11 +584,11 @@ func waitForApprovalFindingDone(ctx context.Context, t *testing.T, ctl *controll
 	t.Helper()
 	deadline := time.Now().Add(webhookWaitTimeout)
 	for {
-		resp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
+		resp, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{
 			Name: issue.Name,
-		}))
+		})
 		require.NoError(t, err)
-		if resp.Msg.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
+		if resp.ApprovalStatus != v1pb.ApprovalStatus_CHECKING {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -614,16 +613,16 @@ func waitForIssueApproved(ctx context.Context, t *testing.T, ctl *controller, is
 	t.Helper()
 	deadline := time.Now().Add(webhookWaitTimeout)
 	for {
-		resp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
+		resp, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{
 			Name: issue.Name,
-		}))
+		})
 		require.NoError(t, err)
-		if resp.Msg.ApprovalStatus == v1pb.ApprovalStatus_APPROVED {
+		if resp.ApprovalStatus == v1pb.ApprovalStatus_APPROVED {
 			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("issue %s did not reach APPROVED within %s; current status %s",
-				issue.Name, webhookWaitTimeout, resp.Msg.ApprovalStatus)
+				issue.Name, webhookWaitTimeout, resp.ApprovalStatus)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -637,18 +636,18 @@ func waitForIssuePending(ctx context.Context, t *testing.T, ctl *controller, iss
 	t.Helper()
 	deadline := time.Now().Add(webhookWaitTimeout)
 	for {
-		resp, err := ctl.issueServiceClient.GetIssue(ctx, connect.NewRequest(&v1pb.GetIssueRequest{
+		resp, err := ctl.issueServiceClient.GetIssue(ctx, &v1pb.GetIssueRequest{
 			Name: issue.Name,
-		}))
+		})
 		require.NoError(t, err)
-		switch resp.Msg.ApprovalStatus {
+		switch resp.ApprovalStatus {
 		case v1pb.ApprovalStatus_PENDING:
 			return
 		case v1pb.ApprovalStatus_CHECKING:
 			// keep waiting
 		default:
 			t.Fatalf("issue %s reached unexpected approval status %s while waiting for PENDING",
-				issue.Name, resp.Msg.ApprovalStatus)
+				issue.Name, resp.ApprovalStatus)
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("issue %s still CHECKING after %s", issue.Name, webhookWaitTimeout)

@@ -5,10 +5,11 @@ import (
 	"log/slog"
 	"strings"
 
-	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"

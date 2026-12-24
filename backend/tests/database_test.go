@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -29,22 +29,22 @@ func TestCreateDatabaseKeepsEarlierDatabasesRegistered(t *testing.T) {
 	first, second := uniqueDB("sync_list_first"), uniqueDB("sync_list_second")
 	a.NoError(ctl.createDatabase(ctx, ctl.project, instance, nil, first, "postgres"))
 
-	_, err := ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+	_, err := ctl.instanceServiceClient.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 		Instance: &v1pb.Instance{
 			Name:          instance.Name,
 			SyncDatabases: &v1pb.SyncDatabases{},
 		},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"sync_databases"}},
-	}))
+	})
 	a.NoError(err)
 
 	a.NoError(ctl.createDatabase(ctx, ctl.project, instance, nil, second, "postgres"))
 
-	firstResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	firstResp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/%s", instance.Name, first),
-	}))
+	})
 	a.NoError(err)
-	a.Equal(v1pb.State_ACTIVE, firstResp.Msg.State, "registering a database must leave the ones registered before it")
+	a.Equal(v1pb.State_ACTIVE, firstResp.State, "registering a database must leave the ones registered before it")
 }
 
 // TestCreateDatabaseRecordsStoredName creates "MyDb" on a MySQL server with
@@ -55,7 +55,7 @@ func TestCreateDatabaseRecordsStoredName(t *testing.T) {
 	ctl, ctx := startWorkspace(context.Background(), t)
 
 	mysql := testcontainer.SharedLowerCaseMySQLContainer(t)
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: shortInstanceID(),
 		Instance: &v1pb.Instance{
 			Title:       "lower case MySQL",
@@ -71,23 +71,23 @@ func TestCreateDatabaseRecordsStoredName(t *testing.T) {
 				Password: "root-password",
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
-	instance := instanceResp.Msg
+	instance := instanceResp
 
 	a.NoError(ctl.createDatabaseByRollout(ctx, ctl.project, instance, nil, "MyDb"))
 
 	var stored string
 	a.NoError(mysql.GetDB().QueryRowContext(ctx, "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'mydb'").Scan(&stored))
 	a.Equal("mydb", stored)
-	database, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	database, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/mydb", instance.Name),
-	}))
+	})
 	a.NoError(err)
-	a.Equal(ctl.project.Name, database.Msg.Project)
-	a.Equal(v1pb.State_ACTIVE, database.Msg.State)
-	_, err = ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	a.Equal(ctl.project.Name, database.Project)
+	a.Equal(v1pb.State_ACTIVE, database.State)
+	_, err = ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: fmt.Sprintf("%s/databases/MyDb", instance.Name),
-	}))
+	})
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 }

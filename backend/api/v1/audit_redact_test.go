@@ -3,15 +3,14 @@ package v1
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -586,14 +585,13 @@ func TestAuditRedactsPackedAny(t *testing.T) {
 	})
 
 	t.Run("a registered type with nothing to redact keeps its type_url verbatim", func(t *testing.T) {
-		// connect's ErrorDetail.Type() returns a bare full name, so details are
+		// connect's ErrorDetail.Type is a bare full name, so details are
 		// stored without the type.googleapis.com/ prefix. A round-trip through
 		// anypb.New would rewrite it and silently change what SearchAuditLogs
 		// emits as @type.
-		detail, err := connect.NewErrorDetail(&v1pb.PermissionDeniedDetail{Method: "/bytebase.v1.UserService/GetUser"})
+		detail, err := connectproto.NewErrorDetail(&v1pb.PermissionDeniedDetail{Method: "/bytebase.v1.UserService/GetUser"})
 		require.NoError(t, err)
-		connectErr := connect.NewError(connect.CodePermissionDenied, errors.New("denied"))
-		connectErr.AddDetail(detail)
+		connectErr := connect.NewError(connect.CodePermissionDenied, "denied").WithDetail(detail)
 
 		row := &storepb.AuditLog{Status: redactAuditStatus(convertErrToStatus(connectErr))}
 		require.Len(t, row.GetStatus().GetDetails(), 1)
@@ -605,7 +603,7 @@ func TestAuditRedactsPackedAny(t *testing.T) {
 // needs. AdminExecute is the only streaming RPC, it is audited, and its
 // response carries every row of an admin-mode query — and Send builds its own
 // auditEntry and calls createAuditLog directly, so a redaction walk that lived
-// in WrapUnary would silently skip it. Everything else about streaming
+// in the unary path would silently skip it. Everything else about streaming
 // persistence is exercised through a fake audit log writer; this one writes a
 // real row through the store and reads it back.
 func TestStreamingAuditRedactsRows(t *testing.T) {
@@ -613,7 +611,7 @@ func TestStreamingAuditRedactsRows(t *testing.T) {
 	st := newAuditLiveStore(t)
 	interceptor := NewAuditInterceptor(st, "test-secret", &config.Profile{})
 
-	handler := interceptor.WrapStreamingHandler(func(_ context.Context, conn connect.StreamingHandlerConn) error {
+	handler := interceptor.Intercept(func(_ context.Context, _ connect.Spec, conn connect.ServerStream) error {
 		if err := conn.Receive(&v1pb.AdminExecuteRequest{
 			Name:      "instances/instance-a/databases/db",
 			Statement: "SELECT card_number FROM payments",
@@ -634,7 +632,7 @@ func TestStreamingAuditRedactsRows(t *testing.T) {
 		Audit:     true,
 		Resources: []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: auditTestWorkspace}},
 	})
-	require.NoError(t, handler(ctx, &auditStreamingConn{}))
+	require.NoError(t, handler(ctx, testSpec(v1connect.SQLServiceAdminExecuteProcedure), &fakeServerStream{}))
 
 	rows, err := st.SearchAuditLogs(ctx, &store.AuditLogFind{})
 	require.NoError(t, err)
@@ -732,19 +730,6 @@ func dataSourceWithEverySecret() *v1pb.DataSource {
 		},
 	}
 }
-
-// auditStreamingConn is a minimal AdminExecute stream.
-type auditStreamingConn struct {
-	connect.StreamingHandlerConn
-}
-
-func (*auditStreamingConn) Spec() connect.Spec {
-	return connect.Spec{Procedure: v1connect.SQLServiceAdminExecuteProcedure}
-}
-func (*auditStreamingConn) Peer() connect.Peer         { return connect.Peer{} }
-func (*auditStreamingConn) RequestHeader() http.Header { return http.Header{} }
-func (*auditStreamingConn) Receive(any) error          { return nil }
-func (*auditStreamingConn) Send(any) error             { return nil }
 
 // cyclicSensitiveDescriptor builds `message Node { string secret = 1
 // [SENSITIVE]; Node child = 2; }` — a self-recursive message with an

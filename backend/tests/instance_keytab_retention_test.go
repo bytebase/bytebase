@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
@@ -46,7 +46,7 @@ func krbDataSource(host, keytab string) *v1pb.DataSource {
 // inherit.
 func createKeytabInstance(ctx context.Context, t *testing.T, ctl *controller, instanceID string) *v1pb.Instance {
 	t.Helper()
-	resp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	resp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: instanceID,
 		Instance: &v1pb.Instance{
 			Title:       instanceID,
@@ -54,9 +54,9 @@ func createKeytabInstance(ctx context.Context, t *testing.T, ctl *controller, in
 			Environment: new("environments/prod"),
 			DataSources: []*v1pb.DataSource{krbDataSource(keytabRetentionHost, "stored-keytab")},
 		},
-	}))
+	})
 	require.NoError(t, err, "precondition: an instance whose stored keytab a retarget could inherit")
-	return resp.Msg
+	return resp
 }
 
 // TestKeytabIsNotInheritedByANewDestination pins the retention rule on the
@@ -84,20 +84,20 @@ func TestKeytabIsNotInheritedByANewDestination(t *testing.T) {
 		// client edits the realm, omits the keytab, and keeps it.
 		sameDestination := krbDataSource(keytabRetentionHost, "")
 		sameDestination.SaslConfig.GetKrbConfig().Realm = "OTHER.COM"
-		_, err := ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+		_, err := ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 			Name:       instance.Name,
 			DataSource: sameDestination,
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"sasl_config"}},
-		}))
+		})
 		a.NoError(err, "an update that connects nowhere new must still inherit the stored keytab")
 
 		// The move. update_mask names the host and the sasl_config that omits
 		// the keytab — the read-modify-write shape, one destination field apart.
-		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 			Name:       instance.Name,
 			DataSource: krbDataSource("attacker.example.com", ""),
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"host", "sasl_config"}},
-		}))
+		})
 		a.Error(err, "the stored keytab must not follow the data source to a host the caller named")
 		a.Equal(connect.CodeInvalidArgument, connect.CodeOf(err))
 		a.Contains(err.Error(), "keytab")
@@ -124,11 +124,11 @@ func TestKeytabIsNotInheritedByANewDestination(t *testing.T) {
 			},
 		}
 		for path, moved := range destinationOnly {
-			_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+			_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 				Name:       instance.Name,
 				DataSource: moved,
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{path}},
-			}))
+			})
 			a.Error(err, "update_mask=[%q] alone must not carry the stored keytab to the new destination", path)
 			a.Contains(err.Error(), "keytab")
 		}
@@ -136,40 +136,40 @@ func TestKeytabIsNotInheritedByANewDestination(t *testing.T) {
 		// The mask order must not decide the outcome: sasl_config is applied
 		// before host here, so a check inside the mask loop would see the old
 		// destination and inherit.
-		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 			Name:       instance.Name,
 			DataSource: krbDataSource("attacker.example.com", ""),
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"sasl_config", "host"}},
-		}))
+		})
 		a.Error(err, "the destination is whatever the request ends at, not what the mask reached first")
 		a.Contains(err.Error(), "keytab")
 
-		after, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{
+		after, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{
 			Name: instance.Name,
-		}))
+		})
 		a.NoError(err)
-		a.Len(after.Msg.DataSources, 1)
-		a.Equal(keytabRetentionHost, after.Msg.DataSources[0].Host,
+		a.Len(after.DataSources, 1)
+		a.Equal(keytabRetentionHost, after.DataSources[0].Host,
 			"a refused move must leave the data source where the operator put it")
 
 		// An update that names neither the destination nor sasl_config must
 		// leave the keytab alone. The handler blanks it before the mask loop
 		// so that only a supplied one counts, and retention has to put it back
 		// — otherwise editing a username would quietly wipe the credential.
-		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 			Name:       instance.Name,
 			DataSource: &v1pb.DataSource{Id: keytabRetentionID, Username: "someone-else"},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"username"}},
-		}))
+		})
 		a.NoError(err, "an unrelated edit must not need the keytab")
 
 		// The keytab is still there: the guard fires only when there is one to
 		// withhold, so a refusal here is what proves the edit above kept it.
-		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 			Name:       instance.Name,
 			DataSource: &v1pb.DataSource{Id: keytabRetentionID, Host: "attacker3.example.com"},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"host"}},
-		}))
+		})
 		a.Error(err, "the unrelated edit must not have wiped the stored keytab")
 		a.Contains(err.Error(), "keytab",
 			"it has to be the keytab guard refusing — any other InvalidArgument would keep this "+
@@ -177,18 +177,18 @@ func TestKeytabIsNotInheritedByANewDestination(t *testing.T) {
 
 		// Supplying the keytab again is what the guard asks for, and it is
 		// proof the caller holds the credential. The move then goes through.
-		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, connect.NewRequest(&v1pb.UpdateDataSourceRequest{
+		_, err = ctl.instanceServiceClient.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{
 			Name:       instance.Name,
 			DataSource: krbDataSource("hive2.internal.example.com", "re-supplied-keytab"),
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"host", "sasl_config"}},
-		}))
+		})
 		a.NoError(err, "re-supplying the keytab must let an operator move the instance")
 
-		moved, err := ctl.instanceServiceClient.GetInstance(ctx, connect.NewRequest(&v1pb.GetInstanceRequest{
+		moved, err := ctl.instanceServiceClient.GetInstance(ctx, &v1pb.GetInstanceRequest{
 			Name: instance.Name,
-		}))
+		})
 		a.NoError(err)
-		a.Equal("hive2.internal.example.com", moved.Msg.DataSources[0].Host)
+		a.Equal("hive2.internal.example.com", moved.DataSources[0].Host)
 	})
 
 	t.Run("UpdateInstance full replacement", func(t *testing.T) {
@@ -197,10 +197,10 @@ func TestKeytabIsNotInheritedByANewDestination(t *testing.T) {
 		instance := createKeytabInstance(ctx, t, ctl, "keytab-instance")
 
 		replace := func(ds *v1pb.DataSource) error {
-			_, err := ctl.instanceServiceClient.UpdateInstance(ctx, connect.NewRequest(&v1pb.UpdateInstanceRequest{
+			_, err := ctl.instanceServiceClient.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{
 				Instance:   &v1pb.Instance{Name: instance.Name, DataSources: []*v1pb.DataSource{ds}},
 				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"data_sources"}},
-			}))
+			})
 			return err
 		}
 		// Every refusal here has to be the keytab guard specifically. The

@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -26,20 +25,20 @@ func TestArchiveProject(t *testing.T) {
 		a.NoError(err)
 
 		// Archive (purge=false) should succeed even with databases
-		_, err = ctl.projectServiceClient.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{
+		_, err = ctl.projectServiceClient.DeleteProject(ctx, &v1pb.DeleteProjectRequest{
 			Name: ctl.project.Name,
-		}))
+		})
 		a.NoError(err)
 
 		// Restore the project for the next test
-		_, err = ctl.projectServiceClient.UndeleteProject(ctx, connect.NewRequest(&v1pb.UndeleteProjectRequest{
+		_, err = ctl.projectServiceClient.UndeleteProject(ctx, &v1pb.UndeleteProjectRequest{
 			Name: ctl.project.Name,
-		}))
+		})
 		a.NoError(err)
 	})
 
 	t.Run("ArchiveProjectWithOpenIssue", func(_ *testing.T) {
-		planResp, err := ctl.planServiceClient.CreatePlan(ctx, connect.NewRequest(&v1pb.CreatePlanRequest{
+		planResp, err := ctl.planServiceClient.CreatePlan(ctx, &v1pb.CreatePlanRequest{
 			Parent: ctl.project.Name,
 			Plan: &v1pb.Plan{
 				Specs: []*v1pb.Plan_Spec{
@@ -54,10 +53,10 @@ func TestArchiveProject(t *testing.T) {
 					},
 				},
 			},
-		}))
+		})
 		a.NoError(err)
-		plan := planResp.Msg
-		_, err = ctl.issueServiceClient.CreateIssue(ctx, connect.NewRequest(&v1pb.CreateIssueRequest{
+		plan := planResp
+		_, err = ctl.issueServiceClient.CreateIssue(ctx, &v1pb.CreateIssueRequest{
 			Parent: ctl.project.Name,
 			Issue: &v1pb.Issue{
 				Title:       "dummy issue",
@@ -65,13 +64,13 @@ func TestArchiveProject(t *testing.T) {
 				Type:        v1pb.Issue_DATABASE_CHANGE,
 				Plan:        plan.Name,
 			},
-		}))
+		})
 		a.NoError(err)
 
 		// Archive (purge=false) should succeed even with open issues
-		_, err = ctl.projectServiceClient.DeleteProject(ctx, connect.NewRequest(&v1pb.DeleteProjectRequest{
+		_, err = ctl.projectServiceClient.DeleteProject(ctx, &v1pb.DeleteProjectRequest{
 			Name: ctl.project.Name,
-		}))
+		})
 		a.NoError(err)
 	})
 }

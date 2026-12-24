@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -24,7 +24,7 @@ import (
 // to return before either is touched, so a regression panics or answers a
 // different code rather than quietly mutating.
 func TestLeaveAndDeleteWorkspaceRefuseMCPCaller(t *testing.T) {
-	s := &WorkspaceService{authService: &AuthService{secret: "test-secret"}}
+	s := newWorkspaceClient(&WorkspaceService{authService: &AuthService{secret: "test-secret"}})
 
 	// The internal transport's marker: the AuthContext carries the delegated
 	// grant, and its presence alone — no header, no field value — makes the
@@ -37,18 +37,18 @@ func TestLeaveAndDeleteWorkspaceRefuseMCPCaller(t *testing.T) {
 	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "demo@example.com"})
 
 	t.Run("LeaveWorkspace", func(t *testing.T) {
-		resp, err := s.LeaveWorkspace(ctx, connect.NewRequest(&v1pb.LeaveWorkspaceRequest{
+		resp, err := s.LeaveWorkspace(ctx, &v1pb.LeaveWorkspaceRequest{
 			Name: "workspaces/ws-test",
-		}))
+		})
 		require.Nil(t, resp)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err),
 			"the guard must refuse before the IAM bindings are touched")
 	})
 
 	t.Run("DeleteWorkspace", func(t *testing.T) {
-		resp, err := s.DeleteWorkspace(ctx, connect.NewRequest(&v1pb.DeleteWorkspaceRequest{
+		resp, err := s.DeleteWorkspace(ctx, &v1pb.DeleteWorkspaceRequest{
 			Name: "workspaces/ws-test",
-		}))
+		})
 		require.Nil(t, resp)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err),
 			"the guard must refuse ahead of every other check in the handler")

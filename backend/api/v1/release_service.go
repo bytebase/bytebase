@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
 	"github.com/pkg/errors"
@@ -41,31 +41,31 @@ func NewReleaseService(
 	}
 }
 
-func (s *ReleaseService) CreateRelease(ctx context.Context, req *connect.Request[v1pb.CreateReleaseRequest]) (*connect.Response[v1pb.Release], error) {
-	if req.Msg.Release == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("request.Release cannot be nil"))
+func (s *ReleaseService) CreateRelease(ctx context.Context, req *v1pb.CreateReleaseRequest) (*v1pb.Release, error) {
+	if req.Release == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "request.Release cannot be nil")
 	}
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("user not found"))
+		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 
-	projectID, err := common.GetProjectID(req.Msg.Parent)
+	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get project id"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get project id: %v", err).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &projectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %s not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %s not found", projectID)
 	}
 
-	sanitizedFiles, err := validateAndSanitizeReleaseFiles(req.Msg.Release.Files, req.Msg.Release.Type)
+	sanitizedFiles, err := validateAndSanitizeReleaseFiles(req.Release.Files, req.Release.Type)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid release files"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid release files: %v", err).WithCause(err)
 	}
 	var sheetsToCreate []*store.SheetMessage
 	var referencedSheetSha256s []string
@@ -86,19 +86,19 @@ func (s *ReleaseService) CreateRelease(ctx context.Context, req *connect.Request
 	if len(referencedSheetSha256s) > 0 {
 		missing, err := s.store.MissingSheetsForProject(ctx, project.ResourceID, referencedSheetSha256s...)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to check sheets"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to check sheets: %v", err).WithCause(err)
 		}
 		if len(missing) > 0 {
-			return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("sheet %q not found", common.FormatSheet(project.ResourceID, missing[0])))
+			return nil, connect.Errorf(connect.CodeNotFound, "sheet %q not found", common.FormatSheet(project.ResourceID, missing[0]))
 		}
 	}
 
 	// Set defaults for release ID template and timezone if not provided.
-	releaseIDTemplate := req.Msg.ReleaseIdTemplate
+	releaseIDTemplate := req.ReleaseIdTemplate
 	if releaseIDTemplate == "" {
 		releaseIDTemplate = "release_{date}-RC{iteration}"
 	}
-	releaseIDTimezone := req.Msg.ReleaseIdTimezone
+	releaseIDTimezone := req.ReleaseIdTimezone
 	if releaseIDTimezone == "" {
 		releaseIDTimezone = "UTC"
 	}
@@ -107,7 +107,7 @@ func (s *ReleaseService) CreateRelease(ctx context.Context, req *connect.Request
 	// template, so it runs before any write.
 	train, err := renderTrain(releaseIDTemplate, releaseIDTimezone, time.Now())
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to render train"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to render train: %v", err).WithCause(err)
 	}
 
 	// Create sheets for files that carried inline statements. The hashes were
@@ -115,17 +115,17 @@ func (s *ReleaseService) CreateRelease(ctx context.Context, req *connect.Request
 	// the same content hash and mints this project's refs.
 	if len(sheetsToCreate) > 0 {
 		if _, err := s.store.CreateSheets(ctx, project.ResourceID, sheetsToCreate...); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create sheets"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to create sheets: %v", err).WithCause(err)
 		}
 	}
 
 	releaseMessage := &store.ReleaseMessage{
 		ProjectID: project.ResourceID,
 		Train:     train,
-		Category:  req.Msg.Release.Category,
+		Category:  req.Release.Category,
 		Payload: &storepb.ReleasePayload{
-			VcsSource: convertReleaseVcsSource(req.Msg.Release.VcsSource),
-			Type:      storepb.SchemaChangeType(req.Msg.Release.Type),
+			VcsSource: convertReleaseVcsSource(req.Release.VcsSource),
+			Type:      storepb.SchemaChangeType(req.Release.Type),
 		},
 	}
 
@@ -142,52 +142,52 @@ func (s *ReleaseService) CreateRelease(ctx context.Context, req *connect.Request
 
 	release, err := s.store.CreateRelease(ctx, releaseMessage, user.Email)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to create release"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to create release: %v", err).WithCause(err)
 	}
 
 	converted := convertToRelease(release)
-	return connect.NewResponse(converted), nil
+	return converted, nil
 }
 
-func (s *ReleaseService) GetRelease(ctx context.Context, req *connect.Request[v1pb.GetReleaseRequest]) (*connect.Response[v1pb.Release], error) {
-	projectID, releaseID, err := common.GetProjectReleaseID(req.Msg.Name)
+func (s *ReleaseService) GetRelease(ctx context.Context, req *v1pb.GetReleaseRequest) (*v1pb.Release, error) {
+	projectID, releaseID, err := common.GetProjectReleaseID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get release id"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get release id: %v", err).WithCause(err)
 	}
 	releaseMessage, err := s.store.GetRelease(ctx, &store.FindReleaseMessage{
 		ProjectID: &projectID,
 		ReleaseID: &releaseID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get release: %v", err).WithCause(err)
 	}
 	if releaseMessage == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %s not found in project %s", releaseID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "release %s not found in project %s", releaseID, projectID)
 	}
 	release := convertToRelease(releaseMessage)
-	return connect.NewResponse(release), nil
+	return release, nil
 }
 
-func (s *ReleaseService) ListReleases(ctx context.Context, req *connect.Request[v1pb.ListReleasesRequest]) (*connect.Response[v1pb.ListReleasesResponse], error) {
-	if req.Msg.PageSize < 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("page size must be non-negative: %d", req.Msg.PageSize))
+func (s *ReleaseService) ListReleases(ctx context.Context, req *v1pb.ListReleasesRequest) (*v1pb.ListReleasesResponse, error) {
+	if req.PageSize < 0 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "page size must be non-negative: %d", req.PageSize)
 	}
 
-	projectID, err := common.GetProjectID(req.Msg.Parent)
+	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get project id"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get project id: %v", err).WithCause(err)
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &projectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %s not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %s not found", projectID)
 	}
 
 	offset, err := parseLimitAndOffset(&pageSize{
-		token:   req.Msg.PageToken,
-		limit:   int(req.Msg.PageSize),
+		token:   req.PageToken,
+		limit:   int(req.PageSize),
 		maximum: 1000,
 	})
 	if err != nil {
@@ -199,14 +199,14 @@ func (s *ReleaseService) ListReleases(ctx context.Context, req *connect.Request[
 		ProjectID:   &project.ResourceID,
 		Limit:       &limitPlusOne,
 		Offset:      &offset.offset,
-		ShowDeleted: req.Msg.ShowDeleted,
+		ShowDeleted: req.ShowDeleted,
 	}
 
 	// Parse filter for category
-	if req.Msg.Filter != "" {
-		category, err := parseCategoryFilter(req.Msg.Filter)
+	if req.Filter != "" {
+		category, err := parseCategoryFilter(req.Filter)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid filter"))
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid filter: %v", err).WithCause(err)
 		}
 		if category != "" {
 			releaseFind.Category = &category
@@ -215,42 +215,42 @@ func (s *ReleaseService) ListReleases(ctx context.Context, req *connect.Request[
 
 	releaseMessages, err := s.store.ListReleases(ctx, releaseFind)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list releases"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list releases: %v", err).WithCause(err)
 	}
 
 	var nextPageToken string
 	if len(releaseMessages) == limitPlusOne {
 		if nextPageToken, err = offset.getNextPageToken(); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get next page token"))
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get next page token: %v", err).WithCause(err)
 		}
 		releaseMessages = releaseMessages[:offset.limit]
 	}
 
 	releases := convertToReleases(releaseMessages)
-	return connect.NewResponse(&v1pb.ListReleasesResponse{
+	return &v1pb.ListReleasesResponse{
 		Releases:      releases,
 		NextPageToken: nextPageToken,
-	}), nil
+	}, nil
 }
 
-func (*ReleaseService) UpdateRelease(_ context.Context, _ *connect.Request[v1pb.UpdateReleaseRequest]) (*connect.Response[v1pb.Release], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.Errorf("update release is not supported, create a new release iteration instead"))
+func (*ReleaseService) UpdateRelease(_ context.Context, _ *v1pb.UpdateReleaseRequest) (*v1pb.Release, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "update release is not supported, create a new release iteration instead")
 }
 
-func (s *ReleaseService) DeleteRelease(ctx context.Context, req *connect.Request[v1pb.DeleteReleaseRequest]) (*connect.Response[emptypb.Empty], error) {
-	projectID, releaseID, err := common.GetProjectReleaseID(req.Msg.Name)
+func (s *ReleaseService) DeleteRelease(ctx context.Context, req *v1pb.DeleteReleaseRequest) (*emptypb.Empty, error) {
+	projectID, releaseID, err := common.GetProjectReleaseID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get release id"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get release id: %v", err).WithCause(err)
 	}
 	release, err := s.store.GetRelease(ctx, &store.FindReleaseMessage{
 		ProjectID: &projectID,
 		ReleaseID: &releaseID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get release: %v", err).WithCause(err)
 	}
 	if release == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %s not found in project %s", releaseID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "release %s not found in project %s", releaseID, projectID)
 	}
 
 	if _, err := s.store.UpdateRelease(ctx, &store.UpdateReleaseMessage{
@@ -258,15 +258,15 @@ func (s *ReleaseService) DeleteRelease(ctx context.Context, req *connect.Request
 		ReleaseID: releaseID,
 		Deleted:   &deletePatch,
 	}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to delete release"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to delete release: %v", err).WithCause(err)
 	}
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	return &emptypb.Empty{}, nil
 }
 
-func (s *ReleaseService) UndeleteRelease(ctx context.Context, req *connect.Request[v1pb.UndeleteReleaseRequest]) (*connect.Response[v1pb.Release], error) {
-	projectID, releaseID, err := common.GetProjectReleaseID(req.Msg.Name)
+func (s *ReleaseService) UndeleteRelease(ctx context.Context, req *v1pb.UndeleteReleaseRequest) (*v1pb.Release, error) {
+	projectID, releaseID, err := common.GetProjectReleaseID(req.Name)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get release id"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get release id: %v", err).WithCause(err)
 	}
 	release, err := s.store.GetRelease(ctx, &store.FindReleaseMessage{
 		ProjectID:   &projectID,
@@ -274,10 +274,10 @@ func (s *ReleaseService) UndeleteRelease(ctx context.Context, req *connect.Reque
 		ShowDeleted: true,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get release"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get release: %v", err).WithCause(err)
 	}
 	if release == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("release %s not found in project %s", releaseID, projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "release %s not found in project %s", releaseID, projectID)
 	}
 
 	releaseMessage, err := s.store.UpdateRelease(ctx, &store.UpdateReleaseMessage{
@@ -286,10 +286,10 @@ func (s *ReleaseService) UndeleteRelease(ctx context.Context, req *connect.Reque
 		Deleted:   &undeletePatch,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to undelete release"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to undelete release: %v", err).WithCause(err)
 	}
 	releaseConverted := convertToRelease(releaseMessage)
-	return connect.NewResponse(releaseConverted), nil
+	return releaseConverted, nil
 }
 
 func convertToReleases(releases []*store.ReleaseMessage) []*v1pb.Release {
@@ -455,28 +455,28 @@ func parseVersion(version string) ([]uint64, error) {
 	return numbers, nil
 }
 
-func (s *ReleaseService) ListReleaseCategories(ctx context.Context, req *connect.Request[v1pb.ListReleaseCategoriesRequest]) (*connect.Response[v1pb.ListReleaseCategoriesResponse], error) {
-	projectID, err := common.GetProjectID(req.Msg.Parent)
+func (s *ReleaseService) ListReleaseCategories(ctx context.Context, req *v1pb.ListReleaseCategoriesRequest) (*v1pb.ListReleaseCategoriesResponse, error) {
+	projectID, err := common.GetProjectID(req.Parent)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get project id"))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get project id: %v", err).WithCause(err)
 	}
 
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &projectID})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to find project: %v", err).WithCause(err)
 	}
 	if project == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %s not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %s not found", projectID)
 	}
 
 	categories, err := s.store.ListReleaseCategories(ctx, project.ResourceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list release categories"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list release categories: %v", err).WithCause(err)
 	}
 
-	return connect.NewResponse(&v1pb.ListReleaseCategoriesResponse{
+	return &v1pb.ListReleaseCategoriesResponse{
 		Categories: categories,
-	}), nil
+	}, nil
 }
 
 // parseCategoryFilter parses CEL filter expression and extracts the category value.

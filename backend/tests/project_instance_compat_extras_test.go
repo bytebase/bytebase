@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/alexmullins/zip"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -34,35 +34,35 @@ func TestProjectInstanceExport(t *testing.T) {
 	createPgDatabase(t, pg, databaseID)
 
 	instance := createProjectInstanceTestInstance(ctx, t, ctl, &ctl.project.Name, instanceID, "export project instance", pg, databaseID)
-	_, err := ctl.instanceServiceClient.SyncInstance(ctx, connect.NewRequest(&v1pb.SyncInstanceRequest{Name: instance.Name}))
+	_, err := ctl.instanceServiceClient.SyncInstance(ctx, &v1pb.SyncInstanceRequest{Name: instance.Name})
 	a.NoError(err)
 	databaseName := fmt.Sprintf("%s/databases/%s", instance.Name, databaseID)
-	database, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: databaseName}))
+	database, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: databaseName})
 	a.NoError(err)
-	a.Equal(databaseName, database.Msg.Name)
-	a.Equal(ctl.project.Name, database.Msg.Project)
-	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{Name: databaseName}))
+	a.Equal(databaseName, database.Name)
+	a.Equal(ctl.project.Name, database.Project)
+	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{Name: databaseName})
 	a.NoError(err)
 
 	export := func(name string) error {
-		_, err := ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+		_, err := ctl.sqlServiceClient.Export(ctx, &v1pb.ExportRequest{
 			Name:         name,
 			Format:       v1pb.ExportFormat_CSV,
 			Statement:    "SELECT 1;",
 			DataSourceId: "admin",
-		}))
+		})
 		return err
 	}
 
 	// The canonical project-scoped name succeeds and yields a parseable export.
-	exportResp, err := ctl.sqlServiceClient.Export(ctx, connect.NewRequest(&v1pb.ExportRequest{
+	exportResp, err := ctl.sqlServiceClient.Export(ctx, &v1pb.ExportRequest{
 		Name:         databaseName,
 		Format:       v1pb.ExportFormat_CSV,
 		Statement:    "SELECT 1;",
 		DataSourceId: "admin",
-	}))
+	})
 	a.NoError(err)
-	zipReader, err := zip.NewReader(bytes.NewReader(exportResp.Msg.Content), int64(len(exportResp.Msg.Content)))
+	zipReader, err := zip.NewReader(bytes.NewReader(exportResp.Content), int64(len(exportResp.Content)))
 	a.NoError(err)
 	a.NotEmpty(zipReader.File)
 	foundResult := false
@@ -111,34 +111,34 @@ func TestProjectInstanceSavedQuery(t *testing.T) {
 	createPgDatabase(t, pg, databaseID)
 
 	instance := createProjectInstanceTestInstance(ctx, t, ctl, &ctl.project.Name, instanceID, "saved query project instance", pg, databaseID)
-	_, err := ctl.instanceServiceClient.SyncInstance(ctx, connect.NewRequest(&v1pb.SyncInstanceRequest{Name: instance.Name}))
+	_, err := ctl.instanceServiceClient.SyncInstance(ctx, &v1pb.SyncInstanceRequest{Name: instance.Name})
 	a.NoError(err)
 	databaseName := fmt.Sprintf("%s/databases/%s", instance.Name, databaseID)
-	_, err = ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: databaseName}))
+	_, err = ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: databaseName})
 	a.NoError(err)
 
 	createSavedQuery := func(database string) (*v1pb.SavedQuery, error) {
-		resp, err := ctl.savedQueryServiceClient.CreateSavedQuery(ctx, connect.NewRequest(&v1pb.CreateSavedQueryRequest{
+		resp, err := ctl.savedQueryServiceClient.CreateSavedQuery(ctx, &v1pb.CreateSavedQueryRequest{
 			Parent: ctl.project.Name,
 			SavedQuery: &v1pb.SavedQuery{
 				Title:    "project instance saved query",
 				Content:  []byte("SELECT 1;"),
 				Database: database,
 			},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 
 	// The canonical project-scoped name is accepted and retained.
 	created, err := createSavedQuery(databaseName)
 	a.NoError(err)
 	a.Equal(databaseName, created.Database)
-	got, err := ctl.savedQueryServiceClient.GetSavedQuery(ctx, connect.NewRequest(&v1pb.GetSavedQueryRequest{Name: created.Name}))
+	got, err := ctl.savedQueryServiceClient.GetSavedQuery(ctx, &v1pb.GetSavedQueryRequest{Name: created.Name})
 	a.NoError(err)
-	a.Equal(databaseName, got.Msg.Database)
+	a.Equal(databaseName, got.Database)
 
 	// A project-instance database referenced from a different project is
 	// rejected with NotFound rather than leaking across projects.
@@ -163,20 +163,20 @@ func TestProjectInstanceSavedQuery(t *testing.T) {
 	// autosave that re-sends the stored, now dangling, value must not fail
 	// validation — that would brick content saves — while an explicit change
 	// to a database that does not exist still fails hard.
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: instance.Name}))
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instance.Name})
 	a.NoError(err)
-	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, connect.NewRequest(&v1pb.DeleteInstanceRequest{Name: instance.Name, Purge: true}))
+	_, err = ctl.instanceServiceClient.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instance.Name, Purge: true})
 	a.NoError(err)
-	updated, err := ctl.savedQueryServiceClient.UpdateSavedQuery(ctx, connect.NewRequest(&v1pb.UpdateSavedQueryRequest{
+	updated, err := ctl.savedQueryServiceClient.UpdateSavedQuery(ctx, &v1pb.UpdateSavedQueryRequest{
 		SavedQuery: &v1pb.SavedQuery{Name: created.Name, Database: databaseName, Content: []byte("SELECT 2;")},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"database", "content"}},
-	}))
+	})
 	a.NoError(err)
-	a.Equal(databaseName, updated.Msg.Database)
-	_, err = ctl.savedQueryServiceClient.UpdateSavedQuery(ctx, connect.NewRequest(&v1pb.UpdateSavedQueryRequest{
+	a.Equal(databaseName, updated.Database)
+	_, err = ctl.savedQueryServiceClient.UpdateSavedQuery(ctx, &v1pb.UpdateSavedQueryRequest{
 		SavedQuery: &v1pb.SavedQuery{Name: created.Name, Database: "instances/another-missing/databases/db"},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"database"}},
-	}))
+	})
 	a.Equal(connect.CodeNotFound, connect.CodeOf(err))
 }
 
@@ -195,16 +195,16 @@ func TestProjectInstanceAccessGrant(t *testing.T) {
 	createPgDatabase(t, pg, databaseID)
 
 	instance := createProjectInstanceTestInstance(ctx, t, ctl, &ctl.project.Name, instanceID, "grant project instance", pg, databaseID)
-	_, err := ctl.instanceServiceClient.SyncInstance(ctx, connect.NewRequest(&v1pb.SyncInstanceRequest{Name: instance.Name}))
+	_, err := ctl.instanceServiceClient.SyncInstance(ctx, &v1pb.SyncInstanceRequest{Name: instance.Name})
 	a.NoError(err)
 	databaseName := fmt.Sprintf("%s/databases/%s", instance.Name, databaseID)
-	_, err = ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: databaseName}))
+	_, err = ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: databaseName})
 	a.NoError(err)
-	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, connect.NewRequest(&v1pb.SyncDatabaseRequest{Name: databaseName}))
+	_, err = ctl.databaseServiceClient.SyncDatabase(ctx, &v1pb.SyncDatabaseRequest{Name: databaseName})
 	a.NoError(err)
 
 	createGrant := func(parent string, targets []string) (*v1pb.AccessGrant, error) {
-		resp, err := ctl.accessGrantServiceClient.CreateAccessGrant(ctx, connect.NewRequest(&v1pb.CreateAccessGrantRequest{
+		resp, err := ctl.accessGrantServiceClient.CreateAccessGrant(ctx, &v1pb.CreateAccessGrantRequest{
 			Parent: parent,
 			AccessGrant: &v1pb.AccessGrant{
 				Creator:    ctl.principalName,
@@ -213,11 +213,11 @@ func TestProjectInstanceAccessGrant(t *testing.T) {
 				Reason:     "bot37 access grant compatibility",
 				Expiration: &v1pb.AccessGrant_Ttl{Ttl: durationpb.New(time.Hour)},
 			},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 	a.NoError(ctl.allowJustInTimeAccess(ctx, ctl.project))
 
@@ -291,7 +291,7 @@ func TestBatchSyncInstancesCompatibility(t *testing.T) {
 	projectNewDBName := fmt.Sprintf("%s/instances/%s/databases/%s", ctl.project.Name, projectInstanceID, projectNewDB)
 
 	getDatabase := func(name string) error {
-		_, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{Name: name}))
+		_, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{Name: name})
 		return err
 	}
 	batchSync := func(parent *string, names ...string) error {
@@ -299,10 +299,10 @@ func TestBatchSyncInstancesCompatibility(t *testing.T) {
 		for _, name := range names {
 			requests = append(requests, &v1pb.SyncInstanceRequest{Name: name})
 		}
-		_, err := ctl.instanceServiceClient.BatchSyncInstances(ctx, connect.NewRequest(&v1pb.BatchSyncInstancesRequest{
+		_, err := ctl.instanceServiceClient.BatchSyncInstances(ctx, &v1pb.BatchSyncInstancesRequest{
 			Parent:   parent,
 			Requests: requests,
-		}))
+		})
 		return err
 	}
 

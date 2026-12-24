@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 
@@ -213,16 +212,16 @@ func writeMigrations(t *testing.T, files map[string]string) string {
 // the project.
 func (ctl *controller) createAllDatabasesGroup(ctx context.Context, t *testing.T) *v1pb.DatabaseGroup {
 	t.Helper()
-	group, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, connect.NewRequest(&v1pb.CreateDatabaseGroupRequest{
+	group, err := ctl.databaseGroupServiceClient.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 		Parent:          ctl.project.Name,
 		DatabaseGroupId: "all-databases",
 		DatabaseGroup: &v1pb.DatabaseGroup{
 			Title:        "All databases",
 			DatabaseExpr: &expr.Expr{Expression: "true"},
 		},
-	}))
+	})
 	require.NoError(t, err)
-	return group.Msg
+	return group
 }
 
 // createTestMySQLDatabase creates a MySQL instance and a database on it.
@@ -233,7 +232,7 @@ func (ctl *controller) createTestMySQLDatabase(ctx context.Context, t *testing.T
 	mysqlContainer := provisionMySQLInstance(t)
 
 	// Create MySQL instance
-	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, connect.NewRequest(&v1pb.CreateInstanceRequest{
+	instanceResp, err := ctl.instanceServiceClient.CreateInstance(ctx, &v1pb.CreateInstanceRequest{
 		InstanceId: shortInstanceID(),
 		Instance: &v1pb.Instance{
 			Title:       "Test MySQL Instance",
@@ -249,21 +248,21 @@ func (ctl *controller) createTestMySQLDatabase(ctx context.Context, t *testing.T
 				Id:       "admin",
 			}},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	// Create database
 	dbName := generateRandomString("db")[:8]
-	err = ctl.createDatabaseByRollout(ctx, ctl.project, instanceResp.Msg, nil, dbName)
+	err = ctl.createDatabaseByRollout(ctx, ctl.project, instanceResp, nil, dbName)
 	a.NoError(err)
 
 	// Get database
-	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
-		Name: fmt.Sprintf("%s/databases/%s", instanceResp.Msg.Name, dbName),
-	}))
+	databaseResp, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
+		Name: fmt.Sprintf("%s/databases/%s", instanceResp.Name, dbName),
+	})
 	a.NoError(err)
 
-	return databaseResp.Msg
+	return databaseResp
 }
 
 func TestActionRolloutCommand_MultipleFiles(t *testing.T) {
@@ -293,37 +292,37 @@ func TestActionRolloutCommand_MultipleFiles(t *testing.T) {
 	a.NoError(err)
 	a.NotContains(result.Stderr, "error")
 
-	plans, err := ctl.planServiceClient.ListPlans(ctx, connect.NewRequest(&v1pb.ListPlansRequest{
+	plans, err := ctl.planServiceClient.ListPlans(ctx, &v1pb.ListPlansRequest{
 		Parent: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	a.NotEmpty(plans.Msg.Plans)
+	a.NotEmpty(plans.Plans)
 
 	// The release holds each file under its version, with the file's content.
-	releases, err := ctl.releaseServiceClient.ListReleases(ctx, connect.NewRequest(&v1pb.ListReleasesRequest{
+	releases, err := ctl.releaseServiceClient.ListReleases(ctx, &v1pb.ListReleasesRequest{
 		Parent: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Len(releases.Msg.Releases, 1)
-	release := releases.Msg.Releases[0]
+	a.Len(releases.Releases, 1)
+	release := releases.Releases[0]
 	a.Len(release.Files, 3)
 	for _, f := range release.Files {
 		a.Contains(paths, f.Version)
 		a.Contains(f.Path, paths[f.Version])
-		sheet, err := ctl.sheetServiceClient.GetSheet(ctx, connect.NewRequest(&v1pb.GetSheetRequest{
+		sheet, err := ctl.sheetServiceClient.GetSheet(ctx, &v1pb.GetSheetRequest{
 			Name: f.Sheet,
 			Raw:  true,
-		}))
+		})
 		a.NoError(err)
-		a.Equal(contents[f.Version], string(sheet.Msg.Content), f.Path)
+		a.Equal(contents[f.Version], string(sheet.Content), f.Path)
 	}
 
-	rollouts, err := ctl.rolloutServiceClient.ListRollouts(ctx, connect.NewRequest(&v1pb.ListRolloutsRequest{
+	rollouts, err := ctl.rolloutServiceClient.ListRollouts(ctx, &v1pb.ListRolloutsRequest{
 		Parent: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	a.NotEmpty(rollouts.Msg.Rollouts)
-	rollout := rollouts.Msg.Rollouts[0]
+	a.NotEmpty(rollouts.Rollouts)
+	rollout := rollouts.Rollouts[0]
 	for _, stage := range rollout.Stages {
 		for _, task := range stage.Tasks {
 			a.Contains([]v1pb.Task_Status{v1pb.Task_DONE, v1pb.Task_SKIPPED}, task.Status, task.Name)
@@ -333,22 +332,22 @@ func TestActionRolloutCommand_MultipleFiles(t *testing.T) {
 	a.True(verifyColumnExists(ctx, ctl, database, "users", "email"))
 	a.Contains(getTable(ctx, ctl, database, "users").String(), "idx_users_email")
 
-	updatedDatabase, err := ctl.databaseServiceClient.GetDatabase(ctx, connect.NewRequest(&v1pb.GetDatabaseRequest{
+	updatedDatabase, err := ctl.databaseServiceClient.GetDatabase(ctx, &v1pb.GetDatabaseRequest{
 		Name: database.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Equal(release.Name, updatedDatabase.Msg.Release)
-	changelogs, err := ctl.changelogServiceClient.ListChangelogs(ctx, connect.NewRequest(&v1pb.ListChangelogsRequest{
+	a.Equal(release.Name, updatedDatabase.Release)
+	changelogs, err := ctl.changelogServiceClient.ListChangelogs(ctx, &v1pb.ListChangelogsRequest{
 		Parent: database.Name,
-	}))
+	})
 	a.NoError(err)
-	a.NotEmpty(changelogs.Msg.Changelogs)
-	revisions, err := ctl.revisionServiceClient.ListRevisions(ctx, connect.NewRequest(&v1pb.ListRevisionsRequest{
+	a.NotEmpty(changelogs.Changelogs)
+	revisions, err := ctl.revisionServiceClient.ListRevisions(ctx, &v1pb.ListRevisionsRequest{
 		Parent: database.Name,
-	}))
+	})
 	a.NoError(err)
 	var versions []string
-	for _, revision := range revisions.Msg.Revisions {
+	for _, revision := range revisions.Revisions {
 		versions = append(versions, revision.Version)
 	}
 	a.Equal([]string{"2", "10", "1"}, versions, "revisions list versions in descending text order")
@@ -359,7 +358,7 @@ func TestActionRolloutCommand_MultipleFiles(t *testing.T) {
 	a.NoError(err)
 	a.NoError(json.Unmarshal(data, &output))
 	a.Equal(release.Name, output["release"])
-	a.Equal(plans.Msg.Plans[0].Name, output["plan"])
+	a.Equal(plans.Plans[0].Name, output["plan"])
 	a.Equal(rollout.Name, output["rollout"])
 	a.Equal(rollout.Name, result.OutputJSON["rollout"])
 }
@@ -396,21 +395,21 @@ func TestActionRolloutDeclarativeMode_DeclarativeIdempotency(t *testing.T) {
 
 		// The server materializes the second rollout's task too; the empty diff
 		// is found when it runs.
-		rollout, err := ctl.rolloutServiceClient.GetRollout(ctx, connect.NewRequest(&v1pb.GetRolloutRequest{
+		rollout, err := ctl.rolloutServiceClient.GetRollout(ctx, &v1pb.GetRolloutRequest{
 			Name: fmt.Sprint(result.OutputJSON["rollout"]),
-		}))
+		})
 		a.NoError(err)
-		a.Len(rollout.Msg.Stages, 1)
-		a.Len(rollout.Msg.Stages[0].Tasks, 1)
+		a.Len(rollout.Stages, 1)
+		a.Len(rollout.Stages[0].Tasks, 1)
 		outputs = append(outputs, result.OutputJSON)
 	}
 
 	a.NotEqual(outputs[0]["release"], outputs[1]["release"], "each run creates its own release")
-	releases, err := ctl.releaseServiceClient.ListReleases(ctx, connect.NewRequest(&v1pb.ListReleasesRequest{
+	releases, err := ctl.releaseServiceClient.ListReleases(ctx, &v1pb.ListReleasesRequest{
 		Parent: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Len(releases.Msg.Releases, 2)
+	a.Len(releases.Releases, 2)
 	a.Equal(3, getTableColumnCount(ctx, ctl, database, "users"))
 }
 
@@ -457,19 +456,19 @@ func TestActionRolloutDeclarativeMode_DeclarativeMultipleFilesMerged(t *testing.
 	a.NotContains(result.Stderr, "error")
 
 	// The action merges the files into one.
-	releases, err := ctl.releaseServiceClient.ListReleases(ctx, connect.NewRequest(&v1pb.ListReleasesRequest{
+	releases, err := ctl.releaseServiceClient.ListReleases(ctx, &v1pb.ListReleasesRequest{
 		Parent: ctl.project.Name,
-	}))
+	})
 	a.NoError(err)
-	a.Len(releases.Msg.Releases, 1)
-	a.Len(releases.Msg.Releases[0].Files, 1)
-	sheet, err := ctl.sheetServiceClient.GetSheet(ctx, connect.NewRequest(&v1pb.GetSheetRequest{
-		Name: releases.Msg.Releases[0].Files[0].Sheet,
+	a.Len(releases.Releases, 1)
+	a.Len(releases.Releases[0].Files, 1)
+	sheet, err := ctl.sheetServiceClient.GetSheet(ctx, &v1pb.GetSheetRequest{
+		Name: releases.Releases[0].Files[0].Sheet,
 		Raw:  true,
-	}))
+	})
 	a.NoError(err)
-	a.Contains(string(sheet.Msg.Content), "CREATE TABLE users")
-	a.Contains(string(sheet.Msg.Content), "CREATE TABLE names")
+	a.Contains(string(sheet.Content), "CREATE TABLE users")
+	a.Contains(string(sheet.Content), "CREATE TABLE names")
 	a.Equal(3, getTableColumnCount(ctx, ctl, database, "users"))
 	a.Equal(3, getTableColumnCount(ctx, ctl, database, "names"))
 }
@@ -714,7 +713,7 @@ func TestActionErrorScenarios_RefusedWorkloadIdentity(t *testing.T) {
 	a := require.New(t)
 	ctl, ctx := startProject(context.Background(), t)
 
-	identity, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{
+	identity, err := ctl.workloadIdentityServiceClient.CreateWorkloadIdentity(ctx, &v1pb.CreateWorkloadIdentityRequest{
 		Parent:             getCurrentWorkspace(ctx, t, ctl),
 		WorkloadIdentityId: generateRandomString("wi"),
 		WorkloadIdentity: &v1pb.WorkloadIdentity{
@@ -726,19 +725,19 @@ func TestActionErrorScenarios_RefusedWorkloadIdentity(t *testing.T) {
 				SubjectPattern:   "repo:my-org/*",
 			},
 		},
-	}))
+	})
 	a.NoError(err)
 
 	result, err := executeActionCommand(ctx,
 		"check",
 		"--url", ctl.rootURL,
-		"--workload-identity", identity.Msg.Email,
+		"--workload-identity", identity.Email,
 		"--project", ctl.project.Name,
 		"--targets", "instances/example/databases/example",
 	)
 
 	a.Error(err, "Command should fail when the exchange is refused")
-	a.Contains(result.Stderr, "Error: sign in as "+identity.Msg.Email+": unauthenticated: token validation failed")
+	a.Contains(result.Stderr, "Error: sign in as "+identity.Email+": unauthenticated: token validation failed")
 	a.NotContains(result.Stderr, "not-a-token", "The ID token should not be printed")
 	a.NotContains(result.Stderr, "Usage:", "A runtime failure should not print the flag list")
 }

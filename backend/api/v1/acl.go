@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectproto"
 	annotationsproto "google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -42,55 +43,26 @@ func NewACLInterceptor(store *store.Store, secret string, iamManager *iam.Manage
 	}
 }
 
-func (in *ACLInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		err := in.doACLCheck(ctx, req.Any(), req.Spec().Procedure)
-		if err != nil {
-			// Keyed on the code because inside doACLCheck only a permission
-			// verdict answers PermissionDenied.
-			if connect.CodeOf(err) == connect.CodePermissionDenied {
-				common.SetPermissionDenied(ctx)
+// Intercept is the [connect.ServerInterceptor] that checks each request message
+// as it is received, so a handler never sees one the caller may not send.
+func (in *ACLInterceptor) Intercept(next connect.ServerFunc) connect.ServerFunc {
+	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(msg any) error {
+			if err := in.doACLCheck(ctx, msg, spec.Procedure); err != nil {
+				// Keyed on the code because inside doACLCheck only a permission
+				// verdict answers PermissionDenied.
+				if connect.CodeOf(err) == connect.CodePermissionDenied {
+					common.SetPermissionDenied(ctx)
+				}
+				return err
 			}
-			return nil, err
-		}
-		// ACL is the last interceptor on both chains, so admission here is the
-		// call reaching its handler. It is set here, not in doACLCheck, because
-		// the skipped-authentication return admits too.
-		setHandlerReached(ctx)
-		return next(ctx, req)
+			// ACL is the last interceptor on both chains, so admission here is the
+			// call reaching its handler. It is set here, not in doACLCheck, because
+			// the skipped-authentication return admits too.
+			setHandlerReached(ctx)
+			return nil
+		}})
 	}
-}
-
-func (*ACLInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		return next(ctx, spec)
-	}
-}
-
-func (in *ACLInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		wrappedConn := &aclStreamingConn{
-			StreamingHandlerConn: conn,
-			interceptor:          in,
-			fullMethod:           conn.Spec().Procedure,
-			ctx:                  ctx,
-		}
-		return next(ctx, wrappedConn)
-	}
-}
-
-type aclStreamingConn struct {
-	connect.StreamingHandlerConn
-	interceptor *ACLInterceptor
-	fullMethod  string
-	ctx         context.Context
-}
-
-func (c *aclStreamingConn) Receive(msg any) error {
-	if err := c.StreamingHandlerConn.Receive(msg); err != nil {
-		return err
-	}
-	return c.interceptor.doACLCheck(c.ctx, msg, c.fullMethod)
 }
 
 // hasAllowMissingEnabled checks if the request has allow_missing field set to true.
@@ -130,7 +102,7 @@ func (in *ACLInterceptor) doACLCheck(ctx context.Context, request any, fullMetho
 	authContextAny := ctx.Value(common.AuthContextKey)
 	authContext, ok := authContextAny.(*common.AuthContext)
 	if !ok {
-		return connect.NewError(connect.CodeInternal, errors.New("auth context not found"))
+		return connect.NewError(connect.CodeInternal, "auth context not found")
 	}
 	authContext.Permission = getPermissionForRequest(request, authContext.Permission)
 
@@ -140,16 +112,16 @@ func (in *ACLInterceptor) doACLCheck(ctx context.Context, request any, fullMetho
 
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
-		return connect.NewError(connect.CodeInternal, errors.New("user not found"))
+		return connect.NewError(connect.CodeInternal, "user not found")
 	}
 
 	if user == nil {
-		return connect.NewError(connect.CodeUnauthenticated, errors.Errorf("unauthenticated for method %q", fullMethod))
+		return connect.Errorf(connect.CodeUnauthenticated, "unauthenticated for method %q", fullMethod)
 	}
 
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if workspaceID == "" {
-		return connect.NewError(connect.CodeUnauthenticated, errors.Errorf("empty workspace id"))
+		return connect.NewError(connect.CodeUnauthenticated, "empty workspace id")
 	}
 	resources, err := populateRawResources(ctx, in.store, request, fullMethod)
 	if err != nil {
@@ -171,7 +143,7 @@ func (in *ACLInterceptor) doACLCheck(ctx context.Context, request any, fullMetho
 		switch resource.Type {
 		case common.ResourceTypeWorkspace:
 			if resource.ID != workspaceID {
-				return connect.NewError(connect.CodePermissionDenied, errors.Errorf("workspace mismatch"))
+				return connect.NewError(connect.CodePermissionDenied, "workspace mismatch")
 			}
 		default:
 		}
@@ -180,16 +152,16 @@ func (in *ACLInterceptor) doACLCheck(ctx context.Context, request any, fullMetho
 
 	ok, extra, err := doIAMPermissionCheck(ctx, in.iamManager, fullMethod, user, authContext)
 	if err != nil {
-		return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check permission for method %q, extra %v, err: %v", fullMethod, extra, err))
+		return connect.Errorf(connect.CodeInternal, "failed to check permission for method %q, extra %v, err: %v", fullMethod, extra, err)
 	}
 	if !ok {
-		err := connect.NewError(connect.CodePermissionDenied, errors.Errorf("permission denied for method %q, user does not have permission %q, extra %v", fullMethod, authContext.Permission, extra))
-		if detail, detailErr := connect.NewErrorDetail(&v1pb.PermissionDeniedDetail{
+		err := connect.Errorf(connect.CodePermissionDenied, "permission denied for method %q, user does not have permission %q, extra %v", fullMethod, authContext.Permission, extra)
+		if detail, detailErr := connectproto.NewErrorDetail(&v1pb.PermissionDeniedDetail{
 			Method:              fullMethod,
 			RequiredPermissions: []string{string(authContext.Permission)},
 			Resources:           extra,
 		}); detailErr == nil {
-			err.AddDetail(detail)
+			err = err.WithDetail(detail)
 		}
 		return err
 	}
@@ -216,16 +188,16 @@ func (in *ACLInterceptor) doACLCheck(ctx context.Context, request any, fullMetho
 		}
 		ok, extra, err := doIAMPermissionCheck(ctx, in.iamManager, fullMethod, user, createAuthContext)
 		if err != nil {
-			return connect.NewError(connect.CodeInternal, errors.Errorf("failed to check create permission %q, extra %v, err: %v", createPerm, extra, err))
+			return connect.Errorf(connect.CodeInternal, "failed to check create permission %q, extra %v, err: %v", createPerm, extra, err)
 		}
 		if !ok {
-			err := connect.NewError(connect.CodePermissionDenied, errors.Errorf("permission denied: allow_missing=true requires both %s and %s, extra %v", authContext.Permission, createPerm, extra))
-			if detail, detailErr := connect.NewErrorDetail(&v1pb.PermissionDeniedDetail{
+			err := connect.Errorf(connect.CodePermissionDenied, "permission denied: allow_missing=true requires both %s and %s, extra %v", authContext.Permission, createPerm, extra)
+			if detail, detailErr := connectproto.NewErrorDetail(&v1pb.PermissionDeniedDetail{
 				Method:              fullMethod,
 				RequiredPermissions: []string{string(authContext.Permission), createPerm},
 				Resources:           extra,
 			}); detailErr == nil {
-				err.AddDetail(detail)
+				err = err.WithDetail(detail)
 			}
 			return err
 		}
@@ -239,7 +211,7 @@ func resourceResolutionConnectError(err error) error {
 	if errors.As(err, &connectErr) {
 		return err
 	}
-	return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to populate raw resources"))
+	return connect.Errorf(connect.CodeInternal, "failed to populate raw resources: %v", err).WithCause(err)
 }
 
 func getPermissionForRequest(request any, defaultPermission permission.Permission) permission.Permission {
@@ -401,10 +373,10 @@ func resolveProjectResource(ctx context.Context, stores *store.Store, parts []st
 		ResourceID: &projectID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get project"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
 	}
 	if project == nil || project.Workspace != workspaceID {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("project %q not found", projectID))
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", projectID)
 	}
 	return &common.Resource{Type: common.ResourceTypeProject, ID: projectID}, nil
 }
@@ -448,10 +420,10 @@ func resolveProjectDatabaseResource(ctx context.Context, stores *store.Store, pa
 		ShowDeleted:  true,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get database"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database: %v", err).WithCause(err)
 	}
 	if database == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", strings.Join(parts[:6], "/")))
+		return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", strings.Join(parts[:6], "/"))
 	}
 	return &common.Resource{Type: common.ResourceTypeProject, ID: projectID}, nil
 }
@@ -468,10 +440,10 @@ func resolveWorkspaceInstanceResource(ctx context.Context, stores *store.Store, 
 		ResourceID:    &instanceID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get instance"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance: %v", err).WithCause(err)
 	}
 	if instance == nil || instance.Workspace != workspaceID {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", strings.Join(parts[:2], "/")))
+		return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", strings.Join(parts[:2], "/"))
 	}
 	return &common.Resource{Type: common.ResourceTypeWorkspace, ID: workspaceID}, nil
 }
@@ -492,10 +464,10 @@ func resolveWorkspaceDatabaseResource(ctx context.Context, stores *store.Store, 
 		ResourceID:    &instanceID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get instance"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance: %v", err).WithCause(err)
 	}
 	if instance == nil || instance.Workspace != workspaceID {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", instanceID))
+		return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", instanceID)
 	}
 	database, err := stores.GetDatabase(ctx, &store.FindDatabaseMessage{
 		Workspace:    workspaceID,
@@ -504,17 +476,17 @@ func resolveWorkspaceDatabaseResource(ctx context.Context, stores *store.Store, 
 		ShowDeleted:  true,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get database"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database: %v", err).WithCause(err)
 	}
 	if database == nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("database %q not found", strings.Join(parts[:4], "/")))
+		return nil, connect.Errorf(connect.CodeNotFound, "database %q not found", strings.Join(parts[:4], "/"))
 	}
 	return &common.Resource{Type: common.ResourceTypeProject, ID: database.ProjectID}, nil
 }
 
 func requiredResourceIdentifier(parts []string, index int, collection string) (string, error) {
 	if len(parts) <= index || parts[index] == "" {
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid %s resource %q", collection, strings.Join(parts, "/")))
+		return "", connect.Errorf(connect.CodeInvalidArgument, "invalid %s resource %q", collection, strings.Join(parts, "/"))
 	}
 	return parts[index], nil
 }
@@ -539,7 +511,7 @@ func populateRawResources(ctx context.Context, stores *store.Store, request any,
 	if len(rawNames) > 1 {
 		databases, err := listDatabasesByName(ctx, stores, rawNames, true)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
 		activeProjects := map[string]bool{}
 		for _, database := range databases {
@@ -584,10 +556,10 @@ func getProjectScopedInstanceWithArchivedProject(ctx context.Context, stores *st
 		ResourceID: &instanceID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get instance"))
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance: %v", err).WithCause(err)
 	}
 	if instance == nil || instance.Workspace != workspaceID {
-		return nil, connect.NewError(connect.CodeNotFound, errors.Errorf("instance %q not found", common.FormatProjectInstance(projectID, instanceID)))
+		return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", common.FormatProjectInstance(projectID, instanceID))
 	}
 	if !allowArchivedProject {
 		if err := ensureProjectInstanceIsActive(ctx, stores, instance); err != nil {
@@ -620,13 +592,13 @@ func allowsArchivedProjectResourceResolution(method string) bool {
 func getResourceFromRequest(ctx context.Context, request any, method string) ([]string, error) {
 	pm, ok := request.(proto.Message)
 	if !ok {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid request for method %q", method))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid request for method %q", method)
 	}
 	mr := pm.ProtoReflect()
 
 	methodTokens := strings.Split(method, "/")
 	if len(methodTokens) != 3 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid method %q", method))
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid method %q", method)
 	}
 	shortMethod := methodTokens[2]
 
@@ -719,7 +691,7 @@ func getResourceFromRequest(ctx context.Context, request any, method string) ([]
 		if hasPath(r.GetUpdateMask(), "project") {
 			projectID, err := common.GetProjectID(r.GetDatabase().GetProject())
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get projectID from %q", r.GetDatabase().GetProject()))
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get projectID from %q: %v", r.GetDatabase().GetProject(), err).WithCause(err)
 			}
 			// Allow to transfer databases to the default project.
 			if common.IsDefaultProject(common.GetWorkspaceIDFromContext(ctx), projectID) {

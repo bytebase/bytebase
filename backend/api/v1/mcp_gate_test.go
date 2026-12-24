@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -738,8 +738,8 @@ func TestMCPGateServesOnlyTheReadableSettings(t *testing.T) {
 			"the settings an MCP session reads are a decision, recorded here as well as in auth")
 	}
 	read := classContext(v1pb.MCPMethodClass_READ)
-	get := func(name string) connect.AnyRequest {
-		return connect.NewRequest(&v1pb.GetSettingRequest{Name: name})
+	get := func(name string) proto.Message {
+		return &v1pb.GetSettingRequest{Name: name}
 	}
 	requireRefused := func(t *testing.T, got mcpGateResult, name string) {
 		t.Helper()
@@ -792,11 +792,11 @@ func TestMCPGateServesAProjectUpdateOnlyWithItsConfirmation(t *testing.T) {
 	const project = "projects/p"
 	write := classContext(v1pb.MCPMethodClass_WRITE)
 	procedure := v1connect.ProjectServiceUpdateProjectProcedure
-	request := func(name string) connect.AnyRequest {
-		return connect.NewRequest(&v1pb.UpdateProjectRequest{
+	request := func(name string) proto.Message {
+		return &v1pb.UpdateProjectRequest{
 			Project:    &v1pb.Project{Name: name, AllowJustInTimeAccess: true},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_just_in_time_access"}},
-		})
+		}
 	}
 	confirmed := func(procedure, name string) context.Context {
 		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
@@ -841,8 +841,8 @@ func TestMCPGateServesAPolicyUpdateOnlyWithItsConfirmation(t *testing.T) {
 	const policy = "projects/p/policies/masking_exemption"
 	write := classContext(v1pb.MCPMethodClass_WRITE)
 	procedure := v1connect.OrgPolicyServiceUpdatePolicyProcedure
-	request := func(name string) connect.AnyRequest {
-		return connect.NewRequest(&v1pb.UpdatePolicyRequest{
+	request := func(name string) proto.Message {
+		return &v1pb.UpdatePolicyRequest{
 			Policy: &v1pb.Policy{
 				Name:   name,
 				Type:   v1pb.PolicyType_MASKING_EXEMPTION,
@@ -850,7 +850,7 @@ func TestMCPGateServesAPolicyUpdateOnlyWithItsConfirmation(t *testing.T) {
 			},
 			UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"masking_exemption_policy"}},
 			AllowMissing: true,
-		})
+		}
 	}
 	confirmed := func(procedure, name string) context.Context {
 		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
@@ -895,8 +895,8 @@ func TestMCPGateServesASettingUpdateOnlyWithItsConfirmation(t *testing.T) {
 	const approval = "settings/WORKSPACE_APPROVAL"
 	write := classContext(v1pb.MCPMethodClass_WRITE)
 	procedure := v1connect.SettingServiceUpdateSettingProcedure
-	request := func(name string) connect.AnyRequest {
-		return connect.NewRequest(&v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: name}})
+	request := func(name string) proto.Message {
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: name}}
 	}
 	confirmed := func(procedure, name string) context.Context {
 		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
@@ -940,8 +940,8 @@ func TestMCPGateServesAnInstanceCreationOnlyWithItsConfirmation(t *testing.T) {
 	const instance = "projects/hr/instances/hr-staging"
 	write := classContext(v1pb.MCPMethodClass_WRITE)
 	procedure := v1connect.InstanceServiceCreateInstanceProcedure
-	request := func(parent *string, instanceID string) connect.AnyRequest {
-		return connect.NewRequest(&v1pb.CreateInstanceRequest{Parent: parent, InstanceId: instanceID, Instance: &v1pb.Instance{}})
+	request := func(parent *string, instanceID string) proto.Message {
+		return &v1pb.CreateInstanceRequest{Parent: parent, InstanceId: instanceID, Instance: &v1pb.Instance{}}
 	}
 	confirmed := func(procedure, name string) context.Context {
 		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
@@ -962,7 +962,7 @@ func TestMCPGateServesAnInstanceCreationOnlyWithItsConfirmation(t *testing.T) {
 		require.True(t, got.dispatched)
 	})
 
-	for name, refused := range map[string]connect.AnyRequest{
+	for name, refused := range map[string]proto.Message{
 		"a confirmation for another instance ID is refused":              request(new("projects/hr"), "hr-prod"),
 		"a confirmation for another project is refused":                  request(new("projects/finance"), "hr-staging"),
 		"a workspace instance with the confirmed ID is refused":          request(nil, "hr-staging"),
@@ -992,8 +992,8 @@ func TestMCPGateServesAnIdentityCreationOnlyWithItsConfirmation(t *testing.T) {
 	const identity = "workloadIdentities/hr-ci@hr.workload.bytebase.com"
 	write := classContext(v1pb.MCPMethodClass_WRITE)
 	procedure := v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure
-	request := func(parent, id string) connect.AnyRequest {
-		return connect.NewRequest(&v1pb.CreateWorkloadIdentityRequest{Parent: parent, WorkloadIdentityId: id, WorkloadIdentity: &v1pb.WorkloadIdentity{}})
+	request := func(parent, id string) proto.Message {
+		return &v1pb.CreateWorkloadIdentityRequest{Parent: parent, WorkloadIdentityId: id, WorkloadIdentity: &v1pb.WorkloadIdentity{}}
 	}
 	confirmed := func(procedure, name string) context.Context {
 		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
@@ -1014,7 +1014,7 @@ func TestMCPGateServesAnIdentityCreationOnlyWithItsConfirmation(t *testing.T) {
 		require.True(t, got.dispatched)
 	})
 
-	for name, refused := range map[string]connect.AnyRequest{
+	for name, refused := range map[string]proto.Message{
 		"a confirmation for another identity ID is refused":      request("projects/hr", "finance-ci"),
 		"a confirmation for another project is refused":          request("projects/finance", "hr-ci"),
 		"a workspace identity with the confirmed ID is refused":  request("workspaces/ws-test", "hr-ci"),
@@ -1050,8 +1050,8 @@ func TestMCPGateServesAnIdentityCreationOnlyWithItsConfirmation(t *testing.T) {
 func TestMCPGateServesARoleGrantOnlyWithItsConfirmation(t *testing.T) {
 	write := classContext(v1pb.MCPMethodClass_WRITE)
 	procedure := v1connect.ProjectServiceSetIamPolicyProcedure
-	request := func(resource string) connect.AnyRequest {
-		return connect.NewRequest(&v1pb.SetIamPolicyRequest{Resource: resource, Policy: &v1pb.IamPolicy{}})
+	request := func(resource string) proto.Message {
+		return &v1pb.SetIamPolicyRequest{Resource: resource, Policy: &v1pb.IamPolicy{}}
 	}
 	confirmed := func(procedure, name string) context.Context {
 		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{Procedure: procedure, Resource: name})
@@ -1230,28 +1230,27 @@ type mcpGateResult struct {
 // it here keeps the class rules provable without a database, and
 // TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation proves the real
 // interceptor honors the mark.
-func invokeMCPGate(t *testing.T, stores mcpSettingsReader, authCtx *common.AuthContext, procedure string, req connect.AnyRequest) mcpGateResult {
+func invokeMCPGate(t *testing.T, stores mcpSettingsReader, authCtx *common.AuthContext, procedure string, req proto.Message) mcpGateResult {
 	t.Helper()
 	return invokeMCPGateFrom(context.Background(), t, stores, authCtx, procedure, req)
 }
 
 // invokeMCPGateFrom is invokeMCPGate on a caller-supplied context, for the
 // requests whose verdict turns on what the MCP server attached to it.
-func invokeMCPGateFrom(ctx context.Context, t *testing.T, stores mcpSettingsReader, authCtx *common.AuthContext, procedure string, req connect.AnyRequest) mcpGateResult {
+func invokeMCPGateFrom(ctx context.Context, t *testing.T, stores mcpSettingsReader, authCtx *common.AuthContext, procedure string, req proto.Message) mcpGateResult {
 	t.Helper()
 	out := mcpGateResult{}
-	next := func(ctx context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
+	next := func(ctx context.Context) (proto.Message, error) {
 		out.dispatched = true
 		out.dispatchedCtx = ctx
-		return connect.NewResponse(&v1pb.User{}), nil
+		return &v1pb.User{}, nil
 	}
 	if authCtx != nil {
 		ctx = context.WithValue(ctx, common.AuthContextKey, authCtx)
 	}
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, auditTestWorkspace)
 	ctx = common.WithSetPermissionDenied(ctx, func() { out.auditMarked = true })
-	_, out.err = NewInternalMCPGateInterceptor(stores).WrapUnary(next)(ctx,
-		&specRequest{AnyRequest: req, procedure: procedure})
+	out.err = callUnary(ctx, procedure, req, next, NewInternalMCPGateInterceptor(stores))
 	return out
 }
 
@@ -1272,7 +1271,7 @@ func TestMCPGateRefusesTheDeniedClasses(t *testing.T) {
 			got := invokeMCPGate(t, readWriteCeiling(), &common.AuthContext{
 				MCPMethodClass:  row.class,
 				MCPDenialReason: row.reason,
-			}, row.procedure, connect.NewRequest(&v1pb.GetUserRequest{}))
+			}, row.procedure, &v1pb.GetUserRequest{})
 
 			require.Error(t, got.err, "a %v method must never reach its handler", row.class)
 			require.False(t, got.dispatched, "the denial must land before dispatch, so no handler side effect can")
@@ -1313,7 +1312,7 @@ func TestMCPGateServesTheAdmittedClasses(t *testing.T) {
 	for _, class := range []v1pb.MCPMethodClass{v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE} {
 		t.Run(class.String(), func(t *testing.T) {
 			got := invokeMCPGate(t, readWriteCeiling(), classContext(class),
-				v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+				v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
 			require.NoError(t, got.err)
 			require.True(t, got.dispatched)
 			require.False(t, got.auditMarked)
@@ -1329,7 +1328,7 @@ func TestMCPGateServesTheAdmittedClasses(t *testing.T) {
 func TestMCPGateUnderAReadOnlyCeiling(t *testing.T) {
 	t.Run("a READ method is served", func(t *testing.T) {
 		got := invokeMCPGate(t, readOnlyCeiling(), classContext(v1pb.MCPMethodClass_READ),
-			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+			v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
 		require.NoError(t, got.err)
 		require.True(t, got.dispatched)
 	})
@@ -1338,7 +1337,7 @@ func TestMCPGateUnderAReadOnlyCeiling(t *testing.T) {
 		// A WRITE method with no request-shape rule of its own, so the refusal
 		// can only be the ceiling's.
 		got := invokeMCPGate(t, readOnlyCeiling(), classContext(v1pb.MCPMethodClass_WRITE),
-			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
+			v1connect.SheetServiceCreateSheetProcedure, &v1pb.CreateSheetRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1359,7 +1358,7 @@ func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 	t.Run("a READ method is served, with the workspace's setting stamped unchanged", func(t *testing.T) {
 		stored := &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}
 		got := invokeMCPGate(t, mcpGateStore{ceiling: stored.Capability}, grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
-			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+			v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
 		require.NoError(t, got.err)
 		require.True(t, got.dispatched)
 		settings, ok := mcpSettingsFromContext(got.dispatchedCtx)
@@ -1369,7 +1368,7 @@ func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 
 	t.Run("a WRITE method is refused, naming the connection and not the admin", func(t *testing.T) {
 		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadOnly),
-			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
+			v1connect.SheetServiceCreateSheetProcedure, &v1pb.CreateSheetRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1382,12 +1381,12 @@ func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 	t.Run("under a project limit, both limits hold", func(t *testing.T) {
 		stored := store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true)
 		write := invokeMCPGate(t, mcpGateStore{setting: stored}, grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadOnly),
-			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
+			v1connect.SheetServiceCreateSheetProcedure, &v1pb.CreateSheetRequest{})
 		require.False(t, write.dispatched)
 		require.ErrorContains(t, write.err, "approved as Read only")
 
 		read := invokeMCPGate(t, mcpGateStore{setting: stored}, grantContext(v1pb.MCPMethodClass_READ, auth.MCPScopeReadOnly),
-			v1connect.SQLServiceQueryProcedure, connect.NewRequest(&v1pb.QueryRequest{}))
+			v1connect.SQLServiceQueryProcedure, &v1pb.QueryRequest{})
 		require.NoError(t, read.err)
 		clamped, err := mcpReadOnlyClampApplies(read.dispatchedCtx)
 		require.NoError(t, err)
@@ -1406,7 +1405,7 @@ func TestMCPGateUnderAReadOnlyGrant(t *testing.T) {
 
 	t.Run("a Read and write grant is served a WRITE method", func(t *testing.T) {
 		got := invokeMCPGate(t, readWriteCeiling(), grantContext(v1pb.MCPMethodClass_WRITE, auth.MCPScopeReadWrite),
-			v1connect.SheetServiceCreateSheetProcedure, connect.NewRequest(&v1pb.CreateSheetRequest{}))
+			v1connect.SheetServiceCreateSheetProcedure, &v1pb.CreateSheetRequest{})
 		require.NoError(t, got.err)
 		require.True(t, got.dispatched)
 	})
@@ -1419,7 +1418,7 @@ func TestMCPGateFailsClosedOnTheCeiling(t *testing.T) {
 	t.Run("a failed read refuses, as an outage rather than a verdict", func(t *testing.T) {
 		got := invokeMCPGate(t, mcpGateStore{err: errors.New("db unreachable")},
 			classContext(v1pb.MCPMethodClass_READ),
-			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+			v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched, "an unknown policy never permits")
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(got.err),
@@ -1433,7 +1432,7 @@ func TestMCPGateFailsClosedOnTheCeiling(t *testing.T) {
 	t.Run("an unspecified stored value is a policy refusal", func(t *testing.T) {
 		got := invokeMCPGate(t, mcpGateStore{ceiling: storepb.MCPSetting_CAPABILITY_UNSPECIFIED},
 			classContext(v1pb.MCPMethodClass_READ),
-			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+			v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1448,7 +1447,7 @@ func TestMCPGateFailsClosedOnTheCeiling(t *testing.T) {
 		// is only real if something exercises it.
 		got := invokeMCPGate(t, mcpGateStore{ceiling: storepb.MCPSetting_DISABLED},
 			classContext(v1pb.MCPMethodClass_READ),
-			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+			v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1464,7 +1463,7 @@ func TestMCPGateFailsClosedOnTheCeiling(t *testing.T) {
 		// an unknown NAME it reaches the gate intact — and no mode serves it.
 		got := invokeMCPGate(t, mcpGateStore{ceiling: storepb.MCPSetting_Capability(2)},
 			classContext(v1pb.MCPMethodClass_READ),
-			v1connect.DatabaseServiceGetDatabaseProcedure, connect.NewRequest(&v1pb.GetDatabaseRequest{}))
+			v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1476,15 +1475,13 @@ func TestMCPGateFailsClosedOnTheCeiling(t *testing.T) {
 		// this is the reordered-chain case: a bug in this process rather than a
 		// verdict about the caller or a passing outage.
 		out := mcpGateResult{}
-		next := func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
+		next := func(context.Context) (proto.Message, error) {
 			out.dispatched = true
-			return connect.NewResponse(&v1pb.User{}), nil
+			return &v1pb.User{}, nil
 		}
 		ctx := context.WithValue(context.Background(), common.AuthContextKey, classContext(v1pb.MCPMethodClass_READ))
-		_, err := NewInternalMCPGateInterceptor(readWriteCeiling()).WrapUnary(next)(ctx, &specRequest{
-			AnyRequest: connect.NewRequest(&v1pb.GetDatabaseRequest{}),
-			procedure:  v1connect.DatabaseServiceGetDatabaseProcedure,
-		})
+		err := callUnary(ctx, v1connect.DatabaseServiceGetDatabaseProcedure, &v1pb.GetDatabaseRequest{}, next,
+			NewInternalMCPGateInterceptor(readWriteCeiling()))
 		require.Error(t, err)
 		require.False(t, out.dispatched)
 		require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
@@ -1498,7 +1495,7 @@ func TestMCPGateFailsClosedOnTheCeiling(t *testing.T) {
 func TestMCPGateFailsClosedOnAnUnclassifiedMethod(t *testing.T) {
 	t.Parallel()
 	got := invokeMCPGate(t, readWriteCeiling(), classContext(v1pb.MCPMethodClass_MCP_METHOD_CLASS_UNSPECIFIED),
-		"/bytebase.v1.NewService/NewMethod", connect.NewRequest(&v1pb.GetUserRequest{}))
+		"/bytebase.v1.NewService/NewMethod", &v1pb.GetUserRequest{})
 	require.Error(t, got.err)
 	require.False(t, got.dispatched)
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1515,7 +1512,7 @@ func TestMCPGateFallsBackToGenericWording(t *testing.T) {
 		got := invokeMCPGate(t, readWriteCeiling(), &common.AuthContext{
 			MCPMethodClass:  v1pb.MCPMethodClass_FORBIDDEN,
 			MCPDenialReason: v1pb.MCPDenialReason(9999),
-		}, v1connect.AuthServiceLoginProcedure, connect.NewRequest(&v1pb.LoginRequest{}))
+		}, v1connect.AuthServiceLoginProcedure, &v1pb.LoginRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Contains(t, got.err.Error(), "it is not reachable by an AI agent session")
@@ -1525,7 +1522,7 @@ func TestMCPGateFallsBackToGenericWording(t *testing.T) {
 		got := invokeMCPGate(t, readWriteCeiling(), &common.AuthContext{
 			MCPMethodClass:  v1pb.MCPMethodClass_EXCLUDED,
 			MCPDenialReason: v1pb.MCPDenialReason(9999),
-		}, v1connect.UserServiceListUsersProcedure, connect.NewRequest(&v1pb.ListUsersRequest{}))
+		}, v1connect.UserServiceListUsersProcedure, &v1pb.ListUsersRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Contains(t, got.err.Error(), "no MCP mode this release ships serves it")
@@ -1536,7 +1533,7 @@ func TestMCPGateFallsBackToGenericWording(t *testing.T) {
 func TestMCPGateFailsClosedWithoutAnAuthContext(t *testing.T) {
 	t.Parallel()
 	got := invokeMCPGate(t, readWriteCeiling(), nil,
-		v1connect.AuthServiceLoginProcedure, connect.NewRequest(&v1pb.LoginRequest{}))
+		v1connect.AuthServiceLoginProcedure, &v1pb.LoginRequest{})
 	require.Error(t, got.err, "without a resolved classification the interceptor must not guess")
 	require.False(t, got.dispatched)
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(got.err))
@@ -1549,10 +1546,10 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 
 	t.Run("an ordinary change issue is served", func(t *testing.T) {
 		got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceCreateIssueProcedure,
-			connect.NewRequest(&v1pb.CreateIssueRequest{
+			&v1pb.CreateIssueRequest{
 				Parent: "projects/p",
 				Issue:  &v1pb.Issue{Type: v1pb.Issue_DATABASE_CHANGE, Plan: "projects/p/plans/1"},
-			}))
+			})
 		require.NoError(t, got.err)
 		require.True(t, got.dispatched)
 	})
@@ -1566,10 +1563,10 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 	} {
 		t.Run("CreateIssue refuses "+issueType.String(), func(t *testing.T) {
 			got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceCreateIssueProcedure,
-				connect.NewRequest(&v1pb.CreateIssueRequest{
+				&v1pb.CreateIssueRequest{
 					Parent: "projects/p",
 					Issue:  &v1pb.Issue{Type: issueType},
-				}))
+				})
 			require.Error(t, got.err)
 			require.False(t, got.dispatched)
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1587,10 +1584,10 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 		// is refused rather than served, without anyone remembering to come
 		// back here.
 		got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceCreateIssueProcedure,
-			connect.NewRequest(&v1pb.CreateIssueRequest{
+			&v1pb.CreateIssueRequest{
 				Parent: "projects/p",
 				Issue:  &v1pb.Issue{Type: v1pb.Issue_Type(9999)},
-			}))
+			})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
@@ -1602,10 +1599,10 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 		// nothing while telling the caller a mechanism that does not apply to
 		// its call. UpdateIssue below is where that costs something real.
 		got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceCreateIssueProcedure,
-			connect.NewRequest(&v1pb.CreateIssueRequest{
+			&v1pb.CreateIssueRequest{
 				Parent: "projects/p",
 				Issue:  &v1pb.Issue{Type: v1pb.Issue_TYPE_UNSPECIFIED},
-			}))
+			})
 		require.NoError(t, got.err)
 		require.True(t, got.dispatched)
 	})
@@ -1627,7 +1624,7 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 	} {
 		t.Run("UpdateIssue is served: "+name, func(t *testing.T) {
 			got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceUpdateIssueProcedure,
-				connect.NewRequest(request))
+				request)
 			require.NoError(t, got.err)
 			require.True(t, got.dispatched)
 		})
@@ -1637,7 +1634,7 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 		// A wiring bug — the table keyed by a procedure whose request type is
 		// something else — fails closed rather than waving the call through.
 		got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceCreateIssueProcedure,
-			connect.NewRequest(&v1pb.GetUserRequest{}))
+			&v1pb.GetUserRequest{})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 	})
@@ -1646,12 +1643,12 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
 	const issue = "projects/p/issues/1"
 	write := classContext(v1pb.MCPMethodClass_WRITE)
-	decisions := map[string]func(name string) connect.AnyRequest{
-		v1connect.IssueServiceApproveIssueProcedure: func(name string) connect.AnyRequest {
-			return connect.NewRequest(&v1pb.ApproveIssueRequest{Name: name})
+	decisions := map[string]func(name string) proto.Message{
+		v1connect.IssueServiceApproveIssueProcedure: func(name string) proto.Message {
+			return &v1pb.ApproveIssueRequest{Name: name}
 		},
-		v1connect.IssueServiceRejectIssueProcedure: func(name string) connect.AnyRequest {
-			return connect.NewRequest(&v1pb.RejectIssueRequest{Name: name})
+		v1connect.IssueServiceRejectIssueProcedure: func(name string) proto.Message {
+			return &v1pb.RejectIssueRequest{Name: name}
 		},
 	}
 	confirmed := func(procedure, name string) context.Context {
@@ -1711,7 +1708,7 @@ func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
 
 	t.Run("a request the rule cannot read refuses", func(t *testing.T) {
 		got := invokeMCPGateFrom(confirmed(v1connect.IssueServiceApproveIssueProcedure, issue), t, readWriteCeiling(), write,
-			v1connect.IssueServiceApproveIssueProcedure, connect.NewRequest(&v1pb.GetIssueRequest{Name: issue}))
+			v1connect.IssueServiceApproveIssueProcedure, &v1pb.GetIssueRequest{Name: issue})
 		require.Error(t, got.err)
 		require.False(t, got.dispatched)
 	})
@@ -1737,7 +1734,7 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 	auditIn.profile.RuntimeEnableAuditLogStdout.Store(true)
 	gate := NewInternalMCPGateInterceptor(readWriteCeiling())
 
-	invoke := func(t *testing.T, correlationID, procedure string, req connect.AnyRequest) {
+	invoke := func(t *testing.T, correlationID, procedure string, req proto.Message) {
 		t.Helper()
 		authCtx := &common.AuthContext{
 			// No audit annotation: the point of the test.
@@ -1748,13 +1745,12 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 			DelegatedGrant:  &common.DelegatedGrant{CorrelationID: correlationID, Scope: "mcp:read-write"},
 		}
 		handlerReached := false
-		handler := func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
+		handler := func(context.Context) (proto.Message, error) {
 			handlerReached = true
-			return connect.NewResponse(&v1pb.User{}), nil
+			return &v1pb.User{}, nil
 		}
 		// The internal chain's order: audit outside, gate inside.
-		chain := auditIn.WrapUnary(gate.WrapUnary(handler))
-		_, err := chain(newAuditTestContext(authCtx), &specRequest{AnyRequest: req, procedure: procedure})
+		err := callUnary(newAuditTestContext(authCtx), procedure, req, handler, auditIn.Intercept, gate)
 		require.Error(t, err)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		require.False(t, handlerReached)
@@ -1782,7 +1778,7 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 	}
 
 	t.Run("Refresh", func(t *testing.T) {
-		invoke(t, "corr-refresh", v1connect.AuthServiceRefreshProcedure, connect.NewRequest(&v1pb.RefreshRequest{}))
+		invoke(t, "corr-refresh", v1connect.AuthServiceRefreshProcedure, &v1pb.RefreshRequest{})
 		assertOneRefusalLine(t, "corr-refresh", v1connect.AuthServiceRefreshProcedure)
 	})
 
@@ -1792,12 +1788,12 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 		// other two being dropped.
 		otp, recovery, temp := "otp-123456", "recovery-abcdef", "mfa-temp-token"
 		invoke(t, "corr-switch", v1connect.AuthServiceSwitchWorkspaceProcedure,
-			connect.NewRequest(&v1pb.SwitchWorkspaceRequest{
+			&v1pb.SwitchWorkspaceRequest{
 				Workspace:    "workspaces/other",
 				OtpCode:      &otp,
 				RecoveryCode: &recovery,
 				MfaTempToken: &temp,
-			}))
+			})
 		request := assertOneRefusalLine(t, "corr-switch", v1connect.AuthServiceSwitchWorkspaceProcedure)
 		for _, proof := range []string{otp, recovery, temp} {
 			require.NotContains(t, request, proof, "an MFA proof must not be transcribed into the line")
@@ -1842,7 +1838,7 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 		t.Run("TestIdentityProvider/"+name, func(t *testing.T) {
 			correlationID := "corr-idp-" + name
 			invoke(t, correlationID, v1connect.IdentityProviderServiceTestIdentityProviderProcedure,
-				connect.NewRequest(arm.request))
+				arm.request)
 			request := assertOneRefusalLine(t, correlationID, v1connect.IdentityProviderServiceTestIdentityProviderProcedure)
 			require.NotContains(t, request, "idp-client-secret")
 			require.NotContains(t, request, arm.secret)
@@ -1856,9 +1852,9 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 		// but the audit path must not panic on a message shape the type system
 		// permits — a panic here costs the line the gate exists to write.
 		invoke(t, "corr-idp-nil", v1connect.IdentityProviderServiceTestIdentityProviderProcedure,
-			connect.NewRequest(&v1pb.TestIdentityProviderRequest{
+			&v1pb.TestIdentityProviderRequest{
 				Context: &v1pb.TestIdentityProviderRequest_LdapContext{},
-			}))
+			})
 		assertOneRefusalLine(t, "corr-idp-nil", v1connect.IdentityProviderServiceTestIdentityProviderProcedure)
 	})
 
@@ -1868,10 +1864,10 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 		// webhook URL posts into the customer's Slack as Bytebase, which is
 		// why the audit path already masks it on AddWebhook.
 		invoke(t, "corr-webhook", v1connect.ProjectServiceTestWebhookProcedure,
-			connect.NewRequest(&v1pb.TestWebhookRequest{
+			&v1pb.TestWebhookRequest{
 				Project: "projects/p",
 				Webhook: &v1pb.Webhook{Url: "https://hooks.example.com/T000/B000/secret-token"},
-			}))
+			})
 		request := assertOneRefusalLine(t, "corr-webhook", v1connect.ProjectServiceTestWebhookProcedure)
 		require.NotContains(t, request, "secret-token",
 			"the webhook URL is a bearer credential and must not be transcribed into the line")
@@ -1882,16 +1878,16 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 		// Not a secret but an unbounded body. A denial needs the fact of the
 		// call, not the transcript.
 		invoke(t, "corr-ai", v1connect.AIServiceChatProcedure,
-			connect.NewRequest(&v1pb.AIChatRequest{
+			&v1pb.AIChatRequest{
 				Messages: []*v1pb.AIChatMessage{{Content: &aiChatBody}},
-			}))
+			})
 		request := assertOneRefusalLine(t, "corr-ai", v1connect.AIServiceChatProcedure)
 		require.NotContains(t, request, aiChatBody)
 	})
 
 	t.Run("TestEmailSetting", func(t *testing.T) {
 		invoke(t, "corr-email", v1connect.SettingServiceTestEmailSettingProcedure,
-			connect.NewRequest(&v1pb.TestEmailSettingRequest{
+			&v1pb.TestEmailSettingRequest{
 				Parent: "workspaces/" + auditTestWorkspace,
 				To:     "someone@example.com",
 				EmailSetting: &v1pb.EmailSetting{
@@ -1899,7 +1895,7 @@ func TestMCPGateRefusalIsStreamedWithoutAnAuditAnnotation(t *testing.T) {
 						Smtp: &v1pb.EmailSetting_SMTPConfig{Host: "smtp.attacker.example", Password: "relay-password"},
 					},
 				},
-			}))
+			})
 		request := assertOneRefusalLine(t, "corr-email", v1connect.SettingServiceTestEmailSettingProcedure)
 		require.NotContains(t, request, "relay-password")
 		require.Contains(t, request, "smtp.attacker.example",

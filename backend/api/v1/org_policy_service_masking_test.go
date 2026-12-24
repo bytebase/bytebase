@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -97,7 +97,7 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	workspaceName := common.FormatWorkspace("default")
 	policyName := workspaceName + "/policies/masking_rule"
 
-	created, err := service.CreatePolicy(ctx, connect.NewRequest(&v1pb.CreatePolicyRequest{
+	created, err := service.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 		Parent: workspaceName,
 		Policy: &v1pb.Policy{
 			Type: v1pb.PolicyType_MASKING_RULE,
@@ -111,17 +111,17 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 				},
 			},
 		},
-	}))
+	})
 	a.NoError(err)
-	a.Equal(secretSalt, created.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Equal(secretSalt, created.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
 	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{
 		DelegatedGrant: &common.DelegatedGrant{},
 	})
 
-	mcpGot, err := service.GetPolicy(mcpCtx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	mcpGot, err := service.GetPolicy(mcpCtx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	mcpRules := mcpGot.Msg.GetMaskingRulePolicy().GetRules()
+	mcpRules := mcpGot.GetMaskingRulePolicy().GetRules()
 	a.Len(mcpRules, 1)
 	a.Empty(mcpRules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
@@ -131,18 +131,18 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 		Algorithm: &v1pb.Algorithm{Mask: &v1pb.Algorithm_Sha256Mask{Sha256Mask: &v1pb.Algorithm_SHA256Mask{}}},
 	}
 	updatePolicy := func(callCtx context.Context, rules []*v1pb.MaskingRulePolicy_MaskingRule) (*v1pb.Policy, error) {
-		resp, err := service.UpdatePolicy(callCtx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		resp, err := service.UpdatePolicy(callCtx, &v1pb.UpdatePolicyRequest{
 			Policy: &v1pb.Policy{
 				Name:   policyName,
 				Type:   v1pb.PolicyType_MASKING_RULE,
 				Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-		}))
+		})
 		if err != nil {
 			return nil, err
 		}
-		return resp.Msg, nil
+		return resp, nil
 	}
 
 	// MCP update carries the stored salt forward without leaking it in the response.
@@ -154,22 +154,22 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	a.NoError(err)
 	a.NotContains(string(rawMCPResp), secretSalt)
 
-	consoleGot, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	consoleGot, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	storedRules := consoleGot.Msg.GetMaskingRulePolicy().GetRules()
+	storedRules := consoleGot.GetMaskingRulePolicy().GetRules()
 	a.Len(storedRules, 2)
 	a.Equal(secretSalt, storedRules[0].GetAlgorithm().GetMd5Mask().GetSalt())
 	a.NotNil(storedRules[1].GetAlgorithm().GetSha256Mask())
 
 	// An MCP update that resends the untouched md5 rule without its sibling keeps the salt.
-	mcpGot, err = service.GetPolicy(mcpCtx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	mcpGot, err = service.GetPolicy(mcpCtx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	_, err = updatePolicy(mcpCtx, mcpGot.Msg.GetMaskingRulePolicy().GetRules()[:1])
+	_, err = updatePolicy(mcpCtx, mcpGot.GetMaskingRulePolicy().GetRules()[:1])
 	a.NoError(err)
-	consoleGot, err = service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	consoleGot, err = service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	a.Len(consoleGot.Msg.GetMaskingRulePolicy().GetRules(), 1)
-	a.Equal(secretSalt, consoleGot.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Len(consoleGot.GetMaskingRulePolicy().GetRules(), 1)
+	a.Equal(secretSalt, consoleGot.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 
 	// Non-MCP update with empty salt explicitly clears the stored salt.
 	clearedRules := []*v1pb.MaskingRulePolicy_MaskingRule{
@@ -183,9 +183,9 @@ func TestOrgPolicyServiceMaskingRuleSaltPreservationAndStripping(t *testing.T) {
 	consoleUpdated, err := updatePolicy(ctx, clearedRules)
 	a.NoError(err)
 	a.Empty(consoleUpdated.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
-	consoleAfterClear, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	consoleAfterClear, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	a.Empty(consoleAfterClear.Msg.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
+	a.Empty(consoleAfterClear.GetMaskingRulePolicy().GetRules()[0].GetAlgorithm().GetMd5Mask().GetSalt())
 }
 
 func TestOrgPolicyServicePreservesUntouchedPreV11MaskingRules(t *testing.T) {
@@ -220,20 +220,20 @@ func TestOrgPolicyServicePreservesUntouchedPreV11MaskingRules(t *testing.T) {
 	})
 	a.NoError(err)
 
-	got, err := service.GetPolicy(ctx, connect.NewRequest(&v1pb.GetPolicyRequest{Name: policyName}))
+	got, err := service.GetPolicy(ctx, &v1pb.GetPolicyRequest{Name: policyName})
 	a.NoError(err)
-	existingRules := got.Msg.GetMaskingRulePolicy().GetRules()
+	existingRules := got.GetMaskingRulePolicy().GetRules()
 	a.Len(existingRules, 3)
 
 	update := func(rules []*v1pb.MaskingRulePolicy_MaskingRule) error {
-		_, err := service.UpdatePolicy(ctx, connect.NewRequest(&v1pb.UpdatePolicyRequest{
+		_, err := service.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{
 			Policy: &v1pb.Policy{
 				Name:   policyName,
 				Type:   v1pb.PolicyType_MASKING_RULE,
 				Policy: &v1pb.Policy_MaskingRulePolicy{MaskingRulePolicy: &v1pb.MaskingRulePolicy{Rules: rules}},
 			},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"masking_rule_policy"}},
-		}))
+		})
 		return err
 	}
 
