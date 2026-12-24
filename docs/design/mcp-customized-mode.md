@@ -19,7 +19,7 @@ without letting them read data.
 ## Principle
 
 - **A capability is a row.** The policy page, the consent page and the server use one list of rows.
-  What the admin ticks is what the server checks.
+  What the admin turns on is what the server checks.
 - **Every mode is a set of rows.** Read-only is the read rows, Read-write is every row, Disabled is
   none, and Customized is the rows the admin picked. The same set of rows allows the same requests
   whichever mode it comes from.
@@ -34,13 +34,15 @@ them split, which makes 24 rows from 22.
 
 | Row today | Becomes | Why they are separate |
 |---|---|---|
-| Read database schemas and data | **Read database schemas** | An agent that writes migrations or reviews SQL needs the tables and columns, and no customer data |
+| Read database schemas and data | **Read database schemas** | An agent that writes migrations or reviews SQL needs the tables and columns, and no customer data. |
 | | **Run read-only queries** | This one returns data. The user's own query history and the saved queries shared with them go with it, since both hold queries on that data |
 | Propose and roll out database changes | **Propose database changes** | Filing a change alters no database |
 | | **Roll out database changes** | This one does. It creates a rollout, and runs, skips and cancels its tasks |
 
 "Approve or reject issues" stays one row, with its two confirmations (Peter Zhu). So do the other
-twenty: each already holds actions that an admin who allows one would allow with the rest.
+nineteen: each already holds actions that an admin who allows one would allow with the rest.
+Listing an instance's database roles moves from the first split row to "Read projects, instances,
+databases and the workspace's plan", because reading an instance already returns them.
 
 ### Rows that need another row
 
@@ -62,6 +64,10 @@ actions return what the other row reads, or when Bytebase's own tools for it rea
   API refuses a list that lacks it and names both rows. The gate looks only at the rows a call uses,
   so a policy already saved keeps working when a later release adds a need.
 - **Rolling out does not need proposing.** An agent can run the changes people file, and no more.
+- **Two reads add no need.** "Read the audit log and other users' queries" returns every user's
+  records, the person's own included, without "Run read-only queries", so an auditor's agent does not
+  have to run any. The approval rule tool notes the person's open issues, and leaves that note out
+  when "Read plans, rollouts, issues and access grants" is off.
 
 ## Rules
 
@@ -70,10 +76,12 @@ actions return what the other row reads, or when Bytebase's own tools for it rea
 - **R2. A call uses the row of what it does, and the row of what it returns.** Comparing two schemas
   is part of proposing a change, and it returns schema, so it uses "Read database schemas" too. A
   changelog read with its full schema does as well. Plans, issues and query history contain SQL that
-  names tables and columns, and that is not reading a schema.
+  names tables and columns, and policies such as column classification name them too. That is not
+  reading a schema.
 - **R3. Without "Run DML and DDL statements", every statement is held to reads,** exactly as under
   Read-only, and in a read-only database session where the engine has one.
-- **R4. The row comes before the question.** Nobody is asked to confirm an action whose row is off.
+- **R4. The row comes before the question.** Nobody is asked to confirm an action whose row is off,
+  and a form leaves out a choice whose row is off, such as filing a statement as an issue.
 - **R5. A Read only connection gets the allowed read rows. A Read and write connection gets every
   allowed row,** and follows the policy when it changes.
 - **R6. A refusal names the row that is off and where an admin changes it.** When the connection's
@@ -92,9 +100,9 @@ mode. These points use it:
 |---|---|
 | The per-request gate | Every row the request itself settles. Where stored data decides between rows, it refuses if none of them is allowed |
 | The place that asks for a confirmation | The row of each action it is about to ask for, or that a tool's own form already asked for. Every action belongs to exactly one row, so this covers the requests the gate could not settle, such as changing approval rules or a project's members |
-| The check a tool makes before it asks | The same rows, so R4 holds for tools with a form of their own |
+| The check a tool makes before it asks | The row of each action its form covers, which the tool passes to the check, so R4 holds for tools with a form of their own |
 | The SQL statement check | R3 |
-| Server info read over MCP | Returns the allowed rows, narrowed for a Read only connection, so an agent can see what it may do |
+| Server info | Returns the allowed rows in every mode, which is what the consent page shows. Over MCP they are narrowed for a Read only connection, so an agent can see what it may do. A list kept while another mode is on, and the new rows, are only in the setting |
 
 The method classes stay as the outer limit: Customized serves READ and WRITE methods and never an
 excluded or forbidden one, whatever is stored. The list of tools a session sees does not change with
@@ -117,7 +125,7 @@ message Customized {
     // ... one value for each row
   }
   repeated Row allowed_rows = 1;
-  // store: the rows that existed at the last save.
+  // store: the rows that existed when the list was last saved.
   // v1: new_rows, output only: the rows added since then.
   repeated Row offered_rows = 2;
 }
@@ -131,7 +139,9 @@ Customized customized = 3;  // store; 4 in v1
 - **The list is what is allowed, never what is refused,** so a row nobody chose is off.
 - **An older server refuses MCP while the mode is Customized.** It does not know the value, and it
   already refuses a mode it does not know, with or without a project limit. This holds during a
-  rolling upgrade and after a rollback, until an admin picks another mode.
+  rolling upgrade and after a rollback, until an admin picks another mode. If it purges an allowed
+  project meanwhile, it drops the mode and the list, and MCP stays refused until an admin saves the
+  policy again.
 - **A row value the server does not know is ignored,** which only narrows. Customized with no list is
   refused like any policy the server cannot read.
 - **Saving.** Customized is saved with its list, or with none when a list is already stored. A list is
@@ -148,33 +158,41 @@ after these.
 |---|---|
 | Adds a row | Leaves it off |
 | Adds an action to an existing row | Gains it. An action joins a row only when an admin who allows the row would allow the action too, and otherwise gets a row of its own. That rule belongs to wider Read-write, and Customized relies on it |
-| Splits a row, or moves an action to another row | Keeps what it allowed. The release migrates stored lists to hold both rows |
+| Splits a row | Keeps what it allowed. The release migrates stored lists to hold both rows. An action leaves its row only this way, into a new row, because adding an existing row to a list would allow that row's other actions |
 
-**The admin learns of a new row on the policy page.** Rows added since the last save carry a "New"
-mark, and one line above the list says how many there are. Saving the policy clears the marks. The
-release note names the row too. No session or email carries it.
+**The admin learns of a new row on the policy page.** Rows added since the list was last saved carry
+a "New" mark, and one line above the list says how many there are. Saving the list clears the marks,
+so Save is available while a mark shows, even with nothing else changed. The release note names the
+row too. No session or email carries it.
 
-Customized with every row ticked therefore differs from Read-write in one way: Read-write takes new
+Customized with every row on therefore differs from Read-write in one way: Read-write takes new
 rows as they come.
 
 ## The policy page
 
 **Customized is the fourth card,** with the line "Choose each capability". Choosing it opens the rows
-as checkboxes in the three categories, each marked read or write, where the other modes show the same
-rows as a list.
+in the three categories, each marked read or write, with its switch in one column at the right (Peter
+Zhu). This is the layout pattern for a settings list in the
+[UX contract](../agents/frontend-ux.md#switch-patterns), which the SQL review rules use too. The other
+modes show the same rows as a list.
 
-- **The first time, the boxes start from the mode the workspace is on,** so nothing changes until the
-  admin changes a box. From Disabled, or from a policy the server cannot read, they start from
+- **A switch, because each row is a state that lasts.** The capability is allowed or refused until
+  someone changes it, and both answers mean something. A checkbox is for picking items for one action.
+- **A category title always outranks the capabilities under it.** It is a compact section title on
+  this page. Where the list already sits under a heading of its own, as in the other modes and on the
+  consent page, it is a label, in a heavier weight than the capability names and never smaller.
+- **The first time, the switches start from the mode the workspace is on,** so nothing changes until the
+  admin changes one. From Disabled, or from a policy the server cannot read, they start from
   Read-only's rows.
 - **Switching away keeps the list.** Coming back shows it again, as Disabled keeps the allowed
   projects. An admin who turns MCP off for an hour does not have to rebuild the policy.
-- **Ticking a row ticks the rows it needs. Unticking a row unticks the rows that need it.** A line
-  says which rows changed with it.
-- **"Read projects, instances, databases and the workspace's plan" is ticked and cannot be
-  unticked.** Its line says that an agent needs it to find anything.
-- **"Propose database changes" says what it does not stop:** Bytebase itself can still roll out an
-  approved change, in an environment set to roll out on its own. The row limits what an agent may
-  call, not the project's rollout policy.
+- **Turning a row on turns on the rows it needs. Turning a row off turns off the rows that need it.**
+  A line under the row says which others changed with it.
+- **"Read projects, instances, databases and the workspace's plan" is on and locked.** Hovering over
+  its switch, or reaching it with the keyboard, shows why: an AI tool needs it to find anything.
+- **"Propose database changes" has an info icon that says what the row does not stop:** Bytebase
+  itself can still roll out an approved change, in an environment set to roll out on its own. The row
+  limits what an agent may call, not the project's rollout policy.
 - **What no mode allows** stays as text under the rows, as today.
 - **Saving applies to every session's next request,** as for the other modes.
 
@@ -226,7 +244,8 @@ Read-write is on `main`.
   `proto/v1/v1/setting_service.proto`.
 - **Store:** `backend/store/setting_mcp.go`, reading and writing the mode and its list.
 - **Gate:** the request table and its two split rows, the allowed-rows function, the confirmation
-  point, `backend/api/v1/mcp_gate.go`, `mcp_sql_clamp.go`, and `backend/api/mcp/tool_confirm.go`.
+  point, `backend/api/auth/mcp_ceiling.go`, `backend/api/v1/mcp_gate.go`, `mcp_sql_clamp.go`, and
+  `backend/api/mcp/tool_confirm.go`.
 - **API:** saving the policy in `backend/api/v1/setting_service_mcp.go`, and server info in
   `actuator_service.go`.
 - **Pages:** the shared row list and mode helpers in `frontend/src/components/mcp`, the policy page in
@@ -246,8 +265,8 @@ Read-write is on `main`.
 | Tools, `backend/api/mcp` | For each row: with only this row and what it needs, Bytebase's tools for it finish. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out |
 | Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch |
 | Store on PostgreSQL, `backend/store` | The mode and its list are read back with and without a project limit. The list survives a change of mode and the purge of an allowed project. A mode or row value the server does not know narrows or refuses, and never widens |
-| Settings API, `backend/api/v1` | A list without a needed row, without the row that is always on, or under another mode is refused. New rows are reported until the next save |
-| Components, `frontend` | Ticking and unticking with needs, the starting boxes from each mode, coming back to a stored list, the "New" mark, and each row of the consent table |
+| Settings API, `backend/api/v1` | A list without a needed row, without the row that is always on, or under another mode is refused. New rows are reported until a save carries the list, and a save of the projects alone keeps them |
+| Components, `frontend` | Turning rows on and off with their needs, the locked row and its reason, the starting switches from each mode, coming back to a stored list, the "New" mark, and each row of the consent table |
 | Browser, `frontend/tests/e2e` | An admin allows proposing without direct writes. A connection approved after that files a change, and its direct write is refused |
 
 ## Questions for Peter
@@ -257,7 +276,7 @@ The design above takes the recommended answer to each.
 1. **Split the two rows?** Recommended: yes. Without the first split an admin cannot allow schemas
    without data, and without the second cannot allow proposing without rolling out.
 2. **Leave a row added by a later release off?** Recommended: yes. The cost is that an agent does
-   not get a new capability until an admin ticks it.
+   not get a new capability until an admin turns it on.
 3. **Mark new rows on the policy page?** Recommended: yes, beside the release note. It costs one
    stored list. The other choice is the release note alone, which an admin may not read.
 4. **Keep the picked rows when the admin switches to another mode?** Recommended: yes. The other
