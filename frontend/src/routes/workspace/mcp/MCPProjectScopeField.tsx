@@ -107,10 +107,7 @@ export function MCPProjectScopeField({
       </div>
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-y-1">
-          <label className="flex w-fit items-center gap-x-3">
-            <span className="text-sm font-medium text-main">
-              {t("settings.mcp.policy.projects.allow-all")}
-            </span>
+          <label className="flex w-fit min-w-0 items-start gap-2">
             <Switch
               checked={allProjects}
               disabled={disabled}
@@ -120,12 +117,17 @@ export function MCPProjectScopeField({
                 onChange({ allProjects: checked, projects })
               }
             />
+            <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+              <span className="text-sm font-medium text-main">
+                {t("settings.mcp.policy.projects.allow-all")}
+              </span>
+              <span id={helpId} className="text-xs text-control-light">
+                {allProjects
+                  ? t("settings.mcp.policy.projects.allow-all-on")
+                  : t("settings.mcp.policy.projects.allow-all-off")}
+              </span>
+            </span>
           </label>
-          <span id={helpId} className="text-xs text-control-light">
-            {allProjects
-              ? t("settings.mcp.policy.projects.allow-all-on")
-              : t("settings.mcp.policy.projects.allow-all-off")}
-          </span>
         </div>
         {!allProjects && (
           <MCPProjectPicker

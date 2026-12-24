@@ -28,15 +28,9 @@ interface SwitchProps {
   disabled?: boolean;
   className?: string;
   size?: SwitchSize;
-  /**
-   * Accessible name for the control. A switch renders no text of its own, so
-   * without this — or a `<label>` wrapping it — assistive technology announces
-   * an unnamed switch and the person cannot tell which setting they are
-   * toggling. Pass it whenever the visible title sits in a sibling element.
-   *
-   * `id` alone does not substitute: Base UI renders the switch as a `<span>`,
-   * and `<label for>` cannot name a span.
-   */
+  /** Visible label and accessible name for a standalone setting. */
+  label?: string;
+  /** Name the switch explicitly when the visible title is rendered separately. */
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-describedby"?: string;
@@ -49,6 +43,7 @@ function Switch({
   disabled,
   className,
   size = "md",
+  label,
   id,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
@@ -56,24 +51,21 @@ function Switch({
 }: SwitchProps) {
   const sizeClasses = SWITCH_SIZES[size];
 
-  return (
+  const control = (
     <BaseSwitch.Root
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
       id={id}
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? label}
       aria-labelledby={ariaLabelledBy}
       aria-describedby={ariaDescribedBy}
       className={cn(
-        "relative inline-flex cursor-pointer items-center rounded-full transition-colors",
+        "relative inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors",
         sizeClasses.root,
-        "bg-control-outline data-[checked]:bg-indicator",
-        "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2",
-        // Base UI renders the root as a span and exposes disabled state through
-        // `data-disabled`, so native `:disabled` selectors do not apply here.
-        // Preserve the checked state with a muted accent while making the
-        // locked control visually subordinate.
+        "bg-control-light data-[checked]:bg-indicator",
+        "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        // Base UI exposes disabled state on a span, not a native button.
         "data-disabled:cursor-not-allowed data-disabled:data-[checked]:bg-indicator/50 data-disabled:not-data-[checked]:opacity-50 data-disabled:[&>span]:bg-control-bg",
         className
       )}
@@ -85,6 +77,15 @@ function Switch({
         )}
       />
     </BaseSwitch.Root>
+  );
+
+  if (!label) return control;
+
+  return (
+    <label className="inline-flex min-w-0 max-w-full items-start gap-2">
+      <span className="inline-flex h-lh shrink-0 items-center">{control}</span>
+      <span className="min-w-0 wrap-anywhere">{label}</span>
+    </label>
   );
 }
 

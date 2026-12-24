@@ -194,6 +194,7 @@ function PolicyTable({
                 <TableCell>
                   {hasUpdatePermission ? (
                     <Switch
+                      aria-label={`${t("common.enabled")}: ${policy.name}`}
                       checked={policy.enforce}
                       onCheckedChange={(checked) =>
                         toggleEnabled(policy, checked)

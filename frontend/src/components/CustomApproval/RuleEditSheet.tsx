@@ -824,15 +824,13 @@ export function RuleEditSheet({
                       <span className="text-error"> *</span>
                     )}
                   </span>
-                  <div className="flex items-center gap-x-2">
+                  <div className="flex text-sm font-normal text-control-placeholder">
                     <Switch
+                      label={t("custom-approval.approval-flow.skip")}
                       checked={noApprovalRequired}
                       onCheckedChange={handleNoApprovalRequiredChange}
                       disabled={!allowAdmin}
                     />
-                    <span className="text-sm font-normal text-control-placeholder">
-                      {t("custom-approval.approval-flow.skip")}
-                    </span>
                   </div>
                 </div>
               }

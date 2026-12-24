@@ -370,12 +370,10 @@ function IssueDetailDatabaseChangeOptions({
             !showTransactionMode && "hidden"
           )}
         >
-          <span className="text-sm text-control-light">
-            {t("issue.transaction-mode.label")}
-          </span>
           <Tooltip content={oversizeTooltip}>
-            <div>
+            <div className="flex min-w-0 text-sm text-control-light">
               <Switch
+                label={t("issue.transaction-mode.label")}
                 checked={transactionModeChecked}
                 disabled
                 onCheckedChange={() => {}}
@@ -404,11 +402,9 @@ function IssueDetailDatabaseChangeOptions({
         <div
           className={cn("flex items-center gap-1", !showPreBackup && "hidden")}
         >
-          <span className="text-sm text-control-light">
-            {t("task.prior-backup")}
-          </span>
-          <div>
+          <div className="flex min-w-0 text-sm text-control-light">
             <Switch
+              label={t("task.prior-backup")}
               checked={preBackupEnabled}
               disabled
               onCheckedChange={() => {}}
@@ -417,12 +413,10 @@ function IssueDetailDatabaseChangeOptions({
           </div>
         </div>
         <div className={cn("flex items-center gap-1", !showGhost && "hidden")}>
-          <span className="text-sm text-control-light">
-            {t("task.online-migration.self")}
-          </span>
           <Tooltip content={oversizeTooltip}>
-            <div>
+            <div className="flex min-w-0 text-sm text-control-light">
               <Switch
+                label={t("task.online-migration.self")}
                 checked={ghostEnabled}
                 disabled
                 onCheckedChange={() => {}}

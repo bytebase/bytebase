@@ -194,11 +194,12 @@ export function ThemePreview({ theme }: Readonly<ThemePreviewProps>) {
             <span className="shrink-0 text-sm text-control-light">
               50 {t("sql-editor.rows.self")}
             </span>
-            <div className="ml-auto flex min-w-0 max-w-full items-center gap-x-1 wrap-anywhere">
-              <Switch checked={vertical} onCheckedChange={setVertical} />
-              <span className="text-sm text-control-light">
-                {t("sql-editor.vertical-display")}
-              </span>
+            <div className="ml-auto min-w-0 max-w-full text-sm text-control-light">
+              <Switch
+                label={t("sql-editor.vertical-display")}
+                checked={vertical}
+                onCheckedChange={setVertical}
+              />
             </div>
             <Button
               type="button"

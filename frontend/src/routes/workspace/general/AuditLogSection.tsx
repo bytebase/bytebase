@@ -10,8 +10,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FeatureBadge } from "@/components/FeatureBadge";
-import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
-import { Switch } from "@/components/ui/switch";
+import { FormSection } from "@/components/ui/form";
+import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { usePlanFeature } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
@@ -85,50 +85,34 @@ export const AuditLogSection = forwardRef<SectionHandle, AuditLogSectionProps>(
           </span>
         }
       >
-        <FormFieldGroup>
-          {/* Audit log stdout toggle */}
-          <FormField
-            title={
-              <span className="flex items-start gap-x-3">
-                <Switch
-                  checked={state.enableAuditLogStdout}
-                  className="mt-1"
-                  disabled={!allowEdit || !hasAuditLogFeature}
-                  onCheckedChange={(checked) =>
-                    setState((s) => ({
-                      ...s,
-                      enableAuditLogStdout: checked,
-                    }))
-                  }
-                />
-                {t("settings.general.workspace.audit-log-stdout.enable")}
-              </span>
+        <SwitchList>
+          <SwitchField
+            label={t("settings.general.workspace.audit-log-stdout.enable")}
+            checked={state.enableAuditLogStdout}
+            disabled={!allowEdit || !hasAuditLogFeature}
+            onCheckedChange={(checked) =>
+              setState((s) => ({
+                ...s,
+                enableAuditLogStdout: checked,
+              }))
             }
             description={t(
               "settings.general.workspace.audit-log-stdout.description"
             )}
           />
 
-          {/* Debug mode toggle */}
-          <FormField
-            title={
-              <span className="flex items-start gap-x-3">
-                <Switch
-                  checked={state.enableDebug}
-                  className="mt-1"
-                  disabled={!allowEdit}
-                  onCheckedChange={(checked) =>
-                    setState((s) => ({
-                      ...s,
-                      enableDebug: checked,
-                    }))
-                  }
-                />
-                {t("settings.general.workspace.enable-debug.enable")}
-              </span>
+          <SwitchField
+            label={t("settings.general.workspace.enable-debug.enable")}
+            checked={state.enableDebug}
+            disabled={!allowEdit}
+            onCheckedChange={(checked) =>
+              setState((s) => ({
+                ...s,
+                enableDebug: checked,
+              }))
             }
           />
-        </FormFieldGroup>
+        </SwitchList>
       </FormSection>
     );
   }

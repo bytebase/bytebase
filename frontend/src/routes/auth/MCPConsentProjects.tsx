@@ -80,24 +80,26 @@ function ProjectChoice({ value, onChange }: Props) {
     <div className="flex flex-col gap-y-3">
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-y-1">
-          <label className="flex w-fit items-center gap-x-3">
-            <span className="text-sm text-main">
-              {t("oauth2.consent.mcp.projects.switch")}
-            </span>
+          <label className="flex w-fit min-w-0 items-start gap-2">
             <Switch
               checked={all}
               aria-label={t("oauth2.consent.mcp.projects.switch")}
               aria-describedby={helpId}
               onCheckedChange={(checked) => onChange({ all: checked, picked })}
             />
+            <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+              <span className="text-sm text-main">
+                {t("oauth2.consent.mcp.projects.switch")}
+              </span>
+              <span id={helpId} className="text-xs text-control-light">
+                <MCPConsentWords>
+                  {all
+                    ? t("oauth2.consent.mcp.projects.switch-on")
+                    : t("oauth2.consent.mcp.projects.switch-off")}
+                </MCPConsentWords>
+              </span>
+            </span>
           </label>
-          <span id={helpId} className="text-xs text-control-light">
-            <MCPConsentWords>
-              {all
-                ? t("oauth2.consent.mcp.projects.switch-on")
-                : t("oauth2.consent.mcp.projects.switch-off")}
-            </MCPConsentWords>
-          </span>
         </div>
         {!all && (
           <div className={MCP_CONSENT_FADE_IN_CLASS}>

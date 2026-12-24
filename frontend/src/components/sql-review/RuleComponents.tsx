@@ -238,11 +238,11 @@ export function RuleConfig({
           {config.payload.type === "BOOLEAN" && (
             <FormControlRow>
               <Switch
+                label={configTitle(rule, config)}
                 checked={(payload[index] as boolean) ?? false}
                 disabled={disabled}
                 onCheckedChange={(checked) => updatePayload(index, checked)}
               />
-              <span>{configTitle(rule, config)}</span>
               {configTooltip(rule, config) && (
                 <Tooltip content={configTooltip(rule, config)}>
                   <CircleHelpIcon className="w-4 h-4" />

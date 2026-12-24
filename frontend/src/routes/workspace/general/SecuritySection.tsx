@@ -8,7 +8,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
   useImperativeHandle,
   useState,
 } from "react";
@@ -22,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { SwitchField } from "@/components/ui/switch-field";
 import { usePlanFeature } from "@/hooks/useAppState";
 import {
   DOMAIN_RESTRICTION_PRODUCT_INTRO,
@@ -121,8 +121,6 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
     const validDomains = state.domains.filter((d) => !!d);
     const canToggleDomainRestriction =
       canEdit && validDomains.length > 0 && hasDomainRestrictionFeature;
-    const membersRestrictionLabelId = useId();
-    const membersRestrictionDescriptionId = useId();
 
     const isDirty = useCallback(() => {
       if (domainInput.trim()) return true;
@@ -247,22 +245,6 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       }
     };
 
-    const toggleDomainRestriction = () => {
-      if (!canToggleDomainRestriction) return;
-      setState((prev) => ({
-        ...prev,
-        enableRestriction: !prev.enableRestriction,
-      }));
-    };
-
-    const handleDomainRestrictionTextKeyDown = (
-      e: KeyboardEvent<HTMLDivElement>
-    ) => {
-      if (e.key !== "Enter" && e.key !== " ") return;
-      e.preventDefault();
-      toggleDomainRestriction();
-    };
-
     const removeDomain = (index: number) => {
       setState((prev) => {
         const newDomains = prev.domains.filter((_, i) => i !== index);
@@ -310,27 +292,22 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
                 {t("settings.general.workspace.maximum-expiration.days")}
               </span>
             </div>
-            <label className="flex min-w-0 items-center gap-x-2">
-              <Switch
-                className="shrink-0"
-                checked={expiration.neverExpire}
-                disabled={!canEdit}
-                onCheckedChange={(checked) =>
-                  setState((prev) => ({
-                    ...prev,
-                    [key]: {
-                      ...prev[key],
-                      neverExpire: checked,
-                    },
-                  }))
-                }
-              />
-              <span>
-                {t(
-                  "settings.general.workspace.maximum-expiration.never-expires"
-                )}
-              </span>
-            </label>
+            <Switch
+              label={t(
+                "settings.general.workspace.maximum-expiration.never-expires"
+              )}
+              checked={expiration.neverExpire}
+              disabled={!canEdit}
+              onCheckedChange={(checked) =>
+                setState((prev) => ({
+                  ...prev,
+                  [key]: {
+                    ...prev[key],
+                    neverExpire: checked,
+                  },
+                }))
+              }
+            />
           </div>
         </FormField>
       );
@@ -344,26 +321,20 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
         >
           <FormFieldGroup>
             {/* Watermark */}
-            <FormField
-              title={
-                <span className="flex items-center gap-x-2">
-                  <Switch
-                    checked={state.enableWatermark}
-                    disabled={!canEdit || !hasWatermarkFeature}
-                    onCheckedChange={(checked) =>
-                      setState((prev) => ({
-                        ...prev,
-                        enableWatermark: checked,
-                      }))
-                    }
-                  />
-                  {t("settings.general.workspace.watermark.enable")}
-                  <FeatureBadge feature={PlanFeature.FEATURE_WATERMARK} />
-                </span>
+            <SwitchField
+              label={t("settings.general.workspace.watermark.enable")}
+              checked={state.enableWatermark}
+              disabled={!canEdit || !hasWatermarkFeature}
+              onCheckedChange={(checked) =>
+                setState((prev) => ({
+                  ...prev,
+                  enableWatermark: checked,
+                }))
               }
               description={t(
                 "settings.general.workspace.watermark.description"
               )}
+              extra={<FeatureBadge feature={PlanFeature.FEATURE_WATERMARK} />}
             />
 
             {renderExpirationField(
@@ -430,52 +401,27 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
                 </div>
 
                 {showDomainRestriction && (
-                  <FormField
-                    title={
-                      <div className="flex items-start gap-x-2">
-                        <Switch
-                          aria-describedby={membersRestrictionDescriptionId}
-                          aria-labelledby={membersRestrictionLabelId}
-                          checked={state.enableRestriction}
-                          className="mt-1"
-                          disabled={!canToggleDomainRestriction}
-                          onCheckedChange={(checked) =>
-                            setState((prev) => ({
-                              ...prev,
-                              enableRestriction: checked,
-                            }))
-                          }
-                        />
-                        <div
-                          className="flex flex-col gap-y-0"
-                          role="button"
-                          tabIndex={canToggleDomainRestriction ? 0 : -1}
-                          onClick={toggleDomainRestriction}
-                          onKeyDown={handleDomainRestrictionTextKeyDown}
-                        >
-                          <span
-                            id={membersRestrictionLabelId}
-                            className="flex items-center gap-x-2"
-                          >
-                            {t(
-                              "settings.general.workspace.domain-restriction.members-restriction.self"
-                            )}
-                            <FeatureBadge
-                              feature={
-                                PlanFeature.FEATURE_USER_EMAIL_DOMAIN_RESTRICTION
-                              }
-                            />
-                          </span>
-                          <span
-                            id={membersRestrictionDescriptionId}
-                            className="block text-sm font-normal text-control-placeholder"
-                          >
-                            {t(
-                              "settings.general.workspace.domain-restriction.members-restriction.description"
-                            )}
-                          </span>
-                        </div>
-                      </div>
+                  <SwitchField
+                    label={t(
+                      "settings.general.workspace.domain-restriction.members-restriction.self"
+                    )}
+                    checked={state.enableRestriction}
+                    disabled={!canToggleDomainRestriction}
+                    onCheckedChange={(checked) =>
+                      setState((prev) => ({
+                        ...prev,
+                        enableRestriction: checked,
+                      }))
+                    }
+                    description={t(
+                      "settings.general.workspace.domain-restriction.members-restriction.description"
+                    )}
+                    extra={
+                      <FeatureBadge
+                        feature={
+                          PlanFeature.FEATURE_USER_EMAIL_DOMAIN_RESTRICTION
+                        }
+                      />
                     }
                   />
                 )}

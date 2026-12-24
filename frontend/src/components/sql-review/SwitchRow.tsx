@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -28,12 +28,22 @@ export function SwitchRow({
   className,
 }: SwitchRowProps) {
   const { t } = useTranslation();
+  const id = useId();
+  const titleId = useId();
+  const helpId = useId();
   return (
-    <div className={cn("flex items-center justify-between gap-x-4", className)}>
+    <div className={cn("flex items-start justify-between gap-x-4", className)}>
       <div className="flex min-w-0 flex-col">
-        <div className="text-sm font-medium text-main">{title}</div>
+        <div
+          id={titleId}
+          className="text-sm font-medium text-main wrap-anywhere"
+        >
+          {readOnly ? title : <label htmlFor={id}>{title}</label>}
+        </div>
         {description !== undefined && (
-          <div className="text-sm text-control-light">{description}</div>
+          <div id={helpId} className="text-sm text-control-light">
+            {description}
+          </div>
         )}
         {details}
       </div>
@@ -60,7 +70,9 @@ export function SwitchRow({
           checked={checked}
           onCheckedChange={onCheckedChange}
           disabled={disabled}
-          aria-label={title}
+          id={id}
+          aria-labelledby={titleId}
+          aria-describedby={description !== undefined ? helpId : undefined}
         />
       )}
     </div>

@@ -59,7 +59,8 @@ export function SegmentedControl<T extends string>({
           <label
             key={option.value}
             className={cn(
-              "relative inline-flex flex-auto items-center justify-center transition-colors focus-within:outline-hidden focus-within:ring-2 focus-within:ring-accent focus-within:ring-inset",
+              "relative inline-flex min-w-0 flex-auto items-center justify-center transition-colors",
+              "has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-indicator",
               stylexProps.className,
               selected
                 ? cn(
@@ -90,7 +91,7 @@ export function SegmentedControl<T extends string>({
             />
             <span
               className={cn(
-                "pointer-events-none select-none",
+                "pointer-events-none select-none wrap-anywhere",
                 optionDisabled && "cursor-not-allowed"
               )}
             >

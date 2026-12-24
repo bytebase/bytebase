@@ -866,15 +866,13 @@ export function SslCertificateForm({
       )}
 
       {!showPostureUi && showUseSslSwitch && (
-        <div className="flex flex-row items-center gap-x-1">
+        <div className="flex text-sm font-normal leading-5 text-control">
           <Switch
+            label={t("data-source.ssl-connection")}
             checked={resolvedUseSsl}
             onCheckedChange={(val) => onUseSslChange?.(val)}
             disabled={disabled}
           />
-          <span className="text-sm font-normal leading-5 text-control">
-            {t("data-source.ssl-connection")}
-          </span>
         </div>
       )}
 

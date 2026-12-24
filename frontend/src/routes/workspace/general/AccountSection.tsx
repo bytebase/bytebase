@@ -22,7 +22,7 @@ import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Switch } from "@/components/ui/switch";
+import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { usePlanFeature, useServerState } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { defaultRefreshTokenDurationInHours } from "@/types";
@@ -366,30 +366,24 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
             {/* Sub-section 1: Disallow signup (non-SaaS only) */}
             {!isSaaSMode && (
               <>
-                <FormField
-                  title={
-                    <span className="flex items-center gap-x-2">
-                      <Switch
-                        checked={toggleState.disallowSignup}
-                        disabled={disabled || !hasDisallowSignupFeature}
-                        onCheckedChange={(checked) =>
-                          setToggleState((s) => ({
-                            ...s,
-                            disallowSignup: checked,
-                          }))
-                        }
-                      />
-                      {t("settings.general.workspace.disallow-signup.enable")}
-                      <FeatureBadge
-                        feature={
-                          PlanFeature.FEATURE_DISALLOW_SELF_SERVICE_SIGNUP
-                        }
-                      />
-                    </span>
+                <SwitchField
+                  label={t("settings.general.workspace.disallow-signup.enable")}
+                  checked={toggleState.disallowSignup}
+                  disabled={disabled || !hasDisallowSignupFeature}
+                  onCheckedChange={(checked) =>
+                    setToggleState((s) => ({
+                      ...s,
+                      disallowSignup: checked,
+                    }))
                   }
                   description={t(
                     "settings.general.workspace.disallow-signup.description"
                   )}
+                  extra={
+                    <FeatureBadge
+                      feature={PlanFeature.FEATURE_DISALLOW_SELF_SERVICE_SIGNUP}
+                    />
+                  }
                 />
                 <hr className="my-1" />
               </>
@@ -576,52 +570,47 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
             )}
 
             {/* Sub-section 3: Require 2FA */}
-            <div className="flex flex-col gap-y-6">
-              <FormField
-                title={
-                  <span className="flex items-center gap-x-2">
-                    <Switch
-                      checked={toggleState.requireMfa}
-                      disabled={disabled || !has2FAFeature}
-                      onCheckedChange={(checked) =>
-                        setToggleState((s) => ({
-                          ...s,
-                          requireMfa: checked,
-                        }))
-                      }
-                    />
-                    {t("settings.general.workspace.require-2fa.enable")}
-                    <FeatureBadge feature={PlanFeature.FEATURE_TWO_FA} />
-                  </span>
+            <SwitchList>
+              <SwitchField
+                label={t("settings.general.workspace.require-2fa.enable")}
+                checked={toggleState.requireMfa}
+                disabled={disabled || !has2FAFeature}
+                onCheckedChange={(checked) =>
+                  setToggleState((s) => ({
+                    ...s,
+                    requireMfa: checked,
+                  }))
                 }
                 description={t(
                   "settings.general.workspace.require-2fa.description"
                 )}
+                extra={<FeatureBadge feature={PlanFeature.FEATURE_TWO_FA} />}
               />
 
               {/* Sub-section 4: Disallow password signin (non-SaaS only) */}
               {!isSaaSMode && (
-                <FormField
-                  title={
-                    <span className="flex items-center gap-x-2">
-                      <Switch
-                        checked={toggleState.disallowPasswordSignin}
-                        disabled={
-                          disabled ||
-                          !hasDisallowPasswordSigninFeature ||
-                          (!toggleState.disallowPasswordSignin &&
-                            !existActiveIdentityProvider)
-                        }
-                        onCheckedChange={(checked) =>
-                          setToggleState((s) => ({
-                            ...s,
-                            disallowPasswordSignin: checked,
-                          }))
-                        }
-                      />
-                      {t(
-                        "settings.general.workspace.disallow-password-signin.enable"
-                      )}
+                <SwitchField
+                  label={t(
+                    "settings.general.workspace.disallow-password-signin.enable"
+                  )}
+                  checked={toggleState.disallowPasswordSignin}
+                  disabled={
+                    disabled ||
+                    !hasDisallowPasswordSigninFeature ||
+                    (!toggleState.disallowPasswordSignin &&
+                      !existActiveIdentityProvider)
+                  }
+                  onCheckedChange={(checked) =>
+                    setToggleState((s) => ({
+                      ...s,
+                      disallowPasswordSignin: checked,
+                    }))
+                  }
+                  description={t(
+                    "settings.general.workspace.disallow-password-signin.description"
+                  )}
+                  extra={
+                    <>
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_DISALLOW_PASSWORD_SIGNIN}
                       />
@@ -636,55 +625,47 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                             <TriangleAlert className="w-4 text-warning" />
                           </span>
                         )}
-                    </span>
+                    </>
                   }
-                  description={t(
-                    "settings.general.workspace.disallow-password-signin.description"
-                  )}
                 />
               )}
 
               {/* Sub-section 5: Allow email-code signin (non-SaaS only; requires EMAIL setting).
                   Hidden in production until the email configuration UI is built. */}
               {!isSaaSMode && isDev() && (
-                <FormField
-                  title={
-                    <span className="flex items-center gap-x-2">
-                      <Switch
-                        checked={toggleState.allowEmailCodeSignin}
-                        disabled={
-                          disabled ||
-                          (!toggleState.allowEmailCodeSignin &&
-                            !hasEmailSetting)
-                        }
-                        onCheckedChange={(checked) =>
-                          setToggleState((s) => ({
-                            ...s,
-                            allowEmailCodeSignin: checked,
-                          }))
-                        }
-                      />
-                      {t(
-                        "settings.general.workspace.allow-email-code-signin.enable"
-                      )}
-                      {!toggleState.allowEmailCodeSignin &&
-                        !hasEmailSetting && (
-                          <span
-                            title={t(
-                              "settings.general.workspace.allow-email-code-signin.require-email-setting"
-                            )}
-                          >
-                            <TriangleAlert className="w-4 text-warning" />
-                          </span>
-                        )}
-                    </span>
+                <SwitchField
+                  label={t(
+                    "settings.general.workspace.allow-email-code-signin.enable"
+                  )}
+                  checked={toggleState.allowEmailCodeSignin}
+                  disabled={
+                    disabled ||
+                    (!toggleState.allowEmailCodeSignin && !hasEmailSetting)
+                  }
+                  onCheckedChange={(checked) =>
+                    setToggleState((s) => ({
+                      ...s,
+                      allowEmailCodeSignin: checked,
+                    }))
                   }
                   description={t(
                     "settings.general.workspace.allow-email-code-signin.description"
                   )}
+                  extra={
+                    !toggleState.allowEmailCodeSignin &&
+                    !hasEmailSetting && (
+                      <span
+                        title={t(
+                          "settings.general.workspace.allow-email-code-signin.require-email-setting"
+                        )}
+                      >
+                        <TriangleAlert className="w-4 text-warning" />
+                      </span>
+                    )
+                  }
                 />
               )}
-            </div>
+            </SwitchList>
 
             <hr className="my-1" />
 

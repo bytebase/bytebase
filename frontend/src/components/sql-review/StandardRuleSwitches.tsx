@@ -97,7 +97,7 @@ export function StandardRuleSwitches({
           return (
             <SwitchRow
               key={rule}
-              className="px-4 py-3"
+              className="p-4"
               title={text.title}
               description={text.description}
               details={<StandardRuleFacts rule={rule} />}

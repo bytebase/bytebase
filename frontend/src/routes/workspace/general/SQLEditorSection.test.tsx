@@ -1,3 +1,4 @@
+import { within } from "@testing-library/react";
 import { act, createRef, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -360,37 +361,28 @@ describe("SQLEditorSection query data policy toggles", () => {
     mocks.policy.disableDownload = false;
   });
 
-  // The theme preview renders switches of its own; keep the settings ones.
-  function settingSwitches(): HTMLElement[] {
-    return Array.from(
-      container.querySelectorAll<HTMLElement>('[role="switch"]')
-    ).filter((control) =>
-      (control.parentElement?.textContent ?? "").startsWith(
-        "settings.general.workspace."
-      )
-    );
-  }
-
-  function settingSwitch(label: string): HTMLElement {
-    const control = settingSwitches().find(
-      (candidate) => candidate.parentElement?.textContent === label
-    );
-    expect(control).toBeTruthy();
-    return control as HTMLElement;
+  function settingSwitch(name: string) {
+    return within(container).getByRole("switch", { name });
   }
 
   const ALLOW_DOWNLOAD = "settings.general.workspace.allow-download.self";
 
-  test("offers a download switch beside the copy and admin data source switches", () => {
+  test("names each policy independently of its help text and feature badge", () => {
     render(<SQLEditorSection title="SQL Editor" onDirtyChange={() => {}} />);
-
-    expect(
-      settingSwitches().map((control) => control.parentElement?.textContent)
-    ).toEqual([
-      ALLOW_DOWNLOAD,
-      "settings.general.workspace.data-copy",
-      "settings.general.workspace.allow-admin-data-source.self",
-    ]);
+    const download = settingSwitch(ALLOW_DOWNLOAD);
+    expect(download).toHaveAccessibleDescription(
+      "settings.general.workspace.allow-download.description"
+    );
+    expect(settingSwitch("settings.general.workspace.data-copy")).not.toHaveAccessibleDescription();
+    expect(settingSwitch("settings.general.workspace.allow-admin-data-source.self")).toHaveAccessibleDescription(
+      "settings.general.workspace.allow-admin-data-source.description"
+    );
+    const before = download.getAttribute("aria-checked");
+    act(() => {
+      within(container).getByText(ALLOW_DOWNLOAD).click();
+    });
+    expect(download.getAttribute("aria-checked")).not.toBe(before);
+    expect(download).toHaveAccessibleName(ALLOW_DOWNLOAD);
   });
 
   test("saving a toggle change upserts the remaining policy fields", async () => {
