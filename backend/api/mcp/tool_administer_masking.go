@@ -72,6 +72,8 @@ func (*maskingRulesChange) confirmedProcedure() string {
 func (c *maskingRulesChange) confirmedResource() string       { return c.request.GetPolicy().GetName() }
 func (c *maskingRulesChange) confirmedRequest() proto.Message { return c.request }
 
+func (c *maskingRulesChange) requestToCheck() any { return c.request }
+
 func ruleInvalidErr(msg, hint string) error {
 	return &toolError{Code: "INVALID_REQUEST", Message: msg, Suggestion: hint}
 }

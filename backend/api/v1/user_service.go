@@ -482,9 +482,6 @@ func (s *UserService) DeleteUser(ctx context.Context, request *v1pb.DeleteUserRe
 	if mcpSession(ctx) {
 		patch.KeepAdminIn = common.GetWorkspaceIDFromContext(ctx)
 	}
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	if _, err := s.store.DeactivateUser(ctx, user, patch, s.profile.SaaS); err != nil {
 		if errors.Is(err, store.ErrNoAdminLeft) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
@@ -563,9 +560,6 @@ func (s *UserService) UndeleteUser(ctx context.Context, request *v1pb.UndeleteUs
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "user %q is already active", email)
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	user, err = s.store.ReactivateUser(ctx, user, &store.UpdateUserMessage{})
 	if err != nil {
 		return nil, membershipWriteError(err)

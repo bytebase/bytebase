@@ -121,6 +121,9 @@ func (s *ReviewConfigService) UpdateReviewConfig(ctx context.Context, req *v1pb.
 		return nil, connect.Errorf(connect.CodeNotFound, "review config %q not found", id)
 	}
 
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
+	}
 	patch := &store.PatchReviewConfigMessage{
 		ID:        id,
 		Workspace: common.GetWorkspaceIDFromContext(ctx),

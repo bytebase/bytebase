@@ -74,6 +74,8 @@ func (c *identityCreation) confirmedResource() string {
 
 func (c *identityCreation) confirmedRequest() proto.Message { return c.request }
 
+func (c *identityCreation) requestToCheck() any { return c.request }
+
 // auditedResource is the create's parent, as the audit interceptor names it.
 func (c *identityCreation) auditedResource() string { return common.FormatProject(c.projectID) }
 
@@ -288,8 +290,7 @@ func parseIdentityCreation(body map[string]any) (*identityCreation, error) {
 	}, nil
 }
 
-// check refuses what the form could not state. The create refuses the rest,
-// an identity ID it cannot keep among them, after the user confirms.
+// check refuses what the form could not state.
 func (c *identityCreation) check() error {
 	if unlistedField(c.request.ProtoReflect(), "", identityRequestFields) != "" {
 		return errGeneralForm

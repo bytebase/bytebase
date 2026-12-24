@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -33,6 +34,10 @@ type realWrites struct {
 func (h *realWrites) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithValue(r.Context(), common.WorkspaceIDContextKey, "ws-test")
 	ctx = context.WithValue(ctx, common.UserContextKey, &store.UserMessage{Email: "alice@example.com"})
+	if auth.IsMCPFormPreview(ctx) {
+		h.reads.ServeHTTP(w, r)
+		return
+	}
 	switch r.URL.Path {
 	case v1connect.SettingServiceUpdateSettingProcedure, v1connect.OrgPolicyServiceUpdatePolicyProcedure:
 		h.writes.ServeHTTP(w, r.WithContext(ctx))

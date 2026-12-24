@@ -34,6 +34,7 @@ type policyMock struct {
 	policyReadStatus int
 	refusal          string
 	updates          []decisionCall
+	serverCheck
 }
 
 func (m *policyMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -78,6 +79,9 @@ func (m *policyMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		call := decisionCall{path: r.URL.Path, body: request}
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
+		}
+		if m.answer(w, r, request) {
+			return
 		}
 		m.updates = append(m.updates, call)
 		if m.refusal != "" {

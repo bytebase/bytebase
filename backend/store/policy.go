@@ -100,7 +100,7 @@ func (s *Store) SetIamPolicy(ctx context.Context, set *SetIamPolicyMessage) (*Ia
 	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
 		return nil, nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitUnlessChecking(ctx, tx); err != nil {
 		return nil, nil, errors.Wrap(err, "failed to commit transaction")
 	}
 

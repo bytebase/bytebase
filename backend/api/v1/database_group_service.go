@@ -139,6 +139,9 @@ func (s *DatabaseGroupService) UpdateDatabaseGroup(ctx context.Context, req *v1p
 		return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", databaseGroupResourceID)
 	}
 
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
+	}
 	updateDatabaseGroup := store.UpdateDatabaseGroupMessage{
 		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.GetPaths(), func(previous *store.DatabaseGroupMessage) proto.Message {
 			return &v1pb.DatabaseGroup{Name: req.DatabaseGroup.Name, Title: previous.Title, DatabaseExpr: previous.Expression}

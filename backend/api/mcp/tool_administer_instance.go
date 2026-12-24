@@ -67,6 +67,16 @@ func (c *instanceCreation) confirmedResource() string {
 
 func (c *instanceCreation) confirmedRequest() proto.Message { return c.request }
 
+func (c *instanceCreation) requestToCheck() any { return c.attempt() }
+
+// attempt is the request with a data source ID of its own, as the console sends,
+// so a read after a create that did not finish can tell this attempt's instance.
+func (c *instanceCreation) attempt() *v1pb.CreateInstanceRequest {
+	attempt := proto.CloneOf(c.request)
+	attempt.GetInstance().GetDataSources()[0].Id = uuid.NewString()
+	return attempt
+}
+
 func (c *instanceCreation) dataSource() *v1pb.DataSource {
 	return c.request.GetInstance().GetDataSources()[0]
 }
@@ -121,10 +131,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	// The create succeeds even when Bytebase cannot connect, and MCP can then
 	// neither repair the instance nor remove it, so the connection is tested
 	// first, as the console's Create does.
-	// The tool names the data source itself, as the console does, so a read
-	// after a create that did not finish can tell this attempt's instance.
-	attempt := proto.CloneOf(change.request)
-	attempt.GetInstance().GetDataSources()[0].Id = uuid.NewString()
+	attempt := change.attempt()
 	test := proto.CloneOf(attempt)
 	test.ValidateOnly = true
 	resp, err := s.sendInstanceCreation(confirmedCtx, test)

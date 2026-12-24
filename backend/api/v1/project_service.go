@@ -470,10 +470,6 @@ func (s *ProjectService) resolveSharePointDestination(ctx context.Context, works
 	if err != nil {
 		return "", connect.Errorf(connect.CodeInternal, "failed to get export setting: %v", err).WithCause(err)
 	}
-	if checkingOnly(ctx) {
-		// Resolving the URL contacts SharePoint.
-		return rawURL, nil
-	}
 	newClient := s.newSharePointClient
 	if newClient == nil {
 		newClient = sharepoint.NewClient
@@ -491,6 +487,10 @@ func resolveSharePointURL(ctx context.Context, rawURL string, setting *storepb.S
 	}
 	if setting.GetTenantId() == "" || setting.GetClientId() == "" || setting.GetClientSecret() == "" {
 		return "", connect.NewError(connect.CodeFailedPrecondition, "SharePoint is not configured for this workspace")
+	}
+	if checkingOnly(ctx) {
+		// Resolving the URL contacts SharePoint.
+		return canonicalURL, nil
 	}
 	client, err := newClient(sharepoint.Config{
 		TenantID:     setting.GetTenantId(),
@@ -760,9 +760,6 @@ func (s *ProjectService) SetIamPolicy(ctx context.Context, req *v1pb.SetIamPolic
 		return nil, err
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	replaced, iamPolicyMessage, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace:        workspaceID,
 		ResourceType:     storepb.Policy_PROJECT,
@@ -996,6 +993,9 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 		return nil, connect.Errorf(connect.CodeNotFound, "webhook %q not found", webhookID)
 	}
 
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
+	}
 	// Start with existing webhook payload
 	// nolint:revive
 	updatedPayload := proto.Clone(webhook.Payload).(*storepb.ProjectWebhook)

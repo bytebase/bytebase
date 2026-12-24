@@ -317,11 +317,11 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	switch identityProvider.Type {
 	case v1pb.IdentityProviderType_OAUTH2:
+		if identityProvider.Config.GetOauth2Config() == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "OAuth2 configuration is required")
+		}
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOauth2Config().ClientSecret == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
@@ -343,6 +343,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			return nil, connect.Errorf(connect.CodeInternal, "failed to create new OAuth2 identity provider: %v", err).WithCause(err)
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		redirectURL := fmt.Sprintf("%s/oauth/callback", externalURL)
 		token, err := oauth2IdentityProvider.ExchangeToken(ctx, redirectURL, oauth2Context.Code)
 		if err != nil {
@@ -371,6 +374,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		}
 		return &v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}, nil
 	case v1pb.IdentityProviderType_OIDC:
+		if identityProvider.Config.GetOidcConfig() == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "OIDC configuration is required")
+		}
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOidcConfig().ClientSecret == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
@@ -388,6 +394,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			return nil, connect.NewError(connect.CodeInvalidArgument, "missing OIDC context")
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		identityProviderConfig := convertIdentityProviderConfigToStore(identityProvider.Config)
 		oidcIdentityProvider, err := oidc.NewIdentityProvider(ctx, identityProviderConfig.GetOidcConfig())
 		if err != nil {
@@ -425,6 +434,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		}
 		return &v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}, nil
 	case v1pb.IdentityProviderType_LDAP:
+		if identityProvider.Config.GetLdapConfig() == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "LDAP configuration is required")
+		}
 		// Retrieve bind password from stored identity provider if not provided.
 		if identityProvider.Config.GetLdapConfig().BindPassword == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
@@ -452,6 +464,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		)
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to create new LDAP identity provider: %v", err).WithCause(err)
+		}
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
 		}
 
 		// With user credentials, run the full sign-in flow (search with the user

@@ -454,9 +454,6 @@ func (s *InstanceService) createInstanceWithSync(ctx context.Context, req *v1pb.
 		return result, nil
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	instance, err := s.store.CreateInstance(ctx, instanceMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -1016,9 +1013,6 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, req *v1pb.UpdateIn
 		}
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	ins, err := s.store.UpdateInstance(ctx, patch)
 	if err != nil {
 		return nil, instanceWriteError(err)
@@ -1094,9 +1088,6 @@ func (s *InstanceService) DeleteInstance(ctx context.Context, req *v1pb.DeleteIn
 		metadata.Activation = false
 		patch.Metadata = metadata
 	}
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	if _, err := s.store.UpdateInstance(ctx, patch); err != nil {
 		if common.ErrorCode(err) == common.Conflict {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
@@ -1138,9 +1129,6 @@ func (s *InstanceService) UndeleteInstance(ctx context.Context, req *v1pb.Undele
 		return nil, connect.Errorf(connect.CodeFailedPrecondition, "instance %s has %d active task run(s); cancel them or wait for them to finish before restoring", instance.ResourceID, activeTaskRunCount)
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	ins, err := s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
 		ResourceID: &instance.ResourceID,
 		Workspace:  instance.Workspace,

@@ -66,7 +66,7 @@ type gatedAPI struct {
 	next http.Handler
 
 	// attempted counts the writes that reached the gate, and served those it let
-	// through.
+	// through. The check before a form is no write.
 	attempted atomic.Int32
 	served    atomic.Int32
 	// reads counts the reads served, and afterRead, when set, runs after each.
@@ -96,7 +96,8 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	isWrite := class == v1pb.MCPMethodClass_WRITE
+	isCheck := auth.IsMCPFormPreview(r.Context())
+	isWrite := class == v1pb.MCPMethodClass_WRITE && !isCheck
 	if isWrite {
 		g.attempted.Add(1)
 	}
@@ -110,7 +111,7 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.served.Add(1)
 		}
 		g.next.ServeHTTP(w, r)
-		if !isWrite {
+		if !isWrite && !isCheck {
 			g.reads.Add(1)
 			if g.afterRead != nil {
 				g.afterRead()
@@ -821,4 +822,30 @@ func TestRefusedWriteNamesItsCallerAsTheAuditInterceptorDoes(t *testing.T) {
 		row := newPolicyServer(t, &policyMock{}).refusedWriteRow(withUserEmail(context.Background(), email), &exemptionWrite{policy: exemptionPolicyName}, "")
 		require.Equal(t, want, row.User)
 	}
+}
+
+func TestConfirmedToolsAskNothingTheServerWouldRefuse(t *testing.T) {
+	refusing := 0
+	for _, tool := range confirmedTools(t) {
+		api, ok := tool.api.(interface{ refuseTheSave(why string) })
+		if !ok {
+			require.Equal(t, "decide_issue", tool.name, "it reads whether the issue can be decided itself")
+			continue
+		}
+		refusing++
+		t.Run(tool.name, func(t *testing.T) {
+			api.refuseTheSave("the ID is taken")
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.True(t, res.IsError)
+			refused := resultToolError(t, res)
+			require.Equal(t, "REQUEST_REFUSED", refused.Code)
+			require.Equal(t, tool.notDone+": HTTP 409: the ID is taken", refused.Message)
+			require.Zero(t, user.asked.Load(), "no form is sent")
+			require.Zero(t, gated.attempted.Load(), "no write is attempted")
+		})
+	}
+	require.Equal(t, 7, refusing)
 }

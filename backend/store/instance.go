@@ -340,7 +340,7 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 	if err := s.checkInstanceQuota(ctx, tx, instanceCreate.Workspace, before, after); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitUnlessChecking(ctx, tx); err != nil {
 		return nil, &InstanceCommitError{Err: err}
 	}
 
@@ -492,7 +492,7 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 				}
 			}
 		}
-		return tx.Commit()
+		return commitUnlessChecking(ctx, tx)
 	}
 
 	q := qb.Q().Space("UPDATE instance SET ?", set).

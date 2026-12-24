@@ -21,6 +21,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -57,6 +58,34 @@ type approvalMock struct {
 	refuse  string
 	reads   int
 	updates []approvalCall
+	serverCheck
+}
+
+// serverCheck answers what a tool with its own form sends before it asks, as the
+// server does: with a refusal, or with its own question.
+type serverCheck struct {
+	// handsOver is set when the general form takes the request, so the mock
+	// records what it sends.
+	handsOver bool
+	// checkRefusal, when set, is what the save would refuse the request with.
+	checkRefusal string
+	checked      []map[string]any
+}
+
+func (c *serverCheck) refuseTheSave(why string) { c.checkRefusal = why }
+
+func (c *serverCheck) answer(w http.ResponseWriter, r *http.Request, body map[string]any) bool {
+	if c.handsOver || !auth.IsMCPFormPreview(r.Context()) {
+		return false
+	}
+	c.checked = append(c.checked, body)
+	if c.checkRefusal != "" {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": "already_exists", "message": c.checkRefusal})
+		return true
+	}
+	_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPChangeConfirmationRequired(&auth.MCPChange{Verb: "Save"}))
+	return true
 }
 
 type approvalCall struct {
@@ -126,6 +155,9 @@ func (m *approvalMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
+		}
+		if m.answer(w, r, call.body) {
+			return
 		}
 		m.updates = append(m.updates, call)
 		if m.refuse != "" {
@@ -464,6 +496,7 @@ func TestAdministerApprovalRulesLeavesTheRestToTheGeneralForm(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			mock := &approvalMock{}
+			mock.handsOver = true
 			stored := tc.stored
 			if stored == nil {
 				stored = []*v1pb.WorkspaceApprovalSetting_Rule{fallbackRule()}

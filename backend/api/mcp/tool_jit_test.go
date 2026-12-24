@@ -30,6 +30,7 @@ type projectMock struct {
 	// refusal, when set, is the message the update is refused with.
 	refusal string
 	updates []decisionCall
+	serverCheck
 }
 
 func (m *projectMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -48,9 +49,12 @@ func (m *projectMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			call.confirmed = &confirmed
 		}
 		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.answer(w, r, call.body) {
+			return
+		}
 		m.updates = append(m.updates, call)
 		refusal := m.refusal
-		m.mu.Unlock()
 		if refusal != "" {
 			w.WriteHeader(http.StatusForbidden)
 			reply(map[string]any{"code": "permission_denied", "message": refusal})

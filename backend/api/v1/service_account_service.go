@@ -245,6 +245,7 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 	}
 
 	var newServiceKey string
+	var rotateKey bool
 	patch := &store.UpdateServiceAccountMessage{
 		ValidateReplaced: updateAsConfirmed(ctx, request.UpdateMask.Paths, func(previous *store.ServiceAccountMessage) proto.Message {
 			return convertToServiceAccount(previous)
@@ -256,18 +257,7 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 		case "title":
 			patch.Name = &request.ServiceAccount.Title
 		case "service_key":
-			// Rotate service key
-			keyRandom, err := common.RandomString(20)
-			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, "failed to generate service key")
-			}
-			newServiceKey = fmt.Sprintf("%s%s", common.ServiceAccountAccessKeyPrefix, keyRandom)
-
-			passwordHash, err := bcrypt.GenerateFromPassword([]byte(newServiceKey), bcrypt.DefaultCost)
-			if err != nil {
-				return nil, connect.Errorf(connect.CodeInternal, "failed to hash service key: %v", err).WithCause(err)
-			}
-			patch.ServiceKeyHash = new(string(passwordHash))
+			rotateKey = true
 		default:
 			// Ignore unknown fields
 		}
@@ -275,6 +265,19 @@ func (s *ServiceAccountService) UpdateServiceAccount(ctx context.Context, reques
 
 	if err := endOfChecks(ctx); err != nil {
 		return nil, err
+	}
+	if rotateKey {
+		keyRandom, err := common.RandomString(20)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, "failed to generate service key")
+		}
+		newServiceKey = fmt.Sprintf("%s%s", common.ServiceAccountAccessKeyPrefix, keyRandom)
+
+		passwordHash, err := bcrypt.GenerateFromPassword([]byte(newServiceKey), bcrypt.DefaultCost)
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to hash service key: %v", err).WithCause(err)
+		}
+		patch.ServiceKeyHash = new(string(passwordHash))
 	}
 	updatedSA, err := s.store.UpdateServiceAccount(ctx, sa, patch)
 	if err != nil {

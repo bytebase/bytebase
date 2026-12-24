@@ -305,7 +305,7 @@ func (s *Store) writeGroupMembership(ctx context.Context, workspace string, writ
 	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commitUnlessChecking(ctx, tx)
 }
 
 // PatchGroupMemberships computes a claim's changes from locked group payloads.
@@ -465,7 +465,7 @@ func (s *Store) UpdateGroup(ctx context.Context, patch *UpdateGroupMessage) (*Gr
 	if err := s.checkSeatGrowth(ctx, tx, seats); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitUnlessChecking(ctx, tx); err != nil {
 		return nil, errors.Wrap(err, "failed to commit transaction")
 	}
 

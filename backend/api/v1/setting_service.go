@@ -929,6 +929,10 @@ func preflightAppIMPaths(ctx context.Context, payload *storepb.AppIMSetting, pat
 			// A masked provider the payload omits is a removal.
 			continue
 		}
+		if checkingOnly(ctx) {
+			// Validating the credentials contacts the provider.
+			continue
+		}
 		if err := validateIMSetting(ctx, incoming, user); err != nil {
 			return err
 		}
@@ -1384,17 +1388,20 @@ func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEma
 		}
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	sender, err := mailer.NewSender(emailSetting)
 	if err != nil {
+		if checkingOnly(ctx) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
 		return &v1pb.TestEmailSettingResponse{ //nolint:nilerr
 			Success: false,
 			Error:   err.Error(),
 		}, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	err = sender.Send(ctx, &mailer.SendRequest{
 		To:       []string{req.To},
 		Subject:  "Bytebase email config test",

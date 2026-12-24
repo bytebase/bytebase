@@ -93,6 +93,11 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportI
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	activation := importActivation(policy.Unified(), policy.ActivatedInstanceLimit)
+	if checkingOnly(ctx) {
+		if err := s.store.CheckInstanceCapacity(ctx, workspaceID); err != nil {
+			return nil, instanceWriteError(err)
+		}
+	}
 	if err := endOfChecks(ctx); err != nil {
 		return nil, err
 	}

@@ -74,6 +74,7 @@ type identityMock struct {
 	creations   []approvalCall
 	grants      []approvalCall
 	policyReads int
+	serverCheck
 }
 
 // writeFailure is how the create or the grant fails: with a 5xx, or by running
@@ -148,7 +149,11 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure:
-		m.creations = append(m.creations, record())
+		call := record()
+		if m.answer(w, r, call.body) {
+			return
+		}
+		m.creations = append(m.creations, call)
 		if m.createRefusal != 0 {
 			refuse(m.createRefusal, "already_exists", `workload identity with email "`+journeyFourEmail+`" already exists`)
 			return
@@ -419,6 +424,7 @@ func TestAdministerIdentityLeavesTheRestToTheGeneralForm(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			mock := newIdentityMock()
+			mock.handsOver = true
 			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 			_, session := connectToIdentityServer(t, mock, newTestServerStore(), &mcp.ClientOptions{ElicitationHandler: user.handle})
 			body := identityBody(t, edit)

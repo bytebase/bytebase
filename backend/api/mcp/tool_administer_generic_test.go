@@ -127,6 +127,7 @@ func newAdministration(t *testing.T) *administration {
 	v1connect.RegisterWorkspaceServiceHandler(server, apiv1.NewWorkspaceService(stores, iamManager, profile, licenses, nil))
 
 	v1connect.RegisterOrgPolicyServiceHandler(server, apiv1.NewOrgPolicyService(stores, licenses, iamManager))
+	v1connect.RegisterIssueServiceHandler(server, apiv1.NewIssueService(stores, nil, nil, licenses, iamManager, profile))
 
 	factory := dbfactory.New(stores, licenses)
 	v1connect.RegisterInstanceServiceHandler(server, apiv1.NewInstanceService(stores, revalidationSecret, profile, licenses, factory, schemasync.NewSyncer(stores, factory, licenses, nil), nil))
@@ -431,6 +432,14 @@ func TestAdministerWorkspaceReturnsANewKeyOnce(t *testing.T) {
 	})
 	require.False(t, res.IsError, resultText(t, res))
 	require.Contains(t, resultText(t, res), "serviceKey")
+
+	hash := w.one(t, `SELECT service_key_hash FROM service_account`)
+	res = w.administer(t, &asker{answer: confirmAnswer(confirmChoiceApply)}, "ServiceAccountService/UpdateServiceAccount", map[string]any{
+		"serviceAccount": map[string]any{"name": "serviceAccounts/ci@service.bytebase.com"}, "updateMask": "service_key",
+	})
+	require.False(t, res.IsError, resultText(t, res))
+	require.Contains(t, resultText(t, res), "serviceKey")
+	require.NotEqual(t, hash, w.one(t, `SELECT service_key_hash FROM service_account`))
 }
 
 func TestNewProjectGetsTheConsoleDefaults(t *testing.T) {
@@ -744,7 +753,6 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 		{"a provider at another address", "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "mail", "LDAP", "config"), []string{signIn, `The stored secret goes to "ldap.new.example.com:389".`}, nil},
 		{"a provider with another email field", "IdentityProviderService/UpdateIdentityProvider", provider("ldap.example.com", "uid", "LDAP", "config"), []string{signIn}, []string{"stored secret"}},
 		{"a provider's title", "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "uid", "Directory", "title"), nil, []string{signIn, "stored secret"}},
-		{"a test email with no server", "SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": map[string]any{"from": "bb@example.com", "type": "SMTP"}}, nil, []string{"The stored secret goes to"}},
 		{"a provider's connection test", "IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": ldap("ldap.example.com", "mail", "LDAP", "")}, []string{`The stored secret goes to "ldap.example.com:389".`}, nil},
 	})
 
@@ -1298,7 +1306,20 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		INSERT INTO db_schema (instance, db_name, metadata, config) VALUES ('pg', 'a', '{"name": "a", "schemas": [{"name": "public"}]}', '{}');
 		INSERT INTO user_group (id, workspace, email, name, description, payload) VALUES ('g1', 'ws-test', 'dba@example.com', 'DBA', '', '{}');
 		INSERT INTO instance (resource_id, workspace, environment, metadata, deleted) VALUES ('gone', 'ws-test', 'prod', '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}', true);
-		INSERT INTO project (resource_id, workspace, name, deleted) VALUES ('old', 'ws-test', 'Old', true);`)
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES ('old', 'ws-test', 'Old', true);
+		INSERT INTO instance (resource_id, workspace, project, environment, metadata) VALUES ('hr-taken', 'ws-test', 'hr', 'prod', '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}');
+		INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('busy', 'ws-test', 'prod', '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}');
+		INSERT INTO plan (id, project, creator, name, description) VALUES (1, 'hr', 'alice@example.com', 'P', '');
+		INSERT INTO task (id, project, plan_id, instance, db_name, type) VALUES (1, 'hr', 1, 'busy', 'a', 'DATABASE_MIGRATE');
+		INSERT INTO task_run (id, project, task_id, attempt, status) VALUES (1, 'hr', 1, 0, 'PENDING');
+		INSERT INTO setting (workspace, name, value) VALUES ('ws-test', 'APP_IM', '{}');
+		INSERT INTO db_group (project, resource_id, name, expression) VALUES ('hr', 'all', 'All', '{"expression": "true"}');
+		INSERT INTO review_config (id, workspace, name, payload) VALUES ('main', 'ws-test', 'Main', '{}');
+		INSERT INTO project_webhook (resource_id, project, payload) VALUES ('w1', 'hr', '{"type": "SLACK", "title": "S", "url": "https://hooks.slack.com/x", "activities": ["ISSUE_CREATED"]}');`)
+	oidc := map[string]any{"name": "idps/new", "title": "Okta", "type": "OIDC", "config": map[string]any{"oidcConfig": map[string]any{"issuer": "https://okta.example.com", "clientId": "c", "clientSecret": "s", "fieldMapping": map[string]any{"identifier": "email"}}}}
+	export := func(url string) map[string]any {
+		return map[string]any{"project": map[string]any{"name": "projects/hr", "exportSetting": map[string]any{"sharepoint": map[string]any{"url": url}}}, "updateMask": "export_setting"}
+	}
 	server := func(environment string) map[string]any {
 		return map[string]any{"title": "X", "engine": "POSTGRES", "environment": environment, "dataSources": []any{map[string]any{"id": "admin", "type": "ADMIN", "host": "db.example.com"}}}
 	}
@@ -1390,6 +1411,24 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		"AI review rules that are not sent":    {"OrgPolicyService/CreatePolicy", map[string]any{"parent": "projects/hr", "policy": map[string]any{"type": "REVIEW_AI"}}, "invalid policy"},
 		"masking rules on a project":           {"OrgPolicyService/CreatePolicy", map[string]any{"parent": "projects/hr", "policy": map[string]any{"type": "MASKING_RULE", "maskingRulePolicy": map[string]any{}}}, "is not allowed"},
 		"a password limit that is too short":   {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/WORKSPACE_PROFILE", "value": map[string]any{"workspaceProfile": map[string]any{"passwordRestriction": map[string]any{"minLength": 4}}}}, "updateMask": "value.workspace_profile.password_restriction"}, "at least 8"},
+		"an instance that is running a change": {"InstanceService/DeleteInstance", map[string]any{"name": "instances/busy"}, "active task run"},
+		"a project's instance ID that is taken": {"InstanceService/CreateInstance", map[string]any{"parent": "projects/hr", "instanceId": "hr-taken", "instance": map[string]any{
+			"title": "X", "engine": "POSTGRES", "environment": "environments/prod", "activation": true,
+			"dataSources": []any{map[string]any{"type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb", "password": "p"}},
+		}}, "exists already"},
+		"a repository's identity ID with a slash": {"WorkloadIdentityService/CreateWorkloadIdentity", map[string]any{"parent": "projects/hr", "workloadIdentityId": "ci/bot", "workloadIdentity": map[string]any{
+			"title": "CI", "workloadIdentityConfig": map[string]any{"providerType": "GITHUB", "subjectPattern": "repo:example/app:*"},
+		}}, "must not contain"},
+		"a group with no update mask":          {"GroupService/UpdateGroup", map[string]any{"group": map[string]any{"name": "groups/dba@example.com", "title": "X"}}, "update_mask"},
+		"a database group with no update mask": {"DatabaseGroupService/UpdateDatabaseGroup", map[string]any{"databaseGroup": map[string]any{"name": "projects/hr/databaseGroups/all", "title": "X"}}, "update_mask"},
+		"a review config with no update mask":  {"ReviewConfigService/UpdateReviewConfig", map[string]any{"reviewConfig": map[string]any{"name": "reviewConfigs/main", "title": "X"}}, "update_mask"},
+		"a webhook with no update mask":        {"ProjectService/UpdateWebhook", map[string]any{"webhook": map[string]any{"name": "projects/hr/webhooks/w1", "title": "X"}}, "update_mask"},
+		"a chat app of no known kind":          {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/APP_IM", "value": map[string]any{"appIm": map[string]any{}}}, "updateMask": "value.app_im.irc"}, "invalid update mask"},
+		"an export folder with no SharePoint":  {"ProjectService/UpdateProject", export("https://example.sharepoint.com/sites/hr/Shared%20Documents/Exports"), "SharePoint is not configured"},
+		"an export folder that is not one":     {"ProjectService/UpdateProject", export("not a url"), "SharePoint"},
+		"a test email with no server":          {"SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": map[string]any{"from": "bb@example.com", "type": "SMTP"}}, "smtp config is nil"},
+		"a sign-in test with no settings":      {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "Okta", "type": "OIDC"}}, "OIDC configuration is required"},
+		"a sign-in test with no sign-in":       {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": oidc}, "missing OIDC context"},
 		"a member of no known kind":            {"ProjectService/SetIamPolicy", map[string]any{"resource": "projects/hr", "policy": grant("roles/projectOwner", "bob@example.com")}, "bob@example.com"},
 	} {
 		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
@@ -1397,7 +1436,7 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		require.Zero(t, user.asked.Load(), "%s: %s", name, resultText(t, res))
 		require.True(t, res.IsError, name)
 		require.Contains(t, resultToolError(t, res).Message, tc.says, name)
-		require.Contains(t, resultToolError(t, res).Message, "nothing changed", name)
+		require.Regexp(t, "nothing changed|no (instance|workload identity) was", resultToolError(t, res).Message, name)
 	}
 }
 
@@ -1444,6 +1483,11 @@ func TestAdministerWorkspaceRefusesSomeoneWithoutThePermissionBeforeItAsks(t *te
 		require.True(t, res.IsError, name)
 		require.Contains(t, resultText(t, res), tc.permission, name)
 	}
+
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := callSetJustInTimeAccess(t, connectLegacy(t, w.endpoint, w.token, &mcp.ClientOptions{ElicitationHandler: user.handle}), true)
+	require.Zero(t, user.asked.Load(), resultText(t, res))
+	require.Contains(t, resultText(t, res), "bb.projects.update", "a tool with its own form")
 
 	message, _, _ := w.form(t, "GroupService/DeleteGroup", map[string]any{"name": "groups/own@example.com"})
 	require.Contains(t, message, `Delete group "own@example.com"`, "a group's owner may delete it")
@@ -1501,6 +1545,80 @@ func TestAdministerWorkspaceRefusesWhatThePlanLacksBeforeItAsks(t *testing.T) {
 		require.True(t, res.IsError, "%s: %s", tc.operation, resultText(t, res))
 		require.Contains(t, resultText(t, res), "please upgrade", tc.operation)
 	}
+}
+
+// Each tool with its own form sends its request to the server before it asks, and
+// the server has to find nothing wrong with one that works.
+func TestToolsWithTheirOwnFormsAskAboutWhatTheServerAccepts(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `
+		INSERT INTO setting (workspace, name, value) VALUES ('ws-test', 'SYSTEM', jsonb_build_object('license', '`+devEnterpriseLicense+`')) ON CONFLICT (workspace, name) DO UPDATE SET value = setting.value || EXCLUDED.value;
+		INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}');
+		INSERT INTO db (instance, name, project) VALUES ('pg', 'a', 'hr');
+		UPDATE setting SET value = '{"rules": [{"condition": {"expression": "true"}, "template": {"title": "Fallback Rule", "flow": {"roles": ["roles/projectOwner"]}}}]}' WHERE name = 'WORKSPACE_APPROVAL';`)
+	administer := func(operation string, body map[string]any) *mcp.CallToolParams {
+		return &mcp.CallToolParams{Name: "administer_workspace", Arguments: map[string]any{"operationId": operation, "body": body}}
+	}
+	for name, tc := range map[string]struct {
+		call *mcp.CallToolParams
+		says string
+	}{
+		"an instance": {administer("InstanceService/CreateInstance", map[string]any{"parent": "projects/hr", "instanceId": "new", "instance": map[string]any{
+			"title": "New", "engine": "POSTGRES", "environment": "environments/prod", "activation": true,
+			"dataSources": []any{map[string]any{"type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb", "password": "p"}},
+		}}), "Add instance"},
+		"a workload identity": {administer("WorkloadIdentityService/CreateWorkloadIdentity", map[string]any{"parent": "projects/hr", "workloadIdentityId": "ci", "workloadIdentity": map[string]any{
+			"title": "CI", "workloadIdentityConfig": map[string]any{"providerType": "GITHUB", "subjectPattern": "repo:example/app:*"},
+		}}), "Create identity"},
+		"approval rules":      {administer("SettingService/UpdateSetting", approvalBody(t, fallbackRule(), prodRule)), "Save rules"},
+		"masking rules":       {administer("OrgPolicyService/UpdatePolicy", maskingBody(t, maskingRequest(true, algMaskingRule("r1", "Prod", `resource.environment_id == "prod"`, fullMaskAlg(""))))), "Save rules"},
+		"just-in-time access": {&mcp.CallToolParams{Name: "set_just_in_time_access", Arguments: map[string]any{"project": "projects/hr", "enabled": true}}, "Turn on"},
+		"a masking exemption": {&mcp.CallToolParams{Name: "grant_masking_exemption", Arguments: map[string]any{"project": "projects/hr", "member": "user:bob@example.com", "database": "instances/pg/databases/a"}}, "Exempt"},
+	} {
+		user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
+		res, err := connectLegacy(t, w.endpoint, w.token, &mcp.ClientOptions{ElicitationHandler: user.handle}).CallTool(context.Background(), tc.call)
+		require.NoError(t, err, name)
+		require.Equal(t, int32(1), user.asked.Load(), "%s: %s", name, resultText(t, res))
+		_, labels := choiceLabels(t, user.lastParams(t))
+		require.Equal(t, tc.says, labels[0], "%s: its own form, not the general one", name)
+	}
+	require.Equal(t, "0", w.one(t, `SELECT count(*) FROM instance WHERE resource_id = 'new'`))
+	require.Equal(t, "0", w.one(t, `SELECT count(*) FROM policy WHERE type IN ('MASKING_RULE', 'MASKING_EXEMPTION')`))
+}
+
+// The store counts these as it saves, so the save is tried and rolled back.
+func TestAdministerWorkspaceRefusesWhatIsOverTheLimitBeforeItAsks(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `
+		UPDATE setting SET value = value - 'license' WHERE workspace = 'ws-test' AND name = 'SYSTEM';
+		INSERT INTO instance (resource_id, workspace, environment, metadata) SELECT 'pg' || n, 'ws-test', 'prod', '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}' FROM generate_series(1, 10) n;
+		INSERT INTO instance (resource_id, workspace, environment, metadata, deleted) VALUES ('gone', 'ws-test', 'prod', '{"engine": "POSTGRES", "dataSources": [{"id": "admin", "type": "ADMIN"}]}', true);
+		INSERT INTO principal (name, email, password_hash) SELECT 'U' || n, 'u' || n || '@example.com', '' FROM generate_series(1, 30) n;
+		INSERT INTO principal (name, email, password_hash, deleted) VALUES ('Gone', 'gone@example.com', '', true);
+		UPDATE policy SET payload = jsonb_set(payload, '{bindings}', payload->'bindings' || '[{"role": "roles/workspaceMember", "members": ["allUsers"]}]') WHERE resource_type = 'WORKSPACE' AND type = 'IAM';`)
+	instance := func(id string) map[string]any {
+		return map[string]any{"title": "X", "engine": "POSTGRES", "environment": "environments/prod", "activation": false, "dataSources": []any{map[string]any{"id": id, "type": "ADMIN", "host": "db.example.com", "port": "5432", "username": "bb", "password": "p"}}}
+	}
+	counts := `SELECT (SELECT count(*) FROM instance WHERE NOT deleted) || '/' || (SELECT count(*) FROM principal WHERE NOT deleted)`
+	before := w.one(t, counts)
+	for name, tc := range map[string]struct {
+		operation string
+		body      map[string]any
+		says      string
+	}{
+		"one instance more":     {"InstanceService/CreateInstance", map[string]any{"instanceId": "new", "instance": instance("admin")}, "maximum instance count"},
+		"one more in a project": {"InstanceService/CreateInstance", map[string]any{"parent": "projects/hr", "instanceId": "new", "instance": instance("")}, "maximum instance count"},
+		"an instance imported":  {"InstanceService/ImportInstances", map[string]any{"parent": "projects/hr", "neonCredential": map[string]any{"apiKey": "k"}, "imports": []any{map[string]any{"instanceId": "new", "instance": map[string]any{"title": "New"}, "username": "bb", "connectionDatabase": "app", "neonBranch": map[string]any{"projectId": "quiet-sun-1", "branchId": "br-quiet-sun-1"}}}}, "maximum instance count"},
+		"an instance restored":  {"InstanceService/UndeleteInstance", map[string]any{"name": "instances/gone"}, "maximum instance count"},
+		"a user who comes back": {"UserService/UndeleteUser", map[string]any{"name": "users/gone@example.com"}, "exceeding the limit"},
+	} {
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		res := w.administer(t, user, tc.operation, tc.body)
+		require.Zero(t, user.asked.Load(), "%s: %s", name, resultText(t, res))
+		require.True(t, res.IsError, name)
+		require.Contains(t, resultText(t, res), tc.says, name)
+	}
+	require.Equal(t, before, w.one(t, counts))
 }
 
 func TestAdministerWorkspaceMovesManyDatabasesInOneForm(t *testing.T) {

@@ -98,6 +98,7 @@ type instanceMock struct {
 	syncTimeWritten   bool
 	reads             int
 	readWhileCreating bool
+	serverCheck
 }
 
 // createFailure is how a create fails after its connection test passed: with a
@@ -174,6 +175,9 @@ func (m *instanceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
+		}
+		if m.answer(w, r, call.body) {
+			return
 		}
 		m.creations = append(m.creations, call)
 		if validateOnly, ok := call.body["validateOnly"].(bool); ok && validateOnly {
@@ -617,6 +621,7 @@ func TestAdministerInstanceLeavesTheRestToTheGeneralForm(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			mock := newInstanceMock()
+			mock.handsOver = true
 			user := &asker{}
 			_, session := connectToInstanceServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})
 			body := instanceBody(t, edit)

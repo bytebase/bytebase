@@ -722,7 +722,7 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 		if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
 			return nil, err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitUnlessChecking(ctx, tx); err != nil {
 			return nil, err
 		}
 		return updated, nil

@@ -39,6 +39,7 @@ type maskingMock struct {
 	stored  *v1pb.MaskingRulePolicy
 	types   []*v1pb.SemanticTypeSetting_SemanticType
 	updates []approvalCall
+	serverCheck
 }
 
 func (m *maskingMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +72,9 @@ func (m *maskingMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
+		}
+		if m.answer(w, r, call.body) {
+			return
 		}
 		m.updates = append(m.updates, call)
 		_, _ = w.Write([]byte(`{"name":"` + maskingPolicyName + `"}`))
@@ -644,6 +648,7 @@ func TestAdministerMaskingRulesLeavesTheRestToTheGeneralForm(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			mock := &maskingMock{}
+			mock.handsOver = true
 			mock.setStored(tc.stored...)
 			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 			_, session := connectToMaskingServer(t, mock, &mcp.ClientOptions{ElicitationHandler: user.handle})

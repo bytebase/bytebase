@@ -551,9 +551,6 @@ func (s *WorkspaceService) SetIamPolicy(ctx context.Context, req *v1pb.SetIamPol
 		return nil, connect.NewError(connect.CodeInvalidArgument, "workspace must have at least one admin")
 	}
 
-	if err := endOfChecks(ctx); err != nil {
-		return nil, err
-	}
 	replaced, policy, err := s.store.SetIamPolicy(ctx, &store.SetIamPolicyMessage{
 		Workspace:        workspaceID,
 		ResourceType:     storepb.Policy_WORKSPACE,

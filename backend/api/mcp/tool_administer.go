@@ -127,6 +127,8 @@ func (*approvalRulesChange) confirmedResource() string { return approvalSettingN
 
 func (c *approvalRulesChange) confirmedRequest() proto.Message { return c.request }
 
+func (c *approvalRulesChange) requestToCheck() any { return c.request }
+
 func (*approvalRulesChange) requiredFeature() v1pb.PlanFeature {
 	return v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW
 }

@@ -67,6 +67,8 @@ func (c *justInTimeChange) confirmedRequest() proto.Message {
 	return &v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: c.project}}
 }
 
+func (c *justInTimeChange) requestToCheck() any { return c.body() }
+
 func (c *justInTimeChange) state() string {
 	if c.enabled {
 		return "on"

@@ -339,7 +339,7 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *v1pb.CreateRoll
 		// The policies are read again below, and may start more than was checked.
 		mayStart = rollout.startsIn
 	}
-	if err := createRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks, mayStart); err != nil {
+	if err := createRolloutStarting(ctx, s.store, user.Email, plan, issue, project, tasks, mayStart); err != nil {
 		if IsStaleRolloutApprovalError(err) || IsDraftIssueNotSubmittedError(err) || IsRolloutIssueRequiredError(err) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
@@ -475,12 +475,12 @@ func CreateRolloutAndPendingTasks(
 	project *store.ProjectMessage,
 	tasks []*store.TaskMessage,
 ) error {
-	return createRolloutAndPendingTasks(ctx, s, userEmail, plan, issue, project, tasks, func(string) bool { return true })
+	return createRolloutStarting(ctx, s, userEmail, plan, issue, project, tasks, func(string) bool { return true })
 }
 
-// createRolloutAndPendingTasks starts tasks only in the environments mayStart
+// createRolloutStarting starts tasks only in the environments mayStart
 // accepts, of those that roll out on their own.
-func createRolloutAndPendingTasks(
+func createRolloutStarting(
 	ctx context.Context,
 	s *store.Store,
 	userEmail string,

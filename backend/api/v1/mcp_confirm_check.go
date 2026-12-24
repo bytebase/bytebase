@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"strings"
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
@@ -12,20 +11,19 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
-	"github.com/bytebase/bytebase/backend/common"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
-type checkingOnlyKey struct{}
-
 // errChecksPassed ends a save that ran only for its checks.
-var errChecksPassed = errors.New("the checks passed, and nothing was saved")
+var errChecksPassed = store.ErrNotCommitted
 
-// endOfChecks stands in a save after its last check and before its first write.
-// It returns an error when the save runs only for its checks, before the user
-// is asked about it. Nothing above it may write or reach a server that the
-// request or a stored setting names.
+// endOfChecks stands in a save after every check that Bytebase can make by
+// itself. It returns an error when the save runs only for its checks, before the
+// user is asked about it. Nothing above it may write or reach a server that the
+// request or a stored setting names. A save whose write makes checks of its own
+// has none: that write rolls back, as [store.WithoutCommit] says.
 func endOfChecks(ctx context.Context) error {
 	if checkingOnly(ctx) {
 		return errChecksPassed
@@ -34,8 +32,7 @@ func endOfChecks(ctx context.Context) error {
 }
 
 func checkingOnly(ctx context.Context) bool {
-	checking, _ := ctx.Value(checkingOnlyKey{}).(bool)
-	return checking
+	return store.IsWithoutCommit(ctx)
 }
 
 // mcpSaveCheck runs the save a request asks for, up to its [endOfChecks].
@@ -260,13 +257,9 @@ var mcpSaveChecks = map[string]mcpSaveCheck{
 	}),
 }
 
-// checkSetting uses the setting's own validate_only. A chat app's validation
-// contacts the provider, so it waits for the user's answer.
+// checkSetting uses the setting's own validate_only.
 func checkSetting(ctx context.Context, f *mcpForms, request proto.Message) error {
 	update := proto.CloneOf(messageAs[*v1pb.UpdateSettingRequest](request))
-	if strings.TrimPrefix(update.GetSetting().GetName(), common.SettingNamePrefix) == v1pb.Setting_APP_IM.String() {
-		return errChecksPassed
-	}
 	update.ValidateOnly = true
 	if _, err := f.settings.UpdateSetting(ctx, update); err != nil {
 		return err
@@ -281,7 +274,7 @@ func (f *mcpForms) checkSave(ctx context.Context, procedure string, request prot
 	if !ok {
 		return connect.Errorf(connect.CodeInternal, "%s has no check before its form", procedure)
 	}
-	ctx = context.WithValue(ctx, checkingOnlyKey{}, true)
+	ctx = store.WithoutCommit(ctx)
 	// The answer covers the save, and the audit log describes it.
 	ctx = auth.WithoutMCPConfirmedDecision(ctx)
 	ctx = withSetServiceData(ctx, func(*anypb.Any) {})
