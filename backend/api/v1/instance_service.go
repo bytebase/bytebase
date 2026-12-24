@@ -365,6 +365,14 @@ func (s *InstanceService) ListInstanceDatabase(ctx context.Context, req *v1pb.Li
 		}
 		instanceMessage.Workspace = common.GetWorkspaceIDFromContext(ctx)
 		instanceMessage.ProjectID = projectID
+		for _, ds := range instanceMessage.Metadata.GetDataSources() {
+			if err := validateAndSanitizeDataSourceTLS(ds); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+			}
+		}
+		if err := s.checkInstanceDataSources(ctx, instanceMessage, instanceMessage.Metadata.GetDataSources()); err != nil {
+			return nil, err
+		}
 	} else {
 		instance, err := getInstanceMessage(ctx, s.store, req.Name)
 		if err != nil {
@@ -752,6 +760,10 @@ func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.I
 		return err
 	}
 
+	if err := s.validateTLSFilePathForSaaS(dataSource); err != nil {
+		return err
+	}
+
 	if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
 		missingFeatureError := featureAccessError(err)
 		if dataSource.GetExternalSecret() != nil {
@@ -862,6 +874,21 @@ func (s *InstanceService) validateExternalSecretForSaaS(dataSource *storepb.Data
 	default:
 		return nil
 	}
+}
+
+// validateTLSFilePathForSaaS rejects TLS material that would be read from the
+// Bytebase host, which SaaS tenants share.
+func (s *InstanceService) validateTLSFilePathForSaaS(dataSource *storepb.DataSource) error {
+	if !s.profile.SaaS {
+		return nil
+	}
+	if dataSource.GetSslCaPath() != "" || dataSource.GetSslCertPath() != "" || dataSource.GetSslKeyPath() != "" {
+		return connect.NewError(
+			connect.CodeInvalidArgument,
+			"certificate and key file paths are not allowed in SaaS mode for security. Please provide the certificate or key content directly",
+		)
+	}
+	return nil
 }
 
 // UpdateInstance updates an instance.

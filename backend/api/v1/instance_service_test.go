@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -526,6 +529,120 @@ func TestValidateExternalSecretForSaaS(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTLSFilePathsStayOffSaaS(t *testing.T) {
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "default")
+	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
+	_, err := metadataDB.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('default')`)
+	require.NoError(t, err)
+
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caPath, []byte(validCAPEM), 0o600))
+
+	var opened []*storepb.DataSource
+	newService := func(saas bool) *InstanceService {
+		licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, saas, "")
+		require.NoError(t, err)
+		factory := dbfactory.New(stores, licenses)
+		factory.OpenDriver = func(_ context.Context, _ storepb.Engine, config db.ConnectionConfig) (db.Driver, error) {
+			opened = append(opened, config.DataSource)
+			return nil, errors.New("no server in this test")
+		}
+		return &InstanceService{
+			store:          stores,
+			profile:        &config.Profile{SaaS: saas},
+			licenseService: licenses,
+			dbFactory:      factory,
+			schemaSyncer:   schemasync.NewSyncer(stores, factory, licenses, nil),
+		}
+	}
+	dataSource := func(id string, dsType v1pb.DataSourceType, set func(*v1pb.DataSource)) *v1pb.DataSource {
+		ds := &v1pb.DataSource{Id: id, Type: dsType, Host: "db.example.com", UseSsl: true}
+		if set != nil {
+			set(ds)
+		}
+		return ds
+	}
+	instance := func(set func(*v1pb.DataSource)) *v1pb.Instance {
+		return &v1pb.Instance{Title: "db", Engine: v1pb.Engine_POSTGRES, DataSources: []*v1pb.DataSource{dataSource("admin", v1pb.DataSourceType_ADMIN, set)}}
+	}
+
+	cloud := newService(true)
+	_, err = cloud.createInstanceWithSync(ctx, &v1pb.CreateInstanceRequest{InstanceId: "stored", Instance: instance(nil)}, false)
+	require.NoError(t, err)
+
+	calls := map[string]func(s *InstanceService, set func(*v1pb.DataSource), paths []string) error{
+		"create": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			_, err := s.CreateInstance(ctx, &v1pb.CreateInstanceRequest{InstanceId: "new", Instance: instance(set), ValidateOnly: true})
+			return err
+		},
+		"update instance": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			updated := instance(set)
+			updated.Name = "instances/stored"
+			_, err := s.UpdateInstance(ctx, &v1pb.UpdateInstanceRequest{Instance: updated, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"data_sources"}}})
+			return err
+		},
+		"add data source": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			_, err := s.AddDataSource(ctx, &v1pb.AddDataSourceRequest{Name: "instances/stored", DataSource: dataSource("ro", v1pb.DataSourceType_READ_ONLY, set), ValidateOnly: true})
+			return err
+		},
+		"update data source": func(s *InstanceService, set func(*v1pb.DataSource), paths []string) error {
+			_, err := s.UpdateDataSource(ctx, &v1pb.UpdateDataSourceRequest{Name: "instances/stored", DataSource: dataSource("admin", v1pb.DataSourceType_ADMIN, set), UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}, ValidateOnly: true})
+			return err
+		},
+		"list databases": func(s *InstanceService, set func(*v1pb.DataSource), _ []string) error {
+			_, err := s.ListInstanceDatabase(ctx, &v1pb.ListInstanceDatabaseRequest{Name: "instances/new", Instance: instance(set)})
+			return err
+		},
+	}
+	material := []struct {
+		name  string
+		paths []string
+		set   func(*v1pb.DataSource)
+	}{
+		{"ca", []string{"ssl_ca_path"}, func(ds *v1pb.DataSource) { ds.SslCaPath = caPath }},
+		{"cert with inline key", []string{"ssl_cert_path", "ssl_key"}, func(ds *v1pb.DataSource) { ds.SslCertPath, ds.SslKey = caPath, validKeyPEM }},
+		{"key with inline cert", []string{"ssl_cert", "ssl_key_path"}, func(ds *v1pb.DataSource) { ds.SslCert, ds.SslKeyPath = validCAPEM, caPath }},
+	}
+	for name, call := range calls {
+		for _, m := range material {
+			t.Run(name+"/"+m.name, func(t *testing.T) {
+				opened = nil
+				err := call(cloud, m.set, m.paths)
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				require.ErrorContains(t, err, "file paths are not allowed in SaaS mode")
+				require.Empty(t, opened)
+			})
+		}
+	}
+
+	t.Run("list databases checks the other host credentials too", func(t *testing.T) {
+		opened = nil
+		err := calls["list databases"](cloud, func(ds *v1pb.DataSource) {
+			ds.AuthenticationType = v1pb.DataSource_AWS_RDS_IAM
+		}, nil)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		require.ErrorContains(t, err, "default credentials are not allowed in SaaS mode")
+		require.Empty(t, opened)
+	})
+
+	t.Run("inline material still connects on SaaS", func(t *testing.T) {
+		opened = nil
+		err := calls["list databases"](cloud, func(ds *v1pb.DataSource) { ds.SslCa = validCAPEM }, nil)
+		require.ErrorContains(t, err, "no server in this test")
+		require.Len(t, opened, 1)
+	})
+
+	t.Run("self-hosted reads the path", func(t *testing.T) {
+		for _, name := range []string{"create", "update data source", "list databases"} {
+			opened = nil
+			err := calls[name](newService(false), material[0].set, material[0].paths)
+			require.ErrorContains(t, err, "no server in this test", name)
+			require.Len(t, opened, 1, name)
+			require.Equal(t, validCAPEM, opened[0].GetSslCa(), name)
+		}
+	})
 }
 
 // TestApplyDataSourceUpdateMaskCredentials covers the T15 headline: the mask
