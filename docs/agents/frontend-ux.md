@@ -651,13 +651,39 @@ behavior:
   meaningful result. See [Switch Patterns](#switch-patterns) for placement.
 - Use `Checkbox` for selection or acknowledgement: selecting one or more
   items, including an optional item in a submission, accepting terms, or
-  confirming a destructive action. A grouped set of independent requirements,
-  such as password-character requirements, MAY also use checkboxes. Do not use
-  a single checkbox for a standalone enabled or disabled setting.
-- Use `RadioGroup` for a small set of peer values where users need to compare
-  the alternatives, their descriptions, consequences, or availability. Use
-  choice-card styling when that supporting context matters, such as onboarding
-  goals, cancellation reasons, access scope, and security modes.
+  confirming a destructive action. Start required acknowledgments unchecked
+  and state what the user accepts. Use a switch for a standalone setting and
+  text or a named status icon for a read-only fact, not a disabled checkbox.
+- **Independent choices:** When users compare options that can be combined,
+  such as password requirements, show one checkbox per option. Reserve
+  `RadioGroup` for mutually exclusive alternatives.
+- **Checkbox groups:** Space toggles the focused checkbox. For a parent or
+  select-all checkbox, count only selectable items in its stated scope.
+  Show unchecked for none, `indeterminate` (minus, `aria-checked="mixed"`)
+  for some and checked for all. Disable the parent if none are eligible.
+  Activating an unchecked or mixed parent selects all eligible items;
+  activating a checked parent clears them. Leave disabled items and items
+  outside the scope unchanged. Expanding a tree node MUST NOT change selection.
+- **Radio groups:** Keep the radio visible in every `RadioGroup` layout.
+  Use inline options for short labels. Stack options when they have
+  descriptions or no longer fit together. Use choice cards to compare
+  consequential outcomes side by side, such as access policies. Stack cards
+  as space narrows. Keep option order and selection stable across layouts.
+- **Choice cards:** Use a `rounded-sm` frame with 12px padding, 8px between
+  cards and no shadow. Reinforce selection with
+  `bg-selected` and an `indicator` border of unchanged width. Keyboard focus
+  MUST remain distinct from selection. Make the entire card one label, with
+  no nested actions. Put dependent controls outside the label.
+- **Labels:** Put the checkbox or radio 8px before the text,
+  aligned with the first line. Wrap text under the label, not the indicator.
+  Give each group a visible, associated title. Use the option title as its
+  accessible name and associate descriptions and disabled reasons separately.
+  Clicking the label activates its control once. See the
+  [checkbox and radio mockups](../design/product-ui-redesign.md#checkbox-and-radiogroup).
+- **Radio keyboard behavior:** Tab enters the group at the selected option
+  if enabled, otherwise at the first enabled option.
+  Arrow keys move and select among enabled peers; Space selects the focused
+  option. Selecting it again MUST NOT clear it.
 - Do not replace a consequential first-step choice with a dropdown solely
   because it has a small number of options. For example, identity-provider
   types need visible descriptions and feature availability so users can choose
@@ -1057,7 +1083,10 @@ A resource table is composed in this order:
 
 ### Selection And Row Actions
 
-- Use the shared `Checkbox` for row and select-all controls.
+- Use the shared `Checkbox` for row and select-all controls. Name each row
+  checkbox with its target. Keep checkbox clicks separate from row navigation.
+  The header and bulk action bar MUST reflect the same [mixed selection
+  state](#choice-controls) when they control the same set of rows.
 - Select-all semantics MUST be explicit: visible page, loaded rows, or entire
   filtered result. Do not imply selection beyond what the API can act on.
 - Use the shared selection action bar for bulk operations.
