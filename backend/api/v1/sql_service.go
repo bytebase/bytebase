@@ -142,7 +142,8 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream v1connect.SQLServi
 			if err == io.EOF {
 				return nil
 			}
-			return connect.Errorf(connect.CodeInternal, "failed to receive request: %v", err)
+			// Receive runs the login and permission checks, whose errors have codes.
+			return err
 		}
 
 		user, instance, database, err := s.prepareRelatedMessage(ctx, request.Name)
