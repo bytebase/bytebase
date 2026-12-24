@@ -4320,7 +4320,7 @@
         "disabled": "Nothing is allowed; no MCP session can connect.",
         "docs-link": "What each capability covers",
         "floor": {
-          "text": "Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, read another user's query history or unshared saved queries, or, outside the audit log, show a stored secret",
+          "text": "Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret",
           "title": "Never allowed over MCP"
         },
         "group": {

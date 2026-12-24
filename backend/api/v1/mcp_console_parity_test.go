@@ -301,8 +301,9 @@ func TestMCPKeepsAWorkspaceAdmin(t *testing.T) {
 	require.NoError(t, err, "another API caller is not refused")
 }
 
-// Both users' role covers every saved query in the project.
-func TestMCPFindsOnlySavedQueriesOfTheUserOrSharedWithThem(t *testing.T) {
+// The console lists only the user's own saved queries and the shared ones, and
+// opens any other from its link for someone whose role covers the project.
+func TestMCPSavedQueriesFollowTheConsole(t *testing.T) {
 	t.Parallel()
 	ctx, forms := newConsoleParityFixture(t)
 	service := forms.savedQueries
@@ -373,20 +374,21 @@ func TestMCPFindsOnlySavedQueriesOfTheUserOrSharedWithThem(t *testing.T) {
 		require.NoError(t, err)
 		return titles, tree.Folders
 	}
+	overMCP := &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}
 	for _, caller := range []struct {
-		name         string
-		ctx          context.Context
-		seesUnshared bool
+		name          string
+		ctx           context.Context
+		findsUnshared bool
 	}{
-		{"over MCP", context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}), false},
-		{"in the console", ctx, true},
+		{"over MCP", context.WithValue(ctx, common.AuthContextKey, overMCP), false},
+		{"another API caller", ctx, true},
 	} {
 		_, err := forms.store.GetDB().ExecContext(ctx, `DELETE FROM saved_query`)
 		require.NoError(t, err)
 		unshared := create(bob, "unshared", "")
 		readable := []string{create(ctx, "own", ""), create(bob, "shared", "user:creator@example.com"), create(bob, "grouped", "group:admins@example.com")}
 		visible := []string{"own", "shared", "grouped"}
-		if caller.seesUnshared {
+		if caller.findsUnshared {
 			visible = append(visible, "unshared")
 		}
 		titles, folders := search(caller.ctx)
@@ -394,12 +396,10 @@ func TestMCPFindsOnlySavedQueriesOfTheUserOrSharedWithThem(t *testing.T) {
 		require.ElementsMatch(t, visible, folders, caller.name)
 
 		for _, request := range requests {
-			err := request.send(caller.ctx, unshared)
-			if caller.seesUnshared {
-				require.NoError(t, err, "%s: %s an unshared one", caller.name, request.name)
-			} else {
-				require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "%s: %s an unshared one: %v", caller.name, request.name, err)
-			}
+			carol := context.WithValue(caller.ctx, common.UserContextKey, &store.UserMessage{Email: "carol@example.com", Name: "Carol"})
+			err := request.send(carol, unshared)
+			require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "%s: %s an unshared one without the role: %v", caller.name, request.name, err)
+			require.NoError(t, request.send(caller.ctx, unshared), "%s: %s an unshared one", caller.name, request.name)
 			if request.name == "share" {
 				continue
 			}

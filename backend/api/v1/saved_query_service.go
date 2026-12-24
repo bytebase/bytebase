@@ -659,7 +659,7 @@ func (s *SavedQueryService) searchScope(ctx context.Context, user *store.UserMes
 	}
 	members = append([]string{callerMember(user)}, groups...)
 	if mcpSession(ctx) {
-		// As in hasSavedQueryPermission.
+		// The console lists only these, and opens any other from its link.
 		return members, members, nil
 	}
 	canGet, err := s.iamManager.CheckProjectWidePermission(ctx, permission.SavedQueriesGet, user, common.GetWorkspaceIDFromContext(ctx), projectID)
@@ -963,9 +963,7 @@ func (s *SavedQueryService) callerGroups(ctx context.Context, user *store.UserMe
 // hasSavedQueryPermission is the access rule: the creator holds every
 // permission on their saved query; a binding grants what bindingGrants says,
 // to members it names directly or through one of their groups; a project- or
-// workspace-level role grant reaches every saved query in the project. An MCP
-// session needs a binding too, since MCP never shows somebody else's saved
-// query that is not shared with the user.
+// workspace-level role grant reaches every saved query in the project.
 // Bindings are checked before the role walk: the sources are OR'd, so the
 // order is outcome-identical, and for the common grantee case the bindings
 // answer with string compares on the already-fetched row.
@@ -977,19 +975,13 @@ func (s *SavedQueryService) hasSavedQueryPermission(ctx context.Context, user *s
 	// The caller's groups, resolved once and only when a granting binding
 	// actually names a group.
 	var groups map[string]bool
-	shared := false
 	for _, binding := range savedQuery.Bindings {
-		grants := bindingGrants(binding.Level, p)
-		if !grants && !mcpSession(ctx) {
+		if !bindingGrants(binding.Level, p) {
 			continue
 		}
 		for _, m := range binding.Members {
 			if m == member {
-				if grants {
-					return true, nil
-				}
-				shared = true
-				continue
+				return true, nil
 			}
 			if !strings.HasPrefix(m, common.GroupPrefix) {
 				continue
@@ -1005,16 +997,9 @@ func (s *SavedQueryService) hasSavedQueryPermission(ctx context.Context, user *s
 				}
 			}
 			if groups[m] {
-				if grants {
-					return true, nil
-				}
-				shared = true
+				return true, nil
 			}
 		}
-	}
-	if mcpSession(ctx) && !shared {
-		common.SetPermissionDenied(ctx)
-		return false, nil
 	}
 	ok, err := s.iamManager.CheckProjectWidePermission(ctx, p, user, common.GetWorkspaceIDFromContext(ctx), savedQuery.ProjectID)
 	if err != nil {

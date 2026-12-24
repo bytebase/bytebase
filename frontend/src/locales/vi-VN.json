@@ -4320,7 +4320,7 @@
         "disabled": "Không cho phép gì; không phiên MCP nào có thể kết nối.",
         "docs-link": "Mỗi khả năng bao gồm những gì",
         "floor": {
-          "text": "Thay đổi chính sách truy cập MCP, đăng nhập hoặc đổi mật khẩu, email hay MFA của người dùng, kết thúc phiên của bạn, rời hoặc xóa workspace, mở phiên chế độ Admin, dùng trò chuyện AI, thay đổi thanh toán, đọc lịch sử truy vấn hoặc truy vấn đã lưu chưa chia sẻ của người dùng khác, hoặc hiển thị bí mật đã lưu bên ngoài nhật ký kiểm toán",
+          "text": "Thay đổi chính sách truy cập MCP, đăng nhập hoặc đổi mật khẩu, email hay MFA của người dùng, kết thúc phiên của bạn, rời hoặc xóa workspace, mở phiên chế độ Admin, dùng trò chuyện AI, thay đổi thanh toán, hoặc hiển thị bí mật đã lưu bên ngoài nhật ký kiểm toán",
           "title": "Không bao giờ được phép qua MCP"
         },
         "group": {

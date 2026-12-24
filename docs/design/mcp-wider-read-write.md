@@ -58,9 +58,9 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 22. Users, members and groups share a row. Custom roles are another, and sign-in another.
 23. A confirmation's title keeps to the length limits today's forms follow.
 24. The confirmations follow the rows. An action that asks does so under the row it is in.
-25. MCP never shows another person's query history, or a saved query that is not shared with the
-    user, in any mode. The console offers neither, whatever the user's role. The audit log still
-    shows SQL as in decision 9.
+25. MCP lists no other person's query history or unshared saved queries, in any mode, since the
+    console lists neither. A role that covers every saved query in a project opens one by its name,
+    as the console does from its link. The audit log still shows SQL as in decision 9.
 26. An access request and a role request follow one rule. One that needs an approver waits, even
     when nobody holds the approver's role. One that needs no approval goes through.
     That includes a workspace with no rule for it, as in the console: Bytebase cannot tell whether
@@ -78,7 +78,7 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
     for this design and for what MCP serves later.
 33. MCP shows which plan the workspace is on. This narrows the billing group of decision 1.
 34. MCP changes who a saved query is shared with wherever the console lets the same user do so, also
-    for one that somebody else created and shared with them.
+    for one that somebody else created.
 35. A role or group change may remove the user's own access. This narrows the membership group of
     decision 1.
 36. MCP rolls out a release's plan that has no issue wherever the console does, also in a project
@@ -167,11 +167,10 @@ These meet a rule or come close to one, and do not ask:
 | Other people's SQL | 3 | `QueryHistoryService/ListQueryHistories`, `SQLService/ListQueryHistories`, `SavedQueryService/ListSavedQueries` |
 | Billing and subscription | 8 | `SubscriptionService`: `UploadLicense`, `ListPurchasePlans`, `GetPaymentInfo`, `CreatePurchase`, `UpdatePurchase`, `CancelPurchase`, `VerifyCheckoutSession`, `ExportVCSProviderUsers` |
 
-These requests to served methods are refused too, the third by W7:
+These requests to served methods are refused too, the second by W7:
 
 | Request | Group |
 |---|---|
-| A saved query that somebody else created and that is not shared with the user, directly or through a group. No request finds it, also when the user's role covers every saved query in the project and the console would open it from its link | Other people's SQL |
 | `UserService/DeleteUser` on the user themselves | Not a group. The console does not offer it, so W8 |
 | `IdentityProviderService/TestIdentityProvider` with a user's sign-in: an LDAP user name and password, or an OAuth or OIDC code. Only an LDAP connection can be tested without one | User credentials |
 | Reading or changing the MCP access policy through `SettingService`: the mode, the allowed projects and the confirmations people may skip | Not a group. Decision 18. MCP cannot read it today either |
@@ -236,9 +235,9 @@ credential from the request.
 
 **The floor row** names what no mode serves: *Change the MCP access policy, sign in or change a
 user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode
-session, use AI chat, change billing, read another user's query history or unshared saved queries,
-or, outside the audit log, show a stored secret.* "Create a service account key" and "read or export
-the audit log" leave it.
+session, use AI chat, change billing, or, outside the audit log, show a stored secret.* "Create a
+service account key" and "read or export the audit log" leave it. It does not name the lists of
+other people's SQL, since the console has none either.
 
 ## Request kinds
 
@@ -834,10 +833,12 @@ The user's own permission decides which log they read, `bb.auditLogs.search` or
 
 The console has no page that lists other people's query history or their unshared saved queries, so
 by decision 25 MCP shows neither. The three methods that list them stay refused, and the refusal
-names the reads that MCP does serve instead of sending the user to the console. The methods for one
-saved query, and the search, answer an MCP session only about the user's own saved queries and those
-shared with them or with a group of theirs. An unshared one is not found, as for a user without the
-role. Without this, `bb.savedQueries.get` on the project, which its owner has, would show them all.
+names the reads that MCP does serve instead of sending the user to the console. The search answers
+an MCP session only with the user's own saved queries and those shared with them or with a group of
+theirs, as the console's lists do. Without this, `bb.savedQueries.get` on the project would show them
+all. Workspace admins, workspace DBAs and project owners have it. A request that names one unshared
+saved query follows their role: they read and change it, as the console lets them from its link, and
+delete it, which the console offers only on a query its lists show.
 
 ### Reading a task run's session
 
@@ -861,7 +862,7 @@ Each newly served read was checked against its handler.
 | `ListInstanceDatabase`, saved query policy | No secret |
 | `GetSubscription` | The plan, its limits, features and end date, and the licensed organization's name. No license key, payment method or invoice. Every signed-in user can read it in the console |
 | Audit log | As the console shows it, above |
-| Query history, saved queries | The user's own statements, and the saved queries shared with them |
+| Query history, saved queries | The user's own statements, and the saved queries they may open |
 
 ## Methods served in part today
 
@@ -958,10 +959,11 @@ One pull request, by the plan's rule. It changes:
   page changes as above.
 - **In-console agent.** It runs every READ method without asking, through the user's own session,
   where MCP's narrowing does not apply. `apiCallNeedsConfirmation` in
-  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains six exceptions: for
+  `frontend/src/modules/agent/logic/tools/apiMethodClass.ts` gains four exceptions: for
   `ListSettings`, as it has for `GetSetting`; for `GetTaskRunSession`, which it asked about before
-  this pull request; and for `GetSavedQuery`, `GetSavedQueryPolicy`, `SearchSavedQueries` and
-  `SearchSavedQueryFolders`, which leave out other people's unshared queries only over MCP. The other new reads return the same to both.
+  this pull request; and for `SearchSavedQueries` and `SearchSavedQueryFolders`,
+  which leave out other people's unshared queries only over MCP. The other new reads return the
+  same to both.
 - **Allowed projects.** [mcp-allowed-projects.md](mcp-allowed-projects.md) says that `UpdateSetting`
   over MCP changes only the approval rules, and that MCP refuses a rollout with no issue. It gains
   the new entries.
