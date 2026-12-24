@@ -28,9 +28,12 @@ describe("ResourceIdField", () => {
     );
     await waitFor(() => expect(onValidationChange).toHaveBeenCalledWith(false));
     expect(view.queryByRole("alert")).toBeNull();
-    expect(view.getByText("resource-id.automatic")).toBeVisible();
+    expect(view.getByText("resource-id.generation-hint")).toBeVisible();
     expect(view.queryByText("resource-id.cannot-be-changed-later")).toBeNull();
-    fireEvent.click(view.getByRole("button"));
+    expect(view.queryByText(/resource-id\.self:/)).toBeNull();
+    fireEvent.click(
+      view.getByRole("button", { name: "resource-id.set-manually" })
+    );
     const field = view.getByRole("textbox", { name: "resource-id.self" });
     expect(field).toBeRequired();
     expect(field).toHaveAccessibleDescription("resource-id.description resource-id.validation.empty");
@@ -65,7 +68,7 @@ describe("ResourceIdField", () => {
       />
     );
     expect(container).toHaveTextContent("resource-id.cannot-be-changed-later");
-    expect(container).not.toHaveTextContent("resource-id.automatic");
+    expect(container).not.toHaveTextContent("resource-id.generation-hint");
     fireEvent.click(container.querySelector("button")!);
 
     expect(container.querySelector("input")).toHaveAttribute(

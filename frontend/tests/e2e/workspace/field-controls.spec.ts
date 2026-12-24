@@ -18,8 +18,8 @@ async function firstTextLine(locator: Locator) {
   return locator.evaluate((el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
-    const { top, right, height } = range.getClientRects()[0];
-    return { top, right, height };
+    const { top, left, right, height } = range.getClientRects()[0];
+    return { top, left, right, height };
   });
 }
 
@@ -37,16 +37,22 @@ for (const width of [390, 1440]) {
     // Let the sheet finish sliding in before measuring text positions.
     await title.click({ trial: true });
     await page.evaluate(() => document.fonts.ready);
-    const automatic = dialog.getByText("Automatic", { exact: true });
+    const generationHint = dialog.getByText("Role ID will be generated.", {
+      exact: true,
+    });
+    const setManually = dialog.getByRole("button", {
+      name: "Set manually",
+      exact: true,
+    });
     const edit = dialog.getByRole("button", { name: "Edit", exact: true });
-    const initial = await firstTextLine(automatic);
-    const action = await firstTextLine(edit);
+    const initial = await firstTextLine(generationHint);
+    const action = await firstTextLine(setManually);
     expect(action.top).toBeCloseTo(initial.top, 0);
     expect(action.height).toBeCloseTo(initial.height, 0);
     await title.focus();
     await title.blur();
     await expect(title).toHaveAttribute("aria-invalid", "true");
-    expect((await firstTextLine(automatic)).top).toBeCloseTo(initial.top, 0);
+    expect((await firstTextLine(generationHint)).top).toBeCloseTo(initial.top, 0);
 
     await title.fill("x".repeat(201));
     await expect(title).toHaveValue("x".repeat(200));
@@ -68,7 +74,8 @@ for (const width of [390, 1440]) {
     const error = dialog.getByRole("alert");
     const counter = dialog.getByText("0 / 200", { exact: true });
     await expect(error).toHaveCount(1);
-    await expect(dialog.getByText("Automatic", { exact: true })).toBeVisible();
+    await expect(generationHint).toBeVisible();
+    await expect(setManually).toBeVisible();
     await expect(dialog.getByText("It cannot be changed later.")).toHaveCount(0);
     const fieldBox = (await title.boundingBox())!;
     const errorBox = (await error.boundingBox())!;
@@ -86,12 +93,14 @@ for (const width of [390, 1440]) {
     await expect(title).toHaveAccessibleDescription("8 / 200");
     const hint = dialog.getByText("It cannot be changed later.");
     await expect(hint).toBeVisible();
+    await expect(generationHint).toHaveCount(0);
+    await expect(setManually).toHaveCount(0);
     const generated = await firstTextLine(dialog.getByText(/^reviewer-/));
     const generatedEdit = await firstTextLine(edit);
     expect(generated.top).toBeCloseTo(initial.top, 0);
     expect(generatedEdit.top).toBeCloseTo(generated.top, 0);
-    expect(generatedEdit.right - generated.right).toBeCloseTo(
-      action.right - initial.right,
+    expect(generatedEdit.left - generated.right).toBeCloseTo(
+      action.left - initial.right,
       0
     );
     await expect(dialog.getByRole("alert")).toHaveCount(0);

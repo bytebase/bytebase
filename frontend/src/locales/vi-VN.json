@@ -3804,10 +3804,11 @@
     "delete-warning-with-resources": "\"{{name}}\" được sử dụng bởi các tài nguyên sau:"
   },
   "resource-id": {
-    "automatic": "Tự động",
     "cannot-be-changed-later": "Nó không thể được thay đổi sau này.",
     "description": "ID {{resource}} là một mã định danh duy nhất. Bạn không thể thay đổi nó sau khi tạo.",
+    "generation-hint": "ID {{resource}} sẽ được tạo tự động.",
     "self": "ID {{resource}}",
+    "set-manually": "Đặt thủ công",
     "validation": {
       "duplicated": "ID {{resource}} đã tồn tại. Vui lòng chọn một ID khác.",
       "empty": "ID {{resource}} không được để trống",

@@ -3804,10 +3804,11 @@
     "delete-warning-with-resources": "「{{name}}」は次のリソースによって使用されます:"
   },
   "resource-id": {
-    "automatic": "自動生成",
     "cannot-be-changed-later": "作成後に変更することはできません。",
     "description": "{{resource}} ID は一意の識別子です。作成後に変更することはできません。",
+    "generation-hint": "{{resource}} ID は自動で生成されます。",
     "self": "{{resource}} ID",
+    "set-manually": "手動で設定",
     "validation": {
       "duplicated": "{{resource}} ID はすでに存在します。別のIDを使用してください。",
       "empty": "{{resource}} ID は空にできません",

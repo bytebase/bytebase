@@ -3804,10 +3804,11 @@
     "delete-warning-with-resources": "The \"{{name}}\" is used by following resources:"
   },
   "resource-id": {
-    "automatic": "Automatic",
     "cannot-be-changed-later": "It cannot be changed later.",
     "description": "The {{resource}} ID is a unique identifier. You cannot change it after creation.",
+    "generation-hint": "{{resource}} ID will be generated.",
     "self": "{{resource}} ID",
+    "set-manually": "Set manually",
     "validation": {
       "duplicated": "The {{resource}} ID already exists. Please choose another one.",
       "empty": "The {{resource}} ID cannot be empty",

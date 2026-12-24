@@ -248,11 +248,13 @@ export const ResourceIdField = forwardRef<
             )}
           >
             <span className="min-w-0 wrap-anywhere">
-              {t("resource-id.self", { resource: resourceName })}:{" "}
               {value ? (
-                <span className="text-control font-medium">{value}</span>
+                <>
+                  {t("resource-id.self", { resource: resourceName })}:{" "}
+                  <span className="text-control font-medium">{value}</span>
+                </>
               ) : (
-                <span>{t("resource-id.automatic")}</span>
+                t("resource-id.generation-hint", { resource: resourceName })
               )}
             </span>
             {readonly ? (
@@ -268,7 +270,7 @@ export const ResourceIdField = forwardRef<
                 className="h-auto shrink-0 p-0"
                 onClick={() => setManualEdit(true)}
               >
-                {t("common.edit")}
+                {value ? t("common.edit") : t("resource-id.set-manually")}
               </Button>
             )}
           </div>
