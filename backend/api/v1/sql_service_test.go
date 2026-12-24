@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 
@@ -273,6 +274,40 @@ func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 					require.ErrorContains(t, err, v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION.String())
 				}
 			}
+		})
+	}
+}
+
+func TestAdminExecuteKeepsReceiveErrorCode(t *testing.T) {
+	_, stores, _ := testcontainer.NewMetadataDB(t)
+	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "default")
+	_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: "default", Payload: &storepb.WorkspacePayload{},
+	}, "admin@example.com")
+	require.NoError(t, err)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeDev, stores, false, "")
+	require.NoError(t, err)
+	server := connect.NewServer(ErrorInterceptor)
+	v1connect.RegisterSQLServiceHandler(server, &SQLService{store: stores, licenseService: licenses})
+
+	for _, tc := range []struct {
+		name    string
+		receive error
+		want    error
+	}{
+		{"expired session", connect.NewError(connect.CodeUnauthenticated, "access token expired, please retry"), connect.NewError(connect.CodeUnauthenticated, "access token expired, please retry")},
+		{"missing database", connect.NewError(connect.CodeNotFound, "database not found"), connect.NewError(connect.CodeNotFound, "database not found")},
+		{"client gone", context.Canceled, connect.NewError(connect.CodeCanceled, "context canceled")},
+		{"end of stream", io.EOF, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := &common.HookedStream{ServerStream: &fakeServerStream{}, OnReceive: func(any) error { return tc.receive }}
+			err := server.Call(ctx, v1connect.SQLServiceAdminExecuteProcedure, nil, stream)
+			if tc.want == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tc.want.Error())
 		})
 	}
 }
