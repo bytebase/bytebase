@@ -16988,7 +16988,6 @@ components:
       title: ListInstanceDatabaseRequest
       required:
         - name
-        - instance
       additionalProperties: false
     bytebase.v1.ListInstanceDatabaseResponse:
       type: object

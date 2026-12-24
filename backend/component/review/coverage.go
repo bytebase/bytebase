@@ -70,13 +70,24 @@ func (c Coverage) GrantedAtOnce(requests string) string {
 }
 
 // MayLoseApproval reports whether a rule that sends requests from source to an
-// approver goes, and no rule of after with its condition, or for every request,
-// takes its place. It compares conditions as written, so a reworded one counts.
+// approver goes, and the first rule of after with its condition, or for every
+// request, names none or is missing. It compares conditions as written, so a
+// reworded one counts.
 func MayLoseApproval(before, after []*storepb.WorkspaceApprovalSetting_Rule, source storepb.WorkspaceApprovalSetting_Rule_Source) bool {
-	tried := rulesTried(after, source)
-	return slices.ContainsFunc(rulesTried(before, source), func(was *storepb.WorkspaceApprovalSetting_Rule) bool {
-		return namesApprover(was) && !slices.ContainsFunc(tried, func(is *storepb.WorkspaceApprovalSetting_Rule) bool {
-			return matchesAll(is) || is.GetCondition().GetExpression() == was.GetCondition().GetExpression()
-		})
+	was, is := rulesTried(before, source), rulesTried(after, source)
+	return slices.ContainsFunc(was, func(rule *storepb.WorkspaceApprovalSetting_Rule) bool {
+		return namesApprover(ruleFor(was, rule)) && !namesApprover(ruleFor(is, rule))
 	})
+}
+
+// ruleFor returns the first of tried that takes every request rule matches, as
+// far as their conditions as written tell.
+func ruleFor(tried []*storepb.WorkspaceApprovalSetting_Rule, rule *storepb.WorkspaceApprovalSetting_Rule) *storepb.WorkspaceApprovalSetting_Rule {
+	i := slices.IndexFunc(tried, func(r *storepb.WorkspaceApprovalSetting_Rule) bool {
+		return matchesAll(r) || r.GetCondition().GetExpression() == rule.GetCondition().GetExpression()
+	})
+	if i < 0 {
+		return nil
+	}
+	return tried[i]
 }

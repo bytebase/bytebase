@@ -3,6 +3,7 @@ package v1
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"net"
 	"net/url"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/review"
@@ -162,8 +164,8 @@ func hostOf(address string) string {
 	return strings.ToLower(u.Host)
 }
 
-// warnApprovalRules names what loses approval, or may, as rules go. A rule that
-// names no approver says so on its own line.
+// warnApprovalRules names what loses approval, or may, as rules go. A new rule
+// that names no approver for only some requests says so on its own line.
 func (b *mcpFormBuilder) warnApprovalRules(before []*storepb.WorkspaceApprovalSetting_Rule, sent []*v1pb.WorkspaceApprovalSetting_Rule) {
 	after := make([]*storepb.WorkspaceApprovalSetting_Rule, 0, len(sent))
 	for _, rule := range sent {
@@ -192,6 +194,18 @@ func (b *mcpFormBuilder) warnApprovalRules(before []*storepb.WorkspaceApprovalSe
 	}
 	if len(none) == len(sources) {
 		b.lead("Nothing needs approval any more.")
+		return
+	}
+	// One line for many kinds leaves the message room for the rule itself.
+	if n := len(none) + len(some) + len(maybe); n > 2 {
+		kinds := slices.Clone(none)
+		for _, kind := range some {
+			kinds = append(kinds, "some "+kind)
+		}
+		for _, kind := range maybe {
+			kinds = append(kinds, "maybe some "+kind)
+		}
+		b.change.Facts = append(b.change.Facts, auth.MCPFact{Text: fmt.Sprintf("%d kinds of request lose approval, or may lose it", n), Leads: true, Items: kinds})
 		return
 	}
 	if len(none) > 0 {

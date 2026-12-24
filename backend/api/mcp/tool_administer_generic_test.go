@@ -809,12 +809,33 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 	store(prodChange, testChange)
 	w.requireWarnings(t, []warned{
 		{"removing one of two rules", "SettingService/UpdateSetting", approval(testChange), []string{mayNot}, nil},
-		{"a rule that names no approver ahead of one that does", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", `statement.affected_rows < 10`), prodChange, testChange), []string{"> statement.affected_rows < 10, with no approval needed"}, []string{mayNot}},
-		{"a rule that loses its approvers", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inProd), testChange), []string{`> resource.environment_id == "prod", with no approval needed (was`}, []string{mayNot}},
+		{"a rule that names no approver ahead of one that does", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", `statement.affected_rows < 10`), prodChange, testChange), []string{`Adds "CHANGE_DATABASE" for database changes, no approval needed: when`, "> statement.affected_rows < 10"}, []string{mayNot}},
+		{"a rule that loses its approvers", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inProd), testChange), []string{`Changes "CHANGE_DATABASE" for database changes, no approval needed.`, mayNot}, nil},
+		{"a rule replaced by one for everything that names no approver", "SettingService/UpdateSetting", approval(testChange, rule("CHANGE_DATABASE", "true")), []string{`Adds "CHANGE_DATABASE" for database changes, no approval needed.`, mayNot}, nil},
+		{"a rule replaced by one for everything that names an approver", "SettingService/UpdateSetting", approval(testChange, rule("CHANGE_DATABASE", "true", admin)), nil, []string{"no longer need approval"}},
+		{"a rule with the same condition and no approver ahead of it", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inProd), prodChange, testChange), []string{mayNot}, nil},
 		{"another approver", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inProd, "roles/projectOwner"), testChange), nil, []string{"need approval"}},
 		{"the rules in another order", "SettingService/UpdateSetting", approval(testChange, prodChange), nil, []string{"need approval"}},
 		{"one more rule", "SettingService/UpdateSetting", approval(prodChange, testChange, rule("CHANGE_DATABASE", `statement.affected_rows > 100`, admin)), nil, []string{"need approval"}},
 		{"a rule that names no approver after those that do", "SettingService/UpdateSetting", approval(prodChange, testChange, rule("CHANGE_DATABASE", `statement.affected_rows > 100`)), nil, []string{"need approval"}},
+	})
+	const title = "Two approvals for anything risky in production"
+	named := func(roles ...any) map[string]any {
+		r := rule("SOURCE_UNSPECIFIED", `resource.project_id == "hr"`, roles...)
+		r["template"].(map[string]any)["title"] = title
+		return r
+	}
+	store(testChange, named(admin))
+	w.requireWarnings(t, []warned{
+		{"a fallback rule that loses its approvers", "SettingService/UpdateSetting", approval(testChange, named()), []string{"4 kinds of request lose approval, or may lose it."}, nil},
+	})
+	store(rule("CHANGE_DATABASE", inTest, admin), rule("CREATE_DATABASE", inTest, admin), rule("REQUEST_ROLE", inTest, admin), rule("REQUEST_ACCESS", inTest, admin), named(admin))
+	w.requireWarnings(t, []warned{
+		{"a fallback rule behind a rule of each kind", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inTest, admin), rule("CREATE_DATABASE", inTest, admin), rule("REQUEST_ROLE", inTest, admin), rule("REQUEST_ACCESS", inTest, admin), named()), []string{"4 kinds of request lose approval, or may lose it."}, nil},
+	})
+	store(rule("CHANGE_DATABASE", inProd), prodChange, testChange)
+	w.requireWarnings(t, []warned{
+		{"removing a rule that never decided", "SettingService/UpdateSetting", approval(rule("CHANGE_DATABASE", inProd), testChange), nil, []string{mayNot}},
 	})
 }
 
@@ -1337,7 +1358,7 @@ func TestAdministerWorkspaceClassifiesManyTablesInOneForm(t *testing.T) {
 
 	// Removed and replaced values are all named, or the form is refused.
 	message, rows, _ = w.form(t, update, body(9, map[string]any{"name": "email", "semanticType": ""}))
-	require.Equal(t, strings.Join([]string{question, `Semantic type "Email" removed from 9 columns.`, "The names are listed under the choice."}, "\n"), message)
+	require.Equal(t, strings.Join([]string{question, `Semantic type "Email" removed from 9 columns.`, "The rest is listed under the choice."}, "\n"), message)
 	for i := range 9 {
 		require.Contains(t, rows, fmt.Sprintf("public.t%03d.email", i))
 	}

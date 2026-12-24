@@ -472,7 +472,7 @@ message ListInstanceDatabaseRequest {
   ];
 
   // The target instance. We need to set this field if the target instance is not created yet.
-  optional Instance instance = 2 [(google.api.field_behavior) = REQUIRED];
+  optional Instance instance = 2;
 }
 
 message ListInstanceDatabaseResponse {

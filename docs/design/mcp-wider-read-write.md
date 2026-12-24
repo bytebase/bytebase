@@ -534,8 +534,9 @@ of a message and cuts a long one:
 - The whole message is at most four lines. A longer list goes under the choice, in at most ten rows,
   and the message says so, as for masking rules today. Full-screen Claude Code shows only the first
   of those rows, so whatever the change deletes, turns off or gives access to is named in the
-  message itself. When the rows under the choice would be more than ten, short ones next to each
-  other share a row. A change that still does not fit is refused, as step 2 says.
+  message itself. An approval rule's line says there that it needs no approval; its condition and
+  approvers may go under the choice. When the rows under the choice would be more than ten, short
+  ones next to each other share a row. A change that still does not fit is refused, as step 2 says.
 
 The generic path:
 
@@ -687,7 +688,7 @@ sentence and a row here.
 | Giving a role, or approving a request for one, that can run DDL or DML in SQL Editor | In which environments it can, without approval, or how many when their names do not fit a line. A database with no environment counts as one more. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can |
 | Rolling out a change | That nobody approved it, and whether the project requires approval | No person did |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
-| Removing an approval rule, or its approvers | That some changes or requests may no longer need approval | It named an approver, and no rule with the same condition, or for everything, still does |
+| Removing an approval rule, or its approvers | That some changes or requests may no longer need approval | It named an approver, and the first rule left with the same condition, or for everything, names none or is missing |
 | Turning on "Allow access grants" or "Allow role requests" | That a request is granted at once | No rule covers those requests, or the rule names no approver |
 | Turning on "Allow access grants" | How many earlier grants work again | One is active and has not expired |
 | The review rules | Which rules go off, and that every one does without `SYNTAX` | One goes off, whether or not the request names it |

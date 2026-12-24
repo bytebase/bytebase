@@ -314,8 +314,8 @@ func changeForm(ctx context.Context, change *auth.MCPChange) (*adminForm, error)
 		form, _ := fitLayout(ctx, formLayout{question: change.Title, changes: stated, description: strings.Join(rows, "\n")})
 		return form
 	}
-	const namesUnder = "The names are listed under the choice."
-	if form := listed(lists, append(slices.Clone(heads), formChange{text: namesUnder})...); form != nil {
+	const restUnder = "The rest is listed under the choice."
+	if form := listed(lists, append(slices.Clone(heads), formChange{text: restUnder})...); form != nil {
 		return form, nil
 	}
 	if form := listed(lists, heads...); form != nil {
@@ -324,7 +324,7 @@ func changeForm(ctx context.Context, change *auth.MCPChange) (*adminForm, error)
 	more := countNoun(moved, "more change") + " are listed under the choice."
 	switch {
 	case moved == 0:
-		more = namesUnder
+		more = restUnder
 	case moved == 1 && len(leads) == 0:
 		more = "1 change is listed under the choice."
 	case moved == 1:

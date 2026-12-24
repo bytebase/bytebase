@@ -100,7 +100,7 @@ func (b *mcpFormBuilder) approvalRules(before, after []*v1pb.WorkspaceApprovalSe
 		same := stored[key(rule)]
 		if len(same) == 0 {
 			touch(rule)
-			b.lead("Adds %s", approvalRuleText(rule))
+			b.approvalRule("Adds", rule)
 			continue
 		}
 		old := same[0]
@@ -108,13 +108,13 @@ func (b *mcpFormBuilder) approvalRules(before, after []*v1pb.WorkspaceApprovalSe
 		kept = append(kept, old)
 		if !proto.Equal(old.GetTemplate(), rule.GetTemplate()) {
 			touch(rule)
-			b.lead("Changes %s (was %q, %s)", approvalRuleText(rule), old.GetTemplate().GetTitle(), approversText(old))
+			b.approvalRule("Changes", rule, fmt.Sprintf("was %q, %s", old.GetTemplate().GetTitle(), approversText(old)))
 		}
 	}
 	for _, rule := range before {
 		if left := stored[key(rule)]; slices.Contains(left, rule) {
 			touch(rule)
-			b.lead("Removes %s", approvalRuleText(rule))
+			b.approvalRule("Removes", rule)
 		}
 	}
 	// A rule is tried in order within its own source, so moving one past a rule
@@ -163,14 +163,24 @@ func approvalSourceText(source v1pb.WorkspaceApprovalSetting_Rule_Source) string
 	}
 }
 
-func approvalRuleText(rule *v1pb.WorkspaceApprovalSetting_Rule) string {
-	return fmt.Sprintf("%q for %s when %s, %s", rule.GetTemplate().GetTitle(), approvalSourceText(rule.GetSource()), mcpConditionText(rule.GetCondition()), approversText(rule))
+// approvalRule states what happens to rule. That it needs no approval always
+// stays in the message, and the rest moves under the choice when it does not
+// fit.
+func (b *mcpFormBuilder) approvalRule(verb string, rule *v1pb.WorkspaceApprovalSetting_Rule, was ...string) {
+	text := fmt.Sprintf("%s %q for %s", verb, rule.GetTemplate().GetTitle(), approvalSourceText(rule.GetSource()))
+	details := append([]string{"when " + mcpConditionText(rule.GetCondition())}, was...)
+	if approvers := approversText(rule); len(rule.GetTemplate().GetFlow().GetRoles()) == 0 {
+		text += ", " + approvers
+	} else {
+		details = append([]string{approvers}, details...)
+	}
+	b.change.Facts = append(b.change.Facts, auth.MCPFact{Text: text, Leads: true, Items: details})
 }
 
 func approversText(rule *v1pb.WorkspaceApprovalSetting_Rule) string {
 	roles := rule.GetTemplate().GetFlow().GetRoles()
 	if len(roles) == 0 {
-		return "with no approval needed"
+		return "no approval needed"
 	}
 	names := make([]string, len(roles))
 	for i, role := range roles {

@@ -4102,11 +4102,11 @@ const file_v1_instance_service_proto_rawDesc = "" +
 	"\x13SyncInstanceRequest\x122\n" +
 	"\x04name\x18\x01 \x01(\tB\x1e\xe2A\x01\x02\xfaA\x17\n" +
 	"\x15bytebase.com/InstanceR\x04name\x12(\n" +
-	"\x10enable_full_sync\x18\x02 \x01(\bR\x0eenableFullSync\"\x9c\x01\n" +
+	"\x10enable_full_sync\x18\x02 \x01(\bR\x0eenableFullSync\"\x96\x01\n" +
 	"\x1bListInstanceDatabaseRequest\x122\n" +
 	"\x04name\x18\x01 \x01(\tB\x1e\xe2A\x01\x02\xfaA\x17\n" +
-	"\x15bytebase.com/InstanceR\x04name\x12<\n" +
-	"\binstance\x18\x02 \x01(\v2\x15.bytebase.v1.InstanceB\x04\xe2A\x01\x02H\x00R\binstance\x88\x01\x01B\v\n" +
+	"\x15bytebase.com/InstanceR\x04name\x126\n" +
+	"\binstance\x18\x02 \x01(\v2\x15.bytebase.v1.InstanceH\x00R\binstance\x88\x01\x01B\v\n" +
 	"\t_instance\"<\n" +
 	"\x1cListInstanceDatabaseResponse\x12\x1c\n" +
 	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"4\n" +

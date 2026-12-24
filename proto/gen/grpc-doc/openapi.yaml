@@ -10204,8 +10204,6 @@ paths:
                   title: instance
                   description: The target instance. We need to set this field if the target instance is not created yet.
               title: ListInstanceDatabaseRequest
-              required:
-                - instance
               additionalProperties: false
         required: true
       responses:
@@ -20616,8 +20614,6 @@ paths:
                   title: instance
                   description: The target instance. We need to set this field if the target instance is not created yet.
               title: ListInstanceDatabaseRequest
-              required:
-                - instance
               additionalProperties: false
         required: true
       responses:
@@ -34514,7 +34510,6 @@ components:
       title: ListInstanceDatabaseRequest
       required:
         - name
-        - instance
       additionalProperties: false
     bytebase.v1.ListInstanceDatabaseResponse:
       type: object

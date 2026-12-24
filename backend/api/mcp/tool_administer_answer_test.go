@@ -52,6 +52,15 @@ func TestAdministerWorkspaceRefusesARequestWithNoContents(t *testing.T) {
 	require.Equal(t, "0", w.one(t, `SELECT count(*)::text FROM project WHERE resource_id = 'empty'`))
 }
 
+func TestAdministerWorkspaceListsTheDatabasesOfASavedInstance(t *testing.T) {
+	w := newAdministration(t)
+	w.exec(t, `INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES"}')`)
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := w.administer(t, user, "InstanceService/ListInstanceDatabase", map[string]any{"name": "instances/pg"})
+	require.Zero(t, user.asked.Load())
+	require.Contains(t, resultText(t, res), "admin data source not found", "the request reaches the connection")
+}
+
 func TestAdministerWorkspaceNeverRunsAnAnsweredRequestUnasked(t *testing.T) {
 	const theirs = `INSERT INTO instance (resource_id, workspace, environment, metadata) VALUES ('pg', 'ws-test', 'prod', '{"engine": "POSTGRES", "title": "Theirs"}')`
 	upsert := map[string]any{
