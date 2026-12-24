@@ -41,6 +41,7 @@ type DatabaseTargetDisplayProps = {
   showEngine?: boolean;
   showEnvironment?: boolean;
   showInstance?: boolean;
+  instanceLabel?: string;
   size?: DatabaseTargetDisplaySize;
   keyword?: string | readonly string[];
   tooltipLayer?: LayerFamily;
@@ -62,6 +63,7 @@ export function DatabaseTargetDisplay({
   showEngine = true,
   showEnvironment = false,
   showInstance = true,
+  instanceLabel,
   size = "sm",
   target,
   tooltipLayer,
@@ -101,7 +103,7 @@ export function DatabaseTargetDisplay({
 
   const { databaseName, instanceName } =
     extractDatabaseResourceName(targetName);
-  const instanceTitle = instance?.title || instanceName;
+  const instanceTitle = instanceLabel || instance?.title || instanceName;
   const shouldShowInstance = showInstance && Boolean(instanceTitle);
   const shouldShowSeparator = shouldShowInstance && Boolean(databaseName);
 

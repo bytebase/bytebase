@@ -9,6 +9,7 @@ import { HighlightLabelText } from "../HighlightLabelText";
 import { Button } from "./button";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
 import { SearchField } from "./search-input";
+import { MultiSelectIndicator, SelectionChip } from "./selection";
 import {
   type ControlSize,
   controlSize,
@@ -21,6 +22,8 @@ import {
 export interface ComboboxOption {
   value: string;
   label: string;
+  /** Resolved outside the current page, for display in the trigger only. */
+  selectedOnly?: boolean;
   /** Secondary text shown below the label */
   description?: string;
   /** Custom render for the option row */
@@ -53,7 +56,7 @@ type ComboboxBaseProps = {
   /** Flat options list OR grouped options. */
   options: ComboboxOption[] | ComboboxGroup[];
   placeholder?: string;
-  /** Custom render for the selected value in the trigger (single mode only) */
+  /** Custom render for a selected value in the trigger or chip. */
   renderValue?: (option: ComboboxOption) => React.ReactNode;
   /** Text shown when no options match the search. Ignored when
    *  `noResultsContent` is provided. */
@@ -65,10 +68,16 @@ type ComboboxBaseProps = {
   onSearch?: (query: string) => void | Promise<void>;
   /** Whether another page of server-side options is available. */
   hasMore?: boolean;
+  loading?: boolean;
+  loadError?: "search" | "more" | null;
   loadingMore?: boolean;
   onLoadMore?: () => void | Promise<void>;
   className?: string;
   disabled?: boolean;
+  readOnly?: boolean;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+  "aria-describedby"?: string;
   clearable?: boolean;
   /** Trigger size — matches the shared control size tier names. Defaults to `md`. */
   size?: ControlSize;
@@ -101,10 +110,13 @@ export function Combobox(props: ComboboxProps) {
     noResultsContent,
     onSearch,
     hasMore,
+    loading,
+    loadError,
     loadingMore,
     onLoadMore,
     className,
     disabled,
+    readOnly,
     clearable = true,
     size = "md",
   } = props;
@@ -115,29 +127,45 @@ export function Combobox(props: ComboboxProps) {
   const [search, setSearch] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const allOptions = useMemo(() => flattenOptions(options), [options]);
-
-  const selectedValues: string[] = multiple
-    ? (props as ComboboxMultiProps).value
-    : (props as ComboboxSingleProps).value
-      ? [(props as ComboboxSingleProps).value]
+  const locked = disabled || readOnly;
+  const fieldName = props["aria-label"] ?? (placeholder || t("common.select"));
+  const [requestedSearch, setRequestedSearch] = useState("");
+  const pending = loading || (onSearch && search !== requestedSearch);
+  const selectedValues = props.multiple
+    ? props.value
+    : props.value
+      ? [props.value]
       : [];
 
-  const selectedOptions = useMemo(
-    () => allOptions.filter((o) => selectedValues.includes(o.value)),
-    [allOptions, selectedValues]
+  // Remote results replace the page. Keep only committed labels, never old rows.
+  const selectedCache = useRef(new Map<string, ComboboxOption>());
+  const byValue = useMemo(
+    () =>
+      new Map(flattenOptions(options).map((option) => [option.value, option])),
+    [options]
   );
+  const selectedOptions = selectedValues.map(
+    (value) =>
+      byValue.get(value) ??
+      selectedCache.current.get(value) ?? { value, label: value }
+  );
+  useEffect(() => {
+    selectedCache.current = new Map(
+      selectedOptions.map((option) => [option.value, option])
+    );
+  }, [selectedOptions]);
 
   useEffect(() => {
     if (!onSearch || !open) return;
     if (!search) {
+      setRequestedSearch("");
       void onSearch("");
       return;
     }
-    const timer = window.setTimeout(
-      () => void onSearch(search),
-      DEBOUNCE_SEARCH_DELAY
-    );
+    const timer = window.setTimeout(() => {
+      setRequestedSearch(search);
+      void onSearch(search);
+    }, DEBOUNCE_SEARCH_DELAY);
     return () => window.clearTimeout(timer);
   }, [search, onSearch, open]);
 
@@ -147,79 +175,66 @@ export function Combobox(props: ComboboxProps) {
       ? options
       : [{ label: "", options: options as ComboboxOption[] }];
 
-    if (onSearch || !search) return groups;
-
     const q = search.toLowerCase();
     return groups
       .map((g) => ({
         ...g,
         options: g.options.filter(
           (o) =>
-            o.label.toLowerCase().includes(q) ||
-            (o.description?.toLowerCase().includes(q) ?? false) ||
-            o.value.toLowerCase().includes(q)
+            !o.selectedOnly &&
+            (onSearch ||
+              !q ||
+              o.label.toLowerCase().includes(q) ||
+              o.description?.toLowerCase().includes(q) ||
+              o.value.toLowerCase().includes(q))
         ),
       }))
       .filter((g) => g.options.length > 0);
   }, [options, search, onSearch]);
 
-  const handleRemoveChip = useCallback(
-    (optionValue: string, e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (multiple) {
-        const multiOnChange = (props as ComboboxMultiProps).onChange;
-        const current = (props as ComboboxMultiProps).value;
-        multiOnChange(current.filter((v) => v !== optionValue));
-      }
-    },
-    [multiple, props]
-  );
-
   const handleClear = useCallback(
-    (e: React.MouseEvent) => {
+    (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      if (multiple) {
-        (props as ComboboxMultiProps).onChange([]);
-      } else {
-        (props as ComboboxSingleProps).onChange("");
-      }
+      e.currentTarget
+        .closest<HTMLElement>('[data-slot="combobox-trigger"]')
+        ?.focus();
+      if (props.multiple) props.onChange([]);
+      else void props.onChange("");
       setSearch("");
     },
-    [multiple, props]
+    [props]
   );
 
   const hasValue = selectedValues.length > 0;
+  const clearLabel = multiple ? t("common.clear-all") : t("common.clear");
 
   // ---- Render trigger ----
   const renderTrigger = () => {
-    if (multiple) {
+    if (props.multiple) {
       return (
-        <>
+        <span className="flex min-w-0 flex-1 flex-wrap gap-1">
           {selectedOptions.map((opt) => (
-            <span
+            <SelectionChip
               key={opt.value}
-              className="inline-flex min-w-0 max-w-full items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
+              name={opt.label}
+              onRemove={
+                locked
+                  ? undefined
+                  : () =>
+                      props.onChange(
+                        props.value.filter((value) => value !== opt.value)
+                      )
+              }
             >
-              <span className="min-w-0 truncate">{opt.label}</span>
-              {!disabled && (
-                <button
-                  type="button"
-                  aria-label={`${t("common.remove")} ${opt.label}`}
-                  title={t("common.remove")}
-                  className="shrink-0 rounded-xs hover:text-error focus-visible:ring-2 focus-visible:ring-accent"
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  onClick={(e) => handleRemoveChip(opt.value, e)}
-                >
-                  <X className="size-3" />
-                </button>
-              )}
-            </span>
+              {renderValue ? renderValue(opt) : opt.label}
+            </SelectionChip>
           ))}
-          {selectedValues.length === 0 && (
-            <span className="text-control-placeholder">{placeholder}</span>
+          {!hasValue && (
+            <span className="truncate text-control-placeholder">
+              {placeholder}
+            </span>
           )}
-        </>
+        </span>
       );
     }
 
@@ -257,22 +272,12 @@ export function Combobox(props: ComboboxProps) {
         className={cn(
           stylexProps.className,
           menuRowStateClassName,
+          "group/option data-highlighted:inset-ring data-highlighted:inset-ring-indicator",
           option.disabled && "cursor-not-allowed"
         )}
         style={stylexProps.style}
       >
-        {multiple && (
-          <div
-            className={cn(
-              "size-4 rounded-xs border flex items-center justify-center shrink-0",
-              isSelected
-                ? "bg-indicator border-indicator text-indicator-text"
-                : "border-control-outline"
-            )}
-          >
-            {isSelected && <Check className="size-3" />}
-          </div>
-        )}
+        {multiple && <MultiSelectIndicator />}
         <div className="flex flex-col min-w-0 flex-1">
           {option.render ? (
             option.render(search)
@@ -325,18 +330,13 @@ export function Combobox(props: ComboboxProps) {
           />
           <div className="px-2 pb-2">
             <BaseCombobox.List
-              aria-label={placeholder || undefined}
+              aria-label={fieldName}
+              aria-labelledby={props["aria-labelledby"]}
+              aria-busy={pending || loadingMore}
               aria-multiselectable={multiple || undefined}
             >
-              {filteredGroups.every((g) => g.options.length === 0) ? (
-                noResultsContent !== undefined ? (
-                  <div className="p-3">{noResultsContent}</div>
-                ) : (
-                  <div className="px-3 py-6 text-sm text-control-placeholder text-center">
-                    {noResultsText ?? "—"}
-                  </div>
-                )
-              ) : (
+              {!pending &&
+                loadError !== "search" &&
                 filteredGroups.map((group) => (
                   <div
                     key={group.label}
@@ -353,20 +353,58 @@ export function Combobox(props: ComboboxProps) {
                     )}
                     {group.options.map(renderOptionRow)}
                   </div>
-                ))
-              )}
+                ))}
             </BaseCombobox.List>
-            {hasMore && onLoadMore && (
-              <Button
-                type="button"
-                appearance="secondary"
-                size="sm"
-                className="w-full mt-1"
-                disabled={loadingMore}
-                onClick={onLoadMore}
+            {pending ? (
+              <div
+                role="status"
+                className="p-3 text-sm text-control-light text-center"
               >
-                {loadingMore ? t("common.loading") : t("common.load-more")}
-              </Button>
+                {t("common.loading")}
+              </div>
+            ) : loadError ? (
+              <div className="flex items-center justify-center gap-2 p-2">
+                <span role="alert" className="text-sm text-error">
+                  {t("common.load-options-failed")}
+                </span>
+                <Button
+                  type="button"
+                  appearance="secondary"
+                  size="sm"
+                  onClick={() =>
+                    loadError === "more" ? onLoadMore?.() : onSearch?.(search)
+                  }
+                >
+                  {t("common.retry")}
+                </Button>
+              </div>
+            ) : !filteredGroups.length && !hasMore ? (
+              !search && noResultsContent !== undefined ? (
+                <div className="p-3">{noResultsContent}</div>
+              ) : (
+                <div
+                  role="status"
+                  className="px-3 py-6 text-sm text-control-light text-center"
+                >
+                  {search
+                    ? t("common.search-no-result")
+                    : (noResultsText ?? t("common.no-data"))}
+                </div>
+              )
+            ) : (
+              hasMore &&
+              onLoadMore && (
+                <Button
+                  type="button"
+                  appearance="secondary"
+                  size="sm"
+                  className="w-full mt-1"
+                  disabled={loadingMore}
+                  onClick={onLoadMore}
+                >
+                  {loadingMore ? t("common.loading") : t("common.load-more")}
+                </Button>
+              )
             )}
           </div>
         </BaseCombobox.Popup>
@@ -378,8 +416,9 @@ export function Combobox(props: ComboboxProps) {
     <BaseCombobox.Root<string, boolean>
       multiple={multiple}
       disabled={disabled}
+      readOnly={readOnly}
       filter={null}
-      open={open}
+      open={open && !locked}
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) setSearch("");
@@ -399,17 +438,16 @@ export function Combobox(props: ComboboxProps) {
         <BaseCombobox.Trigger
           nativeButton={false}
           render={<div ref={props.triggerRef} />}
-          aria-label={placeholder || undefined}
+          aria-label={fieldName}
+          aria-labelledby={props["aria-labelledby"]}
+          aria-describedby={props["aria-describedby"]}
+          aria-readonly={readOnly}
           data-slot="combobox-trigger"
           className={cn(
-            // `flex-wrap` only matters for multi-select where chips can spill
-            // onto a new line; in single-select mode it lets the X/chevron
-            // wrap below a too-narrow label on a narrow container, which
-            // looks broken. Keep the trigger on a single line in that case
-            // and let the label truncate inside `renderTrigger`.
             "flex items-center w-full rounded-xs border border-control-outline bg-background cursor-pointer field-focus",
             triggerStylexProps.className,
-            multiple && "flex-wrap gap-y-1 py-1",
+            multiple && "py-1",
+            readOnly && "cursor-default",
             disabled && "opacity-50 cursor-not-allowed",
             open && "border-indicator"
           )}
@@ -417,14 +455,15 @@ export function Combobox(props: ComboboxProps) {
         >
           {renderTrigger()}
           <div className="flex items-center gap-1 shrink-0 ml-auto">
-            {clearable && hasValue && !disabled && (
+            {clearable && hasValue && !locked && (
               <button
                 type="button"
-                aria-label={t("common.clear")}
-                title={t("common.clear")}
+                aria-label={clearLabel}
+                title={clearLabel}
+                onPointerDown={(event) => event.stopPropagation()}
                 onMouseDown={(event) => event.stopPropagation()}
                 onKeyDown={(event) => event.stopPropagation()}
-                className="rounded-full p-0.5 hover:bg-control-bg focus-visible:ring-2 focus-visible:ring-accent transition-colors"
+                className="rounded-full p-0.5 hover:bg-control-bg focus-visible:ring-2 focus-visible:ring-indicator transition-colors"
                 onClick={handleClear}
               >
                 <X className="size-3 text-control-light" />

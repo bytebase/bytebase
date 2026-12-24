@@ -1,7 +1,7 @@
 import { Select as BaseSelect } from "@base-ui/react/select";
 import * as stylex from "@stylexjs/stylex";
 import { cva } from "class-variance-authority";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import {
   type ComponentProps,
   createContext,
@@ -10,9 +10,9 @@ import {
   useContext,
   useState,
 } from "react";
-import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { getLayerRoot, LAYER_SURFACE_CLASS } from "./layer";
+import { MultiSelectIndicator, SelectionChip } from "./selection";
 import {
   type ControlSize,
   controlSize,
@@ -27,6 +27,7 @@ const SelectContext = createContext<{
   multiple: boolean;
   disabled: boolean;
   getLabel: (value: unknown) => ReactNode;
+  getKey: (value: unknown) => string;
   removeValue: (value: unknown, event: MouseEvent<HTMLButtonElement>) => void;
 } | null>(null);
 
@@ -39,6 +40,7 @@ function Select<Value, Multiple extends boolean | undefined = false>(
   );
   const value = props.value === undefined ? uncontrolledValue : props.value;
   const disabled = !!(props.disabled || props.readOnly);
+  const equals = props.isItemEqualToValue ?? Object.is;
 
   const handleValueChange = (
     nextValue: ChangedValue,
@@ -62,11 +64,8 @@ function Select<Value, Multiple extends boolean | undefined = false>(
         "items" in item ? item.items : [item]
       );
       return (
-        items.find((item) =>
-          props.isItemEqualToValue
-            ? props.isItemEqualToValue(item.value, itemValue as Value)
-            : Object.is(item.value, itemValue)
-        )?.label ?? String(itemValue)
+        items.find((item) => equals(item.value, itemValue as Value))?.label ??
+        String(itemValue)
       );
     }
     return (
@@ -82,6 +81,13 @@ function Select<Value, Multiple extends boolean | undefined = false>(
         multiple: !!props.multiple,
         disabled,
         getLabel,
+        getKey: (value) =>
+          props.itemToStringValue?.(value as Value) ??
+          (value && typeof value === "object"
+            ? "value" in value
+              ? String(value.value)
+              : JSON.stringify(value)
+            : String(value)),
         removeValue: (itemValue, event) => {
           if (disabled || !Array.isArray(value)) return;
           const details: BaseSelect.Root.ChangeEventDetails = {
@@ -98,7 +104,9 @@ function Select<Value, Multiple extends boolean | undefined = false>(
             },
           };
           handleValueChange(
-            value.filter((item) => !Object.is(item, itemValue)) as ChangedValue,
+            value.filter(
+              (item) => !equals(item, itemValue as Value)
+            ) as ChangedValue,
             details
           );
         },
@@ -162,7 +170,7 @@ function SelectTrigger({
         style={{ ...stylexProps.style, ...style }}
       >
         {children}
-        <BaseSelect.Icon>
+        <BaseSelect.Icon className="shrink-0">
           <ChevronDown
             size={controlSize[size].iconSize}
             className="opacity-50 shrink-0"
@@ -180,7 +188,6 @@ function SelectValue({
   ...props
 }: ComponentProps<typeof BaseSelect.Value>) {
   const context = useContext(SelectContext);
-  const { t } = useTranslation();
   if (!context?.multiple || children != null) {
     return (
       <BaseSelect.Value
@@ -202,38 +209,27 @@ function SelectValue({
       className={cn("flex min-w-0 flex-1 flex-wrap gap-1", className)}
     >
       {(values: unknown[]) =>
-        !Array.isArray(values) || values.length === 0
-          ? props.placeholder
-          : values.map((value, index) => (
-              <span
-                key={index}
-                className="inline-flex max-w-full min-w-0 items-center gap-x-1 rounded-xs bg-control-bg px-1.5 py-0.5 text-xs"
+        !Array.isArray(values) || values.length === 0 ? (
+          <span className="truncate">{props.placeholder}</span>
+        ) : (
+          values.map((value) => {
+            const label = context.getLabel(value);
+            const key = context.getKey(value);
+            return (
+              <SelectionChip
+                key={key}
+                name={typeof label === "string" ? label : key}
+                onRemove={
+                  context.disabled
+                    ? undefined
+                    : (event) => context.removeValue(value, event)
+                }
               >
-                <span className="min-w-0 truncate">
-                  {context.getLabel(value)}
-                </span>
-                {!context.disabled && (
-                  <button
-                    type="button"
-                    aria-label={`${t("common.remove")} ${String(context.getLabel(value))}`}
-                    title={t("common.remove")}
-                    className="shrink-0 hover:text-error focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onMouseDown={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      event.currentTarget
-                        .closest<HTMLElement>('[role="combobox"]')
-                        ?.focus();
-                      context.removeValue(value, event);
-                    }}
-                  >
-                    <X className="size-3" />
-                  </button>
-                )}
-              </span>
-            ))
+                {label}
+              </SelectionChip>
+            );
+          })
+        )
       }
     </BaseSelect.Value>
   );
@@ -294,22 +290,31 @@ function SelectItem({
   ref,
   ...props
 }: ComponentProps<typeof BaseSelect.Item>) {
+  const multiple = useContext(SelectContext)?.multiple;
   const stylexProps = stylex.props(menuRowStyle("sm"));
   return (
     <BaseSelect.Item
       {...props}
       ref={ref}
-      className={cn(stylexProps.className, menuRowStateClassName, className)}
+      className={cn(
+        stylexProps.className,
+        menuRowStateClassName,
+        "group/option data-highlighted:inset-ring data-highlighted:inset-ring-indicator",
+        className
+      )}
       style={{ ...stylexProps.style, ...props.style }}
     >
-      <BaseSelect.ItemText className="min-w-0 flex-1">
+      {multiple && <MultiSelectIndicator />}
+      <BaseSelect.ItemText className="min-w-0 flex-1 wrap-anywhere">
         {children}
       </BaseSelect.ItemText>
-      <span className="flex size-4 shrink-0 items-center justify-center">
-        <BaseSelect.ItemIndicator>
-          <Check className="size-3.5" />
-        </BaseSelect.ItemIndicator>
-      </span>
+      {!multiple && (
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          <BaseSelect.ItemIndicator>
+            <Check className="size-3.5" />
+          </BaseSelect.ItemIndicator>
+        </span>
+      )}
     </BaseSelect.Item>
   );
 }

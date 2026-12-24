@@ -25,6 +25,8 @@ export function usePaginatedSelect<T extends { name: string }>({
     initialPage?.nextPageToken ?? ""
   );
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<"search" | "more" | null>(null);
   const queryRef = useRef("");
   const requestGenerationRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
@@ -37,6 +39,8 @@ export function usePaginatedSelect<T extends { name: string }>({
       controllerRef.current = controller;
       const generation = ++requestGenerationRef.current;
       queryRef.current = query;
+      setLoading(true);
+      setLoadError(null);
       setNextPageToken("");
       setLoadingMore(false);
       try {
@@ -49,7 +53,9 @@ export function usePaginatedSelect<T extends { name: string }>({
         setItems(response.items);
         setNextPageToken(response.nextPageToken ?? "");
       } catch {
-        // Keep the current options when a search request fails.
+        if (!controller.signal.aborted) setLoadError("search");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     [fetchPage]
@@ -62,6 +68,7 @@ export function usePaginatedSelect<T extends { name: string }>({
     controllerRef.current = controller;
     const generation = requestGenerationRef.current;
     setLoadingMore(true);
+    setLoadError(null);
     try {
       const response = await fetchPage(
         queryRef.current,
@@ -82,7 +89,7 @@ export function usePaginatedSelect<T extends { name: string }>({
       });
       setNextPageToken(response.nextPageToken ?? "");
     } catch {
-      // Keep the current page and token so the request can be retried.
+      if (!controller.signal.aborted) setLoadError("more");
     } finally {
       if (
         !controller.signal.aborted &&
@@ -97,6 +104,8 @@ export function usePaginatedSelect<T extends { name: string }>({
     items,
     search,
     hasMore: Boolean(nextPageToken),
+    loading,
+    loadError,
     loadingMore,
     loadMore,
   };

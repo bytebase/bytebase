@@ -128,6 +128,112 @@ describe("Combobox", () => {
     view.unmount();
   });
 
+  test("preserves chip labels and order without adding off-page values to search results", async () => {
+    const onChange = vi.fn();
+    const props = {
+      multiple: true as const,
+      value: ["b", "a", "missing"],
+      onChange,
+      placeholder: "Targets",
+    };
+    const a = { value: "a", label: "East / orders" };
+    const b = { value: "b", label: "West / orders" };
+    const view = render(<Combobox {...props} options={[a, b]} />);
+    view.rerender(
+      <Combobox
+        {...props}
+        options={[
+          { ...a, selectedOnly: true },
+          { value: "c", label: "North / inventory" },
+        ]}
+      />
+    );
+    const trigger = screen.getByLabelText("Targets");
+    expect(trigger.textContent).toBe("West / ordersEast / ordersmissing");
+    const remove = screen.getByRole("button", {
+      name: "common.remove West / orders",
+    });
+    fireEvent.pointerDown(remove);
+    fireEvent.click(remove);
+    expect(onChange).toHaveBeenCalledWith(["a", "missing"]);
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "common.clear-all" }));
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    const option = await screen.findByRole("option");
+    expect(option.textContent).toBe("North / inventory");
+    expect(
+      option.querySelector('[data-slot="multi-select-indicator"]')
+    ).toHaveAttribute("aria-hidden", "true");
+    expect(option.querySelector('button, input, [role="checkbox"]')).toBeNull();
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenLastCalledWith(["b", "a", "missing", "c"]);
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    view.unmount();
+  });
+
+  test.each([{ disabled: true }, { readOnly: true }])(
+    "locks chip actions for %o",
+    (state) => {
+      const onChange = vi.fn();
+      const view = render(
+        <Combobox
+          {...state}
+          multiple
+          value={["a"]}
+          options={[]}
+          onChange={onChange}
+          aria-label="Targets"
+        />
+      );
+      const trigger = screen.getByLabelText("Targets");
+      expect(trigger.querySelector("button")).toBeNull();
+      fireEvent.click(trigger);
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+      view.unmount();
+    }
+  );
+
+  test("separates loading, empty, no matches and failed search with retry", async () => {
+    const onSearch = vi.fn();
+    const props = {
+      placeholder: "Teams",
+      options: [],
+      onSearch,
+      value: "team-1",
+      onChange: vi.fn(),
+    };
+    const view = render(<Combobox {...props} loading />);
+    fireEvent.keyDown(screen.getByLabelText("Teams"), { key: "Enter" });
+    expect(await screen.findByText("common.loading")).toBeVisible();
+    view.rerender(<Combobox {...props} />);
+    expect(screen.getByText("common.no-data")).toBeVisible();
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "common.type-to-search" }),
+      { target: { value: "eng" } }
+    );
+    expect(await screen.findByText("common.search-no-result")).toBeVisible();
+    view.rerender(
+      <Combobox
+        {...props}
+        loadError="search"
+        options={[{ value: "old", label: "Old result" }]}
+      />
+    );
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "common.load-options-failed"
+    );
+    onSearch.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(onSearch).toHaveBeenCalledWith("eng");
+    expect(props.onChange).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   test("debounces remote searches and cancels pending queries on dismissal", () => {
     vi.useFakeTimers();
     const onSearch = vi.fn();

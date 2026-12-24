@@ -3,6 +3,36 @@ import { describe, expect, test, vi } from "vitest";
 import { usePaginatedSelect } from "./usePaginatedSelect";
 
 describe("usePaginatedSelect", () => {
+  test("retries the requested query or page without dropping prior results", async () => {
+    const fetchPage = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        items: [{ name: "one" }],
+        nextPageToken: "next",
+      })
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce({ items: [{ name: "two" }] });
+    const { result } = renderHook(() => usePaginatedSelect({ fetchPage }));
+    await act(() => result.current.search("query"));
+    expect(result.current.loadError).toBe("search");
+    expect(result.current.loading).toBe(false);
+    await act(() => result.current.search("query"));
+    expect(result.current.loadError).toBeNull();
+    await act(() => result.current.loadMore());
+    expect(result.current.loadError).toBe("more");
+    expect(result.current.items).toEqual([{ name: "one" }]);
+    expect(result.current.hasMore).toBe(true);
+    await act(() => result.current.loadMore());
+    expect(fetchPage).toHaveBeenLastCalledWith(
+      "query",
+      "next",
+      expect.any(AbortSignal)
+    );
+    expect(result.current.items).toEqual([{ name: "one" }, { name: "two" }]);
+    expect(result.current.loadError).toBeNull();
+  });
+
   test("resets on search and appends the next page", async () => {
     const fetchPage = vi
       .fn()
@@ -69,7 +99,9 @@ describe("usePaginatedSelect", () => {
       oldRequest = result.current.search("old");
     });
     const oldSignal = fetchPage.mock.calls[0][2] as AbortSignal;
+    expect(result.current.loading).toBe(true);
     await act(() => result.current.search("new"));
+    expect(result.current.loading).toBe(false);
     expect(oldSignal.aborted).toBe(true);
     await act(async () => {
       resolveOld({ items: [{ name: "old" }], nextPageToken: "" });

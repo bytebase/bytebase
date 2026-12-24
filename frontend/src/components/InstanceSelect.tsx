@@ -120,6 +120,8 @@ export function InstanceSelect({
     items: instances,
     search,
     hasMore,
+    loading,
+    loadError,
     loadingMore,
     loadMore,
   } = usePaginatedSelect({ fetchPage });
@@ -144,6 +146,8 @@ export function InstanceSelect({
       noResultsText={t("common.no-data")}
       onSearch={search}
       hasMore={hasMore}
+      loading={loading}
+      loadError={loadError}
       loadingMore={loadingMore}
       onLoadMore={loadMore}
       disabled={disabled}
