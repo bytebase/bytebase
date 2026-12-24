@@ -280,6 +280,7 @@ func TestWorkspacePricingVersion(t *testing.T) {
 	}
 	for _, f := range []v1pb.PlanFeature{
 		v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO, v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION,
+		v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN,
 		v1pb.PlanFeature_FEATURE_SCIM, v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC,
 		v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, v1pb.PlanFeature_FEATURE_CUSTOM_LOGO,
 		v1pb.PlanFeature_FEATURE_CUSTOM_MSA, v1pb.PlanFeature_FEATURE_DEDICATED_SUPPORT_WITH_SLA,

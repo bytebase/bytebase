@@ -163,18 +163,13 @@ func (s *AuthService) resolveAuthenticationWorkspaceID(ctx context.Context, work
 // listLoginIdentityProviders returns global providers in SaaS mode and
 // workspace providers in self-hosted deployments.
 func (s *AuthService) listLoginIdentityProviders(ctx context.Context, workspaceID string) ([]*v1pb.LoginIdentityProvider, error) {
-	identityProviders, err := listAvailableIdentityProviders(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
-	if err != nil {
-		return nil, err
+	find := &store.FindIdentityProviderMessage{}
+	if !s.profile.SaaS {
+		find.Workspace = &workspaceID
 	}
-	// Global providers are the SaaS shared login path. Self-hosted has none to
-	// fall back to, and counting them there would disagree with the
-	// workspace-scoped check UpdateSetting makes for disallow_password_signin.
-	if len(identityProviders) == 0 && workspaceID != "" && s.profile.SaaS {
-		identityProviders, err = s.store.ListIdentityProviders(ctx, &store.FindIdentityProviderMessage{})
-		if err != nil {
-			return nil, connect.Errorf(connect.CodeInternal, "failed to list global identity providers: %v", err).WithCause(err)
-		}
+	identityProviders, err := s.store.ListIdentityProviders(ctx, find)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list login identity providers: %v", err).WithCause(err)
 	}
 
 	var loginIdentityProviders []*v1pb.LoginIdentityProvider

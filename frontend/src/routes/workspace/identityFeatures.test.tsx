@@ -45,17 +45,6 @@ afterEach(() => {
   useAppStore.setState(defaults, true);
 });
 
-test("shows only Google and GitHub templates when enterprise SSO is hidden", async () => {
-  render(<IDPsPage />);
-  await screen.findByText("No data");
-  fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  const select = await screen.findByRole("combobox");
-  expect(screen.queryByRole("radio")).toBeNull();
-  fireEvent.click(select);
-  expect((await screen.findAllByRole("option")).map((item) => item.textContent))
-    .toEqual(["Google", "GitHub"]);
-});
-
 test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
   "existing plan %s keeps the provider type step",
   async (plan) => {
@@ -79,6 +68,13 @@ test.each([PlanType.TEAM, PlanType.ENTERPRISE])(
     const options = await screen.findAllByRole("radio");
     expect(options).toHaveLength(3);
     expect(options[1].hasAttribute("data-disabled")).toBe(plan === PlanType.TEAM);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("combobox"));
+    for (const name of ["Google", "GitHub"]) {
+      expect(await screen.findByRole("option", { name })).not.toHaveAttribute("data-disabled");
+    }
+    const custom = screen.getByRole("option", { name: "Custom" });
+    expect(custom.hasAttribute("data-disabled")).toBe(plan === PlanType.TEAM);
   }
 );
 

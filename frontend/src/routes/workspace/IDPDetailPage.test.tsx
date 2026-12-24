@@ -12,8 +12,6 @@ const mocks = vi.hoisted(() => ({
   deleteIdentityProvider: vi.fn(),
   notify: vi.fn(),
   replace: vi.fn(),
-  hasFeature: vi.fn(() => true),
-  saas: false,
   idpId: "example",
 }));
 
@@ -25,7 +23,6 @@ vi.mock("@/app/router", () => ({
   router: { replace: mocks.replace },
   useCurrentRoute: () => ({ params: { idpId: mocks.idpId } }),
 }));
-vi.mock("@/hooks/useAppState", () => ({ useServerState: () => ({ isSaaSMode: mocks.saas }) }));
 vi.mock("@/components/PermissionGuard", () => ({ PermissionGuard: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/components/ResourceIdField", () => ({ ResourceIdField: () => null }));
 vi.mock("@/components/WorkspacePageLayout", () => ({
@@ -40,8 +37,6 @@ vi.mock("@/stores/app", () => {
     fetchAuthenticationInfo: mocks.fetchAuthenticationInfo,
     deleteIdentityProvider: mocks.deleteIdentityProvider,
     updateIdentityProvider: vi.fn(),
-    hasFeature: mocks.hasFeature,
-    getMinimumRequiredPlan: () => 0,
   };
   return { useAppStore: Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state }) };
 });
@@ -57,8 +52,6 @@ const authenticationInfo = (blocked = false) => create(AuthenticationInfoSchema,
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.saas = false;
-  mocks.hasFeature.mockReturnValue(true);
   mocks.idpId = "example";
   mocks.fetchIdentityProvider.mockResolvedValue(create(IdentityProviderSchema, {
     name: "idps/example", title: "Example provider", type: IdentityProviderType.OAUTH2,
@@ -67,8 +60,7 @@ beforeEach(() => {
   mocks.deleteIdentityProvider.mockResolvedValue(undefined);
 });
 
-test("a built-in-only provider keeps its credentials editable but fixes its domain and URLs", async () => {
-  mocks.hasFeature.mockReturnValue(false);
+test("self-hosted admins can edit a provider's credentials, domain and endpoints", async () => {
   const endpoints = {
     authUrl: "https://github.com/login/oauth/authorize",
     tokenUrl: "https://github.com/login/oauth/access_token",
@@ -82,7 +74,7 @@ test("a built-in-only provider keeps its credentials editable but fixes its doma
   render(<IDPDetailPage />);
   expect(await screen.findByDisplayValue("example-client")).toBeEnabled();
   for (const value of ["github.com", ...Object.values(endpoints)]) {
-    expect(screen.getByDisplayValue(value)).toBeDisabled();
+    expect(screen.getByDisplayValue(value)).toBeEnabled();
   }
 });
 

@@ -64,7 +64,6 @@ func TestCatalogFeatures(t *testing.T) {
 		v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW,
 		v1pb.PlanFeature_FEATURE_TWO_FA,
 		v1pb.PlanFeature_FEATURE_PASSWORD_RESTRICTIONS,
-		v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN,
 		v1pb.PlanFeature_FEATURE_CUSTOM_ROLES,
 		v1pb.PlanFeature_FEATURE_REQUEST_ROLE_WORKFLOW,
 		v1pb.PlanFeature_FEATURE_JIT,
@@ -79,6 +78,7 @@ func TestCatalogFeatures(t *testing.T) {
 	}
 	orgScale := []v1pb.PlanFeature{
 		v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO,
+		v1pb.PlanFeature_FEATURE_DISALLOW_PASSWORD_SIGNIN,
 		v1pb.PlanFeature_FEATURE_USER_EMAIL_DOMAIN_RESTRICTION,
 		v1pb.PlanFeature_FEATURE_SCIM,
 		v1pb.PlanFeature_FEATURE_DIRECTORY_SYNC,

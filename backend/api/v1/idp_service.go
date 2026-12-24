@@ -48,6 +48,9 @@ func (s *IdentityProviderService) GetIdentityProvider(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSSOPolicy(ctx, s.licenseService, identityProviderMessage.Workspace); err != nil {
+		return nil, err
+	}
 	identityProvider := convertToIdentityProvider(identityProviderMessage)
 	return identityProvider, nil
 }
@@ -86,7 +89,7 @@ func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, re
 		return nil, connect.NewError(connect.CodeInvalidArgument, "identity provider must be set")
 	}
 	idp := req.IdentityProvider
-	if err := s.checkFeatureAvailable(ctx, storepb.IdentityProviderType(idp.Type), idp.Domain, idp.Config.GetOauth2Config()); err != nil {
+	if err := s.checkFeatureAvailable(ctx, storepb.IdentityProviderType(idp.Type), idp.Domain); err != nil {
 		return nil, err
 	}
 
@@ -152,7 +155,6 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 
 	// Unmasked fields may be absent or differ from the stored provider.
 	domain := identityProviderMessage.Domain
-	var endpoints oauthEndpoints = identityProviderMessage.Config.GetOauth2Config()
 	patch := &store.UpdateIdentityProviderMessage{
 		ResourceID: identityProviderMessage.ResourceID,
 	}
@@ -166,12 +168,10 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 			}
 			domain = req.IdentityProvider.Domain
 			patch.Domain = &domain
-		case "config":
-			endpoints = req.IdentityProvider.Config.GetOauth2Config()
 		default:
 		}
 	}
-	if err := s.checkFeatureAvailable(ctx, identityProviderMessage.Type, domain, endpoints); err != nil {
+	if err := s.checkFeatureAvailable(ctx, identityProviderMessage.Type, domain); err != nil {
 		return nil, err
 	}
 	if slices.Contains(req.UpdateMask.Paths, "config") {
@@ -211,6 +211,9 @@ func (s *IdentityProviderService) DeleteIdentityProvider(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSSOPolicy(ctx, s.licenseService, identityProvider.Workspace); err != nil {
+		return nil, err
+	}
 
 	if err := s.store.DeleteIdentityProvider(ctx, identityProvider.ResourceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
@@ -225,57 +228,13 @@ func identityProviderFeature(kind storepb.IdentityProviderType, domain string) v
 	return v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO
 }
 
-type oauthEndpoints interface {
-	GetAuthUrl() string
-	GetTokenUrl() string
-	GetUserInfoUrl() string
-}
-
-// The domain is user-editable. Check all three endpoints before treating a
-// provider as a built-in template where custom SSO is unavailable.
-func builtInSSO(kind storepb.IdentityProviderType, domain string, config oauthEndpoints) bool {
-	if kind != storepb.IdentityProviderType_OAUTH2 {
-		return false
-	}
-	switch domain {
-	case "google.com":
-		return config.GetAuthUrl() == "https://accounts.google.com/o/oauth2/v2/auth" &&
-			config.GetTokenUrl() == "https://oauth2.googleapis.com/token" &&
-			config.GetUserInfoUrl() == "https://www.googleapis.com/oauth2/v2/userinfo"
-	case "github.com":
-		return config.GetAuthUrl() == "https://github.com/login/oauth/authorize" &&
-			config.GetTokenUrl() == "https://github.com/login/oauth/access_token" &&
-			config.GetUserInfoUrl() == "https://api.github.com/user"
-	default:
-		return false
-	}
-}
-
-// Tiered plans retain access to stored providers even after license expiry.
-// Only a feature with no upgrade path is unavailable for existing sign-ins.
-func supportsCustomSSO(ctx context.Context, licenses *enterprise.LicenseService, workspaceID string) (bool, error) {
+// Stored providers remain usable after expiry, but a policy read failure must not grant access.
+func checkSSOPolicy(ctx context.Context, licenses *enterprise.LicenseService, workspaceID string) error {
 	if workspaceID == "" {
-		return true, nil // Global sign-in providers are deployment-owned.
+		return nil // Global providers have no workspace license.
 	}
-	policy, err := licenses.FeaturePolicy(ctx, workspaceID)
-	if err != nil {
-		return false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
-	}
-	const feature = v1pb.PlanFeature_FEATURE_ENTERPRISE_SSO
-	return policy.HasFeature(feature) || policy.MinimumPlan(feature) != v1pb.PlanType_PLAN_TYPE_UNSPECIFIED, nil
-}
-
-func checkStoredSSO(ctx context.Context, licenses *enterprise.LicenseService, idp *store.IdentityProviderMessage) error {
-	return checkSSOAccess(ctx, licenses, idp.Workspace, builtInSSO(idp.Type, idp.Domain, idp.Config.GetOauth2Config()))
-}
-
-func checkSSOAccess(ctx context.Context, licenses *enterprise.LicenseService, workspaceID string, builtIn bool) error {
-	custom, err := supportsCustomSSO(ctx, licenses, workspaceID)
-	if err != nil {
-		return err
-	}
-	if !custom && !builtIn {
-		return connect.NewError(connect.CodePermissionDenied, "custom identity providers are unavailable in this workspace")
+	if _, err := licenses.FeaturePolicy(ctx, workspaceID); err != nil {
+		return featureAccessError(err)
 	}
 	return nil
 }
@@ -285,38 +244,27 @@ func workspaceSSOUnavailable() error {
 }
 
 func listAvailableIdentityProviders(ctx context.Context, stores *store.Store, licenses *enterprise.LicenseService, saas bool, workspaceID string) ([]*store.IdentityProviderMessage, error) {
-	if saas && workspaceID != "" {
+	if saas {
 		return nil, nil
 	}
-	find := &store.FindIdentityProviderMessage{}
-	if workspaceID != "" {
-		find.Workspace = &workspaceID
-	}
-	providers, err := stores.ListIdentityProviders(ctx, find)
+	providers, err := stores.ListIdentityProviders(ctx, &store.FindIdentityProviderMessage{Workspace: &workspaceID})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	if len(providers) == 0 {
-		return providers, nil
-	}
-	custom, err := supportsCustomSSO(ctx, licenses, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	if !custom {
-		providers = slices.DeleteFunc(providers, func(idp *store.IdentityProviderMessage) bool {
-			return !builtInSSO(idp.Type, idp.Domain, idp.Config.GetOauth2Config())
-		})
+	if len(providers) > 0 {
+		if err := checkSSOPolicy(ctx, licenses, workspaceID); err != nil {
+			return nil, err
+		}
 	}
 	return providers, nil
 }
 
-func (s *IdentityProviderService) checkFeatureAvailable(ctx context.Context, kind storepb.IdentityProviderType, domain string, endpoints oauthEndpoints) error {
+func (s *IdentityProviderService) checkFeatureAvailable(ctx context.Context, kind storepb.IdentityProviderType, domain string) error {
 	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, identityProviderFeature(kind, domain)); err != nil {
 		return featureAccessError(err)
 	}
-	return checkSSOAccess(ctx, s.licenseService, workspaceID, builtInSSO(kind, domain, endpoints))
+	return nil
 }
 
 // TestIdentityProvider tests an identity provider connection.
@@ -328,8 +276,7 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	if identityProvider == nil {
 		return nil, connect.NewError(connect.CodeNotFound, "identity provider not found")
 	}
-	builtIn := builtInSSO(storepb.IdentityProviderType(identityProvider.Type), identityProvider.Domain, identityProvider.Config.GetOauth2Config())
-	if err := checkSSOAccess(ctx, s.licenseService, common.GetWorkspaceIDFromContext(ctx), builtIn); err != nil {
+	if err := checkSSOPolicy(ctx, s.licenseService, common.GetWorkspaceIDFromContext(ctx)); err != nil {
 		return nil, err
 	}
 
@@ -529,10 +476,6 @@ func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context
 	if identityProvider == nil {
 		return nil, connect.Errorf(connect.CodeNotFound, "identity provider %q not found", name)
 	}
-	if err := checkStoredSSO(ctx, s.licenseService, identityProvider); err != nil {
-		return nil, err
-	}
-
 	return identityProvider, nil
 }
 

@@ -48,7 +48,7 @@ func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.
 	if s.profile.SaaS && workspaceID != "" {
 		return nil, workspaceSSOUnavailable()
 	}
-	if err := checkStoredSSO(ctx, s.licenseService, idp); err != nil {
+	if err := checkSSOPolicy(ctx, s.licenseService, workspaceID); err != nil {
 		return nil, err
 	}
 	externalURL, err := utils.GetEffectiveExternalURL(ctx, s.store, s.profile, workspaceID)
