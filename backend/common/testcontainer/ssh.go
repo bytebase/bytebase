@@ -23,6 +23,7 @@ type SSHServer struct {
 	host       string
 	port       string
 	privateKey string
+	hostKey    string
 }
 
 func (*SSHServer) GetUser() string { return "bytebase" }
@@ -32,6 +33,9 @@ func (s *SSHServer) GetPort() string { return s.port }
 
 // GetPrivateKey is the PEM-encoded key the server accepts, for any user.
 func (s *SSHServer) GetPrivateKey() string { return s.privateKey }
+
+// GetHostKey is the server's public host key in authorized_keys format.
+func (s *SSHServer) GetHostKey() string { return s.hostKey }
 
 // NewSSHServer starts an SSH server that forwards TCP connections and stops it
 // when the test ends.
@@ -61,7 +65,12 @@ func NewSSHServer(t testing.TB) *SSHServer {
 	config.AddHostKey(hostSigner)
 
 	host, port := NewTCPServer(t, func(conn net.Conn) { serveSSHConn(conn, config) })
-	return &SSHServer{host: host, port: port, privateKey: string(pem.EncodeToMemory(clientKeyPEM))}
+	return &SSHServer{
+		host:       host,
+		port:       port,
+		privateKey: string(pem.EncodeToMemory(clientKeyPEM)),
+		hostKey:    string(ssh.MarshalAuthorizedKey(hostSigner.PublicKey())),
+	}
 }
 
 // NewTCPServer listens on a loopback port and runs handle on each connection it

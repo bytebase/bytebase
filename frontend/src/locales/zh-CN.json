@@ -1271,6 +1271,8 @@
     "snowflake-keypair-tip": "密钥对认证",
     "ssh": {
       "host": "服务器",
+      "host-key": "主机密钥",
+      "host-key-description": "SSH 服务器的公开主机密钥，即 ssh-keyscan 的输出。如果服务器出示的密钥不同，Bytebase 将拒绝连接。留空则不验证服务器身份。",
       "password": "密码",
       "port": "端口",
       "private-key": "私钥",

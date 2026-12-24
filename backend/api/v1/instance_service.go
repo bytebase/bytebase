@@ -179,7 +179,8 @@ func hasDataSourceSSH(dataSource *storepb.DataSource) bool {
 		dataSource.GetSshPassword() != "" ||
 		dataSource.GetObfuscatedSshPassword() != "" ||
 		dataSource.GetSshPrivateKey() != "" ||
-		dataSource.GetObfuscatedSshPrivateKey() != ""
+		dataSource.GetObfuscatedSshPrivateKey() != "" ||
+		dataSource.GetSshHostKey() != ""
 }
 
 func (s *InstanceService) checkAndLogInstanceConnection(ctx context.Context, method string, instance *store.InstanceMessage, dataSource *storepb.DataSource) *connect.Error {
@@ -740,6 +741,12 @@ func parseInlinePrivateKey(der []byte) (any, error) {
 func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.InstanceMessage, dataSource *storepb.DataSource) error {
 	if dataSource.GetId() == "" {
 		return connect.NewError(connect.CodeInvalidArgument, "data source id is required")
+	}
+
+	if dataSource.GetSshHostKey() != "" {
+		if _, err := db.ParseSSHHostKeys(dataSource.GetSshHostKey()); err != nil {
+			return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
 	}
 
 	// Validate IAM credential restrictions in SaaS mode
@@ -1444,6 +1451,8 @@ func applyDataSourceUpdateMask(dataSource *storepb.DataSource, src *v1pb.DataSou
 			dataSource.SshPassword = src.SshPassword
 		case "ssh_private_key":
 			dataSource.SshPrivateKey = src.SshPrivateKey
+		case "ssh_host_key":
+			dataSource.SshHostKey = src.SshHostKey
 		case "authentication_private_key":
 			dataSource.AuthenticationPrivateKey = src.AuthenticationPrivateKey
 		case "authentication_private_key_passphrase":

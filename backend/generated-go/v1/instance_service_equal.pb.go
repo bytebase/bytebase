@@ -963,6 +963,9 @@ func (x *DataSource) Equal(y *DataSource) bool {
 	if x.SshPrivateKey != y.SshPrivateKey {
 		return false
 	}
+	if x.SshHostKey != y.SshHostKey {
+		return false
+	}
 	if x.AuthenticationPrivateKey != y.AuthenticationPrivateKey {
 		return false
 	}

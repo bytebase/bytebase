@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import type { Instance } from "@/types/proto-es/v1/instance_service_pb";
 
 const SSH_TYPES = ["NONE", "TUNNEL+PK"] as const;
@@ -20,6 +21,7 @@ interface SshValue {
   sshUser: string;
   sshPassword: string;
   sshPrivateKey: string;
+  sshHostKey: string;
 }
 
 interface SshConnectionFormProps {
@@ -38,7 +40,8 @@ function guessSshType(value: Partial<SshValue>): SshType {
     value.sshPort ||
     value.sshUser ||
     value.sshPassword ||
-    value.sshPrivateKey
+    value.sshPrivateKey ||
+    value.sshHostKey
   ) {
     return "TUNNEL+PK";
   }
@@ -72,6 +75,7 @@ export function SshConnectionForm({
           sshUser: "",
           sshPassword: "",
           sshPrivateKey: "",
+          sshHostKey: "",
         });
       }
     },
@@ -173,6 +177,19 @@ export function SshConnectionForm({
                     isCreating={isCreating}
                     disabled={disabled}
                     onValueChange={(key) => onChange({ sshPrivateKey: key })}
+                  />
+                </FormField>
+                <FormField
+                  title={`${t("data-source.ssh.host-key")} (${t("common.optional")})`}
+                  description={t("data-source.ssh.host-key-description")}
+                >
+                  <Textarea
+                    id="sshHostKey"
+                    aria-label={t("data-source.ssh.host-key")}
+                    value={value.sshHostKey}
+                    disabled={disabled}
+                    placeholder="ssh-ed25519 AAAA..."
+                    onChange={(e) => onChange({ sshHostKey: e.target.value })}
                   />
                 </FormField>
               </fieldset>

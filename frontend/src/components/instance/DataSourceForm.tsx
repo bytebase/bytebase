@@ -538,6 +538,7 @@ export function DataSourceForm({
       sshUser: string;
       sshPassword: string;
       sshPrivateKey: string;
+      sshHostKey: string;
     }>
   ) => {
     let next = { ...dataSource, ...value };

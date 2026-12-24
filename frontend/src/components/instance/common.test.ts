@@ -380,6 +380,7 @@ describe("Kerberos keytab resupply field classification", () => {
         "ssh_user",
         "ssh_password",
         "ssh_private_key",
+        "ssh_host_key",
         "authentication_private_key",
         "authentication_private_key_passphrase",
         "external_secret",

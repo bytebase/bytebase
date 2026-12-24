@@ -363,6 +363,7 @@ export function InstanceFormProvider({
         ds.sshUser = "";
         ds.sshPassword = "";
         ds.sshPrivateKey = "";
+        ds.sshHostKey = "";
       }
       if (!specs.showSSL) {
         ds.sslCa = "";

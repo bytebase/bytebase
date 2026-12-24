@@ -533,6 +533,27 @@ func TestValidateExternalSecretForSaaS(t *testing.T) {
 // the request's authentication_type, which an AIP-134 client leaves unset when
 // it masks only the credential — so rotating a leaked key wrote nothing and
 // returned 200.
+func TestCheckDataSourceRejectsInvalidSSHHostKey(t *testing.T) {
+	err := (&InstanceService{}).checkDataSource(t.Context(), &store.InstanceMessage{}, &storepb.DataSource{Id: "admin", SshHostKey: "bastion.example.com"})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	require.ErrorContains(t, err, "invalid SSH host key")
+}
+
+func TestConvertDataSourceKeepsSSHHostKey(t *testing.T) {
+	stored, err := convertV1DataSources([]*v1pb.DataSource{{Id: "admin", Type: v1pb.DataSourceType_ADMIN, SshHostKey: "ssh-ed25519 AAAA"}})
+	require.NoError(t, err)
+	read := convertDataSources(stored)
+	require.Len(t, read, 1)
+	require.Equal(t, "ssh-ed25519 AAAA", read[0].SshHostKey)
+}
+
+func TestApplyDataSourceUpdateMaskSSHHostKey(t *testing.T) {
+	dataSource := &storepb.DataSource{SshHost: "bastion.example.com", SshHostKey: "old"}
+	require.NoError(t, applyDataSourceUpdateMask(dataSource, &v1pb.DataSource{SshHostKey: "new"}, []string{"ssh_host_key"}))
+	require.Equal(t, "new", dataSource.SshHostKey)
+	require.Equal(t, "bastion.example.com", dataSource.SshHost)
+}
+
 func TestApplyDataSourceUpdateMaskCredentials(t *testing.T) {
 	gcpStored := func() *storepb.DataSource {
 		return &storepb.DataSource{

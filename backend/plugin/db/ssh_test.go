@@ -4,6 +4,7 @@ package db
 import (
 	"context"
 	"crypto/rand"
+	"crypto/rsa"
 	"io"
 	"net"
 	"testing"
@@ -80,6 +81,77 @@ func TestGetSSHClientStopsWhenContextEnds(t *testing.T) {
 		return err
 	})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestGetSSHClientVerifiesHostKey(t *testing.T) {
+	t.Parallel()
+	sshServer := testcontainer.NewSSHServer(t)
+	hostKey := sshServer.GetHostKey()
+	otherHostKey := testcontainer.NewSSHServer(t).GetHostKey()
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	rsaPublicKey, err := ssh.NewPublicKey(&rsaKey.PublicKey)
+	require.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		hostKey string
+		wantErr string
+	}{
+		"not configured":             {hostKey: ""},
+		"the server's key":           {hostKey: hostKey},
+		"one of several keys":        {hostKey: otherHostKey + hostKey},
+		"ssh-keyscan output":         {hostKey: "# bastion.example.com:22 SSH-2.0-OpenSSH_9.6\n[bastion.example.com]:2222 " + hostKey},
+		"another key":                {hostKey: otherHostKey, wantErr: "does not match the SSH host key configured"},
+		"a key of another algorithm": {hostKey: string(ssh.MarshalAuthorizedKey(rsaPublicKey)), wantErr: "no common algorithm for host key"},
+		"not a key":                  {hostKey: "bastion.example.com", wantErr: "invalid SSH host key"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client, err := GetSSHClient(context.Background(), &storepb.DataSource{
+				SshHost:       sshServer.GetHost(),
+				SshPort:       sshServer.GetPort(),
+				SshUser:       sshServer.GetUser(),
+				SshPrivateKey: sshServer.GetPrivateKey(),
+				SshHostKey:    tc.hostKey,
+			})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, client.Close())
+		})
+	}
+}
+
+func TestVerifySSHHostKeyAcceptsRSASHA2(t *testing.T) {
+	t.Parallel()
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	publicKey, err := ssh.NewPublicKey(&rsaKey.PublicKey)
+	require.NoError(t, err)
+
+	config := &ssh.ClientConfig{}
+	verifySSHHostKey(config, []ssh.PublicKey{publicKey})
+	require.Equal(t, []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSA}, config.HostKeyAlgorithms)
+}
+
+func TestParseSSHHostKeysRejectsUnusableInput(t *testing.T) {
+	t.Parallel()
+	hostKey := testcontainer.NewSSHServer(t).GetHostKey()
+	for name, input := range map[string]string{
+		"blank lines":          " \n\n",
+		"only a comment":       "# bastion.example.com:22 SSH-2.0-OpenSSH_9.6",
+		"a bad line":           "ssh-ed25519 truncated\n" + hostKey,
+		"a revoked key":        "@revoked bastion.example.com " + hostKey,
+		"a certificate issuer": "@cert-authority *.example.com " + hostKey,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := ParseSSHHostKeys(input)
+			require.Error(t, err)
+		})
+	}
 }
 
 func TestSSHTunnelConnRelaysBothDirections(t *testing.T) {

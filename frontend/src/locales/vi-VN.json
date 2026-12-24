@@ -1271,6 +1271,8 @@
     "snowflake-keypair-tip": "Xác thực cặp khóa",
     "ssh": {
       "host": "Máy chủ",
+      "host-key": "Khóa máy chủ",
+      "host-key-description": "Khóa công khai của máy chủ SSH, như ssh-keyscan in ra. Bytebase từ chối kết nối nếu máy chủ đưa ra khóa khác. Nếu để trống, danh tính của máy chủ sẽ không được xác minh.",
       "password": "Mật khẩu",
       "port": "Cổng",
       "private-key": "Khóa riêng",

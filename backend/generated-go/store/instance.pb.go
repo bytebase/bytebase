@@ -836,6 +836,11 @@ type DataSource struct {
 	// The private key to login the server. If it's empty string, we will use the system default private key from os.Getenv("SSH_AUTH_SOCK").
 	SshPrivateKey           string `protobuf:"bytes,42,opt,name=ssh_private_key,json=sshPrivateKey,proto3" json:"ssh_private_key,omitempty"`
 	ObfuscatedSshPrivateKey string `protobuf:"bytes,19,opt,name=obfuscated_ssh_private_key,json=obfuscatedSshPrivateKey,proto3" json:"obfuscated_ssh_private_key,omitempty"`
+	// The public host keys the SSH server may present, one per line in
+	// authorized_keys or known_hosts format, as ssh-keyscan prints them. The
+	// connection fails if the server presents any other key. If it's empty
+	// string, the server's host key is not verified.
+	SshHostKey string `protobuf:"bytes,59,opt,name=ssh_host_key,json=sshHostKey,proto3" json:"ssh_host_key,omitempty"`
 	// PKCS#8 private key in PEM format. If it's empty string, no private key is required.
 	// Used for authentication when connecting to the data source.
 	AuthenticationPrivateKey           string `protobuf:"bytes,43,opt,name=authentication_private_key,json=authenticationPrivateKey,proto3" json:"authentication_private_key,omitempty"`
@@ -1148,6 +1153,13 @@ func (x *DataSource) GetSshPrivateKey() string {
 func (x *DataSource) GetObfuscatedSshPrivateKey() string {
 	if x != nil {
 		return x.ObfuscatedSshPrivateKey
+	}
+	return ""
+}
+
+func (x *DataSource) GetSshHostKey() string {
+	if x != nil {
+		return x.SshHostKey
 	}
 	return ""
 }
@@ -2097,7 +2109,7 @@ const file_store_instance_proto_rawDesc = "" +
 	"\x11_connection_limitB\x0e\n" +
 	"\f_valid_untilB\f\n" +
 	"\n" +
-	"_attribute\"\x9e\x1e\n" +
+	"_attribute\"\xc0\x1e\n" +
 	"\n" +
 	"DataSource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
@@ -2136,7 +2148,9 @@ const file_store_instance_proto_rawDesc = "" +
 	"\fssh_password\x18) \x01(\tR\vsshPassword\x126\n" +
 	"\x17obfuscated_ssh_password\x18\x12 \x01(\tR\x15obfuscatedSshPassword\x12&\n" +
 	"\x0fssh_private_key\x18* \x01(\tR\rsshPrivateKey\x12;\n" +
-	"\x1aobfuscated_ssh_private_key\x18\x13 \x01(\tR\x17obfuscatedSshPrivateKey\x12<\n" +
+	"\x1aobfuscated_ssh_private_key\x18\x13 \x01(\tR\x17obfuscatedSshPrivateKey\x12 \n" +
+	"\fssh_host_key\x18; \x01(\tR\n" +
+	"sshHostKey\x12<\n" +
 	"\x1aauthentication_private_key\x18+ \x01(\tR\x18authenticationPrivateKey\x12Q\n" +
 	"%obfuscated_authentication_private_key\x18\x14 \x01(\tR\"obfuscatedAuthenticationPrivateKey\x12Q\n" +
 	"%authentication_private_key_passphrase\x180 \x01(\tR\"authenticationPrivateKeyPassphrase\x12f\n" +

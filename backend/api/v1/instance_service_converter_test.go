@@ -355,7 +355,7 @@ func TestDataSourceDestinationClassifiesEveryField(t *testing.T) {
 		"database", "srv", "authentication_database", "replica_set",
 		"sid", "service_name",
 		"ssh_user", "ssh_password", "obfuscated_ssh_password",
-		"ssh_private_key", "obfuscated_ssh_private_key",
+		"ssh_private_key", "obfuscated_ssh_private_key", "ssh_host_key",
 		"authentication_private_key", "obfuscated_authentication_private_key",
 		"authentication_private_key_passphrase", "obfuscated_authentication_private_key_passphrase",
 		"external_secret", "authentication_type", "cloud_sql_ip_type",

@@ -30048,6 +30048,14 @@ components:
           title: ssh_private_key
           description: The private key to login the server. If it's empty string, we will use the system default private key from os.Getenv("SSH_AUTH_SOCK").
           writeOnly: true
+        sshHostKey:
+          type: string
+          title: ssh_host_key
+          description: |-
+            The public host keys the SSH server may present, one per line in
+             authorized_keys or known_hosts format, as ssh-keyscan prints them. The
+             connection fails if the server presents any other key. If it's empty
+             string, the server's host key is not verified.
         authenticationPrivateKey:
           type: string
           title: authentication_private_key

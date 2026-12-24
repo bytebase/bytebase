@@ -1540,6 +1540,7 @@ OIDCIdentityProviderConfig is the structure for OIDC identity provider config.
 | obfuscated_ssh_password | [string](#string) |  |  |
 | ssh_private_key | [string](#string) |  | The private key to login the server. If it&#39;s empty string, we will use the system default private key from os.Getenv(&#34;SSH_AUTH_SOCK&#34;). |
 | obfuscated_ssh_private_key | [string](#string) |  |  |
+| ssh_host_key | [string](#string) |  | The public host keys the SSH server may present, one per line in authorized_keys or known_hosts format, as ssh-keyscan prints them. The connection fails if the server presents any other key. If it&#39;s empty string, the server&#39;s host key is not verified. |
 | authentication_private_key | [string](#string) |  | PKCS#8 private key in PEM format. If it&#39;s empty string, no private key is required. Used for authentication when connecting to the data source. |
 | obfuscated_authentication_private_key | [string](#string) |  |  |
 | authentication_private_key_passphrase | [string](#string) |  | Passphrase for the encrypted PKCS#8 private key. Only used when the private key is encrypted. |

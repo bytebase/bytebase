@@ -19,6 +19,7 @@ type SshValue = {
   sshUser: string;
   sshPassword: string;
   sshPrivateKey: string;
+  sshHostKey: string;
 };
 
 const emptySshValue = (): SshValue => ({
@@ -27,6 +28,7 @@ const emptySshValue = (): SshValue => ({
   sshUser: "",
   sshPassword: "",
   sshPrivateKey: "",
+  sshHostKey: "",
 });
 
 function ControlledSshConnectionForm() {
@@ -49,9 +51,12 @@ function mount(node: React.ReactNode) {
   return { container, root };
 }
 
-function setInputValue(input: HTMLInputElement, value: string) {
+function setInputValue(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+) {
   const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
+    Object.getPrototypeOf(input),
     "value"
   )?.set;
   setter?.call(input, value);
@@ -100,6 +105,37 @@ describe("SshConnectionForm", () => {
     expect(container.querySelector('[role="switch"]')).toHaveAttribute(
       "aria-checked",
       "true"
+    );
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  test("edits the host key and clears it when the tunnel is turned off", () => {
+    const onChange = vi.fn();
+    const { container, root } = mount(
+      <SshConnectionForm
+        value={{ ...emptySshValue(), sshHost: "bastion.example.com" }}
+        onChange={onChange}
+      />
+    );
+
+    act(() => {
+      setInputValue(
+        container.querySelector<HTMLTextAreaElement>("#sshHostKey")!,
+        "ssh-ed25519 AAAA"
+      );
+    });
+    expect(onChange).toHaveBeenLastCalledWith({
+      sshHostKey: "ssh-ed25519 AAAA",
+    });
+
+    act(() => {
+      container.querySelector<HTMLElement>('[role="switch"]')?.click();
+    });
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sshHostKey: "" })
     );
 
     act(() => {

@@ -228,7 +228,8 @@ export function InstanceFormButtons({
       ds.sshPort ||
       ds.sshUser ||
       ds.sshPassword ||
-      ds.sshPrivateKey
+      ds.sshPrivateKey ||
+      ds.sshHostKey
     );
     return hasExtraParameters || hasSslConfigValue || hasSshConfig;
   };

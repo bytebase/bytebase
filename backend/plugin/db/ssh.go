@@ -2,11 +2,14 @@
 package db
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +24,48 @@ import (
 // caller whose context has no deadline would otherwise wait on forever.
 const sshConnectTimeout = 30 * time.Second
 
+// ParseSSHHostKeys reads the data source's ssh_host_key: one public key per line
+// in authorized_keys or known_hosts format. Every line has to parse, because
+// ssh.ParseAuthorizedKey silently skips the ones it can't read.
+func ParseSSHHostKeys(hostKey string) ([]ssh.PublicKey, error) {
+	var keys []ssh.PublicKey
+	for line := range strings.Lines(hostKey) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
+		if err != nil {
+			return nil, errors.Wrapf(err, "invalid SSH host key %q", line)
+		}
+		keys = append(keys, key)
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("no SSH host key found")
+	}
+	return keys, nil
+}
+
+// verifySSHHostKey makes config accept only the given host keys. It also limits
+// the handshake to their types, since a server with several host keys would
+// otherwise be free to present one that isn't listed.
+func verifySSHHostKey(config *ssh.ClientConfig, keys []ssh.PublicKey) {
+	for _, key := range keys {
+		if key.Type() == ssh.KeyAlgoRSA {
+			config.HostKeyAlgorithms = append(config.HostKeyAlgorithms, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512)
+		}
+		config.HostKeyAlgorithms = append(config.HostKeyAlgorithms, key.Type())
+	}
+	config.HostKeyCallback = func(_ string, _ net.Addr, presented ssh.PublicKey) error {
+		if slices.ContainsFunc(keys, func(key ssh.PublicKey) bool {
+			return bytes.Equal(key.Marshal(), presented.Marshal())
+		}) {
+			return nil
+		}
+		return errors.Errorf("the server presented the %s host key %s, which does not match the SSH host key configured for this data source", presented.Type(), ssh.FingerprintSHA256(presented))
+	}
+}
+
 // GetSSHClient connects to the data source's SSH server. It gives up when ctx
 // ends or after sshConnectTimeout.
 func GetSSHClient(ctx context.Context, ds *storepb.DataSource) (*ssh.Client, error) {
@@ -28,6 +73,13 @@ func GetSSHClient(ctx context.Context, ds *storepb.DataSource) (*ssh.Client, err
 		User:            ds.GetSshUser(),
 		Auth:            []ssh.AuthMethod{},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+	}
+	if ds.GetSshHostKey() != "" {
+		hostKeys, err := ParseSSHHostKeys(ds.GetSshHostKey())
+		if err != nil {
+			return nil, err
+		}
+		verifySSHHostKey(sshConfig, hostKeys)
 	}
 	if ds.GetSshPrivateKey() != "" {
 		signer, err := ssh.ParsePrivateKey([]byte(ds.GetSshPrivateKey()))

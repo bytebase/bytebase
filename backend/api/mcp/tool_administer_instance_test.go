@@ -1003,7 +1003,7 @@ func TestAdministerInstanceClassifiesEveryRequestField(t *testing.T) {
 		"ssl_ca", "ssl_cert", "ssl_key", "ssl_ca_path", "ssl_cert_path", "ssl_key_path",
 		"ssl_ca_set", "ssl_cert_set", "ssl_key_set", "ssl_ca_path_set", "ssl_cert_path_set", "ssl_key_path_set",
 		"srv", "authentication_database", "replica_set", "sid", "service_name",
-		"ssh_host", "ssh_port", "ssh_user", "ssh_password", "ssh_private_key",
+		"ssh_host", "ssh_port", "ssh_user", "ssh_password", "ssh_private_key", "ssh_host_key",
 		"authentication_private_key", "authentication_private_key_passphrase", "external_secret",
 		"cloud_sql_ip_type", "sasl_config", "additional_addresses", "direct_connection", "region", "warehouse_id",
 		"master_name", "master_username", "master_password", "redis_type", "extra_connection_parameters", "project_id", "instance_id",

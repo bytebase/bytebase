@@ -1271,6 +1271,8 @@
     "snowflake-keypair-tip": "Key-pair authentication",
     "ssh": {
       "host": "Server",
+      "host-key": "Host Key",
+      "host-key-description": "Public host key of the SSH server, as printed by ssh-keyscan. Bytebase refuses to connect if the server presents a different key. If empty, the server's identity is not verified.",
       "password": "Password",
       "port": "Port",
       "private-key": "Private Key",

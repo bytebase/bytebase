@@ -386,6 +386,7 @@ var auditRecordedFields = []string{
 	"bytebase.v1.DataSource.service_name",
 	"bytebase.v1.DataSource.sid",
 	"bytebase.v1.DataSource.ssh_host",
+	"bytebase.v1.DataSource.ssh_host_key",
 	"bytebase.v1.DataSource.ssh_port",
 	"bytebase.v1.DataSource.ssh_user",
 	"bytebase.v1.DataSource.username",

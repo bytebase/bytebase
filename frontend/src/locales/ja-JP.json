@@ -1271,6 +1271,8 @@
     "snowflake-keypair-tip": "キーペア認証",
     "ssh": {
       "host": "サーバ",
+      "host-key": "ホストキー",
+      "host-key-description": "ssh-keyscan が出力する SSH サーバーの公開ホストキー。サーバーが異なるキーを提示した場合、Bytebase は接続を拒否します。空の場合、サーバーの身元は検証されません。",
       "password": "パスワード",
       "port": "ポート",
       "private-key": "秘密鍵",

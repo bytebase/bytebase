@@ -3014,6 +3014,11 @@ type DataSource struct {
 	SshPassword string `protobuf:"bytes,18,opt,name=ssh_password,json=sshPassword,proto3" json:"ssh_password,omitempty"`
 	// The private key to login the server. If it's empty string, we will use the system default private key from os.Getenv("SSH_AUTH_SOCK").
 	SshPrivateKey string `protobuf:"bytes,19,opt,name=ssh_private_key,json=sshPrivateKey,proto3" json:"ssh_private_key,omitempty"`
+	// The public host keys the SSH server may present, one per line in
+	// authorized_keys or known_hosts format, as ssh-keyscan prints them. The
+	// connection fails if the server presents any other key. If it's empty
+	// string, the server's host key is not verified.
+	SshHostKey string `protobuf:"bytes,59,opt,name=ssh_host_key,json=sshHostKey,proto3" json:"ssh_host_key,omitempty"`
 	// PKCS#8 private key in PEM format. If it's empty string, no private key is required.
 	// Used for authentication when connecting to the data source.
 	AuthenticationPrivateKey string `protobuf:"bytes,20,opt,name=authentication_private_key,json=authenticationPrivateKey,proto3" json:"authentication_private_key,omitempty"`
@@ -3302,6 +3307,13 @@ func (x *DataSource) GetSshPassword() string {
 func (x *DataSource) GetSshPrivateKey() string {
 	if x != nil {
 		return x.SshPrivateKey
+	}
+	return ""
+}
+
+func (x *DataSource) GetSshHostKey() string {
+	if x != nil {
+		return x.SshHostKey
 	}
 	return ""
 }
@@ -4284,7 +4296,7 @@ const file_v1_instance_service_proto_rawDesc = "" +
 	"\x05PLAIN\x10\x01\x12\x0f\n" +
 	"\vENVIRONMENT\x10\x02\x12\b\n" +
 	"\x04FILE\x10\x03B\r\n" +
-	"\vauth_option\"\xda\x19\n" +
+	"\vauth_option\"\xfc\x19\n" +
 	"\n" +
 	"DataSource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12/\n" +
@@ -4322,7 +4334,9 @@ const file_v1_instance_service_proto_rawDesc = "" +
 	"\bssh_port\x18\x10 \x01(\tR\asshPort\x12\x19\n" +
 	"\bssh_user\x18\x11 \x01(\tR\asshUser\x12+\n" +
 	"\fssh_password\x18\x12 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\vsshPassword\x120\n" +
-	"\x0fssh_private_key\x18\x13 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\rsshPrivateKey\x12F\n" +
+	"\x0fssh_private_key\x18\x13 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\rsshPrivateKey\x12 \n" +
+	"\fssh_host_key\x18; \x01(\tR\n" +
+	"sshHostKey\x12F\n" +
 	"\x1aauthentication_private_key\x18\x14 \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\x18authenticationPrivateKey\x12[\n" +
 	"%authentication_private_key_passphrase\x18( \x01(\tB\b\xe2A\x01\x04\xd0\xea0\x01R\"authenticationPrivateKeyPassphrase\x12N\n" +
 	"\x0fexternal_secret\x18\x15 \x01(\v2%.bytebase.v1.DataSourceExternalSecretR\x0eexternalSecret\x12[\n" +
