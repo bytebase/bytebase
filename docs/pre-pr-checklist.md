@@ -20,8 +20,23 @@ Use the diff output to decide which sections below apply.
 
 **Skip if:** diff only touches test files, docs, or comments.
 
-Review the diff against each category. A "breaking change" is anything that could
-cause existing users, integrations, or deployments to fail after upgrading.
+A change is breaking if something we offer customers stops working after the upgrade, even
+if they can fix it by changing a setting, a script or an integration. What we offer is
+what is in the customer docs, the console, the API reference or the command line.
+
+The upgrade itself counts too: a change is breaking if the new server cannot start, or if
+old replicas fail during a rolling upgrade.
+
+For a bug fix, look at what stops working:
+
+- **Only the wrong behavior:** not breaking. That includes a request in a form that was
+  never offered, even if its goal is legitimate. Example: activating access that nobody
+  approved.
+- **Also something used as offered, even by only some customers:** breaking. Example:
+  connections with certificate checks turned on fail, because the checks now run.
+
+Breaking changes usually sit in these places. A match is a reason to apply the test, not
+its answer.
 
 | # | Category | What to look for |
 |---|----------|-----------------|
@@ -34,11 +49,15 @@ cause existing users, integrations, or deployments to fail after upgrading.
 | 7 | UI workflows | Redesigned user-facing flows that change how users perform existing tasks |
 | 8 | Composite-PK migration | Adding a composite PK to an EXISTING table, or changing the PK columns of an existing table. Does NOT apply to: new queries (those are bugs — block via section 3), or new tables with composite PKs (those are additive). |
 
-**If ANY apply:**
+**If the change is breaking:**
 - Add `--label breaking` to the `gh pr create` command
-- Include a `## Breaking Changes` section in the PR body
+- Include a `## Breaking Changes` section in the PR body that says what stops working and
+  what customers must do before, during or after the upgrade
 
-**Common NOT-breaking scenarios** (do not add the breaking label):
+**If it is not breaking but something that used to succeed now fails,** leave out the label
+and say in the PR body what fails and what to do instead.
+
+**NOT breaking on their own** (no label, unless something else in the PR is breaking):
 - A new method/query on a composite-PK table (even if buggy — block via section 3 instead)
 - A new table added via migration (even with composite PK — it's additive)
 - A bug fix that adds missing PK columns to an existing query (it restores correctness)
