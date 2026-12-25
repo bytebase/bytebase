@@ -345,8 +345,8 @@ links and commands, and status shapes in grayscale and in each supported theme.
 
 ## Dashboard Navigation
 
-Stage 2.3 design proposal. These rules target the shared dashboard navigation
-when implemented, not a new header on each page. See the
+Stage 2.3 proposal for review. Use the shared dashboard shell, not a new
+header on each page. See the
 [desktop and phone mockups](../design/product-ui-redesign.md#7-left-sidebar-and-top-bar-e).
 
 - **Scope.** Workspace pages, including My Issues, MUST share the workspace
@@ -354,22 +354,37 @@ when implemented, not a new header on each page. See the
   accessible above the project account row, not inside its menu. Show the
   person there and the workspace logo only at the top. Preserve account
   actions and Free-plan help.
-- **Switching.** Keep one workspace/project switcher. Show the project above
-  the workspace, or the workspace above “All projects”. Preserve plan details,
-  recent projects, search, creation permissions and existing switch guards.
-  Do not offer workspace switching for a single workspace. A canceled switch
-  MUST leave the current scope, URL and unsaved work intact.
+- **Logo.** The dashboard logo links to the current workspace landing page,
+  even in a project. It MUST NOT open the switcher or toggle navigation.
+  The SQL Editor logo is not interactive.
+- **Switching.** Use the same named scope picker in the dashboard sidebar or
+  drawer and the SQL Editor header. Show project above workspace, or workspace
+  above “All projects”. Keep the same current indicator, plan, Recent/All,
+  search, pagination, permitted creation and keyboard behavior. Offer workspace
+  switching only for multiple workspaces. Escape returns focus to the trigger.
+- **Destination.** A project choice opens project Home in the dashboard or
+  that project in SQL Editor. “All projects” opens workspace Projects or
+  SQL Editor home respectively. Preserve editor-specific permissions, new-tab
+  shortcuts and unsaved-work guards. Canceling MUST preserve scope, session,
+  URL, tabs and drafts. Do not add a dashboard sidebar to SQL Editor.
 - **Desktop.** At 768px and above, use a full-height 208px sidebar beside
-  the top bar. Remember its visibility independently of the drawer. Hiding
-  it MUST leave a visible restore button. Keep the switcher and account
-  outside the scrolling destination list. Use 30px minimum destination rows,
+  the top bar. Show it by default on every dashboard page, including both
+  Issues views. **Hide sidebar** beside the logo hides the whole column.
+  **Show sidebar** MUST be the first control in the top bar when hidden.
+  Remember this choice independently of the phone drawer. Keep the switcher
+  and account outside the scrolling list. Use 30px minimum destination rows,
   14/20px labels, 16px icons and an 8px icon gap. Keep sibling labels aligned
-  and indent workspace children. Do not resize shared buttons to fit a row.
-- **Groups.** Workspace administration groups start closed except for the
-  active group. Project groups start open on desktop. Allow manual collapse.
-  Reveal the current route on navigation. Respect existing route highlights,
-  permissions, default-project and deployment-specific visibility. Omit empty
-  groups and their headings.
+  and indent children. Do not resize shared buttons to fit a row.
+- **Groups.** Use peer disclosures, not an Administration parent. Workspace:
+  Resources (Projects, Instances, Databases, Environments), IAM & Admin, CI/CD,
+  Data Access, Integration, Settings. Project: CI/CD, Database, Data Access,
+  Manage. Preserve route highlights, permission and deployment filters and
+  default-project exclusions. Omit empty groups.
+- **Expansion.** On desktop and phone, initially expand Resources in a
+  workspace or CI/CD in a project, plus the current destination's group.
+  Start other groups closed. Remember manual choices per user and scope
+  across reloads. Entering a child reveals its group; a re-render MUST NOT
+  undo a manual collapse. Keep the sidebar visibility preference separate.
 - **Location.** Keep the top bar at least 52px high. Show the destination
   once, with a linked parent for nested pages. Preserve the outlined
   [Agent entry](#agent-controls). With no visible sidebar, prefix a project
@@ -378,10 +393,8 @@ when implemented, not a new header on each page. See the
   scroll container and restoration, banners and setup guide.
 - **Phones.** Below 768px, use the existing left sheet, 304px wide at 390px
   and constrained to the viewport. Use at least 44px navigation targets.
-  In a project, initially expand the active group, or CI/CD on Home and
-  Issues. Indent children. Keep the current workspace group open in workspace
-  navigation. The active destination MUST be reachable without scrolling the
-  page behind the sheet.
+  Apply the same group rules. Reveal the current destination on drawer open
+  by scrolling only the destination list, never the page behind the sheet.
 - **Keyboard.** Use links for destinations with `aria-current="page"` on
   the current page. Use named disclosure buttons with `aria-expanded` for
   groups. Keep desktop focus order sidebar, top bar, page. Move focus to the
@@ -393,7 +406,8 @@ when implemented, not a new header on each page. See the
 Verify My Issues, project Issues and a nested destination at 1440px and
 390px. Check keyboard-only navigation, short viewports, long translations,
 restricted destinations, multiple workspaces and a canceled unsaved-change
-prompt. Reopen the dashboard to verify the desktop preference.
+prompt. Verify both logos, the same picker in both surfaces and its different
+destinations. Reload to check visibility and group preferences independently.
 
 ## SQL Editor Entry
 
