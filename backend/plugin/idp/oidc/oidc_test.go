@@ -445,11 +445,14 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 	}
 
 	for _, test := range []struct {
-		name, contentType, body, wantErr string
+		name, contentType, body string
+		status                  int
+		wantErr                 string
 	}{
-		{"token endpoint fails without an OAuth2 error", "text/html", "secret-body secret-code secret-client", "status 502"},
-		{"token endpoint fails with an OAuth2 error", "application/json", `{"error":"invalid_grant","error_description":"code secret-code of secret-client expired","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`, `status 502 "invalid_grant" "code [redacted] of [redacted] expired"`},
-		{"token endpoint fails with a description but no OAuth2 error", "application/json", `{"error_description":"secret-body"}`, "status 502"},
+		{"token endpoint fails without an OAuth2 error", "text/html", "secret-body secret-code secret-client", http.StatusBadGateway, "status 502"},
+		{"token endpoint fails with an OAuth2 error", "application/json", `{"error":"invalid_grant","error_description":"code secret-code of secret-client expired: secret-body","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`, http.StatusBadRequest, `status 400 "invalid_grant"`},
+		{"token endpoint fails with a description but no OAuth2 error", "application/json", `{"error_description":"secret-body"}`, http.StatusBadGateway, "status 502"},
+		{"token response has a field that cannot be parsed", "application/json", `{"access_token":"secret-access","expires_in":"secret-client"}`, http.StatusOK, "unusable response with status 200"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -461,7 +464,7 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			})
 			mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", test.contentType)
-				w.WriteHeader(http.StatusBadGateway)
+				w.WriteHeader(test.status)
 				_, _ = io.WriteString(w, test.body)
 			})
 			p, err := NewIdentityProvider(t.Context(), config(s.URL))

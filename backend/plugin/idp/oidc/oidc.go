@@ -82,10 +82,11 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURL, code 
 	}
 	oauth2Config.Endpoint.AuthStyle = authStyle
 
-	ctx = context.WithValue(ctx, oauth2.HTTPClient, p.client)
+	client, recorder := idp.RecordResponses(p.client)
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 	token, err := oauth2Config.Exchange(ctx, code)
 	if err != nil {
-		return nil, errors.Wrap(idp.ExchangeError(err, code, p.config.ClientSecret), "exchange token")
+		return nil, errors.Wrap(recorder.Error("token endpoint", err), "exchange token")
 	}
 	return token, nil
 }
@@ -130,13 +131,10 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 
 	// Try to fetch UserInfo to get additional/updated claims
 	// But if it fails, we can still proceed with ID token claims
-	recorder := &statusRecorder{RoundTripper: p.client.Transport}
-	rawUserInfo, err := p.provider.UserInfo(context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: recorder}), oauth2.StaticTokenSource(token))
+	client, recorder := idp.RecordResponses(p.client)
+	rawUserInfo, err := p.provider.UserInfo(context.WithValue(ctx, oauth2.HTTPClient, client), oauth2.StaticTokenSource(token))
 	if err != nil {
-		if recorder.status != 0 {
-			// Once there is a response, go-oidc's error can quote it.
-			err = errors.Errorf("cannot use the user info response with status %d", recorder.status)
-		}
+		err = recorder.Error("user info endpoint", err)
 		// Log as warning, not error, since we can proceed with ID token claims
 		slog.Warn("Failed to fetch UserInfo endpoint, using ID token claims only",
 			slog.String("error", err.Error()),
@@ -201,21 +199,6 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 		}
 	}
 	return userInfo, claims, nil
-}
-
-// statusRecorder keeps the status of the last response, or 0 before the first.
-type statusRecorder struct {
-	http.RoundTripper
-	status int
-}
-
-func (r *statusRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := r.RoundTripper.RoundTrip(req)
-	if err != nil {
-		return nil, err
-	}
-	r.status = resp.StatusCode
-	return resp, nil
 }
 
 // The common OIDC configuration response.

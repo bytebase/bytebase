@@ -70,10 +70,11 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURL, code 
 		},
 	}
 
-	ctx = context.WithValue(ctx, oauth2.HTTPClient, p.client)
+	client, recorder := idp.RecordResponses(p.client)
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 	token, err := conf.Exchange(ctx, code)
 	if err != nil {
-		err = idp.ExchangeError(err, code, p.config.ClientSecret)
+		err = recorder.Error("token endpoint", err)
 		slog.Error("Failed to exchange access token", log.BBError(err))
 		return "", errors.Wrap(err, "failed to exchange access token")
 	}
@@ -94,8 +95,10 @@ func (p *IdentityProvider) UserInfo(token string) (*storepb.IdentityProviderUser
 		return nil, nil, errors.Wrap(err, "failed to new http request")
 	}
 	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
-	resp, err := p.client.Do(req)
+	client, recorder := idp.RecordResponses(p.client)
+	resp, err := client.Do(req)
 	if err != nil {
+		err = recorder.Error("user info endpoint", err)
 		slog.Error("Failed to get user information", log.BBError(err))
 		return nil, nil, errors.Wrap(err, "failed to get user information")
 	}
@@ -113,8 +116,9 @@ func (p *IdentityProvider) UserInfo(token string) (*storepb.IdentityProviderUser
 
 	var claims map[string]any
 	if err := json.Unmarshal(body, &claims); err != nil {
-		slog.Error("Failed to unmarshal response body", log.BBError(err))
-		return nil, nil, errors.Wrap(err, "failed to unmarshal response body")
+		// The decoder can quote a value, so its error is left out.
+		slog.Error("User info response is not a JSON object")
+		return nil, nil, errors.New("user info response is not a JSON object")
 	}
 	slog.Debug("User info", slog.Any("claims", idp.ClaimNames(claims)))
 

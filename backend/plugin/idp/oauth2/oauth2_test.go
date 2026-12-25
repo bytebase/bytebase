@@ -280,7 +280,7 @@ func TestIdentityProvider_SelfSigned(t *testing.T) {
 func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 	const (
 		code         = "secret-code"
-		clientSecret = "secret-client"
+		clientSecret = "secret-client/+="
 		accessToken  = "secret-access"
 		// A form-encoded token that is a number is not returned as a string.
 		numericToken = "5550001234"
@@ -292,6 +292,14 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			w.WriteHeader(status)
 			_, _ = io.WriteString(w, body)
 		}
+	}
+	notHTTP := func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			panic(err)
+		}
+		_, _ = io.WriteString(conn, "secret-body\r\n\r\n")
+		_ = conn.Close()
 	}
 	tokenOK := respond(http.StatusOK, "application/json", `{"access_token":"`+accessToken+`","refresh_token":"secret-refresh"}`)
 
@@ -309,9 +317,50 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 		},
 		{
 			name:    "token endpoint fails with an OAuth2 error",
-			token:   respond(http.StatusBadRequest, "application/json", `{"error":"invalid_grant","error_description":"code `+code+` of `+clientSecret+` expired","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`),
-			wantErr: `status 400 "invalid_grant" "code [redacted] of [redacted] expired"`,
+			token:   respond(http.StatusBadRequest, "application/json", `{"error":"invalid_grant","error_description":"code `+code+` of `+url.QueryEscape(clientSecret)+` expired","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`),
+			wantErr: `status 400 "invalid_grant"`,
 			wantLog: "invalid_grant",
+		},
+		{
+			name:    "token endpoint reports a GitHub error with status 200",
+			token:   respond(http.StatusOK, "application/json", `{"error":"bad_verification_code","error_description":"secret-body"}`),
+			wantErr: `status 200 "bad_verification_code"`,
+			wantLog: "bad_verification_code",
+		},
+		{
+			name:    "token endpoint fails with an unknown OAuth2 error",
+			token:   respond(http.StatusBadRequest, "application/json", `{"error":"`+clientSecret+`"}`),
+			wantErr: "status 400 with an unknown error code",
+			wantLog: "unknown error code",
+		},
+		{
+			name:    "token response has a field that cannot be parsed",
+			token:   respond(http.StatusOK, "application/json", `{"access_token":"`+accessToken+`","expires_in":"`+clientSecret+`"}`),
+			wantErr: "unusable response with status 200",
+			wantLog: "status 200",
+		},
+		{
+			name: "token endpoint redirects to an address that cannot be reached",
+			token: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", "http://127.0.0.1:1/?code="+code)
+				w.WriteHeader(http.StatusTemporaryRedirect)
+			},
+			wantErr: "unusable response with status 307",
+			wantLog: "status 307",
+		},
+		{
+			name:    "token endpoint does not answer in HTTP",
+			token:   notHTTP,
+			wantErr: "token endpoint returned an invalid HTTP response",
+			wantLog: "invalid HTTP response",
+		},
+		{
+			name: "token endpoint does not answer",
+			token: func(http.ResponseWriter, *http.Request) {
+				panic(http.ErrAbortHandler)
+			},
+			wantErr: "EOF",
+			wantLog: "EOF",
 		},
 		{
 			name:    "token endpoint fails with a description but no OAuth2 error",
@@ -355,8 +404,15 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			name:     "user info is not JSON",
 			token:    tokenOK,
 			userInfo: respond(http.StatusOK, "text/html", "<html>secret-body "+userEmail),
-			wantErr:  "invalid character '<'",
-			wantLog:  "invalid character '<'",
+			wantErr:  "not a JSON object",
+			wantLog:  "not a JSON object",
+		},
+		{
+			name:     "user info endpoint does not answer in HTTP",
+			token:    tokenOK,
+			userInfo: notHTTP,
+			wantErr:  "user info endpoint returned an invalid HTTP response",
+			wantLog:  "invalid HTTP response",
 		},
 		{
 			name:     "sign-in succeeds",
