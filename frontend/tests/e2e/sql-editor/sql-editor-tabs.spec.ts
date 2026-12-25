@@ -301,6 +301,17 @@ test.describe("Tab strip scrolls when tabs overflow the viewport", () => {
     await expect(right).toBeVisible();
     await right.press("Enter");
     await expect.poll(position).toBeGreaterThanOrEqual(end - 1);
+    await expect(right).toBeHidden();
+    await expect(left).toBeFocused();
+    await expect.poll(async () => {
+      const tab = await sqlEditor.activeTab().boundingBox();
+      const add = await strip.getByRole("button", { name: "Add", exact: true }).boundingBox();
+      return tab!.x + tab!.width - add!.x;
+    }).toBeLessThanOrEqual(1);
+
+    await page.setViewportSize({ width: 3200, height: 900 });
+    await expect(left).toBeHidden();
+    await expect(sqlEditor.activeTab()).toBeFocused();
     await expect(sqlEditor.activeTab()).toHaveAttribute("data-tab-id", activeId!);
     await expect(strip.locator("[data-tab-id]")).toHaveCount(tabCount);
   });

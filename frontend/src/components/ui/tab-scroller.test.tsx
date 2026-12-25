@@ -54,9 +54,16 @@ test("ordered tabs expose only reachable directions without moving or hiding ite
   fireEvent.scroll(viewport);
   expect(left()).toBeVisible();
   expect(right()).toBeVisible();
+  Object.defineProperty(left()!, "clientWidth", { value: 28 });
+  Object.defineProperty(right()!, "clientWidth", { value: 28 });
+  right()!.focus();
+  viewport.scrollLeft = 327;
+  fireEvent.scroll(viewport);
+  expect(right()).toHaveFocus();
   viewport.scrollLeft = 328;
   fireEvent.scroll(viewport);
   expect(right()).toBeNull();
+  expect(left()).toHaveFocus();
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
     items.map((item) => item.label)
   );
@@ -65,4 +72,5 @@ test("ordered tabs expose only reachable directions without moving or hiding ite
   fireEvent.scroll(viewport);
   expect(left()).toBeNull();
   expect(right()).toBeNull();
+  expect(screen.getByRole("tab", { selected: true })).toHaveFocus();
 });
