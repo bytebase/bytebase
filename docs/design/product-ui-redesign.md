@@ -718,17 +718,30 @@ and chevron; opening it shows the same full picker. Only one picker is accessibl
 | --- | --- | --- |
 | Project | Project Home | Selected project's editor |
 | All projects | Workspace Projects list | Current workspace's SQL Editor home |
-| Another workspace | Its landing page | Its SQL Editor home |
+| Another workspace | Workspace Home (`/landing`) | Its SQL Editor home |
 
 Show the workspace and plan first. Offer a workspace choice only when another is available.
-Below it, show All projects, Recent/All, search and paged results. Mark the current selection.
-Respect creation permissions and editor-specific project visibility. Give the trigger an
-accessible scope name. Enter or Space opens it; Escape returns focus without navigating.
-Constrain the popup to the viewport, scroll results inside it and keep phone targets at least 44px.
+Below All projects, use the shared [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx):
 
-Keep existing route guards and the editor's Ctrl/Cmd-click behavior. Check unsaved changes
-before leaving the current context. Canceling preserves the URL, session, selection, tabs
-and draft. Confirming switches once. A switch inside SQL Editor is not an external launch.
+- Keep Recent/All, search and the permitted create action in one toolbar. Allow wrapping
+  when space is tight. Respect the editor's project visibility rules.
+- Show ID and Name in separate columns on desktop. On phones, put the ID below the name.
+  Mark the current selection with a check. Keep the result list scrollable inside the popup.
+- On All, show Rows per page and offer Load more only when another page exists. Append the
+  next rows without clearing earlier results. Do not use previous/next arrows.
+
+Give the trigger an accessible scope name. Enter or Space opens it; Escape returns focus
+without navigating. Constrain the popup to the viewport and keep phone targets at least 44px.
+
+- **Dashboard.** Run the current page's leave guard before switching workspaces. Canceling
+  keeps the form, URL and session intact. Confirming switches once and opens workspace
+  Home, even when the new workspace defaults to SQL Editor.
+- **SQL Editor.** If any worksheet has unsaved changes, including SQL in a local draft,
+  warn and block switching to another project or workspace in the same tab. Do not offer
+  to discard SQL. Keep the URL, session, selection, tabs and drafts intact.
+  Choosing **All projects** opens editor Home and preserves the current project's
+  worksheets. Returning to that project is allowed. Ctrl/Cmd-click on a project or
+  All projects opens a new tab without replacing the current session.
 
 ![Dashboard and SQL Editor scope pickers at 1440px and 390px, with separate logo actions](product-ui-redesign/navigation-switching.webp)
 
@@ -741,7 +754,9 @@ Keep the outlined Agent control on the right. The top bar stays visible while th
 | --- | --- |
 | List | Its name once, 14px semibold, the same words as its sidebar item. No big title on the page. |
 | Page inside a list | `Instances / Add instance`, with the first part a link |
-| Plan or release | `Plans / #109`. The plan's title is the large heading on the page. |
+| Regular plan | `Plans / #109`. Keep the plan title on the page. |
+| Draft plan | `Plans / Create Plan` |
+| Release or GitOps plan | `Releases / #117`. Link to Releases, matching the sidebar. Use the displayed plan's number for a GitOps plan, even when opened from a release. |
 | Home | No duplicate Home label. Keep an `sr-only` heading. Show the workspace or project when the sidebar is hidden. |
 | SQL Editor | Keep the editor's own header and navigation. |
 
@@ -758,7 +773,7 @@ in [ProjectDatabasesPage](../../frontend/src/routes/project/ProjectDatabasesPage
 landing-page prompt in [GeneralSection](../../frontend/src/routes/workspace/general/GeneralSection.tsx)
 as well as the navigation links. Leave banners and the setup guide in place.
 
-![Navigation details at 1440px: project picker, account menu and restored project context with the sidebar hidden](product-ui-redesign/navigation-controls.webp)
+![Desktop controls: hidden sidebar, plan and release breadcrumbs, paged project picker and account menu](product-ui-redesign/navigation-controls.webp)
 
 ### Phone drawer
 

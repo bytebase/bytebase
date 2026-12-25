@@ -362,11 +362,24 @@ header on each page. See the
   above “All projects”. Keep the same current indicator, plan, Recent/All,
   search, pagination, permitted creation and keyboard behavior. Offer workspace
   switching only for multiple workspaces. Escape returns focus to the trigger.
+- **Picker results.** Use [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx)
+  in both surfaces. Keep search and permitted creation beside Recent/All.
+  Show project ID and name in separate desktop columns, with the ID below
+  the name on phones. On All, use Rows per page and Load more when available,
+  not numbered pages or previous/next arrows.
 - **Destination.** A project choice opens project Home in the dashboard or
   that project in SQL Editor. “All projects” opens workspace Projects or
-  SQL Editor home respectively. Preserve editor-specific permissions, new-tab
-  shortcuts and unsaved-work guards. Canceling MUST preserve scope, session,
-  URL, tabs and drafts. Do not add a dashboard sidebar to SQL Editor.
+  SQL Editor home respectively. A dashboard workspace switch MUST use the
+  explicit workspace Home route (`/landing`), not the workspace's default
+  entry point. Preserve editor-specific permissions. Do not add a dashboard
+  sidebar to SQL Editor.
+- **Unsaved work.** In the dashboard, honor the page's leave guard before
+  switching the session. Cancel preserves the draft; confirm switches once.
+  In SQL Editor, warn and block same-tab switches to a different project or
+  workspace while any worksheet has unsaved SQL. Do not offer to discard it.
+  Preserve scope, session, URL, tabs and drafts. Allow All projects and a
+  return to the retained project without losing worksheets. Ctrl/Cmd-click
+  on a project or All projects opens a separate editor tab.
 - **Desktop.** At 768px and above, use a full-height 208px sidebar beside
   the top bar. Show it by default on every dashboard page, including both
   Issues views. **Hide sidebar** beside the logo hides the whole column.
@@ -391,7 +404,9 @@ header on each page. See the
   `aria-expanded="false"`; reserve `aria-current="page"` for the visible
   current link. Users can collapse a group while viewing its child.
 - **Location.** Keep the top bar at least 52px high. Show the destination
-  once, with a linked parent for nested pages. Preserve the outlined
+  once, with a linked parent for nested pages. Match the sidebar: use
+  `Plans / #109` for regular plans, `Plans / Create Plan` for drafts and
+  `Releases / #117` for releases and GitOps plans. Preserve the outlined
   [Agent entry](#agent-controls). With no visible sidebar, prefix a project
   location with its switcher and keep SQL Editor directly available. Long
   names MUST NOT displace the destination or actions. Preserve the main
