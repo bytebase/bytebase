@@ -171,9 +171,10 @@ func (s *IssueService) confirmUnattendedRole(ctx context.Context, procedure stri
 }
 
 // mcpIssueText quotes the start of an issue's own text. It changes nothing about
-// what is granted, so a long one must not leave the form without room.
+// what is granted, so a long one must not leave the form without room: 100
+// characters take four of its ten rows even where each is two columns wide.
 func mcpIssueText(text string) string {
-	const shown = 200
+	const shown = 100
 	start, cut := common.TruncateString(text, shown)
 	if !cut {
 		return strconv.Quote(text)

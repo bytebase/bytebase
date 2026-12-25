@@ -576,6 +576,18 @@ func TestChangeFormMinorFacts(t *testing.T) {
 	}
 }
 
+func TestChangeFormFitsAnIssueInWideCharacters(t *testing.T) {
+	form, err := changeForm(context.Background(), &auth.MCPChange{Title: `Request role "sqlEditorUser" in project "billing" for "alice@example.com"`, Facts: []auth.MCPFact{
+		{Text: "It will be granted without approval. It ends after 7 days.", Leads: true},
+		{Text: "SQL Editor lets them change data without approval in any environment.", Leads: true},
+		{Text: `Condition: resource.database in ["instances/prod/databases/billing_db", "instances/prod/databases/orders_db"] && request.time < timestamp("2027-01-08T23:59:59Z")`, Minor: true},
+		{Text: `Issue title: "` + strings.Repeat("申", 30) + `"`, Minor: true},
+		{Text: `Issue description: "` + strings.Repeat("申", 100) + `"… (the first 100 of 1432 characters)`, Minor: true},
+	}})
+	require.NoError(t, err)
+	require.Contains(t, form.description, "(the first 100 of 1432 characters)")
+}
+
 func TestAdministerWorkspaceWarnsAboutPeople(t *testing.T) {
 	const (
 		ownAccess = "You lose access to this workspace, and this connection stops."

@@ -368,7 +368,7 @@ func TestMCPRoleRequestWithALongDescription(t *testing.T) {
 	request.Issue.Description = strings.Repeat("é", 5000)
 	_, err := r.service.CreateIssue(r.ctx, request)
 	require.Contains(t, changeToConfirm(t, err).Facts, auth.MCPFact{
-		Text: `Issue description: "` + strings.Repeat("é", 200) + `"… (the first 200 of 5000 characters)`, Minor: true,
+		Text: `Issue description: "` + strings.Repeat("é", 100) + `"… (the first 100 of 5000 characters)`, Minor: true,
 	})
 }
 
