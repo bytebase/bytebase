@@ -380,11 +380,16 @@ header on each page. See the
   Data Access, Integration, Settings. Project: CI/CD, Database, Data Access,
   Manage. Preserve route highlights, permission and deployment filters and
   default-project exclusions. Omit empty groups.
-- **Expansion.** On desktop and phone, initially expand Resources in a
-  workspace or CI/CD in a project, plus the current destination's group.
-  Start other groups closed. Remember manual choices per user and scope
-  across reloads. Entering a child reveals its group; a re-render MUST NOT
-  undo a manual collapse. Keep the sidebar visibility preference separate.
+- **Expansion.** Expand every visible group without a saved choice, including
+  new groups. Persist each manual toggle immediately in `localStorage` by
+  user, workspace, optional project and stable group ID. Share these choices
+  between desktop and drawer, separately from sidebar visibility. Fall back
+  to in-memory choices if storage is unavailable.
+- **Current page.** Routes, deep links, reloads and drawer opens MUST NOT
+  change expansion. If the current link is hidden, subtly highlight the
+  collapsed group and describe the current page accessibly. Keep
+  `aria-expanded="false"`; reserve `aria-current="page"` for the visible
+  current link. Users can collapse a group while viewing its child.
 - **Location.** Keep the top bar at least 52px high. Show the destination
   once, with a linked parent for nested pages. Preserve the outlined
   [Agent entry](#agent-controls). With no visible sidebar, prefix a project
@@ -393,8 +398,8 @@ header on each page. See the
   scroll container and restoration, banners and setup guide.
 - **Phones.** Below 768px, use the existing left sheet, 304px wide at 390px
   and constrained to the viewport. Use at least 44px navigation targets.
-  Apply the same group rules. Reveal the current destination on drawer open
-  by scrolling only the destination list, never the page behind the sheet.
+  On open, scroll the list to the current link or its collapsed heading.
+  Never expand the group or scroll the page behind the sheet.
 - **Keyboard.** Use links for destinations with `aria-current="page"` on
   the current page. Use named disclosure buttons with `aria-expanded` for
   groups. Keep desktop focus order sidebar, top bar, page. Move focus to the
@@ -407,7 +412,9 @@ Verify My Issues, project Issues and a nested destination at 1440px and
 390px. Check keyboard-only navigation, short viewports, long translations,
 restricted destinations, multiple workspaces and a canceled unsaved-change
 prompt. Verify both logos, the same picker in both surfaces and its different
-destinations. Reload to check visibility and group preferences independently.
+destinations. Verify all groups start open with empty storage. Collapse the
+current group, reload, deep-link to a child and reopen the drawer. Check
+that the group stays closed until toggled and other scopes are unaffected.
 
 ## SQL Editor Entry
 

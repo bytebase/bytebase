@@ -677,30 +677,35 @@ page. Use `bg-sidebar`, one `block-border` line on the right and 10px side inset
 | | | | **Integration** | `link` |
 | | | | **Settings** | `settings` |
 
-**One expansion rule.** On desktop and phone, start with the primary group and the group
-containing the current destination open. If they coincide, show it once. Other groups start
-closed. This keeps common work one click away without opening the entire tree on short screens.
-Each group is a peer disclosure: the whole row toggles it, not just the chevron.
+**Expand by default, then follow the user.** On desktop and phone, expand every visible
+group that has no saved choice. This makes destinations discoverable on the first visit,
+including newly added groups. The entire group row toggles it, not just the chevron.
 
-| Scope | Primary group and links | Example on first visit |
-| --- | --- | --- |
-| Workspace | Resources: Projects, Instances, Databases, Environments | My Issues opens Resources only. General opens Resources and Settings. |
-| Project | CI/CD: Plans, Releases, SQL Review | Issues opens CI/CD only. Databases opens CI/CD and Database. |
+In workspaces, Resources contains Projects, Instances, Databases and Environments. The
+other groups keep their destinations. There is no Administration heading. In projects,
+CI/CD contains Plans, Releases and SQL Review; Database contains Instances, Databases,
+Groups and Sync Schema; Data Access contains Access Grants and Masking Exemptions; Manage
+contains Members, Service Accounts, Workload Identities, Webhooks, Audit Logs and Settings.
+Keep My Issues in the project footer.
 
-There is no Administration heading. Workspace groups keep their existing destinations.
-In projects, Database contains Instances, Databases, Groups and Sync Schema; Data Access
-contains Access Grants and Masking Exemptions; Manage contains Members, Service Accounts,
-Workload Identities, Webhooks, Audit Logs and Settings. Keep My Issues in the project footer.
+**Remember each choice.** On a manual toggle, immediately save that group's expanded
+state in `localStorage`. Use stable group IDs, scoped to the user, workspace and project
+when applicable. The sidebar and drawer share these choices in the same browser. Keep
+desktop sidebar visibility separate. If storage is unavailable, honor changes in memory.
 
-**After a manual change.** Remember each user's open and closed groups separately for each
-workspace and project, across reloads. Reuse those choices in the drawer. Entering a child
-reveals its group without resetting other choices. A render alone never reopens a group.
-Sidebar visibility is a separate desktop preference, not a group setting.
+**Location is not expansion.** Refresh, navigation, deep links and opening the drawer
+never override saved choices. On Databases, collapse Database: the page stays open,
+the child link disappears and the closed group gets a subtle highlight and an accessible
+description identifying the current page. Keep the right-pointing chevron and
+`aria-expanded="false"`. Only a visible current link gets `aria-current="page"`.
+Reopening Database is a user action, not a side effect of returning to Databases.
+
+![First visit and saved collapse on project Databases at 1440px and workspace General at 390px](product-ui-redesign/navigation-expansion.webp)
 
 Keep the existing route and permission checks, default-project exclusions and Cloud-specific
 visibility. Omit empty groups. A GitOps plan still highlights Releases, not Plans.
 
-![Workspace My Issues at 1440px with Resources expanded and five peer groups collapsed](product-ui-redesign/navigation-workspace.webp)
+![Workspace My Issues at 1440px: all groups start open and the destination list scrolls independently](product-ui-redesign/navigation-workspace.webp)
 
 ### Shared scope picker
 
@@ -759,18 +764,19 @@ as well as the navigation links. Leave banners and the setup guide in place.
 
 Below 768px, keep the existing left sheet. Use a menu button instead of the desktop toggle.
 At 390px the sheet is 304px wide, leaving a visible dismissal area. Allow at least 44px per
-destination. A taller sheet with every group expanded would push common destinations out of reach.
+destination. Let the destination list scroll rather than shrinking rows to fit all groups.
 
-- Use the same primary and active groups as on desktop. Reveal the current destination on
-  drawer open by scrolling only the list, not the underlying page.
+- On drawer open, scroll only the list to the current link or, if hidden, to its collapsed
+  group heading. Do not expand the group or move the underlying page.
 - Pin the switcher and account as on desktop. The logo still links to workspace home.
   Opening or closing the drawer never changes the desktop preference.
 
 ![At 390px: project location with the drawer closed, project drawer on Issues and workspace drawer on General](product-ui-redesign/navigation-mobile.webp)
 
 **Review before implementation.** Compare both scopes and SQL Editor at 1440px and 390px.
-Check the two logo behaviors, single and multiple workspaces, canceled switches and remembered
-group choices. Review the navigation independently of the page layout. Follow the
+Check the two logo behaviors, single and multiple workspaces and canceled switches. Start
+with empty storage, collapse the current group, reload, follow a deep link, switch scopes
+and return. Verify that only an explicit toggle changes the saved choice. Follow the
 [dashboard navigation contract](../agents/frontend-ux.md#dashboard-navigation) and verify the
 header, both sidebars, route transitions and keyboard focus in the browser. See section 2 of the
 [pre-PR checklist](../pre-pr-checklist.md).
