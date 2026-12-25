@@ -1,6 +1,6 @@
 # MCP Customized mode
 
-Status: design, not built · 2026-12-23 · [BYT-10829](https://linear.app/bytebase/issue/BYT-10829) · part of the
+Status: design approved 2026-12-25 (Peter Zhu), not built · [BYT-10829](https://linear.app/bytebase/issue/BYT-10829) · part of the
 [MCP enhancement plan](https://github.com/bytebase/bytebase/pull/22430), pull request 9 · builds on
 [wider Read-write](https://github.com/bytebase/bytebase/pull/22534)
 
