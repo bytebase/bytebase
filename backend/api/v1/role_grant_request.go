@@ -151,7 +151,7 @@ func (s *IssueService) confirmUnattendedRole(ctx context.Context, procedure stri
 		return nil
 	}
 	grant := issue.Payload.GetRoleGrant()
-	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestProjectRoles}}}
+	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestAccess}}}
 	b.title("Request role", "Request role %s in project %q", roleText(grant.GetRole()), issue.ProjectID)
 	email := strings.TrimPrefix(grant.GetUser(), common.UserNamePrefix)
 	if caller, ok := GetUserFromContext(ctx); !ok || caller.Email != email {

@@ -34,7 +34,7 @@ const (
 	mcpRowSavedQueries      mcpRow = "saved-queries"
 	mcpRowPropose           mcpRow = "propose"
 	mcpRowApprove           mcpRow = "approve"
-	mcpRowRequestRoles      mcpRow = "request-roles"
+	mcpRowRequestAccess     mcpRow = "request-access"
 	mcpRowDataAccess        mcpRow = "data-access"
 	mcpRowInstances         mcpRow = "instances"
 	mcpRowDatabases         mcpRow = "databases"
@@ -103,24 +103,23 @@ func actionsOf(kinds []mcpRequestKind) []auth.MCPAction {
 var (
 	quietKind = func(row mcpRow) mcpRequestKind { return mcpRequestKind{row: row} }
 
-	manageDataAccess       = mcpRequestKind{mcpRowDataAccess, auth.MCPActionManageDataAccess}
-	manageInstances        = mcpRequestKind{mcpRowInstances, auth.MCPActionManageInstances}
-	manageDatabases        = mcpRequestKind{mcpRowDatabases, auth.MCPActionManageDatabases}
-	manageProjects         = mcpRequestKind{mcpRowProjects, auth.MCPActionManageProjects}
-	manageAccounts         = mcpRequestKind{mcpRowAccounts, auth.MCPActionManageServiceAccounts}
-	manageWorkspace        = mcpRequestKind{mcpRowWorkspaceSettings, auth.MCPActionManageWorkspaceSettings}
-	manageServices         = mcpRequestKind{mcpRowConnectedServices, auth.MCPActionManageConnectedServices}
-	manageUsers            = mcpRequestKind{mcpRowUsers, auth.MCPActionManageUsers}
-	manageCustomRoles      = mcpRequestKind{mcpRowCustomRoles, auth.MCPActionManageCustomRoles}
-	manageSignIn           = mcpRequestKind{mcpRowSignIn, auth.MCPActionManageSignIn}
-	manageChangePolicies   = mcpRequestKind{mcpRowChangePolicies, auth.MCPActionManageChangePolicies}
-	manageDataPolicies     = mcpRequestKind{mcpRowDataPolicies, auth.MCPActionManageDataPolicies}
-	decideChanges          = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideChanges}
-	decideAccessRequests   = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideAccessRequests}
-	rollOutChanges         = mcpRequestKind{mcpRowPropose, auth.MCPActionRollOutChanges}
-	runStatements          = mcpRequestKind{mcpRowRunStatements, auth.MCPActionRunDMLDDL}
-	grantAccessWithoutRule = manageDataAccess
-	grantRoleWithoutRule   = mcpRequestKind{mcpRowRequestRoles, auth.MCPActionRequestProjectRoles}
+	manageDataAccess     = mcpRequestKind{mcpRowDataAccess, auth.MCPActionManageDataAccess}
+	manageInstances      = mcpRequestKind{mcpRowInstances, auth.MCPActionManageInstances}
+	manageDatabases      = mcpRequestKind{mcpRowDatabases, auth.MCPActionManageDatabases}
+	manageProjects       = mcpRequestKind{mcpRowProjects, auth.MCPActionManageProjects}
+	manageAccounts       = mcpRequestKind{mcpRowAccounts, auth.MCPActionManageServiceAccounts}
+	manageWorkspace      = mcpRequestKind{mcpRowWorkspaceSettings, auth.MCPActionManageWorkspaceSettings}
+	manageServices       = mcpRequestKind{mcpRowConnectedServices, auth.MCPActionManageConnectedServices}
+	manageUsers          = mcpRequestKind{mcpRowUsers, auth.MCPActionManageUsers}
+	manageCustomRoles    = mcpRequestKind{mcpRowCustomRoles, auth.MCPActionManageCustomRoles}
+	manageSignIn         = mcpRequestKind{mcpRowSignIn, auth.MCPActionManageSignIn}
+	manageChangePolicies = mcpRequestKind{mcpRowChangePolicies, auth.MCPActionManageChangePolicies}
+	manageDataPolicies   = mcpRequestKind{mcpRowDataPolicies, auth.MCPActionManageDataPolicies}
+	decideChanges        = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideChanges}
+	decideAccessRequests = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideAccessRequests}
+	rollOutChanges       = mcpRequestKind{mcpRowPropose, auth.MCPActionRollOutChanges}
+	runStatements        = mcpRequestKind{mcpRowRunStatements, auth.MCPActionRunDMLDDL}
+	grantWithoutRule     = mcpRequestKind{mcpRowRequestAccess, auth.MCPActionRequestAccess}
 )
 
 type mcpKindsOf func(msg any) mcpRequestKinds
@@ -289,14 +288,14 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.PlanServiceUpdatePlanProcedure:               inRow(mcpRowPropose),
 	v1connect.PlanServiceRunPlanChecksProcedure:            inRow(mcpRowPropose),
 	v1connect.PlanServiceCancelPlanCheckRunProcedure:       inRow(mcpRowPropose),
-	v1connect.IssueServiceCreateIssueProcedure:             settledLater(mcpRowPropose, grantRoleWithoutRule),
-	v1connect.IssueServiceUpdateIssueProcedure:             settledLater(mcpRowPropose, grantRoleWithoutRule),
+	v1connect.IssueServiceCreateIssueProcedure:             settledLater(mcpRowPropose, grantWithoutRule),
+	v1connect.IssueServiceUpdateIssueProcedure:             settledLater(mcpRowPropose, grantWithoutRule),
 	v1connect.IssueServiceCreateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceUpdateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: inRow(mcpRowPropose),
 	v1connect.IssueServiceRequestIssueProcedure:            inRow(mcpRowPropose),
 	v1connect.IssueServiceRunReviewProcedure:               inRow(mcpRowPropose),
-	v1connect.IssueServiceRetryIssueApprovalProcedure:      settledLater(mcpRowPropose, grantAccessWithoutRule, grantRoleWithoutRule),
+	v1connect.IssueServiceRetryIssueApprovalProcedure:      settledLater(mcpRowPropose, grantWithoutRule),
 	v1connect.ReleaseServiceCreateReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceUpdateReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceDeleteReleaseProcedure:         inRow(mcpRowPropose),
@@ -314,7 +313,7 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.IssueServiceApproveIssueProcedure: oneOfKinds(decideChanges, decideAccessRequests),
 	v1connect.IssueServiceRejectIssueProcedure:  oneOfKinds(decideChanges, decideAccessRequests),
 
-	v1connect.AccessGrantServiceCreateAccessGrantProcedure:   settledLater(mcpRowDataAccess, grantAccessWithoutRule),
+	v1connect.AccessGrantServiceCreateAccessGrantProcedure:   settledLater(mcpRowRequestAccess, grantWithoutRule),
 	v1connect.AccessGrantServiceRevokeAccessGrantProcedure:   inRow(mcpRowDataAccess),
 	v1connect.AccessGrantServiceActivateAccessGrantProcedure: always(manageDataAccess),
 

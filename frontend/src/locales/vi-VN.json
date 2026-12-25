@@ -4385,8 +4385,8 @@
           "read-workspace": {
             "title": "Đọc thông tin cơ bản của workspace: dự án, phiên bản và cơ sở dữ liệu"
           },
-          "request-roles": {
-            "title": "Yêu cầu vai trò trong dự án"
+          "request-access": {
+            "title": "Yêu cầu lượt cấp quyền truy cập và vai trò trong dự án"
           },
           "run-statements": {
             "title": "Chạy câu lệnh DML và DDL"
@@ -4406,7 +4406,7 @@
         },
         "summary": {
           "read-only": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, nhật ký kiểm toán, người dùng, vai trò, chính sách và cài đặt; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được kết quả truy vấn",
-          "read-write": "Đọc mọi thứ chế độ chỉ đọc đọc được; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, yêu cầu vai trò trong dự án, và quản lý quyền truy cập dữ liệu, truy vấn đã lưu, phiên bản, cơ sở dữ liệu, dự án, người dùng, vai trò, đăng nhập, cài đặt và chính sách"
+          "read-write": "Đọc mọi thứ chế độ chỉ đọc đọc được; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, yêu cầu quyền truy cập và vai trò trong dự án, và quản lý quyền truy cập dữ liệu, truy vấn đã lưu, phiên bản, cơ sở dữ liệu, dự án, người dùng, vai trò, đăng nhập, cài đặt và chính sách"
         },
         "tier": {
           "read": "đọc",

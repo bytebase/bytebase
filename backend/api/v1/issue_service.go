@@ -449,12 +449,12 @@ func (s *IssueService) getUserByIdentifier(ctx context.Context, identifier strin
 
 // CreateIssue creates a issue.
 func (s *IssueService) CreateIssue(ctx context.Context, req *v1pb.CreateIssueRequest) (*v1pb.Issue, error) {
-	return s.createIssue(ctx, req, v1connect.IssueServiceCreateIssueProcedure, req)
+	return s.createIssueFor(ctx, req, v1connect.IssueServiceCreateIssueProcedure, req)
 }
 
-// createIssue creates the issue of req for the caller's request to procedure,
+// createIssueFor creates the issue of req for the caller's request to procedure,
 // which is what an MCP session's user confirms.
-func (s *IssueService) createIssue(ctx context.Context, req *v1pb.CreateIssueRequest, procedure string, request proto.Message) (*v1pb.Issue, error) {
+func (s *IssueService) createIssueFor(ctx context.Context, req *v1pb.CreateIssueRequest, procedure string, request proto.Message) (*v1pb.Issue, error) {
 	if err := rejectMCPOriginatedGrantIssue(ctx, req.GetIssue().GetType()); err != nil {
 		return nil, err
 	}
@@ -1030,7 +1030,7 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *v1pb.UpdateIssueReq
 			}
 			projectID := parts[1]
 
-			return s.createIssue(ctx, &v1pb.CreateIssueRequest{
+			return s.createIssueFor(ctx, &v1pb.CreateIssueRequest{
 				Parent: fmt.Sprintf("projects/%s", projectID),
 				Issue:  req.Issue,
 			}, v1connect.IssueServiceUpdateIssueProcedure, req)

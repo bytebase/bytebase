@@ -92,8 +92,8 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | Databases | write | Manage saved queries | Create, edit, move, star, share and delete saved queries, where the user may in the console | 6 WRITE methods: `CreateSavedQuery`, `UpdateSavedQuery`, `UpdateSavedQueryStar`, `MoveMySavedQueries`, `DeleteSavedQuery`, `SetSavedQueryPolicy` |
 | Changes and access | write | Propose and roll out database changes | *Propose:* Create sheets · Create and edit plans and issues · Run plan checks and reviews · Check again whether an issue needs approval · Create, delete and restore releases · Create and delete revisions · Generate schema diffs. The project's approval policy decides whether a change needs approval · *Roll out:* Create a rollout · Run, skip or cancel its tasks, under the project's approval policy | 27 WRITE methods. Propose: 23 WRITE methods: sheet, plan, issue, release and revision writes, `RequestIssue`, `RunReview`, `RetryIssueApproval`, `DiffSchema`, `DiffMetadata`. Roll out: 4 WRITE methods: `CreateRollout`, `BatchRunTasks`, `BatchSkipTasks`, `BatchCancelTaskRuns` |
 | Changes and access | write | Approve or reject issues | Each decision is confirmed in the user's MCP client before it is made · Role requests too: the form shows the role, the person and the scope · The approval rules and the project's self-approval setting apply, as in the console | 2 WRITE methods: `ApproveIssue`, `RejectIssue`, served only through the `decide_issue` tool |
-| Changes and access | write | Request project roles | Ask for a role in a project, for yourself or another user, where the project allows role requests · The role is given once the request is approved; a request that needs no one's approval is given at once, after the user confirms it | Not a method of its own: `CreateIssue` for a role request, and `RetryIssueApproval` on one |
-| Changes and access | write | Manage data access: access grants and masking exemptions | *Access grants:* Ask for a time-boxed grant to run a specific statement, optionally with results unmasked or exported; the statement must be a read as far as the engine can check it · The grant starts once it is approved; a request that needs no one's approval starts at once, after the user confirms it · A grant applies only where the project allows access grants · Revoke an active grant, and make a revoked one active again · *Masking exemptions:* Exempt one member from masking for a database, a schema, a table or a column, or for every database in a project, with an optional expiry · Each exemption and each removal is confirmed in the user's MCP client before it is made · Exempted data shows unmasked in query and export results | 3 WRITE methods, and the policy methods for one type. Access grants: `AccessGrantService/CreateAccessGrant`, `RevokeAccessGrant` and `ActivateAccessGrant`. Masking exemptions: the `OrgPolicyService` writes for `MASKING_EXEMPTION`, each confirmed first: `grant_masking_exemption` and `revoke_masking_exemption` change one member, `administer_workspace` the whole policy |
+| Changes and access | write | Request access grants and project roles | *Access grants:* Ask for a time-boxed grant to run a specific statement, optionally with results unmasked or exported; the statement must be a read as far as the engine can check it · A grant applies only where the project allows access grants · *Project roles:* Ask for a role in a project, for yourself or another user, where the project allows role requests · Either is given once the request is approved; a request that needs no one's approval is given at once, after the user confirms it | 1 WRITE method, `AccessGrantService/CreateAccessGrant`. A role request is not a method of its own: `CreateIssue` files it. `RetryIssueApproval` retries either |
+| Changes and access | write | Manage data access: access grants and masking exemptions | *Access grants:* Revoke an active grant, and make a revoked one active again · *Masking exemptions:* Exempt one member from masking for a database, a schema, a table or a column, or for every database in a project, with an optional expiry · Each exemption and each removal is confirmed in the user's MCP client before it is made · Exempted data shows unmasked in query and export results | 2 WRITE methods, and the policy methods for one type. Access grants: `AccessGrantService/RevokeAccessGrant` and `ActivateAccessGrant`. Masking exemptions: the `OrgPolicyService` writes for `MASKING_EXEMPTION`, each confirmed first: `grant_masking_exemption` and `revoke_masking_exemption` change one member, `administer_workspace` the whole policy |
 | Workspace | write | Manage instances | Add, edit, sync, deactivate, delete and restore instances of every engine · Add, change and remove their data sources | 14 WRITE methods |
 | Workspace | write | Manage databases and database groups | Sync databases · Move a database to another project · Change its environment and labels · Create, edit and delete database groups | 7 WRITE methods |
 | Workspace | write | Manage projects | Create, edit, archive, restore and delete projects · Webhooks | 8 WRITE methods |
@@ -327,11 +327,11 @@ only where the effect changes.
 
 A row that joins parts with different verbs leads with one head verb (D15), and then the head's
 object has to carry the hazard the parts' verbs carried. "Manage data access: access grants and
-masking exemptions" stands for *Request*, *Grant* and *Revoke*, and its object says what both
+masking exemptions" stands for *Grant* and *Revoke*, and its object says what both
 give: access to data, which an exemption gives directly and for as long as it stands. "Manage
 masking rules and exemptions", rejected in the first BYT-10597 revision, failed exactly here: its
 object named a configuration, so the standing unmask was hidden. The parts' own verbs stay in the
-docs sub-items, where Request and Grant are told apart.
+docs sub-items.
 
 One verb for the whole write tier was tried and rejected:
 
@@ -586,8 +586,8 @@ has to name the effect in its object (the verb rule).
 
 Rows that stay alone: running DML and DDL, which an admin chooses or refuses Read-write over, since
 it runs outside any review; exporting, where data leaves Bytebase; approving and rejecting issues,
-a decision on one case that is apart from the rules behind it (D16); saved queries; requesting a
-project role, which people who may not give one can do; and custom roles. The table keeps every part apart, so a custom policy that
+a decision on one case that is apart from the rules behind it (D16); saved queries; requesting
+access or a role, which people who may not give either can do; and custom roles. The table keeps every part apart, so a custom policy that
 needs one as its own switch can split a row again, and "Keeping the rows true" applies to each part
 unchanged.
 

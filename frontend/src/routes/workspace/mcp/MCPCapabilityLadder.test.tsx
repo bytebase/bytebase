@@ -76,7 +76,7 @@ describe("MCPCapabilityLadder", () => {
       );
     const inGroups = [
       ["read-databases", "run-statements", "export", "saved-queries"],
-      ["read-changes", "propose", "approve", "request-roles", "data-access"],
+      ["read-changes", "propose", "approve", "request-access", "data-access"],
       [
         "read-workspace",
         "read-audit-log",

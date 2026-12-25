@@ -69,7 +69,8 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 28. A title is easy to understand without thinking. "Members" does not say that the row assigns
     roles, so its title does.
 29. The skipping confirmations document takes the new names after this design is built and merged.
-30. "Approve or reject issues" stays one row.
+30. "Approve or reject issues" stays one row. It holds every approval: of a database change, an
+    access request and a role request.
 31. A form never shows a password or key that the request carries. A SQL statement is the exception:
     it is shown as written.
 32. A form warns only about an effect that it does not already show, that is true of the request,
@@ -87,10 +88,11 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
     on what asks first decide whether it asks.
 38. Running a rollout always asks, also when a person approved the change. Some changes cannot be
     undone, and a prior backup does not cover every case or engine.
-39. Requesting a role is a row of its own, "Request project roles", in Changes and approvals. To
-    request is not to manage: a project viewer may request a role and may not give one, and a role
-    is about more than data, so it fits neither "Manage users, groups and role assignments" nor
-    "Manage data access".
+39. Requesting is a row of its own, "Request access grants and project roles", in Changes and
+    approvals. To request is not to manage: every workspace member may request access and may not
+    revoke it, and a project viewer may request a role and may not give one. So an access request
+    leaves "Manage data access", which keeps revoking and reactivating a grant and the masking
+    exemptions.
 40. In the capability list, a category's title is never smaller than the capabilities under it.
 
 ## Rules
@@ -211,8 +213,8 @@ serves several rows is counted once.
 | Databases | write | Manage saved queries | 5 | 1 |
 | Changes and access | write | Propose and roll out database changes | 26 | 1 |
 | Changes and access | write | Approve or reject issues | 2 | 0 |
-| Changes and access | write | **Request project roles** | – | – |
-| Changes and access | write | Manage data access: access grants and masking exemptions | 2 | 1 |
+| Changes and access | write | **Request access grants and project roles** (access grants from "Manage data access") | 1 | 0 |
+| Changes and access | write | Manage data access: access grants and masking exemptions | 1 | 1 |
 | Workspace | write | **Manage instances** (from "Add and sync instances and databases") | 3 | 11 |
 | Workspace | write | **Manage databases and database groups** (from the same row) | 2 | 5 |
 | Workspace | write | **Manage projects** | 0 | 8 |
@@ -328,7 +330,7 @@ field the request sends, those outside the mask too, because the create saves th
 | Update with `allow_missing`, target missing | Asks |
 |---|---|
 | `UpdatePlan`, `UpdateIssueComment` | – as today |
-| `UpdateIssue` | – for a database change, as today. A role request asks as in `CreateIssue`: `request_project_roles` when it is granted at once. An access request is refused, as in `CreateIssue`: `CreateAccessGrant` files it |
+| `UpdateIssue` | – for a database change, as today. A role request asks as in `CreateIssue`: `request_access` when it is granted at once. An access request is refused, as in `CreateIssue`: `CreateAccessGrant` files it |
 | `UpdateProject` | Never creates: the permission check answers that the project is not found, for every caller |
 | `UpdateWebhook` | `manage_projects`, also when only the title is in the mask |
 | `UpdateInstance`, `BatchUpdateInstances`, `UpdateDataSource` | `manage_instances`. The connection is tested first |
@@ -387,7 +389,7 @@ still refused, since the request names that project.
 | Method | Row | Asks | Selected projects |
 |---|---|---|---|
 | `SavedQueryService/SetSavedQueryPolicy` | Manage saved queries | – | Project |
-| `IssueService/RetryIssueApproval` | Propose and roll out database changes · Manage data access for an access request · Request project roles for a role request | – · `manage_data_access` or `request_project_roles` for a request it would grant at once | Project, and the projects its change touches |
+| `IssueService/RetryIssueApproval` | Propose and roll out database changes · Request access grants and project roles for an access or role request | – · `request_access` for a request it would grant at once | Project, and the projects its change touches |
 | `AccessGrantService/ActivateAccessGrant` | Manage data access | `manage_data_access` | Project |
 
 ### Instances, databases and groups (WRITE)
@@ -481,8 +483,8 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Changes and approvals | `roll_out_changes` | Roll out database changes | Running a rollout's tasks; creating a rollout that starts some at once, or that no approval stands before in a project that requires one |
 | Changes and approvals | `decide_changes` | Approve or reject database changes | Approving or rejecting a database change |
 | Changes and approvals | `decide_access_requests` | Approve or reject access and role requests | Approving or rejecting an access request or a role request |
-| Changes and approvals | `request_project_roles` | Request project roles | A role request that is granted at once |
-| Changes and approvals | `manage_data_access` | Manage data access | Granting or revoking a masking exemption; reactivating an access grant; an access request that is granted at once |
+| Changes and approvals | `request_access` | Request access grants and project roles | An access request or a role request that is granted at once |
+| Changes and approvals | `manage_data_access` | Manage data access | Granting or revoking a masking exemption; reactivating an access grant |
 | Workspace administration | `manage_instances` | Manage instances | Adding or importing one; its connections, credentials, environment, activation and synced databases; archiving, restoring or deleting it; connecting to a server named in the request |
 | Workspace administration | `manage_databases` | Manage databases and database groups | A database's project, environment or labels; database groups |
 | Workspace administration | `manage_projects` | Manage projects | A project's rules, such as self-approval and required checks, its export destination and webhooks; archiving, restoring or deleting it |
@@ -511,8 +513,9 @@ name covers every request that asks under that name.
 
 **Skipping confirmations takes this list.** It defines nine names today. `run_dml_ddl`,
 `decide_changes` and `decide_access_requests` stay. The other six become the rows they are in.
-`roll_out_changes` and `request_project_roles` are new. That document changes to match once this one
-is built and merged, and before skipping is built. Names are part of the API and never change once released.
+`roll_out_changes` and `request_access` are new. An access request that is granted at once moves from
+`manage_data_access` to `request_access`. That document changes to match once this one is built and
+merged, and before skipping is built. Names are part of the API and never change once released.
 
 A label is at most 48 characters, where Claude Code cuts an option.
 
@@ -916,8 +919,8 @@ this pull request too.
 | `WorkloadIdentityService/CreateWorkloadIdentity` | GitHub and GitLab, one repository | Every provider and pattern | Manage service accounts and workload identities · `manage_service_accounts` |
 | `SettingService/UpdateSetting` | The approval rules for database changes | The rest of the approval rules, and every other setting but the MCP access policy | By setting, above |
 | `RolloutService/CreateRollout`, `BatchRunTasks` | Plans with an issue, and projects that do not require approval | A release's plan with no issue, in a project that requires approval | Propose and roll out database changes · `roll_out_changes` |
-| `AccessGrantService/CreateAccessGrant` | A request that waits for an approver | A request that needs no approval | Manage data access · `manage_data_access` when it is granted at once |
-| `IssueService/CreateIssue` | Database changes | Role requests | Request project roles · `request_project_roles` when it is granted at once |
+| `AccessGrantService/CreateAccessGrant` | A request that waits for an approver | A request that needs no approval | Request access grants and project roles · `request_access` when it is granted at once |
+| `IssueService/CreateIssue` | Database changes | Role requests | Request access grants and project roles · `request_access` when it is granted at once |
 | `IssueService/ApproveIssue`, `RejectIssue` | Database changes and access requests | Role requests | Approve or reject issues · `decide_access_requests` |
 
 ## The consent page

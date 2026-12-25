@@ -52,7 +52,7 @@ describe("mcpCapabilityRows", () => {
       "saved-queries",
       "propose",
       "approve",
-      "request-roles",
+      "request-access",
       "data-access",
       "instances",
       "databases",

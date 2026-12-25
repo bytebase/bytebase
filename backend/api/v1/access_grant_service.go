@@ -297,7 +297,7 @@ func confirmUnattendedAccess(ctx context.Context, procedure string, request prot
 		}
 		return nil
 	}
-	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}}}
+	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestAccess}}}
 	what := "access"
 	if grant.GetUnmask() {
 		what = "unmasked access"

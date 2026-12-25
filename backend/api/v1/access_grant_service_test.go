@@ -343,7 +343,7 @@ func TestMCPAsksBeforeUnattendedAccess(t *testing.T) {
 		err := confirmUnattendedAccess(mcpSessionContext(), procedure, request, approval, grant)
 		change := changeToConfirm(t, err)
 		require.Equal(t, "Request unmasked access", change.Title, name)
-		require.Equal(t, []auth.MCPAction{auth.MCPActionManageDataAccess}, change.Actions, name)
+		require.Equal(t, []auth.MCPAction{auth.MCPActionRequestAccess}, change.Actions, name)
 		require.Equal(t, []auth.MCPFact{
 			{Text: "It will be granted without approval. It ends after 4 hours.", Leads: true},
 			{Text: `On "instances/prod/databases/app", "instances/prod/databases/orders"`, Leads: true},
@@ -491,7 +491,7 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	_, err = service.RetryIssueApproval(mcpCtx, roleRequest)
 	roleChange := changeToConfirm(t, err)
 	require.Equal(t, `Request role "projectOwner" in project "project-a"`, roleChange.Title)
-	require.Equal(t, []auth.MCPAction{auth.MCPActionRequestProjectRoles}, roleChange.Actions)
+	require.Equal(t, []auth.MCPAction{auth.MCPActionRequestAccess}, roleChange.Actions)
 	ends := getRoleIssue().CreatedAt.Add(time.Hour).UTC().Format("2006-01-02 15:04 MST")
 	require.Contains(t, roleChange.Facts, auth.MCPFact{Text: fmt.Sprintf("It will be granted without approval. It ends %s.", ends), Leads: true})
 	require.False(t, getRoleIssue().Payload.GetApproval().GetApprovalFindingDone())

@@ -449,7 +449,7 @@ func TestMCPRoleRequestAsksWhenNoOneApprovesIt(t *testing.T) {
 			_, err := r.service.CreateIssue(r.ctx, request)
 			change := changeToConfirm(t, err)
 			require.Equal(t, `Request role "sqlEditorUser" in project "project-a" for "bob@example.com"`, change.Title)
-			require.Equal(t, []auth.MCPAction{auth.MCPActionRequestProjectRoles}, change.Actions)
+			require.Equal(t, []auth.MCPAction{auth.MCPActionRequestAccess}, change.Actions)
 			require.Equal(t, []auth.MCPFact{
 				{Text: "It will be granted without approval. It ends after 7 days.", Leads: true},
 				{Text: "SQL Editor lets them change data without approval in any environment.", Leads: true},

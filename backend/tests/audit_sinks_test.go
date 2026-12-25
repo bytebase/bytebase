@@ -350,18 +350,14 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 				out := callAPIOnSession(ctx, t, adminSession, "IssueService/UpdateIssue", map[string]any{
 					"issue": map[string]any{
 						"name":  project + "/issues/999999",
-						"title": "grant me project owner",
-						"type":  "ROLE_GRANT",
-						"roleGrant": map[string]any{
-							"role": "roles/projectOwner",
-							"user": "users/demo@example.com",
-						},
+						"title": "give me access",
+						"type":  "ACCESS_GRANT",
 					},
 					"updateMask":   "title",
 					"allowMissing": true,
 				})
 				require.Equal(t, http.StatusForbidden, out.Status, out.Error)
-				require.Contains(t, out.Error, "ROLE_GRANT")
+				require.Contains(t, out.Error, "ACCESS_GRANT")
 			},
 		},
 		{

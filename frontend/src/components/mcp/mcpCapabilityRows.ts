@@ -39,7 +39,7 @@ export type MCPCapabilityRowId =
   | "saved-queries"
   | "propose"
   | "approve"
-  | "request-roles"
+  | "request-access"
   | "data-access"
   | "instances"
   | "databases"
@@ -87,7 +87,7 @@ export const MCP_CAPABILITY_ROWS: readonly MCPCapabilityRow[] = [
   { id: "saved-queries", tier: "write", category: "databases" },
   { id: "propose", tier: "write", category: "changes" },
   { id: "approve", tier: "write", category: "changes" },
-  { id: "request-roles", tier: "write", category: "changes" },
+  { id: "request-access", tier: "write", category: "changes" },
   { id: "data-access", tier: "write", category: "changes" },
   { id: "instances", tier: "write", category: "workspace" },
   { id: "databases", tier: "write", category: "workspace" },
