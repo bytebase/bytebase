@@ -37,7 +37,7 @@ type RowConsumer interface {
 // StreamExport executes statements as one run of originalStatement and streams
 // masked rows into sink without materializing result sets in memory. It enforces
 // the same access checks, metadata sync, predicate refusals, masking rules, and
-// error redaction as RunStatements.
+// error redaction as Run.
 func (e Env) StreamExport(
 	ctx context.Context,
 	user *store.UserMessage,
@@ -51,8 +51,8 @@ func (e Env) StreamExport(
 	multiStatement bool,
 	sink StatementSink,
 ) (time.Duration, error) {
-	resolveSpans := e.executionSpans(instance, database, statements, queryContext.Schema)
-	return e.streamStatements(ctx, user, instance, database, driver, statements, resolveSpans, originalStatement, queryContext, optionalAccessCheck, multiStatement, sink)
+	run := e.newScript(instance, database, statements, queryContext.Schema).execution(0, len(statements))
+	return e.streamStatements(ctx, user, instance, database, driver, statements, run, originalStatement, queryContext, optionalAccessCheck, multiStatement, sink)
 }
 
 func (e Env) streamStatements(
@@ -62,65 +62,23 @@ func (e Env) streamStatements(
 	database *store.DatabaseMessage,
 	driver db.Driver,
 	statements []omnianalysis.QuerySpanStatement,
-	resolveSpans spanResolver,
+	run execution,
 	originalStatement string,
 	queryContext db.QueryContext,
 	optionalAccessCheck AccessCheck,
 	multiStatement bool,
 	sink StatementSink,
 ) (time.Duration, error) {
-	preExecErr := func(err error) error {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return interruptedQueryError(ctx.Err(), 0)
-		}
-		return err
-	}
-
-	spans, err := resolveSpans(ctx, false)
-	if err != nil {
-		return 0, preExecErr(err)
-	}
-	if optionalAccessCheck != nil {
-		if err := optionalAccessCheck(ctx, instance, database, user, spans, queryContext.Explain, statements, queryContext.Schema, multiStatement); err != nil {
-			return 0, preExecErr(err)
-		}
-		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-	}
-
-	columnMasking, documentMasking, err := e.maskingModes(ctx, instance, queryContext)
-	if err != nil {
-		return 0, preExecErr(err)
-	}
-	maskingEnabled := columnMasking || documentMasking
-	queryContext.MaskingEnabled = columnMasking
-
 	var qm *queryMasker
-	var docPlan *documentMaskingPlan
-	if maskingEnabled {
-		if qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
-			return 0, preExecErr(connect.NewError(connect.CodeInternal, err.Error()))
+	masking, refusal, err := e.prepare(ctx, user, instance, database, driver, statements, run, &queryContext, optionalAccessCheck, multiStatement, &qm)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return 0, interruptedQueryError(ctx.Err(), 0)
 		}
-		if columnMasking {
-			if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
-				if err := e.syncDatabaseMetadata(ctx, instance, unresolved); err != nil {
-					return 0, preExecErr(err)
-				}
-				qm.invalidateSchemas(unresolved)
-				if spans, err = resolveSpans(ctx, true); err != nil {
-					return 0, preExecErr(err)
-				}
-			}
-		}
-		var refusal string
-		if docPlan, refusal, err = qm.check(ctx, instance, database, user, driver, spans, queryContext.Container, columnMasking, documentMasking); err != nil {
-			return 0, preExecErr(err)
-		}
-		if refusal != "" {
-			return 0, errors.Errorf("failed to exec the SQL with error: %v", refusal)
-		}
+		return 0, err
 	}
-	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans); err != nil {
-		return 0, preExecErr(err)
+	if refusal != "" {
+		return 0, errors.Errorf("failed to exec the SQL with error: %v", refusal)
 	}
 
 	var queryCtx context.Context
@@ -146,13 +104,12 @@ func (e Env) streamStatements(
 		database:        database,
 		driver:          driver,
 		queryContext:    queryContext,
-		resolveSpans:    resolveSpans,
-		spans:           spans,
+		run:             run,
+		lineage:         masking.lineage,
 		qm:              qm,
-		docPlan:         docPlan,
-		maskingEnabled:  maskingEnabled,
-		columnMasking:   columnMasking,
-		documentMasking: documentMasking,
+		docPlan:         masking.docPlan,
+		columnMasking:   masking.columns,
+		documentMasking: masking.documents,
 		sink:            sink,
 	}
 
@@ -180,11 +137,10 @@ type exportResultStream struct {
 	database        *store.DatabaseMessage
 	driver          db.Driver
 	queryContext    db.QueryContext
-	resolveSpans    spanResolver
-	spans           []*omnianalysis.ResolvedSpan
+	run             execution
+	lineage         lineage
 	qm              *queryMasker
 	docPlan         *documentMaskingPlan
-	maskingEnabled  bool
 	columnMasking   bool
 	documentMasking bool
 	sink            StatementSink
@@ -251,10 +207,40 @@ func (s *exportResultStream) closeConsumer() {
 
 func (s *exportResultStream) currentSpan() (*omnianalysis.ResolvedSpan, bool) {
 	idx := s.header.StatementIndex
-	if idx < 0 || idx >= len(s.spans) {
+	if idx < 0 || idx >= len(s.lineage.spans) {
 		return nil, false
 	}
-	return s.spans[idx], true
+	return s.lineage.spans[idx], true
+}
+
+// currentUntraced reports whether the current result is masked in full: one of
+// a statement that is untraced, or an extra one of such a script.
+func (s *exportResultStream) currentUntraced() bool {
+	_, traced := s.currentSpan()
+	if !s.columnMasking || !s.lineage.untraced || traced {
+		return false
+	}
+	idx := s.header.StatementIndex
+	return idx < 0 || idx >= len(s.lineage.accesses) || !accessReturnsPlan(s.lineage.accesses[idx])
+}
+
+// withholdIfUntraced settles the masking of the current statement when its
+// span did not resolve, for good after the metadata syncs.
+func (s *exportResultStream) withholdIfUntraced() error {
+	span, ok := s.currentSpan()
+	if !s.columnMasking || s.run.accesses == nil || ok && !unresolved(span) || !ok && !s.lineage.untraced {
+		return nil
+	}
+	s.lineage.cutUntraced()
+	masks, refusal, err := s.qm.withholdUntraced(s.ctx, s.instance, &s.lineage)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err.Error())
+	}
+	if refusal != "" {
+		return errors.Errorf("failed to exec the SQL with error: %v", refusal)
+	}
+	s.columnMasking = masks
+	return nil
 }
 
 func (s *exportResultStream) OnResultStart(header odriver.ResultHeader) error {
@@ -386,6 +372,9 @@ func (s *exportResultStream) ensureStarted(hasRows bool, columns []string) error
 	if err := s.syncSpanMetadataIfNeeded(); err != nil {
 		return err
 	}
+	if err := s.withholdIfUntraced(); err != nil {
+		return err
+	}
 	if err := s.prepareColumnMaskers(hasRows); err != nil {
 		return err
 	}
@@ -445,15 +434,13 @@ func (s *exportResultStream) syncSpanMetadataIfNeeded() error {
 			newlySynced[name] = true
 		}
 		slog.Debug("retry span resolution after sync metadata", slog.String("instance", s.instance.ResourceID), slog.String("database", s.database.DatabaseName))
-		var err error
-		s.spans, err = s.resolveSpans(s.ctx, true)
-		if err != nil {
+		if err := s.qm.resolveLineage(s.ctx, s.run, true, &s.lineage); err != nil {
 			return err
 		}
 	}
-	if len(newlySynced) > 0 && s.maskingEnabled {
+	if len(newlySynced) > 0 && (s.columnMasking || s.documentMasking) {
 		s.qm.invalidateSchemas(newlySynced)
-		docPlan, refusal, err := s.qm.check(s.ctx, s.instance, s.database, s.user, s.driver, s.spans, s.queryContext.Container, s.columnMasking, s.documentMasking)
+		docPlan, refusal, err := s.qm.check(s.ctx, s.instance, s.database, s.user, s.driver, s.lineage.spans, s.queryContext.Container, s.columnMasking, s.documentMasking)
 		if err != nil {
 			return err
 		}
@@ -469,12 +456,19 @@ func (s *exportResultStream) prepareColumnMaskers(hasRows bool) error {
 	if !s.columnMasking {
 		return nil
 	}
+	if s.currentUntraced() {
+		s.maskers = make([]masker.Masker, len(s.colNames))
+		for i := range s.maskers {
+			s.maskers[i] = masker.NewDefaultFullMasker()
+		}
+		return nil
+	}
 	span, ok := s.currentSpan()
 	if !ok {
-		if hasRows {
+		if hasRows && !s.lineage.untraced {
 			return connect.Errorf(connect.CodeInternal,
 				"masking cannot be applied: the query returned extra result sets beyond the %d resolved statements, so the query was not returned",
-				len(s.spans),
+				len(s.lineage.spans),
 			)
 		}
 		return nil
@@ -513,7 +507,12 @@ func (s *exportResultStream) prepareColumnMaskers(hasRows bool) error {
 
 func (s *exportResultStream) formatStatementError(stmtErr error) (string, error) {
 	errMsg := stmtErr.Error()
-	if s.columnMasking {
+	if err := s.withholdIfUntraced(); err != nil {
+		return "", err
+	}
+	if s.currentUntraced() {
+		errMsg = untracedErrorMessage(s.lineage.untracedAccesses())
+	} else if s.columnMasking {
 		if span, ok := s.currentSpan(); ok && span != nil && !returnsPlan(span) {
 			if maskingBlockedByUnresolvedColumns(span, s.instance) {
 				return "", connect.Errorf(connect.CodeInternal,

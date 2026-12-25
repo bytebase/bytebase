@@ -51,13 +51,13 @@ func TestUnsyncedDatabaseFailsAScript(t *testing.T) {
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
 	unsynced := func(context.Context, *store.FindDBSchemaMessage) (*store.DatabaseMetadata, error) { return nil, nil }
 	instance := &store.InstanceMessage{ResourceID: "i", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
-	script := &scriptSpans{
+	script := &scriptResolver[*omnianalysis.ResolvedSpan]{
 		resolve: func(ctx context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
 			return BuildSpans(ctx, nil, unsynced, instance, unsyncedDatabase(&storepb.DatabaseMetadata{}), statements, "")
 		},
 		statements: []omnianalysis.QuerySpanStatement{{Text: "DELETE FROM t"}},
 	}
-	_, err := script.statement(0)(ctx, false)
+	_, err := script.between(0, 1)(ctx, false)
 	require.ErrorContains(t, err, "has not finished the first sync")
 }
 

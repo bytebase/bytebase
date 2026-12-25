@@ -1,0 +1,437 @@
+package query
+
+import (
+	"context"
+	"testing"
+
+	"github.com/pkg/errors"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
+
+	omnianalysis "github.com/bytebase/omni/analysis"
+	odriver "github.com/bytebase/omni/driver"
+
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/plugin/db"
+	"github.com/bytebase/bytebase/backend/store"
+)
+
+func TestCanMask(t *testing.T) {
+	t.Parallel()
+	prod := "prod"
+	database := &store.DatabaseMessage{EffectiveEnvironmentID: &prod, ProjectID: "proj-1", InstanceID: "inst-1", DatabaseName: "app"}
+	full := &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{}}}
+	keepsAll := &storepb.Algorithm{Mask: &storepb.Algorithm_InnerOuterMask_{InnerOuterMask: &storepb.Algorithm_InnerOuterMask{Type: storepb.Algorithm_InnerOuterMask_OUTER, Substitution: "*"}}}
+	for _, tc := range []struct {
+		name         string
+		condition    string
+		algorithm    *storepb.Algorithm
+		semanticType string
+		tags         store.CatalogTags
+		want         bool
+	}{
+		{name: "every column", condition: "", algorithm: full, want: true},
+		{name: "a column of the database", condition: `resource.database_name == "app" && resource.column_name == "ssn"`, algorithm: full, want: true},
+		{name: "a column of any database", condition: `resource.column_name == "ssn"`, algorithm: full, want: true},
+		{name: "another database", condition: `resource.database_name == "other" && resource.column_name == "ssn"`, algorithm: full},
+		{name: "another environment", condition: `resource.environment_id == "dev"`, algorithm: full},
+		{name: "tagged columns, none tagged", condition: `resource.semantic_type != ""`, algorithm: full},
+		{name: "untagged columns", condition: `resource.semantic_type == ""`, algorithm: full, want: true},
+		{name: "classified columns, none classified", condition: `resource.classification_level >= 3`, algorithm: full},
+		{name: "classified columns", condition: `resource.classification_level >= 3`, algorithm: full, tags: store.CatalogTags{Classification: true}, want: true},
+		{name: "classified columns of another environment", condition: `resource.environment_id == "dev" && resource.classification_level >= 3`, algorithm: full, tags: store.CatalogTags{Classification: true}},
+		{name: "a semantic type masks without a rule", condition: `false`, algorithm: full, tags: store.CatalogTags{SemanticType: true}, want: true},
+		{name: "an algorithm that keeps the value", condition: "", algorithm: keepsAll},
+		{name: "a legacy semantic type rule", condition: "", semanticType: "bb.default", want: true},
+		{name: "a legacy rule of an unknown semantic type", condition: "", semanticType: "gone"},
+		{name: "a rule that cannot be read", condition: `resource.`, algorithm: full, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+				Id: "r", Condition: &expr.Expr{Expression: tc.condition}, Algorithm: tc.algorithm, SemanticType: tc.semanticType, //nolint:staticcheck // backward compatibility for legacy semantic_type rules
+			}}}
+			require.Equal(t, tc.want, newTestQueryMasker("prod", policy, nil, nil).eval.canMask(database, tc.tags))
+		})
+	}
+}
+
+// fakeRunDriver returns its results whatever it is asked to run.
+type fakeRunDriver struct {
+	db.Driver
+	results    []*v1pb.QueryResult
+	called     bool
+	gotContext db.QueryContext
+}
+
+func (d *fakeRunDriver) QueryConn(_ context.Context, _ string, queryContext db.QueryContext) ([]*v1pb.QueryResult, error) {
+	d.called, d.gotContext = true, queryContext
+	return d.results, nil
+}
+
+func resultOf(columns []string, values ...string) *v1pb.QueryResult {
+	row := &v1pb.QueryRow{}
+	for _, value := range values {
+		row.Values = append(row.Values, &v1pb.RowValue{Kind: &v1pb.RowValue_StringValue{StringValue: value}})
+	}
+	return &v1pb.QueryResult{ColumnNames: columns, Rows: []*v1pb.QueryRow{row}}
+}
+
+func valuesOf(result *v1pb.QueryResult) []string {
+	var values []string
+	for _, row := range result.Rows {
+		for _, value := range row.Values {
+			values = append(values, value.GetStringValue())
+		}
+	}
+	return values
+}
+
+// untracedFixture runs statements of an engine that resolves access apart from
+// lineage, on an instance whose column app.dbo.users.ssn is masked.
+type untracedFixture struct {
+	accesses []StatementAccess
+	spans    []*omnianalysis.ResolvedSpan
+	spanErr  error
+	// spanCalls counts the times the spans were asked for.
+	spanCalls int
+	unmasked  bool
+	unlicensed,
+	jit bool
+	driver fakeRunDriver
+	qm     *queryMasker
+}
+
+func (f *untracedFixture) masker() *queryMasker {
+	if f.qm == nil {
+		policy := &storepb.MaskingRulePolicy{Rules: []*storepb.MaskingRulePolicy_MaskingRule{{
+			Id: "r-ssn", Condition: &expr.Expr{Expression: `resource.column_name == "ssn"`},
+			Algorithm: &storepb.Algorithm{Mask: &storepb.Algorithm_FullMask_{FullMask: &storepb.Algorithm_FullMask{Substitution: "BY-RULE"}}},
+		}}}
+		f.qm = newTestQueryMaskerIn(storepb.Engine_MSSQL, "app", "dbo", "users", "prod", policy, nil, []*storepb.ColumnCatalog{{Name: "id"}, {Name: "ssn"}})
+		f.qm.maskedInstances = map[string]bool{"inst-1": !f.unmasked}
+	}
+	return f.qm
+}
+
+func (f *untracedFixture) execution() execution {
+	return execution{
+		accesses: func(context.Context, bool) ([]StatementAccess, error) { return f.accesses, nil },
+		spans: func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+			f.spanCalls++
+			return f.spans, f.spanErr
+		},
+	}
+}
+
+func (f *untracedFixture) env() Env {
+	return Env{maskingLicensed: map[string]bool{"inst-1": !f.unlicensed}}
+}
+
+func (f *untracedFixture) run(ctx context.Context) ([]*v1pb.QueryResult, error) {
+	qm := f.masker()
+	results, _, err := f.env().executeStatements(ctx, nil, instanceOn(storepb.Engine_MSSQL),
+		&store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}, &f.driver,
+		make([]omnianalysis.QuerySpanStatement, len(f.accesses)), f.execution(), "script", db.QueryContext{SkipMasking: f.jit}, nil, false, &qm)
+	return results, err
+}
+
+func (f *untracedFixture) export(ctx context.Context, results ...*v1pb.QueryResult) (*capturingSink, error) {
+	driver := &streamQueryDriver{streamFn: func(_ context.Context, statement string, _ db.QueryContext, stream odriver.ResultStream) error {
+		for i, result := range results {
+			header := odriver.ResultHeader{StatementIndex: i, Statement: statement}
+			if i >= len(f.accesses) {
+				header.StatementIndex = odriver.ExtraResultStatement
+			}
+			for _, name := range result.ColumnNames {
+				header.Columns = append(header.Columns, odriver.Column{Name: name})
+			}
+			if err := stream.OnResultStart(header); err != nil {
+				return err
+			}
+			end := odriver.ResultEnd{}
+			if result.Error != "" {
+				end.Err = errors.New(result.Error)
+			}
+			for _, row := range result.Rows {
+				var values []odriver.Value
+				for _, value := range row.Values {
+					values = append(values, odriver.Value{Kind: odriver.String, String: value.GetStringValue()})
+				}
+				if err := stream.OnRows([][]odriver.Value{values}); err != nil {
+					return err
+				}
+			}
+			if err := stream.OnResultEnd(end); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}
+	sink := &capturingSink{}
+	// As streamStatements does, with the fixture's masker.
+	qm := f.masker()
+	queryContext := db.QueryContext{SkipMasking: f.jit}
+	instance, database := instanceOn(storepb.Engine_MSSQL), &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
+	masking, refusal, err := f.env().prepare(ctx, nil, instance, database, driver, make([]omnianalysis.QuerySpanStatement, len(f.accesses)), f.execution(), &queryContext, nil, false, &qm)
+	if err != nil {
+		return nil, err
+	}
+	if refusal != "" {
+		return nil, errors.New(refusal)
+	}
+	stream := &exportResultStream{
+		ctx: ctx, instance: instance, database: database, driver: driver, queryContext: queryContext, run: f.execution(),
+		lineage: masking.lineage, qm: qm, columnMasking: masking.columns, sink: sink,
+	}
+	err = driver.QueryStream(ctx, "script", queryContext, stream)
+	return sink, stream.resolveError(err)
+}
+
+func exportedValues(statement *capturedStatement) []string {
+	var values []string
+	for _, row := range statement.rows {
+		for _, value := range row {
+			values = append(values, value.GetStringValue())
+		}
+	}
+	return values
+}
+
+var (
+	opaqueView   = omnianalysis.ColumnResource{Database: "app", Schema: "dbo", Table: "opaque"}
+	opaqueAccess = StatementAccess{StatementAccess: omnianalysis.StatementAccess{
+		Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{opaqueView: true}, Unexpanded: omnianalysis.ColumnSet{opaqueView: true},
+	}}
+	filteredOpaqueAccess = StatementAccess{StatementAccess: omnianalysis.StatementAccess{
+		Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{opaqueView: true}, Unexpanded: omnianalysis.ColumnSet{opaqueView: true}, HasConditions: true,
+	}}
+	usersAccess = StatementAccess{StatementAccess: omnianalysis.StatementAccess{
+		Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{{Database: "app", Schema: "dbo", Table: "users"}: true}, HasConditions: true,
+	}}
+	errOpaque = errors.New("cannot read the definition of dbo.opaque")
+)
+
+func usersSpan() *omnianalysis.ResolvedSpan {
+	column := func(name string) omnianalysis.ColumnSet {
+		return omnianalysis.ColumnSet{{Database: "app", Schema: "dbo", Table: "users", Column: name}: true}
+	}
+	return &omnianalysis.ResolvedSpan{
+		Type: omnianalysis.Select, SourceColumns: usersAccess.Tables, PredicateColumns: column("id"),
+		Results: []omnianalysis.QuerySpanResult{
+			{Name: "id", IsPlainField: true, SourceColumns: column("id")},
+			{Name: "ssn", IsPlainField: true, SourceColumns: column("ssn")},
+		},
+	}
+}
+
+// missingSpan is the span of a statement that names an object the synced
+// schema does not have, in a database no sync can be asked of.
+func missingSpan() *omnianalysis.ResolvedSpan {
+	return &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{Table: new("opaque")}}
+}
+
+const masked = "******"
+
+func TestUntracedStatementIsMaskedInFull(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		fixture untracedFixture
+	}{
+		{"no span", untracedFixture{accesses: []StatementAccess{opaqueAccess}, spanErr: errOpaque}},
+		{"an object the sync did not find", untracedFixture{accesses: []StatementAccess{opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{missingSpan()}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			f := tc.fixture
+			f.driver.results = []*v1pb.QueryResult{resultOf([]string{"id", "ssn"}, "1", "111-11-1111")}
+			results, err := f.run(ctx)
+			require.NoError(t, err)
+			require.True(t, f.driver.gotContext.MaskingEnabled)
+			require.Len(t, results, 1)
+			require.Equal(t, []string{masked, masked}, valuesOf(results[0]))
+			require.Len(t, results[0].Masked, 2)
+			require.Equal(t, "Full mask", results[0].Masked[0].Algorithm)
+
+			f = tc.fixture
+			sink, err := f.export(ctx, resultOf([]string{"id", "ssn"}, "1", "111-11-1111"))
+			require.NoError(t, err)
+			require.Equal(t, []string{masked, masked}, exportedValues(sink.statements[0]))
+		})
+	}
+}
+
+func TestUntracedStatementHidesItsErrorAndMessages(t *testing.T) {
+	t.Parallel()
+	const want = "Query execution failed. Error details are hidden because Bytebase cannot trace the columns of app.dbo.opaque, which may be masked."
+	f := untracedFixture{accesses: []StatementAccess{opaqueAccess}, spans: []*omnianalysis.ResolvedSpan{missingSpan()}}
+	f.driver.results = []*v1pb.QueryResult{{
+		Error: `cannot convert "111-11-1111"`, Messages: []*v1pb.QueryResult_Message{{Content: "111-11-1111"}},
+		DetailedError: &v1pb.QueryResult_SyntaxError_{SyntaxError: &v1pb.QueryResult_SyntaxError{}},
+	}}
+	results, err := f.run(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, want, results[0].Error)
+	require.Nil(t, results[0].DetailedError)
+	require.Empty(t, results[0].Messages)
+
+	f = untracedFixture{accesses: []StatementAccess{opaqueAccess}, spanErr: errOpaque}
+	_, err = f.export(context.Background(), &v1pb.QueryResult{Error: `cannot convert "111-11-1111"`})
+	require.EqualError(t, err, "failed to exec the SQL with error: "+want)
+}
+
+func TestUntracedStatementWithConditionsIsRefused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const want = "Bytebase cannot trace the columns of app.dbo.opaque, so it cannot check whether the conditions use masked data. "
+
+	f := untracedFixture{accesses: []StatementAccess{filteredOpaqueAccess}, spanErr: errOpaque}
+	results, err := f.run(ctx)
+	require.NoError(t, err)
+	require.Contains(t, results[0].Error, want)
+	require.False(t, f.driver.called, "it is refused before it runs")
+	_, err = f.export(ctx)
+	require.ErrorContains(t, err, want)
+
+	// Only a sync after the run settles that an object is missing.
+	f = untracedFixture{accesses: []StatementAccess{filteredOpaqueAccess}, spans: []*omnianalysis.ResolvedSpan{missingSpan()}}
+	f.driver.results = []*v1pb.QueryResult{resultOf([]string{"ssn"}, "111-11-1111")}
+	results, err = f.run(ctx)
+	require.NoError(t, err)
+	require.Contains(t, results[0].Error, want)
+	require.Empty(t, results[0].Rows)
+	sink, err := f.export(ctx, resultOf([]string{"ssn"}, "111-11-1111"))
+	require.ErrorContains(t, err, want)
+	require.Empty(t, sink.statements)
+}
+
+func TestUntracedStatementIsReturnedWhereNothingIsMasked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, spans := range map[string][]*omnianalysis.ResolvedSpan{"no span": nil, "missing object": {missingSpan()}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := untracedFixture{accesses: []StatementAccess{filteredOpaqueAccess}, spans: spans, unmasked: true}
+			if spans == nil {
+				f.spanErr = errOpaque
+			}
+			f.driver.results = []*v1pb.QueryResult{resultOf([]string{"ssn"}, "111-11-1111")}
+			results, err := f.run(ctx)
+			require.NoError(t, err)
+			require.Equal(t, []string{"111-11-1111"}, valuesOf(results[0]))
+			require.Empty(t, results[0].Masked)
+			sink, err := f.export(ctx, resultOf([]string{"ssn"}, "111-11-1111"))
+			require.NoError(t, err)
+			require.Equal(t, []string{"111-11-1111"}, exportedValues(sink.statements[0]))
+		})
+	}
+
+	// What another server masks is not known here.
+	remote := StatementAccess{StatementAccess: omnianalysis.StatementAccess{
+		Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{opaqueView: true},
+		TablesBehindViews: omnianalysis.ColumnSet{{Server: "srv", Database: "db", Schema: "dbo", Table: "t"}: true},
+	}}
+	f := untracedFixture{accesses: []StatementAccess{remote}, spanErr: errOpaque, unmasked: true}
+	f.driver.results = []*v1pb.QueryResult{resultOf([]string{"ssn"}, "111-11-1111")}
+	results, err := f.run(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{masked}, valuesOf(results[0]))
+}
+
+func TestLineageIsNotResolvedWithoutMasking(t *testing.T) {
+	t.Parallel()
+	for name, f := range map[string]*untracedFixture{"no license": {unlicensed: true}, "unmasked access": {jit: true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f.accesses, f.spanErr = []StatementAccess{filteredOpaqueAccess}, errOpaque
+			f.driver.results = []*v1pb.QueryResult{resultOf([]string{"ssn"}, "111-11-1111")}
+			results, err := f.run(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, []string{"111-11-1111"}, valuesOf(results[0]))
+			require.Zero(t, f.spanCalls)
+			require.False(t, f.driver.gotContext.MaskingEnabled)
+		})
+	}
+}
+
+// Statements before the first untraced one keep the masking of their columns,
+// and those after it, which share its session, do not.
+func TestUntracedStatementInAScript(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	plan := StatementAccess{StatementAccess: omnianalysis.StatementAccess{Type: omnianalysis.Explain, Tables: usersAccess.Tables}}
+	results := func() []*v1pb.QueryResult {
+		return []*v1pb.QueryResult{
+			resultOf([]string{"id", "ssn"}, "1", "111-11-1111"),
+			resultOf([]string{"ssn"}, "111-11-1111"),
+			resultOf([]string{"plan"}, "Table Scan"),
+			resultOf([]string{"extra"}, "111-11-1111"),
+		}
+	}
+	want := [][]string{{"1", "BY-RULE"}, {masked}, {"Table Scan"}, {masked}}
+
+	// A resolver returns the spans before the statement it fails on.
+	f := untracedFixture{accesses: []StatementAccess{usersAccess, opaqueAccess, plan}, spans: []*omnianalysis.ResolvedSpan{usersSpan()}, spanErr: errOpaque}
+	f.driver.results = results()
+	got, err := f.run(ctx)
+	require.NoError(t, err)
+	for i := range want {
+		require.Equal(t, want[i], valuesOf(got[i]))
+	}
+	f.qm = nil
+	sink, err := f.export(ctx, results()...)
+	require.NoError(t, err)
+	for i := range want {
+		require.Equal(t, want[i], exportedValues(sink.statements[i]))
+	}
+
+	// The statements of a script that run one by one share the masker.
+	first := untracedFixture{accesses: []StatementAccess{opaqueAccess}, spanErr: errOpaque}
+	first.driver.results = []*v1pb.QueryResult{resultOf([]string{"ssn"}, "111-11-1111")}
+	_, err = first.run(ctx)
+	require.NoError(t, err)
+	variable := StatementAccess{StatementAccess: omnianalysis.StatementAccess{Type: omnianalysis.Select, Tables: omnianalysis.ColumnSet{}}}
+	later := untracedFixture{accesses: []StatementAccess{variable}, qm: first.qm, spans: []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, Results: []omnianalysis.QuerySpanResult{{Name: "@v"}}}}}
+	later.driver.results = []*v1pb.QueryResult{resultOf([]string{"@v"}, "111-11-1111")}
+	got, err = later.run(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{masked}, valuesOf(got[0]))
+	filtered := untracedFixture{accesses: []StatementAccess{usersAccess}, qm: first.qm, spans: []*omnianalysis.ResolvedSpan{usersSpan()}}
+	got, err = filtered.run(ctx)
+	require.NoError(t, err)
+	require.Contains(t, got[0].Error, "an earlier statement of this script reads")
+}
+
+func TestFailuresThatAreNotTheStatements(t *testing.T) {
+	t.Parallel()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx context.Context
+		err error
+	}{
+		"canceled":       {canceled, errors.New("canceled")},
+		"schema store":   {context.Background(), errors.Wrap(&catalogError{err: errors.New("connection lost")}, "failed to get database")},
+		"first sync due": {context.Background(), UnsyncedDatabaseError(&store.DatabaseMessage{DatabaseName: "app"})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := untracedFixture{accesses: []StatementAccess{opaqueAccess}, spanErr: tc.err}
+			_, err := f.run(tc.ctx)
+			require.ErrorIs(t, err, tc.err)
+			require.False(t, f.driver.called)
+		})
+	}
+}
+
+func TestUntracedSourceNamesWhatTheStatementNames(t *testing.T) {
+	t.Parallel()
+	behind := omnianalysis.ColumnResource{Database: "app", Schema: "dbo", Table: "behind"}
+	require.Equal(t, "of app.dbo.opaque", untracedSource([]StatementAccess{opaqueAccess, filteredOpaqueAccess}))
+	require.Equal(t, "this query reads", untracedSource([]StatementAccess{{StatementAccess: omnianalysis.StatementAccess{
+		Tables: omnianalysis.ColumnSet{opaqueView: true}, TablesBehindViews: omnianalysis.ColumnSet{behind: true}, Unexpanded: omnianalysis.ColumnSet{behind: true},
+	}}}), "a table behind a view is not named")
+}

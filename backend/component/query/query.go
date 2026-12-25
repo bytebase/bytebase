@@ -1,6 +1,7 @@
-// Package query runs SQL Editor queries and exports: it resolves the spans of
-// the statements, checks access through the caller's AccessCheck, refuses reads
-// of sensitive columns, executes, and masks the results.
+// Package query runs SQL Editor queries and exports: it resolves what the
+// statements access and checks it through the caller's AccessCheck, resolves
+// where their result columns come from, refuses conditions on sensitive
+// columns, executes, and masks the results.
 package query
 
 import (
@@ -9,7 +10,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -21,7 +21,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
-	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -71,10 +70,10 @@ func (s *requestSchemas) get(ctx context.Context, find *store.FindDBSchemaMessag
 	return schema, nil
 }
 
-// AccessCheck refuses spans the user may not read. isExplain marks an explain
-// request, and multiStatement a statement of a batch that can change the
-// session schema mid-batch.
-type AccessCheck func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error
+// AccessCheck refuses statements whose access the user may not have. isExplain
+// marks an explain request, and multiStatement a statement of a batch that can
+// change the session schema mid-batch.
+type AccessCheck func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, accesses []StatementAccess, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error
 
 // Run runs statement and stops at the first statement that fails. The error is
 // in both the returned results and the error, and the caller decides which to
@@ -88,18 +87,19 @@ func (e Env) Run(
 	statement string,
 	queryContext db.QueryContext,
 	optionalAccessCheck AccessCheck,
-) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
+) ([]*v1pb.QueryResult, time.Duration, error) {
 	statements, err := splitScript(instance, statement)
+	script := e.newScript(instance, database, statements, queryContext.Schema)
 	// A script-scoped engine's statements share state, as a SQL Server variable lives as long
-	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split for its
-	// spans and executed whole.
+	// as its batch ("DECLARE @meta int = 1; SELECT @meta"), so the script is split to be
+	// resolved and executed whole.
 	var qm *queryMasker
 	if err != nil || parser.Execution(instance.Metadata.GetEngine()).ScriptScoped {
-		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, statements, e.executionSpans(instance, database, statements, queryContext.Schema), statement, queryContext, optionalAccessCheck, len(statements) > 1, &qm)
+		results, duration, err := e.executeStatements(ctx, user, instance, database, driver, statements, script.execution(0, len(statements)), statement, queryContext, optionalAccessCheck, len(statements) > 1, &qm)
 		if len(results) == 0 {
 			results = resultForTimeout(statement, err)
 		}
-		return results, spans, duration, err
+		return results, duration, err
 	}
 
 	// A multi-statement batch can change the session schema mid-batch (e.g. SET search_path),
@@ -108,17 +108,9 @@ func (e Env) Run(
 	multiStatement := len(statements) > 1
 
 	var allResults []*v1pb.QueryResult
-	var allSpans []*omnianalysis.ResolvedSpan
 	var totalDuration time.Duration
-
-	script := &scriptSpans{
-		resolve: func(ctx context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error) {
-			return BuildSpans(ctx, e.Store, e.schemas.get, instance, database, statements, queryContext.Schema)
-		},
-		statements: statements,
-	}
 	for i, stmt := range statements {
-		results, spans, duration, err := e.executeStatements(ctx, user, instance, database, driver, []omnianalysis.QuerySpanStatement{stmt}, script.statement(i), stmt.Text, queryContext, optionalAccessCheck, multiStatement, &qm)
+		results, duration, err := e.executeStatements(ctx, user, instance, database, driver, statements[i:i+1], script.execution(i, i+1), stmt.Text, queryContext, optionalAccessCheck, multiStatement, &qm)
 		totalDuration += duration
 
 		if err != nil {
@@ -126,22 +118,20 @@ func (e Env) Run(
 				Error:     err.Error(),
 				Statement: stmt.Text,
 			})
-			allSpans = append(allSpans, nil)
-			return allResults, allSpans, totalDuration, err
+			return allResults, totalDuration, err
 		}
 
 		allResults = append(allResults, results...)
-		allSpans = append(allSpans, spans...)
 
 		// results may have swollen error.
 		for _, result := range results {
 			if result.Error != "" {
-				return allResults, allSpans, totalDuration, nil
+				return allResults, totalDuration, nil
 			}
 		}
 	}
 
-	return allResults, allSpans, totalDuration, nil
+	return allResults, totalDuration, nil
 }
 
 // splitScript splits script into its statements. With an error it returns the
@@ -157,100 +147,11 @@ func splitScript(instance *store.InstanceMessage, script string) ([]omnianalysis
 	return statements, nil
 }
 
-// ScriptSpans resolves the spans of a script without running it.
-func (e Env) ScriptSpans(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, script, schema string) ([]*omnianalysis.ResolvedSpan, error) {
+// ScriptAccesses resolves what the statements of a script access without
+// running it.
+func (e Env) ScriptAccesses(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, script, schema string) ([]StatementAccess, error) {
 	statements, _ := splitScript(instance, script)
-	return BuildSpans(ctx, e.Store, e.schemas.get, instance, database, statements, schema)
-}
-
-// RunStatements runs statements as one execution of originalStatement: it
-// checks access, refuses reads of sensitive columns, executes, and masks the
-// results. It syncs a database whose metadata a span misses and resolves the
-// spans again.
-func (e Env) RunStatements(
-	ctx context.Context,
-	user *store.UserMessage,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	driver db.Driver,
-	statements []omnianalysis.QuerySpanStatement,
-	originalStatement string,
-	queryContext db.QueryContext,
-	optionalAccessCheck AccessCheck,
-	multiStatement bool,
-) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
-	var qm *queryMasker
-	return e.executeStatements(ctx, user, instance, database, driver, statements, e.executionSpans(instance, database, statements, queryContext.Schema), originalStatement, queryContext, optionalAccessCheck, multiStatement, &qm)
-}
-
-// spanResolver resolves the spans of the statements one execution runs. fresh
-// asks for them again after a metadata sync.
-type spanResolver func(ctx context.Context, fresh bool) ([]*omnianalysis.ResolvedSpan, error)
-
-// executionSpans resolves statements that run as one execution.
-func (e Env) executionSpans(instance *store.InstanceMessage, database *store.DatabaseMessage, statements []omnianalysis.QuerySpanStatement, schema string) spanResolver {
-	return func(ctx context.Context, _ bool) ([]*omnianalysis.ResolvedSpan, error) {
-		return BuildSpans(ctx, e.Store, e.schemas.get, instance, database, statements, schema)
-	}
-}
-
-// scriptSpans resolves a script's statements together although each runs as an
-// execution of its own, since they run on one session: a statement that
-// switches the session's database or schema (USE, SET search_path) switches it
-// for the statements after it.
-type scriptSpans struct {
-	resolve    func(ctx context.Context, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.ResolvedSpan, error)
-	statements []omnianalysis.QuerySpanStatement
-	loaded     bool
-	// spans are the spans of the statements before the first one that cannot
-	// be resolved, whose error is err.
-	spans []*omnianalysis.ResolvedSpan
-	err   error
-}
-
-// statement resolves the script's i-th statement.
-func (s *scriptSpans) statement(i int) spanResolver {
-	return func(ctx context.Context, fresh bool) ([]*omnianalysis.ResolvedSpan, error) {
-		if !s.loaded || fresh {
-			s.load(ctx)
-		}
-		switch {
-		case i < len(s.spans):
-			return s.spans[i : i+1], nil
-		case s.err != nil:
-			return nil, s.err
-		default:
-			// An engine without a span resolver.
-			return nil, nil
-		}
-	}
-}
-
-// load resolves the script. Resolution stops at the first statement that
-// cannot be resolved, so a script that fails is resolved again up to that
-// statement, found by bisection: the statements before it still run, as they
-// did one by one.
-func (s *scriptSpans) load(ctx context.Context) {
-	s.loaded = true
-	if s.spans, s.err = s.resolve(ctx, s.statements); s.err == nil {
-		return
-	}
-	failing := sort.Search(len(s.statements), func(n int) bool {
-		_, err := s.resolve(ctx, s.statements[:n+1])
-		return err != nil
-	})
-	if failing == len(s.statements) {
-		// The script failed and none of its prefixes did: a lookup error that
-		// did not repeat. Report it for every statement.
-		s.spans = nil
-		return
-	}
-	var err error
-	if s.spans, err = s.resolve(ctx, s.statements[:failing]); err != nil {
-		s.spans, s.err = nil, err
-		return
-	}
-	_, s.err = s.resolve(ctx, s.statements[:failing+1])
+	return BuildAccesses(ctx, e.Store, e.schemas.get, instance, database, statements, schema)
 }
 
 func (e Env) maskingModes(ctx context.Context, instance *store.InstanceMessage, queryContext db.QueryContext) (columns, documents bool, err error) {
@@ -272,60 +173,87 @@ func (e Env) maskingModes(ctx context.Context, instance *store.InstanceMessage, 
 	return columns && licensed, documents && licensed, nil
 }
 
-func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, resolveSpans spanResolver, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, []*omnianalysis.ResolvedSpan, time.Duration, error) {
+// resultMasking is how the results of one execution are masked.
+type resultMasking struct {
+	columns, documents bool
+	lineage            lineage
+	docPlan            *documentMaskingPlan
+}
+
+// prepare checks the access of an execution's statements and readies the
+// masking of their results before they run, and sets on queryContext what the
+// driver must know of it. refusal is the reason masking does not let them run.
+func (e Env) prepare(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, run execution, queryContext *db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) (masking *resultMasking, refusal string, err error) {
 	// An explain request carries the bare statements the driver will wrap, so
-	// their spans name the databases the plan describes.
-	spans, err := resolveSpans(ctx, false)
+	// their access names the databases the plan describes.
+	var known lineage
+	if run.accesses != nil {
+		known.accesses, err = run.accesses(ctx, false)
+	} else if known.spans, err = run.spans(ctx, false); err == nil {
+		known.accesses = SpanAccesses(known.spans)
+	}
 	if err != nil {
-		return nil, nil, time.Duration(0), err
+		return nil, "", err
 	}
 	if optionalAccessCheck != nil {
 		// A smuggled write (EXPLAIN ANALYZE of a write) is refused earlier, in
 		// the Query handler, before it reaches execution.
-		if err := optionalAccessCheck(ctx, instance, database, user, spans, queryContext.Explain, statements, queryContext.Schema, multiStatement); err != nil {
-			return nil, nil, time.Duration(0), err
+		if err := optionalAccessCheck(ctx, instance, database, user, known.accesses, queryContext.Explain, statements, queryContext.Schema, multiStatement); err != nil {
+			return nil, "", err
 		}
 		slog.Debug("optional access check", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
 	}
-	columnMasking, documentMasking, err := e.maskingModes(ctx, instance, queryContext)
-	if err != nil {
-		return nil, nil, 0, err
+	masking = &resultMasking{}
+	if masking.columns, masking.documents, err = e.maskingModes(ctx, instance, *queryContext); err != nil {
+		return nil, "", err
 	}
-	maskingEnabled := columnMasking || documentMasking
-	queryContext.MaskingEnabled = columnMasking
+	if (masking.columns || masking.documents) && *qm == nil {
+		if *qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
+			return nil, "", connect.NewError(connect.CodeInternal, err.Error())
+		}
+	}
+	if masking.columns {
+		if run.accesses != nil {
+			if err := (*qm).resolveLineage(ctx, run, false, &known); err != nil {
+				return nil, "", err
+			}
+		}
+		// Columns a stale snapshot lacks can hide a condition from the predicate
+		// check, so sync before execution. The result is withheld if the
+		// columns stay unresolved. Permanently empty tables re-sync on every query
+		// until BYT-10074 adds throttling.
+		if unresolved := unresolvedColumnDatabases(known.spans, instance); len(unresolved) > 0 {
+			if err := e.syncDatabaseMetadata(ctx, instance, unresolved); err != nil {
+				return nil, "", err
+			}
+			(*qm).invalidateSchemas(unresolved)
+			if err := (*qm).resolveLineage(ctx, run, true, &known); err != nil {
+				return nil, "", err
+			}
+		}
+		if known.untraced {
+			if masking.columns, refusal, err = (*qm).withholdUntraced(ctx, instance, &known); err != nil || refusal != "" {
+				return nil, refusal, err
+			}
+		}
+	}
+	masking.lineage = known
+	queryContext.MaskingEnabled = masking.columns
+	if masking.columns || masking.documents {
+		if masking.docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, known.spans, queryContext.Container, masking.columns, masking.documents); err != nil || refusal != "" {
+			return nil, refusal, err
+		}
+	}
+	return masking, "", refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, *queryContext, known.accesses)
+}
 
-	var docPlan *documentMaskingPlan
-	if maskingEnabled {
-		if *qm == nil {
-			if *qm, err = newQueryMasker(ctx, e.Store, e.schemas.get); err != nil {
-				return nil, nil, time.Duration(0), connect.NewError(connect.CodeInternal, err.Error())
-			}
-		}
-		if columnMasking {
-			// Columns a stale snapshot lacks can hide a condition from the predicate
-			// check, so sync before execution. MaskResults refuses the result if the
-			// columns stay unresolved. Permanently empty tables re-sync on every query
-			// until BYT-10074 adds throttling.
-			if unresolved := unresolvedColumnDatabases(spans, instance); len(unresolved) > 0 {
-				if err := e.syncDatabaseMetadata(ctx, instance, unresolved); err != nil {
-					return nil, nil, time.Duration(0), err
-				}
-				(*qm).invalidateSchemas(unresolved)
-				if spans, err = resolveSpans(ctx, true); err != nil {
-					return nil, nil, time.Duration(0), err
-				}
-			}
-		}
-		var refusal string
-		if docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, spans, queryContext.Container, columnMasking, documentMasking); err != nil {
-			return nil, nil, time.Duration(0), err
-		}
-		if refusal != "" {
-			return refusedQueryResults(refusal, originalStatement), nil, time.Duration(0), nil
-		}
+func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, instance *store.InstanceMessage, database *store.DatabaseMessage, driver db.Driver, statements []omnianalysis.QuerySpanStatement, run execution, originalStatement string, queryContext db.QueryContext, optionalAccessCheck AccessCheck, multiStatement bool, qm **queryMasker) ([]*v1pb.QueryResult, time.Duration, error) {
+	masking, refusal, err := e.prepare(ctx, user, instance, database, driver, statements, run, &queryContext, optionalAccessCheck, multiStatement, qm)
+	if err != nil {
+		return nil, 0, err
 	}
-	if err := refuseLinkedReadsShadowedByPrivateLinks(ctx, driver, instance, queryContext, spans); err != nil {
-		return nil, nil, time.Duration(0), err
+	if refusal != "" {
+		return refusedQueryResults(refusal, originalStatement), 0, nil
 	}
 
 	slog.Debug("start execute with timeout", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName), slog.String("statement", originalStatement))
@@ -336,22 +264,23 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 		queryContext,
 	)
 	if queryErr != nil {
-		return nil, nil, duration, queryErr
+		return nil, duration, queryErr
 	}
 	slog.Debug("execute success", slog.String("instance", instance.ResourceID), slog.String("statement", originalStatement), slog.Duration("duration", duration))
 	if queryContext.Explain {
-		return results, nil, duration, nil
+		return results, duration, nil
 	}
 
 	// Each round reaches one more level of views over views, so resolve again
 	// until no span misses metadata or a round finds no database left to sync.
+	known := &masking.lineage
 	synced := make(map[string]bool)
 	for {
-		pending := notFoundSyncDatabases(spans, results, synced)
-		if columnMasking {
-			stale, err := (*qm).staleColumnSyncDatabases(ctx, instance, user, spans, results, synced)
+		pending := notFoundSyncDatabases(known.spans, results, synced)
+		if masking.columns {
+			stale, err := (*qm).staleColumnSyncDatabases(ctx, instance, user, known.spans, results, synced)
 			if err != nil {
-				return nil, nil, duration, err
+				return nil, duration, err
 			}
 			maps.Copy(pending, stale)
 		}
@@ -359,44 +288,53 @@ func (e Env) executeStatements(ctx context.Context, user *store.UserMessage, ins
 			break
 		}
 		if err := e.syncDatabaseMetadata(ctx, instance, pending); err != nil {
-			return nil, nil, duration, err
+			return nil, duration, err
 		}
 		for name := range pending {
 			synced[name] = true
 		}
 		(*qm).invalidateSchemas(pending)
 		slog.Debug("retry query after sync metadata", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		spans, err = resolveSpans(ctx, true)
-		if err != nil {
-			return nil, nil, time.Duration(0), err
+		if err := (*qm).resolveLineage(ctx, run, true, known); err != nil {
+			return nil, duration, err
+		}
+	}
+	if masking.columns && run.accesses != nil && known.cutUntraced() {
+		if masking.columns, refusal, err = (*qm).withholdUntraced(ctx, instance, known); err != nil {
+			return nil, duration, err
+		}
+		if refusal != "" {
+			return refusedQueryResults(refusal, originalStatement), duration, nil
 		}
 	}
 	// A table the first span did not find may surface a condition the
 	// pre-execution check could not see, or a field its document plan did not mask.
-	if len(synced) > 0 && maskingEnabled {
-		var refusal string
-		if docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, spans, queryContext.Container, columnMasking, documentMasking); err != nil {
-			return nil, nil, duration, err
+	if len(synced) > 0 && (masking.columns || masking.documents) {
+		if masking.docPlan, refusal, err = (*qm).check(ctx, instance, database, user, driver, known.spans, queryContext.Container, masking.columns, masking.documents); err != nil {
+			return nil, duration, err
 		}
 		if refusal != "" {
-			return refusedQueryResults(refusal, originalStatement), nil, duration, nil
+			return refusedQueryResults(refusal, originalStatement), duration, nil
 		}
 	}
 
-	if maskingEnabled {
-		slog.Debug("mask query results", slog.String("instance", instance.ResourceID), slog.String("database", database.DatabaseName))
-		if documentMasking {
-			if err := docPlan.maskResults(results); err != nil {
-				return nil, nil, duration, err
-			}
-		}
-		if columnMasking {
-			if err := (*qm).MaskResults(ctx, spans, results, instance, user); err != nil {
-				return nil, nil, duration, connect.NewError(connect.CodeInternal, err.Error())
-			}
+	if masking.documents {
+		if err := masking.docPlan.maskResults(results); err != nil {
+			return nil, duration, err
 		}
 	}
-	return results, spans, duration, nil
+	if masking.columns {
+		traced := results
+		if known.untraced {
+			(*qm).untraced = true
+			traced = results[:min(len(known.spans), len(results))]
+			known.maskUntraced(results)
+		}
+		if err := (*qm).MaskResults(ctx, known.spans, traced, instance, user); err != nil {
+			return nil, duration, connect.NewError(connect.CodeInternal, err.Error())
+		}
+	}
+	return results, duration, nil
 }
 
 // refusedQueryResults reports a refusal as the statement's error rather than
@@ -410,28 +348,11 @@ func getSchemaMetadata(engine storepb.Engine, dbMetadata *store.DatabaseMetadata
 	return dbMetadata.Schema(schema)
 }
 
-func replaceBackupTableWithSource(ctx context.Context, getSchema parser.GetDBSchemaFunc, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
-	engine := instance.Metadata.GetEngine()
-	if location, _ := engines.PriorBackup(engine); location == engines.BackupInDatabase && database.DatabaseName != engines.BackupDatabaseName(engine) {
-		return nil
-	}
-	dbMetadata, err := getSchema(ctx, &store.FindDBSchemaMessage{
-		Workspace:    common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:   database.InstanceID,
-		DatabaseName: database.DatabaseName,
-	})
-	if err != nil {
-		return err
-	}
-	schema := getSchemaMetadata(engine, dbMetadata)
-	if schema == nil {
-		return nil
-	}
-
-	for _, span := range spans {
-		remapBackupTableColumns(engine, span, schema)
-	}
-	return nil
+// holdsBackupTables reports whether databaseName can hold backup tables on
+// engine.
+func holdsBackupTables(engine storepb.Engine, databaseName string) bool {
+	location, _ := engines.PriorBackup(engine)
+	return location != engines.BackupInDatabase || databaseName == engines.BackupDatabaseName(engine)
 }
 
 // remapBackupTableColumns points the columns span reads from backup tables at
@@ -491,11 +412,11 @@ func backupSourceColumn(engine storepb.Engine, column omnianalysis.ColumnResourc
 // account and is exempt. Runs right before execution, so a link created by an earlier
 // statement of the same request is seen. A failed check refuses.
 // BYT-10239 replaces this with resolution from the executing session's own links.
-func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, instance *store.InstanceMessage, queryContext db.QueryContext, spans []*omnianalysis.ResolvedSpan) error {
+func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driver, instance *store.InstanceMessage, queryContext db.QueryContext, accesses []StatementAccess) error {
 	if _, ok := parser.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); !ok || queryContext.DataSourceType == storepb.DataSourceType_ADMIN {
 		return nil
 	}
-	linked := LinkedColumns(spans)
+	linked := LinkedColumns(accesses)
 	if len(linked) == 0 {
 		return nil
 	}
@@ -507,12 +428,12 @@ func refuseLinkedReadsShadowedByPrivateLinks(ctx context.Context, driver db.Driv
 	return privateLinkRefusal(ctx, linked, owns, err)
 }
 
-// LinkReads returns the tables span reads, named or behind a view. A refusal
+// LinkReads returns the tables a statement reads, named or behind a view. A refusal
 // that keeps masking on the instance a link reaches holds wherever the link is
 // read, as a view over a link still returns the rows the link reaches.
-func LinkReads(span *omnianalysis.ResolvedSpan) omnianalysis.ColumnSet {
-	reads := make(omnianalysis.ColumnSet, len(span.SourceColumns)+len(span.TablesBehindViews))
-	for _, tables := range []omnianalysis.ColumnSet{span.SourceColumns, span.TablesBehindViews} {
+func LinkReads(access omnianalysis.StatementAccess) omnianalysis.ColumnSet {
+	reads := make(omnianalysis.ColumnSet, len(access.Tables)+len(access.TablesBehindViews))
+	for _, tables := range []omnianalysis.ColumnSet{access.Tables, access.TablesBehindViews} {
 		for column := range tables {
 			reads[column] = true
 		}
@@ -521,13 +442,10 @@ func LinkReads(span *omnianalysis.ResolvedSpan) omnianalysis.ColumnSet {
 }
 
 // LinkedColumns lists the columns reached through a resolved database link, in a stable order.
-func LinkedColumns(spans []*omnianalysis.ResolvedSpan) []omnianalysis.ColumnResource {
+func LinkedColumns(accesses []StatementAccess) []omnianalysis.ColumnResource {
 	var linked []omnianalysis.ColumnResource
-	for _, span := range spans {
-		if span == nil {
-			continue
-		}
-		for column := range LinkReads(span) {
+	for _, access := range accesses {
+		for column := range LinkReads(access.StatementAccess) {
 			if column.Instance != "" {
 				linked = append(linked, column)
 			}
@@ -568,28 +486,6 @@ func isBackupTable(engine storepb.Engine, column omnianalysis.ColumnResource) bo
 	// getSchemaMetadata reads backup comments from the backup database's
 	// schema only.
 	return column.Database == engines.BackupDatabaseName(engine) && (schema == "" || column.Schema == "" || strings.EqualFold(column.Schema, schema))
-}
-
-// BuildSpans resolves the spans of statements for access checks and masking.
-func BuildSpans(
-	ctx context.Context,
-	stores *store.Store,
-	getSchema parser.GetDBSchemaFunc,
-	instance *store.InstanceMessage,
-	database *store.DatabaseMessage,
-	statements []omnianalysis.QuerySpanStatement,
-	schema string,
-) ([]*omnianalysis.ResolvedSpan, error) {
-	spans, err := parser.GetQuerySpan(ctx, instance.Metadata.GetEngine(), parser.SpanRequest(stores, getSchema, instance, database.DatabaseName, schema), statements)
-	if err != nil {
-		return nil, explainUnsynced(ctx, stores, database, err)
-	}
-	// After replacing backup table with source, we can apply the original access check and mask sensitive data for backup table.
-	// If err != nil, this function will return the original spans.
-	if err := replaceBackupTableWithSource(ctx, getSchema, instance, database, spans); err != nil {
-		slog.Debug("failed to replace backup table with source", log.BBError(err))
-	}
-	return spans, nil
 }
 
 // notFoundSyncDatabases returns the databases not in synced that a span missing
