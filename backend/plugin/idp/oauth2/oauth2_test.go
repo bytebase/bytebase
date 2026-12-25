@@ -314,6 +314,12 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			wantLog: "invalid_grant",
 		},
 		{
+			name:    "token endpoint fails with a description but no OAuth2 error",
+			token:   respond(http.StatusBadRequest, "application/json", `{"error_description":"secret-body"}`),
+			wantErr: "status 400",
+			wantLog: "status 400",
+		},
+		{
 			name:    "access token is not a string",
 			token:   respond(http.StatusOK, "application/x-www-form-urlencoded", "access_token="+numericToken+"&refresh_token=secret-refresh"),
 			wantErr: `missing "access_token"`,

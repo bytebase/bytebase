@@ -130,12 +130,12 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 
 	// Try to fetch UserInfo to get additional/updated claims
 	// But if it fails, we can still proceed with ID token claims
-	userInfoClient := &http.Client{Transport: errorBodyRemover{p.client.Transport}}
-	rawUserInfo, err := p.provider.UserInfo(context.WithValue(ctx, oauth2.HTTPClient, userInfoClient), oauth2.StaticTokenSource(token))
+	recorder := &statusRecorder{RoundTripper: p.client.Transport}
+	rawUserInfo, err := p.provider.UserInfo(context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: recorder}), oauth2.StaticTokenSource(token))
 	if err != nil {
-		if strings.HasPrefix(err.Error(), "oidc: failed to decode userinfo") {
-			// go-oidc's error can quote a claim value.
-			err = errors.New("failed to decode user info")
+		if recorder.status != 0 {
+			// Once there is a response, go-oidc's error can quote it.
+			err = errors.Errorf("cannot use the user info response with status %d", recorder.status)
 		}
 		// Log as warning, not error, since we can proceed with ID token claims
 		slog.Warn("Failed to fetch UserInfo endpoint, using ID token claims only",
@@ -203,19 +203,18 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	return userInfo, claims, nil
 }
 
-// errorBodyRemover empties the body of every response that is not 200, because
-// go-oidc puts that body in the error it returns.
-type errorBodyRemover struct {
+// statusRecorder keeps the status of the last response, or 0 before the first.
+type statusRecorder struct {
 	http.RoundTripper
+	status int
 }
 
-func (r errorBodyRemover) RoundTrip(req *http.Request) (*http.Response, error) {
+func (r *statusRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := r.RoundTripper.RoundTrip(req)
-	if err != nil || resp.StatusCode == http.StatusOK {
-		return resp, err
+	if err != nil {
+		return nil, err
 	}
-	_ = resp.Body.Close()
-	resp.Body = http.NoBody
+	r.status = resp.StatusCode
 	return resp, nil
 }
 

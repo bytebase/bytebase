@@ -25,6 +25,9 @@ func ExchangeError(err error, secrets ...string) error {
 		return err
 	}
 	message := fmt.Sprintf("token endpoint returned status %d", retrieveErr.Response.StatusCode)
+	if retrieveErr.ErrorCode == "" {
+		return errors.New(message)
+	}
 	for _, detail := range []string{retrieveErr.ErrorCode, retrieveErr.ErrorDescription} {
 		if detail == "" {
 			continue

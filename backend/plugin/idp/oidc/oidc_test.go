@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -447,6 +449,7 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 	}{
 		{"token endpoint fails without an OAuth2 error", "text/html", "secret-body secret-code secret-client", "status 502"},
 		{"token endpoint fails with an OAuth2 error", "application/json", `{"error":"invalid_grant","error_description":"code secret-code of secret-client expired","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`, `status 502 "invalid_grant" "code [redacted] of [redacted] expired"`},
+		{"token endpoint fails with a description but no OAuth2 error", "application/json", `{"error_description":"secret-body"}`, "status 502"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -470,14 +473,16 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 	}
 
 	for _, test := range []struct {
-		name, body string
-		status     int
-		wantLogs   []string
+		name, contentType, body string
+		status                  int
+		wantLogs                []string
 	}{
-		{"user info status is not OK", "secret-body test-access-token " + userEmail, http.StatusForbidden, []string{"403 Forbidden"}},
-		{"user info is not JSON", "<html>secret-body " + userEmail, http.StatusOK, []string{"failed to decode user info"}},
-		{"user info has a claim of the wrong type", `{"sub":"123456789","email_verified":"` + userEmail + `"}`, http.StatusOK, []string{"failed to decode user info"}},
-		{"sign-in succeeds", `{"sub":"123456789","email":"` + userEmail + `","groups":["secret-group"]}`, http.StatusOK, []string{`"email"`, `"count":1`}},
+		{"user info status is not OK", "text/plain", "secret-body test-access-token " + userEmail, http.StatusForbidden, []string{"status 403"}},
+		{"user info request gets no response", "", "", 0, []string{"no response"}},
+		{"user info is not JSON", "application/json", "<html>secret-body " + userEmail, http.StatusOK, []string{"status 200"}},
+		{"user info has a claim of the wrong type", "application/json", `{"sub":"123456789","email_verified":"` + userEmail + `"}`, http.StatusOK, []string{"status 200"}},
+		{"signed user info is malformed", "application/jwt", base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"key","jwk":{"kty":"secret-type"}}`)) + ".e30.c2ln", http.StatusOK, []string{"status 200"}},
+		{"sign-in succeeds", "application/json", `{"sub":"123456789","email":"` + userEmail + `","groups":["secret-group"]}`, http.StatusOK, []string{`"email"`, `"count":1`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -487,7 +492,7 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			require.NoError(t, err)
 			token, err := p.ExchangeToken(t.Context(), "https://example.com/oidc/callback", "test-code")
 			require.NoError(t, err)
-			p.client.Transport = userInfoResponse{p.client.Transport, test.status, test.body}
+			p.client.Transport = userInfoResponse{p.client.Transport, test.contentType, test.status, test.body}
 			userInfo, _, err := p.UserInfo(t.Context(), token, "")
 			require.NoError(t, err)
 			require.Equal(t, "123456789", userInfo.Identifier)
@@ -506,16 +511,20 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 // userInfoResponse answers the user info request in place of the issuer.
 type userInfoResponse struct {
 	http.RoundTripper
-	status int
-	body   string
+	contentType string
+	status      int
+	body        string
 }
 
 func (r userInfoResponse) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Path != "/oauth2/userinfo" {
 		return r.RoundTripper.RoundTrip(req)
 	}
+	if r.status == 0 {
+		return nil, errors.New("no response")
+	}
 	recorder := httptest.NewRecorder()
-	recorder.Header().Set("Content-Type", "application/json")
+	recorder.Header().Set("Content-Type", r.contentType)
 	recorder.WriteHeader(r.status)
 	_, _ = recorder.WriteString(r.body)
 	return recorder.Result(), nil
