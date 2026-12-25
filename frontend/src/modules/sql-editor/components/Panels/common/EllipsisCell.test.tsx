@@ -68,7 +68,7 @@ describe("EllipsisCell", () => {
     unmount();
   });
 
-  test("mounts overflowing tooltip on the overlay surface layer", () => {
+  test("mounts overflowing tooltip on the overlay surface layer", async () => {
     const { container, unmount } = renderIntoContainer(
       <EllipsisCell content="very long cell content" />
     );
@@ -78,14 +78,14 @@ describe("EllipsisCell", () => {
       scrollWidth: { configurable: true, value: 160 },
     });
 
-    act(() => {
-      span.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    await act(async () => {
+      span.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     });
 
     const overlayRoot = document.getElementById(LAYER_ROOT_ID.overlay);
     const tooltip = overlayRoot?.querySelector("[role='tooltip']");
-    expect(tooltip).toBeInstanceOf(HTMLSpanElement);
-    expect(tooltip?.className).toContain(LAYER_SURFACE_CLASS);
+    expect(tooltip).toHaveTextContent("very long cell content");
+    expect(tooltip?.closest(`.${LAYER_SURFACE_CLASS}`)).not.toBeNull();
     unmount();
   });
 });

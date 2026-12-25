@@ -1,15 +1,9 @@
-import {
-  CircleAlert,
-  CircleCheck,
-  CircleHelp,
-  Eye,
-  EyeOff,
-} from "lucide-react";
+import { CircleAlert, CircleCheck, Eye, EyeOff } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { Input } from "@/components/ui/input";
-import { Tooltip } from "@/components/ui/tooltip";
 import type { WorkspaceProfileSetting_PasswordRestriction } from "@/types/proto-es/v1/setting_service_pb";
 
 interface PasswordCheck {
@@ -144,7 +138,8 @@ export function UserPasswordSection({
             }`}
           >
             {t("settings.profile.password-hint")}
-            <Tooltip
+            <HelpTooltip
+              label={t("settings.profile.password-hint")}
               content={
                 <ul className="list-disc">
                   {passwordChecks.map((check, i) => (
@@ -159,9 +154,7 @@ export function UserPasswordSection({
                   ))}
                 </ul>
               }
-            >
-              <CircleHelp className="w-4" />
-            </Tooltip>
+            />
           </span>
         </div>
         <div className="w-full flex flex-col gap-y-1">

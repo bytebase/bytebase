@@ -301,6 +301,44 @@ Keep the specific [Copy](#copy-controls), [Agent](#agent-controls) and
   connections, and batch targets. Blank worksheets MUST NOT create remote
   saved queries until normal autosave has SQL content to save.
 
+## Tooltips
+
+Use [`Tooltip` or `BlockTooltip`](../../frontend/src/components/ui/tooltip.tsx)
+for short, supplementary text. A tooltip MUST NOT contain links, buttons or
+other interactive content. Keep validation, essential status and instructions
+needed to proceed visible without opening an overlay.
+
+- **Commands.** Attach the tooltip to the [named control](#buttons-and-icon-buttons)
+  itself. Show it on hover and keyboard focus. Don't add a second tab stop or
+  intercept the first tap to show a hint. A tooltip never supplies the only
+  accessible name.
+- **Help.** Use a named, focusable trigger for supplementary help, not a bare
+  SVG. Associate the explanation with its trigger. If people need to tap to
+  inspect details, follow a link or interact with the content, use a
+  [Popover](../../frontend/src/components/ui/popover.tsx) instead. Keep its
+  trigger separate from neighboring controls and their labels. Open on click,
+  tap, Enter or Space. Keep the content open as focus enters it. Escape closes
+  it and restores focus to the trigger. Dismiss on outside interaction.
+- **Clipped text.** When the tooltip repeats a value, show it only if the
+  rendered text overflows. Recheck after resizing or changing the value.
+  Prefer wrapping or an existing detail view on touch screens. Reuse an
+  existing focus target for keyboard access. If there's no other way to read
+  the full value, make only the clipped text focusable, not every table cell.
+- **Disabled actions.** If a missing prerequisite blocks the next step, put
+  the reason outside the disabled control and associate it with the control.
+  Show a separate, reachable recovery link only when the user can act.
+  Don't rely on a disabled button or its wrapper to receive focus.
+- **Dismissal and placement.** Escape dismisses a tooltip without moving
+  focus or closing the parent surface. Allow the pointer to enter the text.
+  Close when neither hover nor focus remains. Keep the hint in the viewport,
+  wrap long identifiers and avoid covering the trigger. Use the owning layer,
+  including [`AgentTooltip`](../../frontend/src/modules/agent/components/ui/AgentTooltip.tsx)
+  inside Agent. Keep the shared 4px corners and no shadow.
+
+Compare the [tooltip mockups](../design/product-ui-redesign.md#tooltip) at
+1440px and 390px. Check mouse, keyboard and touch, long translations, and
+contrast in the active theme, including SQL Editor.
+
 ## Copy Controls
 
 Determine the owning interaction group first: inline hint, toolbar, field, or

@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
 import {
   FormCharacterCount,
   FormError,
@@ -46,7 +47,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { BlockTooltip } from "@/components/ui/tooltip";
 import {
   WorkspacePageInfo,
   WorkspacePageLayout,
@@ -899,13 +899,13 @@ export function RolesPage() {
       {/* Roles Table */}
       {ready ? (
         <div className="border rounded-sm overflow-hidden">
-          <Table className="table-fixed">
-            <colgroup>
+          <Table className="table-fixed max-sm:block">
+            <colgroup className="max-sm:hidden">
               <col className="w-1/3" />
               <col />
               <col className="w-24" />
             </colgroup>
-            <TableHeader>
+            <TableHeader className="max-sm:sr-only">
               <TableRow className="bg-control-bg">
                 <TableHead className="whitespace-nowrap">
                   {t("role.title")}
@@ -916,30 +916,32 @@ export function RolesPage() {
                 <TableHead className="text-right whitespace-nowrap" />
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="max-sm:block">
               {filteredRoleList.map((role) => (
-                <TableRow key={role.name}>
-                  <TableCell className="whitespace-nowrap">
-                    <span>{displayRoleTitleFromList(role.name, roleList)}</span>
-                    {!isCustomRole(role.name) && (
-                      <Badge variant="secondary" className="ml-2 text-xs">
-                        {t("common.system")}
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-control-light overflow-hidden">
-                    <BlockTooltip
-                      content={displayRoleDescriptionFromList(
-                        role.name,
-                        roleList
-                      )}
-                    >
-                      <span className="block truncate">
-                        {displayRoleDescriptionFromList(role.name, roleList)}
+                <TableRow
+                  key={role.name}
+                  className="max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto]"
+                >
+                  <TableCell className="max-sm:pb-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
+                      <span>
+                        {displayRoleTitleFromList(role.name, roleList)}
                       </span>
-                    </BlockTooltip>
+                      {!isCustomRole(role.name) && (
+                        <Badge>{t("common.system")}</Badge>
+                      )}
+                    </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="text-control-light overflow-hidden max-sm:col-span-full max-sm:row-start-2 max-sm:pt-0">
+                    <EllipsisText
+                      className="max-sm:whitespace-normal max-sm:wrap-anywhere"
+                      text={
+                        displayRoleDescriptionFromList(role.name, roleList) ??
+                        ""
+                      }
+                    />
+                  </TableCell>
+                  <TableCell className="max-sm:col-start-2 max-sm:row-start-1 max-sm:pb-1 max-sm:pl-0">
                     {isCustomRole(role.name) && (
                       <div className="flex justify-end gap-x-2">
                         {canDelete && (

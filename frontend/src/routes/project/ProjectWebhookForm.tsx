@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FormField } from "@/components/ui/form";
+import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -36,7 +37,6 @@ import {
 } from "@/components/ui/select";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip } from "@/components/ui/tooltip";
 import { WebhookTypeIcon } from "@/components/WebhookTypeIcon";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -545,13 +545,13 @@ export function ProjectWebhookForm({
                     </label>
                     {webhookSupportDirectMessage &&
                       item.supportDirectMessage && (
-                        <Tooltip
+                        <HelpTooltip
+                          label={item.title}
+                          icon={Info}
                           content={t(
                             "project.webhook.activity-support-direct-message"
                           )}
-                        >
-                          <Info className="size-4 text-control-light" />
-                        </Tooltip>
+                        />
                       )}
                   </div>
                   <div className="text-sm text-control-light ml-6">

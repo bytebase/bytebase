@@ -19,8 +19,18 @@ export function PlanReviewSectionHeader({ issue }: { issue: Issue }) {
           {t("issue.approval-flow.self")}
         </h3>
         {issue.approvalTemplate?.title?.trim() && (
-          <Tooltip content={issue.approvalTemplate.title.trim()}>
-            <Info className="size-3.5 text-control-light" />
+          <Tooltip
+            content={issue.approvalTemplate.title.trim()}
+            render={
+              <span
+                role="img"
+                aria-label={issue.approvalTemplate.title.trim()}
+                tabIndex={0}
+                className="inline-flex cursor-help rounded-xs focus-visible:ring-2 focus-visible:ring-indicator"
+              />
+            }
+          >
+            <Info aria-hidden="true" className="size-3.5 text-control-light" />
           </Tooltip>
         )}
       </div>

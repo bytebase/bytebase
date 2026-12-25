@@ -4514,7 +4514,7 @@
         },
         "n-members": "{{n}} 人のメンバー",
         "self": "グループ",
-        "workspace-domain-required": "まずワークスペースドメインを設定してください。"
+        "workspace-domain-required": "グループを作成するには、ワークスペースのドメインを設定してください。"
       },
       "inactive-users": "非アクティブユーザー",
       "invite-email-hint": "新しいメンバーに招待メールが送信されます。",

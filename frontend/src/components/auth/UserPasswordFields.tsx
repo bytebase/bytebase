@@ -1,15 +1,9 @@
-import {
-  CircleAlert,
-  CircleCheck,
-  CircleHelp,
-  Eye,
-  EyeOff,
-} from "lucide-react";
+import { CircleAlert, CircleCheck, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { Input } from "@/components/ui/input";
-import { Tooltip } from "@/components/ui/tooltip";
 import type { WorkspaceProfileSetting_PasswordRestriction } from "@/types/proto-es/v1/setting_service_pb";
 import {
   computePasswordValidation,
@@ -80,9 +74,10 @@ export function UserPasswordFields(props: Props) {
           }`}
         >
           {t("settings.profile.password-hint")}
-          <Tooltip content={restrictionList}>
-            <CircleHelp className="w-4" />
-          </Tooltip>
+          <HelpTooltip
+            label={t("settings.profile.password-hint")}
+            content={restrictionList}
+          />
         </span>
         <div className="w-full flex flex-col gap-y-1">
           <div className="mt-1 relative flex flex-row items-center">
