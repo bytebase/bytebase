@@ -73,13 +73,14 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURL, code 
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, p.client)
 	token, err := conf.Exchange(ctx, code)
 	if err != nil {
-		slog.Error("Failed to exchange access token", slog.String("code", code), log.BBError(err))
+		err = idp.ExchangeError(err)
+		slog.Error("Failed to exchange access token", log.BBError(err))
 		return "", errors.Wrap(err, "failed to exchange access token")
 	}
 
 	accessToken, ok := token.Extra("access_token").(string)
 	if !ok {
-		slog.Error(`Missing "access_token" from authorization response`, slog.String("code", code), slog.Any("token", token))
+		slog.Error(`Missing "access_token" from authorization response`)
 		return "", errors.New(`missing "access_token" from authorization response`)
 	}
 
@@ -95,27 +96,27 @@ func (p *IdentityProvider) UserInfo(token string) (*storepb.IdentityProviderUser
 	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", token))
 	resp, err := p.client.Do(req)
 	if err != nil {
-		slog.Error("Failed to get user information", slog.String("token", token), log.BBError(err))
+		slog.Error("Failed to get user information", log.BBError(err))
 		return nil, nil, errors.Wrap(err, "failed to get user information")
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		slog.Error("Failed to read response body", slog.String("token", token), log.BBError(err))
+		slog.Error("Failed to read response body", log.BBError(err))
 		return nil, nil, errors.Wrap(err, "failed to read response body")
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		slog.Error("Unexpected status code from user info endpoint", slog.Int("status", resp.StatusCode), slog.String("body", string(body)))
+		slog.Error("Unexpected status code from user info endpoint", slog.Int("status", resp.StatusCode))
 		return nil, nil, errors.Errorf("user info request failed with status %d", resp.StatusCode)
 	}
 
 	var claims map[string]any
 	if err := json.Unmarshal(body, &claims); err != nil {
-		slog.Error("Failed to unmarshal response body", slog.String("token", token), slog.String("body", string(body)), log.BBError(err))
+		slog.Error("Failed to unmarshal response body", log.BBError(err))
 		return nil, nil, errors.Wrap(err, "failed to unmarshal response body")
 	}
-	slog.Debug("User info", slog.Any("claims", claims))
+	slog.Debug("User info", slog.Any("claims", idp.ClaimNames(claims)))
 
 	userInfo := &storepb.IdentityProviderUserInfo{}
 	if v, ok := idp.GetValueWithKey(claims, p.config.FieldMapping.Identifier).(string); ok {

@@ -1,11 +1,14 @@
 package oidc
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -419,4 +422,96 @@ func TestGetOpenIDConfigration(t *testing.T) {
 			assert.Equal(t, test.response, response)
 		})
 	}
+}
+
+func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
+	const userEmail = "private@example.com"
+	config := func(issuer string) *storepb.OIDCIdentityProviderConfig {
+		return &storepb.OIDCIdentityProviderConfig{
+			Issuer:       issuer,
+			ClientId:     "test-client-id",
+			ClientSecret: "secret-client",
+			FieldMapping: &storepb.FieldMapping{Identifier: "sub", Groups: "groups"},
+		}
+	}
+	captureLogs := func(t *testing.T) *bytes.Buffer {
+		var logs bytes.Buffer
+		previous := slog.Default()
+		t.Cleanup(func() { slog.SetDefault(previous) })
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		return &logs
+	}
+
+	for _, test := range []struct {
+		name, contentType, body, wantErr string
+	}{
+		{"token endpoint fails without an OAuth2 error", "text/html", "secret-body secret-code secret-client", "502 Bad Gateway"},
+		{"token endpoint fails with an OAuth2 error", "application/json", `{"error":"invalid_grant","error_description":"code expired","hint":"secret-body"}`, `"invalid_grant" "code expired"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			mux := http.NewServeMux()
+			s := httptest.NewServer(mux)
+			defer s.Close()
+			mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"issuer": s.URL, "token_endpoint": s.URL + "/token"})
+			})
+			mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", test.contentType)
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = io.WriteString(w, test.body)
+			})
+			p, err := NewIdentityProvider(t.Context(), config(s.URL))
+			require.NoError(t, err)
+			_, err = p.ExchangeToken(t.Context(), "https://example.com/oidc/callback", "secret-code")
+			require.ErrorContains(t, err, test.wantErr)
+			require.NotContains(t, fmt.Sprintf("%+v", err)+logs.String(), "secret-")
+		})
+	}
+
+	for _, test := range []struct {
+		name, body string
+		status     int
+		wantLog    string
+	}{
+		{"user info status is not OK", "secret-body test-access-token " + userEmail, http.StatusForbidden, "403 Forbidden"},
+		{"user info is not JSON", "<html>secret-body " + userEmail, http.StatusOK, "invalid character '<'"},
+		{"sign-in succeeds", `{"sub":"123456789","email":"` + userEmail + `","groups":["secret-group"]}`, http.StatusOK, `"email"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			issuer := newMockServer(t, false, nil)
+			defer issuer.Close()
+			p, err := NewIdentityProvider(t.Context(), config(issuer.URL))
+			require.NoError(t, err)
+			token, err := p.ExchangeToken(t.Context(), "https://example.com/oidc/callback", "test-code")
+			require.NoError(t, err)
+			p.client.Transport = userInfoResponse{p.client.Transport, test.status, test.body}
+			userInfo, _, err := p.UserInfo(t.Context(), token, "")
+			require.NoError(t, err)
+			require.Equal(t, "123456789", userInfo.Identifier)
+			require.Contains(t, logs.String(), test.wantLog)
+			for _, private := range []string{"secret-", "test-access-token", userEmail, "123456789"} {
+				require.NotContains(t, logs.String(), private)
+			}
+		})
+	}
+}
+
+// userInfoResponse answers the user info request in place of the issuer.
+type userInfoResponse struct {
+	http.RoundTripper
+	status int
+	body   string
+}
+
+func (r userInfoResponse) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path != "/oauth2/userinfo" {
+		return r.RoundTripper.RoundTrip(req)
+	}
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", "application/json")
+	recorder.WriteHeader(r.status)
+	_, _ = recorder.WriteString(r.body)
+	return recorder.Result(), nil
 }
