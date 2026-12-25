@@ -478,7 +478,14 @@ func (s *UserService) DeleteUser(ctx context.Context, request *v1pb.DeleteUserRe
 		return nil, connect.NewError(connect.CodeInvalidArgument, "workspace must have at least one admin")
 	}
 
-	if _, err := s.store.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, s.profile.SaaS); err != nil {
+	patch := &store.UpdateUserMessage{}
+	if mcpSession(ctx) {
+		patch.KeepAdminIn = common.GetWorkspaceIDFromContext(ctx)
+	}
+	if _, err := s.store.DeactivateUser(ctx, user, patch, s.profile.SaaS); err != nil {
+		if errors.Is(err, store.ErrNoAdminLeft) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
+		}
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return &emptypb.Empty{}, nil

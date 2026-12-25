@@ -68,11 +68,10 @@ func TestMCPGateServesAndRefusesByClass(t *testing.T) {
 	a.Equal(http.StatusOK, sheet.Status, "a read-write session must reach a WRITE method: %s", sheet.Error)
 
 	// EXCLUDED: refused whatever the ceiling, with the reason the annotation
-	// records — this one is workspace administration, which no mode this phase
-	// ships covers.
-	excluded := callAPIOnSession(ctx, t, session, "UserService/ListUsers", map[string]any{})
+	// records.
+	excluded := callAPIOnSession(ctx, t, session, "SubscriptionService/CancelPurchase", map[string]any{})
 	a.Equal(http.StatusForbidden, excluded.Status)
-	a.Contains(excluded.Error, "administers the workspace")
+	a.Contains(excluded.Error, "no MCP mode serves billing")
 	a.Contains(excluded.Error, "Bytebase console", "the denial must name where the human can do it instead")
 
 	// FORBIDDEN: refused with a different recorded reason, so the two classes
@@ -82,7 +81,7 @@ func TestMCPGateServesAndRefusesByClass(t *testing.T) {
 	a.Contains(forbidden.Error, "ends the human's own login session")
 
 	// A gate refusal is streamed, never stored; the served CreateSheet is stored.
-	a.Empty(mcpAuditRows(ctx, t, ctl, workspaceName, "/bytebase.v1.UserService/ListUsers"),
+	a.Empty(mcpAuditRows(ctx, t, ctl, workspaceName, "/bytebase.v1.SubscriptionService/CancelPurchase"),
 		"a gate refusal is never stored")
 	a.Len(mcpAuditRows(ctx, t, ctl, projectName, "/bytebase.v1.SheetService/CreateSheet"), 1,
 		"a served, audited MCP call is stored")
@@ -111,47 +110,57 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 
 	// The client confirms every decision it is asked about.
 	var asked atomic.Int32
+	var shown atomic.Value
 	session := openMCPSessionWithOptions(ctx, t, ctl, ctl.authInterceptor.token, &mcp.ClientOptions{
-		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
 			asked.Add(1)
+			shown.Store(req.Params.Message)
 			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"choice": "apply"}}, nil
 		},
 	})
 	defer session.Close()
 
-	grant := callAPIOnSession(ctx, t, session, "IssueService/CreateIssue", map[string]any{
-		"parent": projectName,
-		"issue": map[string]any{
-			"type":  "ROLE_GRANT",
-			"title": "grant me project owner",
-			"roleGrant": map[string]any{
-				"role": "roles/projectOwner",
-				"user": "users/demo@example.com",
-			},
-		},
-	})
-	a.Equal(http.StatusForbidden, grant.Status)
-	a.Contains(grant.Error, "ROLE_GRANT", "the denial must name the issue type it refused")
-	a.Contains(grant.Error, "whatever the approval rules say", "the denial must not read as if an approval rule would lift it")
-	a.Contains(grant.Error, "request_access_grant", "the denial must name the way to run a statement")
+	roleRequest := func(title string) map[string]any {
+		return map[string]any{
+			"type": "ROLE_GRANT", "title": title,
+			"roleGrant": map[string]any{"role": "roles/sqlEditorUser", "user": "users/demo@example.com", "expiration": "86400s"},
+		}
+	}
+	off := callAPIOnSession(ctx, t, session, "IssueService/CreateIssue", map[string]any{"parent": projectName, "issue": roleRequest("before the project allows it")})
+	a.Contains(off.Error, "role requests are off")
+	a.NoError(ctl.allowRequestRole(ctx, projectName))
+	upsertIssue := roleRequest("grant me a role in an update")
+	upsertIssue["name"] = projectName + "/issues/999999"
+	roleRequests := func() []*v1pb.Issue {
+		list, err := ctl.issueServiceClient.ListIssues(ctx, &v1pb.ListIssuesRequest{Parent: projectName, Filter: `type == "ROLE_GRANT"`})
+		a.NoError(err)
+		return list.Issues
+	}
+	defaultRules := snapshotWorkspaceApproval(ctx, t, ctl)
+	writeWorkspaceApproval(ctx, t, ctl, &v1pb.WorkspaceApprovalSetting{})
+	for i, tc := range []struct {
+		operation string
+		body      map[string]any
+	}{
+		{"IssueService/CreateIssue", map[string]any{"parent": projectName, "issue": roleRequest("grant me a role")}},
+		{"IssueService/UpdateIssue", map[string]any{"issue": upsertIssue, "updateMask": "title", "allowMissing": true}},
+	} {
+		refused := callAPIOnSession(ctx, t, session, tc.operation, tc.body)
+		a.Equal(http.StatusBadRequest, refused.Status, tc.operation)
+		a.Contains(refused.Error, "administer_workspace", tc.operation)
+		a.Len(roleRequests(), i, "%s: a refused request leaves no issue", tc.operation)
 
-	upsert := callAPIOnSession(ctx, t, session, "IssueService/UpdateIssue", map[string]any{
-		"issue": map[string]any{
-			"name":  projectName + "/issues/999999",
-			"title": "grant me project owner",
-			"type":  "ROLE_GRANT",
-			"roleGrant": map[string]any{
-				"role": "roles/projectOwner",
-				"user": "users/demo@example.com",
-			},
-		},
-		"updateMask":   "title",
-		"allowMissing": true,
-	})
-	a.Equal(http.StatusForbidden, upsert.Status,
-		"allow_missing on a missing issue is a creation, and the guard must reach it: %s", upsert.Error)
-	a.Contains(upsert.Error, "may not create this issue")
-	a.Contains(upsert.Error, "ROLE_GRANT", "the denial must name the issue type it refused")
+		failed, granted := callToolOnSession(ctx, t, session, "administer_workspace", map[string]any{"operationId": tc.operation, "body": tc.body})
+		a.False(failed, granted)
+		a.Equal("Request role \"sqlEditorUser\" in project \"mcp-grant-issue\", as demo@example.com?\n"+
+			"It will be granted without approval. It ends after 1 day.\n"+
+			"SQL Editor lets them change data without approval in any environment.\n"+
+			"2 more changes are listed under the choice.", shown.Load(), tc.operation)
+		filed := roleRequests()
+		a.Len(filed, i+1, tc.operation)
+		a.Equal(v1pb.IssueStatus_DONE, filed[0].Status, tc.operation)
+	}
+	writeWorkspaceApproval(ctx, t, ctl, defaultRules)
 
 	// The same upsert for the type an agent is allowed to create reaches the
 	// handler, which then asks for the plan it has no way to do without. The
@@ -275,7 +284,7 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 		"name": pending.Name,
 	})
 	a.Equal(http.StatusForbidden, activate.Status)
-	a.Contains(activate.Error, "approv", "refused as an approval decision, not as workspace administration")
+	a.Contains(activate.Error, "carries no such confirmation")
 	still, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
 	a.Equal(v1pb.AccessGrant_PENDING, still.Status)
@@ -309,7 +318,7 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	approved, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
 	a.Equal(v1pb.AccessGrant_ACTIVE, approved.Status)
-	a.Equal(int32(3), asked.Load(), "turning just-in-time access on and each decision ask the user once")
+	a.Equal(int32(5), asked.Load(), "each role request, turning just-in-time access on and each decision ask the user once")
 
 	// Once the work is done, the session revokes the grant it was given.
 	revoked := callAPIOnSession(ctx, t, session, "AccessGrantService/RevokeAccessGrant", map[string]any{"name": pending.Name})
@@ -317,6 +326,16 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	after, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
 	a.Equal(v1pb.AccessGrant_REVOKED, after.Status)
+
+	// The request was approved, so the user can have the grant back.
+	notReactivated, reactivated := callToolOnSession(ctx, t, session, "administer_workspace", map[string]any{
+		"operationId": "AccessGrantService/ActivateAccessGrant", "body": map[string]any{"name": pending.Name},
+	})
+	a.False(notReactivated, reactivated)
+	a.Contains(shown.Load(), "Reactivate an access grant")
+	after, err = ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
+	a.NoError(err)
+	a.Equal(v1pb.AccessGrant_ACTIVE, after.Status)
 
 	consoleRequest := func() *v1pb.AccessGrant {
 		granted, err := consoleCreate()
@@ -352,13 +371,23 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 		a.NoError(err, tc.name)
 		grantsBefore, issuesBefore := rowCounts()
 		refused := callAPIOnSession(ctx, t, session, "AccessGrantService/CreateAccessGrant", requestAccess)
-		a.Equal(http.StatusForbidden, refused.Status, tc.name)
-		a.Contains(refused.Error, "no approval rule requires a person to approve it", tc.name)
-		a.Contains(refused.Error, "an approval rule that names an approver", tc.name)
+		a.Equal(http.StatusBadRequest, refused.Status, tc.name)
+		a.Contains(refused.Error, "administer_workspace", tc.name)
 		grantsAfter, issuesAfter := rowCounts()
 		a.Equal(grantsBefore, grantsAfter, "%s: a refused request leaves no access grant", tc.name)
 		a.Equal(issuesBefore, issuesAfter, "%s: a refused request leaves no issue", tc.name)
 		a.Equal(v1pb.AccessGrant_ACTIVE, consoleRequest().Status, "%s: a console request is granted at once, as before", tc.name)
+
+		failed, granted := callToolOnSession(ctx, t, session, "request_access_grant", map[string]any{
+			"database": target, "statement": "SELECT 1", "reason": "the agent needs one read", "durationHours": 2,
+		})
+		a.False(failed, granted)
+		a.Contains(shown.Load(), "Request access, as demo@example.com?\nIt will be granted without approval. It ends after 2 hours.", tc.name)
+		a.Contains(shown.Load(), target, tc.name)
+		a.Contains(shown.Load(), "SELECT 1", tc.name)
+		a.Contains(granted, "It applies now", tc.name)
+		grantsGranted, _ := rowCounts()
+		a.Equal(grantsAfter+2, grantsGranted, "%s: the confirmed request is filed, beside the console's", tc.name)
 	}
 }
 
@@ -463,24 +492,18 @@ func callToolOnSession(ctx context.Context, t *testing.T, session *mcp.ClientSes
 	return result.IsError, strings.Join(texts, "")
 }
 
-// TestMCPCannotRunAnIssuelessRollout pins rejectMCPOriginatedIssuelessRollout
-// over a live session on a release-backed plan, the one issueless plan a
-// console user may still deploy when the project requires issue approval.
-func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
+// TestMCPAsksBeforeAnIssuelessRollout covers a release-backed plan, the one
+// issueless plan that still deploys when the project requires issue approval.
+func TestMCPAsksBeforeAnIssuelessRollout(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	// CreateRollout is WRITE and the refusal under test is the
-	// issueless-rollout guard. Pinned so this test does not depend on the
-	// resolved default.
 	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 
 	target := ctl.createTestDatabase(ctx, t).Name
 
-	// The project requires issue approval, which is the whole point: the
-	// customer turned the gate on.
 	project := ctl.project
 	project.RequireIssueApproval = true
 	updated, err := ctl.projectServiceClient.UpdateProject(ctx, &v1pb.UpdateProjectRequest{
@@ -523,17 +546,42 @@ func TestMCPCannotRunAnIssuelessRollout(t *testing.T) {
 		"parent": planResp.Name,
 	})
 	a.Equal(http.StatusForbidden, rollout.Status,
-		"an MCP session must not start an issueless change on a project that requires approval: %s", rollout.Error)
+		"a client that cannot ask must not deploy past the approval the project requires: %s", rollout.Error)
 	a.Contains(rollout.Error, "plan with no issue")
 	a.Contains(rollout.Error, "Bytebase console", "the denial must name where the human can do it instead")
 
-	// The control: the same call, same plan, same setting, on the public
-	// chain. The GitOps agent holds no issue permission at all, so it must be
-	// unaffected.
+	var asked []string
+	answer := "decline"
+	asking := openMCPSessionWithOptions(ctx, t, ctl, ctl.authInterceptor.token, &mcp.ClientOptions{
+		ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			asked = append(asked, req.Params.Message)
+			return &mcp.ElicitResult{Action: answer, Content: map[string]any{"choice": "apply"}}, nil
+		},
+	})
+	defer asking.Close()
+	create := map[string]any{"operationId": "RolloutService/CreateRollout", "body": map[string]any{"parent": planResp.Name}}
+	isError, text := callToolOnSession(ctx, t, asking, "administer_workspace", create)
+	a.False(isError, text)
+	a.Contains(text, "Not rolled out")
+	a.Len(asked, 1)
+	a.Contains(asked[0], "Nobody approved it. This project requires approval.")
+	plan, err := ctl.planServiceClient.GetPlan(ctx, &v1pb.GetPlanRequest{Name: planResp.Name})
+	a.NoError(err)
+	a.False(plan.HasRollout)
+
+	answer = "accept"
+	isError, text = callToolOnSession(ctx, t, asking, "administer_workspace", create)
+	a.False(isError, text)
+	a.Contains(text, "Created the rollout")
+	plan, err = ctl.planServiceClient.GetPlan(ctx, &v1pb.GetPlanRequest{Name: planResp.Name})
+	a.NoError(err)
+	a.True(plan.HasRollout)
+
+	// The console asks nothing.
 	consoleRollout, err := ctl.rolloutServiceClient.CreateRollout(ctx, &v1pb.CreateRolloutRequest{
 		Parent: planResp.Name,
 	})
-	a.NoError(err, "the guard binds MCP sessions and nothing else")
+	a.NoError(err)
 	a.NotEmpty(consoleRollout.Name)
 }
 

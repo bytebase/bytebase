@@ -20,14 +20,12 @@ interface Props {
 }
 
 /**
- * What a mode allows and what it does not, as capability rows in one ordered
- * list of which every mode's allowed group is a prefix.
+ * What a mode allows and what it does not, as capability rows in groups.
  *
- * The served set comes from the mode's tier alone, so there is no comparison
- * against a stored mode and the edit state renders exactly what the view will
- * show after saving. Rows a mode does not serve stay visible in the second
- * group, which is what lets an admin compare two modes without opening a second
- * surface.
+ * The served set comes from the mode's tier alone, so the edit state renders
+ * exactly what the view will show after saving. A row keeps its place in every
+ * mode and only its mark changes, which is what lets an admin compare two modes
+ * without opening a second surface.
  */
 export function MCPCapabilityLadder({
   mode,
@@ -38,7 +36,7 @@ export function MCPCapabilityLadder({
 
   return (
     <Collapsible open={expanded} onOpenChange={onExpandedChange}>
-      {/* Expanded, the trigger is the first group's heading; it stays inside
+      {/* Expanded, the trigger is the list's heading; it stays inside
           the heading element collapsed too, so toggling keeps its focus. */}
       <h4 className="py-2">
         <CollapsibleTrigger
@@ -69,11 +67,7 @@ export function MCPCapabilityLadder({
       </h4>
 
       <CollapsiblePanel className="flex flex-col gap-y-3">
-        <MCPCapabilityList
-          mode={mode}
-          refusedHeading={t("settings.mcp.ladder.heading-refused")}
-          headingLevel={4}
-        />
+        <MCPCapabilityList mode={mode} headingLevel={5} />
         <a
           href={MCP_CAPABILITY_DOCS_URL}
           target="_blank"

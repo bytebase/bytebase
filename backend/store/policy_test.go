@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"errors"
 	"math"
 	"testing"
 
@@ -59,4 +60,56 @@ func TestGetEffectiveQueryDataPolicy(t *testing.T) {
 	setPolicy("default", storepb.Policy_PROJECT, common.FormatProject("project-a"), &storepb.QueryDataPolicy{MaximumResultRows: 10})
 	want.MaximumResultRows = 10
 	requirePolicy(want)
+}
+
+// Two workspaces, two resources and two types share parts of a policy's key.
+func TestPolicyWritesCheckTheStoredPolicy(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `INSERT INTO workspace (resource_id) VALUES ('other');`)
+	ctx, s := fixture.ctx, fixture.store
+	policy := func(workspace, resource string, policyType storepb.Policy_Type, payload string) *store.PolicyMessage {
+		return &store.PolicyMessage{Workspace: workspace, ResourceType: storepb.Policy_ENVIRONMENT, Resource: resource, Type: policyType, Payload: payload, Enforce: true}
+	}
+	neighbors := []*store.PolicyMessage{
+		policy("other", "environments/prod", storepb.Policy_TAG, `{"tags": {"k": "other"}}`),
+		policy("default", "environments/test", storepb.Policy_TAG, `{"tags": {"k": "test"}}`),
+		policy("default", "environments/prod", storepb.Policy_ROLLOUT, `{"automatic": true}`),
+	}
+	for _, neighbor := range neighbors {
+		created, err := s.CreateMissingPolicy(ctx, neighbor)
+		require.NoError(t, err)
+		require.NotNil(t, created)
+	}
+	stored := func(policy *store.PolicyMessage) string {
+		found, err := s.GetPolicy(ctx, &store.FindPolicyMessage{Workspace: policy.Workspace, ResourceType: &policy.ResourceType, Resource: &policy.Resource, Type: &policy.Type})
+		require.NoError(t, err)
+		return found.Payload
+	}
+
+	target := policy("default", "environments/prod", storepb.Policy_TAG, `{"tags": {"k": "first"}}`)
+	created, err := s.CreateMissingPolicy(ctx, target)
+	require.NoError(t, err)
+	require.NotNil(t, created)
+	created, err = s.CreateMissingPolicy(ctx, policy("default", "environments/prod", storepb.Policy_TAG, `{"tags": {"k": "second"}}`))
+	require.NoError(t, err)
+	require.Nil(t, created, "one is stored already")
+	require.JSONEq(t, `{"tags": {"k": "first"}}`, stored(target))
+
+	replacement, seen := `{"tags": {"k": "third"}}`, ""
+	update := func(refusal error) error {
+		_, err := s.UpdatePolicy(ctx, &store.UpdatePolicyMessage{Workspace: "default", ResourceType: storepb.Policy_ENVIRONMENT, Resource: "environments/prod", Type: storepb.Policy_TAG, Payload: &replacement,
+			ValidateReplaced: func(previous *store.PolicyMessage) error {
+				seen = previous.Payload
+				return refusal
+			}})
+		return err
+	}
+	require.ErrorContains(t, update(errors.New("refused")), "refused")
+	require.JSONEq(t, `{"tags": {"k": "first"}}`, seen)
+	require.JSONEq(t, `{"tags": {"k": "first"}}`, stored(target))
+	require.NoError(t, update(nil))
+	require.JSONEq(t, replacement, stored(target))
+	for _, neighbor := range neighbors {
+		require.JSONEq(t, neighbor.Payload, stored(neighbor))
+	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -119,6 +120,9 @@ func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, re
 		return identityProvider, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	identityProviderMessage, err := s.store.CreateIdentityProvider(ctx, identityProviderMessage)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -141,6 +145,9 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 	identityProviderMessage, err := s.getIdentityProviderMessage(ctx, req.IdentityProvider.Name)
 	if err != nil {
 		if req.AllowMissing && connect.CodeOf(err) == connect.CodeNotFound {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			id, err := common.GetIdentityProviderID(req.IdentityProvider.Name)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -157,6 +164,9 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 	domain := identityProviderMessage.Domain
 	patch := &store.UpdateIdentityProviderMessage{
 		ResourceID: identityProviderMessage.ResourceID,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.IdentityProviderMessage) proto.Message {
+			return convertToIdentityProvider(previous)
+		}),
 	}
 	for _, path := range req.UpdateMask.Paths {
 		switch path {
@@ -221,9 +231,12 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	identityProviderMessage, err = s.store.UpdateIdentityProvider(ctx, patch)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 	identityProvider := convertToIdentityProvider(identityProviderMessage)
 	return identityProvider, nil
@@ -239,6 +252,9 @@ func (s *IdentityProviderService) DeleteIdentityProvider(ctx context.Context, re
 		return nil, err
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.DeleteIdentityProvider(ctx, identityProvider.ResourceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -333,6 +349,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			return nil, connect.Errorf(connect.CodeInternal, "failed to create new OAuth2 identity provider: %v", err).WithCause(err)
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		redirectURL := fmt.Sprintf("%s/oauth/callback", externalURL)
 		token, err := oauth2IdentityProvider.ExchangeToken(ctx, redirectURL, oauth2Context.Code)
 		if err != nil {
@@ -375,6 +394,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			return nil, connect.NewError(connect.CodeInvalidArgument, "missing OIDC context")
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		identityProviderConfig := convertIdentityProviderConfigToStore(identityProvider.Config)
 		oidcIdentityProvider, err := oidc.NewIdentityProvider(ctx, identityProviderConfig.GetOidcConfig())
 		if err != nil {
@@ -436,6 +458,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		)
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to create new LDAP identity provider: %v", err).WithCause(err)
+		}
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
 		}
 
 		// With user credentials, run the full sign-in flow (search with the user

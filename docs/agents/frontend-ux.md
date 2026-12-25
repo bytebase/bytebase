@@ -343,7 +343,100 @@ Compare the implementation with the [badge and icon mockups](../design/product-u
 Test long translations at desktop and narrow widths, keyboard navigation for
 links and commands, and status shapes in grayscale and in each supported theme.
 
+## Dashboard Navigation
+
+Stage 2.3 proposal for review. Use the shared dashboard shell, not a new
+header on each page. See the
+[desktop and phone mockups](../design/product-ui-redesign.md#7-left-sidebar-and-top-bar-e).
+
+- **Scope.** Workspace pages, including My Issues, MUST share the workspace
+  navigation. Project Issues is project-specific. Keep My Issues directly
+  accessible above the project account row, not inside its menu. Show the
+  person there and the workspace logo only at the top. Preserve account
+  actions and Free-plan help.
+- **Logo.** The dashboard logo links to the current workspace landing page,
+  even in a project. It MUST NOT open the switcher or toggle navigation.
+  The SQL Editor logo is not interactive.
+- **Switching.** Use the same named scope picker in the dashboard sidebar or
+  drawer and the SQL Editor header. Show project above workspace, or workspace
+  above “All projects”. Keep the same current indicator, plan, Recent/All,
+  search, pagination, permitted creation and keyboard behavior. Offer workspace
+  switching only for multiple workspaces. Escape returns focus to the trigger.
+- **Picker results.** Use [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx)
+  in both surfaces. Keep search and permitted creation beside Recent/All.
+  Show project ID and name in separate desktop columns, with the ID below
+  the name on phones. On All, use Rows per page and Load more when available,
+  not numbered pages or previous/next arrows.
+- **Destination.** A project choice opens project Home in the dashboard or
+  that project in SQL Editor. “All projects” opens workspace Projects or
+  SQL Editor home respectively. A dashboard workspace switch MUST use the
+  explicit workspace Home route (`/landing`), not the workspace's default
+  entry point. Preserve editor-specific permissions. Do not add a dashboard
+  sidebar to SQL Editor.
+- **Unsaved work.** In the dashboard, honor the page's leave guard before
+  switching the session. Cancel preserves the draft; confirm switches once.
+  In SQL Editor, warn and block same-tab switches to a different project or
+  workspace while any worksheet has unsaved SQL. Do not offer to discard it.
+  Preserve scope, session, URL, tabs and drafts. Allow All projects and a
+  return to the retained project without losing worksheets. Ctrl/Cmd-click
+  on a project or All projects opens a separate editor tab.
+- **Desktop.** At 768px and above, use a full-height 208px sidebar beside
+  the top bar. Show it by default on every dashboard page, including both
+  Issues views. **Hide sidebar** beside the logo hides the whole column.
+  **Show sidebar** MUST be the first control in the top bar when hidden.
+  Remember this choice independently of the phone drawer. Keep the switcher
+  and account outside the scrolling list. Use 30px minimum destination rows,
+  14/20px labels, 16px icons and an 8px icon gap. Keep sibling labels aligned
+  and indent children. Do not resize shared buttons to fit a row.
+- **Groups.** Use peer disclosures, not an Administration parent. Workspace:
+  Resources (Projects, Instances, Databases, Environments), IAM & Admin, CI/CD,
+  Data Access, Integration, Settings. Project: CI/CD, Database, Data Access,
+  Manage. Preserve route highlights, permission and deployment filters and
+  default-project exclusions. Omit empty groups.
+- **Expansion.** Expand every visible group without a saved choice, including
+  new groups. Persist each manual toggle immediately in `localStorage` by
+  user, workspace, optional project and stable group ID. Share these choices
+  between desktop and drawer, separately from sidebar visibility. Fall back
+  to in-memory choices if storage is unavailable.
+- **Current page.** Routes, deep links, reloads and drawer opens MUST NOT
+  change expansion. If the current link is hidden, subtly highlight the
+  collapsed group and describe the current page accessibly. Keep
+  `aria-expanded="false"`; reserve `aria-current="page"` for the visible
+  current link. Users can collapse a group while viewing its child.
+- **Location.** Keep the top bar at least 52px high. Show the destination
+  once, with a linked parent for nested pages. Match the sidebar: use
+  `Plans / #109` for regular plans, `Plans / Create Plan` for drafts and
+  `Releases / #117` for releases and GitOps plans. Preserve the outlined
+  [Agent entry](#agent-controls). With no visible sidebar, prefix a project
+  location with its switcher and keep SQL Editor directly available. Long
+  names MUST NOT displace the destination or actions. Preserve the main
+  scroll container and restoration, banners and setup guide.
+- **Phones.** Below 768px, use the existing left sheet, 304px wide at 390px
+  and constrained to the viewport. Use at least 44px navigation targets.
+  On open, scroll the list to the current link or its collapsed heading.
+  Never expand the group or scroll the page behind the sheet.
+- **Keyboard.** Use links for destinations with `aria-current="page"` on
+  the current page. Use named disclosure buttons with `aria-expanded` for
+  groups. Keep desktop focus order sidebar, top bar, page. Move focus to the
+  corresponding show/hide control when toggling. A hidden navigation tree
+  MUST be inert. In a drawer, contain focus, dismiss the innermost popup
+  first on Escape and return focus to its trigger. Closing the drawer returns
+  focus to the opener. Close it after a successful route change.
+
+Verify My Issues, project Issues and a nested destination at 1440px and
+390px. Check keyboard-only navigation, short viewports, long translations,
+restricted destinations, multiple workspaces and a canceled unsaved-change
+prompt. Verify both logos, the same picker in both surfaces and its different
+destinations. Verify all groups start open with empty storage. Collapse the
+current group, reload, deep-link to a child and reopen the drawer. Check
+that the group stays closed until toggled and other scopes are unaffected.
+
 ## SQL Editor Entry
+
+- Links from outside SQL Editor MUST open in a new browser tab, show an
+  external-link indicator and communicate the new tab in the accessible
+  description. Preserve their project and database targets. Do not change
+  navigation within the editor or replace its header with the dashboard bar.
 
 - Project Home's Query database command MUST create and select a fresh,
   disconnected local worksheet before opening the project-scoped database

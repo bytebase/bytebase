@@ -1074,7 +1074,7 @@ test.describe("OAuth2 consent, motion", () => {
             expect.soft(Math.max(...move.moves), seen).toBeLessThanOrEqual(300);
             // The words that follow the choice, as they now read.
             const words = {
-              radio: [card.locator("dd").last(), list.locator("span").nth(1)],
+              radio: [list.locator("span").nth(1)],
               switch: [
                 projects.locator("span").nth(1),
                 card.getByRole("switch").locator("xpath=../following-sibling::span"),
@@ -1331,9 +1331,7 @@ test.describe("OAuth2 consent, motion", () => {
         height: 900,
         reducedMotion: "no-preference",
       });
-      await cardOf(page)
-        .getByRole("button", { name: /capabilities$/ })
-        .click();
+      await fullListToggle(page, enUS).click();
       await expect.poll(() => animationsOf(page)).toEqual([]);
       await page.evaluate(() => {
         const animate = Element.prototype.animate;
@@ -1462,7 +1460,7 @@ test.describe("OAuth2 consent, motion", () => {
     test.beforeEach(async ({ page }) => {
       await openConsent(page, {
         width: 320,
-        height: 640,
+        height: 660,
         url: await registerConsent("W".repeat(60)),
       });
       expect(await scrolls(page)).toBe("visible");

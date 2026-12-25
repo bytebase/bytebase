@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/common"
@@ -80,6 +81,9 @@ func (s *DatabaseGroupService) CreateDatabaseGroup(ctx context.Context, req *v1p
 		return result, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	databaseGroup, err := s.store.CreateDatabaseGroup(ctx, storeDatabaseGroup)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
@@ -123,6 +127,9 @@ func (s *DatabaseGroupService) UpdateDatabaseGroup(ctx context.Context, req *v1p
 	}
 	if existedDatabaseGroup == nil {
 		if req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			return s.CreateDatabaseGroup(ctx, &v1pb.CreateDatabaseGroupRequest{
 				Parent:          common.FormatProject(project.ResourceID),
 				DatabaseGroupId: databaseGroupResourceID,
@@ -132,7 +139,14 @@ func (s *DatabaseGroupService) UpdateDatabaseGroup(ctx context.Context, req *v1p
 		return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", databaseGroupResourceID)
 	}
 
-	var updateDatabaseGroup store.UpdateDatabaseGroupMessage
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
+	}
+	updateDatabaseGroup := store.UpdateDatabaseGroupMessage{
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.GetPaths(), func(previous *store.DatabaseGroupMessage) proto.Message {
+			return &v1pb.DatabaseGroup{Name: req.DatabaseGroup.Name, Title: previous.Title, DatabaseExpr: previous.Expression}
+		}),
+	}
 	for _, path := range req.UpdateMask.Paths {
 		switch path {
 		case "title":
@@ -152,9 +166,12 @@ func (s *DatabaseGroupService) UpdateDatabaseGroup(ctx context.Context, req *v1p
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported path: %q", path)
 		}
 	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	databaseGroup, err := s.store.UpdateDatabaseGroup(ctx, existedDatabaseGroup.ProjectID, existedDatabaseGroup.ResourceID, &updateDatabaseGroup)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 	result, err := convertStoreToV1DatabaseGroupWithView(ctx, s.store, databaseGroup, projectResourceID, v1pb.DatabaseGroupView_DATABASE_GROUP_VIEW_FULL)
 	if err != nil {
@@ -193,6 +210,9 @@ func (s *DatabaseGroupService) DeleteDatabaseGroup(ctx context.Context, req *v1p
 		return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", databaseGroupResourceID)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	err = s.store.DeleteDatabaseGroup(ctx, existedDatabaseGroup.ProjectID, existedDatabaseGroup.ResourceID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)

@@ -249,14 +249,9 @@ export function MCPConsentActions({
   );
 }
 
-/** The gap and label column shared by the header's facts and the body's summary. */
-export const MCP_CONSENT_FACT_CLASS = "sm:gap-6";
-export const MCP_CONSENT_FACT_COLUMN_CLASS = "sm:w-58 sm:shrink-0";
-const FACT_CLASS = MCP_CONSENT_FACT_CLASS;
-const FACT_LABEL_CLASS = cn(
-  "text-sm font-medium text-control-light",
-  MCP_CONSENT_FACT_COLUMN_CLASS
-);
+const FACT_CLASS = "sm:gap-6";
+const FACT_LABEL_CLASS =
+  "text-sm font-medium text-control-light sm:w-58 sm:shrink-0";
 
 /** A line of small print in the footer, ruled off from what is above it. */
 export const MCP_CONSENT_FOOTER_LINE_CLASS =
@@ -312,7 +307,9 @@ export function MCPConsentFold({
       className="border-t border-block-border"
     >
       <CollapsibleTrigger className="group min-h-11 gap-x-3 text-sm">
-        <span className="shrink-0 font-medium text-main">{label}</span>
+        <span className="shrink-0 text-base font-semibold text-main">
+          {label}
+        </span>
         <span className="ml-auto min-w-0 truncate text-control">{value}</span>
         <ChevronDown
           className="size-4 shrink-0 text-control-light transition-transform duration-200 group-data-[panel-open]:rotate-180 motion-reduce:transition-none"

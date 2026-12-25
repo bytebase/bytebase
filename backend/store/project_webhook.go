@@ -25,6 +25,10 @@ type ProjectWebhookMessage struct {
 // UpdateProjectWebhookMessage is the message for updating project webhooks.
 type UpdateProjectWebhookMessage struct {
 	Payload *storepb.ProjectWebhook
+
+	// ValidateReplaced, when set, sees the stored webhook, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *ProjectWebhookMessage) error
 }
 
 // FindProjectWebhookMessage is the message for finding project webhooks,
@@ -186,33 +190,22 @@ func (s *Store) UpdateProjectWebhook(ctx context.Context, webhookResourceID stri
 		WHERE resource_id = ?
 		RETURNING resource_id, project, payload
 	`, payload, webhookResourceID)
+	current := qb.Q().Space("SELECT resource_id, project, payload FROM project_webhook WHERE resource_id = ?", webhookResourceID)
 
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
-	}
-
-	projectWebhook := ProjectWebhookMessage{
-		Payload: &storepb.ProjectWebhook{},
-	}
-	var returnedPayload []byte
-	// Execute update query with RETURNING.
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
-		&projectWebhook.ResourceID,
-		&projectWebhook.ProjectID,
-		&returnedPayload,
-	); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, &common.Error{Code: common.NotFound, Err: errors.Errorf("project hook not found: %s", webhookResourceID)}
+	return replaceRow(ctx, s, current, q, func(row *sql.Row) (*ProjectWebhookMessage, error) {
+		projectWebhook := &ProjectWebhookMessage{Payload: &storepb.ProjectWebhook{}}
+		var payload []byte
+		if err := row.Scan(&projectWebhook.ResourceID, &projectWebhook.ProjectID, &payload); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, &common.Error{Code: common.NotFound, Err: errors.Errorf("project hook not found: %s", webhookResourceID)}
+			}
+			return nil, err
 		}
-		return nil, err
-	}
-
-	if err := common.ProtojsonUnmarshaler.Unmarshal(returnedPayload, projectWebhook.Payload); err != nil {
-		return nil, errors.Wrapf(err, "failed to unmarshal")
-	}
-
-	return &projectWebhook, nil
+		if err := common.ProtojsonUnmarshaler.Unmarshal(payload, projectWebhook.Payload); err != nil {
+			return nil, errors.Wrapf(err, "failed to unmarshal")
+		}
+		return projectWebhook, nil
+	}, update.ValidateReplaced)
 }
 
 // DeleteProjectWebhook deletes an existing projectWebhook by resource ID.

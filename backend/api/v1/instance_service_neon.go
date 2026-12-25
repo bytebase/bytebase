@@ -86,11 +86,15 @@ func neonImportResolver(client *neon.Client) func(context.Context, *v1pb.Instanc
 		if err != nil {
 			return nil, neonVendorError(err)
 		}
-		return &importTarget{
-			engine:     v1pb.Engine_POSTGRES,
-			vendor:     v1pb.Vendor_NEON,
-			dataSource: &v1pb.DataSource{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Username: connection.Username, Password: connection.Password, Host: connection.Host, Port: connection.Port, Database: connection.Database, UseSsl: true, VerifyTlsCertificate: true},
-		}, nil
+		return neonTarget(connection), nil
+	}
+}
+
+func neonTarget(connection *neon.Connection) *importTarget {
+	return &importTarget{
+		engine:     v1pb.Engine_POSTGRES,
+		vendor:     v1pb.Vendor_NEON,
+		dataSource: &v1pb.DataSource{Id: "admin", Type: v1pb.DataSourceType_ADMIN, Username: connection.Username, Password: connection.Password, Host: connection.Host, Port: connection.Port, Database: connection.Database, UseSsl: true, VerifyTlsCertificate: true},
 	}
 }
 

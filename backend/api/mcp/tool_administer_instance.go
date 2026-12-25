@@ -67,6 +67,16 @@ func (c *instanceCreation) confirmedResource() string {
 
 func (c *instanceCreation) confirmedRequest() proto.Message { return c.request }
 
+func (c *instanceCreation) requestToCheck() any { return c.attempt() }
+
+// attempt is the request with a data source ID of its own, as the console sends,
+// so a read after a create that did not finish can tell this attempt's instance.
+func (c *instanceCreation) attempt() *v1pb.CreateInstanceRequest {
+	attempt := proto.CloneOf(c.request)
+	attempt.GetInstance().GetDataSources()[0].Id = uuid.NewString()
+	return attempt
+}
+
 func (c *instanceCreation) dataSource() *v1pb.DataSource {
 	return c.request.GetInstance().GetDataSources()[0]
 }
@@ -83,11 +93,11 @@ func (c *instanceCreation) environmentID() string {
 func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolRequest, input AdministerWorkspaceInput) (*mcp.CallToolResult, any, error) {
 	change, err := parseInstanceCreation(input.Body, getWorkspaceID(ctx))
 	if err != nil {
-		return formatToolError(err), nil, nil
+		return s.administerUncovered(ctx, req, v1connect.InstanceServiceCreateInstanceProcedure, "", input, err)
 	}
 	link := s.consoleLink(ctx, common.FormatProject(change.projectID)+"/instances/new")
-	if err := change.check(link); err != nil {
-		return formatToolError(err), nil, nil
+	if err := change.check(); err != nil {
+		return s.administerUncovered(ctx, req, v1connect.InstanceServiceCreateInstanceProcedure, "", input, err)
 	}
 	unasked := unaskedWrite{
 		tool:      "administer_workspace",
@@ -116,14 +126,12 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
+		Actions:   []auth.MCPAction{auth.MCPActionManageInstances},
 	})
 	// The create succeeds even when Bytebase cannot connect, and MCP can then
 	// neither repair the instance nor remove it, so the connection is tested
 	// first, as the console's Create does.
-	// The tool names the data source itself, as the console does, so a read
-	// after a create that did not finish can tell this attempt's instance.
-	attempt := proto.CloneOf(change.request)
-	attempt.GetInstance().GetDataSources()[0].Id = uuid.NewString()
+	attempt := change.attempt()
 	test := proto.CloneOf(attempt)
 	test.ValidateOnly = true
 	resp, err := s.sendInstanceCreation(confirmedCtx, test)
@@ -235,11 +243,7 @@ func parseInstanceCreation(body map[string]any, workspace string) (*instanceCrea
 	parent := request.GetParent()
 	projectID, err := common.GetProjectID(parent)
 	if err != nil || projectID == "-" {
-		return nil, &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace adds an instance to a project, and the request's parent is %q", parent),
-			Suggestion: `set parent to the project's name, such as "projects/hr"; add a workspace instance signed in to the Bytebase console`,
-		}
+		return nil, errGeneralForm
 	}
 	if common.IsDefaultProject(workspace, projectID) {
 		return nil, &toolError{
@@ -253,35 +257,25 @@ func parseInstanceCreation(body map[string]any, workspace string) (*instanceCrea
 
 // check refuses what the form could not state or the create would refuse, so
 // the user is never asked about an instance that cannot be added.
-func (c *instanceCreation) check(link string) error {
-	if field := unlistedField(c.request.ProtoReflect(), "", instanceRequestFields); field != "" {
-		return &toolError{
-			Code:       "FIELD_NOT_SUPPORTED",
-			Message:    fmt.Sprintf("the request sets %s, which administer_workspace does not take", field),
-			Suggestion: "send parent, instanceId and instance with title, engine, environment, activation and one dataSources entry with id, type, authenticationType, host, port, username, password, database, useSsl and verifyTlsCertificate only; set up anything else signed in to the Bytebase console: " + link,
-		}
+func (c *instanceCreation) check() error {
+	if unlistedField(c.request.ProtoReflect(), "", instanceRequestFields) != "" {
+		return errGeneralForm
 	}
 	instance := c.request.GetInstance()
-	if engine := instance.GetEngine(); engine != v1pb.Engine_POSTGRES {
-		return &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace adds PostgreSQL instances, and the request's engine is %s", engine),
-			Suggestion: "add an instance of another engine signed in to the Bytebase console: " + link,
-		}
+	if instance.GetEngine() != v1pb.Engine_POSTGRES {
+		return errGeneralForm
 	}
-	if n := len(instance.GetDataSources()); n != 1 {
+	if n := len(instance.GetDataSources()); n > 1 {
+		return errGeneralForm
+	} else if n == 0 {
 		return &toolError{
 			Code:       "INVALID_REQUEST",
-			Message:    fmt.Sprintf("the instance has %d data sources, and administer_workspace adds an instance with its admin data source alone", n),
-			Suggestion: "send one dataSources entry with type ADMIN; add a read-only data source signed in to the Bytebase console: " + link,
+			Message:    "the instance has no data source, so Bytebase could not connect to it",
+			Suggestion: "send one dataSources entry with type ADMIN",
 		}
 	}
 	if auth := c.dataSource().GetAuthenticationType(); auth != v1pb.DataSource_AUTHENTICATION_UNSPECIFIED && auth != v1pb.DataSource_PASSWORD {
-		return &toolError{
-			Code:       "UNSUPPORTED_CHANGE",
-			Message:    fmt.Sprintf("administer_workspace adds an instance that signs in with a user name and password, and the request signs in with %s", auth),
-			Suggestion: "set up cloud sign-in signed in to the Bytebase console: " + link,
-		}
+		return errGeneralForm
 	}
 	if why, suggestion := c.invalidValue(); why != "" {
 		return &toolError{Code: "INVALID_REQUEST", Message: why, Suggestion: suggestion}

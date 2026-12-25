@@ -14,6 +14,7 @@ import (
 	celoperators "github.com/google/cel-go/common/operators"
 	celoverloads "github.com/google/cel-go/common/overloads"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	omnianalysis "github.com/bytebase/omni/analysis"
 	metadatapb "github.com/bytebase/omni/metadata"
@@ -594,9 +595,15 @@ func (s *DatabaseService) UpdateDatabase(ctx context.Context, req *v1pb.UpdateDa
 		}
 	}
 
+	patch.ValidateReplaced = updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.DatabaseMessage) proto.Message {
+		return convertToDatabase(previous, instance, func(*store.InstanceMessage) bool { return false })
+	})
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	updatedDatabase, err := s.store.UpdateDatabase(ctx, patch)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "%v", err.Error())
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 
 	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
@@ -695,10 +702,10 @@ func (s *DatabaseService) BatchUpdateDatabases(ctx context.Context, req *v1pb.Ba
 		}
 	}
 	response := &v1pb.BatchUpdateDatabasesResponse{}
-	for _, updateReq := range req.GetRequests() {
-		updated, err := s.UpdateDatabase(ctx, updateReq)
+	for i, updateReq := range req.GetRequests() {
+		updated, err := s.UpdateDatabase(withConfirmedItem(ctx, i), updateReq)
 		if err != nil {
-			return nil, err
+			return nil, savedItems(ctx, err, i, len(req.GetRequests()))
 		}
 		response.Databases = append(response.Databases, updated)
 	}

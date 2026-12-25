@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/stacktrace"
 )
@@ -44,6 +45,10 @@ func ErrorInterceptor(next connect.ServerFunc) connect.ServerFunc {
 				var failure *connectionFailure
 				if errors.As(err, &failure) {
 					info.ResponseHeader().Set(connectionCategoryHeader, failure.category)
+				}
+				var partly *partlyDoneError
+				if errors.As(err, &partly) {
+					info.ResponseHeader().Set(auth.MCPPartlyDoneHeader, partly.done)
 				}
 			}
 			err = withWireMessage(err)

@@ -66,7 +66,7 @@ type gatedAPI struct {
 	next http.Handler
 
 	// attempted counts the writes that reached the gate, and served those it let
-	// through.
+	// through. The check before a form is no write.
 	attempted atomic.Int32
 	served    atomic.Int32
 	// reads counts the reads served, and afterRead, when set, runs after each.
@@ -96,7 +96,8 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	isWrite := class == v1pb.MCPMethodClass_WRITE
+	isCheck := auth.IsMCPFormPreview(r.Context())
+	isWrite := class == v1pb.MCPMethodClass_WRITE && !isCheck
 	if isWrite {
 		g.attempted.Add(1)
 	}
@@ -110,7 +111,7 @@ func (g *gatedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.served.Add(1)
 		}
 		g.next.ServeHTTP(w, r)
-		if !isWrite {
+		if !isWrite && !isCheck {
 			g.reads.Add(1)
 			if g.afterRead != nil {
 				g.afterRead()
@@ -287,6 +288,7 @@ func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceili
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
 	s, err := newServerWithStore(stores, profile, revalidationSecret, gated)
 	require.NoError(t, err)
+	s.accessGrantedAtOnce = func(context.Context, string) (string, error) { return "", nil }
 	s.maskingSkipsUnactivated = func(context.Context, string) bool { return false }
 	e := echo.New()
 	s.RegisterRoutes(e)
@@ -521,6 +523,7 @@ func TestConfirmedToolReportsAnUnreadableCeilingAsAnOutage(t *testing.T) {
 	profile.RuntimeEnableAuditLogStdout.Store(true)
 	s, err := newServerWithStore(stores, profile, revalidationSecret, mock)
 	require.NoError(t, err)
+	s.accessGrantedAtOnce = func(context.Context, string) (string, error) { return "", nil }
 
 	res, _, err := s.handleDecideIssue(withWorkspaceID(context.Background(), "ws-test"), &mcp.CallToolRequest{},
 		DecideIssueInput{Issue: decideIssueName, Decision: "approve"})
@@ -576,8 +579,8 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 	decide := func(decision string) *mcp.CallToolParams {
 		return &mcp.CallToolParams{Name: "decide_issue", Arguments: map[string]any{"issue": decideIssueName, "decision": decision}}
 	}
-	roleRequest := changeIssueMock()
-	roleRequest.issue["type"] = "ROLE_GRANT"
+	unknownType := changeIssueMock()
+	unknownType.issue["type"] = "SOMETHING_NEW"
 	approvals := &approvalMock{}
 	approvals.setStored(fallbackRule())
 	rule := algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg(""))
@@ -586,7 +589,7 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 	otherProject := salaryGrant()
 	return map[string]ceilingIndependentCall{
 		"decide_issue, an unknown decision": {api: changeIssueMock(), call: decide("maybe"), want: "INVALID_ARGUMENT", noFormToo: true},
-		"decide_issue, a role request":      {api: roleRequest, call: decide("approve"), want: "ROLE_GRANT_NOT_SUPPORTED", stored: 1},
+		"decide_issue, an unknown type":     {api: unknownType, call: decide("approve"), want: "ISSUE_TYPE_NOT_SUPPORTED", stored: 1},
 		"set_just_in_time_access, already on": {
 			api:  &projectMock{enabled: true},
 			call: &mcp.CallToolParams{Name: "set_just_in_time_access", Arguments: map[string]any{"project": "projects/hr", "enabled": true}},
@@ -611,13 +614,13 @@ func ceilingIndependentCalls(t *testing.T) map[string]ceilingIndependentCall {
 			api: twice, call: administer(maskingParams(maskingBody(t, maskingRequest(true, rule,
 				algMaskingRule("r2", "", `resource.environment_id == "prod"`, fullMaskAlg("")))))), want: "DUPLICATE_CONDITION",
 		},
-		"an instance, an unserved engine": {
-			api: newInstanceMock(), call: administer(instanceParams(instanceBody(t, func(_, instance, _ map[string]any) { instance["engine"] = "MYSQL" }))),
-			want: "UNSUPPORTED_CHANGE", noFormToo: true,
+		"an instance, no username": {
+			api: newInstanceMock(), call: administer(instanceParams(instanceBody(t, func(_, _, dataSource map[string]any) { delete(dataSource, "username") }))),
+			want: "INVALID_REQUEST", noFormToo: true,
 		},
-		"an identity, a pattern for no repository": {
-			api: newIdentityMock(), call: administer(identityParams(identityBody(t, func(_, config map[string]any) { config["subjectPattern"] = "*" }))),
-			want: "UNSUPPORTED", noFormToo: true,
+		"an identity, a request that is not one": {
+			api: newIdentityMock(), call: administer(identityParams(identityBody(t, func(request, _ map[string]any) { request["parent"] = 7 }))),
+			want: "INVALID_REQUEST", noFormToo: true,
 		},
 	}
 }
@@ -819,4 +822,30 @@ func TestRefusedWriteNamesItsCallerAsTheAuditInterceptorDoes(t *testing.T) {
 		row := newPolicyServer(t, &policyMock{}).refusedWriteRow(withUserEmail(context.Background(), email), &exemptionWrite{policy: exemptionPolicyName}, "")
 		require.Equal(t, want, row.User)
 	}
+}
+
+func TestConfirmedToolsAskNothingTheServerWouldRefuse(t *testing.T) {
+	refusing := 0
+	for _, tool := range confirmedTools(t) {
+		api, ok := tool.api.(interface{ refuseTheSave(why string) })
+		if !ok {
+			require.Equal(t, "decide_issue", tool.name, "it reads whether the issue can be decided itself")
+			continue
+		}
+		refusing++
+		t.Run(tool.name, func(t *testing.T) {
+			api.refuseTheSave("the ID is taken")
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, gated, session := connectToGatedServer(t, tool.api, newCeilingStore(storepb.MCPSetting_READ_WRITE), user)
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.True(t, res.IsError)
+			refused := resultToolError(t, res)
+			require.Equal(t, "REQUEST_REFUSED", refused.Code)
+			require.Equal(t, tool.notDone+": HTTP 409: the ID is taken", refused.Message)
+			require.Zero(t, user.asked.Load(), "no form is sent")
+			require.Zero(t, gated.attempted.Load(), "no write is attempted")
+		})
+	}
+	require.Equal(t, 7, refusing)
 }

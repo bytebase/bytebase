@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -33,11 +34,10 @@ func NewWorkloadIdentityService(store *store.Store, profile *config.Profile) *Wo
 	}
 }
 
-// CreateWorkloadIdentity creates a new workload identity.
-func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, request *v1pb.CreateWorkloadIdentityRequest) (*v1pb.WorkloadIdentity, error) {
+// parentProject returns the project that parent names, or nil for the workspace.
+func (s *WorkloadIdentityService) parentProject(ctx context.Context, parent string) (*string, error) {
 	// Parse parent to determine workspace vs project level
 	var projectID *string
-	parent := request.Parent
 	switch {
 	case strings.HasPrefix(parent, common.ProjectNamePrefix):
 		// project-level workload identity: parent = "projects/{project}"
@@ -59,16 +59,32 @@ func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, re
 	if projectID == nil && s.profile.SaaS {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "donot support create workload identity in workspace")
 	}
+	return projectID, nil
+}
+
+// checkWorkloadIdentityID refuses an ID with a "/". The identity's name,
+// workloadIdentities/{email}, is split on it, so such an identity could be
+// signed in as but never read, updated or deleted.
+func checkWorkloadIdentityID(id string) error {
+	if strings.Contains(id, "/") {
+		return connect.Errorf(connect.CodeInvalidArgument, "workload_identity_id %q must not contain \"/\"", id)
+	}
+	return nil
+}
+
+// CreateWorkloadIdentity creates a new workload identity.
+func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, request *v1pb.CreateWorkloadIdentityRequest) (*v1pb.WorkloadIdentity, error) {
+	projectID, err := s.parentProject(ctx, request.Parent)
+	if err != nil {
+		return nil, err
+	}
 
 	workloadIdentityID := request.WorkloadIdentityId
 	if workloadIdentityID == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "workload_identity_id is required")
 	}
-	// The identity's name, workloadIdentities/{email}, is split on "/", so an
-	// identity whose ID holds one could be signed in as but never read, updated
-	// or deleted.
-	if strings.Contains(workloadIdentityID, "/") {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "workload_identity_id %q must not contain \"/\"", workloadIdentityID)
+	if err := checkWorkloadIdentityID(workloadIdentityID); err != nil {
+		return nil, err
 	}
 
 	wi := request.WorkloadIdentity
@@ -104,6 +120,9 @@ func (s *WorkloadIdentityService) CreateWorkloadIdentity(ctx context.Context, re
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid workload_identity_config: %v", err).WithCause(err)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Create the workload identity
 	createdWI, err := s.store.CreateWorkloadIdentity(ctx, &store.CreateWorkloadIdentityMessage{
 		Workspace: common.GetWorkspaceIDFromContext(ctx),
@@ -253,7 +272,11 @@ func (s *WorkloadIdentityService) UpdateWorkloadIdentity(ctx context.Context, re
 		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q has been deleted", email)
 	}
 
-	patch := &store.UpdateWorkloadIdentityMessage{}
+	patch := &store.UpdateWorkloadIdentityMessage{
+		ValidateReplaced: updateAsConfirmed(ctx, request.UpdateMask.Paths, func(previous *store.WorkloadIdentityMessage) proto.Message {
+			return convertToWorkloadIdentity(previous)
+		}),
+	}
 
 	for _, path := range request.UpdateMask.Paths {
 		switch path {
@@ -274,9 +297,14 @@ func (s *WorkloadIdentityService) UpdateWorkloadIdentity(ctx context.Context, re
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	updatedWI, err := s.store.UpdateWorkloadIdentity(ctx, wi, patch)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to update workload identity: %v", err).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error {
+			return connect.Errorf(connect.CodeInternal, "failed to update workload identity: %v", err).WithCause(err)
+		})
 	}
 
 	return convertToWorkloadIdentity(updatedWI), nil
@@ -303,6 +331,9 @@ func (s *WorkloadIdentityService) DeleteWorkloadIdentity(ctx context.Context, re
 		return nil, connect.Errorf(connect.CodeNotFound, "workload identity %q has been deleted", email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Soft delete
 	if err := s.store.DeleteWorkloadIdentity(ctx, wi); err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to delete workload identity: %v", err).WithCause(err)
@@ -332,6 +363,9 @@ func (s *WorkloadIdentityService) UndeleteWorkloadIdentity(ctx context.Context, 
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "workload identity %q is already active", email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// Restore
 	restoredWI, err := s.store.UndeleteWorkloadIdentity(ctx, wi)
 	if err != nil {

@@ -27,6 +27,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -231,7 +232,7 @@ func (f *mcpMaskingFixture) exemptFromMasking(t *testing.T, member string) strin
 	return policy.Name
 }
 
-// grantUnmask creates and activates an access grant that unmasks exactly
+// grantUnmask creates an access grant that unmasks exactly
 // secretQuery on the fixture's database.
 //
 // It reaches masking through a different door from an exemption: it turns the
@@ -239,12 +240,15 @@ func (f *mcpMaskingFixture) exemptFromMasking(t *testing.T, member string) strin
 // rather than filtering the caller's exemptions inside it.
 //
 // preCheckAccess finds a grant only on an exact match of creator, trimmed query
-// text, ACTIVE status and a live expire_time, so all four are pinned here
-// instead of being left to the issue workflow that also activates grants.
+// text, ACTIVE status and a live expire_time, so all four are pinned here.
 func (f *mcpMaskingFixture) grantUnmask(t *testing.T, export bool) {
 	t.Helper()
 	a := require.New(t)
-	a.NoError(f.ctl.allowJustInTimeAccess(f.ctx, f.ctl.project))
+	_, err := f.ctl.projectServiceClient.UpdateProject(f.ctx, &v1pb.UpdateProjectRequest{
+		Project:    &v1pb.Project{Name: f.ctl.project.Name, AllowJustInTimeAccess: true, AllowSelfApproval: true},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"allow_just_in_time_access", "allow_self_approval"}},
+	})
+	a.NoError(err)
 
 	created, err := f.ctl.accessGrantServiceClient.CreateAccessGrant(f.ctx, &v1pb.CreateAccessGrantRequest{
 		Parent: f.ctl.project.Name,
@@ -260,9 +264,9 @@ func (f *mcpMaskingFixture) grantUnmask(t *testing.T, export bool) {
 	})
 	a.NoError(err)
 
-	active, err := f.ctl.accessGrantServiceClient.ActivateAccessGrant(f.ctx, &v1pb.ActivateAccessGrantRequest{
-		Name: created.Name,
-	})
+	_, err = f.ctl.issueServiceClient.ApproveIssue(f.ctx, &v1pb.ApproveIssueRequest{Name: created.Issue})
+	a.NoError(err)
+	active, err := f.ctl.accessGrantServiceClient.GetAccessGrant(f.ctx, &v1pb.GetAccessGrantRequest{Name: created.Name})
 	a.NoError(err)
 	a.Equal(v1pb.AccessGrant_ACTIVE, active.Status)
 	a.True(active.GetExpireTime().AsTime().After(time.Now()),

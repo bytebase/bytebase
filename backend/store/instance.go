@@ -48,6 +48,15 @@ func lockInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string) (insta
 // CheckInstanceCapacity preflights one new inactive instance before provisioning.
 // It reserves nothing; CreateInstance checks again when registering the instance.
 func (s *Store) CheckInstanceCapacity(ctx context.Context, workspace string) error {
+	return s.CheckInstanceGrowth(ctx, workspace, InstanceGrowth{Count: 1})
+}
+
+// InstanceGrowth is what one write adds to the instances of a workspace.
+type InstanceGrowth struct{ Count, Activated int }
+
+// CheckInstanceGrowth checks the limits as these writes would, one after the
+// other. It reserves nothing.
+func (s *Store) CheckInstanceGrowth(ctx context.Context, workspace string, writes ...InstanceGrowth) error {
 	if s.capacityResolver == nil {
 		return errors.New("instance capacity resolver is not configured")
 	}
@@ -60,27 +69,44 @@ func (s *Store) CheckInstanceCapacity(ctx context.Context, workspace string) err
 	if err != nil {
 		return err
 	}
-	after := before
-	after.count++
-	return s.checkInstanceQuota(ctx, tx, workspace, before, after)
+	after := make([]instanceQuotaUsage, 0, len(writes))
+	next := before
+	for _, write := range writes {
+		next.count += write.Count
+		next.activated += write.Activated
+		after = append(after, next)
+	}
+	return s.checkInstanceQuota(ctx, tx, workspace, before, after...)
 }
 
-func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before, after instanceQuotaUsage) error {
-	if s.capacityResolver == nil || (after.count <= before.count && after.activated <= before.activated) {
+// checkInstanceQuota checks each step of a workspace's usage against the one
+// before it, and resolves the limits once.
+func (s *Store) checkInstanceQuota(ctx context.Context, tx *sql.Tx, workspace string, before instanceQuotaUsage, after ...instanceQuotaUsage) error {
+	if s.capacityResolver == nil {
 		return nil
 	}
-	resolved, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
-	if err != nil {
-		return err
-	}
-	limits := resolved.Instances
-	if limits.Count != nil {
-		if err := checkCapacity(CapacityInstances, before.count, after.count, *limits.Count); err != nil {
-			return err
+	var limits *InstanceLimits
+	for _, next := range after {
+		if next.count > before.count || next.activated > before.activated {
+			if limits == nil {
+				resolved, err := s.capacityResolver(ctx, tx, workspace, CapacityInstances)
+				if err != nil {
+					return err
+				}
+				limits = &resolved.Instances
+			}
+			if limits.Count != nil {
+				if err := checkCapacity(CapacityInstances, before.count, next.count, *limits.Count); err != nil {
+					return err
+				}
+			}
+			if limits.Activated != nil {
+				if err := checkCapacity(CapacityActivatedInstances, before.activated, next.activated, *limits.Activated); err != nil {
+					return err
+				}
+			}
 		}
-	}
-	if limits.Activated != nil {
-		return checkCapacity(CapacityActivatedInstances, before.activated, after.activated, *limits.Activated)
+		before = next
 	}
 	return nil
 }
@@ -113,6 +139,10 @@ type UpdateInstanceMessage struct {
 	// the instance lifecycle. It is only valid when archiving a resource-scoped
 	// workspace instance.
 	MoveDatabasesToProjectID *string
+
+	// ValidateReplaced, when set, sees the stored instance ResourceID names,
+	// locked until this write commits. Its error aborts the write.
+	ValidateReplaced func(previous *InstanceMessage) error
 }
 
 // FindInstanceMessage is the message for finding instances.
@@ -336,7 +366,7 @@ func (s *Store) CreateInstance(ctx context.Context, instanceCreate *InstanceMess
 	if err := s.checkInstanceQuota(ctx, tx, instanceCreate.Workspace, before, after); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitUnlessChecking(ctx, tx); err != nil {
 		return nil, &InstanceCommitError{Err: err}
 	}
 
@@ -356,6 +386,17 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	}
 	if patch.Metadata != nil && patch.SyncMetadata != nil {
 		return nil, errors.New("metadata and sync metadata cannot both be specified")
+	}
+
+	var secret string
+	if patch.ValidateReplaced != nil {
+		if patch.ResourceID == nil {
+			return nil, errors.New("only an update of one instance can be validated against the stored one")
+		}
+		var err error
+		if secret, err = s.GetAuthSecret(ctx); err != nil {
+			return nil, errors.Wrap(err, "failed to get auth secret")
+		}
 	}
 
 	set := qb.Q()
@@ -456,6 +497,15 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 		}
 		before[workspace] = usage
 	}
+	if patch.ValidateReplaced != nil {
+		previous, err := lockInstance(ctx, tx, *patch.ResourceID, secret)
+		if err != nil {
+			return nil, err
+		}
+		if err := patch.ValidateReplaced(previous); err != nil {
+			return nil, err
+		}
+	}
 	commit := func() error {
 		if s.capacityResolver != nil && ((patch.Deleted != nil && !*patch.Deleted) || patch.Metadata.GetActivation()) {
 			for _, workspace := range workspaces {
@@ -468,7 +518,7 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 				}
 			}
 		}
-		return tx.Commit()
+		return commitUnlessChecking(ctx, tx)
 	}
 
 	q := qb.Q().Space("UPDATE instance SET ?", set).
@@ -509,6 +559,28 @@ func (s *Store) UpdateInstance(ctx context.Context, patch *UpdateInstanceMessage
 	}
 
 	return nil, commit()
+}
+
+func lockInstance(ctx context.Context, tx *sql.Tx, resourceID, secret string) (*InstanceMessage, error) {
+	instance := &InstanceMessage{Metadata: &storepb.Instance{}}
+	var environment, project sql.NullString
+	var metadata []byte
+	if err := tx.QueryRowContext(ctx, `
+		SELECT resource_id, workspace, project, environment, deleted, metadata
+		FROM instance WHERE resource_id = $1 FOR NO KEY UPDATE`, resourceID,
+	).Scan(&instance.ResourceID, &instance.Workspace, &project, &environment, &instance.Deleted, &metadata); err != nil {
+		return nil, err
+	}
+	if environment.Valid {
+		instance.EnvironmentID = &environment.String
+	}
+	if project.Valid {
+		instance.ProjectID = &project.String
+	}
+	if err := common.ProtojsonUnmarshaler.Unmarshal(metadata, instance.Metadata); err != nil {
+		return nil, err
+	}
+	return instance, deobfuscateInstancesWith([]*InstanceMessage{instance}, secret)
 }
 
 func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit func() error, patch *UpdateInstanceMessage, q *qb.Query) (*InstanceMessage, error) {
@@ -780,7 +852,10 @@ func (s *Store) deobfuscateInstances(ctx context.Context, instances []*InstanceM
 	if err != nil {
 		return errors.Wrap(err, "failed to get auth secret")
 	}
+	return deobfuscateInstancesWith(instances, secret)
+}
 
+func deobfuscateInstancesWith(instances []*InstanceMessage, secret string) error {
 	for _, instance := range instances {
 		for _, ds := range instance.Metadata.GetDataSources() {
 			password, err := unobfuscate(ds.GetObfuscatedPassword(), secret)

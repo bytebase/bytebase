@@ -51,9 +51,9 @@ service RolloutService {
     // only one of them is fixable at the MCP layer.
     //
     // 1. A plan with no linked issue, in a project that requires issue
-    //    approval: refused to MCP sessions on this method and BatchRunTasks by
-    //    rejectMCPOriginatedIssuelessRollout (rollout_service.go), which
-    //    states why.
+    //    approval: over MCP the user confirms it first, on this method and on
+    //    BatchRunTasks, and a client that cannot ask is refused
+    //    (refuseUnconfirmedMCPRollout in mcp_rollout.go).
     //
     // 2. An approval binds the plan's specs and its approval_input_version,
     //    not the set of databases a group target resolves to. This method
@@ -106,8 +106,7 @@ service RolloutService {
     option (google.api.method_signature) = "parent";
     option (bytebase.v1.permission) = "bb.taskRuns.list";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = OPENS_AN_ADMIN_CONNECTION;
+    option (bytebase.v1.mcp_method_class) = READ;
   }
 
   // Executes multiple tasks in a rollout stage.
@@ -121,9 +120,8 @@ service RolloutService {
     option (bytebase.v1.auth_method) = CUSTOM;
     option (bytebase.v1.audit) = true;
     // WRITE, and the same two cases as CreateRollout reach it — this is the
-    // method that actually starts execution. Its approval check carries the
-    // identical linked-issue guard, so rejectMCPOriginatedIssuelessRollout
-    // (rollout_service.go) refuses here too; and it runs whatever tasks the
+    // method that actually starts execution, so over MCP the user confirms
+    // every call (refuseUnconfirmedMCPRollout); and it runs whatever tasks the
     // live group resolution produced, which no MCP rule can constrain. Both
     // stated on CreateRollout.
     option (bytebase.v1.mcp_method_class) = WRITE;

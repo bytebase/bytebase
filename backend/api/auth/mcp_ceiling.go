@@ -74,6 +74,10 @@ const MCPCeilingLocation = "Integration > MCP > Access policy"
 // agent so.
 const MCPProjectLimitNoteHeader = "X-Bytebase-Mcp-Project-Limit-Note"
 
+// MCPPartlyDoneHeader is on an internal API error of a batch that saved some of
+// its items first. Its value is the clause that tells the agent so.
+const MCPPartlyDoneHeader = "X-Bytebase-Mcp-Partly-Done"
+
 // MCPHiddenNameHeader is on an internal API response once per item its list
 // left out, holding the item's resource name, path-escaped. The MCP tools read
 // it to decide; it never goes to the agent.

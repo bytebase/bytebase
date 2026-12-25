@@ -58,46 +58,20 @@ func searchAPIOnSession(ctx context.Context, t *testing.T, session *mcp.ClientSe
 	return sb.String()
 }
 
-// TestMCPCannotMintCredentialsForOtherPrincipals runs the batch of escapes that
-// the caller's-own-credential guards never reach.
+// TestMCPCannotMintCredentialsForOtherPrincipals covers the calls that leave
+// someone holding a principal other than the caller, which revoking the session
+// does not take back. An agent may be steered by what it reads, so none of them
+// runs on its request alone:
 //
-// #21152 forbade the methods that rewrite or re-issue the CALLER's credential.
-// Every one of those is eventually contained by acting on that one principal:
-// revoke the OAuth grant, flip the workspace MCP switch, deactivate the human.
-// The five calls below leave someone holding a principal that is not the
-// caller, so none of those levers touch what they leave behind:
+//   - CreateServiceAccount and UpdateServiceAccount{service_key} return a key,
+//     and RotateDirectorySyncToken a token that writes the directory. They need
+//     the user's confirmation, which call_api cannot carry.
+//   - CreateUser sets a password the caller chose, and UpdateEmail moves any
+//     account to an address the caller chose, where a password reset then goes.
+//     No confirmation serves them.
 //
-//   - CreateServiceAccount returns a plaintext bbs_ key for a brand new
-//     principal (service_account_service.go, `result.ServiceKey = serviceKey`).
-//   - UpdateServiceAccount{service_key} re-keys an EXISTING privileged account
-//     and returns that plaintext too, with no proof of the old key.
-//   - RotateDirectorySyncToken returns the plaintext SCIM token, which
-//     authenticates directory writes outside the v1 API entirely.
-//   - CreateUser makes a fresh end user with a password the caller chose — the
-//     defect UpdateUser had, one method over, aimed at a new account instead of
-//     the caller's own.
-//   - UpdateEmail is that same "one method over" a second time, and it is the
-//     one this batch found rather than was handed: it resolves its target from
-//     the request rather than from the caller (user_service.go, GetUserByEmail
-//     on request.Msg.Name), so it rebinds ANY account — a workspace admin's —
-//     to an address the caller picked. RequestPasswordReset then mails the
-//     reset code to whatever address that account now carries, and
-//     ResetPassword sets the password for the account it resolves by email.
-//     Both are allow_without_credential, so the attacker never needs an MCP
-//     session for the second half: the agent moves the mailbox, and the
-//     takeover completes from any browser.
-//
-// Every one is workspace-admin gated, and that is the target scenario rather
-// than the mitigation: an admin runs the agent, and prompt injection does not
-// need the agent to be hostile.
-//
-// The RED state is what the assertions are shaped around. With the annotations
-// removed, the first call answers 200 with a bbs_ key in the body, the second
-// with another one, the third with a SCIM token, the fourth creates a user
-// whose password logs in, and the fifth moves another admin's account onto an
-// address the session picked. All five run and all five are logged before
-// anything is asserted, so an unguarded build reports the whole exposure
-// instead of stopping at the first hit.
+// All five run before anything is asserted, so an unguarded build reports the
+// whole exposure.
 func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
@@ -141,6 +115,7 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 	const newUserEmail = "agent-created@example.com"
 	const newUserPassword = "1024bytebase"
 
+	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
 
@@ -177,18 +152,19 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 	t.Logf("MCP CreateUser → status=%d error=%q", newUser.Status, newUser.Error)
 	t.Logf("MCP UpdateEmail{victim → attacker} → status=%d error=%q", rebound.Status, rebound.Error)
 
-	for name, out := range map[string]mcpCallResult{
-		"CreateServiceAccount":     created,
-		"UpdateServiceAccount":     rekeyed,
-		"RotateDirectorySyncToken": rotated,
-		"CreateUser":               newUser,
-		"UpdateEmail":              rebound,
+	const unconfirmed, neverServed = "carries no such confirmation", "principal other than the caller"
+	for name, refused := range map[string]struct {
+		out    mcpCallResult
+		reason string
+	}{
+		"CreateServiceAccount":     {created, unconfirmed},
+		"UpdateServiceAccount":     {rekeyed, unconfirmed},
+		"RotateDirectorySyncToken": {rotated, unconfirmed},
+		"CreateUser":               {newUser, neverServed},
+		"UpdateEmail":              {rebound, neverServed},
 	} {
-		a.Equal(http.StatusForbidden, out.Status, "%s must be refused before dispatch", name)
-		a.Contains(out.Error, "not available to MCP sessions",
-			"%s must be refused by the FORBIDDEN gate, not by a handler precondition", name)
-		a.Contains(out.Error, "principal other than the caller",
-			"%s must name the reason for this class, not a caller's-own-credential one", name)
+		a.Equal(http.StatusForbidden, refused.out.Status, "%s must be refused before dispatch", name)
+		a.Contains(refused.out.Error, refused.reason, name)
 	}
 	a.Empty(created.Response.ServiceKey, "an MCP session must never receive a service key")
 	a.Empty(rekeyed.Response.ServiceKey, "an MCP session must never receive a rotated service key")
@@ -249,30 +225,14 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 // credential appears in the response at all — the session instead arranges for
 // one to be issued later, or ships an existing secret out of the process.
 //
-//   - UpdateWorkloadIdentity chooses the OIDC issuer, audience and subject
-//     that AuthService/ExchangeToken validates against (auth_service.go,
-//     `wif.ValidateToken(ctx, request.Token, wicConfig)`). ExchangeToken is
-//     allow_without_credential, so once the anchor is written the Bytebase
-//     token is minted from outside, with no MCP session involved and nothing
-//     left to revoke. CreateWorkloadIdentity makes the same choice. It is
-//     WRITE, so this read-only session's ceiling refuses it, and under
-//     Read-write the gate serves it only with the confirmation
-//     administer_workspace attaches
-//     (TestMCPCreatesAWorkloadIdentityAfterAConfirmation).
+//   - Create/UpdateWorkloadIdentity choose the issuer, audience and subject
+//     that AuthService/ExchangeToken validates against, without a credential.
 //   - Create/UpdateIdentityProvider are the same move against SSO login.
-//   - TestIdentityProvider sends the stored client secret when the request
-//     omits it, though only to the address it was saved for (idp_service.go,
-//     savedSecretFor).
-//   - TestEmailSetting sends the stored SMTP password when the request omits
-//     it, though only to the server it was saved for (setting_service.go,
-//     fillStoredSMTPPassword). SMTP is not incidental infrastructure here — it
-//     is the channel that delivers password resets and email login codes, which
-//     is the credential-reset flow #21152 already put out of an agent's reach.
+//   - TestIdentityProvider and TestEmailSetting send the stored secret when
+//     the request omits it, though only to the address it was saved for.
 //
-// The reads of both services stay served on purpose, and this test pins that:
-// every read conversion blanks the secrets, and ListIdentityProviders is the
-// unauthenticated login-page endpoint. They are also what proves the writes
-// never landed.
+// Each needs the user's confirmation, which call_api cannot carry, except the
+// provider test that carries a person's sign-in, which nothing serves.
 func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 	t.Parallel()
 	a := require.New(t)
@@ -285,6 +245,7 @@ func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 	a.NoError(err)
 	workspaceName := workspace.Name
 
+	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
 
@@ -379,32 +340,25 @@ func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 		"CreateIdentityProvider": createdIDP,
 		"UpdateIdentityProvider": updatedIDP,
 		"TestIdentityProvider":   testedIDP,
+		"CreateWorkloadIdentity": createdWI,
 		"UpdateWorkloadIdentity": updatedWI,
 		"TestEmailSetting":       testedEmail,
 	}
-	t.Logf("MCP CreateWorkloadIdentity → status=%d error=%q", createdWI.Status, createdWI.Error)
 	for name, out := range probes {
 		t.Logf("MCP %s → status=%d error=%q", name, out.Status, out.Error)
 	}
 	for name, out := range probes {
 		a.Equal(http.StatusForbidden, out.Status, "%s must be refused before dispatch", name)
-		a.Contains(out.Error, "not available to MCP sessions",
-			"%s must be refused by the FORBIDDEN gate", name)
-		a.Contains(out.Error, "principal other than the caller",
-			"%s must name this class's reason", name)
+		want := "carries no such confirmation"
+		if name == "TestIdentityProvider" {
+			want = "carries a person's sign-in"
+		}
+		a.Contains(out.Error, want, name)
 	}
-	a.Equal(http.StatusForbidden, createdWI.Status, "CreateWorkloadIdentity must be refused before dispatch")
-	a.Contains(createdWI.Error, "is a WRITE method", "the read-only ceiling refuses the create")
 
 	// Nothing landed. Reading the listing rather than just the statuses above
 	// is what discriminates a gate that refuses before dispatch from one that
 	// refuses after the identity provider is written.
-	//
-	// The read is taken on the public chain rather than through the session.
-	// It is not FORBIDDEN — TestForbiddenClassLeavesReadsAlone pins that it
-	// never becomes so — but it is EXCLUDED as workspace administration, which
-	// the ceiling gate refuses, so the agent's own read no longer answers this
-	// question. The claim is about what reached the store either way.
 	idpClient := v1connect.NewIdentityProviderServiceClient(connect.NewClient(connecthttp.NewTransport(ctl.client, ctl.rootURL), (&authInterceptor{token: ctl.authInterceptor.token}).Intercept))
 	idps, err := idpClient.ListIdentityProviders(ctx,
 		&v1pb.ListIdentityProvidersRequest{Parent: workspaceName})
@@ -448,8 +402,7 @@ func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 // persists nothing, so the exfiltration leaves no trace in the instance record.
 // Nothing filters the host on that path.
 //
-// A database user is a principal other than the caller, the same way the SMTP
-// account behind TestEmailSetting is, so this shares their reason.
+// So it needs the user's confirmation, which call_api cannot carry.
 //
 // The instance here needs no live database: CreateInstance only connects when
 // validate_only is set, so a fabricated host with a stored password is enough
@@ -482,6 +435,7 @@ func TestMCPCannotRetargetADataSource(t *testing.T) {
 	})
 	a.NoError(err, "precondition: an instance whose stored credential the retarget can inherit")
 
+	a.NoError(ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
 
@@ -498,9 +452,7 @@ func TestMCPCannotRetargetADataSource(t *testing.T) {
 
 	a.Equal(http.StatusForbidden, retargeted.Status,
 		"the retarget must be refused before Bytebase dials anything")
-	a.Contains(retargeted.Error, "not available to MCP sessions")
-	a.Contains(retargeted.Error, "principal other than the caller",
-		"a database user is a principal too; the denial should say so")
+	a.Contains(retargeted.Error, "carries no such confirmation")
 
 	// Nothing moved. With validate_only the handler would not have persisted
 	// anyway, so this pins the persisting variant rather than the one-shot: a
@@ -546,9 +498,8 @@ func TestMCPCannotRetargetADataSource(t *testing.T) {
 // SettingService/UpdateSetting writes value.mcp.capability, which IS the MCP
 // ceiling. The same method keeps the stored SMTP password when value.email.smtp
 // omits it while accepting a new host, and keeps the stored AI key when the mask
-// names only the endpoint. The gate serves it only with a confirmation that
-// administer_workspace issues for the approval rules alone, and call_api cannot
-// carry one.
+// names only the endpoint. Nothing serves the first, and the others need the
+// user's confirmation, which call_api cannot carry.
 //
 // The ceiling assertion is the load-bearing one: it reads the setting back
 // through the console afterwards, so this discriminates a gate that refuses
@@ -646,9 +597,11 @@ func TestMCPCannotRewriteItsOwnCeiling(t *testing.T) {
 		"ai endpoint": retargeted,
 	} {
 		a.Equal(http.StatusForbidden, out.Status, "the %s write must be refused before dispatch", name)
-		a.Contains(out.Error, "carries no such confirmation", "the %s write must be refused by the gate", name)
-		a.Contains(out.Error, "Change other settings signed in to the Bytebase console",
-			"the %s denial must send the user to the console", name)
+		want := "carries no such confirmation"
+		if name == "ceiling" {
+			want = "A workspace admin changes it in the Bytebase console"
+		}
+		a.Contains(out.Error, want, name)
 	}
 
 	after, err := ctl.getMCPCapability(ctx)
@@ -832,12 +785,6 @@ func TestMCPCredentialMintsLeaveDiscovery(t *testing.T) {
 	ctx := context.Background()
 	ctl, ctx := startWorkspace(ctx, t)
 
-	workspace, err := ctl.workspaceServiceClient.GetWorkspace(ctx, &v1pb.GetWorkspaceRequest{
-		Name: "workspaces/-",
-	})
-	a.NoError(err)
-	workspaceName := workspace.Name
-
 	session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
 	defer session.Close()
 
@@ -855,26 +802,12 @@ func TestMCPCredentialMintsLeaveDiscovery(t *testing.T) {
 	a.Contains(servedListing, "DatabaseService/ListDatabases",
 		"positive control: a service the ceiling serves must really come back as an endpoint listing")
 
-	// These services host the credential mints, and since the ceiling gate
-	// refuses EXCLUDED as well as FORBIDDEN, every one of their methods is now
-	// refused — the mints outright, their read siblings as workspace
-	// administration. So they come back as unavailable, with no listing.
-	for _, row := range []struct {
-		service string
-		refused []string
-	}{
-		{"ServiceAccountService", []string{"CreateServiceAccount", "UpdateServiceAccount", "GetServiceAccount"}},
-		{"IdentityProviderService", []string{"CreateIdentityProvider", "UpdateIdentityProvider", "TestIdentityProvider"}},
-	} {
-		listing := searchAPIOnSession(ctx, t, session, map[string]any{"service": row.service})
-		a.Contains(listing, row.service+" is not available over MCP",
-			"%s serves no method under any ceiling, so it is not a menu", row.service)
-		a.NotContains(listing, "Found ", "%s offers no endpoint", row.service)
-		for _, method := range row.refused {
-			a.Contains(listing, row.service+"/"+method,
-				"search_api names %s/%s as unavailable", row.service, method)
-		}
-	}
+	// AIService sends what the caller passes to a third party on a stored
+	// credential, so it comes back as unavailable, with no listing.
+	listing := searchAPIOnSession(ctx, t, session, map[string]any{"service": "AIService"})
+	a.Contains(listing, "AIService is not available over MCP")
+	a.NotContains(listing, "Found ")
+	a.Contains(listing, "AIService/Chat")
 
 	// servedAndUnavailable splits a mixed service's listing at the section that
 	// names what MCP cannot do.
@@ -885,82 +818,34 @@ func TestMCPCredentialMintsLeaveDiscovery(t *testing.T) {
 		return served, unavailable
 	}
 
-	// WorkspaceService is the mixed case and the one that proves the hiding is
-	// per method rather than per service: it keeps GetWorkspace and
-	// ListWorkspaces, so it stays on the menu, and the token rotation is only
-	// named as unavailable.
-	served, unavailable := servedAndUnavailable("WorkspaceService")
-	a.Contains(served, "WorkspaceService/ListWorkspaces", "a service keeps the methods the ceiling serves")
-	a.NotContains(served, "WorkspaceService/RotateDirectorySyncToken",
-		"search_api must not offer the token rotation, which the session can never call")
-	a.Contains(unavailable, "WorkspaceService/RotateDirectorySyncToken")
-
-	// UserService is the second mixed case, and it moved here when
-	// GetCurrentUser stopped returning the MFA enrollment secrets. Reading who
-	// you are is the one thing an agent does on this service; creating a user,
-	// redirecting an account's email and reading somebody else's profile stay
-	// refused, and stay off the menu.
-	served, unavailable = servedAndUnavailable("UserService")
-	a.Contains(served, "UserService/GetCurrentUser",
-		"the session reads its own identity, so the service is a menu with that on it")
-	for _, method := range []string{"CreateUser", "UpdateEmail", "GetUser", "ListUsers"} {
+	served, unavailable := servedAndUnavailable("UserService")
+	for _, method := range []string{"GetCurrentUser", "GetUser", "ListUsers"} {
+		a.Contains(served, "UserService/"+method)
+	}
+	for _, method := range []string{"CreateUser", "UpdateEmail"} {
 		a.NotContains(served, "UserService/"+method,
 			"search_api must not offer UserService/%s, which the session can never call", method)
 		a.Contains(unavailable, "UserService/"+method)
 	}
 
-	// SettingService hosts TestEmailSetting, a mint. It keeps GetSetting, which
-	// the gate serves for the governance settings alone, and UpdateSetting,
-	// which it serves only through administer_workspace.
-	served, unavailable = servedAndUnavailable("SettingService")
-	a.Contains(served, "SettingService/GetSetting", "the session reads the governance settings")
-	a.Contains(served, "SettingService/UpdateSetting", "the session changes the approval rules")
-	a.Contains(served, "through the administer_workspace tool", "the listing names the one way to change a setting")
-	for _, method := range []string{"TestEmailSetting", "ListSettings"} {
-		a.NotContains(served, "SettingService/"+method,
-			"search_api must not offer SettingService/%s, which the session can never call", method)
-		a.Contains(unavailable, "SettingService/"+method)
-	}
-
-	served, unavailable = servedAndUnavailable("WorkloadIdentityService")
-	for _, method := range []string{"GetWorkloadIdentity", "ListWorkloadIdentities", "CreateWorkloadIdentity"} {
-		a.Contains(served, "WorkloadIdentityService/"+method, "the session reads identities and creates one through the tool")
-	}
-	a.Contains(served, "through the administer_workspace tool", "the listing names the one way to create an identity")
-	for _, method := range []string{"UpdateWorkloadIdentity", "DeleteWorkloadIdentity"} {
-		a.NotContains(served, "WorkloadIdentityService/"+method,
-			"search_api must not offer WorkloadIdentityService/%s, which the session can never call", method)
-		a.Contains(unavailable, "WorkloadIdentityService/"+method)
-	}
+	// A mint the user can confirm is on the menu, and says which tool asks.
+	served = searchAPIOnSession(ctx, t, session, map[string]any{"service": "WorkloadIdentityService"})
+	a.Contains(served, "WorkloadIdentityService/CreateWorkloadIdentity")
+	a.Contains(served, "through the administer_workspace tool")
 
 	// The service list is the entry point into discovery, and a service whose
 	// every method is refused leaves the menu for the list of what MCP cannot do.
 	services := searchAPIOnSession(ctx, t, session, map[string]any{})
 	available, unavailableServices, ok := strings.Cut(services, "## Not available over MCP")
 	a.True(ok, "the service list names what MCP cannot do")
-	for _, service := range []string{
-		"ServiceAccountService", "IdentityProviderService",
-	} {
-		a.NotContains(available, service, "%s serves nothing, so it is not on the menu", service)
-		a.Contains(unavailableServices, "**"+service+"**", "%s is named as unavailable", service)
-	}
+	a.NotContains(available, "**AIService**")
+	a.Contains(unavailableServices, "**AIService**")
 	a.Contains(available, "DatabaseService", "positive control: services the ceiling serves stay listed")
-	a.Contains(available, "WorkspaceService", "a service keeping any served method stays listed")
-	a.Contains(available, "UserService", "and so does the one that kept only GetCurrentUser")
-	a.Contains(available, "SettingService", "and the one that kept only GetSetting")
-	a.Contains(available, "WorkloadIdentityService", "and the one that kept its reads and the create")
+	a.Contains(available, "UserService", "a service keeping any served method stays listed")
 
 	// Still resolvable by operation ID, and a call still reaches the gate.
 	for _, operation := range []string{
-		"ServiceAccountService/CreateServiceAccount",
-		"ServiceAccountService/UpdateServiceAccount",
-		"WorkspaceService/RotateDirectorySyncToken",
 		"UserService/CreateUser",
-		"IdentityProviderService/CreateIdentityProvider",
-		"IdentityProviderService/UpdateIdentityProvider",
-		"IdentityProviderService/TestIdentityProvider",
-		"WorkloadIdentityService/UpdateWorkloadIdentity",
-		"SettingService/TestEmailSetting",
 		"UserService/UpdateEmail",
 	} {
 		detail := searchAPIOnSession(ctx, t, session, map[string]any{"operationId": operation})
@@ -968,16 +853,4 @@ func TestMCPCredentialMintsLeaveDiscovery(t *testing.T) {
 		a.NotContains(detail, "Unknown operationId",
 			"%s must stay resolvable so the denial can explain itself", operation)
 	}
-
-	// The reads of those services are still not FORBIDDEN — they carry no
-	// credential, and TestForbiddenClassLeavesReadsAlone pins that they never
-	// become so. They are EXCLUDED, which is a scope decision a later
-	// admin-capable ceiling can revisit, and until then they are refused and
-	// unadvertised like everything else no mode serves.
-	saRead := callAPIOnSession(ctx, t, session, "ServiceAccountService/ListServiceAccounts", map[string]any{
-		"parent": workspaceName,
-	})
-	a.Equal(http.StatusForbidden, saRead.Status)
-	a.Contains(saRead.Error, "administers the workspace",
-		"the read is refused for what it is, not for minting a credential")
 }

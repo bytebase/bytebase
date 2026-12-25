@@ -53,6 +53,9 @@ type UpdateServiceAccountMessage struct {
 	Name           *string
 	ServiceKeyHash *string
 	Delete         *bool
+	// ValidateReplaced, when set, sees the stored account, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *ServiceAccountMessage) error
 }
 
 // GetServiceAccountByEmail gets a service account by email without workspace filter.
@@ -231,31 +234,29 @@ func (s *Store) UpdateServiceAccount(ctx context.Context, sa *ServiceAccountMess
 		return sa, nil
 	}
 
-	sqlStr, args, err := qb.Q().Space(`UPDATE service_account SET ? WHERE email = ? AND workspace = ?
-		RETURNING deleted, email, name, workspace, service_key_hash, project, created_at`,
-		set, sa.Email, sa.Workspace).ToSQL()
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
-	}
-
-	var updated ServiceAccountMessage
-	var project sql.NullString
-	if err := s.GetDB().QueryRowContext(ctx, sqlStr, args...).Scan(
-		&updated.MemberDeleted,
-		&updated.Email,
-		&updated.Name,
-		&updated.Workspace,
-		&updated.ServiceKeyHash,
-		&project,
-		&updated.CreatedAt,
-	); err != nil {
-		return nil, err
-	}
-	if project.Valid {
-		updated.Project = &project.String
-	}
-
-	return &updated, nil
+	const columns = "deleted, email, name, workspace, service_key_hash, project, created_at"
+	return replaceRow(ctx, s,
+		qb.Q().Space("SELECT "+columns+" FROM service_account WHERE email = ? AND workspace = ?", sa.Email, sa.Workspace),
+		qb.Q().Space("UPDATE service_account SET ? WHERE email = ? AND workspace = ? RETURNING "+columns, set, sa.Email, sa.Workspace),
+		func(row *sql.Row) (*ServiceAccountMessage, error) {
+			account := &ServiceAccountMessage{}
+			var project sql.NullString
+			if err := row.Scan(
+				&account.MemberDeleted,
+				&account.Email,
+				&account.Name,
+				&account.Workspace,
+				&account.ServiceKeyHash,
+				&project,
+				&account.CreatedAt,
+			); err != nil {
+				return nil, err
+			}
+			if project.Valid {
+				account.Project = &project.String
+			}
+			return account, nil
+		}, patch.ValidateReplaced)
 }
 
 // DeleteServiceAccount soft-deletes a service account.

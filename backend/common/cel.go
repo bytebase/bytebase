@@ -184,10 +184,21 @@ func ValidateProjectMemberCELExpr(expression *expr.Expr) (cel.Program, error) {
 }
 
 func EvalBindingCondition(expression string, requestTime time.Time) (bool, error) {
+	return evalCondition(IAMConditionCELEnv, expression, map[string]any{CELAttributeRequestTime: requestTime})
+}
+
+// EvalMaskingExemptionCondition is EvalBindingCondition for a masking exemption.
+func EvalMaskingExemptionCondition(expression string, requestTime time.Time) (bool, error) {
+	return evalCondition(MaskingExemptionCELEnv, expression, map[string]any{CELAttributeRequestTime: requestTime})
+}
+
+// evalCondition reports whether expression can hold given attributes. An
+// attribute left out may have any value.
+func evalCondition(env func() (*cel.Env, error), expression string, attributes map[string]any) (bool, error) {
 	if expression == "" {
 		return true, nil
 	}
-	e, err := IAMConditionCELEnv()
+	e, err := env()
 	if err != nil {
 		return false, errors.Wrap(err, "failed to new cel env")
 	}
@@ -195,12 +206,12 @@ func EvalBindingCondition(expression string, requestTime time.Time) (bool, error
 	if iss != nil && iss.Err() != nil {
 		return false, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
 	}
-	// Enable partial evaluation because only request.time is supplied here.
+	// Enable partial evaluation because only some attributes are supplied here.
 	prg, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
 	if err != nil {
 		return false, errors.Wrap(err, "failed to construct program")
 	}
-	vars, err := e.PartialVars(map[string]any{CELAttributeRequestTime: requestTime})
+	vars, err := e.PartialVars(attributes)
 	if err != nil {
 		return false, errors.Wrap(err, "failed to get vars")
 	}
@@ -208,7 +219,7 @@ func EvalBindingCondition(expression string, requestTime time.Time) (bool, error
 	if err != nil {
 		return false, errors.Wrap(err, "failed to eval cel expr")
 	}
-	// A residual expression means the request.time check did not evaluate to false.
+	// A residual expression means the supplied attributes did not evaluate to false.
 	if !celtypes.IsBool(out) {
 		return true, nil
 	}

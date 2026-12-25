@@ -39,6 +39,9 @@ type UpdateUserMessage struct {
 	MFAConfig    *storepb.MFAConfig
 	Profile      *storepb.UserProfile
 	Phone        *string
+	// KeepAdminIn, when set, refuses with ErrNoAdminLeft a deactivation that
+	// takes this workspace's last admin away.
+	KeepAdminIn string
 }
 
 // UserMessage is the message for an end user (principal table).
@@ -696,8 +699,15 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 				return nil, err
 			}
 		}
+		checkAdmin, err := s.guardAdmin(ctx, tx, patch.KeepAdminIn, patch.KeepAdminIn != "")
+		if err != nil {
+			return nil, err
+		}
 		updated, err := scanPrincipalRow(ctx, tx, query, args)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkAdmin(); err != nil {
 			return nil, err
 		}
 		if deleted != nil && *deleted {
@@ -712,7 +722,7 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 		if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {
 			return nil, err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := commitUnlessChecking(ctx, tx); err != nil {
 			return nil, err
 		}
 		return updated, nil

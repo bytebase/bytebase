@@ -78,7 +78,7 @@ func TestMCPAnnotationsOfProcedure(t *testing.T) {
 		// RPC carries a class, which is why none of these is UNSPECIFIED.
 		{"/bytebase.v1.DatabaseService/GetDatabase", v1pb.MCPMethodClass_READ},
 		{"/bytebase.v1.IssueService/CreateIssue", v1pb.MCPMethodClass_WRITE},
-		{"/bytebase.v1.UserService/GetUser", v1pb.MCPMethodClass_EXCLUDED},
+		{"/bytebase.v1.SQLService/AdminExecute", v1pb.MCPMethodClass_EXCLUDED},
 		// ListProjects was EXCLUDED for returning webhook URLs verbatim. The
 		// URL is write-only now, so it is an ordinary read again, and an agent
 		// that cannot list projects cannot reach a database at all.

@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -162,15 +163,16 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, procedure stri
 			"MCP method classification unavailable: no auth context")
 	}
 
+	wayOut := cmp.Or(auth.MCPDenialWayOut(authCtx.MCPDenialReason), mcpConsoleWayOut)
 	switch authCtx.MCPMethodClass {
 	case v1pb.MCPMethodClass_FORBIDDEN:
 		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
 			"%s is not available to MCP sessions because %s. %s",
-			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut)
+			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), wayOut)
 	case v1pb.MCPMethodClass_EXCLUDED:
 		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
 			"%s is served by no MCP capability ceiling because %s. %s",
-			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), mcpConsoleWayOut)
+			procedure, auth.MCPDenialSentence(authCtx.MCPMethodClass, authCtx.MCPDenialReason), wayOut)
 	case v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE:
 	default:
 		return ctx, true, connect.Errorf(connect.CodePermissionDenied,
@@ -232,28 +234,12 @@ func (in *internalMCPGateInterceptor) refuseByCeiling(ctx context.Context, proce
 const mcpConsoleWayOut = "Perform this action signed in to the Bytebase console instead"
 
 // mcpRequestShapeRefusals holds the refusals a per-method class cannot express,
-// because the verdict depends on a request field or on what the MCP server
-// attached to the request context. Each entry returns the reason and the way
+// because the verdict depends on a request field. What asks the user first is
+// mcpRequestKindTable's. Each entry returns the reason and the way
 // out, or an empty reason to allow. It lives in the gate so a refusal is
 // audited and worded like a class refusal, before the handler runs.
 var mcpRequestShapeRefusals = map[string]func(ctx context.Context, msg any) (reason, wayOut string){
-	v1connect.IssueServiceCreateIssueProcedure: refuseGrantIssueCreation,
-	v1connect.IssueServiceApproveIssueProcedure: refuseUnconfirmed(v1connect.IssueServiceApproveIssueProcedure,
-		approvedIssueName, mcpIssueDecisionUnconfirmed, mcpDecideIssueWayOut),
-	v1connect.IssueServiceRejectIssueProcedure: refuseUnconfirmed(v1connect.IssueServiceRejectIssueProcedure,
-		rejectedIssueName, mcpIssueDecisionUnconfirmed, mcpDecideIssueWayOut),
-	v1connect.ProjectServiceUpdateProjectProcedure: refuseUnconfirmed(v1connect.ProjectServiceUpdateProjectProcedure,
-		updatedProjectName, mcpProjectUpdateUnconfirmed, mcpProjectUpdateWayOut),
-	v1connect.OrgPolicyServiceUpdatePolicyProcedure: refuseUnconfirmed(v1connect.OrgPolicyServiceUpdatePolicyProcedure,
-		updatedPolicyName, mcpPolicyUpdateUnconfirmed, mcpPolicyUpdateWayOut),
-	v1connect.SettingServiceUpdateSettingProcedure: refuseUnconfirmed(v1connect.SettingServiceUpdateSettingProcedure,
-		updatedSettingName, mcpSettingUpdateUnconfirmed, mcpSettingUpdateWayOut),
-	v1connect.InstanceServiceCreateInstanceProcedure: refuseUnconfirmed(v1connect.InstanceServiceCreateInstanceProcedure,
-		createdInstanceName, mcpInstanceCreationUnconfirmed, mcpInstanceCreationWayOut),
-	v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure: refuseUnconfirmed(v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
-		createdWorkloadIdentityName, mcpIdentityCreationUnconfirmed, mcpIdentityCreationWayOut),
-	v1connect.ProjectServiceSetIamPolicyProcedure: refuseUnconfirmed(v1connect.ProjectServiceSetIamPolicyProcedure,
-		projectIamPolicyName, mcpRoleGrantUnconfirmed, mcpRoleGrantWayOut),
+	v1connect.IssueServiceCreateIssueProcedure:       refuseGrantIssueCreation,
 	v1connect.SheetServiceCreateSheetProcedure:       inTheConsole(refuseMaskedWriteSheet),
 	v1connect.SheetServiceBatchCreateSheetsProcedure: inTheConsole(refuseMaskedWriteSheetBatch),
 	v1connect.ReleaseServiceCreateReleaseProcedure:   inTheConsole(refuseMaskedWriteRelease),
@@ -272,119 +258,23 @@ func inTheConsole(refuse func(context.Context, any) string) func(context.Context
 	}
 }
 
-// refuseByRequestShape applies the table above. The context carries what the
-// gate resolved and what the MCP server attached, so an entry can key on more
-// than the request.
+// refuseByRequestShape applies the table above, then the one that decides what
+// asks the user first.
 func refuseByRequestShape(ctx context.Context, procedure string, msg any) error {
-	refuse, ok := mcpRequestShapeRefusals[procedure]
-	if !ok {
-		return nil
+	if refuse, ok := mcpRequestShapeRefusals[procedure]; ok {
+		if reason, wayOut := refuse(ctx, msg); reason != "" {
+			return requestRefused(procedure, reason, wayOut)
+		}
 	}
-	reason, wayOut := refuse(ctx, msg)
-	if reason == "" {
-		return nil
+	if reason, wayOut := refuseByRequestKind(ctx, procedure, msg); reason != "" {
+		return requestRefused(procedure, reason, wayOut)
 	}
+	return nil
+}
+
+func requestRefused(procedure, reason, wayOut string) error {
 	return connect.Errorf(connect.CodePermissionDenied,
 		"%s is not available to MCP sessions for this request because %s. %s", procedure, reason, wayOut)
-}
-
-const (
-	mcpDecideIssueWayOut        = "Use the decide_issue tool, which asks the user to confirm"
-	mcpIssueDecisionUnconfirmed = "an issue is approved or rejected over MCP only after the user confirms that decision in the MCP client, " +
-		"and this request carries no such confirmation"
-	mcpProjectUpdateUnconfirmed = "a project setting changes over MCP only through set_just_in_time_access, after the user confirms the change in the MCP client, " +
-		"and this request carries no such confirmation"
-	mcpProjectUpdateWayOut = "To turn just-in-time access on or off, use the set_just_in_time_access tool, which asks the user to confirm. " +
-		"Change other project settings signed in to the Bytebase console"
-	mcpPolicyUpdateUnconfirmed = "a policy changes over MCP only through grant_masking_exemption, revoke_masking_exemption and administer_workspace, after the user confirms the change in the MCP client, " +
-		"and this request carries no such confirmation"
-	mcpPolicyUpdateWayOut = "To grant or revoke a masking exemption, use those tools, and to change the masking rules, use the administer_workspace tool; each asks the user to confirm. " +
-		"Change other policies signed in to the Bytebase console"
-	mcpSettingUpdateUnconfirmed = "a setting changes over MCP only through administer_workspace, after the user confirms the change in the MCP client, " +
-		"and this request carries no such confirmation"
-	mcpSettingUpdateWayOut = "To change the approval rules for database changes, use the administer_workspace tool, which asks the user to confirm. " +
-		"Change other settings signed in to the Bytebase console"
-	mcpInstanceCreationUnconfirmed = "an instance is added over MCP only through administer_workspace, after the user confirms it in the MCP client, " +
-		"and this request carries no such confirmation"
-	mcpInstanceCreationWayOut = "To add a PostgreSQL instance to a project, use the administer_workspace tool, which asks the user to confirm and tests the connection before it adds the instance. " +
-		"Add other instances, or test a connection alone, signed in to the Bytebase console"
-	mcpIdentityCreationUnconfirmed = "a workload identity is created over MCP only through administer_workspace, after the user confirms it in the MCP client, " +
-		"and this request carries no such confirmation"
-	mcpIdentityCreationWayOut = "To create a workload identity that GitHub Actions or GitLab CI jobs in one repository sign in as, use the administer_workspace tool, " +
-		"which asks the user to confirm and grants the identity the GitOps Service Agent role in its project. Create other workload identities signed in to the Bytebase console"
-	mcpRoleGrantUnconfirmed = "a project's IAM policy changes over MCP only when administer_workspace grants a workload identity it creates its role, " +
-		"after the user confirms it in the MCP client, and this request carries no such confirmation"
-	mcpRoleGrantWayOut = "To create a workload identity for CI with its role, use the administer_workspace tool. " +
-		"Change other members, roles and conditions signed in to the Bytebase console"
-)
-
-// refuseUnconfirmed serves procedure only when the request context carries a
-// confirmation naming that procedure and the resource the request changes. A
-// confirmed MCP tool attaches one after asking the user. call_api reaches the
-// same procedures but cannot set a context value, so it is refused here.
-func refuseUnconfirmed(procedure string, resourceOf func(msg any) (string, bool), reason, wayOut string) func(context.Context, any) (string, string) {
-	return func(ctx context.Context, msg any) (string, string) {
-		resource, ok := resourceOf(msg)
-		if !ok {
-			return fmt.Sprintf("its request could not be read (%T)", msg), wayOut
-		}
-		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok && confirmed.Procedure == procedure && confirmed.Resource == resource {
-			return "", ""
-		}
-		return reason, wayOut
-	}
-}
-
-func updatedSettingName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.UpdateSettingRequest)
-	return request.GetSetting().GetName(), ok
-}
-
-func approvedIssueName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.ApproveIssueRequest)
-	return request.GetName(), ok
-}
-
-func rejectedIssueName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.RejectIssueRequest)
-	return request.GetName(), ok
-}
-
-func updatedProjectName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.UpdateProjectRequest)
-	return request.GetProject().GetName(), ok
-}
-
-func updatedPolicyName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.UpdatePolicyRequest)
-	return request.GetPolicy().GetName(), ok
-}
-
-// createdInstanceName names the instance a create adds, as its audit row does.
-func createdInstanceName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.CreateInstanceRequest)
-	if !ok {
-		return "", false
-	}
-	return getRequestResource(request, v1connect.InstanceServiceCreateInstanceProcedure), true
-}
-
-// createdWorkloadIdentityName names the identity a create adds, not its parent,
-// so a confirmation covers that one identity. A parent that names no project
-// gives a workspace identity's name, and administer_workspace confirms project
-// identities only.
-func createdWorkloadIdentityName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.CreateWorkloadIdentityRequest)
-	if !ok {
-		return "", false
-	}
-	projectID, _ := common.GetProjectID(request.GetParent())
-	return common.FormatWorkloadIdentityEmail(common.BuildWorkloadIdentityEmail(request.GetWorkloadIdentityId(), projectID)), true
-}
-
-func projectIamPolicyName(msg any) (string, bool) {
-	request, ok := msg.(*v1pb.SetIamPolicyRequest)
-	return request.GetResource(), ok
 }
 
 // refuseGrantIssueCreation applies grantIssueRefusal to CreateIssue. UpdateIssue's
@@ -405,19 +295,14 @@ func refuseGrantIssueCreation(_ context.Context, msg any) (string, string) {
 // type is left to buildIssueMessage, which rejects it as invalid.
 func grantIssueRefusal(issueType v1pb.Issue_Type) (reason, wayOut string) {
 	switch issueType {
-	case v1pb.Issue_DATABASE_CHANGE, v1pb.Issue_TYPE_UNSPECIFIED:
+	case v1pb.Issue_DATABASE_CHANGE, v1pb.Issue_ROLE_GRANT, v1pb.Issue_TYPE_UNSPECIFIED:
 		return "", ""
 	case v1pb.Issue_ACCESS_GRANT:
 		reason = fmt.Sprintf("an ACCESS_GRANT issue is filed by %s, not created directly",
 			v1connect.AccessGrantServiceCreateAccessGrantProcedure)
 		return reason, "Request the access with the request_access_grant tool instead"
-	case v1pb.Issue_ROLE_GRANT:
-		reason = "a ROLE_GRANT issue grants a project role once approved, and MCP sessions do not file role requests, " +
-			"whatever the approval rules say"
-		return reason, "To run a read-only statement, request an access grant with the request_access_grant tool; " +
-			"to get a role, request it signed in to the Bytebase console"
 	default:
-		return fmt.Sprintf("MCP sessions create DATABASE_CHANGE issues only, not %v", issueType), mcpConsoleWayOut
+		return fmt.Sprintf("MCP sessions create DATABASE_CHANGE and ROLE_GRANT issues only, not %v", issueType), mcpConsoleWayOut
 	}
 }
 

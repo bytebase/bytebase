@@ -286,6 +286,9 @@ func (s *ProjectService) CreateProject(ctx context.Context, req *v1pb.CreateProj
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	project, err := s.store.CreateProject(ctx,
 		projectMessage,
 		user,
@@ -311,6 +314,9 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProj
 	project, err := s.getProjectMessage(ctx, req.Project.Name)
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeNotFound && req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			// When allow_missing is true and project doesn't exist, create a new one
 			projectID, perr := common.GetProjectID(req.Project.Name)
 			if perr != nil {
@@ -334,6 +340,13 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProj
 	patch := &store.UpdateProjectMessage{
 		ResourceID: project.ResourceID,
 		Workspace:  project.Workspace,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.ProjectMessage) proto.Message {
+			// The patch carries every setting, as read above.
+			if !proto.Equal(previous.Setting, project.Setting) {
+				return nil
+			}
+			return convertToProject(previous, nil)
+		}),
 	}
 
 	projectSettings := proto.CloneOf(project.Setting)
@@ -436,8 +449,11 @@ func (s *ProjectService) UpdateProject(ctx context.Context, req *v1pb.UpdateProj
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.UpdateProjects(ctx, patch); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &patch.ResourceID})
 	if err != nil {
@@ -471,6 +487,10 @@ func resolveSharePointURL(ctx context.Context, rawURL string, setting *storepb.S
 	}
 	if setting.GetTenantId() == "" || setting.GetClientId() == "" || setting.GetClientSecret() == "" {
 		return "", connect.NewError(connect.CodeFailedPrecondition, "SharePoint is not configured for this workspace")
+	}
+	if checkingOnly(ctx) {
+		// Resolving the URL contacts SharePoint.
+		return canonicalURL, nil
 	}
 	client, err := newClient(sharepoint.Config{
 		TenantID:     setting.GetTenantId(),
@@ -509,6 +529,9 @@ func (s *ProjectService) DeleteProject(ctx context.Context, req *v1pb.DeleteProj
 			return nil, connect.Errorf(connect.CodeFailedPrecondition, "project %q must be archived before it can be deleted", req.Name)
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		if s.sampleManager != nil {
 			if err := s.sampleManager.HandleProjectPurge(ctx, project.Workspace, project.ResourceID); err != nil {
 				return nil, connect.Errorf(connect.CodeInternal, "failed to clean up sample project: %v", err).WithCause(err)
@@ -532,6 +555,9 @@ func (s *ProjectService) DeleteProject(ctx context.Context, req *v1pb.DeleteProj
 		return &emptypb.Empty{}, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	// For archive (soft delete), just mark the project as deleted without touching databases or issues
 	if err := s.store.UpdateProjects(ctx, &store.UpdateProjectMessage{
 		ResourceID: project.ResourceID,
@@ -555,6 +581,9 @@ func (s *ProjectService) UndeleteProject(ctx context.Context, req *v1pb.Undelete
 		return s.projectResponse(ctx, project)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.UpdateProjects(ctx, &store.UpdateProjectMessage{
 		ResourceID: project.ResourceID,
 		Workspace:  project.Workspace,
@@ -595,6 +624,9 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *v1pb.
 			}
 		}
 
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		// Sample cleanup runs first and outside the purge transaction because it
 		// releases resources outside the metadata database that no rollback can
 		// restore. It leaves the project rows untouched, so a failure here still
@@ -648,6 +680,9 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *v1pb.
 	}
 
 	if len(updatePatches) > 0 {
+		if err := endOfChecks(ctx); err != nil {
+			return nil, err
+		}
 		if err := s.store.UpdateProjects(ctx, updatePatches...); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
@@ -893,6 +928,9 @@ func (s *ProjectService) AddWebhook(ctx context.Context, req *v1pb.AddWebhookReq
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid webhook URL: %v", err).WithCause(err)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if _, err := s.store.CreateProjectWebhook(ctx, project.ResourceID, create); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -942,6 +980,9 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 	}
 	if webhook == nil {
 		if req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			// When allow_missing is true and webhook doesn't exist, create a new one
 			// Call AddWebhook instead since we're creating a new webhook
 			return s.AddWebhook(ctx, &v1pb.AddWebhookRequest{
@@ -952,6 +993,9 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 		return nil, connect.Errorf(connect.CodeNotFound, "webhook %q not found", webhookID)
 	}
 
+	if req.UpdateMask == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "update_mask must be set")
+	}
 	// Start with existing webhook payload
 	// nolint:revive
 	updatedPayload := proto.Clone(webhook.Payload).(*storepb.ProjectWebhook)
@@ -968,7 +1012,7 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 			if err := webhookplugin.ValidateWebhookURL(updatedPayload.Type, updatedPayload.Url); err != nil {
 				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid webhook URL: %v", err).WithCause(err)
 			}
-		case "notification_type":
+		case "notification_type", "notification_types":
 			types, err := convertToStoreActivityTypes(req.Webhook.NotificationTypes)
 			if err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -986,10 +1030,20 @@ func (s *ProjectService) UpdateWebhook(ctx context.Context, req *v1pb.UpdateWebh
 
 	update := &store.UpdateProjectWebhookMessage{
 		Payload: updatedPayload,
+		ValidateReplaced: updateAsConfirmed(ctx, req.UpdateMask.Paths, func(previous *store.ProjectWebhookMessage) proto.Message {
+			// The payload is replaced whole, as read above.
+			if !proto.Equal(previous.Payload, webhook.Payload) {
+				return nil
+			}
+			return convertToProject(project, []*store.ProjectWebhookMessage{previous}).GetWebhooks()[0]
+		}),
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if _, err := s.store.UpdateProjectWebhook(ctx, webhook.ResourceID, update); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, storeUpdateError(err, func(err error) error { return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err) })
 	}
 
 	project, err = s.store.GetProject(ctx, &store.FindProjectMessage{
@@ -1035,6 +1089,9 @@ func (s *ProjectService) RemoveWebhook(ctx context.Context, req *v1pb.RemoveWebh
 		return nil, connect.Errorf(connect.CodeNotFound, "webhook %q not found", webhookID)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.DeleteProjectWebhook(ctx, webhook.ResourceID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -1152,6 +1209,9 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *v1pb.TestWebhookR
 		return nil, connect.Errorf(connect.CodeInternal, "user not found for email %q", user.Email)
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	resp := &v1pb.TestWebhookResponse{}
 	err = webhookplugin.Post(
 		webhook.Payload.GetType(),
@@ -1295,6 +1355,29 @@ func validateIAMPolicy(
 	allowAllUsers bool,
 	msg *v1pb.SetIamPolicyRequest,
 ) (func(previous *storepb.IamPolicy) error, error) {
+	check, err := iamPolicyCheck(ctx, stores, allowAllUsers, msg)
+	if err != nil {
+		return nil, err
+	}
+	return func(previous *storepb.IamPolicy) error {
+		shown, err := convertToV1IamPolicy(&store.IamPolicyMessage{Policy: previous})
+		if err != nil {
+			return err
+		}
+		if !storedAsConfirmed(ctx, shown) {
+			return errStoredChangedSinceAsked()
+		}
+		return check(previous)
+	}, nil
+}
+
+// iamPolicyCheck returns what refuses msg given the policy it replaces.
+func iamPolicyCheck(
+	ctx context.Context,
+	stores *store.Store,
+	allowAllUsers bool,
+	msg *v1pb.SetIamPolicyRequest,
+) (func(previous *storepb.IamPolicy) error, error) {
 	if msg.Policy == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "IAM Policy is required")
 	}
@@ -1400,7 +1483,7 @@ func validateBindings(
 }
 
 // validateExpirationInExpression requires the condition to end within the
-// maximum. An end written in a form conditionEnd cannot read is refused.
+// maximum. An end written in a form iam.ConditionEnd cannot read is refused.
 func validateExpirationInExpression(expr string, maximumExpiration *durationpb.Duration) error {
 	if maximumExpiration == nil {
 		return nil
@@ -1408,7 +1491,7 @@ func validateExpirationInExpression(expr string, maximumExpiration *durationpb.D
 	end, ok := time.Time{}, false
 	if expr != "" {
 		var err error
-		if end, ok, err = conditionEnd(expr); err != nil {
+		if end, ok, err = iam.ConditionEnd(expr); err != nil {
 			return err
 		}
 	}

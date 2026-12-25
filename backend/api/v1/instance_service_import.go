@@ -93,6 +93,14 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportI
 		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 	}
 	activation := importActivation(policy.Unified(), policy.ActivatedInstanceLimit)
+	if checkingOnly(ctx) {
+		if err := s.checkImport(ctx, req, activation); err != nil {
+			return nil, err
+		}
+	}
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	results := runImport(ctx, req, activation, importOperations{
 		resolve: resolve,
 		create: func(ctx context.Context, request *v1pb.CreateInstanceRequest) (*v1pb.Instance, error) {
@@ -100,6 +108,26 @@ func (s *InstanceService) ImportInstances(ctx context.Context, req *v1pb.ImportI
 		},
 	})
 	return &v1pb.ImportInstancesResponse{Results: results}, nil
+}
+
+// checkImport runs each entry's own save under a context that commits nothing,
+// with a source that stands in for the one only the vendor can give.
+func (s *InstanceService) checkImport(ctx context.Context, req *v1pb.ImportInstancesRequest, activation bool) error {
+	growth := store.InstanceGrowth{Count: len(req.Imports)}
+	if activation {
+		growth.Activated = len(req.Imports)
+	}
+	if err := s.store.CheckInstanceGrowth(ctx, common.GetWorkspaceIDFromContext(ctx), growth); err != nil {
+		return instanceWriteError(err)
+	}
+	for i, entry := range req.Imports {
+		target := neonTarget(&neon.Connection{Username: entry.Username, Database: entry.ConnectionDatabase})
+		if _, err := s.createInstanceWithSync(ctx, importedInstance(req.Parent, entry, target, activation), false); err != nil && !errors.Is(err, errChecksPassed) {
+			refused := instanceCreateError(err)
+			return connect.Errorf(refused.Code(), "imports[%d]: %s", i, refused.Message()).WithCause(err)
+		}
+	}
+	return nil
 }
 
 // importActivation reports whether imported instances request activation.
@@ -231,12 +259,8 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 	if err != nil {
 		return notCreated(err)
 	}
-	candidate := proto.CloneOf(entry.Instance)
-	candidate.Engine = target.engine
-	candidate.Vendor = target.vendor
-	candidate.DataSources = []*v1pb.DataSource{target.dataSource}
-	candidate.Activation = activation
-	create := &v1pb.CreateInstanceRequest{Parent: parent, InstanceId: entry.InstanceId, Instance: candidate, ValidateOnly: true}
+	create := importedInstance(parent, entry, target, activation)
+	create.ValidateOnly = true
 	if _, err := operations.create(ctx, create); err != nil {
 		return notCreated(instanceCreateError(err))
 	}
@@ -255,6 +279,15 @@ func importInstance(ctx context.Context, parent *string, entry *v1pb.InstanceImp
 		return notCreated(instanceCreateError(err))
 	}
 	return &v1pb.InstanceImportResult{Outcome: &v1pb.InstanceImportResult_Imported{Imported: instance}}
+}
+
+func importedInstance(parent *string, entry *v1pb.InstanceImport, target *importTarget, activation bool) *v1pb.CreateInstanceRequest {
+	instance := proto.CloneOf(entry.Instance)
+	instance.Engine = target.engine
+	instance.Vendor = target.vendor
+	instance.DataSources = []*v1pb.DataSource{target.dataSource}
+	instance.Activation = activation
+	return &v1pb.CreateInstanceRequest{Parent: parent, InstanceId: entry.InstanceId, Instance: instance}
 }
 
 func notCreated(err error) *v1pb.InstanceImportResult {

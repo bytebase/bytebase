@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/pkg/errors"
 	spb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -63,6 +65,20 @@ type askedWrite interface {
 	// confirmedRequest names every resource the confirmed request will, so the
 	// project limit refuses the two alike.
 	confirmedRequest() proto.Message
+}
+
+// checkedWrite is a write whose whole request is known before the user is asked.
+// The server checks it then, so the form never asks about a request that the
+// save would refuse.
+type checkedWrite interface {
+	requestToCheck() any
+}
+
+// followedWrite is a checkedWrite that the tool completes with a second write,
+// which its form promises too.
+type followedWrite interface {
+	checkedWrite
+	checkSecondWrite(ctx context.Context, s *Server, unasked unaskedWrite) error
 }
 
 // auditedWrite is a write whose audit row names another resource than its
@@ -123,6 +139,28 @@ func (s *Server) checkBeforeAsking(ctx context.Context, w askedWrite, unasked un
 		}
 	}
 	return s.checkWriteCeiling(ctx, w, workspace, unasked)
+}
+
+// checkWithServer sends request to the server unconfirmed. One that the save
+// would accept comes back as the server's own question to the user.
+func (s *Server) checkWithServer(ctx context.Context, procedure string, request any, unasked unaskedWrite) error {
+	if message, ok := request.(proto.Message); ok {
+		body, err := protojson.Marshal(message)
+		if err != nil {
+			return errors.Wrap(err, "failed to build the request")
+		}
+		request = json.RawMessage(body)
+	}
+	resp, err := s.apiRequest(auth.WithMCPFormPreview(ctx), procedure, request)
+	why := refusal(resp, err)
+	switch {
+	case why == "":
+		why = "this is already as the request asks"
+	case err == nil && auth.MCPChangeFromErrorInfo(confirmationInfoIn(resp.Body)) != nil:
+		return nil
+	default:
+	}
+	return &toolError{Code: "REQUEST_REFUSED", Message: fmt.Sprintf("%s: %s", unasked.notDone, why)}
 }
 
 // checkWriteCeiling holds w against the workspace's live ceiling and the
@@ -260,6 +298,16 @@ func (c confirmChoice) schema() map[string]any {
 func (s *Server) askToConfirm(ctx context.Context, w askedWrite, digest []byte, message string, choice confirmChoice, unasked unaskedWrite) *mcp.CallToolResult {
 	if err := s.checkBeforeAsking(ctx, w, unasked); err != nil {
 		return formatToolError(err)
+	}
+	if checked, ok := w.(checkedWrite); ok {
+		if err := s.checkWithServer(ctx, w.confirmedProcedure(), checked.requestToCheck(), unasked); err != nil {
+			return formatToolError(err)
+		}
+	}
+	if followed, ok := w.(followedWrite); ok {
+		if err := followed.checkSecondWrite(ctx, s, unasked); err != nil {
+			return formatToolError(err)
+		}
 	}
 	return s.askWithForm(ctx, w, digest, message, choice.schema())
 }

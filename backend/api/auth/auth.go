@@ -535,19 +535,22 @@ func MCPAnnotationsOfProcedure(procedure string) (v1pb.MCPMethodClass, v1pb.MCPD
 	return class, reason, nil
 }
 
-// mcpReadableSettings are the settings an MCP session may read through
-// SettingService/GetSetting, which is READ for these alone: the MCP gate refuses
-// every other name, and MCP discovery names these. It lives here, like
-// MCPClassIsRefused, so the two cannot disagree.
+// mcpReadableSettings are the settings an MCP session reads. The MCP gate
+// refuses GetSetting for every other name, ListSettings leaves the others out,
+// and MCP discovery names these.
 //
-// A setting joins only when its read returns nothing an agent must not hold.
-// SEMANTIC_TYPES qualifies because GetSetting strips the MD5 masking salt for MCP
-// sessions.
+// A setting joins only when its read returns no secret: convertToSettingMessage
+// blanks them, and an MCP session's reads lose the masking salts too.
 var mcpReadableSettings = []v1pb.Setting_SettingName{
+	v1pb.Setting_WORKSPACE_PROFILE,
 	v1pb.Setting_WORKSPACE_APPROVAL,
 	v1pb.Setting_ENVIRONMENT,
 	v1pb.Setting_SEMANTIC_TYPES,
 	v1pb.Setting_DATA_CLASSIFICATION,
+	v1pb.Setting_AI,
+	v1pb.Setting_APP_IM,
+	v1pb.Setting_EMAIL,
+	v1pb.Setting_EXPORT,
 }
 
 // MCPReadableSettingNames returns the settings an MCP session may read as

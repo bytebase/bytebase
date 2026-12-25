@@ -1,6 +1,7 @@
 # Product UI redesign
 
-**Status:** Stage 1.1 (frontend colors) implemented. Typography and geometry are next.
+**Status:** Stage 1.1 (frontend colors) implemented. [Stage 2.3 navigation](#7-left-sidebar-and-top-bar-e)
+is a proposal for review, not an implemented change. Stage 2.4 covers page layouts separately.
 The original design is from 2026-12-13. Code references are to `main` at
 `c90703ebcc`.
 
@@ -101,7 +102,7 @@ own palettes without adding stored tokens.
 | Family | Values | Job in the product |
 | --- | --- | --- |
 | Night (near-black) | `#0b110f` `#2d3535` | Titles, main button, body text |
-| Quiet gray | `#5a6369` | All secondary text: captions, placeholders, icons, sidebar |
+| Quiet gray | `#5a6369` | Secondary text: captions, placeholders, icons, sidebar group labels |
 | Slate (blue-gray) | `#f5f6ff` `#e9eef9` `#dbe0ea` `#cfd5e0` | Soft fills, selected rows, borders |
 | **Cobalt and Ocean (blue, the one theme color)** | `#2b66ff` `#1c49be` | Focus, checked, current tab · link text |
 | Green | `#2f660a` | Done, passed |
@@ -259,8 +260,8 @@ are free to ship (OFL).
 | --- | --- | --- |
 | Title of a plan or release | 24 / 32 | 600 |
 | Section title, issue title | 16 / 24 | 600, or 500 in a list |
-| Body, row title, page name in the top bar | 14 / 20 | 400, 500, or 600 for the page name |
-| Button, field, sidebar, secondary | 13 / 20 | 400 or 500 |
+| Body, row title, navigation, page name in the top bar | 14 / 20 | 400, 500 for the current destination, 600 for the page name |
+| Button, field, secondary | 13 / 20 | 400 or 500 |
 | Caption, badge, table header | 12 / 16 | 400 or 500 |
 | Code, SQL, results | 13 / 20 mono | 400 |
 
@@ -517,7 +518,7 @@ what the tabs represent, not the width of the screen.
 | [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |
 | `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
 | [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Use `control-light` for the off track and `indicator` for the on track. See [Switch patterns](#switch-patterns) for placement. |
-| [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Borderless, with a bot icon and the word "Agent". With a border it looked like one more step above Deploy. |
+| [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Keep the neutral outline with the bot icon and "Agent". On narrow screens, keep the outline and use the icon alone. See [Agent controls](../agents/frontend-ux.md#agent-controls). |
 | [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own logo for a named instance or database. See [Badge and Icon](#badge-and-icon) for the category and resource examples. |
 
 Buttons, checkboxes, radios, focus rings, fields and menus pick up their new look from A and
@@ -567,7 +568,7 @@ labeling and selection scope.
 
 **Leftovers.** The `.btn-*` classes in `tailwind.css` have no users in `src`. Confirm and delete them.
 
-**Contract:** "Agent Controls" (the dashboard header entry is no longer outlined), "Table
+**Contract:** "Agent Controls" (keep the dashboard header entry outlined), "Table
 Measurements" (header fill, no stripes) and "Switch Patterns" (forms and settings lists).
 
 **Done when:** every component matches the picture in its default, hover, focus, disabled and error
@@ -623,94 +624,176 @@ error associations, character limits and multiline sizing.
 
 ## 7. Left sidebar and top bar (E)
 
-Today a bar across the whole page holds the logo, the workspace and project switchers, and five
-buttons, with a gray sidebar under it. In the new layout the sidebar runs the full height and owns
-navigation. The top bar sits beside it and belongs to the page.
+**Stage 2.3 proposal.** Both project Issues and workspace My Issues start with a visible
+desktop sidebar. As in the [Issues prototype](https://claude.ai/artifact/E5b4YFHx1NU8E4RBYbFoBb#play-432a65983b8f),
+choose **Hide sidebar** beside the logo to hide the whole column, then **Show sidebar** at the
+far left of the top bar to bring it back. The hidden view is a user preference, not a page
+layout. The two buttons exchange keyboard focus. Phones use a separate drawer.
+
+**Stage 2.3 refinements.** Keep the project name visible even when the sidebar is hidden,
+as specified in the [original design](https://github.com/bytebase/bytebase/pull/22415).
+Keep SQL Editor within reach in that state. Allow project groups to collapse, use 14px labels
+in 30px desktop rows and keep My Issues visible above the account rather than inside its menu.
+The mockups show navigation only. Page widths, content and actions belong to Stage 2.4.
+
+![Project Issues at 1440px: full-height project navigation, visible My Issues shortcut and a page-specific top bar](product-ui-redesign/navigation-project.webp)
 
 ### Sidebar
 
-208px wide, `bg-sidebar` (`#fcfcfd`), one `block-border` line on the right, padding 14px 10px. Add
-`sidebar` to `colors` in `tailwind.config.js`. From top to bottom:
+Keep the existing 208px desktop width. Run the sidebar the full height beside the top bar and
+page. Use `bg-sidebar`, one `block-border` line on the right and 10px side insets. From top to bottom:
 
-1. The logo, or the workspace's own logo, and a button that hides the sidebar (`panel-left-close`).
-2. One switcher that shows the project with the workspace under it, or the workspace with "All
-   projects" under it. It opens the menus that
-   [`HeaderBreadcrumb.tsx`](../../frontend/src/components/header/HeaderBreadcrumb.tsx) has today. The
-   phone menu already does this with `MobileSidebarSwitchers`, so start there.
-3. The items below.
-4. The account, with today's
-   [`ProfileMenuTrigger`](../../frontend/src/components/header/ProfileMenuTrigger.tsx) menu. Show a
-   person here, not the custom logo, which would then appear twice.
+1. Link the Bytebase or custom logo to the current workspace landing page
+   (`WORKSPACE_ROUTE_LANDING`), even from a project. Keep the hide button
+   (`panel-left-close`) and scope picker separate from the link.
+2. Use one switcher. In a project, show the project above its workspace. Elsewhere, show the
+   workspace above “All projects”. The picker shows the plan and offers workspace switching only
+   when there is another workspace. Preserve Recent, All, search, pagination and permission-gated
+   project creation from [HeaderBreadcrumb](../../frontend/src/components/header/HeaderBreadcrumb.tsx).
+   The [shared scope picker](#shared-scope-picker) keeps users in their current product surface.
+3. Scroll the destinations independently. Keep the switcher and footer in reach on short screens.
+4. Pin the person's avatar and name at the bottom with the existing
+   [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include Want help
+   on the Free plan. In a project, put **My Issues** directly above the account, outside the menu.
+   It crosses projects; **Issues** near the top only covers this project.
 
 | State | Look |
 | --- | --- |
-| Item | 28px high, 13 / 20 medium, `control-light` text, 16px line icon, 8px gap, `rounded-xs` |
+| Desktop destination | 30px minimum height, 14 / 20 regular, `text-control`, 16px line icon, 8px gap, `rounded-xs` |
 | Hover | `link-hover` fill |
-| Current page | `link-hover` fill, `text-main`, semibold |
-| Group name | 12 / 16 medium, `control-light`, no icon |
+| Current page | `link-hover` fill, `text-main`, medium |
+| Group | Same geometry as a destination. Trailing chevron right when closed, down when open. |
+| Child | Indent to the group label. No second icon column. |
 
 | Project | Lucide icon | | Workspace | Lucide icon |
 | --- | --- | --- | --- | --- |
 | Home | `house` | | Home | `house` |
-| Issues | `circle-dot` | | My Issues | `circle-dot` |
+| Issues | `circle-dot` | | My Issues | `inbox` |
 | SQL Editor ↗ | `square-terminal` | | SQL Editor ↗ | `square-terminal` |
-| **CI/CD** | | | **Resources** | |
-| Plans | `list-checks` | | Projects | `gallery-horizontal-end` |
-| Releases | `package` | | Instances | `layers` |
-| SQL Review | `file-check` | | Databases | `database` |
-| **Database** | | | Environments | `square-stack` |
-| Instances | `layers` | | **Administration** | |
-| Databases | `database` | | IAM & Admin › | `users` |
-| Groups | `boxes` | | CI/CD › | `workflow` |
-| Sync Schema | `git-compare-arrows` | | Data Access › | `shield-check` |
-| **Data Access** | | | Integration › | `link` |
-| Access Grants | `key-round` | | Settings › | `settings` |
-| Masking Exemptions | `eye-off` | | | |
-| **Manage** | | | | |
-| Members | `users` | | | |
-| Service Accounts | `user-cog` | | | |
-| Workload Identities | `fingerprint` | | | |
-| Webhooks | `webhook` | | | |
-| Audit Logs | `scroll-text` | | | |
-| Settings | `settings` | | | |
+| **CI/CD** | `workflow` | | **Resources** | `boxes` |
+| **Database** | `database` | | **IAM & Admin** | `users` |
+| **Data Access** | `shield-check` | | **CI/CD** | `workflow` |
+| **Manage** | `users` | | **Data Access** | `shield-check` |
+| | | | **Integration** | `link` |
+| | | | **Settings** | `settings` |
 
-- In a project, groups are always open. In the workspace, a row with › opens as it does today, and its
-  children have no icon.
-- Every rule that hides an item stays, such as `hide`, `isDefault` and the Cloud-only cases. A group
-  with nothing in it is not shown.
-- **Every link to the SQL Editor opens a new browser tab** and shows the ↗ icon, from any page.
-  `SQLEditorButton` already has `openInNewTab`. Make that the only behavior, except inside the editor.
-- Remember whether the sidebar is hidden, with a key in `src/utils/storage-keys.ts`. On phones the
-  sidebar stays in the sheet it uses now.
-- My Issues gets the normal sidebar. Remove the `issues` variant from `DashboardBodyShell` and
-  `BodyLayout`.
+**Expand by default, then follow the user.** On desktop and phone, expand every visible
+group that has no saved choice. This makes destinations discoverable on the first visit,
+including newly added groups. The entire group row toggles it, not just the chevron.
+
+In workspaces, Resources contains Projects, Instances, Databases and Environments. The
+other groups keep their destinations. There is no Administration heading. In projects,
+CI/CD contains Plans, Releases and SQL Review; Database contains Instances, Databases,
+Groups and Sync Schema; Data Access contains Access Grants and Masking Exemptions; Manage
+contains Members, Service Accounts, Workload Identities, Webhooks, Audit Logs and Settings.
+Keep My Issues in the project footer.
+
+**Remember each choice.** On a manual toggle, immediately save that group's expanded
+state in `localStorage`. Use stable group IDs, scoped to the user, workspace and project
+when applicable. The sidebar and drawer share these choices in the same browser. Keep
+desktop sidebar visibility separate. If storage is unavailable, honor changes in memory.
+
+**Location is not expansion.** Refresh, navigation, deep links and opening the drawer
+never override saved choices. On Databases, collapse Database: the page stays open,
+the child link disappears and the closed group gets a subtle highlight and an accessible
+description identifying the current page. Keep the right-pointing chevron and
+`aria-expanded="false"`. Only a visible current link gets `aria-current="page"`.
+Reopening Database is a user action, not a side effect of returning to Databases.
+
+![First visit and saved collapse on project Databases at 1440px and workspace General at 390px](product-ui-redesign/navigation-expansion.webp)
+
+Keep the existing route and permission checks, default-project exclusions and Cloud-specific
+visibility. Omit empty groups. A GitOps plan still highlights Releases, not Plans.
+
+![Workspace My Issues at 1440px: all groups start open and the destination list scrolls independently](product-ui-redesign/navigation-workspace.webp)
+
+### Shared scope picker
+
+Use the same trigger, selected indicator and menu in both places. Put it below the dashboard
+logo, or in the SQL Editor header beside its **non-interactive** logo. Do not move the
+dashboard sidebar into the editor. A compact dashboard breadcrumb can show just the project
+and chevron; opening it shows the same full picker. Only one picker is accessible at a time.
+
+| Selection | Dashboard | SQL Editor |
+| --- | --- | --- |
+| Project | Project Home | Selected project's editor |
+| All projects | Workspace Projects list | Current workspace's SQL Editor home |
+| Another workspace | Workspace Home (`/landing`) | Its SQL Editor home |
+
+Show the workspace and plan first. Offer a workspace choice only when another is available.
+Below All projects, use the shared [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx):
+
+- Keep Recent/All, search and the permitted create action in one toolbar. Allow wrapping
+  when space is tight. Respect the editor's project visibility rules.
+- Show ID and Name in separate columns on desktop. On phones, put the ID below the name.
+  Mark the current selection with a check. Keep the result list scrollable inside the popup.
+- On All, show Rows per page and offer Load more only when another page exists. Append the
+  next rows without clearing earlier results. Do not use previous/next arrows.
+
+Give the trigger an accessible scope name. Enter or Space opens it; Escape returns focus
+without navigating. Constrain the popup to the viewport and keep phone targets at least 44px.
+
+- **Dashboard.** Run the current page's leave guard before switching workspaces. Canceling
+  keeps the form, URL and session intact. Confirming switches once and opens workspace
+  Home, even when the new workspace defaults to SQL Editor.
+- **SQL Editor.** If any worksheet has unsaved changes, including SQL in a local draft,
+  warn and block switching to another project or workspace in the same tab. Do not offer
+  to discard SQL. Keep the URL, session, selection, tabs and drafts intact.
+  Choosing **All projects** opens editor Home and preserves the current project's
+  worksheets. Returning to that project is allowed. Ctrl/Cmd-click on a project or
+  All projects opens a new tab without replacing the current session.
+
+![Dashboard and SQL Editor scope pickers at 1440px and 390px, with separate logo actions](product-ui-redesign/navigation-switching.webp)
 
 ### Top bar
 
-At least 52px high, 24px side padding, one line underneath. On the left is the page name; on the right
-is Agent.
+Use a 52px minimum height and a bottom divider. Align the current location with the page content.
+Keep the outlined Agent control on the right. The top bar stays visible while the page scrolls.
 
 | Page | Left side |
 | --- | --- |
 | List | Its name once, 14px semibold, the same words as its sidebar item. No big title on the page. |
 | Page inside a list | `Instances / Add instance`, with the first part a link |
-| Plan or release | `Plans / #109`. The plan's title is the large heading on the page. |
-| Home, SQL Editor | No visible name. Keep an `h1` with `sr-only`. |
+| Regular plan | `Plans / #109`. Keep the plan title on the page. |
+| Draft plan | `Plans / Create Plan` |
+| Release or GitOps plan | `Releases / #117`. Link to Releases, matching the sidebar. Use the displayed plan's number for a GitOps plan, even when opened from a release. |
+| Home | No duplicate Home label. Keep an `sr-only` heading. Show the workspace or project when the sidebar is hidden. |
+| SQL Editor | Keep the editor's own header and navigation. |
 
-**The project is always visible.** When the sidebar is hidden, and on phones, the project name comes
-first in the top bar: `Orders / Plans / #109`, or `Orders / Issues` on a list. While the sidebar is
-open, its switcher already shows the project, so the top bar doesn't repeat it.
+**Hidden sidebar.** Remember the desktop preference. Hide the entire column rather than leaving
+an icon strip. Put `panel-left-open` first in the top bar. In a project, follow it with the
+project switcher and location, e.g. `Sample Project / Issues` or `Sample Project / Plans / #116`.
+Don't repeat the project when the sidebar is visible. Let long names wrap rather than pushing
+the destination or controls off screen.
 
-Today's header has two things the mockups don't show: **Want help** (Free plan) and, inside a project,
-**My Issues**. Put both in the account menu.
+**SQL Editor.** Keep a direct entry beside Agent when the sidebar is hidden or the phone drawer
+is closed. From outside the editor, open it in a new browser tab and show ↗. Preserve the
+project, database and worksheet behavior of the originating link. Check the post-sync action
+in [ProjectDatabasesPage](../../frontend/src/routes/project/ProjectDatabasesPage.tsx) and the
+landing-page prompt in [GeneralSection](../../frontend/src/routes/workspace/general/GeneralSection.tsx)
+as well as the navigation links. Leave banners and the setup guide in place.
 
-Announcement banners and the setup guide keep their places.
+![Desktop controls: hidden sidebar, plan and release breadcrumbs, paged project picker and account menu](product-ui-redesign/navigation-controls.webp)
 
-**Contract:** "Product Character" already bans oversized headings. Add the table above to it.
+### Phone drawer
 
-**Done when:** every destination in today's header and sidebars can still be reached at 1440px and
-390px, the keyboard order is sidebar, top bar, page, and the header, sidebar and shell unit tests and
-the E2E suite pass. This changes how people get around, so check the PR against section 2 of the
+Below 768px, keep the existing left sheet. Use a menu button instead of the desktop toggle.
+At 390px the sheet is 304px wide, leaving a visible dismissal area. Allow at least 44px per
+destination. Let the destination list scroll rather than shrinking rows to fit all groups.
+
+- On drawer open, scroll only the list to the current link or, if hidden, to its collapsed
+  group heading. Do not expand the group or move the underlying page.
+- Pin the switcher and account as on desktop. The logo still links to workspace home.
+  Opening or closing the drawer never changes the desktop preference.
+
+![At 390px: project location with the drawer closed, project drawer on Issues and workspace drawer on General](product-ui-redesign/navigation-mobile.webp)
+
+**Review before implementation.** Compare both scopes and SQL Editor at 1440px and 390px.
+Check the two logo behaviors, single and multiple workspaces and canceled switches. Start
+with empty storage, collapse the current group, reload, follow a deep link, switch scopes
+and return. Verify that only an explicit toggle changes the saved choice. Follow the
+[dashboard navigation contract](../agents/frontend-ux.md#dashboard-navigation) and verify the
+header, both sidebars, route transitions and keyboard focus in the browser. See section 2 of the
 [pre-PR checklist](../pre-pr-checklist.md).
 
 ## 8. Pages (F1 to F9)

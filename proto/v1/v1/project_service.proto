@@ -74,8 +74,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.create";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Updates an existing project's properties.
@@ -89,8 +88,6 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    // An MCP session reaches it only through the set_just_in_time_access tool,
-    // after the user confirms the change in the MCP client.
     option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
@@ -102,8 +99,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.delete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Restores a soft-deleted project.
@@ -116,8 +112,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.undelete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Deletes multiple projects in a single operation.
@@ -130,8 +125,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.delete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Retrieves the IAM policy for a project.
@@ -166,8 +160,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Updates an existing webhook configuration.
@@ -181,8 +174,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Removes a webhook from a project.
@@ -195,8 +187,7 @@ service ProjectService {
     option (bytebase.v1.permission) = "bb.projects.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Tests a webhook by sending a test notification.
@@ -208,8 +199,7 @@ service ProjectService {
     };
     option (bytebase.v1.permission) = "bb.projects.update";
     option (bytebase.v1.auth_method) = IAM;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = SENDS_DATA_TO_A_THIRD_PARTY;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 }
 
@@ -556,8 +546,9 @@ message TestWebhookRequest {
 }
 
 message TestWebhookResponse {
-  // The result of the test, empty if the test is successful.
-  string error = 1;
+  // The result of the test, empty if the test is successful. It can quote the
+  // webhook's URL, which is a credential.
+  string error = 1 [(bytebase.v1.audit_behavior) = OMIT];
 }
 
 // A SharePoint document library root or folder that receives exports.

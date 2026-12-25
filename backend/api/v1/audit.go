@@ -81,7 +81,7 @@ func (in *AuditInterceptor) auditUnary(ctx context.Context, spec connect.Spec, s
 	// ExchangeToken) where the workspace is resolved inside the handler.
 	ctx = withSetAuditWorkspaceID(ctx, func(workspaceID string) { entry.handlerAuditWorkspaceID = workspaceID })
 	ctx = common.WithSetPermissionDenied(ctx, func() { entry.permissionDenied = true })
-	ctx = withSetHandlerReached(ctx, func() { handlerReached = true })
+	ctx = withSetHandlerReached(ctx, func(reached bool) { handlerReached = reached })
 
 	record := func(resp any, rerr error) {
 		recorded = true
@@ -240,7 +240,10 @@ func (in *AuditInterceptor) buildAuditRows(ctx context.Context, e *auditEntry) (
 	// would be the same shape of hole this closes: it would record the
 	// refusals that happen to carry that code and silently drop every other
 	// rejected attempt.
-	if e.rerr == nil && isValidateOnlyRequest(e.request) {
+	//
+	// A check that an MCP user was asked about and confirmed records too: it
+	// reached another server on their word.
+	if e.rerr == nil && isValidateOnlyRequest(e.request) && !confirmedInMCP(ctx) {
 		return nil, nil
 	}
 
@@ -548,7 +551,14 @@ func needAudit(ctx context.Context) bool {
 		slog.Warn("audit interceptor: failed to get auth context")
 		return false
 	}
-	return authCtx.Audit
+	return authCtx.Audit || confirmedInMCP(ctx)
+}
+
+// confirmedInMCP reports whether an MCP user was shown this request and
+// confirmed it. Such a request is recorded whatever its method declares.
+func confirmedInMCP(ctx context.Context) bool {
+	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
+	return ok && confirmed.Request != nil && !confirmed.ToolTest
 }
 
 // getRequestMetadata extracts the caller's address and user agent from the call

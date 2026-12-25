@@ -766,7 +766,8 @@ export declare const TestWebhookRequestSchema: GenMessage<TestWebhookRequest>;
  */
 export declare type TestWebhookResponse = Message<"bytebase.v1.TestWebhookResponse"> & {
   /**
-   * The result of the test, empty if the test is successful.
+   * The result of the test, empty if the test is successful. It can quote the
+   * webhook's URL, which is a credential.
    *
    * @generated from field: string error = 1;
    */

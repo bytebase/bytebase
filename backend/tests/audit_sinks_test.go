@@ -122,7 +122,7 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 	memberSession := openMCPSession(ctx, t, ctl, memberToken)
 	defer memberSession.Close()
 
-	// The issueless-rollout guard needs a plan with no issue. A refused
+	// The issue rule needs a plan with no issue. A refused
 	// CreateRollout creates nothing, so one plan serves both stdout runs.
 	guardSheet, err := ctl.sheetServiceClient.CreateSheet(ctx, &v1pb.CreateSheetRequest{
 		Parent: project,
@@ -174,6 +174,20 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 			out := callAPIOnSession(ctx, t, session, operation, body)
 			require.Equal(t, wantStatus, out.Status, out.Error)
 		}
+	}
+
+	const historyStatement = "SELECT 'sinks history' AS note;"
+	_, err = ctl.sqlServiceClient.Query(ctx, &v1pb.QueryRequest{Name: clamp.database, Statement: historyStatement, Limit: 1})
+	a.NoError(err)
+	historyStatements := func(histories []*v1pb.QueryHistory) []string {
+		var statements []string
+		for _, history := range histories {
+			statements = append(statements, history.Statement)
+		}
+		return statements
+	}
+	requireNoHistoryInRow := func(t *testing.T, row *v1pb.AuditLog) {
+		require.NotContains(t, row.Response, "queryHistories", "a list's row must not copy the statements it read")
 	}
 
 	probes := []auditSinkProbe{
@@ -264,6 +278,53 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 			},
 		},
 		{
+			name: "public/everyone's queries in a project", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, parent: project,
+			wantRow: true,
+			call: func(t *testing.T) {
+				resp, err := ctl.queryHistoryServiceClient.ListQueryHistories(ctx, &v1pb.ListQueryHistoriesRequest{Parent: project})
+				requireCode(t, 0, err)
+				require.Contains(t, historyStatements(resp.QueryHistories), historyStatement)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "public/everyone's queries in every project", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, parent: workspace,
+			match:   func(request string) bool { return strings.Contains(request, "projects/-") },
+			wantRow: true,
+			call: func(t *testing.T) {
+				resp, err := ctl.queryHistoryServiceClient.ListQueryHistories(ctx, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"})
+				requireCode(t, 0, err)
+				require.Contains(t, historyStatements(resp.QueryHistories), historyStatement)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "public/everyone's queries by the old method", method: v1connect.SQLServiceListQueryHistoriesProcedure, parent: project,
+			wantRow: true,
+			call: func(t *testing.T) {
+				_, err := ctl.sqlServiceClient.ListQueryHistories(ctx, &v1pb.ListQueryHistoriesRequest{Parent: project}) //nolint:staticcheck // Pinning the deprecated alias until removal.
+				requireCode(t, 0, err)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "mcp/everyone's queries in a project", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, mcp: true, parent: project,
+			wantRow: true,
+			call: func(t *testing.T) {
+				require.NoError(t, ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_ONLY))
+				defer func() { require.NoError(t, ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE)) }()
+				out := callAPIOnSession(ctx, t, adminSession, "QueryHistoryService/ListQueryHistories", map[string]any{"parent": project})
+				require.Equal(t, http.StatusOK, out.Status, out.Error)
+				require.Contains(t, out.RawResponse, historyStatement)
+			},
+			checkRow: requireNoHistoryInRow,
+		},
+		{
+			name: "mcp/everyone's queries without the permission", method: v1connect.QueryHistoryServiceListQueryHistoriesProcedure, member: true, mcp: true, parent: project,
+			wantWarning: true,
+			call:        mcpCall(memberSession, "QueryHistoryService/ListQueryHistories", map[string]any{"parent": project}, http.StatusForbidden),
+		},
+		{
 			name: "mcp/audited ok", method: v1connect.SheetServiceCreateSheetProcedure, mcp: true, parent: project,
 			wantRow: true,
 			call: mcpCall(adminSession, "SheetService/CreateSheet", map[string]any{
@@ -289,31 +350,27 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 				out := callAPIOnSession(ctx, t, adminSession, "IssueService/UpdateIssue", map[string]any{
 					"issue": map[string]any{
 						"name":  project + "/issues/999999",
-						"title": "grant me project owner",
-						"type":  "ROLE_GRANT",
-						"roleGrant": map[string]any{
-							"role": "roles/projectOwner",
-							"user": "users/demo@example.com",
-						},
+						"title": "give me access",
+						"type":  "ACCESS_GRANT",
 					},
 					"updateMask":   "title",
 					"allowMissing": true,
 				})
 				require.Equal(t, http.StatusForbidden, out.Status, out.Error)
-				require.Contains(t, out.Error, "ROLE_GRANT")
+				require.Contains(t, out.Error, "ACCESS_GRANT")
 			},
 		},
 		{
-			name: "mcp/audited refused by the issueless-rollout guard in the handler", method: v1connect.RolloutServiceCreateRolloutProcedure, mcp: true, parent: project,
-			wantRow: true, wantWarning: true,
+			name: "mcp/audited refused by the issue rule in the handler", method: v1connect.RolloutServiceCreateRolloutProcedure, mcp: true, parent: project,
+			wantRow: true,
 			call: func(t *testing.T) {
 				setRequireIssueApproval(t, true)
 				defer setRequireIssueApproval(t, false)
 				out := callAPIOnSession(ctx, t, adminSession, "RolloutService/CreateRollout", map[string]any{
 					"parent": guardPlan.Name,
 				})
-				require.Equal(t, http.StatusForbidden, out.Status, out.Error)
-				require.Contains(t, out.Error, "plan with no issue")
+				require.Equal(t, http.StatusBadRequest, out.Status, out.Error)
+				require.Contains(t, out.Error, "the plan has no issue")
 			},
 		},
 		{
@@ -357,9 +414,9 @@ func TestAuditSinksOnBothChains(t *testing.T) {
 			}, http.StatusForbidden),
 		},
 		{
-			name: "mcp/unaudited refused by the gate", method: v1connect.UserServiceListUsersProcedure, mcp: true, parent: workspace,
+			name: "mcp/unaudited refused by the gate", method: v1connect.SubscriptionServiceListPurchasePlansProcedure, mcp: true, parent: workspace,
 			wantWarning: true,
-			call:        mcpCall(adminSession, "UserService/ListUsers", map[string]any{}, http.StatusForbidden),
+			call:        mcpCall(adminSession, "SubscriptionService/ListPurchasePlans", map[string]any{}, http.StatusForbidden),
 		},
 		{
 			name: "mcp/unaudited refused in handler", method: v1connect.IssueServiceSearchIssuesProcedure, member: true, mcp: true, parent: workspace,

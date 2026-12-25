@@ -65,84 +65,28 @@ var mcpDenialReasons = map[v1pb.MCPDenialReason]MCPDenialWording{
 	// one — after having already destroyed the caller's membership.
 	v1pb.MCPDenialReason_ENDS_MEMBERSHIP: {v1pb.MCPMethodClass_FORBIDDEN, "it destroys the caller's own workspace membership and mints a plain workspace token"},
 
-	// The method leaves someone holding a principal the caller is not. Four
-	// ways, all of them annotated:
-	//   - issuing the credential outright — a service key or SCIM token
-	//     returned in plaintext, a caller-chosen password on a new account;
-	//   - carrying an existing one out — a stored client secret or SMTP
-	//     password sent to a host the caller named;
-	//   - choosing what will later be trusted to mint one — the issuer and
-	//     subject ExchangeToken validates against;
+	// The method leaves someone holding a principal the caller is not. Two
+	// ways, both annotated:
+	//   - issuing the credential outright — a caller-chosen password on a new
+	//     account;
 	//   - redirecting where one gets delivered — UpdateEmail rebinds any
 	//     account to an address the caller picked, and the reset flow mails the
 	//     code to whatever address the account then carries.
 	// The levers that contain a runaway session all act on the caller's own
 	// principal: revoke the OAuth grant, flip the workspace MCP switch,
-	// deactivate the human. None of them reaches a principal that was never the
-	// caller's, so what these give away outlives all three.
-	//
-	// InstanceService/UpdateDataSource is the same "carry an existing one out"
-	// shape as the two Test methods, against the database's credentials rather
-	// than Bytebase's own: it merges a partial request onto the STORED,
-	// already-decrypted data source, so an update_mask naming only a
-	// destination field (host, port, ssh_host, additional_addresses,
-	// sasl_config.kdc_host) keeps the stored password, ssl_key and
-	// ssh_private_key. With validate_only it dials the caller's host
-	// immediately and persists nothing; without it the retarget is written and
-	// SyncInstance triggers the connection on demand. No allowlist filters the
-	// host on either path. A database user is a principal other than the
-	// caller, the same way the SMTP account behind TestEmailSetting is.
-	//
-	// Its siblings are NOT here and the line is severity, not tidiness:
-	// UpdateInstance and BatchUpdateInstances rebuild the data-source list
-	// wholesale, so every secret is wiped unless resent — except the Kerberos
-	// keytab, which retainStoredKeytabs used to inherit by data-source ID.
-	// That narrower, persist-only version of the vector is now closed at the
-	// retention rule instead of at reachability: a keytab is not inherited to
-	// a destination the caller moved (instance_service_converter.go). It costs
-	// an agent no instance management, something no one has yet decided it
-	// should lose, and it binds human callers too — a Kerberos host edit now
-	// asks for the keytab again, on the console as much as on the API.
-	// The keytab is the ONLY secret that rule reaches, because it is the only
-	// one those two methods inherit. On UpdateDataSource above, every other
-	// stored secret still rides an update_mask that names only a destination,
-	// which is why that method is refused here rather than fixed there:
-	// requiring a password re-supplied on every host edit is a product call.
-	// AddDataSource and CreateInstance also dial on validate_only but build
-	// the data source entirely from the request, so they carry no stored
-	// secret and are not this class. BOT-57.
-	//
-	// The Undelete* family (user, service account, workload identity) is
-	// deliberately NOT in this group, and it is the nearest thing left out, so
-	// the reasoning is recorded rather than left to be rediscovered. It
-	// restores a principal whose password or key hash survived the soft
-	// delete, so an operator's deactivation is undone. It is out because the
-	// caller learns and chooses nothing: the credential goes back to whoever
-	// already had it, and a second delete takes it away again. Issuing beats
-	// re-arming, and this mechanism is about issuing. BOT-54.
+	// deactivate the human. None of them reaches a user that was never the
+	// caller. Service accounts, workload identities and directory sync are
+	// served instead: each change asks the user first, and an admin sees and
+	// removes them.
 	v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS: {v1pb.MCPMethodClass_FORBIDDEN, "it hands someone control of a principal other than the caller, which revoking this session would not take back"},
 
-	// No method carries this one; the enum's comment in annotation.proto says why.
-	v1pb.MCPDenialReason_REWRITES_SESSION_BOUNDARY: {v1pb.MCPMethodClass_FORBIDDEN, "it rewrites the workspace settings that bound this session, including the switch meant to contain it"},
-
-	v1pb.MCPDenialReason_DRIVES_THE_APPROVAL_DECISION: {v1pb.MCPMethodClass_FORBIDDEN, "it can let a change or an access request pass its approval without an approver deciding it"},
-
-	// The other refused class. An EXCLUDED method is out of scope for the modes
-	// this release ships, and an admin-capable ceiling could legitimately serve
-	// it one day; a FORBIDDEN method breaks the MCP boundary, so no ceiling
-	// serves it. A denial that blurred the two would tell an operator the wrong
-	// thing about whether asking is worth it. The class on each row is what
-	// keeps them apart.
-	v1pb.MCPDenialReason_ADMINISTERS_THE_WORKSPACE:   {v1pb.MCPMethodClass_EXCLUDED, "it administers the workspace rather than doing database work, and no MCP mode this release ships serves it"},
-	v1pb.MCPDenialReason_READS_OTHER_USERS_SQL:       {v1pb.MCPMethodClass_EXCLUDED, "it returns SQL that other people wrote, across the workspace or past the sharing that keeps a saved query private"},
-	v1pb.MCPDenialReason_OPENS_AN_ADMIN_CONNECTION:   {v1pb.MCPMethodClass_EXCLUDED, "it opens an admin-credentialed connection to the database and returns other sessions' live, unmasked SQL"},
+	// The other refused class: a scope decision an admin could argue with, where
+	// a FORBIDDEN method breaks the MCP boundary. The class on each row keeps the
+	// two apart.
+	v1pb.MCPDenialReason_MANAGES_BILLING:             {v1pb.MCPMethodClass_EXCLUDED, "it buys, changes or reads the workspace's subscription, and no MCP mode serves billing"},
+	v1pb.MCPDenialReason_READS_OTHER_USERS_SQL:       {v1pb.MCPMethodClass_EXCLUDED, "it lists saved queries that other people did not share, which nobody can list in the console"},
+	v1pb.MCPDenialReason_OPENS_AN_ADMIN_CONNECTION:   {v1pb.MCPMethodClass_EXCLUDED, "it runs any SQL on the instance's admin connection, without checking the statement or masking the result"},
 	v1pb.MCPDenialReason_SENDS_DATA_TO_A_THIRD_PARTY: {v1pb.MCPMethodClass_EXCLUDED, "it spends a stored workspace credential to send whatever the caller passes to a third party"},
-	v1pb.MCPDenialReason_REDRAWS_GOVERNANCE_BOUNDARY: {v1pb.MCPMethodClass_EXCLUDED, "it changes which rules govern a database or which databases a change that targets a database group runs on, and an agent does not choose the checks on its own changes"},
-	// No method carries this one: the three leaks it was written for are
-	// redacted on the read path and their eight methods are READ. The row
-	// stays so the next read found leaking is one annotation away from a
-	// denial that explains itself, rather than two edits away.
-	v1pb.MCPDenialReason_RETURNS_A_STORED_SECRET: {v1pb.MCPMethodClass_EXCLUDED, "its response carries a stored secret that the product redacts everywhere else"},
 }
 
 // The fallback wording, per class, for a method whose reason is unset, unknown
@@ -150,7 +94,7 @@ var mcpDenialReasons = map[v1pb.MCPDenialReason]MCPDenialWording{
 // is what denies; the table only supplies a better sentence.
 const (
 	reasonForbiddenClass = "it is not reachable by an AI agent session"
-	reasonExcludedClass  = "no MCP mode this release ships serves it"
+	reasonExcludedClass  = "no MCP mode serves it"
 )
 
 // MCPDenialReasons returns the wording table, for the lint that holds every
@@ -175,4 +119,14 @@ func MCPDenialSentence(class v1pb.MCPMethodClass, reason v1pb.MCPDenialReason) s
 		return reasonForbiddenClass
 	}
 	return reasonExcludedClass
+}
+
+// MCPDenialWayOut is what to do instead of a method refused for this reason, or
+// "" when the user can do it in the console.
+func MCPDenialWayOut(reason v1pb.MCPDenialReason) string {
+	if reason == v1pb.MCPDenialReason_READS_OTHER_USERS_SQL {
+		return "The console has no such list either. SearchSavedQueries returns the user's own saved queries and the " +
+			"ones shared with them, and ListQueryHistories what people ran, for a user who may see it"
+	}
+	return ""
 }
