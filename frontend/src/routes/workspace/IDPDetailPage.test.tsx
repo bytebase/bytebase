@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   fetchIdentityProvider: vi.fn(),
   fetchAuthenticationInfo: vi.fn(),
   deleteIdentityProvider: vi.fn(),
+  updateIdentityProvider: vi.fn(),
   notify: vi.fn(),
   replace: vi.fn(),
   idpId: "example",
@@ -38,7 +39,7 @@ vi.mock("@/stores/app", () => {
     fetchIdentityProvider: mocks.fetchIdentityProvider,
     fetchAuthenticationInfo: mocks.fetchAuthenticationInfo,
     deleteIdentityProvider: mocks.deleteIdentityProvider,
-    updateIdentityProvider: vi.fn(),
+    updateIdentityProvider: mocks.updateIdentityProvider,
   };
   return { useAppStore: Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state }) };
 });
@@ -86,13 +87,16 @@ describe("IDPDetailPage saved secret", () => {
   const oidc = { clientId: "client", issuer: "https://idp.example.com", fieldMapping };
   const ldap = { host: "ldap.example.com", port: 389, bindDn: "cn=bind", baseDn: "dc=example", userFilter: "(uid=%s)", securityProtocol: LDAPIdentityProviderConfig_SecurityProtocol.START_TLS, fieldMapping };
 
+  let view: ReturnType<typeof render>;
+  const secretInput = () => screen.getByLabelText(/client-secret|bind-password/);
+
   async function openProvider(type: IdentityProviderType, config: object) {
     mocks.fetchIdentityProvider.mockResolvedValue(create(IdentityProviderSchema, {
       name: "idps/example", title: "Example provider", type, config: { config: config as IdentityProviderConfig["config"] },
     }));
-    render(<IDPDetailPage />);
+    view = render(<IDPDetailPage />);
     await screen.findByDisplayValue("Example provider");
-    return screen.getByLabelText(/client-secret|bind-password/);
+    return secretInput();
   }
   const update = () => screen.getByRole("button", { name: "common.update" });
   const change = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
@@ -128,7 +132,40 @@ describe("IDPDetailPage saved secret", () => {
     change("client", "another-client");
     expect(secret).not.toBeRequired();
     expect(secret).toHaveAccessibleDescription("settings.sso.form.secret-keep-hint");
+    expect(secret).toHaveAttribute("placeholder", "common.secret-input.unchanged");
+    expect(revealButton()).toBeNull();
     expect(update()).toBeEnabled();
+  });
+
+  const revealButton = () => screen.queryByRole("button", { name: "common.toggle-password-visibility" });
+
+  test.each([
+    ["saving", async () => {
+      mocks.updateIdentityProvider.mockImplementation(() => mocks.fetchIdentityProvider());
+      fireEvent.click(update());
+      await waitFor(() => expect(mocks.updateIdentityProvider).toHaveBeenCalled());
+    }],
+    ["discarding", async () => {
+      fireEvent.click(screen.getByRole("button", { name: /discard/ }));
+    }],
+    ["opening another provider", async () => {
+      mocks.idpId = "another";
+      mocks.fetchIdentityProvider.mockResolvedValue(create(IdentityProviderSchema, {
+        name: "idps/another", title: "Another provider", type: IdentityProviderType.OAUTH2, config: { config: { case: "oauth2Config", value: oauth2 } },
+      }));
+      view.rerender(<IDPDetailPage />);
+      await screen.findByDisplayValue("Another provider");
+    }],
+  ])("hides a revealed replacement secret again after %s", async (_, leave) => {
+    const secret = await openProvider(IdentityProviderType.OAUTH2, { case: "oauth2Config", value: oauth2 });
+    fireEvent.change(secret, { target: { value: "new" } });
+    fireEvent.click(revealButton()!);
+    expect(secret).toHaveAttribute("type", "text");
+    expect(secret.closest("[data-agent-sensitive]")).not.toBeNull();
+    await leave();
+    await waitFor(() => expect(secretInput()).toHaveValue(""));
+    fireEvent.change(secretInput(), { target: { value: "another" } });
+    expect(secretInput()).toHaveAttribute("type", "password");
   });
 
   test.each([

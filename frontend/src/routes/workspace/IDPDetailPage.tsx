@@ -15,6 +15,7 @@ import { WORKSPACE_ROUTE_IDENTITY_PROVIDERS } from "@/app/router/handles";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ResourceIdField } from "@/components/ResourceIdField";
+import { SecretInput } from "@/components/SecretInput";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -144,15 +145,14 @@ function SavedSecretField({
         )
       }
     >
-      <Input
+      <SecretInput
         id={id}
-        type="password"
-        autoComplete="new-password"
-        required={required}
+        value={value || undefined}
+        isCreating={required}
+        allowEmpty={false}
         aria-invalid={missing || undefined}
         aria-describedby={!required || missing ? messageId : undefined}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onValueChange={onChange}
       />
       {missing && (
         <FormError id={messageId}>
