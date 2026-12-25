@@ -28,7 +28,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
-import { usePlanFeature, useWorkspaceResourceName } from "@/hooks/useAppState";
+import {
+  usePlanFeature,
+  useServerState,
+  useWorkspaceResourceName,
+} from "@/hooks/useAppState";
 import {
   deriveThemeFromAnchors,
   type ThemeAnchors,
@@ -90,6 +94,7 @@ export const SQLEditorSection = forwardRef<
   SQLEditorSectionProps
 >(function SQLEditorSection({ title, onDirtyChange }, ref) {
   const { t } = useTranslation();
+  const { isSaaSMode } = useServerState();
 
   const resource = useWorkspaceResourceName();
   const hasQueryPolicyFeature = usePlanFeature(
@@ -476,8 +481,8 @@ export const SQLEditorSection = forwardRef<
           </PermissionGuard>
         </SwitchList>
 
-        {/* Maximum SQL Result Size (MB) */}
-        {canGetWorkspaceProfile && (
+        {/* Maximum SQL Result Size (MB), fixed on Bytebase Cloud. */}
+        {canGetWorkspaceProfile && !isSaaSMode && (
           <PermissionGuard
             permissions={["bb.settings.setWorkspaceProfile"]}
             display="block"

@@ -721,6 +721,7 @@ type WorkspaceProfileSetting struct {
 	EnableDebug bool `protobuf:"varint,19,opt,name=enable_debug,json=enableDebug,proto3" json:"enable_debug,omitempty"`
 	// The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
 	// The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+	// Bytebase Cloud ignores it and always uses the default.
 	SqlResultSize int64 `protobuf:"varint,20,opt,name=sql_result_size,json=sqlResultSize,proto3" json:"sql_result_size,omitempty"`
 	// The query timeout duration for query and export, works for the SQL Editor and Export Center.
 	QueryTimeout *durationpb.Duration `protobuf:"bytes,21,opt,name=query_timeout,json=queryTimeout,proto3" json:"query_timeout,omitempty"`
