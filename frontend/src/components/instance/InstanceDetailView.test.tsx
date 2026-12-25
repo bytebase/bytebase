@@ -146,10 +146,6 @@ vi.mock("@/components/AdvancedSearch", () => ({
   getValueFromScopes: () => undefined,
 }));
 
-vi.mock("@/components/EngineIcon", () => ({
-  EngineIcon: () => <div />,
-}));
-
 vi.mock("@/components/EnvironmentLabel", () => ({
   EnvironmentLabel: () => <div />,
 }));
@@ -301,6 +297,12 @@ afterEach(() => {
 });
 
 describe("InstanceDetailView", () => {
+  it("keeps the engine logo decorative next to the engine name", async () => {
+    await render(<InstanceDetailView instanceName="instances/prod" />);
+    expect(container.textContent).toContain("PostgreSQL");
+    expect(container.querySelector("img")).toHaveAttribute("alt", "");
+  });
+
   it("shows the sample expiration warning for a sample instance", async () => {
     mocks.serverInfo = {
       defaultProject: "projects/default",

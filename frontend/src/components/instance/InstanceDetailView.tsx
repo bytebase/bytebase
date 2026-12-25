@@ -585,7 +585,11 @@ export function InstanceDetailView({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
-          <EngineIcon engine={instance.engine} className="size-6 shrink-0" />
+          <EngineIcon
+            alt=""
+            engine={instance.engine}
+            className="size-6 shrink-0"
+          />
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold break-words">
               {instanceV1Name(instance)}

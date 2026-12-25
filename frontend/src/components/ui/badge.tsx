@@ -16,6 +16,7 @@ const badgeVariants = cva(
       },
       variant: {
         default: "bg-control-bg-hover text-control",
+        outline: "border-control-border text-control normal-nums",
         secondary: "bg-accent/10 text-accent",
         destructive: "bg-error/10 text-error",
         warning: "bg-warning/10 text-warning",

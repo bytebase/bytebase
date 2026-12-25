@@ -1,6 +1,7 @@
 import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IssueRisk } from "@/components/IssueRisk";
+import { Badge } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import { extractIssueUID } from "@/utils/v1/issue/issue";
@@ -34,13 +35,13 @@ export function PlanReviewSectionHeader({ issue }: { issue: Issue }) {
           </Tooltip>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         <IssueRisk presentation="review" riskLevel={issue.riskLevel} />
         {/* Static label, not a link: for change plans the issue route redirects
             back to this Plan Detail page (BYT-9721), so a link would be a no-op. */}
-        <span className="inline-flex shrink-0 items-center rounded-xs border px-1.5 py-0.5 text-xs text-control">
+        <Badge variant="outline">
           {t("common.issue")} #{issueUID}
-        </span>
+        </Badge>
       </div>
     </div>
   );

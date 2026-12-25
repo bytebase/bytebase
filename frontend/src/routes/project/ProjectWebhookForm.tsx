@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FormField } from "@/components/ui/form";
-import { HelpTooltip } from "@/components/ui/help-tooltip";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -545,7 +545,7 @@ export function ProjectWebhookForm({
                     </label>
                     {webhookSupportDirectMessage &&
                       item.supportDirectMessage && (
-                        <HelpTooltip
+                        <HelpPopover
                           label={item.title}
                           icon={Info}
                           content={t(

@@ -20,7 +20,7 @@ import { EngineIcon } from "@/components/EngineIcon";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { HelpTooltip } from "@/components/ui/help-tooltip";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
@@ -769,7 +769,7 @@ function BatchModeHeader({
           <div className="w-full">
             <div className="text-control-light text-sm flex items-center gap-x-1">
               {t("sql-editor.batch-query.select-data-source.self")}
-              <HelpTooltip
+              <HelpPopover
                 label={t("sql-editor.batch-query.select-data-source.self")}
                 icon={Info}
                 content={t("sql-editor.batch-query.select-data-source.tooltip")}

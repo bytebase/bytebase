@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
 import { FeatureModal } from "@/components/ui/feature-modal";
 import { FormControlGroup, FormField } from "@/components/ui/form";
-import { HelpTooltip } from "@/components/ui/help-tooltip";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -518,7 +518,7 @@ export function GrantAccessDialog({
                 <span className="flex items-center gap-x-1">
                   {t("settings.members.select-account", { count: 2 })}
                   <span className="text-error">*</span>
-                  <HelpTooltip
+                  <HelpPopover
                     label={t("settings.members.select-account", { count: 2 })}
                     content={t("settings.members.select-account-hint")}
                   />

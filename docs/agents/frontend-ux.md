@@ -301,6 +301,7 @@ read-only fact. Choose the variant by meaning, not by page:
 | Meaning | Variant | Example |
 | --- | --- | --- |
 | Metadata or count | `default`, neutral text on `control-bg-hover` | System, You, number of members |
+| Neutral outlined label | `outline`, neutral text and border | Review risk level and issue ID |
 | Current item | `secondary`, accent text on an accent tint | Current version |
 | Outcome or warning | `success`, `destructive` or `warning`, matching text on a 10% tint | Approved, Rejected, Expiring soon |
 | Action required | `attention`, warning outline on the page background | Manual step |
@@ -366,15 +367,19 @@ needed to proceed visible without opening an overlay.
 - **Help.** Use a named, focusable trigger for supplementary help, not a bare
   SVG. Associate the explanation with its trigger. If people need to tap to
   inspect details, follow a link or interact with the content, use a
-  [Popover](../../frontend/src/components/ui/popover.tsx) instead. Keep its
-  trigger separate from neighboring controls and their labels. Open on click,
-  tap, Enter or Space. Keep the content open as focus enters it. Escape closes
-  it and restores focus to the trigger. Dismiss on outside interaction.
+  [Popover](../../frontend/src/components/ui/popover.tsx) instead. Use
+  [HelpPopover](../../frontend/src/components/ui/help-popover.tsx) for a
+  standalone help icon with a short explanation. Keep the trigger separate
+  from neighboring controls and their labels. Toggle on click, tap, Enter or
+  Space. Keep the content open as focus enters it. Escape closes it and
+  restores focus to the trigger. Dismiss on outside interaction.
 - **Clipped text.** When the tooltip repeats a value, show it only if the
   rendered text overflows. Recheck after resizing or changing the value.
   Prefer wrapping or an existing detail view on touch screens. Reuse an
-  existing focus target for keyboard access. If there's no other way to read
-  the full value, make only the clipped text focusable, not every table cell.
+  existing link or button for keyboard access. A focusable container such
+  as a tab panel doesn't replace focus on an individual value. If there's no
+  other way to read the full value, make only the clipped text focusable,
+  not every table cell.
 - **Disabled actions.** If a missing prerequisite blocks the next step, put
   the reason outside the disabled control and associate it with the control.
   Show a separate, reachable recovery link only when the user can act.

@@ -34,21 +34,31 @@ export function EllipsisText({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // A tab panel or dialog can have a tabindex without owning this label.
+    const owner = el.parentElement?.closest<HTMLElement>(
+      'a[href],button,[role="button"],[role="link"],[role="tab"],[role="option"],[role="menuitem"]'
+    );
+    const showOnFocus = () => {
+      if (owner?.matches(":focus-visible") && el.scrollWidth > el.clientWidth) {
+        setOpen(true);
+      }
+    };
+    const hide = () => setOpen(false);
     const check = () => {
       const clipped = el.scrollWidth > el.clientWidth;
-      // A clipped label inside a control must not create a nested tab stop.
-      setFocusable(
-        clipped &&
-          !el.parentElement?.closest(
-            'a[href],button,[tabindex],[role="button"],[role="link"],[role="tab"],[role="option"],[role="menuitem"]'
-          )
-      );
+      setFocusable(clipped && !owner);
       if (!clipped) setOpen(false);
     };
+    owner?.addEventListener("focus", showOnFocus);
+    owner?.addEventListener("blur", hide);
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      owner?.removeEventListener("focus", showOnFocus);
+      owner?.removeEventListener("blur", hide);
+      ro.disconnect();
+    };
   }, [text, children]);
 
   return (

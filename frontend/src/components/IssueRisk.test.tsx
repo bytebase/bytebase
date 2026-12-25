@@ -16,6 +16,12 @@ test.each([
 ] as const)("keeps %s recognizable in Review, approval and compact rows", (riskLevel, level, shape) => {
   const { container, rerender } = render(<IssueRisk presentation="review" riskLevel={riskLevel} />);
   expect(screen.getByText("issue.risk-level."+level+"-risk")).toBeVisible();
+  expect(container.firstElementChild).toHaveClass(
+    "border-control-border",
+    "max-w-full",
+    "wrap-anywhere",
+    "normal-nums"
+  );
   expect(container.querySelector(".lucide-"+shape)).toHaveAttribute("aria-hidden","true");
   expect(screen.queryByRole("img")).toBeNull();
 
