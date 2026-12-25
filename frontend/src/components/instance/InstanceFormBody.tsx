@@ -1618,7 +1618,11 @@ export function InstanceFormBody({
             value={String(basicInfo.engine)}
             summary={
               <>
-                <EngineIcon engine={basicInfo.engine} className="size-4" />
+                <EngineIcon
+                  alt=""
+                  engine={basicInfo.engine}
+                  className="size-4"
+                />
                 <span className="truncate">
                   {engineNameV1(basicInfo.engine)}
                 </span>
@@ -1635,7 +1639,7 @@ export function InstanceFormBody({
               <TileRadioItem
                 key={eng}
                 value={String(eng)}
-                icon={<EngineIcon engine={eng} className="size-5" />}
+                icon={<EngineIcon alt="" engine={eng} className="size-5" />}
               >
                 {engineNameV1(eng)}
               </TileRadioItem>

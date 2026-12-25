@@ -263,7 +263,7 @@ function IssueCommentHeader({
         renderPlanChangeReference={renderPlanChangeReference}
       />
       {similarCount !== undefined && similarCount > 1 && (
-        <Badge className="px-2 text-xs" variant="default">
+        <Badge>
           {t("activity.n-similar-activities", { count: similarCount })}
         </Badge>
       )}

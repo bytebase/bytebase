@@ -291,6 +291,57 @@ Keep the specific [Copy](#copy-controls), [Agent](#agent-controls) and
 [alert](#alerts-and-recovery-messages) patterns. See the
 [button mockups](../design/product-ui-redesign.md#button-and-iconbutton).
 
+## Badges And Icons
+
+### Badges
+
+Use [`Badge`](../../frontend/src/components/ui/badge.tsx) for a short,
+read-only fact. Choose the variant by meaning, not by page:
+
+| Meaning | Variant | Example |
+| --- | --- | --- |
+| Metadata or count | `default`, neutral text on `control-bg-hover` | System, You, number of members |
+| Current item | `secondary`, accent text on an accent tint | Current version |
+| Outcome or warning | `success`, `destructive` or `warning`, matching text on a 10% tint | Approved, Rejected, Expiring soon |
+| Action required | `attention`, warning outline on the page background | Manual step |
+
+- Keep a visible status label. A dot or color alone MUST NOT carry the state.
+  Keep counts next to what they count and use tabular numerals.
+- Use `xs` inline and in tables, `sm` for a roomier 28px row. Keep 12/16px
+  medium type, 4px corners and the shared padding. Let the name and badge
+  wrap within their cell or move secondary content below them. Long names
+  MUST remain available without obscuring a status or the next column.
+- For navigation, use a real link with visible keyboard focus, not a badge
+  with a click handler. A group link in Users MUST open only the group,
+  not the user row as well. Use a button for a command. Do not nest controls.
+- Keep removable [selection chips](#select-and-combobox), team labels and
+  environment identities separate from status. Preserve configured colors
+  and the protected-environment indicator.
+
+### Icons
+
+- Use Lucide for categories and [`EngineIcon`](../../frontend/src/components/EngineIcon.tsx)
+  for a named database or instance with a known engine. Keep the resource
+  name if no logo exists. Use the engine name as `alt` when the logo alone
+  identifies the engine, or `alt=""` when adjacent text already names it.
+- Use 16px inline and 20px for leading resource logos in tables unless the
+  owning component specifies a size. Keep [`TaskStatusIcon`](../../frontend/src/components/TaskStatusIcon.tsx)
+  for rollout tasks and stages. Use [IconButton](#buttons-and-icon-buttons)
+  for an icon-only command, not a clickable SVG.
+- In Review, use a neutral outlined risk label with a 14px icon. Pair the
+  level with `Shield` (low, neutral), `TriangleAlert` (moderate, warning)
+  or `OctagonAlert` (high, error). Compact Issues rows keep the
+  distinct moderate and high shapes even without labels. Keep low risk
+  omitted where it is already hidden. Never map an unknown level to low.
+- Hide decorative icons from assistive technology. When a status icon
+  stands alone, give it `role="img"` and a localized accessible name such as
+  “High risk”. A tooltip supplements the name, never replaces it. Static
+  indicators MUST NOT add a tab stop.
+
+Compare the implementation with the [badge and icon mockups](../design/product-ui-redesign.md#badge-and-icon).
+Test long translations at desktop and narrow widths, keyboard navigation for
+links and commands, and status shapes in grayscale and in each supported theme.
+
 ## SQL Editor Entry
 
 - Project Home's Query database command MUST create and select a fresh,

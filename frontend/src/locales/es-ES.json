@@ -2802,8 +2802,11 @@
     "risk-level": {
       "filter": "Filtrar por nivel de riesgo",
       "high": "Alto",
+      "high-risk": "Riesgo alto",
       "low": "Bajo",
+      "low-risk": "Riesgo bajo",
       "moderate": "Moderado",
+      "moderate-risk": "Riesgo moderado",
       "self": "Nivel de riesgo"
     },
     "role-grant": {

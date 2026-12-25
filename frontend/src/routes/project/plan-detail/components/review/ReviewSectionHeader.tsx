@@ -1,7 +1,7 @@
-import { Info, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IssueRisk } from "@/components/IssueRisk";
 import { Tooltip } from "@/components/ui/tooltip";
-import { RiskLevel } from "@/types/proto-es/v1/common_pb";
 import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import { extractIssueUID } from "@/utils/v1/issue/issue";
 
@@ -25,7 +25,7 @@ export function PlanReviewSectionHeader({ issue }: { issue: Issue }) {
         )}
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <RiskChip riskLevel={issue.riskLevel} />
+        <IssueRisk presentation="review" riskLevel={issue.riskLevel} />
         {/* Static label, not a link: for change plans the issue route redirects
             back to this Plan Detail page (BYT-9721), so a link would be a no-op. */}
         <span className="inline-flex shrink-0 items-center rounded-xs border px-1.5 py-0.5 text-xs text-control">
@@ -33,31 +33,5 @@ export function PlanReviewSectionHeader({ issue }: { issue: Issue }) {
         </span>
       </div>
     </div>
-  );
-}
-
-function RiskChip({ riskLevel }: { riskLevel: RiskLevel }) {
-  const { t } = useTranslation();
-  if (riskLevel === RiskLevel.RISK_LEVEL_UNSPECIFIED) return null;
-  const label =
-    riskLevel === RiskLevel.LOW
-      ? t("issue.risk-level.low")
-      : riskLevel === RiskLevel.MODERATE
-        ? t("issue.risk-level.moderate")
-        : t("issue.risk-level.high");
-  const Icon = riskLevel === RiskLevel.LOW ? ShieldCheck : ShieldAlert;
-  return (
-    <span className="inline-flex shrink-0 items-center gap-x-1 rounded-xs border px-1.5 py-0.5 text-xs text-control">
-      <Icon
-        className={
-          riskLevel === RiskLevel.LOW
-            ? "size-3.5 text-success"
-            : riskLevel === RiskLevel.MODERATE
-              ? "size-3.5 text-warning"
-              : "size-3.5 text-error"
-        }
-      />
-      {label}
-    </span>
   );
 }

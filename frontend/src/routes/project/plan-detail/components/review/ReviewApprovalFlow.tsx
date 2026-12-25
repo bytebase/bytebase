@@ -284,7 +284,7 @@ function FlowNode({
             {roleName}
           </span>
           {step.status === "current" && (
-            <Badge className="px-1.5 py-0 text-xs" variant="secondary">
+            <Badge variant="secondary">
               {t("plan.review.approval-flow.current")}
             </Badge>
           )}

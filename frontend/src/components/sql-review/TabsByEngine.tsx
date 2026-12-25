@@ -86,7 +86,7 @@ export function TabsByEngine({
         {sortedData.map(([engine, ruleMap]) => (
           <TabsTrigger key={engine} value={String(engine)}>
             <div className="flex items-center gap-x-1">
-              <EngineIcon engine={engine} className="h-4 w-4" />
+              <EngineIcon alt="" engine={engine} className="h-4 w-4" />
               <span className="text-sm">{engineParts(engine).title}</span>
               {engineParts(engine).subtitle && (
                 <span className="text-xs text-control-light">

@@ -79,7 +79,7 @@ function QueryPreview() {
             </div>
             <div className="flex items-center gap-x-1.5 pb-2.5 text-xs font-medium whitespace-nowrap text-control-light">
               salary
-              <Badge variant="secondary">
+              <Badge>
                 <EyeOff className="size-3" />
                 {t("workspace-setup.panel.masked")}
               </Badge>

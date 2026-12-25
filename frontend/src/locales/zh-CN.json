@@ -2802,8 +2802,11 @@
     "risk-level": {
       "filter": "按风险等级筛选",
       "high": "高风险",
+      "high-risk": "高风险",
       "low": "低风险",
+      "low-risk": "低风险",
       "moderate": "中风险",
+      "moderate-risk": "中风险",
       "self": "风险等级"
     },
     "role-grant": {

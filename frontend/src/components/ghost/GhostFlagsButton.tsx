@@ -62,11 +62,7 @@ export function GhostFlagsButton({
       >
         <SlidersHorizontal className="size-3.5" />
         {t("plan.ghost.configure")}
-        {overrides > 0 && (
-          <Badge variant="secondary" className="px-1.5 py-0 text-xs">
-            {overrides}
-          </Badge>
-        )}
+        {overrides > 0 && <Badge>{overrides}</Badge>}
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent width="panel">

@@ -1,17 +1,11 @@
 import { create } from "@bufbuild/protobuf";
-import {
-  Check,
-  RotateCcw,
-  ShieldAlert,
-  ShieldCheck,
-  User,
-  X,
-} from "lucide-react";
+import { Check, RotateCcw, User, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { issueServiceClientConnect } from "@/api";
 import { AccountTypeBadge } from "@/components/AccountTypeBadge";
 import { FeatureBadge } from "@/components/FeatureBadge";
+import { IssueRisk } from "@/components/IssueRisk";
 import { getAvatarColor, getInitials } from "@/components/UserAvatar";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix, userNamePrefix } from "@/stores/modules/v1/common";
-import { ApprovalStatus, RiskLevel } from "@/types/proto-es/v1/common_pb";
+import { ApprovalStatus } from "@/types/proto-es/v1/common_pb";
 import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import {
   Issue_Approver_Status,
@@ -72,7 +66,8 @@ export function IssueDetailApprovalFlow() {
       <div className="flex w-full flex-row flex-wrap items-center gap-2">
         <h3 className="textinfolabel">{t("issue.approval-flow.self")}</h3>
         <FeatureBadge feature={PlanFeature.FEATURE_APPROVAL_WORKFLOW} />
-        <ApprovalRiskLevelIcon
+        <IssueRisk
+          presentation="approval"
           riskLevel={issue.riskLevel}
           title={issue.approvalTemplate?.title?.trim()}
         />
@@ -406,51 +401,6 @@ function ApprovalCandidateRow({
         </span>
       )}
     </div>
-  );
-}
-
-function ApprovalRiskLevelIcon({
-  riskLevel,
-  title,
-}: {
-  riskLevel: RiskLevel;
-  title?: string;
-}) {
-  const { t } = useTranslation();
-
-  if (riskLevel === RiskLevel.RISK_LEVEL_UNSPECIFIED) {
-    return null;
-  }
-
-  const riskLevelText =
-    riskLevel === RiskLevel.LOW
-      ? t("issue.risk-level.low")
-      : riskLevel === RiskLevel.MODERATE
-        ? t("issue.risk-level.moderate")
-        : t("issue.risk-level.high");
-
-  return (
-    <Tooltip
-      content={
-        <div className="flex flex-col gap-1">
-          <div>
-            <span>{riskLevelText}</span>
-            <span className="ml-1 opacity-60">
-              ({t("issue.risk-level.self")})
-            </span>
-          </div>
-          {title && <div className="text-sm opacity-80">{title}</div>}
-        </div>
-      }
-    >
-      {riskLevel === RiskLevel.LOW ? (
-        <ShieldCheck className="h-4 w-4 text-success" />
-      ) : riskLevel === RiskLevel.MODERATE ? (
-        <ShieldAlert className="h-4 w-4 text-warning" />
-      ) : (
-        <ShieldAlert className="h-4 w-4 text-error" />
-      )}
-    </Tooltip>
   );
 }
 

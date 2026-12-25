@@ -396,11 +396,39 @@ only returns one of them. Removing a chip must never require guessing which targ
 See the [selection guidelines](../agents/frontend-ux.md#select-and-combobox) for keyboard
 behavior, long labels and loading states.
 
+### Badge and Icon
+
+**A badge describes its neighbor.** In Roles, `System` tells you where the role came from.
+In Users, `You` identifies your account. Both are neutral, like a count beside a heading.
+The group name opens the group, so it looks and behaves like a link, not another badge.
+On a narrow screen, move the description below the role and its badge so they don't overlap.
+
+**Name the state.** Use a tinted badge for an outcome and an outlined warning for a step
+someone must take. A manual step is not a failure. Keep the words even when there's an
+icon. Reserve the accent tint for the current item, not every piece of metadata.
+
+![Badge mockup: System stays with the role at two widths, You is distinct from a group link, and status labels distinguish outcomes from a manual step](product-ui-redesign/status-badges.webp)
+
+**Category or resource?** A database outline means Databases. The engine logo beside
+`orders` tells you it's PostgreSQL. Keep the database name visible even if there's no logo.
+
+**Make risk recognizable without color.** In Review, show the level in words beside its icon.
+Use a neutral shield for low risk, an amber triangle for moderate risk and a red octagon
+for high risk. Keep the same shapes when [Issues](#f1-issues) hides the second line.
+Two triangles that differ only in color lose the distinction. This changes how we show a
+known level, not which issues get a risk marker or how risk is calculated.
+
+![Icon mockup: a category icon and engine logos, with matching risk shapes in Review and compact Issues rows, also shown without color](product-ui-redesign/status-icons.webp)
+
+See the [badge and icon guidelines](../agents/frontend-ux.md#badges-and-icons) for sizing,
+keyboard behavior and accessible names. Production colors and round issue labels remain
+[open decisions](#9-decisions-still-open).
+
 ### Component changes
 
 | Component | Change |
 | --- | --- |
-| [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. The mockups' tints are slightly brighter than 10%, and that isn't worth new tokens. |
+| [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. See [Badge and Icon](#badge-and-icon) for when to use each. |
 | [`alert.tsx`](../../frontend/src/components/ui/alert.tsx) | `info` and `error` text becomes neutral (`text-main`), as `warning` already is. Color stays on the icon, the border and the pale fill. No shadow. |
 | [`segmented-control.tsx`](../../frontend/src/components/ui/segmented-control.tsx) | Selected is white on a `control-bg-hover` track with a `control-border` ring and `text-main`, not solid accent. |
 | [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with the 2px accent line it has now. |
@@ -408,7 +436,7 @@ behavior, long labels and loading states.
 | `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
 | [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Use `control-light` for the off track and `indicator` for the on track. See [Switch patterns](#switch-patterns) for placement. |
 | [`AgentHelpButton.tsx`](../../frontend/src/modules/agent/components/AgentHelpButton.tsx) in the top bar | Borderless, with a bot icon and the word "Agent". With a border it looked like one more step above Deploy. |
-| [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own icon wherever one instance or database is named. Keep the line icon for the category, such as the Databases menu item. |
+| [`EngineIcon.tsx`](../../frontend/src/components/EngineIcon.tsx) | Use the engine's own logo for a named instance or database. See [Badge and Icon](#badge-and-icon) for the category and resource examples. |
 
 Buttons, checkboxes, radios, focus rings, fields and menus pick up their new look from A and
 C. Compare them with the picture, and change them only where they differ.

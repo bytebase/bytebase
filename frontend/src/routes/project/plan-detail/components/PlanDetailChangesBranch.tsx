@@ -706,12 +706,11 @@ export function PlanDetailChangesBranch({
               />
               {unresolvedCount > 0 && (
                 <Badge
-                  className="h-5 min-w-5 shrink-0 justify-center px-1.5 py-0 text-xs tabular-nums"
+                  className="shrink-0 justify-center"
                   data-testid="spec-unresolved-threads"
                   title={t("plan.summary.n-unresolved-threads", {
                     count: unresolvedCount,
                   })}
-                  variant="secondary"
                 >
                   {unresolvedCount}
                 </Badge>
@@ -2090,9 +2089,7 @@ export function DatabaseGroupTarget({
     <div className={cn("flex w-full flex-col gap-2", className)}>
       <div className="flex items-center gap-x-2">
         <FolderTree className="h-5 w-5 shrink-0 text-control" />
-        <Badge className="px-2 py-0 text-xs font-medium" variant="default">
-          {t("common.database-group")}
-        </Badge>
+        <Badge>{t("common.database-group")}</Badge>
         <span className="min-w-0 truncate text-sm text-control">
           {groupName}
         </span>

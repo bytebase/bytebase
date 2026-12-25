@@ -48,7 +48,7 @@ export function RiskAssessmentPage() {
               </p>
             </div>
             <div className="flex items-start gap-x-3">
-              <Badge variant="secondary">
+              <Badge>
                 {t("custom-approval.risk-rule.risk.risk-level.low")}
               </Badge>
               <p className="text-control-light">
