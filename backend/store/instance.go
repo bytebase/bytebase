@@ -618,14 +618,8 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit 
 		projectIDs = append(projectIDs, *destinationProjectID)
 		slices.Sort(projectIDs)
 		projectIDs = slices.Compact(projectIDs)
-		for _, projectID := range projectIDs {
-			var foundProjectID string
-			if err := tx.QueryRowContext(ctx, "SELECT resource_id FROM project WHERE resource_id = $1 FOR UPDATE", projectID).Scan(&foundProjectID); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return nil, common.Errorf(common.NotFound, "project %s not found", projectID)
-				}
-				return nil, errors.Wrapf(err, "failed to lock project %s", projectID)
-			}
+		if err := lockExistingProjects(ctx, tx, projectIDs); err != nil {
+			return nil, err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE db SET project = $1 WHERE instance = $2", *destinationProjectID, resourceID); err != nil {
 			return nil, errors.Wrapf(err, "failed to transfer databases for instance %s", resourceID)
@@ -653,6 +647,37 @@ func (s *Store) updateInstanceLifecycle(ctx context.Context, tx *sql.Tx, commit 
 		find.WorkspaceOnly = true
 	}
 	return s.GetInstance(ctx, find)
+}
+
+// lockExistingProjects locks the projects in primary-key order. All of them must exist.
+func lockExistingProjects(ctx context.Context, tx *sql.Tx, projectIDs []string) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT resource_id FROM project
+		WHERE resource_id = ANY($1)
+		ORDER BY resource_id
+		FOR UPDATE
+	`, projectIDs)
+	if err != nil {
+		return errors.Wrap(err, "failed to lock projects")
+	}
+	defer rows.Close()
+	locked := map[string]bool{}
+	for rows.Next() {
+		var projectID string
+		if err := rows.Scan(&projectID); err != nil {
+			return errors.Wrap(err, "failed to scan locked project")
+		}
+		locked[projectID] = true
+	}
+	if err := rows.Err(); err != nil {
+		return errors.Wrap(err, "failed to read locked projects")
+	}
+	for _, projectID := range projectIDs {
+		if !locked[projectID] {
+			return common.Errorf(common.NotFound, "project %s not found", projectID)
+		}
+	}
+	return nil
 }
 
 // lockInstanceDatabases locks the instance's databases and returns the project of each.

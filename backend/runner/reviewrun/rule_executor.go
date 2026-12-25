@@ -74,13 +74,17 @@ func (e *RuleExecutor) review(ctx context.Context, projectID string, issueUID in
 		return nil, errors.Wrapf(err, "failed to derive review targets")
 	}
 
+	resolver, err := e.newTargetResolver(ctx, project, checkTargets)
+	if err != nil {
+		return nil, err
+	}
 	var unitErrs []error
 	var targets []*reviewTarget
 	for _, checkTarget := range checkTargets {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		target, err := e.resolveReviewTarget(ctx, project, checkTarget)
+		target, err := e.resolveReviewTarget(ctx, resolver, checkTarget)
 		if errors.Is(err, errNoRuleReviewer) {
 			continue
 		}
@@ -154,12 +158,50 @@ var errNoRuleReviewer = errors.New("the engine has no standard rule reviewer")
 // so no reviewer can read it.
 var errMetadataNotSynced = errors.New("metadata not synced")
 
+// targetResolver holds the instances and databases of a run's targets.
+type targetResolver struct {
+	project *store.ProjectMessage
+	resolve func(target string) (*store.InstanceMessage, *store.DatabaseMessage, error)
+	// backupDatabases holds the backup databases of the instances that have one.
+	backupDatabases map[store.DatabaseKey]bool
+}
+
+func (e *RuleExecutor) newTargetResolver(ctx context.Context, project *store.ProjectMessage, checkTargets []*plancheck.CheckTarget) (*targetResolver, error) {
+	names := make([]string, 0, len(checkTargets))
+	for _, checkTarget := range checkTargets {
+		names = append(names, checkTarget.Target)
+	}
+	resolve, err := plancheck.NewDatabaseTargetResolver(ctx, e.store, project, names)
+	if err != nil {
+		return nil, err
+	}
+
+	resolver := &targetResolver{project: project, resolve: resolve, backupDatabases: map[store.DatabaseKey]bool{}}
+	keys := []store.DatabaseKey{}
+	for _, name := range names {
+		instance, _, err := resolve(name)
+		if err != nil {
+			// The review of the target reports it.
+			continue
+		}
+		keys = append(keys, store.DatabaseKey{InstanceID: instance.ResourceID, DatabaseName: engines.BackupDatabaseName(instance.Metadata.GetEngine())})
+	}
+	backupDatabases, err := e.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: project.Workspace, Keys: &keys})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to look up backup databases")
+	}
+	for _, database := range backupDatabases {
+		resolver.backupDatabases[store.DatabaseKey{InstanceID: database.InstanceID, DatabaseName: database.DatabaseName}] = true
+	}
+	return resolver, nil
+}
+
 // resolveReviewTarget gathers the inputs the engine cannot derive from the
 // SQL: the synced schema, and the instance facts the review contract lists.
 // A database whose schema is not synced cannot be reviewed. A target on an
 // engine with no reviewer returns errNoRuleReviewer before its schema is read.
-func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.ProjectMessage, checkTarget *plancheck.CheckTarget) (*reviewTarget, error) {
-	instance, database, err := plancheck.ResolveDatabaseTarget(ctx, e.store, checkTarget.ProjectID, checkTarget.Target)
+func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, resolver *targetResolver, checkTarget *plancheck.CheckTarget) (*reviewTarget, error) {
+	instance, database, err := resolver.resolve(checkTarget.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -180,18 +222,13 @@ func (e *RuleExecutor) resolveReviewTarget(ctx context.Context, project *store.P
 	}
 	schema := dbSchema.GetProto()
 
-	backupDatabaseExists, err := e.backupDatabaseExists(ctx, instance, schema)
-	if err != nil {
-		return nil, err
-	}
-
 	return &reviewTarget{
 		Check:  checkTarget,
 		Engine: engine,
 		Input: review.Target{
 			Schema:               schema,
-			BackupDatabaseExists: backupDatabaseExists,
-			SessionUser:          plancheck.SessionUser(project, instance, schema.GetOwner()),
+			BackupDatabaseExists: backupDatabaseExists(instance, schema, resolver.backupDatabases),
+			SessionUser:          plancheck.SessionUser(resolver.project, instance, schema.GetOwner()),
 			LowerCaseTableNames:  int(instance.Metadata.GetMysqlLowerCaseTableNames()),
 			ForeignKeyChecks:     foreignKeyChecks(instance.Metadata),
 			DefaultSchema:        schema.GetDefaultSchema(),
@@ -214,29 +251,21 @@ func foreignKeyChecks(instance *storepb.Instance) review.Switch {
 
 // backupDatabaseExists reports whether the engine's backup location is in
 // place, as the schema syncer decides it.
-func (e *RuleExecutor) backupDatabaseExists(ctx context.Context, instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata) (bool, error) {
+func backupDatabaseExists(instance *store.InstanceMessage, schema *metadatapb.DatabaseSchemaMetadata, backupDatabases map[store.DatabaseKey]bool) bool {
 	engine := instance.Metadata.GetEngine()
 	if _, ok := parser.Capability[omnianalysis.BackupGenerator](engine); !ok {
-		return false, nil
+		return false
 	}
 	name := engines.BackupDatabaseName(engine)
 	if location, _ := engines.PriorBackup(engine); location == engines.BackupInSchema {
 		for _, s := range schema.GetSchemas() {
 			if s.GetName() == name {
-				return true, nil
+				return true
 			}
 		}
-		return false, nil
+		return false
 	}
-	backupDatabase, err := e.store.GetDatabase(ctx, &store.FindDatabaseMessage{
-		Workspace:    instance.Workspace,
-		InstanceID:   &instance.ResourceID,
-		DatabaseName: &name,
-	})
-	if err != nil {
-		return false, errors.Wrapf(err, "failed to look up backup database %q", name)
-	}
-	return backupDatabase != nil, nil
+	return backupDatabases[store.DatabaseKey{InstanceID: instance.ResourceID, DatabaseName: name}]
 }
 
 // unitErrors is the failures of a run's units as one error. It unwraps to

@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
@@ -177,7 +178,7 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 			continue
 		}
 		// This loop waits for free workers, so read the project again for each instance.
-		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, map[string]bool{})
+		canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
 		if err != nil {
 			syncFailed.Store(true)
 			slog.Error("Failed to determine whether instance sync can be scheduled",
@@ -211,15 +212,9 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		slog.Error("Failed to retrieve databases", log.BBError(err))
 		return
 	}
-	activeProjects := map[string]bool{}
-	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
+	var dueDatabases []*store.DatabaseMessage
 	for _, database := range databases {
-		database := database
-		if database.Deleted {
-			continue
-		}
-		instance, ok := instancesMap[database.InstanceID]
-		if !ok {
+		if _, ok := instancesMap[database.InstanceID]; !ok {
 			continue
 		}
 		// The database inherits the sync interval from the instance.
@@ -234,19 +229,18 @@ func (s *Syncer) trySyncAll(ctx context.Context) {
 		if now.Before(nextSyncTime) {
 			continue
 		}
-		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database, activeProjects)
-		if err != nil {
-			syncFailed.Store(true)
-			slog.Error("Failed to determine whether database sync can be scheduled",
-				slog.String("instance", database.InstanceID),
-				slog.String("database", database.DatabaseName),
-				log.BBError(err))
+		dueDatabases = append(dueDatabases, database)
+	}
+	activeProjects, err := s.listActiveProjects(ctx, dueDatabases)
+	if err != nil {
+		slog.Error("Failed to retrieve the projects of databases", log.BBError(err))
+		return
+	}
+	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
+	for _, database := range dueDatabases {
+		if !canScheduleDatabaseSync(database, activeProjects) {
 			continue
 		}
-		if !canSchedule {
-			continue
-		}
-
 		dbwp.Go(func() {
 			if err := s.syncDatabase(ctx, database); err != nil {
 				syncFailed.Store(true)
@@ -295,8 +289,17 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 	for _, instance := range instances {
 		instanceMap[instance.ResourceID] = instance
 	}
+	var queuedDatabases []*store.DatabaseMessage
+	for _, value := range queued {
+		if database, ok := value.(*store.DatabaseMessage); ok {
+			queuedDatabases = append(queuedDatabases, database)
+		}
+	}
 	// A project can be archived after its databases were queued, so read it again.
-	activeProjects := map[string]bool{}
+	activeProjects, err := s.listActiveProjects(ctx, queuedDatabases)
+	if err != nil {
+		return err
+	}
 	dbwp := pool.New().WithMaxGoroutines(MaximumOutstanding)
 	var syncFailed atomic.Bool
 	for key, value := range queued {
@@ -305,21 +308,7 @@ func (s *Syncer) syncQueuedDatabases(ctx context.Context) (retErr error) {
 			continue
 		}
 
-		instance, ok := instanceMap[database.InstanceID]
-		if !ok {
-			s.databaseSyncMap.CompareAndDelete(key, value)
-			continue
-		}
-		canSchedule, err := s.canScheduleDatabaseSync(ctx, instance, database, activeProjects)
-		if err != nil {
-			syncFailed.Store(true)
-			slog.Error("Failed to determine whether queued database sync can be scheduled",
-				slog.String("instance", database.InstanceID),
-				slog.String("database", database.DatabaseName),
-				log.BBError(err))
-			continue
-		}
-		if !canSchedule {
+		if _, ok := instanceMap[database.InstanceID]; !ok || !canScheduleDatabaseSync(database, activeProjects) {
 			s.databaseSyncMap.CompareAndDelete(key, value)
 			continue
 		}
@@ -369,40 +358,41 @@ func (s *Syncer) syncDatabase(ctx context.Context, database *store.DatabaseMessa
 	return err
 }
 
-func (s *Syncer) canScheduleInstanceSync(ctx context.Context, instance *store.InstanceMessage, activeProjects map[string]bool) (bool, error) {
+func (s *Syncer) canScheduleInstanceSync(ctx context.Context, instance *store.InstanceMessage) (bool, error) {
 	if instance.ProjectID == nil {
 		return true, nil
 	}
-	return s.isProjectActive(ctx, *instance.ProjectID, activeProjects)
-}
-
-func (s *Syncer) canScheduleDatabaseSync(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, activeProjects map[string]bool) (bool, error) {
-	if database.Deleted {
-		return false, nil
-	}
-	canSchedule, err := s.canScheduleInstanceSync(ctx, instance, activeProjects)
-	if err != nil || !canSchedule {
-		return canSchedule, err
-	}
-	return s.isProjectActive(ctx, database.ProjectID, activeProjects)
-}
-
-// isProjectActive reads each project once per activeProjects map, which must not
-// outlive a cycle. A failed read is not kept.
-func (s *Syncer) isProjectActive(ctx context.Context, projectID string, activeProjects map[string]bool) (bool, error) {
-	if active, ok := activeProjects[projectID]; ok {
-		return active, nil
-	}
-	project, err := s.store.GetProjectByResourceID(ctx, projectID)
+	project, err := s.store.GetProjectByResourceID(ctx, *instance.ProjectID)
 	if err != nil {
-		return false, errors.Wrapf(err, "failed to get project %q for schema sync", projectID)
+		return false, errors.Wrapf(err, "failed to get project %q for schema sync", *instance.ProjectID)
 	}
-	if project == nil {
-		slog.Warn("project not found for schema sync", slog.String("project", projectID))
+	return project != nil && !project.Deleted, nil
+}
+
+// canScheduleDatabaseSync reports whether every project that owns the database or
+// its instance is active.
+func canScheduleDatabaseSync(database *store.DatabaseMessage, activeProjects map[string]bool) bool {
+	if database.Deleted {
+		return false
 	}
-	active := project != nil && !project.Deleted
-	activeProjects[projectID] = active
-	return active, nil
+	return !slices.ContainsFunc(projectsOf(database), func(projectID string) bool { return !activeProjects[projectID] })
+}
+
+func projectsOf(database *store.DatabaseMessage) []string {
+	if database.InstanceProjectID != nil {
+		return []string{database.ProjectID, *database.InstanceProjectID}
+	}
+	return []string{database.ProjectID}
+}
+
+// listActiveProjects returns which of the projects that own the databases or
+// their instances are active.
+func (s *Syncer) listActiveProjects(ctx context.Context, databases []*store.DatabaseMessage) (map[string]bool, error) {
+	var projectIDs []string
+	for _, database := range databases {
+		projectIDs = append(projectIDs, projectsOf(database)...)
+	}
+	return s.store.ListActiveProjectIDs(ctx, "" /* workspace */, common.Uniq(projectIDs))
 }
 
 // SyncAllDatabases queues the databases. syncQueuedDatabases drops those whose
@@ -410,7 +400,7 @@ func (s *Syncer) isProjectActive(ctx context.Context, projectID string, activePr
 func (s *Syncer) SyncAllDatabases(ctx context.Context, instance *store.InstanceMessage) {
 	find := &store.FindDatabaseMessage{}
 	if instance != nil {
-		canSchedule, err := s.canScheduleInstanceSync(ctx, instance, map[string]bool{})
+		canSchedule, err := s.canScheduleInstanceSync(ctx, instance)
 		if err != nil {
 			slog.Error("Failed to determine whether instance sync can be scheduled",
 				slog.String("instance", instance.ResourceID),
@@ -503,7 +493,6 @@ func (s *Syncer) SyncInstance(ctx context.Context, instance *store.InstanceMessa
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "failed to sync database for instance: %s. Failed to find database list", instance.ResourceID)
 	}
-	var filteredDatabaseMetadatas []*metadatapb.DatabaseSchemaMetadata
 	var databaseProjectID string
 	if instance.ProjectID != nil {
 		databaseProjectID = *instance.ProjectID
@@ -514,42 +503,47 @@ func (s *Syncer) SyncInstance(ctx context.Context, instance *store.InstanceMessa
 		}
 	}
 
-	for _, databaseMetadata := range instanceMeta.Databases {
-		if instance.Metadata.SyncDatabases != nil && !slices.Contains(instance.Metadata.SyncDatabases.Databases, databaseMetadata.Name) {
-			continue
-		}
-		filteredDatabaseMetadatas = append(filteredDatabaseMetadatas, databaseMetadata)
-		idx := slices.IndexFunc(databases, func(db *store.DatabaseMessage) bool { return db.DatabaseName == databaseMetadata.Name })
-
-		if idx < 0 {
-			newDatabase, err := s.store.CreateDatabaseDefault(ctx, &store.DatabaseMessage{
-				InstanceID:   instance.ResourceID,
-				DatabaseName: databaseMetadata.Name,
-				ProjectID:    databaseProjectID,
-			})
-			if err != nil {
-				return nil, nil, nil, errors.Wrapf(err, "failed to create instance %q database %q in sync runner", instance.ResourceID, databaseMetadata.Name)
-			}
-			if newDatabase != nil {
-				newDatabases = append(newDatabases, newDatabase)
-			}
-		}
+	createdNames, removedDatabases := diffDatabases(databases, instanceMeta.Databases, instance.Metadata.SyncDatabases)
+	newDatabases, err = s.store.BatchCreateDatabaseDefault(ctx, instance.ResourceID, databaseProjectID, createdNames)
+	if err != nil {
+		return nil, nil, nil, errors.Wrapf(err, "failed to create %d databases of instance %q in sync runner", len(createdNames), instance.ResourceID)
 	}
-
-	for _, database := range databases {
-		idx := slices.IndexFunc(filteredDatabaseMetadatas, func(db *metadatapb.DatabaseSchemaMetadata) bool { return db.Name == database.DatabaseName })
-		if idx < 0 {
-			if _, err := s.store.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{
-				InstanceID:   instance.ResourceID,
-				DatabaseName: database.DatabaseName,
-				Deleted:      new(true),
-			}); err != nil {
-				return nil, nil, nil, errors.Errorf("failed to update database %q for instance %q", database.DatabaseName, instance.ResourceID)
-			}
+	if len(removedDatabases) > 0 {
+		if err := s.store.BatchUpdateDatabases(ctx, removedDatabases, &store.BatchUpdateDatabases{Deleted: new(true)}); err != nil {
+			return nil, nil, nil, errors.Wrapf(err, "failed to delete %d databases of instance %q", len(removedDatabases), instance.ResourceID)
 		}
 	}
 
 	return updatedInstance, instanceMeta.Databases, newDatabases, nil
+}
+
+// diffDatabases compares the stored databases of an instance with those it has
+// now, leaving out the ones a non-nil allowlist does not name.
+func diffDatabases(stored []*store.DatabaseMessage, current []*metadatapb.DatabaseSchemaMetadata, allowlist *storepb.SyncDatabases) (createdNames []string, removed []*store.DatabaseMessage) {
+	allowed := map[string]bool{}
+	for _, name := range allowlist.GetDatabases() {
+		allowed[name] = true
+	}
+	isStored := make(map[string]bool, len(stored))
+	for _, database := range stored {
+		isStored[database.DatabaseName] = true
+	}
+	isCurrent := make(map[string]bool, len(current))
+	for _, database := range current {
+		if allowlist != nil && !allowed[database.Name] {
+			continue
+		}
+		isCurrent[database.Name] = true
+		if !isStored[database.Name] {
+			createdNames = append(createdNames, database.Name)
+		}
+	}
+	for _, database := range stored {
+		if !isCurrent[database.DatabaseName] {
+			removed = append(removed, database)
+		}
+	}
+	return createdNames, removed
 }
 
 // doSyncDatabaseSchema is the core implementation that syncs the schema for a database and optionally creates a sync history record.

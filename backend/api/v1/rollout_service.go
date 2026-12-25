@@ -1172,14 +1172,16 @@ func (s *RolloutService) BatchCancelTaskRuns(ctx context.Context, req *v1pb.Batc
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to list started task runs: %v", err).WithCause(err)
 	}
+	var signals []*storepb.Signal
 	for _, taskRun := range startedTaskRuns {
 		if cancelFunc, ok := s.bus.RunningTaskRunsCancelFunc.Load(bus.TaskRunRef{ProjectID: projectID, ID: taskRun.ID}); ok {
 			cancelFunc.(context.CancelFunc)()
 		}
-		// Broadcast cancel signal to all replicas for HA.
-		if err := s.store.SendSignal(ctx, storepb.Signal_CANCEL_TASK_RUN, projectID, taskRun.ID, nil); err != nil {
-			slog.Warn("failed to send cancel signal", log.BBError(err))
-		}
+		signals = append(signals, &storepb.Signal{Type: storepb.Signal_CANCEL_TASK_RUN, Project: projectID, Uid: taskRun.ID})
+	}
+	// Broadcast the cancellations to all replicas for HA.
+	if err := s.store.SendSignals(ctx, signals...); err != nil {
+		slog.Warn("failed to send cancel signals", log.BBError(err))
 	}
 
 	// Note: Don't signal plan completion - canceling is interrupting execution, not completing the plan

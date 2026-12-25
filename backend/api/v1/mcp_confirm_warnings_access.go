@@ -87,6 +87,7 @@ func (b *mcpFormBuilder) warnOwnAccess(ctx context.Context, members, changed, ch
 		return nil
 	}
 	self := common.FormatPrincipalMember(user.Email, user.Type)
+	var groupNames []string
 	for _, member := range members {
 		if member == self || (member == common.AllUsers && !b.profile.SaaS) {
 			return nil
@@ -94,14 +95,16 @@ func (b *mcpFormBuilder) warnOwnAccess(ctx context.Context, members, changed, ch
 		if slices.Contains(changed, member) && slices.Contains(changedMembers, self) {
 			return nil
 		}
-		if slices.Contains(changed, member) || !strings.HasPrefix(member, common.GroupPrefix) {
-			continue
+		if !slices.Contains(changed, member) && strings.HasPrefix(member, common.GroupPrefix) {
+			groupNames = append(groupNames, member)
 		}
-		group, err := b.store.GetGroupByName(ctx, common.GetWorkspaceIDFromContext(ctx), member)
-		if err != nil {
-			return connect.Errorf(connect.CodeInternal, "failed to get %s: %v", member, err).WithCause(err)
-		}
-		if group != nil && slices.ContainsFunc(group.Payload.GetMembers(), func(m *storepb.GroupMember) bool { return m.GetMember() == self }) {
+	}
+	groups, err := b.store.BatchGetGroupsByName(ctx, common.GetWorkspaceIDFromContext(ctx), groupNames)
+	if err != nil {
+		return connect.Errorf(connect.CodeInternal, "failed to get groups: %v", err).WithCause(err)
+	}
+	for _, group := range groups {
+		if slices.ContainsFunc(group.Payload.GetMembers(), func(m *storepb.GroupMember) bool { return m.GetMember() == self }) {
 			return nil
 		}
 	}

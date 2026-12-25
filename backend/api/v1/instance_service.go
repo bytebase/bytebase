@@ -1224,8 +1224,10 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 	if err != nil {
 		return nil, err
 	}
+	var names []string
 	for _, updateReq := range req.GetRequests() {
 		name := updateReq.GetInstance().GetName()
+		names = append(names, name)
 		instanceProjectID, _, err := common.GetInstanceResourceName(name)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
@@ -1234,11 +1236,15 @@ func (s *InstanceService) BatchUpdateInstances(ctx context.Context, req *v1pb.Ba
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "instance %q is not in its requested collection", name)
 		}
 	}
+	getInstance, err := newInstanceLookup(ctx, s.store, names)
+	if err != nil {
+		return nil, err
+	}
 	// A checked batch names each instance once.
 	var growth []store.InstanceGrowth
 	for _, updateReq := range req.GetRequests() {
 		name := updateReq.GetInstance().GetName()
-		instance, err := getInstanceMessage(ctx, s.store, name)
+		instance, err := getInstance(name)
 		if err != nil {
 			if connect.CodeOf(err) == connect.CodeNotFound && updateReq.AllowMissing {
 				growth = append(growth, instanceGrowth(nil, updateReq))
@@ -1752,6 +1758,51 @@ func getInstanceMessageWithArchivedProject(ctx context.Context, stores *store.St
 	return instance, nil
 }
 
+// newInstanceLookup reads the named instances in two queries and returns a
+// function that gets one of them as getInstanceMessage does.
+func newInstanceLookup(ctx context.Context, stores *store.Store, names []string) (func(name string) (*store.InstanceMessage, error), error) {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	instanceIDs := []string{}
+	for _, name := range names {
+		if _, instanceID, err := common.GetInstanceResourceName(name); err == nil {
+			instanceIDs = append(instanceIDs, instanceID)
+		}
+	}
+	instanceByID := make(map[string]*store.InstanceMessage, len(instanceIDs))
+	var projectIDs []string
+	if len(instanceIDs) > 0 {
+		instances, err := stores.ListInstances(ctx, &store.FindInstanceMessage{Workspace: workspaceID, ResourceIDs: &instanceIDs, ShowDeleted: true})
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		}
+		for _, instance := range instances {
+			instanceByID[instance.ResourceID] = instance
+			if instance.ProjectID != nil {
+				projectIDs = append(projectIDs, *instance.ProjectID)
+			}
+		}
+	}
+	activeProjects, err := stores.ListActiveProjectIDs(ctx, workspaceID, common.Uniq(projectIDs))
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance project: %v", err).WithCause(err)
+	}
+
+	return func(name string) (*store.InstanceMessage, error) {
+		projectID, instanceID, err := common.GetInstanceResourceName(name)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+		instance := instanceByID[instanceID]
+		if instance == nil || validateInstanceOwner(projectID, instanceID, instance.ProjectID) != nil {
+			return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", name)
+		}
+		if projectID != nil && !activeProjects[*projectID] {
+			return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", *projectID)
+		}
+		return instance, nil
+	}, nil
+}
+
 func ensureProjectInstanceIsActive(ctx context.Context, stores *store.Store, instance *store.InstanceMessage) error {
 	if instance.ProjectID == nil {
 		return nil
@@ -1785,9 +1836,13 @@ func (s *InstanceService) getInstanceCollection(ctx context.Context, parent *str
 	if err != nil {
 		return nil, err
 	}
+	getInstance, err := newInstanceLookup(ctx, s.store, names)
+	if err != nil {
+		return nil, err
+	}
 	instances := make([]*store.InstanceMessage, 0, len(names))
 	for _, name := range names {
-		instance, err := getInstanceMessage(ctx, s.store, name)
+		instance, err := getInstance(name)
 		if err != nil {
 			return nil, err
 		}

@@ -17,6 +17,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/store/qb"
 	"github.com/bytebase/bytebase/backend/utils"
 )
 
@@ -76,12 +77,43 @@ func warnInstanceBatchUpdate(ctx context.Context, b *mcpFormBuilder, r *v1pb.Bat
 	return b.warnInstanceUpdates(ctx, r.GetRequests())
 }
 
+// updatesDatabasesOf tells whether the update can change what databases the
+// instance has, or the environment they inherit.
+func updatesDatabasesOf(r *v1pb.UpdateInstanceRequest) bool {
+	paths := r.GetUpdateMask().GetPaths()
+	return slices.Contains(paths, "sync_databases") && r.GetInstance().GetSyncDatabases() != nil || slices.Contains(paths, "environment")
+}
+
 // warnInstanceUpdates says each effect once for all the instances.
 func (b *mcpFormBuilder) warnInstanceUpdates(ctx context.Context, requests []*v1pb.UpdateInstanceRequest) error {
 	var moves []databaseMove
 	created, deactivated, readOnlyFails, secretsStop, leaving := false, false, false, false, 0
+	var names, listed []string
 	for _, r := range requests {
-		instance, err := getInstanceMessage(ctx, b.store, r.GetInstance().GetName())
+		names = append(names, r.GetInstance().GetName())
+		if _, instanceID, err := common.GetInstanceResourceName(r.GetInstance().GetName()); err == nil && updatesDatabasesOf(r) {
+			listed = append(listed, instanceID)
+		}
+	}
+	getInstance, err := newInstanceLookup(ctx, b.store, names)
+	if err != nil {
+		return err
+	}
+	databasesOf := map[string][]*store.DatabaseMessage{}
+	if len(listed) > 0 {
+		databases, err := b.store.ListDatabases(ctx, &store.FindDatabaseMessage{
+			Workspace: common.GetWorkspaceIDFromContext(ctx),
+			FilterQ:   qb.Q().Space("db.instance = ANY(?)", listed),
+		})
+		if err != nil {
+			return connect.Errorf(connect.CodeInternal, "failed to list the databases of the instances: %v", err).WithCause(err)
+		}
+		for _, database := range databases {
+			databasesOf[database.InstanceID] = append(databasesOf[database.InstanceID], database)
+		}
+	}
+	for _, r := range requests {
+		instance, err := getInstance(r.GetInstance().GetName())
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			projectID, _, err := common.GetInstanceResourceName(r.GetInstance().GetName())
 			if err != nil {
@@ -102,16 +134,12 @@ func (b *mcpFormBuilder) warnInstanceUpdates(ctx context.Context, requests []*v1
 				secretsStop = secretsStop || ds.GetExternalSecret() != nil
 			}
 		}
-		syncs, moved := slices.Contains(paths, "sync_databases") && r.GetInstance().GetSyncDatabases() != nil, slices.Contains(paths, "environment")
-		if !syncs && !moved {
+		if !updatesDatabasesOf(r) {
 			continue
 		}
-		databases, err := b.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: instance.Workspace, InstanceID: &instance.ResourceID})
-		if err != nil {
-			return connect.Errorf(connect.CodeInternal, "failed to list the databases of instance %q: %v", instance.ResourceID, err).WithCause(err)
-		}
+		syncs, moved := slices.Contains(paths, "sync_databases") && r.GetInstance().GetSyncDatabases() != nil, slices.Contains(paths, "environment")
 		environment := environmentIDOf(r.GetInstance().GetEnvironment())
-		for _, database := range databases {
+		for _, database := range databasesOf[instance.ResourceID] {
 			if syncs && !slices.Contains(r.GetInstance().GetSyncDatabases().GetDatabases(), database.DatabaseName) {
 				leaving++
 			}
@@ -353,17 +381,24 @@ func warnDatabaseBatchUpdate(ctx context.Context, b *mcpFormBuilder, r *v1pb.Bat
 
 func (b *mcpFormBuilder) warnDatabaseUpdates(ctx context.Context, requests []*v1pb.UpdateDatabaseRequest) error {
 	var moves []databaseMove
-	var left, inherited []string
+	var left, inherited, names []string
+	for _, r := range requests {
+		names = append(names, r.GetDatabase().GetName())
+	}
+	databases, err := listDatabasesByName(ctx, b.store, names, false)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	instances, err := listDatabaseInstances(ctx, b.store, slices.Collect(maps.Values(databases)))
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
 	for _, r := range requests {
 		_, instanceID, name, err := common.GetDatabaseResourceName(r.GetDatabase().GetName())
 		if err != nil {
 			return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
-		workspaceID := common.GetWorkspaceIDFromContext(ctx)
-		before, err := b.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: workspaceID, InstanceID: &instanceID, DatabaseName: &name})
-		if err != nil {
-			return connect.Errorf(connect.CodeInternal, "failed to get %s: %v", r.GetDatabase().GetName(), err).WithCause(err)
-		}
+		before := databases[store.DatabaseKey{InstanceID: instanceID, DatabaseName: name}]
 		if before == nil {
 			continue
 		}
@@ -382,11 +417,7 @@ func (b *mcpFormBuilder) warnDatabaseUpdates(ctx context.Context, requests []*v1
 			after.EnvironmentID = environmentIDOf(r.GetDatabase().GetEnvironment())
 			after.EffectiveEnvironmentID = after.EnvironmentID
 			if after.EnvironmentID == nil {
-				instance, err := b.store.GetInstance(ctx, &store.FindInstanceMessage{Workspace: workspaceID, ResourceID: &instanceID})
-				if err != nil {
-					return connect.Errorf(connect.CodeInternal, "failed to get instance %q: %v", instanceID, err).WithCause(err)
-				}
-				if instance != nil && instance.EnvironmentID != nil && *instance.EnvironmentID != "" {
+				if instance := instances[instanceID]; instance.EnvironmentID != nil && *instance.EnvironmentID != "" {
 					after.EffectiveEnvironmentID = instance.EnvironmentID
 					if to := strconv.Quote(*instance.EnvironmentID); !slices.Contains(inherited, to) {
 						inherited = append(inherited, to)

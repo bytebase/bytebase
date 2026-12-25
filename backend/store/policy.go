@@ -644,28 +644,46 @@ func (s *Store) GetMaskingRulePolicy(ctx context.Context, workspaceID string) (*
 	return p, nil
 }
 
-// GetMaskingExemptionPolicyByProject gets the masking exemption policy for a project.
-func (s *Store) GetMaskingExemptionPolicyByProject(ctx context.Context, workspaceID string, projectID string) (*storepb.MaskingExemptionPolicy, error) {
-	policy, err := s.GetPolicy(ctx, &FindPolicyMessage{
+// ListMaskingExemptionPolicies lists the masking exemption policies of the
+// projects, keyed by project ID. A project without one has no entry.
+func (s *Store) ListMaskingExemptionPolicies(ctx context.Context, workspaceID string, projectIDs []string) (map[string]*storepb.MaskingExemptionPolicy, error) {
+	projectIDByResource := make(map[string]string, len(projectIDs))
+	resources := make([]string, 0, len(projectIDs))
+	for _, projectID := range projectIDs {
+		resource := common.FormatProject(projectID)
+		projectIDByResource[resource] = projectID
+		resources = append(resources, resource)
+	}
+	policies, err := s.ListPolicies(ctx, &FindPolicyMessage{
 		Workspace:    workspaceID,
 		ResourceType: new(storepb.Policy_PROJECT),
-		Resource:     new(common.FormatProject(projectID)),
+		Resources:    resources,
 		Type:         new(storepb.Policy_MASKING_EXEMPTION),
+		ShowAll:      true,
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	if policy == nil {
-		return &storepb.MaskingExemptionPolicy{}, nil
+	policyByProject := make(map[string]*storepb.MaskingExemptionPolicy, len(policies))
+	for _, policy := range policies {
+		p := new(storepb.MaskingExemptionPolicy)
+		if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), p); err != nil {
+			return nil, errors.Wrapf(err, "failed to unmarshal the masking exemption policy of %s", policy.Resource)
+		}
+		policyByProject[projectIDByResource[policy.Resource]] = p
 	}
+	return policyByProject, nil
+}
 
-	p := new(storepb.MaskingExemptionPolicy)
-	if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), p); err != nil {
-		return nil, err
-	}
-
-	return p, nil
+// RemovePolicyTag removes the tag from every enforced tag policy of the workspace
+// that sets it to value.
+func (s *Store) RemovePolicyTag(ctx context.Context, workspaceID, key, value string) error {
+	_, err := s.GetDB().ExecContext(ctx, `
+		UPDATE policy
+		SET payload = payload #- ARRAY['tags', $2::TEXT], updated_at = now()
+		WHERE workspace = $1 AND type = $4 AND enforce AND payload->'tags'->>$2::TEXT = $3
+	`, workspaceID, key, value, storepb.Policy_TAG.String())
+	return errors.Wrapf(err, "failed to remove tag %q from policies", key)
 }
 
 // PolicyMessage is the mssage for policy.

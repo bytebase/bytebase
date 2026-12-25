@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -217,40 +218,49 @@ func (s *Store) GetRevision(ctx context.Context, resourceID, instanceID, databas
 	return revisions[0], nil
 }
 
+// CreateRevision creates a revision.
 func (s *Store) CreateRevision(ctx context.Context, revision *RevisionMessage) (*RevisionMessage, error) {
-	query := `
-		INSERT INTO revision (
-			instance,
-			db_name,
-			version,
-			payload
-		) VALUES (
-		 	$1,
-			$2,
-			$3,
-			$4
-		)
-		RETURNING resource_id, created_at
-	`
-
-	p, err := protojson.Marshal(revision.Payload)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to marshal revision payload")
+	if err := s.CreateRevisions(ctx, revision.InstanceID, revision.DatabaseName, revision); err != nil {
+		return nil, err
 	}
-
-	err = s.withDatabaseWrite(ctx, revision.InstanceID, revision.DatabaseName, nil, func(tx *sql.Tx, _ *databaseOwnership) error {
-		return tx.QueryRowContext(ctx, query,
-			revision.InstanceID,
-			revision.DatabaseName,
-			revision.Version,
-			p,
-		).Scan(&revision.ResourceID, &revision.CreatedAt)
-	})
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to query and scan")
-	}
-
 	return revision, nil
+}
+
+// CreateRevisions creates all the revisions of one database, or none, and fills
+// in their output fields.
+func (s *Store) CreateRevisions(ctx context.Context, instanceID, databaseName string, revisions ...*RevisionMessage) error {
+	if len(revisions) == 0 {
+		return nil
+	}
+	var resourceIDs, versions, payloads []string
+	for _, revision := range revisions {
+		payload, err := protojson.Marshal(revision.Payload)
+		if err != nil {
+			return errors.Wrapf(err, "failed to marshal revision payload")
+		}
+		resourceIDs = append(resourceIDs, uuid.NewString())
+		versions, payloads = append(versions, revision.Version), append(payloads, string(payload))
+	}
+
+	var createdAt time.Time
+	if err := s.withDatabaseWrite(ctx, instanceID, databaseName, nil, func(tx *sql.Tx, _ *databaseOwnership) error {
+		// now() is the transaction's start, so every row has the same created_at.
+		return tx.QueryRowContext(ctx, `
+			WITH created AS (
+				INSERT INTO revision (resource_id, instance, db_name, version, payload)
+				SELECT resource_id, $1, $2, version, payload::JSONB
+				FROM unnest($3::TEXT[], $4::TEXT[], $5::TEXT[]) AS revision(resource_id, version, payload)
+				RETURNING created_at
+			)
+			SELECT MIN(created_at) FROM created
+		`, instanceID, databaseName, resourceIDs, versions, payloads).Scan(&createdAt)
+	}); err != nil {
+		return errors.Wrapf(err, "failed to create revisions")
+	}
+	for i, revision := range revisions {
+		revision.ResourceID, revision.CreatedAt = resourceIDs[i], createdAt
+	}
+	return nil
 }
 
 func (s *Store) DeleteRevision(ctx context.Context, resourceID, instanceID, databaseName string, deleter string) error {

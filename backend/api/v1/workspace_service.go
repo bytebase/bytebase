@@ -656,6 +656,15 @@ func (s *WorkspaceService) sendInviteEmails(ctx context.Context, workspaceID str
 		}
 	}
 
+	roles, err := s.store.ListRoles(ctx, &store.FindRoleMessage{Workspace: workspaceID})
+	if err != nil {
+		slog.Warn("failed to list roles for invite emails", log.BBError(err))
+	}
+	roleTitles := make(map[string]string, len(roles))
+	for _, role := range roles {
+		roleTitles[role.ResourceID] = role.Name
+	}
+
 	// Collect truly new user emails and their roles. Map deduplicates by email.
 	invites := make(map[string]string) // email -> roleName
 	for _, delta := range deltas {
@@ -663,8 +672,8 @@ func (s *WorkspaceService) sendInviteEmails(ctx context.Context, workspaceID str
 			continue
 		}
 		roleName := delta.Role
-		if role, err := s.store.GetRole(ctx, &store.FindRoleMessage{Workspace: workspaceID, ResourceID: &delta.Role}); err == nil && role != nil {
-			roleName = role.Name
+		if title, ok := roleTitles[delta.Role]; ok {
+			roleName = title
 		}
 
 		// Direct user member.

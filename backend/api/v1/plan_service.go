@@ -560,7 +560,12 @@ func (s *PlanService) CancelPlanCheckRun(ctx context.Context, request *v1pb.Canc
 	}
 
 	// Broadcast cancel signal to all replicas for HA.
-	if err := s.store.SendSignal(ctx, storepb.Signal_CANCEL_PLAN_CHECK_RUN, projectID, planCheckRun.UID, &approvalInputVersion); err != nil {
+	if err := s.store.SendSignals(ctx, &storepb.Signal{
+		Type:                 storepb.Signal_CANCEL_PLAN_CHECK_RUN,
+		Project:              projectID,
+		Uid:                  planCheckRun.UID,
+		ApprovalInputVersion: approvalInputVersion,
+	}); err != nil {
 		slog.Warn("failed to send cancel signal", log.BBError(err))
 	}
 

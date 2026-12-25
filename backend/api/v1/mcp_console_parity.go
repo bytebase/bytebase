@@ -232,17 +232,24 @@ func (f *mcpForms) nonUserMember(ctx context.Context, members []*v1pb.GroupMembe
 	if f.profile.SaaS {
 		return "", nil
 	}
+	var emails []string
+	for _, member := range members {
+		if email, err := common.GetUserEmail(member.GetMember()); err == nil {
+			emails = append(emails, email)
+		}
+	}
+	users, err := f.store.BatchGetUsersByEmails(ctx, "" /* workspace */, emails)
+	if err != nil {
+		return "", connect.Errorf(connect.CodeInternal, "failed to get users: %v", err).WithCause(err)
+	}
 	for _, member := range members {
 		name := member.GetMember()
 		if stored != nil && slices.ContainsFunc(stored.Payload.GetMembers(), func(m *storepb.GroupMember) bool { return m.GetMember() == name }) {
 			continue
 		}
 		if email, err := common.GetUserEmail(name); err == nil {
-			user, err := f.store.GetUserByEmail(ctx, email)
-			if err != nil {
-				return "", connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
-			}
-			if user != nil {
+			// The lookup ignores case.
+			if slices.ContainsFunc(users, func(user *store.UserMessage) bool { return user.Email == strings.ToLower(email) }) {
 				continue
 			}
 		}

@@ -789,13 +789,13 @@ func nameOf[R proto.Message](name func(request R) string) resourceNamer {
 // projectRemoval refuses to archive an archived project. The save skips one, so
 // the form would name a project that does not change.
 func (b *mcpFormBuilder) projectRemoval(ctx context.Context, names []string, purge bool) error {
-	for _, name := range names {
-		project, err := b.projects.getProjectMessage(ctx, name)
-		if err != nil {
-			return err
-		}
+	projects, err := b.projects.getProjectMessages(ctx, names)
+	if err != nil {
+		return err
+	}
+	for i, project := range projects {
 		if project.Deleted && !purge {
-			return connect.Errorf(connect.CodeFailedPrecondition, "%s is already archived", resourceText("project", name))
+			return connect.Errorf(connect.CodeFailedPrecondition, "%s is already archived", resourceText("project", names[i]))
 		}
 	}
 	b.removal(names, "project", purge)

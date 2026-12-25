@@ -12,20 +12,19 @@ import (
 // SignalChannel is the PostgreSQL NOTIFY channel for HA coordination.
 const SignalChannel = "bytebase_signal"
 
-// SendSignal sends a notification to the bytebase_signal channel.
-func (s *Store) SendSignal(ctx context.Context, signalType storepb.Signal_Type, projectID string, uid int64, approvalInputVersion *int64) error {
-	signal := &storepb.Signal{
-		Type:    signalType,
-		Uid:     uid,
-		Project: projectID,
+// SendSignals sends notifications to the bytebase_signal channel.
+func (s *Store) SendSignals(ctx context.Context, signals ...*storepb.Signal) error {
+	if len(signals) == 0 {
+		return nil
 	}
-	if approvalInputVersion != nil {
-		signal.ApprovalInputVersion = *approvalInputVersion
+	payloads := make([]string, 0, len(signals))
+	for _, signal := range signals {
+		payload, err := protojson.Marshal(signal)
+		if err != nil {
+			return errors.Wrap(err, "failed to marshal signal payload")
+		}
+		payloads = append(payloads, string(payload))
 	}
-	payload, err := protojson.Marshal(signal)
-	if err != nil {
-		return errors.Wrap(err, "failed to marshal signal payload")
-	}
-	_, err = s.GetDB().ExecContext(ctx, "SELECT pg_notify($1, $2)", SignalChannel, string(payload))
-	return errors.Wrap(err, "failed to send signal")
+	_, err := s.GetDB().ExecContext(ctx, "SELECT pg_notify($1, payload) FROM unnest($2::TEXT[]) AS payload", SignalChannel, payloads)
+	return errors.Wrap(err, "failed to send signals")
 }

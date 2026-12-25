@@ -96,6 +96,18 @@ func (s *RolloutService) describeMCPRollout(ctx context.Context, r *mcpRolloutRe
 	if len(shown) == 0 {
 		shown = r.tasks
 	}
+	instanceIDs := make([]string, 0, len(shown))
+	for _, task := range shown {
+		instanceIDs = append(instanceIDs, task.InstanceID)
+	}
+	instances, err := s.store.ListInstances(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceIDs: &instanceIDs, ShowDeleted: true})
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list the instances of the tasks: %v", err).WithCause(err)
+	}
+	engineOf := make(map[string]storepb.Engine, len(instances))
+	for _, instance := range instances {
+		engineOf[instance.ResourceID] = instance.Metadata.GetEngine()
+	}
 	for _, task := range shown {
 		if !slices.Contains(rollout.Environments, task.Environment) {
 			rollout.Environments = append(rollout.Environments, task.Environment)
@@ -108,11 +120,7 @@ func (s *RolloutService) describeMCPRollout(ctx context.Context, r *mcpRolloutRe
 		if task.Type != storepb.Task_DATABASE_MIGRATE || unprotected[database] {
 			continue
 		}
-		backedUp, err := s.hasPriorBackup(ctx, task, r.skipBackup)
-		if err != nil {
-			return nil, err
-		}
-		if !backedUp {
+		if !hasPriorBackup(task, engineOf[task.InstanceID], r.skipBackup) {
 			unprotected[database] = true
 			rollout.WithoutBackup++
 		}
@@ -188,19 +196,12 @@ func approvedByPerson(issue *store.IssueMessage, plan *store.PlanMessage) (bool,
 
 // hasPriorBackup reports whether running task first backs up the rows it
 // changes, as the task run executor decides it.
-func (s *RolloutService) hasPriorBackup(ctx context.Context, task *store.TaskMessage, skipBackup bool) (bool, error) {
+func hasPriorBackup(task *store.TaskMessage, engine storepb.Engine, skipBackup bool) bool {
 	if skipBackup || !task.Payload.GetEnablePriorBackup() {
-		return false, nil
+		return false
 	}
-	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &task.InstanceID})
-	if err != nil {
-		return false, connect.Errorf(connect.CodeInternal, "failed to get instance %s: %v", task.InstanceID, err).WithCause(err)
-	}
-	if instance == nil {
-		return false, nil
-	}
-	_, ok := parser.Capability[omnianalysis.BackupGenerator](instance.Metadata.GetEngine())
-	return ok, nil
+	_, ok := parser.Capability[omnianalysis.BackupGenerator](engine)
+	return ok
 }
 
 // refuseUnconfirmedMCPRolloutCreation is refuseUnconfirmedMCPRollout for the

@@ -30,6 +30,7 @@ type ReleaseMessage struct {
 type FindReleaseMessage struct {
 	ProjectID   *string
 	ReleaseID   *string
+	ReleaseIDs  []string
 	Category    *string
 	Limit       *int
 	Offset      *int
@@ -155,6 +156,9 @@ func (s *Store) ListReleases(ctx context.Context, find *FindReleaseMessage) ([]*
 	}
 	if v := find.ReleaseID; v != nil {
 		q.And("release_id = ?", *v)
+	}
+	if v := find.ReleaseIDs; v != nil {
+		q.And("release_id = ANY(?)", v)
 	}
 	if v := find.Category; v != nil {
 		q.And("category = ?", *v)

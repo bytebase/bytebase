@@ -72,15 +72,7 @@ func UsersByRoleInIAMPolicy(
 	var failures []error
 
 	seen := map[string]bool{}
-	addUsers := func(userMessages []*store.UserMessage) {
-		for _, user := range userMessages {
-			if seen[user.Email] {
-				continue
-			}
-			seen[user.Email] = true
-			users = append(users, user)
-		}
-	}
+	var members []string
 	for _, policy := range policies {
 		for _, binding := range policy.Bindings {
 			if binding.Role != roleFullName {
@@ -91,7 +83,6 @@ func UsersByRoleInIAMPolicy(
 				continue
 			}
 
-			var userMembers []string
 			for _, member := range binding.Members {
 				if member == common.AllUsers && allowAllUsers {
 					// TODO(d): make it more efficient.
@@ -104,79 +95,89 @@ func UsersByRoleInIAMPolicy(
 					}
 					return allUsers, nil
 				}
-				if strings.HasPrefix(member, common.UserNamePrefix) {
-					userMembers = append(userMembers, member)
-					continue
-				}
-				userMessages, err := usersByMember(ctx, stores, workspace, member)
-				if err != nil {
-					failures = append(failures, err)
-				}
-				addUsers(userMessages)
+				members = append(members, member)
 			}
-			userMessages, err := usersByUserMembers(ctx, stores, userMembers)
-			if err != nil {
-				failures = append(failures, err)
-			}
-			addUsers(userMessages)
+		}
+	}
+	userMessages, err := usersByMembers(ctx, stores, workspace, members)
+	if err != nil {
+		failures = append(failures, err)
+	}
+	for _, user := range userMessages {
+		if !seen[user.Email] {
+			seen[user.Email] = true
+			users = append(users, user)
 		}
 	}
 
 	return users, errors.Join(failures...)
 }
 
-// GetUsersByMember gets user messages by member.
-// The member should be in users/{email}, serviceAccounts/{email}, workloadIdentities/{email}, or groups/{email} format.
+// GetUsersByMembers gets the users of the members, which are in users/{email},
+// serviceAccounts/{email}, workloadIdentities/{email}, or groups/{email} format.
 // A failed lookup is logged and skipped.
-func GetUsersByMember(ctx context.Context, stores *store.Store, workspace string, member string) []*store.UserMessage {
-	users, err := usersByMember(ctx, stores, workspace, member)
+func GetUsersByMembers(ctx context.Context, stores *store.Store, workspace string, members []string) []*store.UserMessage {
+	users, err := usersByMembers(ctx, stores, workspace, members)
 	if err != nil {
-		slog.Error("failed to resolve every user of the member", slog.String("member", member), log.BBError(err))
+		slog.Error("failed to resolve every user of the members", log.BBError(err))
 	}
 	return users
 }
 
-func usersByMember(ctx context.Context, stores *store.Store, workspace string, member string) ([]*store.UserMessage, error) {
-	prefix := ""
-	switch {
-	case strings.HasPrefix(member, common.UserNamePrefix):
-		prefix = common.UserNamePrefix
-	case strings.HasPrefix(member, common.ServiceAccountNamePrefix):
-		prefix = common.ServiceAccountNamePrefix
-	case strings.HasPrefix(member, common.WorkloadIdentityNamePrefix):
-		prefix = common.WorkloadIdentityNamePrefix
-	case strings.HasPrefix(member, common.GroupPrefix):
-		group, err := stores.GetGroupByName(ctx, workspace, member)
-		if err != nil {
-			return nil, pkgerrors.Wrapf(err, "failed to get group %s", member)
+// usersByMembers reads the groups, then the end users of all the members, in one
+// query each. The users that resolved are returned even with an error.
+func usersByMembers(ctx context.Context, stores *store.Store, workspace string, members []string) ([]*store.UserMessage, error) {
+	var users []*store.UserMessage
+	var failures []error
+	var userMembers, groupNames []string
+	for _, member := range common.Uniq(members) {
+		prefix := ""
+		switch {
+		case strings.HasPrefix(member, common.UserNamePrefix):
+			userMembers = append(userMembers, member)
+			continue
+		case strings.HasPrefix(member, common.GroupPrefix):
+			groupNames = append(groupNames, member)
+			continue
+		case strings.HasPrefix(member, common.ServiceAccountNamePrefix):
+			prefix = common.ServiceAccountNamePrefix
+		case strings.HasPrefix(member, common.WorkloadIdentityNamePrefix):
+			prefix = common.WorkloadIdentityNamePrefix
+		default:
+			continue
 		}
+		user, err := userByIdentifier(ctx, stores, member, prefix)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		// The permission check matches a member by its typed name
+		// (GetUserIAMPolicyBindings), so an account of another type that shares the
+		// email is not this member.
+		if user != nil && formatMemberNameByType(user) == member {
+			users = append(users, user)
+		}
+	}
+
+	groups, err := stores.BatchGetGroupsByName(ctx, workspace, groupNames)
+	if err != nil {
+		failures = append(failures, pkgerrors.Wrap(err, "failed to get groups"))
+	}
+	for _, name := range groupNames {
+		group := groups[name]
 		if group == nil {
-			slog.Error("cannot found group", slog.String("group", member))
-			return nil, nil
+			slog.Error("cannot found group", slog.String("group", name))
+			continue
 		}
-		members := make([]string, 0, len(group.Payload.Members))
 		for _, groupMember := range group.Payload.Members {
-			members = append(members, groupMember.Member)
+			userMembers = append(userMembers, groupMember.Member)
 		}
-		users, err := usersByUserMembers(ctx, stores, members)
-		if err != nil {
-			return users, pkgerrors.Wrapf(err, "failed to resolve the members of group %s", member)
-		}
-		return users, nil
-	default:
-		return nil, nil
 	}
-	user, err := userByIdentifier(ctx, stores, member, prefix)
-	if err != nil || user == nil {
-		return nil, err
+	endUsers, err := usersByUserMembers(ctx, stores, common.Uniq(userMembers))
+	if err != nil {
+		failures = append(failures, err)
 	}
-	// The permission check matches a member by its typed name
-	// (GetUserIAMPolicyBindings), so an account of another type that shares the
-	// email is not this member.
-	if formatMemberNameByType(user) != member {
-		return nil, nil
-	}
-	return []*store.UserMessage{user}, nil
+	return append(users, endUsers...), errors.Join(failures...)
 }
 
 // usersByUserMembers gets the end users that users/{email} members name, with

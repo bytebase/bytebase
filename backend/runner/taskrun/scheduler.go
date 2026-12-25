@@ -104,35 +104,19 @@ func (s *Scheduler) failTaskRunsForHA(ctx context.Context, haErr error) {
 	}
 	affectedPlans := map[planKey]string{} // value = first environment seen
 
-	for _, taskRun := range taskRuns {
-		if _, err := s.store.UpdateTaskRunStatus(ctx, &store.TaskRunStatusPatch{
-			ID:        taskRun.ID,
-			ProjectID: taskRun.ProjectID,
-			Status:    storepb.TaskRun_FAILED,
-			AllowedStatuses: []storepb.TaskRun_Status{
-				storepb.TaskRun_PENDING,
-				storepb.TaskRun_AVAILABLE,
-			},
-			ResultProto: &storepb.TaskRunResult{
-				Detail: haErr.Error(),
-			},
-		}); err != nil {
-			if common.ErrorCode(err) == common.Conflict {
-				continue
-			}
-			slog.Error("failed to fail task run for HA limit",
-				slog.Int64("taskRunID", taskRun.ID),
-				log.BBError(err),
-			)
-			continue
-		}
+	failed, err := s.store.FailWaitingTaskRuns(ctx, taskRuns, &storepb.TaskRunResult{Detail: haErr.Error()})
+	if err != nil {
+		slog.Error("failed to fail task runs for HA limit", log.BBError(err))
+		return
+	}
+	for _, taskRun := range failed {
 		key := planKey{projectID: taskRun.ProjectID, planID: taskRun.PlanUID}
 		if _, ok := affectedPlans[key]; !ok {
 			affectedPlans[key] = taskRun.Environment
 		}
 	}
 
-	slog.Warn("Failed task runs due to HA license restriction", slog.Int64("count", int64(len(taskRuns))), log.BBError(haErr))
+	slog.Warn("Failed task runs due to HA license restriction", slog.Int("count", len(failed)), log.BBError(haErr))
 
 	// Send PIPELINE_FAILED webhook for each affected plan.
 	for key, environment := range affectedPlans {

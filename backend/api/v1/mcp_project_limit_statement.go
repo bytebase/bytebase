@@ -48,9 +48,11 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		if !seen {
 			// An object the analysis names no database for is not placed.
 			if name != "" {
-				if database, err = s.findDatabaseAsTyped(ctx, instance, name); err != nil {
+				found, err := s.findDatabasesAsTyped(ctx, instance, name)
+				if err != nil {
 					return err
 				}
+				database = found[name]
 			}
 			tracked[name] = database
 		}
@@ -228,15 +230,20 @@ func objectUnplaceable(engine storepb.Engine, object omnianalysis.ColumnResource
 // readsAView reports whether an object is a view or materialized view in its
 // database's synced schema, or is in a database never synced.
 func (s *SQLService) readsAView(ctx context.Context, workspace string, instance *store.InstanceMessage, tracked map[string]*store.DatabaseMessage, objects []omnianalysis.ColumnResource) (bool, error) {
+	schemaOf := map[string]*store.DatabaseMetadata{}
 	for _, object := range objects {
 		database := tracked[object.Database]
 		if database == nil {
 			// An object outside a tracked database was already judged unplaced.
 			continue
 		}
-		schema, err := s.store.GetDBSchemaSnapshot(ctx, workspace, instance.ResourceID, database.DatabaseName)
-		if err != nil {
-			return false, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		schema, read := schemaOf[database.DatabaseName]
+		if !read {
+			var err error
+			if schema, err = s.store.GetDBSchemaSnapshot(ctx, workspace, instance.ResourceID, database.DatabaseName); err != nil {
+				return false, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+			}
+			schemaOf[database.DatabaseName] = schema
 		}
 		if schema == nil {
 			return true, nil

@@ -55,6 +55,9 @@ func GetResources(
 		return nil, connect.Errorf(connect.CodeInternal, "failed to fetch database schema: %v", err).WithCause(err)
 	}
 
+	// The schemas of the other databases the statement reads. nil is a database
+	// Bytebase does not track.
+	otherSchemas := map[string]*store.DatabaseMetadata{}
 	var result []omnianalysis.ColumnResource
 	for _, span := range spans {
 		for sourceColumn := range span.SourceColumns {
@@ -63,25 +66,17 @@ func GetResources(
 				if !engines.Supports(engine, engines.ExportOtherDatabases) {
 					continue
 				}
-				resourceDB, err := storeInstance.GetDatabase(ctx, &store.FindDatabaseMessage{
-					Workspace:    instance.Workspace,
-					InstanceID:   &instance.ResourceID,
-					DatabaseName: &sourceColumn.Database,
-				})
-				if err != nil {
-					return nil, connect.Errorf(connect.CodeInternal, "failed to get database %v in instance %v: %v", sourceColumn.Database, instance.ResourceID, err).WithCause(err)
+				schema, read := otherSchemas[sourceColumn.Database]
+				if !read {
+					if schema, err = getTrackedSchema(ctx, storeInstance, instance, sourceColumn.Database); err != nil {
+						return nil, err
+					}
+					otherSchemas[sourceColumn.Database] = schema
 				}
-				if resourceDB == nil {
+				if schema == nil {
 					continue
 				}
-				resourceMetadata, err = storeInstance.GetDBSchema(ctx, &store.FindDBSchemaMessage{
-					Workspace:    instance.Workspace,
-					InstanceID:   resourceDB.InstanceID,
-					DatabaseName: resourceDB.DatabaseName,
-				})
-				if err != nil {
-					return nil, connect.Errorf(connect.CodeInternal, "failed to get database schema %v in instance %v: %v", sourceColumn.Database, instance.ResourceID, err).WithCause(err)
-				}
+				resourceMetadata = schema
 			}
 			resource := sourceColumn
 			resource.Column = ""
@@ -91,6 +86,30 @@ func GetResources(
 		}
 	}
 	return result, nil
+}
+
+// getTrackedSchema returns nil for a database Bytebase does not track.
+func getTrackedSchema(ctx context.Context, stores *store.Store, instance *store.InstanceMessage, databaseName string) (*store.DatabaseMetadata, error) {
+	database, err := stores.GetDatabase(ctx, &store.FindDatabaseMessage{
+		Workspace:    instance.Workspace,
+		InstanceID:   &instance.ResourceID,
+		DatabaseName: &databaseName,
+	})
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database %v in instance %v: %v", databaseName, instance.ResourceID, err).WithCause(err)
+	}
+	if database == nil {
+		return nil, nil
+	}
+	schema, err := stores.GetDBSchema(ctx, &store.FindDBSchemaMessage{
+		Workspace:    instance.Workspace,
+		InstanceID:   database.InstanceID,
+		DatabaseName: database.DatabaseName,
+	})
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get database schema %v in instance %v: %v", databaseName, instance.ResourceID, err).WithCause(err)
+	}
+	return schema, nil
 }
 
 func resourceExists(dbMetadata *store.DatabaseMetadata, resource omnianalysis.ColumnResource) bool {
