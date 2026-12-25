@@ -1057,6 +1057,8 @@
     "save": "保存",
     "schema": "スキーマ",
     "scope": "スコープ",
+    "scroll-tabs-left": "タブを左にスクロール",
+    "scroll-tabs-right": "タブを右にスクロール",
     "search": "検索",
     "search-for-more": "さらに検索",
     "search-no-result": "一致する結果が見つかりません",

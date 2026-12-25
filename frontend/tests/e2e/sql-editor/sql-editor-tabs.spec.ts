@@ -209,7 +209,7 @@ test.describe("Tab strip scrolls when tabs overflow the viewport", () => {
     createdSavedQueries = [];
   });
 
-  test("horizontal scrollbar is reachable with enough tabs to overflow", async () => {
+  test("overflowing query tabs scroll in order without changing the active query", async () => {
     test.setTimeout(120_000);
 
     await page.setViewportSize(NARROW_VIEWPORT);
@@ -239,12 +239,8 @@ test.describe("Tab strip scrolls when tabs overflow the viewport", () => {
       `every pre-created saved query should appear as a tab (got ${tabCount})`,
     ).toBeGreaterThanOrEqual(TARGET_TAB_COUNT);
 
-    // The outer scrollable container is the only direct child of
-    // .bb-sql-editor-tab-list with overflow-x-auto (TabList.tsx renders
-    // it as a single scrollRef wrapping the DndContext + tabs row).
-    const outerScroller = page
-      .locator(".bb-sql-editor-tab-list .overflow-x-auto")
-      .first();
+    const strip = page.locator(".bb-sql-editor-tab-list");
+    const outerScroller = strip.getByTestId("tab-viewport");
     await expect(outerScroller).toBeVisible({ timeout: 5000 });
 
     const dims = await outerScroller.evaluate((el) => {
@@ -292,6 +288,21 @@ test.describe("Tab strip scrolls when tabs overflow the viewport", () => {
         `scrollWidth=${dims.scrollWidth} === clientWidth=${dims.clientWidth} ` +
         `— inner overflow-hidden is masking the content width)`,
     ).toBeGreaterThan(dims.clientWidth);
+
+    const left = strip.getByRole("button", { name: "Scroll tabs left" });
+    const right = strip.getByRole("button", { name: "Scroll tabs right" });
+    const activeId = await sqlEditor.activeTab().getAttribute("data-tab-id");
+    await expect(left).toBeVisible();
+    await expect(right).toBeHidden();
+    const position = () => outerScroller.evaluate((el) => el.scrollLeft);
+    const end = await position();
+    await left.click();
+    await expect.poll(position).toBeLessThan(end);
+    await expect(right).toBeVisible();
+    await right.press("Enter");
+    await expect.poll(position).toBeGreaterThanOrEqual(end - 1);
+    await expect(sqlEditor.activeTab()).toHaveAttribute("data-tab-id", activeId!);
+    await expect(strip.locator("[data-tab-id]")).toHaveCount(tabCount);
   });
 });
 

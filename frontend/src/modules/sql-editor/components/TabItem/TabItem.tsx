@@ -94,6 +94,7 @@ export function TabItem({
       ref={setNodeRef}
       style={style}
       data-tab-id={tab.id}
+      data-tab-active={isCurrentTab ? "" : undefined}
       className={cn(
         "tab-item cursor-pointer border-r bg-background relative",
         "gap-x-2",

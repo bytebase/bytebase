@@ -37,7 +37,8 @@ import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ResponsiveFormLayout } from "@/components/ui/form";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
+import { SectionTabs } from "@/components/ui/section-tabs";
+import { TabsPanel } from "@/components/ui/tabs";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import {
@@ -623,13 +624,15 @@ export function InstanceDetailView({
       </div>
 
       {/* Tabs */}
-      <Tabs value={selectedTab} onValueChange={handleTabChange}>
-        <TabsList className="border-b-0">
-          <TabsTrigger value="overview">{t("common.overview")}</TabsTrigger>
-          <TabsTrigger value="databases">{t("common.databases")}</TabsTrigger>
-          <TabsTrigger value="users">{t("instance.users")}</TabsTrigger>
-        </TabsList>
-
+      <SectionTabs
+        value={selectedTab}
+        onValueChange={handleTabChange}
+        items={[
+          { value: "overview", label: t("common.overview") },
+          { value: "databases", label: t("common.databases") },
+          { value: "users", label: t("instance.users") },
+        ]}
+      >
         <TabsPanel value="overview">
           <InstanceFormProvider instance={instance} project={project}>
             <ResponsiveFormLayout>
@@ -785,7 +788,7 @@ export function InstanceDetailView({
         <TabsPanel value="users">
           <InstanceRoleTable instanceRoleList={instance.roles ?? []} />
         </TabsPanel>
-      </Tabs>
+      </SectionTabs>
     </div>
   );
 }

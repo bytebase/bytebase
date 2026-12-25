@@ -1057,6 +1057,8 @@
     "save": "保存",
     "schema": "模式",
     "scope": "范围",
+    "scroll-tabs-left": "向左滚动标签页",
+    "scroll-tabs-right": "向右滚动标签页",
     "search": "搜索",
     "search-for-more": "搜索更多",
     "search-no-result": "未找到匹配的结果",

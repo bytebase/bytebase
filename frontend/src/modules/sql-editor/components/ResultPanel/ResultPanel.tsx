@@ -8,6 +8,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { TabScroller } from "@/components/ui/tab-scroller";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -198,64 +199,66 @@ function ResultPanelContent() {
           )}
         >
           <div className="shrink-0 flex items-center gap-x-2 border-b border-control-border">
-            <TabsList className="min-w-0 flex-1 gap-x-1 overflow-x-auto overflow-y-hidden">
-              {queryContexts.map((context) => (
-                // Order matters: `Tooltip` MUST wrap `TabContextMenu`, not the
-                // other way around. `ContextMenuTrigger` uses Base UI's
-                // `render` prop, which clones the given element and attaches
-                // `onContextMenu` / `ref` to it — that only works when the
-                // rendered element forwards unknown props onto its DOM
-                // (`TabsTrigger` does, our `Tooltip` wrapper doesn't). With
-                // Tooltip on the outside, the trigger renders `TabsTrigger`
-                // directly and the right-click handler reaches the DOM.
-                <Tooltip
-                  key={context.id}
-                  content={context.params.statement}
-                  popupClassName="ph-no-capture"
-                >
-                  <TabContextMenu
-                    onSelect={(action) => {
-                      switch (action) {
-                        case "CLOSE":
-                          closeTab(context.id);
-                          break;
-                        case "CLOSE_OTHERS":
-                          closeOthers(context.id);
-                          break;
-                        case "CLOSE_TO_THE_RIGHT":
-                          closeToTheRight(context.id);
-                          break;
-                        case "CLOSE_ALL":
-                          closeAll();
-                          break;
-                      }
-                    }}
+            <TabScroller className="flex-1">
+              <TabsList className="w-max min-w-full gap-x-1">
+                {queryContexts.map((context) => (
+                  // Order matters: `Tooltip` MUST wrap `TabContextMenu`, not the
+                  // other way around. `ContextMenuTrigger` uses Base UI's
+                  // `render` prop, which clones the given element and attaches
+                  // `onContextMenu` / `ref` to it — that only works when the
+                  // rendered element forwards unknown props onto its DOM
+                  // (`TabsTrigger` does, our `Tooltip` wrapper doesn't). With
+                  // Tooltip on the outside, the trigger renders `TabsTrigger`
+                  // directly and the right-click handler reaches the DOM.
+                  <Tooltip
+                    key={context.id}
+                    content={context.params.statement}
+                    popupClassName="ph-no-capture"
                   >
-                    <TabsTrigger
-                      value={context.id}
-                      className="flex items-center gap-x-2 px-3 py-1 shrink-0"
-                    >
-                      <span className="truncate">{tabName(context)}</span>
-                      {context.resultSet?.error && (
-                        <CircleAlert className="size-4 text-error shrink-0" />
-                      )}
-                      {context.status === "EXECUTING" && (
-                        <Loader2 className="size-3 animate-spin shrink-0" />
-                      )}
-                      {hasMultipleContexts && (
-                        <X
-                          className="size-4 text-control-light hover:text-control shrink-0"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                    <TabContextMenu
+                      onSelect={(action) => {
+                        switch (action) {
+                          case "CLOSE":
                             closeTab(context.id);
-                          }}
-                        />
-                      )}
-                    </TabsTrigger>
-                  </TabContextMenu>
-                </Tooltip>
-              ))}
-            </TabsList>
+                            break;
+                          case "CLOSE_OTHERS":
+                            closeOthers(context.id);
+                            break;
+                          case "CLOSE_TO_THE_RIGHT":
+                            closeToTheRight(context.id);
+                            break;
+                          case "CLOSE_ALL":
+                            closeAll();
+                            break;
+                        }
+                      }}
+                    >
+                      <TabsTrigger
+                        value={context.id}
+                        className="flex items-center gap-x-2 px-3 py-1 shrink-0"
+                      >
+                        <span className="truncate">{tabName(context)}</span>
+                        {context.resultSet?.error && (
+                          <CircleAlert className="size-4 text-error shrink-0" />
+                        )}
+                        {context.status === "EXECUTING" && (
+                          <Loader2 className="size-3 animate-spin shrink-0" />
+                        )}
+                        {hasMultipleContexts && (
+                          <X
+                            className="size-4 text-control-light hover:text-control shrink-0"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              closeTab(context.id);
+                            }}
+                          />
+                        )}
+                      </TabsTrigger>
+                    </TabContextMenu>
+                  </Tooltip>
+                ))}
+              </TabsList>
+            </TabScroller>
             <MaximizeToggle />
           </div>
           {queryContexts.map((context, i) => (

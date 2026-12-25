@@ -3,7 +3,8 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
+import { SectionTabs } from "@/components/ui/section-tabs";
+import { TabsPanel } from "@/components/ui/tabs";
 import { useServerState } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
 
@@ -197,23 +198,17 @@ export function MCPConnectSection() {
       </div>
       <ol className="flex max-w-3xl flex-col">
         <Step index={1} title={t("settings.mcp.connect.step.add")}>
-          <Tabs
+          <SectionTabs
             value={toolId}
-            onValueChange={(value) => setToolId(String(value))}
+            onValueChange={setToolId}
+            items={tools.map((tool) => ({ value: tool.id, label: tool.title }))}
           >
-            <TabsList className="overflow-x-auto overflow-y-hidden">
-              {tools.map((tool) => (
-                <TabsTrigger key={tool.id} value={tool.id} className="shrink-0">
-                  {tool.title}
-                </TabsTrigger>
-              ))}
-            </TabsList>
             {tools.map((tool) => (
               <TabsPanel key={tool.id} value={tool.id}>
                 <ToolPanel tool={tool} urlReady={urlReady} />
               </TabsPanel>
             ))}
-          </Tabs>
+          </SectionTabs>
         </Step>
         <Step index={2} title={t("settings.mcp.connect.step.sign-in")}>
           <p className="max-w-prose text-sm text-pretty text-control">

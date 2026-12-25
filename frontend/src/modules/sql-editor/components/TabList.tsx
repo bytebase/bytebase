@@ -11,17 +11,11 @@ import {
   SortableContext,
 } from "@dnd-kit/sortable";
 import { House, Plus } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import scrollIntoView from "scroll-into-view-if-needed";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
+import { TabScroller } from "@/components/ui/tab-scroller";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { tabListEvents } from "@/modules/sql-editor/model/TabList/events";
@@ -72,10 +66,6 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
   const contextMenuRef = useRef<TabContextMenuHandle>(null);
 
   const [loading, setLoading] = useState(false);
-  const [scrollState, setScrollState] = useState({
-    moreLeft: false,
-    moreRight: false,
-  });
   const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
   const pendingCloseRef = useRef<PendingClose | null>(null);
   const mountedRef = useRef(true);
@@ -88,30 +78,6 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
       pendingCloseRef.current = null;
     };
   }, []);
-
-  const recalculateScrollState = useCallback(() => {
-    contextMenuRef.current?.hide();
-    const el = scrollRef.current;
-    if (!el) return;
-    const { scrollWidth, offsetWidth, scrollLeft } = el;
-    setScrollState({
-      moreLeft: scrollLeft > 0,
-      moreRight:
-        scrollWidth > offsetWidth
-          ? scrollLeft + offsetWidth < scrollWidth
-          : false,
-    });
-  }, []);
-
-  // Initial measure + resize observer.
-  useLayoutEffect(() => {
-    recalculateScrollState();
-    const el = scrollRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => recalculateScrollState());
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [recalculateScrollState]);
 
   // Prevent the trackpad / horizontal wheel from triggering browser
   // back/forward navigation when the tab list can't scroll further.
@@ -128,19 +94,6 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
     el.addEventListener("wheel", handler, { passive: false });
     return () => el.removeEventListener("wheel", handler);
   }, []);
-
-  // Scroll the selected tab into view whenever the active tab changes.
-  useEffect(() => {
-    if (!currentTabId) return;
-    requestAnimationFrame(() => {
-      const el = document.querySelector(
-        `[data-tab-id="${currentTabId}"]`
-      ) as HTMLElement | null;
-      if (el) {
-        scrollIntoView(el, { scrollMode: "if-needed" });
-      }
-    });
-  }, [currentTabId]);
 
   const confirmCloseUnsaved = useCallback(
     (tab: SQLEditorTab) =>
@@ -177,10 +130,9 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
         if (!confirmed || !mountedRef.current) return false;
       }
       tabsState.closeTab(tab.id);
-      requestAnimationFrame(recalculateScrollState);
       return true;
     },
-    [confirmCloseUnsaved, recalculateScrollState]
+    [confirmCloseUnsaved]
   );
 
   const handleAddTab = () => {
@@ -193,7 +145,6 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
       requestAnimationFrame(() => {
         const el = scrollRef.current;
         if (el) el.scrollTo(el.scrollWidth, 0);
-        requestAnimationFrame(recalculateScrollState);
       });
     } finally {
       setLoading(false);
@@ -312,14 +263,10 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
           <House size={16} />
         </Button>
       </Tooltip>
-      <div
-        ref={scrollRef}
-        onScroll={recalculateScrollState}
-        className={cn(
-          "flex-1 overflow-x-auto overflow-y-hidden scrollbar-thin",
-          scrollState.moreLeft && "more-left",
-          scrollState.moreRight && "more-right"
-        )}
+      <TabScroller
+        viewportRef={scrollRef}
+        onScroll={() => contextMenuRef.current?.hide()}
+        className="flex-1"
       >
         <DndContext
           sensors={sensors}
@@ -330,7 +277,7 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
             items={tabs.map((tab) => tab.id)}
             strategy={horizontalListSortingStrategy}
           >
-            <div className="relative flex flex-nowrap">
+            <div className="relative flex w-max min-w-full flex-nowrap">
               {tabs.map((tab, index) => (
                 <TabItem
                   key={tab.id}
@@ -342,7 +289,10 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
                   onContextMenu={handleContextMenu}
                 />
               ))}
-              <div className="shrink-0 sticky right-0 bg-background flex items-stretch justify-end">
+              <div
+                data-tab-trailing=""
+                className="shrink-0 sticky right-0 bg-background flex items-stretch justify-end"
+              >
                 <Button
                   appearance="secondary"
                   size="md"
@@ -361,7 +311,7 @@ export function TabList({ homeActive, onGoHome, onSelectTab }: Props = {}) {
             </div>
           </SortableContext>
         </DndContext>
-      </div>
+      </TabScroller>
 
       <TabContextMenu ref={contextMenuRef} />
 

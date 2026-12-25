@@ -455,6 +455,32 @@ See the [badge and icon guidelines](../agents/frontend-ux.md#badges-and-icons) f
 keyboard behavior and accessible names. Production colors and round issue labels remain
 [open decisions](#9-decisions-still-open).
 
+### Tabs
+
+**Keep the current section in sight.** Use 14px labels. The selected tab has semibold
+main text and a 2px cobalt line. Keyboard focus gets its own inset ring: moving focus
+doesn't have to change the panel. When the labels fit, show no extra controls.
+
+**Sections: More.** On a database, reduce the gaps first so Settings can still fit.
+When there are too many sections, as in MCP setup on a phone, put only the hidden
+choices in **More (n)**. Selecting one brings its label into the row in place of the
+last visible choice. Keep the other labels in their original order. More is never
+the selected tab.
+
+![MCP setup at 390px with Other selected and the five hidden tools in More](product-ui-redesign/tabs-sections.webp)
+
+**Sequences: chevrons.** The order of environments, deployment stages, open queries
+and results matters. Keep them together in one scrollable row. Show a chevron only
+where there's more to see. Scrolling lets you inspect neighboring tabs without
+changing the current one. Keep Reorder and Create outside the strip, on the right
+when there's room and above it on phones. Preserve document close buttons, drag
+handles, status markers and unsaved-change prompts.
+
+![Environments at 390px with a right chevron at the start and a left chevron at the end](product-ui-redesign/tabs-ordered.webp)
+
+Use the [Tabs guideline](../agents/frontend-ux.md#tabs) to choose the pattern by
+what the tabs represent, not the width of the screen.
+
 ### Component changes
 
 | Component | Change |
@@ -462,7 +488,7 @@ keyboard behavior and accessible names. Production colors and round issue labels
 | [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. See [Badge and Icon](#badge-and-icon) for when to use each. |
 | [`alert.tsx`](../../frontend/src/components/ui/alert.tsx) | `info` and `error` text becomes neutral (`text-main`), as `warning` already is. Color stays on the icon, the border and the pale fill. No shadow. |
 | [`segmented-control.tsx`](../../frontend/src/components/ui/segmented-control.tsx) | Selected is white on a `control-bg-hover` track with a `control-border` ring and `text-main`, not solid accent. |
-| [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with the 2px accent line it has now. |
+| [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with a 2px indicator. Use [More for sections and chevrons for sequences](#tabs). |
 | [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |
 | `dialog.tsx`, `alert-dialog.tsx` | `rounded-lg`. |
 | [`switch.tsx`](../../frontend/src/components/ui/switch.tsx) | Use `control-light` for the off track and `indicator` for the on track. See [Switch patterns](#switch-patterns) for placement. |

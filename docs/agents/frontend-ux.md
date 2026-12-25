@@ -353,6 +353,34 @@ links and commands, and status shapes in grayscale and in each supported theme.
   connections, and batch targets. Blank worksheets MUST NOT create remote
   saved queries until normal autosave has SQL content to save.
 
+## Tabs
+
+- Use [Tabs](../../frontend/src/components/ui/tabs.tsx) for peer panels, not
+  commands. Underline the selected label with the 2px `indicator` and use
+  semibold `text-main`. Keep the inset focus ring distinct from selection.
+  Preserve the tablist's arrow keys, Home/End and activation behavior. Do not
+  activate a tab just because a user scrolls or resizes the strip.
+- **Independent sections** (database detail, settings, MCP tools, presets):
+  use [SectionTabs](../../frontend/src/components/ui/section-tabs.tsx).
+  Fit labels at 14px with 16px gaps, then 4px gaps. If they still overflow,
+  reserve space for the selected label and a localized **More (n)** button
+  outside the tablist. List only hidden items in source order, including
+  disabled states. On selection, show and focus the chosen tab. Escape
+  returns focus to More. A custom filter with no matching preset MUST NOT
+  acquire a selection. Restore all tabs when they fit.
+- **Ordered or user-managed strips** (environments, deploy stages, editor
+  documents, results, SQL review engines in canonical order): use
+  [TabScroller](../../frontend/src/components/ui/tab-scroller.tsx)
+  around a single intrinsic-width row. Preserve order, native touch and
+  trackpad scrolling, and per-tab actions. Use `aria-selected` on tabs or
+  `data-tab-active` on a custom document or stage to reveal selection.
+  Chevrons MUST be named buttons outside the tablist, visible only in
+  directions with more content. Do not replace the sequence with More.
+- Keep group actions outside the scrolling region. Move environment actions
+  above the row on narrow screens. Verify long labels, keyboard access,
+  selection after resize, both scroll ends and the no-overflow case.
+  See [Tabs examples](../design/product-ui-redesign.md#tabs).
+
 ## Tooltips
 
 Use [`Tooltip` or `BlockTooltip`](../../frontend/src/components/ui/tooltip.tsx)

@@ -21,6 +21,7 @@ import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { FeatureModal } from "@/components/ui/feature-modal";
+import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   Table,
   TableBody,
@@ -29,7 +30,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useTimeReading } from "@/hooks/useTimeReading";
@@ -461,20 +461,11 @@ export function ProjectMaskingExemptionPage({
         </div>
 
         {/* Preset tabs */}
-        <Tabs
+        <SectionTabs
           value={activePreset}
-          onValueChange={(v) => {
-            if (typeof v === "string") selectPreset(v);
-          }}
-        >
-          <TabsList>
-            {presets.map((preset) => (
-              <TabsTrigger key={preset.id} value={preset.id}>
-                {preset.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+          onValueChange={selectPreset}
+          items={presets.map(({ id, label }) => ({ value: id, label }))}
+        />
       </div>
 
       {exemptionData.error && (

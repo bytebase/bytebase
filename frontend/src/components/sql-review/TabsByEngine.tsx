@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { EngineIcon } from "@/components/EngineIcon";
+import { TabScroller } from "@/components/ui/tab-scroller";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { Engine } from "@/types/proto-es/v1/common_pb";
 import type { SQLReviewRule_Type } from "@/types/proto-es/v1/review_config_service_pb";
@@ -82,24 +83,30 @@ export function TabsByEngine({
       value={String(effectiveSelectedEngine)}
       onValueChange={(val) => setSelectedEngine(Number(val) as Engine)}
     >
-      <TabsList className="gap-x-4 overflow-x-scroll overflow-y-hidden border-b-0!">
-        {sortedData.map(([engine, ruleMap]) => (
-          <TabsTrigger key={engine} value={String(engine)}>
-            <div className="flex items-center gap-x-1">
-              <EngineIcon alt="" engine={engine} className="h-4 w-4" />
-              <span className="text-sm">{engineParts(engine).title}</span>
-              {engineParts(engine).subtitle && (
-                <span className="text-xs text-control-light">
-                  {engineParts(engine).subtitle}
+      <TabScroller>
+        <TabsList className="w-max min-w-full">
+          {sortedData.map(([engine, ruleMap]) => (
+            <TabsTrigger
+              key={engine}
+              value={String(engine)}
+              className="shrink-0 whitespace-nowrap"
+            >
+              <div className="flex items-center gap-x-1">
+                <EngineIcon alt="" engine={engine} className="h-4 w-4" />
+                <span className="text-sm">{engineParts(engine).title}</span>
+                {engineParts(engine).subtitle && (
+                  <span className="text-xs text-control-light">
+                    {engineParts(engine).subtitle}
+                  </span>
+                )}
+                <span className="text-xs px-1 py-0.5 rounded-xs bg-control-bg-hover text-main ml-1">
+                  {ruleMap.size}
                 </span>
-              )}
-              <span className="text-xs px-1 py-0.5 rounded-xs bg-control-bg-hover text-main ml-1">
-                {ruleMap.size}
-              </span>
-            </div>
-          </TabsTrigger>
-        ))}
-      </TabsList>
+              </div>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </TabScroller>
       {sortedData.map(([engine, ruleMap]) => {
         if (lazyPanels && engine !== effectiveSelectedEngine) {
           return null;

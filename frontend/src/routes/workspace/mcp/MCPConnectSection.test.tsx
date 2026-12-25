@@ -91,12 +91,10 @@ beforeEach(() => {
 });
 
 describe("MCPConnectSection", () => {
-  test("scrolls tool tabs horizontally without vertical overflow", () => {
+  test("offers all tool tabs directly when they fit", () => {
     const { container, unmount } = render(<MCPConnectSection />);
-    const tabList = container.querySelector('[role="tablist"]');
-
-    expect(tabList?.classList.contains("overflow-x-auto")).toBe(true);
-    expect(tabList?.classList.contains("overflow-y-hidden")).toBe(true);
+    expect(tabs(container)).toHaveLength(7);
+    expect(container.querySelector('[aria-haspopup="menu"]')).toBeNull();
     unmount();
   });
 

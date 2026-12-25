@@ -1057,6 +1057,8 @@
     "save": "Save",
     "schema": "Schema",
     "scope": "Scope",
+    "scroll-tabs-left": "Scroll tabs left",
+    "scroll-tabs-right": "Scroll tabs right",
     "search": "Search",
     "search-for-more": "Search for more",
     "search-no-result": "No matching result found",
