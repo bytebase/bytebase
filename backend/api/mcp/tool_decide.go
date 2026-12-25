@@ -78,8 +78,6 @@ type issueDecision struct {
 	issue     string
 	procedure string
 	comment   string
-	// action is what the confirmation covers, by the issue's type.
-	action auth.MCPAction
 }
 
 func (d *issueDecision) verb() string {
@@ -189,11 +187,7 @@ func parseIssueDecision(input DecideIssueInput) (*issueDecision, error) {
 // allow-list, so a type added later is refused until someone decides about it.
 func refuseIssueType(issue issueView, decision *issueDecision, link string) *toolError {
 	switch issue.Type {
-	case "DATABASE_CHANGE":
-		decision.action = auth.MCPActionDecideChanges
-		return nil
-	case "ACCESS_GRANT", "ROLE_GRANT":
-		decision.action = auth.MCPActionDecideAccessRequests
+	case "DATABASE_CHANGE", "ACCESS_GRANT", "ROLE_GRANT":
 		return nil
 	default:
 		return &toolError{
@@ -252,7 +246,7 @@ func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision
 		Procedure:       decision.procedure,
 		Resource:        decision.issue,
 		IssueUpdateTime: confirmedAt,
-		Actions:         []auth.MCPAction{decision.action},
+		Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
 	})
 	resp, err := s.apiRequest(confirmedCtx, decision.procedure, map[string]any{
 		"name":    decision.issue,

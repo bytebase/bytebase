@@ -3,7 +3,6 @@ package v1
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -51,7 +50,7 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 		}
 		// The workflow answers for a missing issue.
 		if issue != nil {
-			if err := refuseUnconfirmedMCPIssueType(ctx, issue.Type); err != nil {
+			if err := refuseUnsupportedMCPIssueType(ctx, issue.Type); err != nil {
 				return nil, err
 			}
 		}
@@ -139,27 +138,19 @@ func confirmedUpdateTime(ctx context.Context) *time.Time {
 	return &confirmed.IssueUpdateTime
 }
 
-// refuseUnconfirmedMCPIssueType refuses an MCP decision whose confirmation does
-// not cover issueType. The gate sees only the issue's name, so it accepts either
-// action.
-func refuseUnconfirmedMCPIssueType(ctx context.Context, issueType storepb.Issue_Type) error {
+// refuseUnsupportedMCPIssueType is the allow-list of issue types an MCP session
+// decides. The gate has checked the confirmation, but it sees only the issue's
+// name and not its type.
+func refuseUnsupportedMCPIssueType(ctx context.Context, issueType storepb.Issue_Type) error {
 	if !mcpSession(ctx) {
 		return nil
 	}
-	var action auth.MCPAction
 	switch issueType {
-	case storepb.Issue_DATABASE_CHANGE:
-		action = auth.MCPActionDecideChanges
-	case storepb.Issue_ACCESS_GRANT, storepb.Issue_ROLE_GRANT:
-		action = auth.MCPActionDecideAccessRequests
-	default:
-	}
-	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
-	if ok && action != "" && slices.Contains(confirmed.Actions, action) {
+	case storepb.Issue_DATABASE_CHANGE, storepb.Issue_ACCESS_GRANT, storepb.Issue_ROLE_GRANT:
 		return nil
+	default:
+		return permissionDeniedError(ctx, errors.New("an MCP session may not decide an issue of this type. "+mcpConsoleWayOut))
 	}
-	return permissionDeniedError(ctx, errors.New(
-		"an MCP session may not decide this issue: the user's confirmation does not cover an issue of this type. Use the decide_issue tool, which asks the user to confirm"))
 }
 
 func mapReviewError(ctx context.Context, err error, action review.Action) error {

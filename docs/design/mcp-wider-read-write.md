@@ -69,8 +69,9 @@ Peter Zhu decided these on 2026-12-22 and 2026-12-23. He approved the rest with 
 28. A title is easy to understand without thinking. "Members" does not say that the row assigns
     roles, so its title does.
 29. The skipping confirmations document takes the new names after this design is built and merged.
-30. "Approve or reject issues" stays one row. It holds every approval: of a database change, an
-    access request and a role request.
+30. "Approve or reject issues" is one row with one confirmation. It holds every approval: of a
+    database change, an access request and a role request. So an admin who lets an agent skip the
+    confirmation skips it for all three.
 31. A form never shows a password or key that the request carries. A SQL statement is the exception:
     it is shown as written.
 32. A form warns only about an effect that it does not already show, that is true of the request,
@@ -481,8 +482,7 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 |---|---|---|---|
 | Database access | `run_dml_ddl` | Run DML and DDL statements | A statement that may write |
 | Changes and approvals | `roll_out_changes` | Roll out database changes | Running a rollout's tasks; creating a rollout that starts some at once, or that no approval stands before in a project that requires one |
-| Changes and approvals | `decide_changes` | Approve or reject database changes | Approving or rejecting a database change |
-| Changes and approvals | `decide_access_requests` | Approve or reject access and role requests | Approving or rejecting an access request or a role request |
+| Changes and approvals | `decide_issues` | Approve or reject issues | Approving or rejecting a database change, an access request or a role request |
 | Changes and approvals | `request_access` | Request access grants and project roles | An access request or a role request that is granted at once |
 | Changes and approvals | `manage_data_access` | Manage data access | Granting or revoking a masking exemption; reactivating an access grant |
 | Workspace administration | `manage_instances` | Manage instances | Adding or importing one; its connections, credentials, environment, activation and synced databases; archiving, restoring or deleting it; connecting to a server named in the request |
@@ -497,10 +497,6 @@ admin reads one list of groups, in the settings, on the consent page and in the 
 | Workspace administration | `manage_change_policies` | Manage policies for database changes | Approval rules for database changes, SQL review, rollout policies and environments |
 | Workspace administration | `manage_data_policies` | Manage policies for data access | Approval rules for access and role requests; masking rules, semantic types and data classification; a column's classification; query limits; the longest access request and role grant; a project's "Allow access grants" |
 
-**One row has two.** "Approve or reject issues" is one row with two confirmations, the names
-skipping confirmations gives it. An admin who lets an agent approve database changes unattended
-would otherwise also let it approve access to data and roles.
-
 **One label is not its row's title.** In "Propose and roll out database changes" only rolling out
 asks, so the label leaves out "Propose".
 
@@ -511,8 +507,9 @@ the fallback approval rules needs both policy names, so it always asks too. This
 the plan, where no action is fixed as always asking. A skip of any other
 name covers every request that asks under that name.
 
-**Skipping confirmations takes this list.** It defines nine names today. `run_dml_ddl`,
-`decide_changes` and `decide_access_requests` stay. The other six become the rows they are in.
+**Skipping confirmations takes this list.** It defines nine names today. `run_dml_ddl`
+stays. `decide_changes` and `decide_access_requests` become `decide_issues`. The other six become
+the rows they are in.
 `roll_out_changes` and `request_access` are new. An access request that is granted at once moves from
 `manage_data_access` to `request_access`. That document changes to match once this one is built and
 merged, and before skipping is built. Names are part of the API and never change once released.
@@ -921,7 +918,7 @@ this pull request too.
 | `RolloutService/CreateRollout`, `BatchRunTasks` | Plans with an issue, and projects that do not require approval | A release's plan with no issue, in a project that requires approval | Propose and roll out database changes · `roll_out_changes` |
 | `AccessGrantService/CreateAccessGrant` | A request that waits for an approver | A request that needs no approval | Request access grants and project roles · `request_access` when it is granted at once |
 | `IssueService/CreateIssue` | Database changes | Role requests | Request access grants and project roles · `request_access` when it is granted at once |
-| `IssueService/ApproveIssue`, `RejectIssue` | Database changes and access requests | Role requests | Approve or reject issues · `decide_access_requests` |
+| `IssueService/ApproveIssue`, `RejectIssue` | Database changes and access requests | Role requests | Approve or reject issues · `decide_issues` |
 
 ## The consent page
 

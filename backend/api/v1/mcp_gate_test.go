@@ -607,7 +607,7 @@ func newRequestOf(t *testing.T, procedure string) proto.Message {
 func TestMCPActionLabels(t *testing.T) {
 	t.Parallel()
 	actions := auth.MCPActions()
-	require.Len(t, actions, 17)
+	require.Len(t, actions, 16)
 	for _, action := range actions {
 		require.NotEqual(t, string(action), action.Label())
 		require.LessOrEqual(t, len(action.Label()), 48, action)
@@ -1589,7 +1589,7 @@ func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
 		return auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{
 			Procedure:       procedure,
 			Resource:        name,
-			Actions:         []auth.MCPAction{auth.MCPActionDecideChanges},
+			Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
 			IssueUpdateTime: time.Date(2026, 10, 13, 8, 0, 0, 123456000, time.UTC),
 		})
 	}
@@ -1606,7 +1606,7 @@ func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
 				require.False(t, got.dispatched)
 				require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
 				require.Contains(t, got.err.Error(), procedure)
-				require.Contains(t, got.err.Error(), "Approve or reject database changes")
+				require.Contains(t, got.err.Error(), "Approve or reject issues")
 				require.Contains(t, got.err.Error(), "decide_issue", "the denial must name the path that can confirm")
 				require.True(t, got.auditMarked)
 			})

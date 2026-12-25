@@ -258,7 +258,7 @@ func TestDecideIssueApprovesOnConfirmation(t *testing.T) {
 		Procedure:       v1connect.IssueServiceApproveIssueProcedure,
 		Resource:        decideIssueName,
 		IssueUpdateTime: time.Date(2026, 10, 13, 8, 0, 0, 123456000, time.UTC),
-		Actions:         []auth.MCPAction{auth.MCPActionDecideChanges},
+		Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
 	}, calls[0].confirmed, "the approval must carry the confirmation the gate admits it on, and the issue version it applies to")
 
 	require.Contains(t, resultText(t, res), `Approved projects/hr/issues/42. Approval: "APPROVED". Issue status: DONE.`)
@@ -294,7 +294,7 @@ func TestDecideIssueRejectsOnConfirmation(t *testing.T) {
 		Procedure:       v1connect.IssueServiceRejectIssueProcedure,
 		Resource:        decideIssueName,
 		IssueUpdateTime: time.Date(2026, 10, 13, 8, 0, 0, 123456000, time.UTC),
-		Actions:         []auth.MCPAction{auth.MCPActionDecideChanges},
+		Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
 	}, calls[0].confirmed)
 }
 
@@ -768,24 +768,21 @@ func TestDecideIssueAsksAgainWhenTheRoleChangesWhileAsking(t *testing.T) {
 	require.Equal(t, "STALE_CONFIRMATION", resultToolError(t, res).Code)
 }
 
-func TestDecideIssueConfirmsEachIssueTypeUnderItsAction(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mock *decisionMock
-		want auth.MCPAction
-	}{
-		"a database change": {changeIssueMock(), auth.MCPActionDecideChanges},
-		"an access request": {accessRequestMock(), auth.MCPActionDecideAccessRequests},
-		"a role request":    {roleRequestMock(""), auth.MCPActionDecideAccessRequests},
+func TestDecideIssueConfirmsEachIssueTypeUnderOneAction(t *testing.T) {
+	for name, mock := range map[string]*decisionMock{
+		"a database change": changeIssueMock(),
+		"an access request": accessRequestMock(),
+		"a role request":    roleRequestMock(""),
 	} {
 		t.Run(name, func(t *testing.T) {
-			endpoint, token := newDecideServer(t, tc.mock)
+			endpoint, token := newDecideServer(t, mock)
 			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 			res, err := callDecideIssue(t, connectLegacy(t, endpoint, token, &mcp.ClientOptions{ElicitationHandler: user.handle}), "approve")
 			require.NoError(t, err)
 			require.False(t, res.IsError, resultText(t, res))
-			calls := tc.mock.calls()
+			calls := mock.calls()
 			require.Len(t, calls, 1)
-			require.Equal(t, []auth.MCPAction{tc.want}, calls[0].confirmed.Actions)
+			require.Equal(t, []auth.MCPAction{auth.MCPActionDecideIssues}, calls[0].confirmed.Actions)
 		})
 	}
 }

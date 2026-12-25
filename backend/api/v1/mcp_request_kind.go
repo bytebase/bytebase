@@ -115,8 +115,7 @@ var (
 	manageSignIn         = mcpRequestKind{mcpRowSignIn, auth.MCPActionManageSignIn}
 	manageChangePolicies = mcpRequestKind{mcpRowChangePolicies, auth.MCPActionManageChangePolicies}
 	manageDataPolicies   = mcpRequestKind{mcpRowDataPolicies, auth.MCPActionManageDataPolicies}
-	decideChanges        = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideChanges}
-	decideAccessRequests = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideAccessRequests}
+	decideIssues         = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideIssues}
 	rollOutChanges       = mcpRequestKind{mcpRowPropose, auth.MCPActionRollOutChanges}
 	runStatements        = mcpRequestKind{mcpRowRunStatements, auth.MCPActionRunDMLDDL}
 	grantWithoutRule     = mcpRequestKind{mcpRowRequestAccess, auth.MCPActionRequestAccess}
@@ -310,8 +309,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.RolloutServiceBatchSkipTasksProcedure:        inRow(mcpRowPropose),
 	v1connect.RolloutServiceBatchCancelTaskRunsProcedure:   inRow(mcpRowPropose),
 
-	v1connect.IssueServiceApproveIssueProcedure: oneOfKinds(decideChanges, decideAccessRequests),
-	v1connect.IssueServiceRejectIssueProcedure:  oneOfKinds(decideChanges, decideAccessRequests),
+	v1connect.IssueServiceApproveIssueProcedure: always(decideIssues),
+	v1connect.IssueServiceRejectIssueProcedure:  always(decideIssues),
 
 	v1connect.AccessGrantServiceCreateAccessGrantProcedure:   settledLater(mcpRowRequestAccess, grantWithoutRule),
 	v1connect.AccessGrantServiceRevokeAccessGrantProcedure:   inRow(mcpRowDataAccess),
