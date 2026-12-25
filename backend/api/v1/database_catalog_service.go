@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	metadatapb "github.com/bytebase/omni/metadata"
 
@@ -131,11 +132,32 @@ func (s *DatabaseCatalogService) UpdateDatabaseCatalog(ctx context.Context, req 
 	if err := validateCatalogSchemaNames(databaseConfig, dbMetadata.GetProto()); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	if err := validateCatalogSemanticTypeIDs(databaseConfig, semanticTypesSetting); err != nil {
+	checked := databaseConfig
+	if mcpSession(ctx) {
+		// An MCP request carries the whole catalog, so a type removed since must
+		// not block the columns it does change.
+		checked = withoutStoredSemanticTypes(databaseConfig, dbMetadata.GetConfig())
+	}
+	if err := validateCatalogSemanticTypeIDs(checked, semanticTypesSetting); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
 
-	if err := s.store.UpdateDBSchema(ctx, database.InstanceID, database.DatabaseName, &store.UpdateDBSchemaMessage{Config: databaseConfig}); err != nil {
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.store.UpdateDBSchema(ctx, database.InstanceID, database.DatabaseName, &store.UpdateDBSchemaMessage{
+		Config: databaseConfig,
+		ValidateReplaced: func(previous *storepb.DatabaseConfig) error {
+			if !storedAsConfirmed(ctx, convertDatabaseConfig(instance, database, previous)) {
+				return errStoredChangedSinceAsked()
+			}
+			return nil
+		},
+	}); err != nil {
+		var connectErr *connect.Error
+		if errors.As(err, &connectErr) {
+			return nil, connectErr
+		}
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 
@@ -285,6 +307,46 @@ func validateCatalogSemanticTypeIDs(config *storepb.DatabaseConfig, setting *sto
 		}
 	}
 	return nil
+}
+
+// withoutStoredSemanticTypes returns config without the semantic types that
+// stored has in the same place.
+func withoutStoredSemanticTypes(config, stored *storepb.DatabaseConfig) *storepb.DatabaseConfig {
+	storedTypes := map[string]string{}
+	eachSemanticType(stored, func(path string, semanticType *string) { storedTypes[path] = *semanticType })
+	changed := proto.CloneOf(config)
+	eachSemanticType(changed, func(path string, semanticType *string) {
+		if storedTypes[path] == *semanticType {
+			*semanticType = ""
+		}
+	})
+	return changed
+}
+
+// eachSemanticType calls visit with every column and nested property, and a path
+// that tells it from the others.
+func eachSemanticType(config *storepb.DatabaseConfig, visit func(path string, semanticType *string)) {
+	var walk func(path string, object *storepb.ObjectSchema)
+	walk = func(path string, object *storepb.ObjectSchema) {
+		if object == nil {
+			return
+		}
+		visit(path, &object.SemanticType)
+		for name, property := range object.GetStructKind().GetProperties() {
+			walk(path+"\x00."+name, property)
+		}
+		walk(path+"\x00[]", object.GetArrayKind().GetKind())
+	}
+	for _, schema := range config.GetSchemas() {
+		for _, table := range schema.GetTables() {
+			path := schema.GetName() + "\x00" + table.GetName()
+			walk(path, table.GetObjectSchema())
+			for _, column := range table.GetColumns() {
+				visit(path+"\x00"+column.GetName(), &column.SemanticType)
+				walk(path+"\x00"+column.GetName()+"\x00$", column.GetObjectSchema())
+			}
+		}
+	}
 }
 
 func hasEmptySchemaName[T interface{ GetName() string }](schemas []T) bool {

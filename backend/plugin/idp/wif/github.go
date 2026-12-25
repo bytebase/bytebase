@@ -119,6 +119,16 @@ func ParseGitHubRepositoryPattern(pattern string) (GitHubRepository, bool) {
 	return GitHubRepository{Owner: p.owner, OwnerID: p.ownerID, Name: p.repo, ID: p.repoID}, true
 }
 
+// UnpinnedGitHubOwner returns the owner whose name alone a GitHub subject
+// pattern trusts, or "" when the pattern pins the owner's or the repository's ID.
+func UnpinnedGitHubOwner(pattern string) string {
+	owner, _, _ := strings.Cut(strings.TrimPrefix(pattern, githubSubjectPrefix), "/")
+	if p, ok := parseGitHubSubjectPattern(pattern); ok && (p.ownerID != "" || p.repoID != "") {
+		return ""
+	}
+	return owner
+}
+
 // ParseGitLabProjectPattern reads "project_path:GROUP/PROJECT:*", where PROJECT
 // may name subgroups, and returns the project's path. It reports false for every
 // other pattern. A GitLab pattern is matched by prefix alone, and ":" ends the

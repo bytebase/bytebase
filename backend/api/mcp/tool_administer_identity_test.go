@@ -10,11 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/labstack/echo/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -48,8 +50,7 @@ const journeyFourBody = `{
 
 // journeyFourResult is what the entry returns once both writes are made.
 const journeyFourResult = `Created: workload identity "` + journeyFourEmail + `" in project "hr", with the GitOps Service Agent role there. ` +
-	"A workflow signs in with that email as BYTEBASE_WORKLOAD_IDENTITY: get the workflow files with get_gitops_workflow, or on the GitOps page. " +
-	"MCP cannot change or remove a workload identity: change or remove it in the console.\n" +
+	"A workflow signs in with that email as BYTEBASE_WORKLOAD_IDENTITY: get the workflow files with get_gitops_workflow, or on the GitOps page.\n" +
 	"GitOps: https://bb.example.com/projects/hr/gitops\n" +
 	"Workload identities: https://bb.example.com/projects/hr/workload-identities"
 
@@ -63,6 +64,9 @@ type identityMock struct {
 	createRefusal    int
 	grantRefusal     int
 	policyReadStatus int
+	// policyReadFailsFrom is the first policy read, counted from 1, that answers
+	// with policyReadStatus. Zero means every one.
+	policyReadFailsFrom int
 	// createFails and grantFails, when set, are how the create or the grant
 	// fails without refusing, and readBackStatus the status a policy read after
 	// a grant answers with.
@@ -75,6 +79,11 @@ type identityMock struct {
 	creations   []approvalCall
 	grants      []approvalCall
 	policyReads int
+	// grantChecks are the policies sent to check the grant before asking, and
+	// grantCheckRefusal, when set, is why the grant would be refused.
+	grantChecks       []*v1pb.IamPolicy
+	grantCheckRefusal string
+	serverCheck
 }
 
 // writeFailure is how the create or the grant fails: with a 5xx, or by running
@@ -140,7 +149,7 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": code, "message": message})
 	}
 	record := func() approvalCall {
-		call := approvalCall{}
+		call := approvalCall{preview: auth.IsMCPFormPreview(r.Context())}
 		_ = json.NewDecoder(r.Body).Decode(&call.body)
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
@@ -149,7 +158,11 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure:
-		m.creations = append(m.creations, record())
+		call := record()
+		if m.answer(w, r, call.body) {
+			return
+		}
+		m.creations = append(m.creations, call)
 		if m.createRefusal != 0 {
 			refuse(m.createRefusal, "already_exists", `workload identity with email "`+journeyFourEmail+`" already exists`)
 			return
@@ -165,7 +178,7 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			refuse(m.readBackStatus, "internal", "the policy read failed")
 			return
 		}
-		if m.policyReadStatus != 0 {
+		if m.policyReadStatus != 0 && m.policyReads >= m.policyReadFailsFrom {
 			refuse(m.policyReadStatus, "permission_denied", "permission denied")
 			return
 		}
@@ -173,6 +186,15 @@ func (m *identityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(body)
 	case v1connect.ProjectServiceSetIamPolicyProcedure:
 		call := record()
+		if call.preview {
+			m.grantChecks = append(m.grantChecks, sentPolicy(call))
+			if m.grantCheckRefusal != "" {
+				refuse(http.StatusForbidden, "permission_denied", m.grantCheckRefusal)
+				return
+			}
+			_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPChangeConfirmationRequired(&auth.MCPChange{Verb: "Save"}))
+			return
+		}
 		m.grants = append(m.grants, call)
 		if m.grantRefusal != 0 {
 			refuse(m.grantRefusal, "invalid_argument", "failed to validate expiration for binding roles/gitopsServiceAgent: the maximum role expiration requires a condition that ends the access")
@@ -234,7 +256,7 @@ func signedIdentityState(t *testing.T, s *Server, body map[string]any, askedAt t
 	t.Helper()
 	change, err := parseIdentityCreation(body)
 	require.NoError(t, err)
-	require.NoError(t, change.check(""))
+	require.NoError(t, change.check())
 	change.fill()
 	alice := withOAuth2ClientID(withUserEmail(withWorkspaceID(context.Background(), "ws-test"), "alice@example.com"), "client-A")
 	form, err := identityForm(alice, change, "")
@@ -285,6 +307,7 @@ func TestAdministerIdentityCreatesJourneyFoursIdentityWithItsRole(t *testing.T) 
 	require.Equal(t, &auth.MCPConfirmedDecision{
 		Procedure: v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
 		Resource:  "workloadIdentities/" + journeyFourEmail,
+		Actions:   []auth.MCPAction{auth.MCPActionManageServiceAccounts},
 	}, creations[0].confirmed)
 
 	require.Len(t, grants, 1)
@@ -298,7 +321,7 @@ func TestAdministerIdentityCreatesJourneyFoursIdentityWithItsRole(t *testing.T) 
 			"etag": "`+journeyFourEtag+`"
 		}
 	}`, jsonString(t, grants[0].body), "the grant adds the identity and keeps every stored binding, with the etag it read")
-	require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.ProjectServiceSetIamPolicyProcedure, Resource: "projects/hr"}, grants[0].confirmed)
+	require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.ProjectServiceSetIamPolicyProcedure, Resource: "projects/hr", Actions: []auth.MCPAction{auth.MCPActionManageServiceAccounts}}, grants[0].confirmed)
 
 	require.Equal(t, journeyFourResult, resultText(t, res))
 	output, err := json.Marshal(res.StructuredContent)
@@ -394,6 +417,43 @@ func TestReadIdentityRepositoryNamesTheRepositoryAndItsIDs(t *testing.T) {
 	}
 }
 
+func TestAdministerIdentityLeavesTheRestToTheGeneralForm(t *testing.T) {
+	for name, edit := range map[string]func(request, config map[string]any){
+		"another provider": func(_, config map[string]any) { config["providerType"] = "OIDC" },
+		"no provider":      func(_, config map[string]any) { delete(config, "providerType") },
+		"another issuer": func(_, config map[string]any) {
+			config["issuerUrl"] = "https://ghe.example.com/_services/token"
+		},
+		"GitHub's issuer on GitLab": func(_, config map[string]any) {
+			config["providerType"], config["subjectPattern"], config["issuerUrl"] = "GITLAB", "project_path:acme/deploy:*", "https://token.actions.githubusercontent.com"
+		},
+		"a key URL": func(_, config map[string]any) { config["jwksUrl"] = "https://keys.example.com/jwks" },
+		"an email": func(request, _ map[string]any) {
+			request["workloadIdentity"].(map[string]any)["email"] = journeyFourEmail
+		},
+		"another audience":     func(_, config map[string]any) { config["allowedAudiences"] = []any{"sts.amazonaws.com"} },
+		"a second audience":    func(_, config map[string]any) { config["allowedAudiences"] = []any{"bytebase", "sts.amazonaws.com"} },
+		"a workspace identity": func(request, _ map[string]any) { request["parent"] = "workspaces/ws-test" },
+		"every project":        func(request, _ map[string]any) { request["parent"] = "projects/-" },
+		"a branch pattern": func(_, config map[string]any) {
+			config["subjectPattern"] = "repo:example-org/hr-migrations:ref:refs/heads/main"
+		},
+		"every repository": func(_, config map[string]any) { config["subjectPattern"] = "repo:example-org/*" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := newIdentityMock()
+			mock.handsOver = true
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, session := connectToIdentityServer(t, mock, newTestServerStore(), &mcp.ClientOptions{ElicitationHandler: user.handle})
+			body := identityBody(t, edit)
+			res := callAdminister(t, session, identityParams(body))
+			creations, grants, _ := mock.calls()
+			requireHandedOver(t, res, user, creations, body)
+			require.Empty(t, grants, "no role is granted")
+		})
+	}
+}
+
 func TestAdministerIdentityRefusesBeforeAsking(t *testing.T) {
 	for name, tc := range map[string]struct {
 		edit func(request, config map[string]any)
@@ -402,26 +462,6 @@ func TestAdministerIdentityRefusesBeforeAsking(t *testing.T) {
 		// shares.
 		words string
 	}{
-		"another provider": {func(_, config map[string]any) { config["providerType"] = "OIDC" }, "UNSUPPORTED_CHANGE", "creates identities for GitHub Actions and GitLab CI"},
-		"no provider":      {func(_, config map[string]any) { delete(config, "providerType") }, "UNSUPPORTED_CHANGE", "creates identities for GitHub Actions and GitLab CI"},
-		"another issuer": {func(_, config map[string]any) {
-			config["issuerUrl"] = "https://ghe.example.com/_services/token"
-		}, "UNSUPPORTED_CHANGE", "the issuer administer_workspace sets"},
-		"GitHub's issuer on GitLab": {func(_, config map[string]any) {
-			config["providerType"], config["subjectPattern"], config["issuerUrl"] = "GITLAB", "project_path:acme/deploy:*", "https://token.actions.githubusercontent.com"
-		}, "UNSUPPORTED_CHANGE", "the issuer administer_workspace sets for GITLAB"},
-		"a key URL": {func(_, config map[string]any) { config["jwksUrl"] = "https://keys.example.com/jwks" }, "FIELD_NOT_SUPPORTED", ""},
-		"an email": {func(request, _ map[string]any) {
-			request["workloadIdentity"].(map[string]any)["email"] = journeyFourEmail
-		}, "FIELD_NOT_SUPPORTED", ""},
-		"another audience":     {func(_, config map[string]any) { config["allowedAudiences"] = []any{"sts.amazonaws.com"} }, "UNSUPPORTED_CHANGE", "sets the audience"},
-		"a second audience":    {func(_, config map[string]any) { config["allowedAudiences"] = []any{"bytebase", "sts.amazonaws.com"} }, "UNSUPPORTED_CHANGE", "sets the audience"},
-		"a workspace identity": {func(request, _ map[string]any) { request["parent"] = "workspaces/ws-test" }, "UNSUPPORTED_CHANGE", "creates a workload identity in a project"},
-		"every project":        {func(request, _ map[string]any) { request["parent"] = "projects/-" }, "UNSUPPORTED_CHANGE", "creates a workload identity in a project"},
-		"a branch pattern": {func(_, config map[string]any) {
-			config["subjectPattern"] = "repo:example-org/hr-migrations:ref:refs/heads/main"
-		}, "UNSUPPORTED_CHANGE", "does not name one repository with every job in it"},
-		"every repository": {func(_, config map[string]any) { config["subjectPattern"] = "repo:example-org/*" }, "UNSUPPORTED_CHANGE", "does not name one repository with every job in it"},
 		"a path too long to fit": {func(_, config map[string]any) {
 			config["subjectPattern"] = "repo:" + strings.Repeat("o", 39) + "/" + strings.Repeat("r", 100) + ":*"
 		}, "CHANGE_TOO_LONG", "this workload identity needs 5 lines"},
@@ -442,6 +482,37 @@ func TestAdministerIdentityRefusesBeforeAsking(t *testing.T) {
 			require.Empty(t, grants)
 		})
 	}
+}
+
+// The form promises a role, so it is asked only if both writes can be made.
+func TestAdministerIdentityChecksTheGrantBeforeAsking(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mock *identityMock
+		says string
+	}{
+		"the grant would be refused": {&identityMock{policy: &v1pb.IamPolicy{}, grantCheckRefusal: "permission denied: bb.projects.setIamPolicy"}, "bb.projects.setIamPolicy"},
+		"the policy cannot be read":  {&identityMock{policyReadStatus: http.StatusForbidden}, "IAM policy could not be read"},
+	} {
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		_, session := connectToIdentityServer(t, tc.mock, newTestServerStore(), &mcp.ClientOptions{ElicitationHandler: user.handle})
+		res := callAdminister(t, session, identityParams(identityBody(t, nil)))
+		require.True(t, res.IsError, name)
+		require.Contains(t, resultToolError(t, res).Message, "no workload identity was created", name)
+		require.Contains(t, resultToolError(t, res).Message, tc.says, name)
+		require.Zero(t, user.asked.Load(), name)
+		creations, _, _ := tc.mock.calls()
+		require.Empty(t, creations, name)
+	}
+
+	mock := newIdentityMock()
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	_, session := connectToIdentityServer(t, mock, newTestServerStore(), &mcp.ClientOptions{ElicitationHandler: user.handle})
+	res := callAdminister(t, session, identityParams(identityBody(t, nil)))
+	require.False(t, res.IsError, resultText(t, res))
+	_, grants, _ := mock.calls()
+	require.Len(t, grants, 1)
+	require.Len(t, mock.grantChecks, 1)
+	require.True(t, proto.Equal(sentPolicy(grants[0]), mock.grantChecks[0]), "the grant is checked as it is made")
 }
 
 // A shorter identity ID is advised only when one gets a form. The question's
@@ -784,7 +855,7 @@ func TestAdministerIdentityGrantsNothingWhenTheCreateIsRefused(t *testing.T) {
 	require.Equal(t, `failed to create the workload identity: HTTP 409: workload identity with email "`+journeyFourEmail+`" already exists`, resultText(t, res))
 	_, grants, policyReads := mock.calls()
 	require.Empty(t, grants)
-	require.Zero(t, policyReads)
+	require.Equal(t, 1, policyReads, "the policy is read before asking, and not again")
 }
 
 func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
@@ -794,7 +865,7 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 		grants int
 	}{
 		"the grant is refused": {func(m *identityMock) { m.grantRefusal = http.StatusBadRequest }, "the maximum role expiration requires a condition that ends the access", 1},
-		"the policy cannot be read": {func(m *identityMock) { m.policyReadStatus = http.StatusForbidden },
+		"the policy cannot be read by then": {func(m *identityMock) { m.policyReadStatus, m.policyReadFailsFrom = http.StatusForbidden, 2 },
 			"the project's IAM policy could not be read: HTTP 403: permission denied", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -806,8 +877,7 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 			text := resultText(t, res)
 			require.True(t, strings.HasPrefix(text, `Created workload identity "`+journeyFourEmail+`" in project "hr", but Bytebase did not grant it the GitOps Service Agent role: `), text)
 			require.Contains(t, text, tc.reason)
-			require.Contains(t, text, "It can sign in, and it does not have that role until it is granted signed in to the console. "+
-				"MCP cannot change or remove a workload identity: change or remove it in the console.")
+			require.Contains(t, text, "It can sign in, and it does not have that role until it is granted signed in to the console.")
 			require.True(t, strings.HasSuffix(text, "\nMembers: https://bb.example.com/projects/hr/members\n"+
 				"Workload identities: https://bb.example.com/projects/hr/workload-identities"), text)
 			output, err := json.Marshal(res.StructuredContent)
@@ -815,7 +885,7 @@ func TestAdministerIdentityReportsARoleItCouldNotGrant(t *testing.T) {
 			require.Contains(t, string(output), `"changed":true`)
 			_, grants, policyReads := mock.calls()
 			require.Len(t, grants, tc.grants)
-			require.Equal(t, 1, policyReads, "a refused grant and a failed read are not read back")
+			require.Equal(t, 2, policyReads, "a refused grant and a failed read are not read back")
 		})
 	}
 }
@@ -842,7 +912,7 @@ func TestAdministerIdentityReportsACreateItCannotConfirm(t *testing.T) {
 				"https://bb.example.com/projects/hr/members", refusal.Suggestion)
 			_, grants, policyReads := mock.calls()
 			require.Empty(t, grants)
-			require.Zero(t, policyReads)
+			require.Equal(t, 1, policyReads, "the policy is read before asking, and not again")
 		})
 	}
 }
@@ -888,15 +958,14 @@ func TestAdministerIdentityReadsBackAGrantThatDidNotFinish(t *testing.T) {
 			require.False(t, res.IsError, "the identity was created, so the result is not a refusal: %s", resultText(t, res))
 			_, grants, policyReads := mock.calls()
 			require.Len(t, grants, 1)
-			require.Equal(t, 2, policyReads, "the policy is read before the grant and once after it")
+			require.Equal(t, 3, policyReads, "the policy is read before asking, before the grant and once after it")
 			text := resultText(t, res)
 			if tc.want != "" {
 				require.Equal(t, tc.want, text)
 				return
 			}
 			require.True(t, strings.HasPrefix(text, tc.wantPrefix), text)
-			require.Contains(t, text, ". It can sign in. If the members page does not list it with that role, grant the role there, signed in to the console. "+
-				"MCP cannot change or remove a workload identity: change or remove it in the console.")
+			require.Contains(t, text, ". It can sign in. If the members page does not list it with that role, grant the role there, signed in to the console.")
 			require.True(t, strings.HasSuffix(text, "\nMembers: https://bb.example.com/projects/hr/members\n"+
 				"Workload identities: https://bb.example.com/projects/hr/workload-identities"), text)
 			output, err := json.Marshal(res.StructuredContent)

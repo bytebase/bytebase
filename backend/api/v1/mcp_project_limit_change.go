@@ -349,6 +349,44 @@ func approveIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string
 	return issuePlanTargets(ctx, s, r.GetName())
 }
 
+func retryIssueApprovalTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
+	r, err := requestAs[*v1pb.RetryIssueApprovalRequest](msg)
+	if err != nil {
+		return nil, err
+	}
+	return issuePlanTargets(ctx, s, r.GetName())
+}
+
+// waitingTaskRunTargets returns the targets of the task runs that start again
+// once the archived project is restored.
+func waitingTaskRunTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
+	r, err := requestAs[*v1pb.UndeleteProjectRequest](msg)
+	if err != nil {
+		return nil, err
+	}
+	projectID, err := common.GetProjectID(r.GetName())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	taskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ProjectID: projectID,
+		Status:    &[]storepb.TaskRun_Status{storepb.TaskRun_PENDING, storepb.TaskRun_AVAILABLE},
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	var targets []string
+	for _, taskRun := range taskRuns {
+		if taskRun.DatabaseName != nil {
+			targets = append(targets, common.FormatDatabase(taskRun.InstanceID, *taskRun.DatabaseName))
+		} else {
+			targets = append(targets, common.FormatInstance(taskRun.InstanceID))
+		}
+	}
+	return targets, nil
+}
+
 func createIssueTargets(ctx context.Context, s *store.Store, msg any) ([]string, error) {
 	r, err := requestAs[*v1pb.CreateIssueRequest](msg)
 	if err != nil {

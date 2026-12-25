@@ -310,17 +310,16 @@ func TestConfig(t *testing.T) {
 
 func TestConfigApplicationName(t *testing.T) {
 	setHermeticAWSEnv(t)
-	taskRunUID := int64(7)
 	for engine := range specs {
 		config := testConnection()
 		got, err := mapConfig(t, engine, config)
 		require.NoError(t, err, engine)
 		require.Equal(t, "bytebase", got.ApplicationName, engine)
 
-		config.ConnectionContext.TaskRunUID = &taskRunUID
+		config.ConnectionContext.TaskRun = &db.TaskRun{ProjectID: "hr", UID: 7}
 		got, err = mapConfig(t, engine, config)
 		require.NoError(t, err, engine)
-		require.Equal(t, "bytebase-taskrun-7", got.ApplicationName, engine)
+		require.Equal(t, "bytebase-taskrun-7-1b52f3a2e1514873", got.ApplicationName, engine)
 	}
 }
 

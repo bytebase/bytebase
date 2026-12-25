@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	_ "embed"
 	"fmt"
 	"regexp"
@@ -21,8 +22,8 @@ var openAPISpec []byte
 // These replace verbose protobuf documentation.
 var typeDescriptions = map[string]string{
 	"google.protobuf.Timestamp": `ISO 8601 format, e.g. "2024-01-15T01:30:15Z"`,
-	"google.protobuf.Duration":  `e.g. "3.5s" or "1h30m"`,
-	"google.protobuf.FieldMask": `e.g. "title,engine"`,
+	"google.protobuf.Duration":  `seconds, e.g. "3.5s" or "5400s"`,
+	"google.protobuf.FieldMask": "comma-separated field names in one string",
 	"google.protobuf.Empty":     "empty message",
 	"google.protobuf.Any":       "any JSON value",
 	"google.protobuf.Struct":    "JSON object",
@@ -58,6 +59,8 @@ type EndpointInfo struct {
 	// Refusal is why no MCP session can call this endpoint, in the gate's words.
 	// It is empty for an endpoint a ceiling serves.
 	Refusal string `json:"refusal,omitempty"`
+	// RefusalWayOut is what to do instead.
+	RefusalWayOut string `json:"refusalWayOut,omitempty"`
 }
 
 // PropertyInfo describes a property in a schema.
@@ -66,6 +69,8 @@ type PropertyInfo struct {
 	Type        string `json:"type"`
 	Description string `json:"description,omitempty"`
 	Required    bool   `json:"required,omitempty"`
+	// OneOf marks a field that excludes the others marked so.
+	OneOf bool `json:"oneOf,omitempty"`
 }
 
 // OpenAPIIndex is an indexed representation of the OpenAPI spec for fast lookup.
@@ -183,8 +188,8 @@ func (idx *OpenAPIIndex) parseSpec() {
 		// anyway (from memory, or from a skill written before the
 		// classification) should meet the gate's actionable denial rather than
 		// "unknown operation".
-		if refusal, refused := mcpRefusal(path); refused {
-			endpoint.Refusal = refusal
+		if refusal, wayOut, refused := mcpRefusal(path); refused {
+			endpoint.Refusal, endpoint.RefusalWayOut = refusal, wayOut
 			idx.unavailableEndpoints = append(idx.unavailableEndpoints, endpoint)
 			ptr := &idx.unavailableEndpoints[len(idx.unavailableEndpoints)-1]
 			idx.byOperation[endpoint.OperationID] = ptr
@@ -220,12 +225,16 @@ func (idx *OpenAPIIndex) parseSpec() {
 // decides only what to advertise, and hiding a legitimate endpoint because a
 // lookup failed would be the worse failure — enforcement is the interceptor's
 // job and reads the annotation itself.
-func mcpRefusal(path string) (string, bool) {
-	class, reason, err := auth.MCPAnnotationsOfProcedure(path)
+func mcpRefusal(path string) (reason, wayOut string, refused bool) {
+	class, denial, err := auth.MCPAnnotationsOfProcedure(path)
 	if err != nil || !auth.MCPClassIsRefused(class) {
-		return "", false
+		return "", "", false
 	}
-	return auth.MCPDenialSentence(class, reason), true
+	wayOut = mcpUnavailableWayOut
+	if other := auth.MCPDenialWayOut(denial); other != "" {
+		wayOut = other + "."
+	}
+	return auth.MCPDenialSentence(class, denial), wayOut, true
 }
 
 func extractPermissions(description string) []string {
@@ -330,35 +339,38 @@ func (idx *OpenAPIIndex) GetRequestSchema(schemaRef string) []PropertyInfo {
 		return nil
 	}
 
-	var props []PropertyInfo
+	return schemaProperties(schema)
+}
+
+// schemaProperties lists a message's fields by name. The spec puts the fields of
+// a oneof in alternatives beside the message's own properties.
+func schemaProperties(schema *v3base.Schema) []PropertyInfo {
 	requiredSet := make(map[string]bool)
 	for _, r := range schema.Required {
 		requiredSet[r] = true
 	}
-
-	if schema.Properties == nil {
-		return nil
+	list := func(of *v3base.Schema) []PropertyInfo {
+		if of == nil || of.Properties == nil {
+			return nil
+		}
+		var props []PropertyInfo
+		for pair := of.Properties.First(); pair != nil; pair = pair.Next() {
+			propType, desc := extractPropertyTypeAndDesc(pair.Value())
+			props = append(props, PropertyInfo{Name: pair.Key(), Type: propType, Description: desc, Required: requiredSet[pair.Key()]})
+		}
+		return props
 	}
 
-	for pair := schema.Properties.First(); pair != nil; pair = pair.Next() {
-		name := pair.Key()
-		prop := pair.Value()
-
-		propType, desc := extractPropertyTypeAndDesc(prop)
-
-		props = append(props, PropertyInfo{
-			Name:        name,
-			Type:        propType,
-			Description: desc,
-			Required:    requiredSet[name],
-		})
+	props := list(schema)
+	for _, alternative := range schema.AnyOf {
+		for _, prop := range list(alternative.Schema()) {
+			prop.OneOf = len(schema.AnyOf) > 1
+			props = append(props, prop)
+		}
 	}
-
-	// Sort by name for consistent output
 	slices.SortFunc(props, func(a, b PropertyInfo) int {
 		return strings.Compare(a.Name, b.Name)
 	})
-
 	return props
 }
 
@@ -391,9 +403,16 @@ func extractPropertyTypeAndDesc(prop *v3base.SchemaProxy) (string, string) {
 		}
 	}
 
-	if prop.GetReference() != "" {
-		// It's a reference to another type
-		refParts := strings.Split(prop.GetReference(), "/")
+	reference := prop.GetReference()
+	if reference == "" && propSchema != nil {
+		// The spec wraps a reference that has a title or a description in allOf,
+		// and one that may be null in oneOf, beside the null.
+		for _, wrapped := range slices.Concat(propSchema.AllOf, propSchema.OneOf) {
+			reference = cmp.Or(reference, wrapped.GetReference())
+		}
+	}
+	if reference != "" {
+		refParts := strings.Split(reference, "/")
 		propType = refParts[len(refParts)-1]
 	}
 
@@ -454,33 +473,5 @@ func (idx *OpenAPIIndex) getSchemaByName(name string) []PropertyInfo {
 		}}
 	}
 
-	if schema.Properties == nil {
-		return nil
-	}
-
-	var props []PropertyInfo
-	requiredSet := make(map[string]bool)
-	for _, r := range schema.Required {
-		requiredSet[r] = true
-	}
-
-	for pair := schema.Properties.First(); pair != nil; pair = pair.Next() {
-		propName := pair.Key()
-		prop := pair.Value()
-
-		propType, desc := extractPropertyTypeAndDesc(prop)
-
-		props = append(props, PropertyInfo{
-			Name:        propName,
-			Type:        propType,
-			Description: desc,
-			Required:    requiredSet[propName],
-		})
-	}
-
-	slices.SortFunc(props, func(a, b PropertyInfo) int {
-		return strings.Compare(a.Name, b.Name)
-	})
-
-	return props
+	return schemaProperties(schema)
 }

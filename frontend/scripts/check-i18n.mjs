@@ -100,6 +100,7 @@ const DYNAMIC_PREFIXES = [
   // family rather than as the `settings.mcp.ladder.` subtree, which would also
   // exempt every sibling key the ladder names literally, such as the floor
   // row's `floor.text`.
+  "settings.mcp.ladder.group.",
   "settings.mcp.ladder.row.",
   "settings.mcp.ladder.summary.",
   "settings.mcp.ladder.tier.",

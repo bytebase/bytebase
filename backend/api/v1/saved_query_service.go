@@ -658,6 +658,10 @@ func (s *SavedQueryService) searchScope(ctx context.Context, user *store.UserMes
 		return nil, nil, err
 	}
 	members = append([]string{callerMember(user)}, groups...)
+	if mcpSession(ctx) {
+		// The console lists only these, and opens any other from its link.
+		return members, members, nil
+	}
 	canGet, err := s.iamManager.CheckProjectWidePermission(ctx, permission.SavedQueriesGet, user, common.GetWorkspaceIDFromContext(ctx), projectID)
 	if err != nil {
 		return nil, nil, connect.Errorf(connect.CodeInternal, "failed to check permission with error: %v", err)

@@ -742,19 +742,15 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
-  test("picking Read only posts it, and the summary, count and caution follow", async () => {
+  test("picking Read only posts it, and the count and caution follow", async () => {
     const { container, unmount } = await renderConsent(4);
-    const summary = () => within(container).getByTestId("oauth2-consent-summary").textContent ?? "";
-    expect(summary().split(READ_WRITE)).toHaveLength(4);
-    expect(summary()).not.toContain(READ_ONLY);
-    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":13}');
+    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":23}');
     expect(container.textContent).toContain("oauth2.consent.mcp.write-caution");
 
     pick(container, READ_ONLY);
     expect(postedScope(container)).toBe("mcp:read-only");
-    expect(summary().split(READ_ONLY)).toHaveLength(4);
     expect(container.textContent).toContain(
-      'oauth2.consent.mcp.full-list-some:{"count":4,"total":13}'
+      'oauth2.consent.mcp.full-list-some:{"count":5,"total":23}'
     );
     expect(container.textContent).not.toContain("oauth2.consent.mcp.write-caution");
 
@@ -764,15 +760,12 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
-  test("the summary names each category once", async () => {
+  // The permission states the choice, and the list below it the detail.
+  test("the page has no summary between the permission and the list", async () => {
     const { container, unmount } = await renderConsent(4);
-    const summary = within(container).getByTestId("oauth2-consent-summary");
-    expect(within(summary).getByRole("heading", { level: 2 })).toHaveTextContent(
-      "oauth2.consent.mcp.summary.title"
-    );
-    for (const category of ["databases", "changes", "workspace"]) {
-      expect(summary).toHaveTextContent(`oauth2.consent.mcp.summary.${category}`);
-    }
+    expect(
+      within(container).getAllByRole("heading", { level: 2 }).map((node) => node.textContent)
+    ).toEqual(["oauth2.consent.mcp.permission.label"]);
     unmount();
   });
 
@@ -785,20 +778,23 @@ describe("OAuth2ConsentPage", () => {
 
     act(() => toggle.click());
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    const [allowed, refused] = [...container.querySelectorAll("ul[role='list']")]
-      .filter((list) => list.textContent?.includes("settings.mcp.ladder."))
-      .map((list) => list.textContent ?? "");
-    expect(allowed).toContain("settings.mcp.ladder.row.read-databases.title");
-    expect(allowed).not.toContain("settings.mcp.ladder.row.run-statements.title");
-    expect(refused).toContain("settings.mcp.ladder.row.run-statements.title");
-    expect(refused.endsWith("settings.mcp.ladder.floor.text")).toBe(true);
+    const marks = () =>
+      [...container.querySelectorAll("li")]
+        .filter((item) => item.textContent?.includes("settings.mcp.ladder.mark."))
+        .filter((item) => item.textContent?.includes("settings.mcp.ladder.mark.allowed")).length;
+    expect(marks()).toBe(5);
+    const groups = [...container.querySelectorAll("h3")]
+      .map((node) => node.textContent ?? "")
+      .filter((text) => text.includes("settings.mcp.ladder."));
+    expect(groups).toEqual([
+      expect.stringContaining("settings.mcp.ladder.group.databases"),
+      expect.stringContaining("settings.mcp.ladder.group.changes"),
+      expect.stringContaining("settings.mcp.ladder.group.workspace"),
+      "settings.mcp.ladder.floor.title",
+    ]);
 
     pick(container, READ_WRITE);
-    const lists = [...container.querySelectorAll("ul[role='list']")]
-      .filter((list) => list.textContent?.includes("settings.mcp.ladder."))
-      .map((list) => list.textContent ?? "");
-    expect(lists[0]).toContain("settings.mcp.ladder.row.run-statements.title");
-    expect(lists[1]).toBe("settings.mcp.ladder.mark.refusedsettings.mcp.ladder.floor.text");
+    expect(marks()).toBe(23);
     unmount();
   });
 
@@ -1120,7 +1116,7 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
-  test("the card reads who, where, permission, summary, list, caption, caution, name, then the answers", async () => {
+  test("the card reads who, where, permission, projects, list, caption, caution, name, then the answers", async () => {
     const { container, unmount } = await renderConsent(4);
     pick(container, READ_WRITE);
     const text = container.textContent ?? "";
@@ -1129,7 +1125,6 @@ describe("OAuth2ConsentPage", () => {
       "Acme Corp",
       "dana@example.com",
       "oauth2.consent.mcp.permission.label",
-      "oauth2.consent.mcp.summary.title",
       "common.projects",
       "oauth2.consent.mcp.full-list",
       "oauth2.consent.mcp.caption",
@@ -1291,7 +1286,7 @@ describe("OAuth2ConsentPage", () => {
       pending.resolve({ mcpSetting: { capability: 3 } });
     });
     await flushPromises();
-    expect(container.textContent).toContain("oauth2.consent.mcp.summary.title");
+    expect(container.textContent).toContain("oauth2.consent.mcp.permission.label");
     expect(container.textContent).toContain("oauth2.consent.allow-access");
     unmount();
   });

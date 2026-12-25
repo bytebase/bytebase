@@ -103,11 +103,18 @@ describe("apiCallNeedsConfirmation", () => {
     expect(apiCallNeedsConfirmation("SQLService/Query")).toBe(true);
   });
 
-  it("requires confirmation for SettingService/GetSetting despite its READ class", () => {
-    expect(getApiMethodClass("SettingService/GetSetting")).toBe(
-      MCPMethodClass.READ
-    );
-    expect(apiCallNeedsConfirmation("SettingService/GetSetting")).toBe(true);
+  it.each([
+    "AuditLogService/SearchAuditLogs",
+    "AuditLogService/ExportAuditLogs",
+    "QueryHistoryService/ListQueryHistories",
+    "RolloutService/GetTaskRunSession",
+    "SavedQueryService/SearchSavedQueries",
+    "SavedQueryService/SearchSavedQueryFolders",
+    "SettingService/GetSetting",
+    "SettingService/ListSettings",
+  ])("requires confirmation for %s despite its READ class", (operationId) => {
+    expect(getApiMethodClass(operationId)).toBe(MCPMethodClass.READ);
+    expect(apiCallNeedsConfirmation(operationId)).toBe(true);
   });
 
   it("requires confirmation for OrgPolicyService/GetPolicy and ListPolicies despite their READ class", () => {

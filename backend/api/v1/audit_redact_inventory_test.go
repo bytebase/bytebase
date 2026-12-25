@@ -1178,7 +1178,6 @@ var auditRecordedFields = []string{
 	"bytebase.v1.TestIdentityProviderResponse.claims",
 	"bytebase.v1.TestIdentityProviderResponse.user_info",
 	"bytebase.v1.TestWebhookRequest.project",
-	"bytebase.v1.TestWebhookResponse.error",
 	"bytebase.v1.TriggerMetadata.body",
 	"bytebase.v1.TriggerMetadata.character_set_client",
 	"bytebase.v1.TriggerMetadata.collation_connection",

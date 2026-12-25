@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,12 +10,15 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/type/expr"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -261,6 +265,227 @@ func TestStoredRoleGrantRequestEnd(t *testing.T) {
 			require.Equal(t, []string{wantGranted}, granted)
 			require.Equal(t, wantGranted, shown().GetExpression())
 			require.Equal(t, "the reason", shown().GetDescription())
+		})
+	}
+}
+
+type mcpRoleRequests struct {
+	ctx     context.Context
+	stores  *store.Store
+	service *IssueService
+}
+
+func newMCPRoleRequests(t *testing.T, rules ...*storepb.WorkspaceApprovalSetting_Rule) *mcpRoleRequests {
+	t.Helper()
+	console := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(console, t)
+	service := newIssueServiceForTest(t, stores)
+	service.licenseService = newEnterpriseLicenseService(console, t, stores)
+	_, err := stores.GetDB().ExecContext(console, `
+		INSERT INTO principal (name, email, password_hash) VALUES ('bob', 'bob@example.com', 'unused');
+		UPDATE project SET setting = '{"allowRequestRole": true}' WHERE resource_id = 'project-a';`)
+	require.NoError(t, err)
+	r := &mcpRoleRequests{
+		ctx:    context.WithValue(console, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
+		stores: stores, service: service,
+	}
+	_, err = stores.UpsertSetting(console, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
+	require.NoError(t, err)
+	r.setRules(t, rules...)
+	return r
+}
+
+func (r *mcpRoleRequests) setRules(t *testing.T, rules ...*storepb.WorkspaceApprovalSetting_Rule) {
+	t.Helper()
+	_, err := r.stores.UpsertSetting(r.ctx, &store.SettingMessage{
+		Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: &storepb.WorkspaceApprovalSetting{Rules: rules},
+	})
+	require.NoError(t, err)
+}
+
+func (r *mcpRoleRequests) issues(t *testing.T) []*store.IssueMessage {
+	t.Helper()
+	issues, err := r.stores.ListIssues(r.ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}})
+	require.NoError(t, err)
+	return issues
+}
+
+func (r *mcpRoleRequests) bindings(t *testing.T) []*storepb.Binding {
+	t.Helper()
+	policy, err := r.stores.GetProjectIamPolicy(r.ctx, "default", "project-a")
+	require.NoError(t, err)
+	return policy.Policy.GetBindings()
+}
+
+func (r *mcpRoleRequests) confirmed(procedure string, request proto.Message, change *auth.MCPChange) context.Context {
+	return auth.WithMCPConfirmedDecision(r.ctx, auth.MCPConfirmedDecision{
+		Procedure: procedure, Request: auth.MCPRequestDigest(request), Actions: change.Actions, Digest: change.Digest,
+	})
+}
+
+func roleRule(condition string, approvers ...string) *storepb.WorkspaceApprovalSetting_Rule {
+	return &storepb.WorkspaceApprovalSetting_Rule{
+		Source: storepb.WorkspaceApprovalSetting_Rule_REQUEST_ROLE, Condition: &expr.Expr{Expression: condition},
+		Template: &storepb.ApprovalTemplate{Flow: &storepb.ApprovalFlow{Roles: approvers}},
+	}
+}
+
+func TestMCPRoleRequestEndInForm(t *testing.T) {
+	t.Parallel()
+	const scope = `resource.environment_id == "prod"`
+	const fixed = `request.time < timestamp("2099-01-02T03:04:05Z")`
+	r := newMCPRoleRequests(t)
+	for _, tc := range []struct {
+		name, condition string
+		duration        *durationpb.Duration
+		ends            string
+	}{
+		{"no duration and no end", "", nil, "It never ends."},
+		{"a scoped request", scope, nil, "It never ends."},
+		{"a duration on a scoped request", scope, durationpb.New(day), "It ends after 1 day."},
+		{"only an end", fixed, nil, "It ends 2099-01-02 03:04 UTC."},
+		{"a duration earlier than the end", fixed, durationpb.New(12 * time.Hour), "It ends after 12 hours."},
+		{"an end the server does not read", `request.time < timestamp("2099-01-02T03:04:05Z") || ` + scope, nil, "It may never end (see condition)."},
+		{"a start and no end", `request.time > timestamp("2020-01-01T00:00:00Z")`, nil, "It may never end (see condition)."},
+	} {
+		request := roleGrantRequest("roles/projectViewer", tc.condition, tc.duration)
+		_, err := r.service.CreateIssue(r.ctx, request)
+		first := changeToConfirm(t, err)
+		require.Contains(t, first.Facts, auth.MCPFact{Text: "It will be granted without approval. " + tc.ends, Leads: true}, tc.name)
+		// A form with a two-line title has room only for lines like these.
+		for _, fact := range first.Facts {
+			require.True(t, fact.Minor || fact.Leads && len(fact.Text) <= 70, "%s: %s", tc.name, fact.Text)
+		}
+		_, err = r.service.CreateIssue(auth.WithMCPAnswered(r.ctx), request)
+		require.Equal(t, first.Digest, changeToConfirm(t, err).Digest, tc.name)
+	}
+}
+
+func TestMCPRoleRequestWithALongDescription(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t)
+	request := roleGrantRequest("roles/projectViewer", "", nil)
+	request.Issue.Description = strings.Repeat("é", 5000)
+	_, err := r.service.CreateIssue(r.ctx, request)
+	require.Contains(t, changeToConfirm(t, err).Facts, auth.MCPFact{
+		Text: `Issue description: "` + strings.Repeat("é", 100) + `"… (the first 100 of 5000 characters)`, Minor: true,
+	})
+}
+
+func TestMCPRoleRequestAfterItsRuleChanged(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t)
+	request := roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day))
+	_, err := r.service.CreateIssue(r.ctx, request)
+	change := changeToConfirm(t, err)
+
+	// The answer was to a role given with no approval, not to a request for it.
+	r.setRules(t, roleRule("true", "roles/projectOwner"))
+	for _, ctx := range []context.Context{auth.WithMCPAnswered(r.ctx), r.confirmed(v1connect.IssueServiceCreateIssueProcedure, request, change)} {
+		_, err = r.service.CreateIssue(ctx, request)
+		require.Empty(t, changeToConfirm(t, err).Digest)
+		require.Empty(t, r.issues(t))
+	}
+
+	r.setRules(t, roleRule("no_such_variable == 1", "roles/projectOwner"))
+	for _, ctx := range []context.Context{r.ctx, r.confirmed(v1connect.IssueServiceCreateIssueProcedure, request, change)} {
+		_, err = r.service.CreateIssue(ctx, request)
+		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+		require.ErrorContains(t, err, "it was not filed")
+	}
+	require.Empty(t, r.issues(t))
+	require.Empty(t, r.bindings(t))
+}
+
+func TestMCPRoleRequestFiledByAnUpdate(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t)
+	request := &v1pb.UpdateIssueRequest{
+		Issue:        roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day)).Issue,
+		UpdateMask:   &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+		AllowMissing: true,
+	}
+	request.Issue.Name = "projects/project-a/issues/999"
+
+	_, err := r.service.UpdateIssue(r.ctx, request)
+	change := changeToConfirm(t, err)
+	require.Equal(t, `Request role "projectDeveloper" in project "project-a"`, change.Title)
+	require.Empty(t, r.issues(t))
+	confirmed := r.confirmed(v1connect.IssueServiceUpdateIssueProcedure, request, change)
+	_, err = r.service.UpdateIssue(confirmed, request)
+	require.NoError(t, err)
+	require.Len(t, r.bindings(t), 1)
+
+	// Another issue took the name after the user was asked.
+	issues := r.issues(t)
+	require.Len(t, issues, 1)
+	taken := proto.CloneOf(request)
+	taken.Issue.Name = common.FormatIssue("project-a", int64(issues[0].UID))
+	taken.Issue.Title = "retitled"
+	_, err = r.service.UpdateIssue(auth.WithMCPAnswered(r.ctx), taken)
+	require.Empty(t, changeToConfirm(t, err).Digest)
+	_, err = r.service.UpdateIssue(r.confirmed(v1connect.IssueServiceUpdateIssueProcedure, taken, change), taken)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	require.Equal(t, "role request", r.issues(t)[0].Title)
+	_, err = r.service.UpdateIssue(r.ctx, taken)
+	require.NoError(t, err, "an edit does not ask")
+}
+
+func TestMCPRoleRequestWaitsForItsApprover(t *testing.T) {
+	t.Parallel()
+	// Nobody holds the approver's role, and the request still waits.
+	r := newMCPRoleRequests(t, roleRule("true", "roles/projectOwner"))
+
+	issue, err := r.service.CreateIssue(r.ctx, roleGrantRequest("roles/projectDeveloper", "", durationpb.New(day)))
+	require.NoError(t, err)
+	require.Equal(t, v1pb.IssueStatus_OPEN, issue.Status)
+	require.Equal(t, v1pb.ApprovalStatus_PENDING, issue.ApprovalStatus)
+	require.Empty(t, r.bindings(t))
+
+	stored := r.issues(t)
+	require.Len(t, stored, 1)
+	require.True(t, stored[0].Payload.GetApproval().GetApprovalFindingDone())
+	require.Equal(t, []string{"roles/projectOwner"}, stored[0].Payload.GetApproval().GetApprovalTemplate().GetFlow().GetRoles())
+}
+
+func TestMCPRoleRequestAsksWhenNoOneApprovesIt(t *testing.T) {
+	t.Parallel()
+	for name, rules := range map[string][]*storepb.WorkspaceApprovalSetting_Rule{
+		"no rule":                       nil,
+		"a rule that names no approver": {roleRule("true")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newMCPRoleRequests(t, rules...)
+			request := roleGrantRequest("roles/sqlEditorUser", "", durationpb.New(7*day))
+			request.Issue.RoleGrant.User = "users/bob@example.com"
+
+			_, err := r.service.CreateIssue(r.ctx, request)
+			change := changeToConfirm(t, err)
+			require.Equal(t, `Request role "sqlEditorUser" in project "project-a" for "bob@example.com"`, change.Title)
+			require.Equal(t, []auth.MCPAction{auth.MCPActionRequestAccess}, change.Actions)
+			require.Equal(t, []auth.MCPFact{
+				{Text: "It will be granted without approval. It ends after 7 days.", Leads: true},
+				{Text: "SQL Editor lets them change data without approval in any environment.", Leads: true},
+				{Text: `Condition: no condition (title "kept title")`, Minor: true},
+				{Text: `Issue title: "role request"`, Minor: true},
+			}, change.Facts)
+			require.Empty(t, r.issues(t))
+			require.Empty(t, r.bindings(t))
+
+			wider := proto.CloneOf(request)
+			wider.Issue.RoleGrant.Role = "roles/projectOwner"
+			_, err = r.service.CreateIssue(r.confirmed(v1connect.IssueServiceCreateIssueProcedure, request, change), wider)
+			require.Error(t, err)
+			require.Empty(t, r.issues(t))
+
+			issue, err := r.service.CreateIssue(r.confirmed(v1connect.IssueServiceCreateIssueProcedure, request, change), request)
+			require.NoError(t, err)
+			require.Equal(t, v1pb.IssueStatus_DONE, issue.Status)
+			bindings := r.bindings(t)
+			require.Len(t, bindings, 1)
+			require.Equal(t, "roles/sqlEditorUser", bindings[0].Role)
+			require.Equal(t, []string{"users/bob@example.com"}, bindings[0].Members)
 		})
 	}
 }
