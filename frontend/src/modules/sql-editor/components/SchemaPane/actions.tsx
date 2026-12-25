@@ -12,7 +12,7 @@ import {
   SquarePen,
   Table as TableIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -71,7 +71,7 @@ const SELECT_ALL_LIMIT = 50;
 export type AvailableAction = {
   readonly view: EditorPanelView;
   readonly title: string;
-  readonly icon: ReactNode;
+  readonly icon: ReactElement;
 };
 
 /**

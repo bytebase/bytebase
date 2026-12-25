@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useConnectionOfCurrentSQLEditorTab } from "@/modules/sql-editor/hooks/useSQLEditorState";
@@ -41,30 +41,20 @@ export function ActionBarTabItem({ action, disabled }: Props) {
       content={action.title}
       delayDuration={300}
       render={
-        <Button
+        <IconButton
           type="button"
+          icon={action.icon}
           aria-label={action.title}
-          appearance="secondary"
+          aria-current={active ? "true" : undefined}
+          appearance={active ? "soft-accent" : "secondary"}
           size="sm"
           disabled={disabled}
           onClick={handleClick}
-          className={cn(
-            "w-9 px-1 flex items-center justify-center",
-            active && "bg-accent/10 text-accent hover:bg-accent/15"
-          )}
+          iconClassName={cn("[&_*]:!text-current", !active && "text-main")}
         />
       }
     >
-      {/* Schema tree glyphs have their own muted colors outside this rail. */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-4 inline-flex items-center justify-center [&_*]:!text-current",
-          !active && "text-main"
-        )}
-      >
-        {action.icon}
-      </span>
+      {null}
     </Tooltip>
   );
 }

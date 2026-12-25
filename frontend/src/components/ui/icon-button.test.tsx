@@ -26,6 +26,15 @@ describe("IconButton", () => {
     expect(icon).toHaveAttribute("aria-hidden", "true");
   });
 
+  test("sizes a composite glyph without exposing its text as a second label", () => {
+    render(<IconButton icon={<span>123</span>} aria-label="Sequences" />);
+    const button = screen.getByRole("button", { name: "Sequences" });
+    const glyph = button.querySelector('[aria-hidden="true"]');
+    expect(glyph).toHaveTextContent("123");
+    expect(glyph).toHaveStyle({ width: "16px", height: "16px" });
+    expect(button).toHaveClass("h-7");
+  });
+
   test("forwards the ref and click handler without dispatching when disabled", () => {
     const ref = createRef<HTMLButtonElement>();
     const onClick = vi.fn();
