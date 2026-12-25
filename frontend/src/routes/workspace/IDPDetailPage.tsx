@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
   FormControlGroup,
+  FormError,
   FormField,
   FormFieldGroup,
   FormSection,
@@ -127,7 +128,8 @@ function SavedSecretField({
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const hintId = `${id}-hint`;
+  const messageId = `${id}-message`;
+  const missing = required && !value;
 
   return (
     <FormField
@@ -137,11 +139,9 @@ function SavedSecretField({
         </label>
       }
       description={
-        <span id={hintId}>
-          {required
-            ? t("settings.sso.form.secret-required-again")
-            : t("settings.sso.form.secret-keep-hint")}
-        </span>
+        required ? undefined : (
+          <span id={messageId}>{t("settings.sso.form.secret-keep-hint")}</span>
+        )
       }
     >
       <Input
@@ -149,10 +149,16 @@ function SavedSecretField({
         type="password"
         autoComplete="new-password"
         required={required}
-        aria-describedby={hintId}
+        aria-invalid={missing || undefined}
+        aria-describedby={!required || missing ? messageId : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
+      {missing && (
+        <FormError id={messageId}>
+          {t("settings.sso.form.secret-required-again")}
+        </FormError>
+      )}
     </FormField>
   );
 }
@@ -189,7 +195,7 @@ function ProviderConfigForm({
   if (providerType === IdentityProviderType.OAUTH2) {
     return (
       <div className="flex flex-col gap-y-6">
-        <div className="flex flex-col gap-y-6">
+        <FormFieldGroup>
           <div>
             <label className="block text-base font-semibold text-main mb-2">
               Client ID <span className="text-error">*</span>
@@ -206,14 +212,14 @@ function ProviderConfigForm({
             />
           </div>
           <SavedSecretField
-            label="Client Secret"
+            label={t("settings.sso.form.client-secret")}
             value={configForOAuth2.clientSecret}
             required={secretRequired}
             onChange={(clientSecret) =>
               onUpdateOAuth2({ ...configForOAuth2, clientSecret })
             }
           />
-        </div>
+        </FormFieldGroup>
 
         <div>
           <label className="block text-base font-semibold text-main mb-2">
@@ -358,7 +364,7 @@ function ProviderConfigForm({
           </p>
         </div>
 
-        <div className="flex flex-col gap-y-6">
+        <FormFieldGroup>
           <div>
             <label className="block text-base font-semibold text-main mb-2">
               Client ID <span className="text-error">*</span>
@@ -372,14 +378,14 @@ function ProviderConfigForm({
             />
           </div>
           <SavedSecretField
-            label="Client Secret"
+            label={t("settings.sso.form.client-secret")}
             value={configForOIDC.clientSecret}
             required={secretRequired}
             onChange={(clientSecret) =>
               onUpdateOIDC({ ...configForOIDC, clientSecret })
             }
           />
-        </div>
+        </FormFieldGroup>
 
         <div>
           <label className="block text-base font-semibold text-main mb-2">

@@ -92,7 +92,7 @@ describe("IDPDetailPage saved secret", () => {
     }));
     render(<IDPDetailPage />);
     await screen.findByDisplayValue("Example provider");
-    return screen.getByLabelText(/Client Secret|bind-password/);
+    return screen.getByLabelText(/client-secret|bind-password/);
   }
   const update = () => screen.getByRole("button", { name: "common.update" });
   const change = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
@@ -111,10 +111,14 @@ describe("IDPDetailPage saved secret", () => {
     const secret = await openProvider(type, config);
     edit();
     expect(secret).toBeRequired();
+    expect(secret).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("settings.sso.form.secret-required-again");
     expect(secret).toHaveAccessibleDescription("settings.sso.form.secret-required-again");
     expect(update()).toBeDisabled();
     expect(screen.getByRole("button", { name: "test" })).toBeDisabled();
     fireEvent.change(secret, { target: { value: "new" } });
+    expect(secret).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(update()).toBeEnabled();
     expect(screen.getByRole("button", { name: "test" })).toBeEnabled();
   });

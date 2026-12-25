@@ -4755,6 +4755,7 @@
         "bind-dn-description": "DN của người dùng để ràng buộc như đối với các yêu cầu tìm kiếm",
         "bind-dn-placeholder": "ví dụ. uid=system,ou=Users,dc=example,dc=com",
         "bind-password": "Liên kết mật khẩu",
+        "client-secret": "Client secret",
         "configuration": "Cấu hình",
         "configuration-description": "Cấu hình cài đặt kết nối cho nhà cung cấp danh tính của bạn",
         "custom-template-description": "Cấu hình nhà cung cấp OAuth 2.0 tùy chỉnh",

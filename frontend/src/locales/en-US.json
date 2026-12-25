@@ -4755,6 +4755,7 @@
         "bind-dn-description": "The DN of the user to bind as for search requests",
         "bind-dn-placeholder": "e.g. uid=system,ou=Users,dc=example,dc=com",
         "bind-password": "Bind Password",
+        "client-secret": "Client Secret",
         "configuration": "Configuration",
         "configuration-description": "Configure the connection settings for your identity provider",
         "custom-template-description": "Configure custom OAuth 2.0 provider",

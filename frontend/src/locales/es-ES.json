@@ -4755,6 +4755,7 @@
         "bind-dn-description": "El DN del usuario al que se vinculará para las solicitudes de búsqueda",
         "bind-dn-placeholder": "p.ej. uid=sistema,ou=Usuarios,dc=ejemplo,dc=com",
         "bind-password": "Vincular contraseña",
+        "client-secret": "Secreto de cliente",
         "configuration": "Configuración",
         "configuration-description": "Configure los ajustes de conexión para su proveedor de identidad",
         "custom-template-description": "Configurar un proveedor OAuth 2.0 personalizado",

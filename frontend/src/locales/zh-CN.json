@@ -4755,6 +4755,7 @@
         "bind-dn-description": "搜索请求时绑定的用户 DN",
         "bind-dn-placeholder": "例如，uid=system、ou=user、dc=example、dc=com",
         "bind-password": "绑定密码",
+        "client-secret": "客户端密钥",
         "configuration": "配置",
         "configuration-description": "配置身份提供商的连接设置",
         "custom-template-description": "配置自定义 OAuth 2.0 提供商",

@@ -4755,6 +4755,7 @@
         "bind-dn-description": "検索リクエストにバインドするユーザーのDN",
         "bind-dn-placeholder": "例えばuid=システム、ou=ユーザー、dc=example、dc=com",
         "bind-password": "パスワードをバインドする",
+        "client-secret": "クライアントシークレット",
         "configuration": "構成",
         "configuration-description": "IDプロバイダーの接続設定を構成する",
         "custom-template-description": "カスタムOAuth 2.0プロバイダーを構成する",
