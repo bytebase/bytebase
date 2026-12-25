@@ -1481,28 +1481,28 @@ const file_v1_idp_service_proto_rawDesc = "" +
 	"oidcConfig\x12J\n" +
 	"\vldap_config\x18\x03 \x01(\v2'.bytebase.v1.LDAPIdentityProviderConfigH\x00R\n" +
 	"ldapConfigB\b\n" +
-	"\x06config\"\xff\x02\n" +
+	"\x06config\"\x85\x03\n" +
 	"\x1cOAuth2IdentityProviderConfig\x12\x19\n" +
 	"\bauth_url\x18\x01 \x01(\tR\aauthUrl\x12\x1b\n" +
 	"\ttoken_url\x18\x02 \x01(\tR\btokenUrl\x12\"\n" +
 	"\ruser_info_url\x18\x03 \x01(\tR\vuserInfoUrl\x12\x1b\n" +
 	"\tclient_id\x18\x04 \x01(\tR\bclientId\x12)\n" +
 	"\rclient_secret\x18\x05 \x01(\tB\x04\xd0\xea0\x01R\fclientSecret\x12\x16\n" +
-	"\x06scopes\x18\x06 \x03(\tR\x06scopes\x12>\n" +
-	"\rfield_mapping\x18\a \x01(\v2\x19.bytebase.v1.FieldMappingR\ffieldMapping\x12&\n" +
+	"\x06scopes\x18\x06 \x03(\tR\x06scopes\x12D\n" +
+	"\rfield_mapping\x18\a \x01(\v2\x19.bytebase.v1.FieldMappingB\x04\xe2A\x01\x02R\ffieldMapping\x12&\n" +
 	"\x0fskip_tls_verify\x18\b \x01(\bR\rskipTlsVerify\x12;\n" +
 	"\n" +
-	"auth_style\x18\t \x01(\x0e2\x1c.bytebase.v1.OAuth2AuthStyleR\tauthStyle\"\xe4\x02\n" +
+	"auth_style\x18\t \x01(\x0e2\x1c.bytebase.v1.OAuth2AuthStyleR\tauthStyle\"\xea\x02\n" +
 	"\x1aOIDCIdentityProviderConfig\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12)\n" +
 	"\rclient_secret\x18\x03 \x01(\tB\x04\xd0\xea0\x01R\fclientSecret\x12\x16\n" +
-	"\x06scopes\x18\x04 \x03(\tR\x06scopes\x12>\n" +
-	"\rfield_mapping\x18\x05 \x01(\v2\x19.bytebase.v1.FieldMappingR\ffieldMapping\x12&\n" +
+	"\x06scopes\x18\x04 \x03(\tR\x06scopes\x12D\n" +
+	"\rfield_mapping\x18\x05 \x01(\v2\x19.bytebase.v1.FieldMappingB\x04\xe2A\x01\x02R\ffieldMapping\x12&\n" +
 	"\x0fskip_tls_verify\x18\x06 \x01(\bR\rskipTlsVerify\x12;\n" +
 	"\n" +
 	"auth_style\x18\a \x01(\x0e2\x1c.bytebase.v1.OAuth2AuthStyleR\tauthStyle\x12)\n" +
-	"\rauth_endpoint\x18\b \x01(\tB\x04\xe2A\x01\x03R\fauthEndpoint\"\xe2\x03\n" +
+	"\rauth_endpoint\x18\b \x01(\tB\x04\xe2A\x01\x03R\fauthEndpoint\"\xe8\x03\n" +
 	"\x1aLDAPIdentityProviderConfig\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\x05R\x04port\x12&\n" +
@@ -1512,8 +1512,8 @@ const file_v1_idp_service_proto_rawDesc = "" +
 	"\abase_dn\x18\x06 \x01(\tR\x06baseDn\x12\x1f\n" +
 	"\vuser_filter\x18\a \x01(\tR\n" +
 	"userFilter\x12e\n" +
-	"\x11security_protocol\x18\b \x01(\x0e28.bytebase.v1.LDAPIdentityProviderConfig.SecurityProtocolR\x10securityProtocol\x12>\n" +
-	"\rfield_mapping\x18\t \x01(\v2\x19.bytebase.v1.FieldMappingR\ffieldMapping\"O\n" +
+	"\x11security_protocol\x18\b \x01(\x0e28.bytebase.v1.LDAPIdentityProviderConfig.SecurityProtocolR\x10securityProtocol\x12D\n" +
+	"\rfield_mapping\x18\t \x01(\v2\x19.bytebase.v1.FieldMappingB\x04\xe2A\x01\x02R\ffieldMapping\"O\n" +
 	"\x10SecurityProtocol\x12!\n" +
 	"\x1dSECURITY_PROTOCOL_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tSTART_TLS\x10\x01\x12\t\n" +

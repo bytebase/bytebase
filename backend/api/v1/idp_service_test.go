@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -522,7 +523,7 @@ func TestStoredIdentityProviderMissingPart(t *testing.T) {
 	}
 }
 
-func TestIdentityProviderTestNeedsSecretOfItsType(t *testing.T) {
+func TestIdentityProviderTestNeedsSecret(t *testing.T) {
 	ctx := t.Context()
 	_, client, _ := newIdentityProviderClients(t)
 	mapping := &v1pb.FieldMapping{Identifier: "email"}
@@ -545,5 +546,17 @@ func TestIdentityProviderTestNeedsSecretOfItsType(t *testing.T) {
 				require.ErrorContains(t, err, k.secret)
 			})
 		}
+		for _, name := range []string{"", "missing"} {
+			t.Run(fmt.Sprintf("%s with %q, which names no provider", k.kind, name), func(t *testing.T) {
+				_, err := client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				require.ErrorContains(t, err, k.secretPath+" is required")
+			})
+		}
+		t.Run(k.kind.String()+" with the name of a provider that does not exist", func(t *testing.T) {
+			_, err := client.TestIdentityProvider(ctx, k.testRequest("idps/missing", k.config("", mapping)))
+			require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+			require.ErrorContains(t, err, "idps/missing")
+		})
 	}
 }

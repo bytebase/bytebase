@@ -305,12 +305,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	case v1pb.IdentityProviderType_OAUTH2:
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOauth2Config().ClientSecret == "" {
-			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
+			storedIdentityProvider, err := s.getSecretSource(ctx, identityProvider.Name, "config.oauth2_config.client_secret")
 			if err != nil {
 				return nil, err
-			}
-			if storedIdentityProvider == nil {
-				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
 			}
 			identityProvider.Config.GetOauth2Config().ClientSecret = storedIdentityProvider.Config.GetOauth2Config().GetClientSecret()
 		}
@@ -354,12 +351,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	case v1pb.IdentityProviderType_OIDC:
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOidcConfig().ClientSecret == "" {
-			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
+			storedIdentityProvider, err := s.getSecretSource(ctx, identityProvider.Name, "config.oidc_config.client_secret")
 			if err != nil {
-				return nil, connect.Errorf(connect.CodeInternal, "failed to find identity provider, error: %s", err.Error())
-			}
-			if storedIdentityProvider == nil {
-				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
+				return nil, err
 			}
 			identityProvider.Config.GetOidcConfig().ClientSecret = storedIdentityProvider.Config.GetOidcConfig().GetClientSecret()
 		}
@@ -408,12 +402,9 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	case v1pb.IdentityProviderType_LDAP:
 		// Retrieve bind password from stored identity provider if not provided.
 		if identityProvider.Config.GetLdapConfig().BindPassword == "" {
-			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
+			storedIdentityProvider, err := s.getSecretSource(ctx, identityProvider.Name, "config.ldap_config.bind_password")
 			if err != nil {
-				return nil, connect.Errorf(connect.CodeInternal, "failed to find identity provider, error: %s", err.Error())
-			}
-			if storedIdentityProvider == nil {
-				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
+				return nil, err
 			}
 			identityProvider.Config.GetLdapConfig().BindPassword = storedIdentityProvider.Config.GetLdapConfig().GetBindPassword()
 		}
@@ -470,6 +461,15 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	default:
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "identity provider type %s not supported", identityProvider.Type.String())
 	}
+}
+
+// getSecretSource returns the stored provider that supplies the secret a test
+// request leaves out. field is the path of that secret in the provider.
+func (s *IdentityProviderService) getSecretSource(ctx context.Context, name, field string) (*store.IdentityProviderMessage, error) {
+	if _, err := common.GetIdentityProviderID(name); err != nil {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%s is required because the request does not name a saved identity provider", field)
+	}
+	return s.getIdentityProviderMessage(ctx, name)
 }
 
 func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context, name string) (*store.IdentityProviderMessage, error) {

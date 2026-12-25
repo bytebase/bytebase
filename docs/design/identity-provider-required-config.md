@@ -48,6 +48,10 @@ need its own check.
 **D3 · The answer is `INVALID_ARGUMENT` and names the missing part.** It uses the field's path in
 the provider, such as `config.oauth2_config` or `config.oauth2_config.field_mapping`.
 
+The API definition marks the field mapping as `REQUIRED`, so the generated API docs say it too. This
+is documentation, and nothing enforces it. `config` is not marked, because an update that leaves it
+out of the mask does not need it.
+
 **D4 · The check is about presence, not content.** An empty field mapping, or an empty identifier in
 it, is saved as today and refused when the provider is used. The provider packages in
 `backend/plugin/idp` already refuse every empty value they need. Moving those checks to the save would
@@ -77,8 +81,14 @@ for all three provider types.
 | Has both | As today | As today |
 
 A test that leaves out the client secret or bind password takes it from the stored provider that the
-request names. If that provider is of another type, it has no such secret. The answer is then the one
-for an empty secret, and says that the secret is required.
+request names. When that gives no secret, the answer says what is missing, and it is the same for all
+three provider types.
+
+| The request leaves out the secret and names | Answer |
+|---|---|
+| No provider, or something that is not a provider name | `INVALID_ARGUMENT`; the message names the secret |
+| A provider that does not exist | `NOT_FOUND`; the message names the provider |
+| A provider of another type, or one whose config cannot be decoded | The one for an empty secret; the message says that the secret is required |
 
 | The stored provider lacks its field mapping | Answer |
 |---|---|
