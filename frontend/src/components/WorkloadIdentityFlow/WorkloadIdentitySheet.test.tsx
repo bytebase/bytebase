@@ -334,15 +334,15 @@ describe("WorkloadIdentitySheet", () => {
     await render({});
     await click("workload-identity.continue");
 
-    const box = () =>
-      Array.from(container.querySelectorAll<HTMLElement>('[role="alert"]')).find(
+    const box = (role: "alert" | "note") =>
+      Array.from(container.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find(
         (alert) =>
           alert.textContent?.includes(
             "workload-identity.repositories.owner-id-note-title"
           )
       );
     const expectBox = (style: "warning" | "info") => {
-      const alert = box();
+      const alert = box(style === "warning" ? "alert" : "note");
       expect(alert).toBeTruthy();
       expect(alert?.className).toContain(`bg-${style}/10`);
       const link = Array.from(alert?.querySelectorAll("a") ?? []).find(
@@ -518,8 +518,8 @@ describe("WorkloadIdentitySheet", () => {
     });
     const radios = container.querySelectorAll('[role="radio"]');
     expect(radios).toHaveLength(3);
-    expect(container.querySelector('[role="alert"]')).toHaveClass("py-3");
-    expect(container.querySelector('[role="alert"]')).not.toHaveClass("py-1.5");
+    expect(container.querySelector('[role="note"]')).toHaveClass("py-3");
+    expect(container.querySelector('[role="note"]')).not.toHaveClass("py-1.5");
     expect(radios[2].getAttribute("aria-checked")).toBe("true");
   });
 

@@ -568,6 +568,21 @@ solely because that content appears inside a button.
 
 ## Alerts And Recovery Messages
 
+- Choose the [Alert](../../frontend/src/components/ui/alert.tsx) variant for
+  visual severity and the role for announcement urgency. The role MUST NOT
+  change the message, severity styling or action layout.
+  - Static context uses `role="note"` (the default for `info` and omitted
+    variants). Use this explicitly for a non-urgent warning or an error
+    shown as an example, not a new failure.
+  - Use `role="status"` for polite progress and result updates such as
+    database sync or a busy SQL fix. The same instructions opened directly
+    from a guide are context, not a new status.
+  - Reserve `role="alert"` (the warning and error default) for changes that
+    need immediate attention. Don't announce the same event twice. Preserve
+    named regions and suppress per-tick announcements for countdowns.
+- If dismissal is supported, pass `onDismiss`. The shared localized
+  `IconButton` MUST have a matching tooltip and accessible name, and MUST
+  NOT submit the enclosing form or invoke a recovery action.
 - Use one severity rule for the same condition across response, editor, and
   dialog surfaces. Ordinary progress is informational; blocked local drafts
   and recovery that needs verification are warnings; confirmed operation

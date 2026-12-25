@@ -746,6 +746,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
       {showSyncingInstanceHint && (
         <Alert
           variant="info"
+          role="status"
           title={
             <Trans
               t={t}
@@ -774,6 +775,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
       {showDatabaseNextAction && (
         <Alert
           variant="info"
+          role={syncingInstanceId ? "status" : "note"}
           data-product-intro-target={PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO}
           title={databaseNextAction.title}
           description={databaseNextAction.description}

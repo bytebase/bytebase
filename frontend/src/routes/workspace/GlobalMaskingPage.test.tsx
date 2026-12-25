@@ -1813,7 +1813,9 @@ describe("GlobalMaskingPage", () => {
     async (enabled) => {
       state.hasInstanceFeature.mockReturnValue(enabled);
       await renderPage();
-      const info = screen.getByRole("note");
+      const info = screen.getAllByRole("note").find((note) =>
+        note.textContent?.includes(prefix + "description")
+      )!;
       expect(info).toHaveTextContent(prefix + "description");
       if (enabled) {
         expect(info).toHaveTextContent("custom-approval.rule.first-match-wins");
@@ -2343,6 +2345,7 @@ describe("GlobalMaskingPage", () => {
       screen.getByText(prefix + "default-rules-banner.title")
     ).toBeVisible();
     const action = screen.getByRole("button", { name: prefix + "default-rules-banner.action" });
+    expect(action.closest('[role="note"]')).toHaveTextContent(prefix + "default-rules-banner.title");
     expect(action.closest('[data-slot="alert-footer"]')).not.toBeNull();
     expect(action).toHaveClass("min-h-7", "whitespace-normal");
     expect(action.querySelector("svg")).toHaveClass("lucide-plus", "size-3.5", "shrink-0");

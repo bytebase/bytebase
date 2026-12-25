@@ -652,7 +652,7 @@ describe("ProjectDatabasesPage", () => {
       root.render(<ProjectDatabasesPage projectId="demo" />);
     });
 
-    const alert = within(container).getByRole("alert");
+    const alert = within(container).getByRole("status");
     expect(alert).toHaveTextContent("Databases from Prod Instance are syncing.");
     expect(
       within(alert).getByRole("link", { name: "Prod Instance" })
@@ -789,11 +789,11 @@ describe("ProjectDatabasesPage", () => {
     );
     expect(
       container
-        .querySelector("[role='alert']")
+        .querySelector("[role='status']")
         ?.getAttribute("data-product-intro-target")
     ).toBe("project-instance-synced");
     const actions = container.querySelector(
-      '[role="alert"] [data-slot="alert-actions"]'
+      '[role="status"] [data-slot="alert-actions"]'
     );
     expect(actions).toHaveClass("mt-3", "justify-start", "gap-2");
     expect(actions?.parentElement).toHaveAttribute("data-slot", "alert-footer");
@@ -1065,7 +1065,7 @@ describe("ProjectDatabasesPage", () => {
 
     expect(
       container
-        .querySelector("[role='alert']")
+        .querySelector("[role='note']")
         ?.getAttribute("data-product-intro-target")
     ).toBe("project-instance-synced");
     expect(mocks.useProductIntro).toHaveBeenCalledWith({
@@ -1094,14 +1094,14 @@ describe("ProjectDatabasesPage", () => {
     await act(async () => {
       root.render(<ProjectDatabasesPage projectId="demo" />);
     });
-    expect(container.querySelector("[role='alert']")).not.toBe(null);
+    expect(container.querySelector("[role='note']")).not.toBe(null);
 
     mocks.routerCurrentQuery = {};
     await act(async () => {
       root.render(<ProjectDatabasesPage projectId="demo" />);
     });
 
-    expect(container.querySelector("[role='alert']")).not.toBe(null);
+    expect(container.querySelector("[role='note']")).not.toBe(null);
 
     act(() => {
       root.unmount();

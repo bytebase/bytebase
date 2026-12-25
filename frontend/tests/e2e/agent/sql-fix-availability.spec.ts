@@ -336,7 +336,7 @@ for (const width of [390, 1440]) {
       await agent.getByRole("button", { name: "Send", exact: true }).click();
       await expect.poll(() => provider.calls).toBe(2);
       await expect(response.getByText(busyMessage, { exact: true })).toBeVisible();
-      const alertStyle = await statusAlertStyle(response.getByRole("alert"));
+      const alertStyle = await statusAlertStyle(response.getByRole("status"));
       expect(alertStyle).toMatchObject({ borderWidth: "1px", padding: "12px 16px", fontSize: "14px", iconWidth: "20px", iconHeight: "20px" });
       await expect(review).toBeDisabled();
       await expectAgentResponseActionAlignment(review);
@@ -348,7 +348,7 @@ for (const width of [390, 1440]) {
         `sql-fix-busy-entry-${width}.png`,
         "Same-chat follow-up temporarily disables Review SQL fix and explains why"
       );
-      await capture(response.getByRole("alert"), `sql-fix-busy-entry-alert-${width}.png`, "Busy status uses the shared informational alert in the Agent response");
+      await capture(response.getByRole("status"), `sql-fix-busy-entry-alert-${width}.png`, "Busy status uses the shared informational alert in the Agent response");
       expect(mutations).toEqual([]);
       release();
       release = undefined;
@@ -394,8 +394,8 @@ for (const width of [390, 1440]) {
       await peerAgent.locator("textarea").last().fill("Continue explaining this same diagnostic without changing SQL.");
       await peerAgent.getByRole("button", { name: "Send", exact: true }).click();
       await expect.poll(() => provider.calls).toBe(3);
-      await expect(dialog.getByRole("alert")).toHaveText(busyMessage);
-      expect(await statusAlertStyle(dialog.getByRole("alert"))).toEqual(alertStyle);
+      await expect(dialog.getByRole("status")).toHaveText(busyMessage);
+      expect(await statusAlertStyle(dialog.getByRole("status"))).toEqual(alertStyle);
       await expect(dialog.getByRole("button", {
         name: "Apply to draft", exact: true,
       })).toHaveCount(0);
@@ -411,13 +411,14 @@ for (const width of [390, 1440]) {
         `sql-fix-busy-preview-${width}.png`,
         "Open review reacts to the same diagnostic running in another browser tab: Apply is absent and Review is temporarily disabled"
       );
-      await capture(dialog.getByRole("alert"), `sql-fix-busy-preview-alert-${width}.png`, "The same busy status uses the identical informational alert in the review dialog");
+      await capture(dialog.getByRole("status"), `sql-fix-busy-preview-alert-${width}.png`, "The same busy status uses the identical informational alert in the review dialog");
       expect(mutations).toEqual([]);
       release();
       release = undefined;
       await expect(peerAgent.getByText(
         "The second-tab diagnostic finished without changing SQL.", { exact: true }
       )).toBeVisible();
+      await expect(dialog.getByRole("status")).toHaveCount(0);
       await expect(dialog.getByRole("alert")).toHaveCount(0);
       await expect(dialog.getByRole("button", {
         name: "Apply to draft", exact: true,

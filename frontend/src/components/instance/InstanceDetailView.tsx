@@ -645,6 +645,7 @@ export function InstanceDetailView({
             {showSyncingInstanceHint && (
               <Alert
                 variant="info"
+                role="status"
                 title={
                   <Trans
                     t={t}
@@ -672,6 +673,7 @@ export function InstanceDetailView({
             {showPostSyncTransferAction && (
               <Alert
                 variant="info"
+                role="status"
                 title={t("db.instance-databases-synced-title")}
                 description={t("db.instance-databases-synced-description")}
                 actions={
@@ -690,6 +692,7 @@ export function InstanceDetailView({
             {showNoDatabasesAfterSync && (
               <Alert
                 variant="info"
+                role="status"
                 title={t("db.instance-no-databases-title")}
                 description={t("db.instance-no-databases-description")}
                 actions={

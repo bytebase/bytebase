@@ -630,7 +630,7 @@ describe("ProjectSQLReviewPage", () => {
     expect(mocks.fetchPolicy).not.toHaveBeenCalledWith(
       expect.objectContaining({ parentPath: WORKSPACE })
     );
-    expect(screen.queryByRole("alert")).toHaveTextContent(
+    expect(screen.getByRole("note")).toHaveTextContent(
       "sql-review.standard-rules.workspace-rules-hidden"
     );
     expect(screen.getAllByText("sql-review.standard-rules.on")).toHaveLength(1);

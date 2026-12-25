@@ -89,7 +89,7 @@ describe("SharePointSheet", () => {
 
   test("links to the setup guide", () => {
     renderSheet();
-    expect(screen.getByRole("alert").parentElement).toHaveClass("gap-y-4");
+    expect(screen.getByRole("note").parentElement).toHaveClass("gap-y-4");
     expect(
       screen.getByRole("link", { name: "common.learn-more" })
     ).toHaveAttribute(

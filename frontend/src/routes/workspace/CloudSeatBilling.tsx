@@ -373,6 +373,7 @@ function SeatForm({
       {!paused && !scheduled && (renewing || pending > 0) && (
         <Alert
           variant="info"
+          role="status"
           title={
             renewing
               ? t("subscription.plan.cloud.renewal-pending")

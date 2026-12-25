@@ -406,6 +406,7 @@ describe("InstanceDetailView", () => {
     const button = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "common.refresh"
     );
+    expect(button?.closest('[role="status"]')).toHaveTextContent("db.project-instance-syncing-description");
     expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
     expect(button).toHaveClass(
       "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"
@@ -427,6 +428,7 @@ describe("InstanceDetailView", () => {
       const button = Array.from(container.querySelectorAll("button")).find(
         (button) => button.textContent === "db.instance-no-databases-action"
       );
+      expect(button?.closest('[role="status"]')).toHaveTextContent("db.instance-no-databases-title");
       expect(button?.closest('[data-slot="alert-actions"]')).toHaveClass("mt-3");
       expect(button).toHaveClass(
         "h-auto", "min-h-7", "max-w-full", "whitespace-normal", "wrap-anywhere"

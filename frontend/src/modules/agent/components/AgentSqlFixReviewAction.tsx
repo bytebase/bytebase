@@ -208,12 +208,12 @@ export function AgentSqlFixReviewAction({
     "permission-denied": t("agent.sql-fix.permission-denied"),
     unavailable: t("agent.sql-fix.unavailable"),
   }[status];
-  const statusVariant =
-    status === "busy" || status === "loading"
-      ? "info"
-      : status === "open-failed" || status === "apply-failed"
-        ? "error"
-        : "warning";
+  const inProgress = status === "busy" || status === "loading";
+  const statusVariant = inProgress
+    ? "info"
+    : status === "open-failed" || status === "apply-failed"
+      ? "error"
+      : "warning";
 
   const currentDraft = () => {
     const latest = useAgentStore.getState();
@@ -445,6 +445,7 @@ export function AgentSqlFixReviewAction({
         {showEntryReason ? (
           <Alert
             variant={statusVariant}
+            role={inProgress ? "status" : "alert"}
             actions={
               entryCommands && <AlertActions>{entryCommands}</AlertActions>
             }
@@ -502,7 +503,11 @@ export function AgentSqlFixReviewAction({
           </div>
           <div className="flex min-w-0 flex-col gap-4 p-6">
             {status !== "ready" && (
-              <Alert id={dialogReasonId} variant={statusVariant}>
+              <Alert
+                id={dialogReasonId}
+                variant={statusVariant}
+                role={inProgress ? "status" : "alert"}
+              >
                 {statusMessage}
               </Alert>
             )}
