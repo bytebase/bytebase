@@ -3,4 +3,4 @@
  Chart version: {{ .Chart.Version }}
 ***********************************************************************
 
-The bytebase is starting, use `kubectl get statefulset bytebase -n {{ .Release.Namespace }}` to check status.
+The bytebase is starting, use `kubectl get statefulset bytebase -n {{ template "bytebase.namespace" . }}` to check status.
