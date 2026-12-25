@@ -14,7 +14,7 @@ import {
   PROJECT_V1_ROUTE_PLAN_DETAIL,
   PROJECT_V1_ROUTE_PLAN_DETAIL_SPEC_DETAIL,
 } from "@/app/router/handles";
-import { Alert, AlertActions } from "@/components/ui/alert";
+import { Alert, AlertActions, type AlertProps } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import {
@@ -133,6 +133,22 @@ function recoveryFor(
   )
     return originalPlanParams(draft.source) ? "original" : undefined;
   return target.status === "stale" ? "current" : undefined;
+}
+
+function SqlFixNotice({
+  visible,
+  ...props
+}: AlertProps & { visible: boolean }) {
+  const progress = props.variant === "info";
+  const notice = visible && <Alert {...props} />;
+  return (
+    <>
+      <div role="status" className="empty:sr-only">
+        {progress && notice}
+      </div>
+      {!progress && notice}
+    </>
+  );
 }
 
 export function AgentSqlFixReviewAction({
@@ -442,19 +458,18 @@ export function AgentSqlFixReviewAction({
   return (
     <>
       <div ref={entryRoot} className="flex w-full min-w-0 flex-col gap-2">
-        {showEntryReason ? (
-          <Alert
-            variant={statusVariant}
-            role={inProgress ? "status" : "alert"}
-            actions={
-              entryCommands && <AlertActions>{entryCommands}</AlertActions>
-            }
-          >
-            <span id={entryReasonId}>{statusMessage}</span>
-          </Alert>
-        ) : entryCommands ? (
+        <SqlFixNotice
+          visible={showEntryReason}
+          variant={statusVariant}
+          actions={
+            entryCommands && <AlertActions>{entryCommands}</AlertActions>
+          }
+        >
+          <span id={entryReasonId}>{statusMessage}</span>
+        </SqlFixNotice>
+        {!showEntryReason && entryCommands && (
           <AgentActionGroup align="start">{entryCommands}</AgentActionGroup>
-        ) : null}
+        )}
       </div>
       <AgentDialog onOpenChange={setOpen} open={open}>
         <AgentDialogContent
@@ -502,15 +517,13 @@ export function AgentSqlFixReviewAction({
             />
           </div>
           <div className="flex min-w-0 flex-col gap-4 p-6">
-            {status !== "ready" && (
-              <Alert
-                id={dialogReasonId}
-                variant={statusVariant}
-                role={inProgress ? "status" : "alert"}
-              >
-                {statusMessage}
-              </Alert>
-            )}
+            <SqlFixNotice
+              visible={status !== "ready"}
+              id={dialogReasonId}
+              variant={statusVariant}
+            >
+              {statusMessage}
+            </SqlFixNotice>
             {draft && (
               <div className="min-w-0">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-control">

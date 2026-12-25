@@ -336,7 +336,7 @@ for (const width of [390, 1440]) {
       await agent.getByRole("button", { name: "Send", exact: true }).click();
       await expect.poll(() => provider.calls).toBe(2);
       await expect(response.getByText(busyMessage, { exact: true })).toBeVisible();
-      const alertStyle = await statusAlertStyle(response.getByRole("status"));
+      const alertStyle = await statusAlertStyle(response.getByRole("status").getByRole("note"));
       expect(alertStyle).toMatchObject({ borderWidth: "1px", padding: "12px 16px", fontSize: "14px", iconWidth: "20px", iconHeight: "20px" });
       await expect(review).toBeDisabled();
       await expectAgentResponseActionAlignment(review);
@@ -395,7 +395,7 @@ for (const width of [390, 1440]) {
       await peerAgent.getByRole("button", { name: "Send", exact: true }).click();
       await expect.poll(() => provider.calls).toBe(3);
       await expect(dialog.getByRole("status")).toHaveText(busyMessage);
-      expect(await statusAlertStyle(dialog.getByRole("status"))).toEqual(alertStyle);
+      expect(await statusAlertStyle(dialog.getByRole("status").getByRole("note"))).toEqual(alertStyle);
       await expect(dialog.getByRole("button", {
         name: "Apply to draft", exact: true,
       })).toHaveCount(0);
@@ -418,7 +418,7 @@ for (const width of [390, 1440]) {
       await expect(peerAgent.getByText(
         "The second-tab diagnostic finished without changing SQL.", { exact: true }
       )).toBeVisible();
-      await expect(dialog.getByRole("status")).toHaveCount(0);
+      await expect(dialog.getByRole("status")).toBeEmpty();
       await expect(dialog.getByRole("alert")).toHaveCount(0);
       await expect(dialog.getByRole("button", {
         name: "Apply to draft", exact: true,
