@@ -1,6 +1,6 @@
 # MCP access policy — show what a mode allows
 
-Status: accepted · 2026-09-10 · revised 2026-11-24 for BYT-10597 (D1, D2, D4, D6, D10, D14, D15) · revised again 2026-11-25 for BYT-10597: categories (D16), the rows regrouped by them (D15, D14), the bound and audit lines (D4, D10), the ✕ mark (D6) and the floor row; the second revision's frontend is implemented · revised 2026-12-23 with [mcp-wider-read-write.md](mcp-wider-read-write.md): 22 rows in three groups (D1, D10, D14, D15), more methods served
+Status: accepted · 2026-09-10 · revised 2026-11-24 for BYT-10597 (D1, D2, D4, D6, D10, D14, D15) · revised again 2026-11-25 for BYT-10597: categories (D16), the rows regrouped by them (D15, D14), the bound and audit lines (D4, D10), the ✕ mark (D6) and the floor row; the second revision's frontend is implemented · revised 2026-12-23 with [mcp-wider-read-write.md](mcp-wider-read-write.md): 23 rows in three groups (D1, D10, D14, D15), more methods served
 
 The MCP settings page offers three modes (Disabled, Read-only, Read-write) and describes each in
 one sentence. Since [#21324](https://github.com/bytebase/bytebase/pull/21324) removed the per-mode
@@ -69,7 +69,7 @@ What follows from it:
 
 ## The rows
 
-Twenty-three rows: 22 capability rows, five read and 17 write, and one that no mode
+Twenty-four rows: 23 capability rows, five read and 18 write, and one that no mode
 serves, called the floor below. Each has a category (D16) and a title, which is all the product
 shows, and a list of sub-items in plain words, which the MCP docs page publishes under the row's
 title (D2). A row that joins different things (D15) lists each part's sub-items under the part's
@@ -92,6 +92,7 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | Databases | write | Manage saved queries | Create, edit, move, star, share and delete saved queries, where the user may in the console | 6 WRITE methods: `CreateSavedQuery`, `UpdateSavedQuery`, `UpdateSavedQueryStar`, `MoveMySavedQueries`, `DeleteSavedQuery`, `SetSavedQueryPolicy` |
 | Changes and access | write | Propose and roll out database changes | *Propose:* Create sheets · Create and edit plans and issues · Run plan checks and reviews · Check again whether an issue needs approval · Create, delete and restore releases · Create and delete revisions · Generate schema diffs. The project's approval policy decides whether a change needs approval · *Roll out:* Create a rollout · Run, skip or cancel its tasks, under the project's approval policy | 27 WRITE methods. Propose: 23 WRITE methods: sheet, plan, issue, release and revision writes, `RequestIssue`, `RunReview`, `RetryIssueApproval`, `DiffSchema`, `DiffMetadata`. Roll out: 4 WRITE methods: `CreateRollout`, `BatchRunTasks`, `BatchSkipTasks`, `BatchCancelTaskRuns` |
 | Changes and access | write | Approve or reject issues | Each decision is confirmed in the user's MCP client before it is made · Role requests too: the form shows the role, the person and the scope · The approval rules and the project's self-approval setting apply, as in the console | 2 WRITE methods: `ApproveIssue`, `RejectIssue`, served only through the `decide_issue` tool |
+| Changes and access | write | Request project roles | Ask for a role in a project, for yourself or another user, where the project allows role requests · The role is given once the request is approved; a request that needs no one's approval is given at once, after the user confirms it | Not a method of its own: `CreateIssue` for a role request, and `RetryIssueApproval` on one |
 | Changes and access | write | Manage data access: access grants and masking exemptions | *Access grants:* Ask for a time-boxed grant to run a specific statement, optionally with results unmasked or exported; the statement must be a read as far as the engine can check it · The grant starts once it is approved; a request that needs no one's approval starts at once, after the user confirms it · A grant applies only where the project allows access grants · Revoke an active grant, and make a revoked one active again · *Masking exemptions:* Exempt one member from masking for a database, a schema, a table or a column, or for every database in a project, with an optional expiry · Each exemption and each removal is confirmed in the user's MCP client before it is made · Exempted data shows unmasked in query and export results | 3 WRITE methods, and the policy methods for one type. Access grants: `AccessGrantService/CreateAccessGrant`, `RevokeAccessGrant` and `ActivateAccessGrant`. Masking exemptions: the `OrgPolicyService` writes for `MASKING_EXEMPTION`, each confirmed first: `grant_masking_exemption` and `revoke_masking_exemption` change one member, `administer_workspace` the whole policy |
 | Workspace | write | Manage instances | Add, edit, sync, deactivate, delete and restore instances of every engine · Add, change and remove their data sources | 14 WRITE methods |
 | Workspace | write | Manage databases and database groups | Sync databases · Move a database to another project · Change its environment and labels · Create, edit and delete database groups | 7 WRITE methods |
@@ -237,14 +238,14 @@ confirmation, so `call_api` is refused. The workflow then decides as it does for
 step's role, and the project's self-approval and last-editor settings. Bytebase records the decision
 as confirmed in the client, not as proof that a person clicked: a hook in the user's own client can answer the form, and
 that is the user's choice. Activating an access grant directly asks too, and so does re-checking an
-access request when that would grant it at once. Whether MCP-originated rollouts should require approval regardless of the project
+access or role request when that would grant it at once. Whether MCP-originated rollouts should require approval regardless of the project
 flag is a product question, not one this doc decides.
 
-An access request that no one would have to approve is active at once, so filing one asks the user
-first, and the form says that it is granted at once (`confirmUnattendedAccess` in
-`backend/api/v1/access_grant_service.go`). The finding is saved on the request's issue at creation,
-so an approval-rule edit afterwards cannot change it. Filing or retrying a role request over MCP
-stays refused ([mcp-wider-read-write.md](mcp-wider-read-write.md), decision 39).
+An access or role request that no one would have to approve is granted at once, so filing one asks
+the user first, and the form says that it will be granted without approval
+(`confirmUnattendedAccess` in `backend/api/v1/access_grant_service.go`, `confirmUnattendedRole` in
+`backend/api/v1/role_grant_request.go`). The finding is saved on the request's issue at creation, so
+an approval-rule edit afterwards cannot change it.
 
 The DML and DDL row states its confirmation with a condition, because it works unlike the confirmed
 tools: `query_database` asks before a query that may write only in a client that can show the form,
@@ -315,9 +316,9 @@ asked to run, which is SQL another person wrote.
 
 The verb names the row's effect on the customer's databases. *Read*: none. *Propose*: none until it
 is approved. *Request*: none until it is approved, or at once, after the user confirms it, when no
-rule names an approver; then access to one statement's results, unmasked or exported if asked for. *Approve*: none directly; the issue proceeds: a change rolls out
-as the project's rollout policy allows, and an access or role request takes effect. Filing a role
-request stays in the console. *Grant*: direct and standing: an exempted member sees the covered data unmasked in
+rule names an approver; then access to one statement's results, unmasked or exported if asked for, or
+a role in a project. *Approve*: none directly; the issue proceeds: a change rolls out
+as the project's rollout policy allows, and an access or role request takes effect. *Grant*: direct and standing: an exempted member sees the covered data unmasked in
 query and export results until the exemption ends or is revoked. *Run* and *Roll out*: direct. *Export*: data leaves the product.
 *Manage*: create, edit and delete one kind of object, or set one kind of rule. It says nothing of a
 data path, so its object has to: the policies rows name masking and approval rules, because those
@@ -562,7 +563,7 @@ a user who does not trust the agent with a setting changes it in the console.
 under Database access, Changes and approvals, and Workspace administration, which holds D16's
 Workspace and Policies. Each heading is 14px medium over the 14px rows, never smaller, and counts what
 the mode allows, a row keeps its place in every mode and only its mark changes, and the row no mode
-serves is last, under "Never allowed over MCP". Until then there were two groups, "This policy allows" and "This policy does not allow". With 22 rows, that
+serves is last, under "Never allowed over MCP". Until then there were two groups, "This policy allows" and "This policy does not allow". With so many rows, that
 made an admin find one subject in two long lists, and moved rows when the mode changed.
 
 The first version drew one list of all sixteen rows with "Read-only stops here" and "Read-write
@@ -585,7 +586,8 @@ has to name the effect in its object (the verb rule).
 
 Rows that stay alone: running DML and DDL, which an admin chooses or refuses Read-write over, since
 it runs outside any review; exporting, where data leaves Bytebase; approving and rejecting issues,
-a decision on one case that is apart from the rules behind it (D16); saved queries; and custom roles. The table keeps every part apart, so a custom policy that
+a decision on one case that is apart from the rules behind it (D16); saved queries; requesting a
+project role, which people who may not give one can do; and custom roles. The table keeps every part apart, so a custom policy that
 needs one as its own switch can split a row again, and "Keeping the rows true" applies to each part
 unchanged.
 

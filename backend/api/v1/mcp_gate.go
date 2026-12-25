@@ -295,19 +295,14 @@ func refuseGrantIssueCreation(_ context.Context, msg any) (string, string) {
 // type is left to buildIssueMessage, which rejects it as invalid.
 func grantIssueRefusal(issueType v1pb.Issue_Type) (reason, wayOut string) {
 	switch issueType {
-	case v1pb.Issue_DATABASE_CHANGE, v1pb.Issue_TYPE_UNSPECIFIED:
+	case v1pb.Issue_DATABASE_CHANGE, v1pb.Issue_ROLE_GRANT, v1pb.Issue_TYPE_UNSPECIFIED:
 		return "", ""
 	case v1pb.Issue_ACCESS_GRANT:
 		reason = fmt.Sprintf("an ACCESS_GRANT issue is filed by %s, not created directly",
 			v1connect.AccessGrantServiceCreateAccessGrantProcedure)
 		return reason, "Request the access with the request_access_grant tool instead"
-	case v1pb.Issue_ROLE_GRANT:
-		reason = "a ROLE_GRANT issue grants a project role once approved, and MCP sessions do not file role requests, " +
-			"whatever the approval rules say"
-		return reason, "To run a read-only statement, request an access grant with the request_access_grant tool; " +
-			"to get a role, request it signed in to the Bytebase console"
 	default:
-		return fmt.Sprintf("MCP sessions create DATABASE_CHANGE issues only, not %v", issueType), mcpConsoleWayOut
+		return fmt.Sprintf("MCP sessions create DATABASE_CHANGE and ROLE_GRANT issues only, not %v", issueType), mcpConsoleWayOut
 	}
 }
 

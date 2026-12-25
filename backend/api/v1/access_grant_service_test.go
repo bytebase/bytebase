@@ -342,11 +342,11 @@ func TestMCPAsksBeforeUnattendedAccess(t *testing.T) {
 	for name, approval := range map[string]*storepb.IssuePayloadApproval{"no rule": noTemplate, "a rule that names no approver": noApprover} {
 		err := confirmUnattendedAccess(mcpSessionContext(), procedure, request, approval, grant)
 		change := changeToConfirm(t, err)
-		require.Equal(t, "Grant yourself access with no approval", change.Title, name)
+		require.Equal(t, "Request unmasked access", change.Title, name)
 		require.Equal(t, []auth.MCPAction{auth.MCPActionManageDataAccess}, change.Actions, name)
 		require.Equal(t, []auth.MCPFact{
+			{Text: "It will be granted without approval. It ends after 4 hours.", Leads: true},
 			{Text: `On "instances/prod/databases/app", "instances/prod/databases/orders"`, Leads: true},
-			{Text: "Unmasked: yes. Export: no. Ends: 4 hours after it is granted.", Leads: true},
 			{Text: `Schema: "public"`},
 			{Text: `Query: "SELECT 1"`},
 		}, change.Facts, name)
@@ -457,7 +457,8 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 		require.NoError(t, err)
 	}
 	setRules()
-	service := &IssueService{store: stores, licenseService: newEnterpriseLicenseService(ctx, t, stores)}
+	service := newIssueServiceForTest(t, stores)
+	service.licenseService = newEnterpriseLicenseService(ctx, t, stores)
 
 	grant, err := stores.CreateAccessGrant(ctx, &store.AccessGrantMessage{
 		ProjectID: "project-a", Creator: "alice@example.com", Status: storepb.AccessGrant_PENDING,
@@ -475,14 +476,39 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
 	mcpCtx = context.WithValue(mcpCtx, common.UserContextKey, &store.UserMessage{Email: "alice@example.com"})
 
-	_, err = service.RetryIssueApproval(mcpCtx, unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/alice@example.com"}}))
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-	require.ErrorContains(t, err, "may not retry the approval of a role request")
+	// The request is stored without the end its duration sets, as before the
+	// server limited conditions.
+	roleRequest := unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{
+		Role: "roles/projectOwner", User: "users/alice@example.com", Expiration: durationpb.New(time.Hour),
+	}})
+	_, roleIssueUID, err := common.GetProjectIDIssueUID(roleRequest.Name)
+	require.NoError(t, err)
+	getRoleIssue := func() *store.IssueMessage {
+		issue, err := stores.GetIssue(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}, UID: &roleIssueUID})
+		require.NoError(t, err)
+		return issue
+	}
+	_, err = service.RetryIssueApproval(mcpCtx, roleRequest)
+	roleChange := changeToConfirm(t, err)
+	require.Equal(t, `Request role "projectOwner" in project "project-a"`, roleChange.Title)
+	require.Equal(t, []auth.MCPAction{auth.MCPActionRequestProjectRoles}, roleChange.Actions)
+	ends := getRoleIssue().CreatedAt.Add(time.Hour).UTC().Format("2006-01-02 15:04 MST")
+	require.Contains(t, roleChange.Facts, auth.MCPFact{Text: fmt.Sprintf("It will be granted without approval. It ends %s.", ends), Leads: true})
+	require.False(t, getRoleIssue().Payload.GetApproval().GetApprovalFindingDone())
+	_, err = service.RetryIssueApproval(auth.WithMCPConfirmedDecision(mcpCtx, auth.MCPConfirmedDecision{
+		Procedure: v1connect.IssueServiceRetryIssueApprovalProcedure, Request: auth.MCPRequestDigest(roleRequest), Actions: roleChange.Actions, Digest: roleChange.Digest,
+	}), roleRequest)
+	require.NoError(t, err)
+	require.Equal(t, storepb.Issue_DONE, getRoleIssue().Status)
+	policy, err := stores.GetProjectIamPolicy(ctx, "default", "project-a")
+	require.NoError(t, err)
+	require.Len(t, policy.Policy.GetBindings(), 1)
+	require.Equal(t, []string{"users/alice@example.com"}, policy.Policy.GetBindings()[0].Members)
 
 	request := unfinished(storepb.Issue_ACCESS_GRANT, &storepb.Issue{AccessGrantId: grant.ID})
 	_, err = service.RetryIssueApproval(mcpCtx, request)
 	change := changeToConfirm(t, err)
-	require.Equal(t, "Grant yourself access with no approval", change.Title)
+	require.Equal(t, "Request access", change.Title)
 	require.Contains(t, change.Facts, auth.MCPFact{Text: `On "instances/prod/databases/app"`, Leads: true})
 	stored, err := stores.GetAccessGrant(ctx, &store.FindAccessGrantMessage{ID: &grant.ID})
 	require.NoError(t, err)

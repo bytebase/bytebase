@@ -744,13 +744,13 @@ describe("OAuth2ConsentPage", () => {
 
   test("picking Read only posts it, and the count and caution follow", async () => {
     const { container, unmount } = await renderConsent(4);
-    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":22}');
+    expect(container.textContent).toContain('oauth2.consent.mcp.full-list-all:{"total":23}');
     expect(container.textContent).toContain("oauth2.consent.mcp.write-caution");
 
     pick(container, READ_ONLY);
     expect(postedScope(container)).toBe("mcp:read-only");
     expect(container.textContent).toContain(
-      'oauth2.consent.mcp.full-list-some:{"count":5,"total":22}'
+      'oauth2.consent.mcp.full-list-some:{"count":5,"total":23}'
     );
     expect(container.textContent).not.toContain("oauth2.consent.mcp.write-caution");
 
@@ -794,7 +794,7 @@ describe("OAuth2ConsentPage", () => {
     ]);
 
     pick(container, READ_WRITE);
-    expect(marks()).toBe(22);
+    expect(marks()).toBe(23);
     unmount();
   });
 

@@ -13,6 +13,7 @@ import (
 	"github.com/google/cel-go/cel"
 	celtypes "github.com/google/cel-go/common/types"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
@@ -931,6 +932,25 @@ func EvaluateAccessGrantApproval(ctx context.Context, stores *store.Store, proje
 		return nil, storepb.RiskLevel_RISK_LEVEL_UNSPECIFIED, errors.Wrapf(err, "failed to get approval template for source: %v", storepb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS)
 	}
 	return finding, calculateRiskLevelFromCELVars(celVarsList), nil
+}
+
+// EvaluateRoleGrantApproval decides what a role request needs, before or after
+// the issue that carries it is saved. It changes neither the issue nor the store.
+func EvaluateRoleGrantApproval(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, project *store.ProjectMessage, issue *store.IssueMessage) (*storepb.IssuePayloadApproval, storepb.RiskLevel, error) {
+	approvalSetting, err := stores.GetWorkspaceApprovalSetting(ctx, project.Workspace)
+	if err != nil {
+		return nil, storepb.RiskLevel_RISK_LEVEL_UNSPECIFIED, errors.Wrap(err, "failed to get workspace approval setting")
+	}
+	evaluated := *issue
+	evaluated.Payload = proto.CloneOf(issue.Payload)
+	evaluated.Payload.Approval = nil
+	if err := evaluateApprovalTemplateForIssue(ctx, stores, licenseService, &evaluated, project, approvalSetting); err != nil {
+		return nil, storepb.RiskLevel_RISK_LEVEL_UNSPECIFIED, err
+	}
+	if !evaluated.Payload.GetApproval().GetApprovalFindingDone() {
+		return nil, storepb.RiskLevel_RISK_LEVEL_UNSPECIFIED, errors.New("the approval rules did not settle this role request")
+	}
+	return evaluated.Payload.Approval, evaluated.Payload.RiskLevel, nil
 }
 
 // buildCELVariablesForAccessGrantPayload emits one CEL variable map per target

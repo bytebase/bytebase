@@ -34,6 +34,7 @@ const (
 	mcpRowSavedQueries      mcpRow = "saved-queries"
 	mcpRowPropose           mcpRow = "propose"
 	mcpRowApprove           mcpRow = "approve"
+	mcpRowRequestRoles      mcpRow = "request-roles"
 	mcpRowDataAccess        mcpRow = "data-access"
 	mcpRowInstances         mcpRow = "instances"
 	mcpRowDatabases         mcpRow = "databases"
@@ -119,6 +120,7 @@ var (
 	rollOutChanges         = mcpRequestKind{mcpRowPropose, auth.MCPActionRollOutChanges}
 	runStatements          = mcpRequestKind{mcpRowRunStatements, auth.MCPActionRunDMLDDL}
 	grantAccessWithoutRule = manageDataAccess
+	grantRoleWithoutRule   = mcpRequestKind{mcpRowRequestRoles, auth.MCPActionRequestProjectRoles}
 )
 
 type mcpKindsOf func(msg any) mcpRequestKinds
@@ -287,14 +289,14 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.PlanServiceUpdatePlanProcedure:               inRow(mcpRowPropose),
 	v1connect.PlanServiceRunPlanChecksProcedure:            inRow(mcpRowPropose),
 	v1connect.PlanServiceCancelPlanCheckRunProcedure:       inRow(mcpRowPropose),
-	v1connect.IssueServiceCreateIssueProcedure:             inRow(mcpRowPropose),
-	v1connect.IssueServiceUpdateIssueProcedure:             inRow(mcpRowPropose),
+	v1connect.IssueServiceCreateIssueProcedure:             settledLater(mcpRowPropose, grantRoleWithoutRule),
+	v1connect.IssueServiceUpdateIssueProcedure:             settledLater(mcpRowPropose, grantRoleWithoutRule),
 	v1connect.IssueServiceCreateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceUpdateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: inRow(mcpRowPropose),
 	v1connect.IssueServiceRequestIssueProcedure:            inRow(mcpRowPropose),
 	v1connect.IssueServiceRunReviewProcedure:               inRow(mcpRowPropose),
-	v1connect.IssueServiceRetryIssueApprovalProcedure:      settledLater(mcpRowPropose, grantAccessWithoutRule),
+	v1connect.IssueServiceRetryIssueApprovalProcedure:      settledLater(mcpRowPropose, grantAccessWithoutRule, grantRoleWithoutRule),
 	v1connect.ReleaseServiceCreateReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceUpdateReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceDeleteReleaseProcedure:         inRow(mcpRowPropose),

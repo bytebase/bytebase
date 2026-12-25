@@ -229,6 +229,10 @@ func endpointNote(ep *EndpointInfo) string {
 	case v1connect.InstanceServiceUpdateInstanceProcedure, v1connect.InstanceServiceBatchUpdateInstancesProcedure:
 		return "Changing only the title, external link, sync interval or labels runs at once. For anything else, use the administer_workspace tool, " +
 			"which asks the user to confirm first. Change data sources with AddDataSource, UpdateDataSource and RemoveDataSource."
+	case v1connect.IssueServiceCreateIssueProcedure:
+		return "To request a project role, send type ROLE_GRANT and roleGrant with role (\"roles/{role}\"), user (\"users/{email}\") and, for a role that ends, " +
+			"expiration in seconds, such as \"604800s\". Do not add roles to a project's IAM policy to answer a request for access. When no one has to approve " +
+			"the request, the role is given at once, so call_api is refused: send it through the administer_workspace tool, which asks the user to confirm first."
 	case v1connect.IssueServiceApproveIssueProcedure, v1connect.IssueServiceRejectIssueProcedure:
 		return "Use the decide_issue tool, which asks the user to confirm first; call_api is refused."
 	case v1connect.SettingServiceGetSettingProcedure:

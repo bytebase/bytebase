@@ -298,8 +298,23 @@ func confirmUnattendedAccess(ctx context.Context, procedure string, request prot
 		return nil
 	}
 	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}}}
-	b.title("Grant access", "Grant yourself access with no approval")
-	b.accessGrant(grant, "")
+	what := "access"
+	if grant.GetUnmask() {
+		what = "unmasked access"
+	}
+	if grant.GetExport() {
+		what += " with export"
+	}
+	b.title("Request access", "Request %s", what)
+	ends := mcpNeverEnds
+	if grant.GetExpireTime() != nil {
+		ends = mcpEndsAt(grant.GetExpireTime().AsTime())
+	} else if grant.GetTtl() != nil {
+		ends = mcpEndsAfter(grant.GetTtl().AsDuration())
+	}
+	b.lead("%s %s", mcpGrantedWithoutApproval, ends)
+	b.accessTargets(grant, "")
+	b.accessQuery(grant)
 	_, err = confirmMCPChange(ctx, procedure, request, b.change, nil)
 	return err
 }

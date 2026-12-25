@@ -220,6 +220,9 @@ type MCPFact struct {
 	Items []string `json:"items,omitempty"`
 	// MayCut lets a form with no room for every item say how many more there are.
 	MayCut bool `json:"mayCut,omitempty"`
+	// Minor lets a form with no room for it in the message leave out that it is
+	// under the choice: a label, or a limit on what the change gives.
+	Minor bool `json:"minor,omitempty"`
 }
 
 // Line is the fact with every item.

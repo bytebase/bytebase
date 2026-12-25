@@ -678,17 +678,17 @@ func TestDecideIssueDescribesARoleRequest(t *testing.T) {
 		"with an end that does not always apply": {
 			`resource.environment_id == "dev" || request.time < timestamp("2026-12-31T00:00:00Z")`,
 			`Condition: "resource.environment_id == \"dev\" || request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
-			"Ends: as its condition says.",
+			"Ends: see its condition.",
 		},
 		"with an end it denies": {
 			`(request.time < timestamp("2026-12-31T00:00:00Z")) == false`,
 			`Condition: "(request.time < timestamp(\"2026-12-31T00:00:00Z\")) == false"`,
-			"Ends: as its condition says.",
+			"Ends: see its condition.",
 		},
 		"with an end in a name": {
 			`resource.database_name == 'request.time < timestamp("2026-12-31T00:00:00Z")'`,
 			`Condition: "resource.database_name == 'request.time < timestamp(\"2026-12-31T00:00:00Z\")'"`,
-			"Ends: as its condition says.",
+			"Ends: see its condition.",
 		},
 		"with an end among other terms": {
 			`(resource.environment_id == "dev" || resource.environment_id == "test") && request.time < timestamp("2026-12-31T00:00:00Z")`,
@@ -703,7 +703,7 @@ func TestDecideIssueDescribesARoleRequest(t *testing.T) {
 		"with an end of its own after the one the server adds": {
 			"(request.time < timestamp(\"2027-06-30T00:00:00Z\")\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")",
 			`Condition: "(request.time < timestamp(\"2027-06-30T00:00:00Z\")\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
-			"Ends: as its condition says.",
+			"Ends: see its condition.",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

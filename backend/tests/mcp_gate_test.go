@@ -120,39 +120,47 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	})
 	defer session.Close()
 
-	grant := callAPIOnSession(ctx, t, session, "IssueService/CreateIssue", map[string]any{
-		"parent": projectName,
-		"issue": map[string]any{
-			"type":  "ROLE_GRANT",
-			"title": "grant me project owner",
-			"roleGrant": map[string]any{
-				"role": "roles/projectOwner",
-				"user": "users/demo@example.com",
-			},
-		},
-	})
-	a.Equal(http.StatusForbidden, grant.Status)
-	a.Contains(grant.Error, "ROLE_GRANT", "the denial must name the issue type it refused")
-	a.Contains(grant.Error, "whatever the approval rules say", "the denial must not read as if an approval rule would lift it")
-	a.Contains(grant.Error, "request_access_grant", "the denial must name the way to run a statement")
+	roleRequest := func(title string) map[string]any {
+		return map[string]any{
+			"type": "ROLE_GRANT", "title": title,
+			"roleGrant": map[string]any{"role": "roles/sqlEditorUser", "user": "users/demo@example.com", "expiration": "86400s"},
+		}
+	}
+	off := callAPIOnSession(ctx, t, session, "IssueService/CreateIssue", map[string]any{"parent": projectName, "issue": roleRequest("before the project allows it")})
+	a.Contains(off.Error, "role requests are off")
+	a.NoError(ctl.allowRequestRole(ctx, projectName))
+	upsertIssue := roleRequest("grant me a role in an update")
+	upsertIssue["name"] = projectName + "/issues/999999"
+	roleRequests := func() []*v1pb.Issue {
+		list, err := ctl.issueServiceClient.ListIssues(ctx, &v1pb.ListIssuesRequest{Parent: projectName, Filter: `type == "ROLE_GRANT"`})
+		a.NoError(err)
+		return list.Issues
+	}
+	defaultRules := snapshotWorkspaceApproval(ctx, t, ctl)
+	writeWorkspaceApproval(ctx, t, ctl, &v1pb.WorkspaceApprovalSetting{})
+	for i, tc := range []struct {
+		operation string
+		body      map[string]any
+	}{
+		{"IssueService/CreateIssue", map[string]any{"parent": projectName, "issue": roleRequest("grant me a role")}},
+		{"IssueService/UpdateIssue", map[string]any{"issue": upsertIssue, "updateMask": "title", "allowMissing": true}},
+	} {
+		refused := callAPIOnSession(ctx, t, session, tc.operation, tc.body)
+		a.Equal(http.StatusBadRequest, refused.Status, tc.operation)
+		a.Contains(refused.Error, "administer_workspace", tc.operation)
+		a.Len(roleRequests(), i, "%s: a refused request leaves no issue", tc.operation)
 
-	upsert := callAPIOnSession(ctx, t, session, "IssueService/UpdateIssue", map[string]any{
-		"issue": map[string]any{
-			"name":  projectName + "/issues/999999",
-			"title": "grant me project owner",
-			"type":  "ROLE_GRANT",
-			"roleGrant": map[string]any{
-				"role": "roles/projectOwner",
-				"user": "users/demo@example.com",
-			},
-		},
-		"updateMask":   "title",
-		"allowMissing": true,
-	})
-	a.Equal(http.StatusForbidden, upsert.Status,
-		"allow_missing on a missing issue is a creation, and the guard must reach it: %s", upsert.Error)
-	a.Contains(upsert.Error, "may not create this issue")
-	a.Contains(upsert.Error, "ROLE_GRANT", "the denial must name the issue type it refused")
+		failed, granted := callToolOnSession(ctx, t, session, "administer_workspace", map[string]any{"operationId": tc.operation, "body": tc.body})
+		a.False(failed, granted)
+		a.Equal("Request role \"sqlEditorUser\" in project \"mcp-grant-issue\", as demo@example.com?\n"+
+			"It will be granted without approval. It ends after 1 day.\n"+
+			"SQL Editor lets them change data without approval in any environment.\n"+
+			"2 more changes are listed under the choice.", shown.Load(), tc.operation)
+		filed := roleRequests()
+		a.Len(filed, i+1, tc.operation)
+		a.Equal(v1pb.IssueStatus_DONE, filed[0].Status, tc.operation)
+	}
+	writeWorkspaceApproval(ctx, t, ctl, defaultRules)
 
 	// The same upsert for the type an agent is allowed to create reaches the
 	// handler, which then asks for the plan it has no way to do without. The
@@ -310,7 +318,7 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 	approved, err := ctl.accessGrantServiceClient.GetAccessGrant(ctx, &v1pb.GetAccessGrantRequest{Name: pending.Name})
 	a.NoError(err)
 	a.Equal(v1pb.AccessGrant_ACTIVE, approved.Status)
-	a.Equal(int32(3), asked.Load(), "turning just-in-time access on and each decision ask the user once")
+	a.Equal(int32(5), asked.Load(), "each role request, turning just-in-time access on and each decision ask the user once")
 
 	// Once the work is done, the session revokes the grant it was given.
 	revoked := callAPIOnSession(ctx, t, session, "AccessGrantService/RevokeAccessGrant", map[string]any{"name": pending.Name})
@@ -374,9 +382,9 @@ func TestMCPGrantIssuesAndAccessRequests(t *testing.T) {
 			"database": target, "statement": "SELECT 1", "reason": "the agent needs one read", "durationHours": 2,
 		})
 		a.False(failed, granted)
-		a.Contains(shown.Load(), "Grant yourself access with no approval", tc.name)
+		a.Contains(shown.Load(), "Request access, as demo@example.com?\nIt will be granted without approval. It ends after 2 hours.", tc.name)
 		a.Contains(shown.Load(), target, tc.name)
-		a.Contains(shown.Load(), "Unmasked: no. Export: no. Ends: 2 hours after it is granted.", tc.name)
+		a.Contains(shown.Load(), "SELECT 1", tc.name)
 		a.Contains(granted, "It applies now", tc.name)
 		grantsGranted, _ := rowCounts()
 		a.Equal(grantsAfter+2, grantsGranted, "%s: the confirmed request is filed, beside the console's", tc.name)

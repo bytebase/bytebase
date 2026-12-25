@@ -29,7 +29,9 @@ type accessGrantMock struct {
 	// project is the project GetDatabase reports.
 	project string
 	// readStatus and readRefusal, when set, are how GetDatabase is refused.
-	readStatus  int
+	readStatus int
+	// active reports the grant as in force, as when no one has to approve it.
+	active      bool
 	readRefusal map[string]any
 	// refusalStatus and refusal, when set, are how the request is refused.
 	refusalStatus int
@@ -70,7 +72,11 @@ func (m *accessGrantMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(m.refusal)
 			return
 		}
-		reply(map[string]any{"name": "projects/hr/accessGrants/g1", "status": "PENDING", "issue": "projects/hr/issues/7"})
+		status := "PENDING"
+		if m.active {
+			status = "ACTIVE"
+		}
+		reply(map[string]any{"name": "projects/hr/accessGrants/g1", "status": status, "issue": "projects/hr/issues/7"})
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -155,10 +161,10 @@ func TestRequestAccessGrantFilesTheRequest(t *testing.T) {
 		"A person approves it in Bytebase before it takes effect.\n"+
 		"Issue: https://bb.example.com/projects/hr/issues/7\n"+
 		`Once it is approved, pass the statement unchanged, with the same schema and container, to call_api(operationId="SQLService/Export") to export the results, or to query_database to read up to 1000 rows.`, resultText(t, res))
-	output, err := json.Marshal(res.StructuredContent)
-	require.NoError(t, err)
-	require.JSONEq(t, `{"accessGrant":"projects/hr/accessGrants/g1","issue":"projects/hr/issues/7",
-		"durationHours":4,"link":"https://bb.example.com/projects/hr/issues/7"}`, string(output))
+	require.Equal(t, map[string]any{
+		"message": resultText(t, res), "accessGrant": "projects/hr/accessGrants/g1", "issue": "projects/hr/issues/7",
+		"durationHours": json.Number("4"), "link": "https://bb.example.com/projects/hr/issues/7",
+	}, res.StructuredContent)
 	require.Equal(t, []string{"ws-test projects/hr/issues/7"}, mock.checked(), "the filed issue's approval flow is checked in the session's workspace")
 }
 
@@ -198,8 +204,23 @@ func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {
 			})
 			require.False(t, res.IsError, resultText(t, res))
 			require.Equal(t, tt.want, resultText(t, res))
+			output, ok := res.StructuredContent.(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, tt.want, output["message"])
 		})
 	}
+}
+
+func TestRequestAccessGrantSaysWhenItAppliesAtOnce(t *testing.T) {
+	session := connectToAccessGrantServer(t, &accessGrantMock{project: "projects/hr", active: true})
+	res := callRequestAccessGrant(t, session, map[string]any{
+		"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "a look", "durationHours": 4,
+	})
+	require.False(t, res.IsError, resultText(t, res))
+	output, ok := res.StructuredContent.(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, resultText(t, res), output["message"])
+	require.Contains(t, output["message"], "It applies now, since no approval rule sends it to a person.")
 }
 
 func TestRequestAccessGrantKeepsItsResultWhenTheApprovalCheckFails(t *testing.T) {

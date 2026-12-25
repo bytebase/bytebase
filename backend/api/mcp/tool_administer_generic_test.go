@@ -543,6 +543,39 @@ func TestAdministerWorkspaceSaysABatchMayHaveChangedInPart(t *testing.T) {
 	require.Equal(t, 1, revisions)
 }
 
+func TestChangeFormMinorFacts(t *testing.T) {
+	const (
+		oneRow  = `Request role "sqlEditorUser" in project "hr"`
+		twoRows = `Request role "sqlEditorUser" in project "customer-data-platform" for "bob@example.com"`
+		leads   = "\nIt will be granted without approval. It ends after 7 days.\nSQL Editor lets them change data without approval in any environment."
+	)
+	for name, tc := range map[string]struct {
+		title string
+		minor bool
+		want  string
+	}{
+		"counted when a line is free":     {oneRow, true, oneRow + "?" + leads + "\n2 more changes are listed under the choice."},
+		"left out when no line is free":   {twoRows, true, strings.Replace(twoRows, "for ", "for\n> ", 1) + "?" + leads},
+		"a fact that is not minor counts": {twoRows, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			form, err := changeForm(context.Background(), &auth.MCPChange{Title: tc.title, Facts: []auth.MCPFact{
+				{Text: "It will be granted without approval. It ends after 7 days.", Leads: true},
+				{Text: "SQL Editor lets them change data without approval in any environment.", Leads: true},
+				{Text: `Issue title: "a role for the migration"`, Minor: tc.minor},
+				{Text: `Issue description: "to load the archive tables before the release"`, Minor: tc.minor},
+			}})
+			if tc.want == "" {
+				require.ErrorContains(t, err, "no room to show everything")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, form.message)
+			require.Equal(t, "Issue title: \"a role for the migration\"\nIssue description: \"to load the archive tables before the release\"", form.description)
+		})
+	}
+}
+
 func TestAdministerWorkspaceWarnsAboutPeople(t *testing.T) {
 	const (
 		ownAccess = "You lose access to this workspace, and this connection stops."
@@ -611,6 +644,8 @@ func TestAdministerWorkspaceWarnsAboutPeople(t *testing.T) {
 		{"a role that changes data where no environment is set", "ProjectService/SetIamPolicy", give("roles/projectOwner", `resource.environment_id in ["", "test"]`), []string{`They can change data without approval in "test" or no environment.`}, nil},
 		{"a role that changes data only where no environment is set", "ProjectService/SetIamPolicy", give("roles/projectOwner", `resource.environment_id == ""`), []string{"They can change data without approval where no environment is set."}, nil},
 		{"a role that changes data in more environments than a line has room for", "ProjectService/SetIamPolicy", give("roles/projectOwner", `resource.environment_id != ""`), []string{editor + " in 3 environments."}, nil},
+		{"a role that changes data later", "ProjectService/SetIamPolicy", give("roles/projectOwner", `request.time > timestamp("2099-01-01T00:00:00Z")`), []string{editor + " in any environment."}, nil},
+		{"a role that changes data in one environment later", "ProjectService/SetIamPolicy", give("roles/projectOwner", `resource.environment_id == "test" && request.time >= timestamp('2099-01-01T00:00:00Z')`), []string{editor + ` in "test".`}, nil},
 		{"a role that has ended", "ProjectService/SetIamPolicy", give("roles/projectOwner", over), nil, []string{editor}},
 		{"a role that only reads", "ProjectService/SetIamPolicy", give("roles/reader", ""), nil, []string{editor, ownAccess}},
 		{"a workspace policy without the user", "WorkspaceService/SetIamPolicy", workspace("user:bob@example.com"), []string{ownAccess}, nil},

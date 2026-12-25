@@ -281,7 +281,8 @@ func shareRows(rows []string) []string {
 
 // changeForm states every fact in the message when they fit, then every fact
 // with the names it counts under the choice, which some clients cut. With no
-// room for that either, only the facts that lead stay in the message.
+// room for that either, only the facts that lead stay in the message, with the
+// number of the rest unless those are all minor and it does not fit.
 func changeForm(ctx context.Context, change *auth.MCPChange) (*adminForm, error) {
 	var all, heads, leads []formChange
 	var lists, under []auth.MCPFact
@@ -333,8 +334,13 @@ func changeForm(ctx context.Context, change *auth.MCPChange) (*adminForm, error)
 		more = countNoun(moved, "change") + " are listed under the choice."
 	default:
 	}
-	if form := listed(under, append(leads, formChange{text: more})...); form != nil {
+	if form := listed(under, append(slices.Clone(leads), formChange{text: more})...); form != nil {
 		return form, nil
+	}
+	if !slices.ContainsFunc(under, func(fact auth.MCPFact) bool { return !fact.Minor }) {
+		if form := listed(under, leads...); form != nil {
+			return form, nil
+		}
 	}
 	return nil, &toolError{
 		Code:       "CHANGE_TOO_LONG",

@@ -76,7 +76,7 @@ describe("MCPCapabilityLadder", () => {
       );
     const inGroups = [
       ["read-databases", "run-statements", "export", "saved-queries"],
-      ["read-changes", "propose", "approve", "data-access"],
+      ["read-changes", "propose", "approve", "request-roles", "data-access"],
       [
         "read-workspace",
         "read-audit-log",
@@ -128,7 +128,7 @@ describe("MCPCapabilityLadder", () => {
     const readWrite = renderIntoContainer(
       ladder({ mode: MCPSetting_Capability.READ_WRITE })
     );
-    expect(servedIds(readWrite.container)).toHaveLength(22);
+    expect(servedIds(readWrite.container)).toHaveLength(23);
     expect(readWrite.container.textContent).toContain(
       "settings.mcp.ladder.tier.write"
     );
@@ -159,7 +159,7 @@ describe("MCPCapabilityLadder", () => {
       [...container.querySelectorAll("h5")].map((node) => node.textContent)
     ).toEqual([
       "settings.mcp.ladder.group.databasessettings.mcp.ladder.count(1,4)",
-      "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,4)",
+      "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,5)",
       "settings.mcp.ladder.group.workspacesettings.mcp.ladder.count(3,14)",
       "settings.mcp.ladder.floor.title",
     ]);

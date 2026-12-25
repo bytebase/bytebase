@@ -10,6 +10,7 @@ const (
 	MCPActionRollOutChanges          MCPAction = "roll_out_changes"
 	MCPActionDecideChanges           MCPAction = "decide_changes"
 	MCPActionDecideAccessRequests    MCPAction = "decide_access_requests"
+	MCPActionRequestProjectRoles     MCPAction = "request_project_roles"
 	MCPActionManageDataAccess        MCPAction = "manage_data_access"
 	MCPActionManageInstances         MCPAction = "manage_instances"
 	MCPActionManageDatabases         MCPAction = "manage_databases"
@@ -33,6 +34,7 @@ var mcpActionLabels = []struct {
 	{MCPActionRollOutChanges, "Roll out database changes"},
 	{MCPActionDecideChanges, "Approve or reject database changes"},
 	{MCPActionDecideAccessRequests, "Approve or reject access and role requests"},
+	{MCPActionRequestProjectRoles, "Request project roles"},
 	{MCPActionManageDataAccess, "Manage data access"},
 	{MCPActionManageInstances, "Manage instances"},
 	{MCPActionManageDatabases, "Manage databases and database groups"},

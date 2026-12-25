@@ -1,7 +1,9 @@
 package v1
 
 import (
+	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -13,9 +15,12 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/utils"
 )
 
 // The condition of a role grant is the only thing that ends its access. The
@@ -26,6 +31,22 @@ import (
 // sends an end in milliseconds and the duration in whole seconds. The maximum
 // role expiration allows it too, or it would refuse an end kept here.
 const roleGrantEndTolerance = time.Second
+
+const (
+	mcpGrantedWithoutApproval = "It will be granted without approval."
+	mcpNeverEnds              = "It never ends."
+	// mcpMayNotEnd is for a condition whose end cannot be read from it, which may
+	// leave some of the access for good.
+	mcpMayNotEnd = "It may never end."
+)
+
+func mcpEndsAt(end time.Time) string {
+	return fmt.Sprintf("It ends %s.", end.UTC().Format("2006-01-02 15:04 MST"))
+}
+
+func mcpEndsAfter(d time.Duration) string {
+	return fmt.Sprintf("It ends after %s.", readableMCPDuration(d))
+}
 
 // The default project's settings cannot be changed, so its switch says nothing
 // about what a project owner wants.
@@ -114,6 +135,68 @@ func conditionEnd(expression string) (time.Time, bool, error) {
 	}
 	end, ok := exprEnd(ast.NativeRep().Expr())
 	return end, ok, nil
+}
+
+// confirmUnattendedRole asks the user before an MCP request for grant that no
+// person has to approve: the role is then given at once. ends says when it ends.
+func (s *IssueService) confirmUnattendedRole(ctx context.Context, procedure string, request proto.Message, approval *storepb.IssuePayloadApproval, issue *store.IssueMessage, condition *expr.Expr, ends string) error {
+	approved, err := utils.CheckApprovalApproved(approval)
+	if err != nil {
+		return connect.Errorf(connect.CodeInternal, "failed to check the approval finding: %v", err).WithCause(err)
+	}
+	if !approved {
+		if auth.IsMCPAnswered(ctx) {
+			return noLongerAsks()
+		}
+		return nil
+	}
+	grant := issue.Payload.GetRoleGrant()
+	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestProjectRoles}}}
+	b.title("Request role", "Request role %s in project %q", roleText(grant.GetRole()), issue.ProjectID)
+	email := strings.TrimPrefix(grant.GetUser(), common.UserNamePrefix)
+	if caller, ok := GetUserFromContext(ctx); !ok || caller.Email != email {
+		b.change.Title += fmt.Sprintf(" for %q", email)
+	}
+	b.lead("%s %s", mcpGrantedWithoutApproval, ends)
+	warning, err := s.iamManager.DataChangeWarning(ctx, common.GetWorkspaceIDFromContext(ctx), &iam.RoleGrant{Role: grant.GetRole(), Condition: condition.GetExpression()})
+	if err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	if warning != "" {
+		b.lead("%s", warning)
+	}
+	if ends == mcpMayNotEnd {
+		b.fact("Condition: %s", mcpConditionText(condition))
+	} else {
+		b.minor("Condition: %s", mcpConditionText(condition))
+	}
+	b.minor("Issue title: %q", issue.Title)
+	if issue.Description != "" {
+		b.minor("Issue description: %q", issue.Description)
+	}
+	if labels := issue.Payload.GetLabels(); len(labels) > 0 {
+		b.minor("Issue labels: %q", labels)
+	}
+	_, err = confirmMCPChange(ctx, procedure, request, b.change, nil)
+	return err
+}
+
+// roleEndText says when the access under a role's condition ends.
+func roleEndText(expression string) (string, error) {
+	if expression == "" {
+		return mcpNeverEnds, nil
+	}
+	end, ok, err := conditionEnd(expression)
+	switch {
+	case err != nil:
+		return "", err
+	case ok:
+		return mcpEndsAt(end), nil
+	case strings.Contains(expression, common.CELAttributeRequestTime):
+		return mcpMayNotEnd, nil
+	default:
+		return mcpNeverEnds, nil
+	}
 }
 
 func exprEnd(e celast.Expr) (time.Time, bool) {

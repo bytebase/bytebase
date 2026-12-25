@@ -495,7 +495,7 @@ func describeRoleGrant(project string, issue issueView) (lines []string, ends st
 	if end, ok := conditionEnd(condition); ok {
 		return lines, "Ends: " + end.UTC().Format("2006-01-02 15:04 MST") + "."
 	}
-	return lines, "Ends: as its condition says."
+	return lines, "Ends: see its condition."
 }
 
 // conditionEnd returns when condition stops holding, if one of the terms that

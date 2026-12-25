@@ -54,7 +54,7 @@ const administerWorkspaceDescription = `Make an administration change, or roll o
 | operationId | Yes      | The operation, e.g. "SettingService/UpdateSetting" |
 | body        | Yes      | The operation's request body |
 
-Use it for changes to instances, databases, projects, users, groups, roles, service accounts, sign-in, settings and policies, and to run a rollout with RolloutService/BatchRunTasks. call_api refuses an operation the user has to confirm and names this tool; send the same operation and body here.
+Use it for changes to instances, databases, projects, users, groups, roles, service accounts, sign-in, settings and policies, to request a project role that needs no approval with IssueService/CreateIssue, and to run a rollout with RolloutService/BatchRunTasks. call_api refuses an operation the user has to confirm and names this tool; send the same operation and body here.
 
 Before the change, read what is stored with call_api, and read the operation's note with search_api: some requests replace a whole list, so send every entry back with the user's change made. Name the changed fields in updateMask.
 

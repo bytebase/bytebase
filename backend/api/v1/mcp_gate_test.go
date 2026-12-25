@@ -607,7 +607,7 @@ func newRequestOf(t *testing.T, procedure string) proto.Message {
 func TestMCPActionLabels(t *testing.T) {
 	t.Parallel()
 	actions := auth.MCPActions()
-	require.Len(t, actions, 16)
+	require.Len(t, actions, 17)
 	for _, action := range actions {
 		require.NotEqual(t, string(action), action.Label())
 		require.LessOrEqual(t, len(action.Label()), 48, action)
@@ -1477,21 +1477,22 @@ func TestMCPGateFailsClosedWithoutAnAuthContext(t *testing.T) {
 func TestMCPGateRefusesGrantIssues(t *testing.T) {
 	write := classContext(v1pb.MCPMethodClass_WRITE)
 
-	t.Run("an ordinary change issue is served", func(t *testing.T) {
-		got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceCreateIssueProcedure,
-			&v1pb.CreateIssueRequest{
-				Parent: "projects/p",
-				Issue:  &v1pb.Issue{Type: v1pb.Issue_DATABASE_CHANGE, Plan: "projects/p/plans/1"},
-			})
-		require.NoError(t, got.err)
-		require.True(t, got.dispatched)
-	})
+	for name, issue := range map[string]*v1pb.Issue{
+		"a change issue": {Type: v1pb.Issue_DATABASE_CHANGE, Plan: "projects/p/plans/1"},
+		"a role request": {Type: v1pb.Issue_ROLE_GRANT},
+	} {
+		t.Run(name+" is served", func(t *testing.T) {
+			got := invokeMCPGate(t, readWriteCeiling(), write, v1connect.IssueServiceCreateIssueProcedure,
+				&v1pb.CreateIssueRequest{Parent: "projects/p", Issue: issue})
+			require.NoError(t, got.err)
+			require.True(t, got.dispatched)
+		})
+	}
 
 	for issueType, tt := range map[v1pb.Issue_Type]struct {
 		wayOut    []string
 		notWayOut string
 	}{
-		v1pb.Issue_ROLE_GRANT:   {[]string{"do not file role requests", "whatever the approval rules say", "request_access_grant", "Bytebase console"}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
 		v1pb.Issue_ACCESS_GRANT: {[]string{v1connect.AccessGrantServiceCreateAccessGrantProcedure, "request_access_grant"}, mcpConsoleWayOut},
 	} {
 		t.Run("CreateIssue refuses "+issueType.String(), func(t *testing.T) {
@@ -1544,7 +1545,7 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 	// rejectMCPOriginatedGrantIssue guards its allow_missing creation.
 	for name, request := range map[string]*v1pb.UpdateIssueRequest{
 		"allow_missing with a grant type": {
-			Issue:        &v1pb.Issue{Name: "projects/p/issues/1", Type: v1pb.Issue_ROLE_GRANT},
+			Issue:        &v1pb.Issue{Name: "projects/p/issues/1", Type: v1pb.Issue_ACCESS_GRANT},
 			AllowMissing: true,
 		},
 		"allow_missing with no type": {
@@ -2073,8 +2074,7 @@ func TestRejectMCPOriginatedGrantIssue(t *testing.T) {
 		wayOut    []string
 		notWayOut string
 	}{
-		"an MCP session may not create a role grant": {mcpCtx, v1pb.Issue_ROLE_GRANT,
-			[]string{"do not file role requests", "whatever the approval rules say", "request_access_grant", "Bytebase console"}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
+		"an MCP session files a role request": {mcpCtx, v1pb.Issue_ROLE_GRANT, nil, ""},
 		"an MCP session may not create an access grant": {mcpCtx, v1pb.Issue_ACCESS_GRANT,
 			[]string{v1connect.AccessGrantServiceCreateAccessGrantProcedure, "request_access_grant"}, mcpConsoleWayOut},
 		"an MCP session may not create an unknown type": {mcpCtx, v1pb.Issue_Type(9999), []string{mcpConsoleWayOut}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},

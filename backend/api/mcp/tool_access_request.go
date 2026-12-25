@@ -31,6 +31,9 @@ type RequestAccessGrantInput struct {
 
 // RequestAccessGrantOutput is the output for the request_access_grant tool.
 type RequestAccessGrantOutput struct {
+	// Message is the text result. Clients such as Claude Code show the agent only
+	// this output, which would not say whether the access applies yet.
+	Message       string `json:"message"`
 	AccessGrant   string `json:"accessGrant"`
 	Issue         string `json:"issue"`
 	DurationHours int32  `json:"durationHours"`
@@ -116,17 +119,19 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 		Link:          link,
 	}
 	if grant.Status == v1pb.AccessGrant_ACTIVE.String() {
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
+		output.Message = fmt.Sprintf(
 			"Granted %s: %s for %s. It applies now, since no approval rule sends it to a person.\nIssue: %s\n%s",
-			grant.Name, describeRequestedAccess(input), hours(input.DurationHours), link, useNow(input.Export))}}}, output, nil
+			grant.Name, describeRequestedAccess(input), hours(input.DurationHours), link, useNow(input.Export))
+		return textResult(output.Message), output, nil
 	}
 	approval, next := "A person approves it in Bytebase before it takes effect.", useAfterApproval(input.Export)
 	if step := s.unapprovableStep(ctx, grant.Issue); step != nil {
 		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask)
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf(
+	output.Message = fmt.Sprintf(
 		"Requested %s: %s for %s from approval. %s\nIssue: %s\n%s",
-		grant.Name, describeRequestedAccess(input), hours(input.DurationHours), approval, link, next)}}}, output, nil
+		grant.Name, describeRequestedAccess(input), hours(input.DurationHours), approval, link, next)
+	return textResult(output.Message), output, nil
 }
 
 // unapprovableStep drops the note on a failed read, not the result: an agent

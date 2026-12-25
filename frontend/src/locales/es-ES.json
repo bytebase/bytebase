@@ -4385,6 +4385,9 @@
           "read-workspace": {
             "title": "Leer lo básico del workspace: proyectos, instancias y bases de datos"
           },
+          "request-roles": {
+            "title": "Solicitar roles de proyecto"
+          },
           "run-statements": {
             "title": "Ejecutar sentencias DML y DDL"
           },
@@ -4403,7 +4406,7 @@
         },
         "summary": {
           "read-only": "Leer esquemas, datos, planes, despliegues, issues, concesiones de acceso, proyectos, instancias, bases de datos, el registro de auditoría, usuarios, roles, políticas y ajustes; una solicitud que lleve algo que no pueda demostrarse que es una lectura se rechaza, y no se exportan resultados de consulta",
-          "read-write": "Leer todo lo que lee el modo de solo lectura; ejecutar sentencias, exportar, proponer y desplegar cambios, aprobar y gestionar el acceso a datos, las consultas guardadas, las instancias, las bases de datos, los proyectos, los usuarios, los roles, el inicio de sesión, los ajustes y las políticas"
+          "read-write": "Leer todo lo que lee el modo de solo lectura; ejecutar sentencias, exportar, proponer y desplegar cambios, aprobar, solicitar roles de proyecto y gestionar el acceso a datos, las consultas guardadas, las instancias, las bases de datos, los proyectos, los usuarios, los roles, el inicio de sesión, los ajustes y las políticas"
         },
         "tier": {
           "read": "lectura",

@@ -344,6 +344,13 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 		}
 	})
 
+	t.Run("the issue create says how to request a role", func(t *testing.T) {
+		text := searchText(t, s, SearchInput{OperationID: "IssueService/CreateIssue"})
+		for _, want := range []string{"type ROLE_GRANT", "roles/{role}", "users/{email}", "604800s", "administer_workspace tool"} {
+			require.Contains(t, text, want)
+		}
+	})
+
 	t.Run("detail mode gives the refusal, not the schema", func(t *testing.T) {
 		text := searchText(t, s, SearchInput{OperationID: "SubscriptionService/CancelPurchase"})
 		require.Contains(t, text, "## SubscriptionService/CancelPurchase")

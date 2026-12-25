@@ -100,10 +100,14 @@ func (b *mcpFormBuilder) title(verb, format string, args ...any) {
 	b.change.Verb, b.change.Title = verb, fmt.Sprintf(format, args...)
 }
 
-// fact adds a line that may go under the choice, and lead one that stays in the
-// message.
+// fact adds a line that may go under the choice, minor one that may go there
+// uncounted, and lead one that stays in the message.
 func (b *mcpFormBuilder) fact(format string, args ...any) {
 	b.change.Facts = append(b.change.Facts, auth.MCPFact{Text: fmt.Sprintf(format, args...)})
+}
+
+func (b *mcpFormBuilder) minor(format string, args ...any) {
+	b.change.Facts = append(b.change.Facts, auth.MCPFact{Text: fmt.Sprintf(format, args...), Minor: true})
 }
 
 func (b *mcpFormBuilder) lead(format string, args ...any) {
@@ -1004,10 +1008,23 @@ func (b *mcpFormBuilder) reviewRules(ctx context.Context, parent string, own *v1
 	return nil
 }
 
-// accessGrant says what grant opens, and to whom unless that is the caller. Who
-// and where share one line of the message, and move under the choice when their
-// names do not fit it.
+// accessGrant says what grant opens, and to whom.
 func (b *mcpFormBuilder) accessGrant(grant *v1pb.AccessGrant, person string) {
+	b.accessTargets(grant, person)
+	ends := "never"
+	if grant.GetExpireTime() != nil {
+		ends = grant.GetExpireTime().AsTime().UTC().Format("2006-01-02 15:04 MST")
+	} else if grant.GetTtl() != nil {
+		ends = readableMCPDuration(grant.GetTtl().AsDuration()) + " after it is granted"
+	}
+	b.lead("Unmasked: %s. Export: %s. Ends: %s.", yesOrNo(grant.GetUnmask()), yesOrNo(grant.GetExport()), ends)
+	b.accessQuery(grant)
+}
+
+// accessTargets says where grant applies, and to whom unless person is empty.
+// Both share one line of the message, and move under the choice when their names
+// do not fit it.
+func (b *mcpFormBuilder) accessTargets(grant *v1pb.AccessGrant, person string) {
 	const line = 70
 	var names []string
 	for _, target := range grant.GetTargets() {
@@ -1023,13 +1040,9 @@ func (b *mcpFormBuilder) accessGrant(grant *v1pb.AccessGrant, person string) {
 	} else {
 		b.change.Facts = append(b.change.Facts, auth.MCPFact{Text: count, Leads: true, Items: names})
 	}
-	ends := "never"
-	if grant.GetExpireTime() != nil {
-		ends = grant.GetExpireTime().AsTime().UTC().Format("2006-01-02 15:04 MST")
-	} else if grant.GetTtl() != nil {
-		ends = readableMCPDuration(grant.GetTtl().AsDuration()) + " after it is granted"
-	}
-	b.lead("Unmasked: %s. Export: %s. Ends: %s.", yesOrNo(grant.GetUnmask()), yesOrNo(grant.GetExport()), ends)
+}
+
+func (b *mcpFormBuilder) accessQuery(grant *v1pb.AccessGrant) {
 	if grant.GetSchema() != "" {
 		b.fact("Schema: %q", grant.GetSchema())
 	}

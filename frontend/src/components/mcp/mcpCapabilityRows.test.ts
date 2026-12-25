@@ -52,6 +52,7 @@ describe("mcpCapabilityRows", () => {
       "saved-queries",
       "propose",
       "approve",
+      "request-roles",
       "data-access",
       "instances",
       "databases",
@@ -92,12 +93,12 @@ describe("mcpCapabilityRows", () => {
       ]);
     expect(groups(MCPSetting_Capability.READ_ONLY)).toEqual([
       ["databases", 1, 4],
-      ["changes", 1, 4],
+      ["changes", 1, 5],
       ["workspace", 3, 14],
     ]);
     expect(groups(MCPSetting_Capability.READ_WRITE)).toEqual([
       ["databases", 4, 4],
-      ["changes", 4, 4],
+      ["changes", 5, 5],
       ["workspace", 14, 14],
     ]);
     expect(

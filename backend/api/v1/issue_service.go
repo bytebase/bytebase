@@ -13,7 +13,9 @@ import (
 	celast "github.com/google/cel-go/common/ast"
 	celoperators "github.com/google/cel-go/common/operators"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -447,6 +449,12 @@ func (s *IssueService) getUserByIdentifier(ctx context.Context, identifier strin
 
 // CreateIssue creates a issue.
 func (s *IssueService) CreateIssue(ctx context.Context, req *v1pb.CreateIssueRequest) (*v1pb.Issue, error) {
+	return s.createIssue(ctx, req, v1connect.IssueServiceCreateIssueProcedure, req)
+}
+
+// createIssue creates the issue of req for the caller's request to procedure,
+// which is what an MCP session's user confirms.
+func (s *IssueService) createIssue(ctx context.Context, req *v1pb.CreateIssueRequest, procedure string, request proto.Message) (*v1pb.Issue, error) {
 	if err := rejectMCPOriginatedGrantIssue(ctx, req.GetIssue().GetType()); err != nil {
 		return nil, err
 	}
@@ -482,6 +490,12 @@ func (s *IssueService) CreateIssue(ctx context.Context, req *v1pb.CreateIssueReq
 	issue, err := s.buildIssueMessage(ctx, project, user.Email, req, issueLabels)
 	if err != nil {
 		return nil, err
+	}
+	roleRequestOverMCP := issue.Type == storepb.Issue_ROLE_GRANT && mcpSession(ctx)
+	if roleRequestOverMCP {
+		if err := s.settleMCPRoleRequest(ctx, project, issue, req.Issue.RoleGrant, procedure, request); err != nil {
+			return nil, err
+		}
 	}
 	created := false
 	issueToCreate := issue
@@ -531,12 +545,42 @@ func (s *IssueService) CreateIssue(ctx context.Context, req *v1pb.CreateIssueReq
 		}
 	}
 
+	if roleRequestOverMCP {
+		// A saved finding emits no approval event, so notify the approvers here.
+		review.NotifyApprovalRequested(ctx, s.store, s.webhookManager, issue, project)
+	}
+
 	converted, err := s.convertToIssue(issue)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to convert to issue: %v", err).WithCause(err)
 	}
 
 	return converted, nil
+}
+
+// settleMCPRoleRequest decides whether a role request needs approval before the
+// issue is saved, because the workflow would otherwise give the role before the
+// user is asked. The finding goes on the issue, and the workflow keeps it.
+func (s *IssueService) settleMCPRoleRequest(ctx context.Context, project *store.ProjectMessage, issue *store.IssueMessage, requested *v1pb.RoleGrant, procedure string, request proto.Message) error {
+	approval, riskLevel, err := review.EvaluateRoleGrantApproval(ctx, s.store, s.licenseService, project, issue)
+	if err != nil {
+		return connect.Errorf(connect.CodeFailedPrecondition, "failed to evaluate the approval rules for this role request, so it was not filed: %v", err).WithCause(err)
+	}
+	expression := requested.GetCondition().GetExpression()
+	ends, err := roleEndText(expression)
+	if err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	if issue.Payload.GetRoleGrant().GetCondition().GetExpression() != expression {
+		// The server's end moves with the clock, and the confirmation compares
+		// what the form says.
+		ends = mcpEndsAfter(requested.GetExpiration().AsDuration())
+	}
+	if err := s.confirmUnattendedRole(ctx, procedure, request, approval, issue, requested.GetCondition(), ends); err != nil {
+		return err
+	}
+	issue.Payload.Approval, issue.Payload.RiskLevel = approval, riskLevel
+	return nil
 }
 
 func mapDraftCreationError(err error) error {
@@ -907,26 +951,41 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	return issueV1, nil
 }
 
-// checkMCPApprovalRetry refuses an MCP session's retry for a role request, and
-// asks the user before one that would grant access at once.
+// checkMCPApprovalRetry asks an MCP session's user before a retry that would
+// grant access or give a role at once.
 func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.RetryIssueApprovalRequest, issue *store.IssueMessage) error {
 	if !mcpSession(ctx) {
 		return nil
 	}
+	if issue.Type != storepb.Issue_ROLE_GRANT && issue.Type != storepb.Issue_ACCESS_GRANT {
+		return nil
+	}
+	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
+	if err != nil {
+		return connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
+	}
+	if project == nil {
+		return connect.Errorf(connect.CodeNotFound, "project %q not found", issue.ProjectID)
+	}
 	switch issue.Type {
 	case storepb.Issue_ROLE_GRANT:
-		return permissionDeniedError(ctx, errors.New("an MCP session may not retry the approval of a role request, because that can grant the role. "+mcpConsoleWayOut))
+		approval, _, err := review.EvaluateRoleGrantApproval(ctx, s.store, s.licenseService, project, issue)
+		if err != nil {
+			return connect.Errorf(connect.CodeFailedPrecondition, "approval finding still failing: %v", err).WithCause(err)
+		}
+		grant, err := roleGrantWithEnd(issue)
+		if err != nil {
+			return connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
+		}
+		ends, err := roleEndText(grant.GetCondition().GetExpression())
+		if err != nil {
+			return connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
+		}
+		return s.confirmUnattendedRole(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, request, approval, issue, grant.GetCondition(), ends)
 	case storepb.Issue_ACCESS_GRANT:
 		grant, err := getAccessGrant(ctx, s.store, common.FormatAccessGrant(issue.ProjectID, issue.Payload.GetAccessGrantId()))
 		if err != nil {
 			return err
-		}
-		project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
-		if err != nil {
-			return connect.Errorf(connect.CodeInternal, "failed to get project: %v", err).WithCause(err)
-		}
-		if project == nil {
-			return connect.Errorf(connect.CodeNotFound, "project %q not found", issue.ProjectID)
 		}
 		approval, _, err := review.EvaluateAccessGrantApproval(ctx, s.store, project, grant.Payload)
 		if err != nil {
@@ -971,12 +1030,20 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *v1pb.UpdateIssueReq
 			}
 			projectID := parts[1]
 
-			return s.CreateIssue(ctx, &v1pb.CreateIssueRequest{
+			return s.createIssue(ctx, &v1pb.CreateIssueRequest{
 				Parent: fmt.Sprintf("projects/%s", projectID),
 				Issue:  req.Issue,
-			})
+			}, v1connect.IssueServiceUpdateIssueProcedure, req)
 		}
 		return nil, err
+	}
+	// Only a role request filed by an update asks, so what the user confirmed is
+	// not this edit of an issue that took the name since.
+	if auth.IsMCPAnswered(ctx) {
+		return nil, noLongerAsks()
+	}
+	if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok && !confirmed.Unasked {
+		return nil, errStoredChangedSinceAsked()
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
 	if err != nil {
