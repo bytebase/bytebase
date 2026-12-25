@@ -343,7 +343,64 @@ Compare the implementation with the [badge and icon mockups](../design/product-u
 Test long translations at desktop and narrow widths, keyboard navigation for
 links and commands, and status shapes in grayscale and in each supported theme.
 
+## Dashboard Navigation
+
+Stage 2.3 design proposal. These rules target the shared dashboard navigation
+when implemented, not a new header on each page. See the
+[desktop and phone mockups](../design/product-ui-redesign.md#7-left-sidebar-and-top-bar-e).
+
+- **Scope.** Workspace pages, including My Issues, MUST share the workspace
+  navigation. Project Issues is project-specific. Keep My Issues directly
+  accessible above the project account row, not inside its menu. Show the
+  person there and the workspace logo only at the top. Preserve account
+  actions and Free-plan help.
+- **Switching.** Keep one workspace/project switcher. Show the project above
+  the workspace, or the workspace above “All projects”. Preserve plan details,
+  recent projects, search, creation permissions and existing switch guards.
+  Do not offer workspace switching for a single workspace. A canceled switch
+  MUST leave the current scope, URL and unsaved work intact.
+- **Desktop.** At 768px and above, use a full-height 208px sidebar beside
+  the top bar. Remember its visibility independently of the drawer. Hiding
+  it MUST leave a visible restore button. Keep the switcher and account
+  outside the scrolling destination list. Use 30px minimum destination rows,
+  14/20px labels, 16px icons and an 8px icon gap. Keep sibling labels aligned
+  and indent workspace children. Do not resize shared buttons to fit a row.
+- **Groups.** Workspace administration groups start closed except for the
+  active group. Project groups start open on desktop. Allow manual collapse.
+  Reveal the current route on navigation. Respect existing route highlights,
+  permissions, default-project and deployment-specific visibility. Omit empty
+  groups and their headings.
+- **Location.** Keep the top bar at least 52px high. Show the destination
+  once, with a linked parent for nested pages. Preserve the outlined
+  [Agent entry](#agent-controls). With no visible sidebar, prefix a project
+  location with its switcher and keep SQL Editor directly available. Long
+  names MUST NOT displace the destination or actions. Preserve the main
+  scroll container and restoration, banners and setup guide.
+- **Phones.** Below 768px, use the existing left sheet, 304px wide at 390px
+  and constrained to the viewport. Use at least 44px navigation targets.
+  In a project, initially expand the active group, or CI/CD on Home and
+  Issues. Indent children. Keep the current workspace group open in workspace
+  navigation. The active destination MUST be reachable without scrolling the
+  page behind the sheet.
+- **Keyboard.** Use links for destinations with `aria-current="page"` on
+  the current page. Use named disclosure buttons with `aria-expanded` for
+  groups. Keep desktop focus order sidebar, top bar, page. Move focus to the
+  corresponding show/hide control when toggling. A hidden navigation tree
+  MUST be inert. In a drawer, contain focus, dismiss the innermost popup
+  first on Escape and return focus to its trigger. Closing the drawer returns
+  focus to the opener. Close it after a successful route change.
+
+Verify My Issues, project Issues and a nested destination at 1440px and
+390px. Check keyboard-only navigation, short viewports, long translations,
+restricted destinations, multiple workspaces and a canceled unsaved-change
+prompt. Reopen the dashboard to verify the desktop preference.
+
 ## SQL Editor Entry
+
+- Links from outside SQL Editor MUST open in a new browser tab, show an
+  external-link indicator and communicate the new tab in the accessible
+  description. Preserve their project and database targets. Do not change
+  navigation within the editor or replace its header with the dashboard bar.
 
 - Project Home's Query database command MUST create and select a fresh,
   disconnected local worksheet before opening the project-scoped database
