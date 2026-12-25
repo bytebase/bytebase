@@ -479,8 +479,8 @@ func (s *Server) describeIssueDecision(ctx context.Context, decision *issueDecis
 }
 
 // describeRoleGrant says who a role request gives which role, and when it ends.
-// The end is read from the condition, which becomes the role binding; the
-// request's own expiration is not enforced.
+// The end is read from the condition, which becomes the role binding. IssueService
+// already limits that condition to the duration the request asks for.
 func describeRoleGrant(project string, issue issueView) (lines []string, ends string) {
 	grant := issue.RoleGrant
 	lines = []string{fmt.Sprintf("Gives %q in %q to %q", grant.Role, common.FormatProject(project), strings.TrimPrefix(grant.User, common.UserNamePrefix))}

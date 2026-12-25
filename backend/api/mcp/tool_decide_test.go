@@ -695,6 +695,16 @@ func TestDecideIssueDescribesARoleRequest(t *testing.T) {
 			`Condition: "(resource.environment_id == \"dev\" || resource.environment_id == \"test\") && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
 			"Ends: 2026-12-31 00:00 UTC.",
 		},
+		"with the end the server adds for the duration": {
+			"(resource.environment_id == \"dev\"\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")",
+			`Condition: "(resource.environment_id == \"dev\"\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
+			"Ends: 2026-12-31 00:00 UTC.",
+		},
+		"with an end of its own after the one the server adds": {
+			"(request.time < timestamp(\"2027-06-30T00:00:00Z\")\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")",
+			`Condition: "(request.time < timestamp(\"2027-06-30T00:00:00Z\")\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
+			"Ends: as its condition says.",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, strings.Join([]string{
@@ -702,7 +712,7 @@ func TestDecideIssueDescribesARoleRequest(t *testing.T) {
 				`Gives "roles/projectDeveloper" in "projects/hr" to "carol@example.com"`,
 				tc.shown,
 				tc.ends + last,
-			}, "\n"), askedMessage(t, roleRequestMock(tc.condition)), "the end is the one the condition enforces, not the request's expiration")
+			}, "\n"), askedMessage(t, roleRequestMock(tc.condition)), "the end is the one the condition enforces")
 		})
 	}
 }
