@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 
 	"github.com/pkg/errors"
 
@@ -19,6 +20,13 @@ import (
 const APIBaseURL = "http://api.bitbucket.org/2.0" //nolint:revive
 
 const pipelinesProxyURL = "http://localhost:29418"
+
+// Bitbucket's limits on annotations.
+// https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/#api-repositories-workspace-repo-slug-commit-commit-reports-reportid-annotations-post
+const (
+	maxAnnotationsPerRequest = 100
+	maxAnnotationsPerReport  = 1000
+)
 
 // Define a struct for the report data
 type Report struct {
@@ -129,15 +137,36 @@ func CreateBitbucketReport(checkResponse *v1pb.CheckReleaseResponse) error {
 			count++
 		}
 	}
-	if len(data) == 0 {
-		return nil
-	}
-	annotationsData, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return errors.Wrapf(err, "error marshaling json")
-	}
 	annotationsURL := fmt.Sprintf("%s/repositories/%s/%s/commit/%s/reports/bytebase/annotations", APIBaseURL, repoOwner, repoSlug, commit)
-	return sendPutRequest(client, http.MethodPost, annotationsURL, string(annotationsData))
+	return sendAnnotations(client, annotationsURL, data)
+}
+
+func sendAnnotations(client *http.Client, annotationsURL string, data []Annotation) error {
+	if len(data) > maxAnnotationsPerReport {
+		// Keep the errors when not everything fits.
+		slices.SortStableFunc(data, func(a, b Annotation) int {
+			return severityRank(a) - severityRank(b)
+		})
+		fmt.Printf("Bitbucket accepts %d annotations per report, %d findings are not annotated\n", maxAnnotationsPerReport, len(data)-maxAnnotationsPerReport)
+		data = data[:maxAnnotationsPerReport]
+	}
+	for batch := range slices.Chunk(data, maxAnnotationsPerRequest) {
+		annotationsData, err := json.MarshalIndent(batch, "", "  ")
+		if err != nil {
+			return errors.Wrapf(err, "error marshaling json")
+		}
+		if err := sendPutRequest(client, http.MethodPost, annotationsURL, string(annotationsData)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func severityRank(a Annotation) int {
+	if a.Severity == "HIGH" {
+		return 0
+	}
+	return 1
 }
 
 // NewHTTPClient returns the Bitbucket HTTP client. Bitbucket Pipelines reaches
