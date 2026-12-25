@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -29,6 +30,14 @@ type Finding struct {
 	Fingerprint string   `json:"fingerprint"`
 	Severity    string   `json:"severity"`
 	Location    Location `json:"location"`
+}
+
+// fingerprint tells findings apart: GitLab shows the ones that share a
+// fingerprint as a single entry.
+// https://docs.gitlab.com/ci/testing/code_quality/#code-quality-report-format
+func fingerprint(file string, advice *v1pb.Advice) string {
+	h := sha256.Sum256(fmt.Appendf(nil, "%q %d %d %q %q", file, advice.GetStartPosition().GetLine(), advice.Code, advice.Title, advice.Content))
+	return fmt.Sprintf("%x", h)
 }
 
 func WriteReleaseCheckToCodeQualityJSON(resp *v1pb.CheckReleaseResponse) error {
@@ -81,7 +90,7 @@ func WriteReleaseCheckToCodeQualityJSON(resp *v1pb.CheckReleaseResponse) error {
 			data = append(data, Finding{
 				Description: advice.Content,
 				CheckName:   advice.Title,
-				Fingerprint: fmt.Sprintf("%s#%d", result.File, advice.GetStartPosition().GetLine()),
+				Fingerprint: fingerprint(result.File, advice),
 				Severity:    severity,
 				Location: Location{
 					Path: result.File,
