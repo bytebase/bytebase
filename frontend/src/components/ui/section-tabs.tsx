@@ -16,30 +16,37 @@ type Section = { value: string; label: string; disabled?: boolean };
 const normalGap = 16;
 const compactGap = 4;
 
-// Reserve the selected tab first. A choice from More replaces the last
-// visible tab rather than moving the whole strip.
-function fit(width: number, widths: number[], active: number, more: number) {
+function fit(
+  width: number,
+  widths: number[],
+  active: number,
+  focused: number,
+  more: number
+) {
   const total = widths.reduce((sum, item) => sum + item, 0);
   const gaps = widths.length - 1;
   if (!width || total + gaps * normalGap <= width)
-    return { count: widths.length, compact: false };
+    return { visible: null, compact: false };
   if (total + gaps * compactGap <= width)
-    return { count: widths.length, compact: true };
+    return { visible: null, compact: true };
 
   let left = width - more - compactGap;
-  let count = 0;
-  if (active >= 0) {
-    left -= widths[active];
-    count++;
+  // Manual activation lets focus and selection be on different tabs.
+  const visible = new Set<number>();
+  for (const index of [active, focused, ...widths.keys()]) {
+    if (index < 0 || visible.has(index)) continue;
+    const size = widths[index] + (visible.size ? compactGap : 0);
+    if (visible.size && left < size) {
+      if (index === focused) continue;
+      break;
+    }
+    visible.add(index);
+    left -= size;
   }
-  for (const [index, size] of widths.entries()) {
-    if (index === active) continue;
-    left -= size + (count ? compactGap : 0);
-    if (left < 0) break;
-    count++;
-  }
-  return { count: Math.max(1, count), compact: true };
+  return { visible, compact: true };
 }
+
+const enabledItem = '[role="menuitem"]:not([aria-disabled="true"])';
 
 export function SectionTabs({
   items,
@@ -58,9 +65,15 @@ export function SectionTabs({
   const row = useRef<HTMLDivElement>(null);
   const sizing = useRef<HTMLDivElement>(null);
   const picked = useRef(false);
-  const [layout, setLayout] = useState({ count: Infinity, compact: false });
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const [layout, setLayout] = useState<ReturnType<typeof fit>>({
+    visible: null,
+    compact: false,
+  });
   const active = items.findIndex((item) => item.value === value);
-  const hiddenCount = Math.max(0, items.length - layout.count);
+  const hiddenCount = layout.visible ? items.length - layout.visible.size : 0;
   const more = `${t("common.more")} (${hiddenCount})`;
 
   useLayoutEffect(() => {
@@ -72,11 +85,17 @@ export function SectionTabs({
         ruler.children,
         (el) => el.getBoundingClientRect().width
       );
-      const trigger = sizes.pop() ?? 0;
-      const next = fit(host.clientWidth, sizes, active, trigger);
-      setLayout((old) =>
-        old.count === next.count && old.compact === next.compact ? old : next
-      );
+      const triggerWidth = sizes.pop() ?? 0;
+      const focus = document.activeElement;
+      previousFocus.current =
+        focus instanceof HTMLElement &&
+        (host.contains(focus) || menu.current?.contains(focus))
+          ? focus
+          : null;
+      const focused = previousFocus.current?.matches('[role="tab"]')
+        ? Number(previousFocus.current.dataset.sectionIndex)
+        : -1;
+      setLayout(fit(host.clientWidth, sizes, active, focused, triggerWidth));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -85,8 +104,27 @@ export function SectionTabs({
     return () => observer.disconnect();
   }, [active, items]);
 
+  useLayoutEffect(() => {
+    const lost = previousFocus.current;
+    previousFocus.current = null;
+    if (!lost || lost.isConnected || document.activeElement !== document.body)
+      return;
+
+    // Restore focus only when this reflow removed the user's control.
+    const host = row.current;
+    const target =
+      menu.current?.querySelector<HTMLElement>(enabledItem) ??
+      trigger.current ??
+      host?.querySelector<HTMLElement>(
+        `[role="tab"][data-section-index="${lost.dataset.sectionIndex}"]`
+      ) ??
+      host?.querySelector<HTMLElement>('[aria-selected="true"]') ??
+      host?.querySelector<HTMLElement>('[role="tab"]:not(:disabled)');
+    target?.focus();
+  }, [layout]);
+
   const visible = (index: number) =>
-    index === active || index < layout.count - (active >= layout.count ? 1 : 0);
+    index === active || !layout.visible || layout.visible.has(index);
 
   return (
     <Tabs
@@ -132,6 +170,7 @@ export function SectionTabs({
               visible(index) && (
                 <TabsTrigger
                   key={item.value}
+                  data-section-index={index}
                   value={item.value}
                   disabled={item.disabled}
                   className="min-h-9 max-w-full shrink-0 wrap-anywhere py-1.5"
@@ -148,6 +187,19 @@ export function SectionTabs({
             }}
           >
             <DropdownMenuTrigger
+              ref={trigger}
+              onKeyDown={(event) => {
+                // Base UI can still have focus on More during the opening frame.
+                if (
+                  !menu.current ||
+                  (event.key !== "Home" && event.key !== "End")
+                )
+                  return;
+                const options =
+                  menu.current.querySelectorAll<HTMLElement>(enabledItem);
+                event.preventDefault();
+                options[event.key === "Home" ? 0 : options.length - 1]?.focus();
+              }}
               render={
                 <Button
                   type="button"
@@ -161,6 +213,7 @@ export function SectionTabs({
               <ChevronDown aria-hidden="true" className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent
+              ref={menu}
               finalFocus={() =>
                 picked.current
                   ? row.current?.querySelector<HTMLElement>(
@@ -174,6 +227,7 @@ export function SectionTabs({
                   !visible(index) && (
                     <DropdownMenuItem
                       key={item.value}
+                      data-section-index={index}
                       disabled={item.disabled}
                       className="whitespace-normal wrap-anywhere"
                       onClick={() => {
