@@ -4801,6 +4801,8 @@
         "scopes-description": "A space-separated list of scopes to be carried when accessing the Auth URL",
         "scopes-placeholder": "e.g. user email profile",
         "scopes-placeholder-oidc": "e.g. openid profile email",
+        "secret-keep-placeholder": "Leave empty to keep the saved value",
+        "secret-required-again": "Enter it again because the address or TLS settings changed.",
         "security-options": "Security Options",
         "security-protocol": "Security Protocol",
         "skip-tls-verification": "Skip TLS Certificate Verification",

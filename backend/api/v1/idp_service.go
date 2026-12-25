@@ -187,7 +187,11 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 				if stored == nil {
 					return nil, unreadableSecretError("config.oauth2_config.client_secret")
 				}
-				patch.Config.GetOauth2Config().ClientSecret = stored.ClientSecret
+				secret, err := savedSecretFor(patch.Config, identityProviderMessage.Config, "config.oauth2_config.client_secret")
+				if err != nil {
+					return nil, err
+				}
+				patch.Config.GetOauth2Config().ClientSecret = secret
 			}
 		case storepb.IdentityProviderType_OIDC:
 			if req.IdentityProvider.Config.GetOidcConfig().ClientSecret == "" {
@@ -195,7 +199,11 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 				if stored == nil {
 					return nil, unreadableSecretError("config.oidc_config.client_secret")
 				}
-				patch.Config.GetOidcConfig().ClientSecret = stored.ClientSecret
+				secret, err := savedSecretFor(patch.Config, identityProviderMessage.Config, "config.oidc_config.client_secret")
+				if err != nil {
+					return nil, err
+				}
+				patch.Config.GetOidcConfig().ClientSecret = secret
 			}
 		case storepb.IdentityProviderType_LDAP:
 			if req.IdentityProvider.Config.GetLdapConfig().BindPassword == "" {
@@ -203,7 +211,11 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 				if stored == nil {
 					return nil, unreadableSecretError("config.ldap_config.bind_password")
 				}
-				patch.Config.GetLdapConfig().BindPassword = stored.BindPassword
+				secret, err := savedSecretFor(patch.Config, identityProviderMessage.Config, "config.ldap_config.bind_password")
+				if err != nil {
+					return nil, err
+				}
+				patch.Config.GetLdapConfig().BindPassword = secret
 			}
 		default:
 		}
@@ -305,11 +317,11 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	case v1pb.IdentityProviderType_OAUTH2:
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOauth2Config().ClientSecret == "" {
-			storedIdentityProvider, err := s.getSecretSource(ctx, identityProvider.Name, "config.oauth2_config.client_secret")
+			secret, err := s.getSavedSecret(ctx, identityProvider, "config.oauth2_config.client_secret")
 			if err != nil {
 				return nil, err
 			}
-			identityProvider.Config.GetOauth2Config().ClientSecret = storedIdentityProvider.Config.GetOauth2Config().GetClientSecret()
+			identityProvider.Config.GetOauth2Config().ClientSecret = secret
 		}
 		oauth2Context := req.GetOauth2Context()
 		if oauth2Context == nil {
@@ -351,11 +363,11 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	case v1pb.IdentityProviderType_OIDC:
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOidcConfig().ClientSecret == "" {
-			storedIdentityProvider, err := s.getSecretSource(ctx, identityProvider.Name, "config.oidc_config.client_secret")
+			secret, err := s.getSavedSecret(ctx, identityProvider, "config.oidc_config.client_secret")
 			if err != nil {
 				return nil, err
 			}
-			identityProvider.Config.GetOidcConfig().ClientSecret = storedIdentityProvider.Config.GetOidcConfig().GetClientSecret()
+			identityProvider.Config.GetOidcConfig().ClientSecret = secret
 		}
 
 		oidcContext := req.GetOidcContext()
@@ -402,11 +414,11 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	case v1pb.IdentityProviderType_LDAP:
 		// Retrieve bind password from stored identity provider if not provided.
 		if identityProvider.Config.GetLdapConfig().BindPassword == "" {
-			storedIdentityProvider, err := s.getSecretSource(ctx, identityProvider.Name, "config.ldap_config.bind_password")
+			secret, err := s.getSavedSecret(ctx, identityProvider, "config.ldap_config.bind_password")
 			if err != nil {
 				return nil, err
 			}
-			identityProvider.Config.GetLdapConfig().BindPassword = storedIdentityProvider.Config.GetLdapConfig().GetBindPassword()
+			identityProvider.Config.GetLdapConfig().BindPassword = secret
 		}
 		identityProviderConfig := convertIdentityProviderConfigToStore(identityProvider.Config).GetLdapConfig()
 		ldapIdentityProvider, err := ldap.NewIdentityProvider(
@@ -463,13 +475,45 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 	}
 }
 
-// getSecretSource returns the stored provider that supplies the secret a test
-// request leaves out. field is the path of that secret in the provider.
-func (s *IdentityProviderService) getSecretSource(ctx context.Context, name, field string) (*store.IdentityProviderMessage, error) {
-	if _, err := common.GetIdentityProviderID(name); err != nil {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%s is required because the request does not name a saved identity provider", field)
+// getSavedSecret returns the secret that a test request leaves out. field is the
+// path of that secret in the provider.
+func (s *IdentityProviderService) getSavedSecret(ctx context.Context, requested *v1pb.IdentityProvider, field string) (string, error) {
+	if _, err := common.GetIdentityProviderID(requested.Name); err != nil {
+		return "", connect.Errorf(connect.CodeInvalidArgument, "%s is required because the request does not name a saved identity provider", field)
 	}
-	return s.getIdentityProviderMessage(ctx, name)
+	saved, err := s.getIdentityProviderMessage(ctx, requested.Name)
+	if err != nil {
+		return "", err
+	}
+	return savedSecretFor(convertIdentityProviderConfigToStore(requested.Config), saved.Config, field)
+}
+
+// savedSecretFor returns the secret in saved for use with requested, or an empty
+// one if saved has none. The caller may not know the secret, so it goes only to
+// the address, and over the kind of connection, that it was saved for.
+func savedSecretFor(requested, saved *storepb.IdentityProviderConfig, field string) (string, error) {
+	var secret string
+	var sameDestination bool
+	switch requested.GetConfig().(type) {
+	case *storepb.IdentityProviderConfig_Oauth2Config:
+		r, s := requested.GetOauth2Config(), saved.GetOauth2Config()
+		secret = s.GetClientSecret()
+		sameDestination = r.GetTokenUrl() == s.GetTokenUrl() && r.GetSkipTlsVerify() == s.GetSkipTlsVerify()
+	case *storepb.IdentityProviderConfig_OidcConfig:
+		r, s := requested.GetOidcConfig(), saved.GetOidcConfig()
+		secret = s.GetClientSecret()
+		sameDestination = r.GetIssuer() == s.GetIssuer() && r.GetSkipTlsVerify() == s.GetSkipTlsVerify()
+	case *storepb.IdentityProviderConfig_LdapConfig:
+		r, s := requested.GetLdapConfig(), saved.GetLdapConfig()
+		secret = s.GetBindPassword()
+		sameDestination = r.GetHost() == s.GetHost() && r.GetPort() == s.GetPort() &&
+			r.GetSecurityProtocol() == s.GetSecurityProtocol() && r.GetSkipTlsVerify() == s.GetSkipTlsVerify()
+	default:
+	}
+	if secret != "" && !sameDestination {
+		return "", connect.Errorf(connect.CodeInvalidArgument, "%s is required because the address or TLS settings differ from the saved ones", field)
+	}
+	return secret, nil
 }
 
 func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context, name string) (*store.IdentityProviderMessage, error) {

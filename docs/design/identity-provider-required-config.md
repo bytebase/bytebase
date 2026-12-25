@@ -69,6 +69,21 @@ as empty, and the check in D4 then refuses to sign anyone in with it.
 client secret or bind password keeps the stored one. If the stored config cannot be decoded, the
 secret in it cannot be kept, so the update is refused with `INVALID_ARGUMENT` and asks for the secret.
 
+**D8 · A saved secret goes only where it was saved to go (BYT-10853).** The API never returns a client
+secret or bind password, so a caller who can change a provider may not know it. A test or an update
+that leaves the secret out uses the saved one only when the settings that decide where it goes are the
+saved ones. Otherwise the request is refused with `INVALID_ARGUMENT` and asks for the secret. The
+update needs the rule as much as the test does, because the next test or sign-in uses what it saved.
+The provider page asks for the secret as soon as one of these settings changes.
+
+| Type | Settings that decide where the secret goes |
+|---|---|
+| OAuth2 | Token URL, skip TLS verification |
+| OIDC | Issuer, skip TLS verification |
+| LDAP | Host, port, security protocol, skip TLS verification |
+
+The SMTP password follows the same rule in `fillStoredSMTPPassword`.
+
 ## What the server answers
 
 The first table covers a request that would be accepted today, apart from the part it lacks. It holds
@@ -89,6 +104,7 @@ three provider types.
 | No provider, or something that is not a provider name | `INVALID_ARGUMENT`; the message names the secret |
 | A provider that does not exist | `NOT_FOUND`; the message names the provider |
 | A provider of another type, or one whose config cannot be decoded | The one for an empty secret; the message says that the secret is required |
+| A provider saved with another address or other TLS settings | `INVALID_ARGUMENT`; the message names the secret (D8) |
 
 | The stored provider lacks its field mapping | Answer |
 |---|---|
@@ -104,7 +120,8 @@ config that cannot be decoded must include the secret (D7).
 
 ## Compatibility
 
-No request that works today is refused. The refused requests already failed, with a less useful error.
+D8 refuses requests that work today: a test or an update that changes where the secret goes and leaves
+the secret out. Every other refused request already failed, with a less useful error.
 
 ## Scope
 

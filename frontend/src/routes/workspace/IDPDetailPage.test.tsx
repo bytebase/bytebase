@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AuthenticationInfoSchema } from "@/types/proto-es/v1/auth_service_pb";
-import { IdentityProviderSchema, IdentityProviderType } from "@/types/proto-es/v1/idp_service_pb";
+import { type IdentityProviderConfig, IdentityProviderSchema, IdentityProviderType, LDAPIdentityProviderConfig_SecurityProtocol } from "@/types/proto-es/v1/idp_service_pb";
 import { IDPDetailPage } from "./IDPDetailPage";
 
 const mocks = vi.hoisted(() => ({
@@ -29,7 +29,9 @@ vi.mock("@/components/WorkspacePageLayout", () => ({
   WorkspacePageInfo: () => null,
   WorkspacePageLayout: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("./IdpTestConnection", () => ({ TestConnectionButton: () => null }));
+vi.mock("./IdpTestConnection", () => ({
+  TestConnectionButton: ({ disabled }: { disabled: boolean }) => <button disabled={disabled}>test</button>,
+}));
 vi.mock("@/stores", () => ({ pushNotification: mocks.notify }));
 vi.mock("@/stores/app", () => {
   const state = {
@@ -76,6 +78,55 @@ test("self-hosted admins can edit a provider's credentials, domain and endpoints
   for (const value of ["github.com", ...Object.values(endpoints)]) {
     expect(screen.getByDisplayValue(value)).toBeEnabled();
   }
+});
+
+describe("IDPDetailPage saved secret", () => {
+  const fieldMapping = { identifier: "email" };
+  const oauth2 = { clientId: "client", authUrl: "https://idp.example.com/auth", tokenUrl: "https://idp.example.com/token", userInfoUrl: "https://idp.example.com/user", fieldMapping };
+  const oidc = { clientId: "client", issuer: "https://idp.example.com", fieldMapping };
+  const ldap = { host: "ldap.example.com", port: 389, bindDn: "cn=bind", baseDn: "dc=example", userFilter: "(uid=%s)", securityProtocol: LDAPIdentityProviderConfig_SecurityProtocol.START_TLS, fieldMapping };
+
+  async function openProvider(type: IdentityProviderType, config: object) {
+    mocks.fetchIdentityProvider.mockResolvedValue(create(IdentityProviderSchema, {
+      name: "idps/example", title: "Example provider", type, config: { config: config as IdentityProviderConfig["config"] },
+    }));
+    const { container } = render(<IDPDetailPage />);
+    await screen.findByDisplayValue("Example provider");
+    const secret = container.querySelector<HTMLInputElement>("input[type=password]");
+    if (!secret) throw new Error("no secret field");
+    return secret;
+  }
+  const update = () => screen.getByRole("button", { name: "common.update" });
+  const change = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
+  const toggleTLS = () => fireEvent.click(screen.getByRole("switch", { name: /skip-tls-verification/ }));
+
+  test.each([
+    ["OAuth2 token URL", IdentityProviderType.OAUTH2, { case: "oauth2Config", value: oauth2 }, () => change(oauth2.tokenUrl, "https://other.example.com")],
+    ["OAuth2 TLS check", IdentityProviderType.OAUTH2, { case: "oauth2Config", value: oauth2 }, toggleTLS],
+    ["OIDC issuer", IdentityProviderType.OIDC, { case: "oidcConfig", value: oidc }, () => change(oidc.issuer, "https://other.example.com")],
+    ["OIDC TLS check", IdentityProviderType.OIDC, { case: "oidcConfig", value: oidc }, toggleTLS],
+    ["LDAP host", IdentityProviderType.LDAP, { case: "ldapConfig", value: ldap }, () => change(ldap.host, "other.example.com")],
+    ["LDAP port", IdentityProviderType.LDAP, { case: "ldapConfig", value: ldap }, () => change("389", "390")],
+    ["LDAP security protocol", IdentityProviderType.LDAP, { case: "ldapConfig", value: ldap }, () => fireEvent.click(screen.getByRole("radio", { name: /ldaps/i }))],
+    ["LDAP TLS check", IdentityProviderType.LDAP, { case: "ldapConfig", value: ldap }, toggleTLS],
+  ])("asks for the secret again when the %s changes", async (_, type, config, edit) => {
+    const secret = await openProvider(type, config);
+    edit();
+    expect(screen.getByText("settings.sso.form.secret-required-again")).toBeVisible();
+    expect(update()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "test" })).toBeDisabled();
+    fireEvent.change(secret, { target: { value: "new" } });
+    expect(update()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "test" })).toBeEnabled();
+  });
+
+  test("keeps the saved secret when other settings change", async () => {
+    const secret = await openProvider(IdentityProviderType.OAUTH2, { case: "oauth2Config", value: oauth2 });
+    change("client", "another-client");
+    expect(secret).toHaveAttribute("placeholder", "settings.sso.form.secret-keep-placeholder");
+    expect(screen.queryByText("settings.sso.form.secret-required-again")).toBeNull();
+    expect(update()).toBeEnabled();
+  });
 });
 
 describe("IDPDetailPage deletion", () => {

@@ -260,11 +260,9 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 //     administer_workspace attaches
 //     (TestMCPCreatesAWorkloadIdentityAfterAConfirmation).
 //   - Create/UpdateIdentityProvider are the same move against SSO login.
-//   - TestIdentityProvider substitutes the STORED client secret whenever the
-//     request omits it (idp_service.go, the two `ClientSecret == ""` branches)
-//     and then talks to the token URL the caller supplied. The secret leaves on
-//     the caller's chosen wire; nothing comes back in the body, which is why
-//     the response assertions above cannot be the test for it.
+//   - TestIdentityProvider sends the stored client secret when the request
+//     omits it, though only to the address it was saved for (idp_service.go,
+//     savedSecretFor).
 //   - TestEmailSetting sends the stored SMTP password when the request omits
 //     it, though only to the server it was saved for (setting_service.go,
 //     fillStoredSMTPPassword). SMTP is not incidental infrastructure here — it
@@ -319,8 +317,8 @@ func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 		"updateMask":   "config",
 		"allowMissing": true,
 	})
-	// The exfiltration probe: no client secret in the request, so the handler
-	// would fetch the stored one and carry it to this issuer.
+	// No client secret in the request, so the handler would look for the stored
+	// one.
 	testedIDP := callAPIOnSession(ctx, t, session, "IdentityProviderService/TestIdentityProvider", map[string]any{
 		"identityProvider": map[string]any{
 			"name": "idps/" + idpID,

@@ -58,6 +58,7 @@ import {
 } from "@/utils";
 import { TestConnectionButton } from "./IdpTestConnection";
 import { wouldRemoveLastSignInPath } from "./identityProviderDeletion";
+import { needsSecretAgain } from "./identityProviderSecret";
 
 // ============================================================
 // Types
@@ -112,7 +113,7 @@ function ProviderConfigForm({
   configForOIDC,
   configForLDAP,
   scopesString,
-  isEditMode,
+  secretRequired,
   onUpdateOAuth2,
   onUpdateOIDC,
   onUpdateLDAP,
@@ -123,7 +124,7 @@ function ProviderConfigForm({
   configForOIDC: OIDCIdentityProviderConfig;
   configForLDAP: LDAPIdentityProviderConfig;
   scopesString: string;
-  isEditMode: boolean;
+  secretRequired: boolean;
   onUpdateOAuth2: (config: OAuth2IdentityProviderConfig) => void;
   onUpdateOIDC: (config: OIDCIdentityProviderConfig) => void;
   onUpdateLDAP: (config: LDAPIdentityProviderConfig) => void;
@@ -153,7 +154,7 @@ function ProviderConfigForm({
           <div>
             <label className="block text-base font-semibold text-main mb-2">
               Client Secret{" "}
-              {!isEditMode && <span className="text-error">*</span>}
+              {secretRequired && <span className="text-error">*</span>}
             </label>
             <Input
               type="password"
@@ -165,11 +166,16 @@ function ProviderConfigForm({
                 })
               }
               placeholder={
-                isEditMode && !configForOAuth2.clientSecret
-                  ? "Leave empty to keep existing secret"
-                  : "e.g. 5bbezxc3972ca304de70c5d70a6aa932asd8"
+                secretRequired
+                  ? undefined
+                  : t("settings.sso.form.secret-keep-placeholder")
               }
             />
+            {secretRequired && (
+              <p className="text-sm text-control-light mt-1">
+                {t("settings.sso.form.secret-required-again")}
+              </p>
+            )}
           </div>
         </div>
 
@@ -332,7 +338,7 @@ function ProviderConfigForm({
           <div>
             <label className="block text-base font-semibold text-main mb-2">
               Client Secret{" "}
-              {!isEditMode && <span className="text-error">*</span>}
+              {secretRequired && <span className="text-error">*</span>}
             </label>
             <Input
               type="password"
@@ -344,11 +350,16 @@ function ProviderConfigForm({
                 })
               }
               placeholder={
-                isEditMode && !configForOIDC.clientSecret
-                  ? "Leave empty to keep existing secret"
-                  : "e.g. 5bbezxc3972ca304de70c5d70a6aa932asd8"
+                secretRequired
+                  ? undefined
+                  : t("settings.sso.form.secret-keep-placeholder")
               }
             />
+            {secretRequired && (
+              <p className="text-sm text-control-light mt-1">
+                {t("settings.sso.form.secret-required-again")}
+              </p>
+            )}
           </div>
         </div>
 
@@ -478,7 +489,7 @@ function ProviderConfigForm({
         <div>
           <label className="block text-base font-semibold text-main mb-2">
             {t("settings.sso.form.bind-password")}{" "}
-            {!isEditMode && <span className="text-error">*</span>}
+            {secretRequired && <span className="text-error">*</span>}
           </label>
           <Input
             type="password"
@@ -490,11 +501,16 @@ function ProviderConfigForm({
               })
             }
             placeholder={
-              isEditMode && !configForLDAP.bindPassword
-                ? "Leave empty to keep existing password"
-                : "••••••••"
+              secretRequired
+                ? undefined
+                : t("settings.sso.form.secret-keep-placeholder")
             }
           />
+          {secretRequired && (
+            <p className="text-sm text-control-light mt-1">
+              {t("settings.sso.form.secret-required-again")}
+            </p>
+          )}
         </div>
 
         <div>
@@ -952,15 +968,25 @@ export function IDPDetailPage() {
     return !isEqual(current, originalIdp);
   }, [originalIdp, buildUpdatedIdentityProvider]);
 
+  const secretRequired = useMemo(
+    () =>
+      needsSecretAgain(
+        originalIdp?.config,
+        buildUpdatedIdentityProvider()?.config
+      ),
+    [originalIdp, buildUpdatedIdentityProvider]
+  );
+
   const isFormValid = useMemo(() => {
     if (!localIdp) return false;
     if (!localIdp.title) return false;
     if (!fieldMapping.identifier) return false;
 
     if (localIdp.type === IdentityProviderType.OAUTH2) {
-      const isClientSecretValid = isClientSecretModified
-        ? !!configForOAuth2.clientSecret
-        : true;
+      const isClientSecretValid =
+        isClientSecretModified || secretRequired
+          ? !!configForOAuth2.clientSecret
+          : true;
       return !!(
         configForOAuth2.clientId &&
         isClientSecretValid &&
@@ -969,18 +995,20 @@ export function IDPDetailPage() {
         configForOAuth2.userInfoUrl
       );
     } else if (localIdp.type === IdentityProviderType.OIDC) {
-      const isClientSecretValid = isClientSecretModified
-        ? !!configForOIDC.clientSecret
-        : true;
+      const isClientSecretValid =
+        isClientSecretModified || secretRequired
+          ? !!configForOIDC.clientSecret
+          : true;
       return !!(
         configForOIDC.clientId &&
         isClientSecretValid &&
         configForOIDC.issuer
       );
     } else if (localIdp.type === IdentityProviderType.LDAP) {
-      const isBindPasswordValid = isBindPasswordModified
-        ? !!configForLDAP.bindPassword
-        : true;
+      const isBindPasswordValid =
+        isBindPasswordModified || secretRequired
+          ? !!configForLDAP.bindPassword
+          : true;
       return !!(
         configForLDAP.host &&
         configForLDAP.port &&
@@ -1000,6 +1028,7 @@ export function IDPDetailPage() {
     configForLDAP,
     isClientSecretModified,
     isBindPasswordModified,
+    secretRequired,
   ]);
 
   const canUpdate = allowEdit && hasChanges && isFormValid;
@@ -1279,7 +1308,7 @@ export function IDPDetailPage() {
             configForOIDC={configForOIDC}
             configForLDAP={configForLDAP}
             scopesString={scopesString}
-            isEditMode={true}
+            secretRequired={secretRequired}
             onUpdateOAuth2={handleOAuth2Update}
             onUpdateOIDC={handleOIDCUpdate}
             onUpdateLDAP={handleLDAPUpdate}

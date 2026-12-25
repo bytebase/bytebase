@@ -4801,6 +4801,8 @@
         "scopes-description": "Una lista separada por espacios de ámbitos que se llevarán al acceder a la URL de autenticación",
         "scopes-placeholder": "p. ej. perfil de correo electrónico del usuario",
         "scopes-placeholder-oidc": "p. ej. correo electrónico del perfil de OpenID",
+        "secret-keep-placeholder": "Déjelo vacío para conservar el valor guardado",
+        "secret-required-again": "Vuelva a introducirlo porque la dirección o la configuración de TLS ha cambiado.",
         "security-options": "Opciones de seguridad",
         "security-protocol": "Protocolo de seguridad",
         "skip-tls-verification": "Omitir la verificación del certificado TLS",
