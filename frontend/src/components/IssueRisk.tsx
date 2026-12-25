@@ -1,5 +1,6 @@
 import { OctagonAlert, Shield, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Badge } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/tooltip";
 import { RiskLevel } from "@/types/proto-es/v1/common_pb";
 
@@ -48,10 +49,10 @@ export function IssueRisk({
 
   if (presentation === "review") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-xs border px-1.5 py-0.5 text-xs font-medium text-control">
-        <Icon aria-hidden="true" size={14} className={color} />
-        {name}
-      </span>
+      <Badge variant="outline">
+        <Icon aria-hidden="true" size={14} className={`shrink-0 ${color}`} />
+        <span>{name}</span>
+      </Badge>
     );
   }
   return (

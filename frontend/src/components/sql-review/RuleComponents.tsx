@@ -14,7 +14,7 @@ import {
   FormField,
   FormFieldGroup,
 } from "@/components/ui/form";
-import { HelpTooltip } from "@/components/ui/help-tooltip";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -198,7 +198,7 @@ export function RuleConfig({
               <div className="flex items-center gap-x-1">
                 <p className="font-medium">{configTitle(rule, config)}</p>
                 {configTooltip(rule, config) && (
-                  <HelpTooltip
+                  <HelpPopover
                     label={configTitle(rule, config)}
                     content={configTooltip(rule, config)}
                   />
@@ -245,7 +245,7 @@ export function RuleConfig({
                 onCheckedChange={(checked) => updatePayload(index, checked)}
               />
               {configTooltip(rule, config) && (
-                <HelpTooltip
+                <HelpPopover
                   label={configTitle(rule, config)}
                   content={configTooltip(rule, config)}
                 />

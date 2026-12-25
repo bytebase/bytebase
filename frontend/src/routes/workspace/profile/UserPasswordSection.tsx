@@ -2,7 +2,7 @@ import { CircleAlert, CircleCheck, Eye, EyeOff } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { HelpTooltip } from "@/components/ui/help-tooltip";
+import { HelpPopover } from "@/components/ui/help-popover";
 import { Input } from "@/components/ui/input";
 import type { WorkspaceProfileSetting_PasswordRestriction } from "@/types/proto-es/v1/setting_service_pb";
 
@@ -138,7 +138,7 @@ export function UserPasswordSection({
             }`}
           >
             {t("settings.profile.password-hint")}
-            <HelpTooltip
+            <HelpPopover
               label={t("settings.profile.password-hint")}
               content={
                 <ul className="list-disc">
