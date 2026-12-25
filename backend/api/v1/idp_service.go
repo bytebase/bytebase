@@ -319,9 +319,6 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 
 	switch identityProvider.Type {
 	case v1pb.IdentityProviderType_OAUTH2:
-		if identityProvider.Config.GetOauth2Config() == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "OAuth2 configuration is required")
-		}
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOauth2Config().ClientSecret == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
@@ -374,9 +371,6 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		}
 		return &v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}, nil
 	case v1pb.IdentityProviderType_OIDC:
-		if identityProvider.Config.GetOidcConfig() == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "OIDC configuration is required")
-		}
 		// Find client secret for those existed identity providers.
 		if identityProvider.Config.GetOidcConfig().ClientSecret == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)
@@ -434,9 +428,6 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		}
 		return &v1pb.TestIdentityProviderResponse{Claims: claimsMap, UserInfo: userInfoMap}, nil
 	case v1pb.IdentityProviderType_LDAP:
-		if identityProvider.Config.GetLdapConfig() == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "LDAP configuration is required")
-		}
 		// Retrieve bind password from stored identity provider if not provided.
 		if identityProvider.Config.GetLdapConfig().BindPassword == "" {
 			storedIdentityProvider, err := s.getIdentityProviderMessage(ctx, identityProvider.Name)

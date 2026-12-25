@@ -1514,7 +1514,7 @@ func TestAdministerWorkspaceRefusesWhatCannotWorkBeforeItAsks(t *testing.T) {
 		"a test email with no server":                    {"SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": map[string]any{"from": "bb@example.com", "type": "SMTP"}}, "smtp config is nil"},
 		"a test of another mail server with no password": {"SettingService/TestEmailSetting", map[string]any{"parent": "workspaces/ws-test", "to": "alice@example.com", "emailSetting": otherMail}, "SMTP password is required"},
 		"another mail server with no password":           {"SettingService/UpdateSetting", map[string]any{"setting": map[string]any{"name": "settings/EMAIL", "value": map[string]any{"email": otherMail}}, "updateMask": "value.email.smtp"}, "SMTP password is required"},
-		"a sign-in test with no settings":                {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "Okta", "type": "OIDC"}}, "OIDC configuration is required"},
+		"a sign-in test with no settings":                {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "Okta", "type": "OIDC"}}, "config.oidc_config is required"},
 		"a sign-in test with no user mapping": {"IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": map[string]any{"name": "idps/new", "title": "LDAP", "type": "LDAP", "config": map[string]any{"ldapConfig": map[string]any{
 			"host": "ldap.example.com", "port": 389, "bindDn": "cn=b", "bindPassword": "p", "baseDn": "dc=example", "userFilter": "(uid=%s)",
 		}}}}, "field_mapping.identifier"},
