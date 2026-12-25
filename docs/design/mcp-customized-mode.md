@@ -31,7 +31,7 @@ without letting them read data.
 ## The rows
 
 The rows are those of wider Read-write, under the three categories the pages already show. Two of
-them split, which makes 24 rows from 22 (Peter Zhu).
+them split, which makes 25 rows from 23 (Peter Zhu).
 
 | Row today | Becomes | Why they are separate |
 |---|---|---|
@@ -40,8 +40,9 @@ them split, which makes 24 rows from 22 (Peter Zhu).
 | Propose and roll out database changes | **Propose database changes** | Filing a change alters no database |
 | | **Roll out database changes** | This one does. It creates a rollout, and runs, skips and cancels its tasks |
 
-"Approve or reject issues" stays one row, with its two confirmations (Peter Zhu). So do the other
-nineteen: each already holds actions that an admin who allows one would allow with the rest.
+"Approve or reject issues" stays one row, with one confirmation for database changes, access requests
+and role requests (Peter Zhu). The other twenty stay whole too: each already holds actions that an
+admin who allows one would allow with the rest.
 Listing an instance's database roles moves from the first split row to "Read workspace basics:
 projects, instances and databases", because reading an instance already returns them.
 
@@ -61,7 +62,7 @@ workspace basics.
 |---|---|
 | Run read-only queries | Read database schemas |
 | Run DML and DDL statements; Export query results; Manage saved queries | Run read-only queries |
-| Propose database changes; Roll out database changes; Approve or reject issues | Read plans, rollouts, issues and access grants |
+| Propose database changes; Roll out database changes; Approve or reject issues; Request access grants and project roles | Read plans, rollouts, issues and access grants |
 | Manage data access | Read plans, rollouts, issues and access grants; Read users, accounts, roles, policies and settings |
 | Manage service accounts and workload identities; workspace settings; connected services; users, groups and role assignments; custom roles; sign-in; both rows of policies | Read users, accounts, roles, policies and settings |
 
@@ -108,6 +109,7 @@ mode. These points use it:
 |---|---|
 | The per-request gate | Every row the request itself settles. Where stored data decides between rows, it refuses if none of them is allowed |
 | The place that asks for a confirmation | The row of each action it is about to ask for, or that a tool's own form already asked for. Every action belongs to exactly one row, so this covers the requests the gate could not settle, such as changing approval rules or a project's members |
+| The retry of an approval check | The row of the issue it names: "Request access grants and project roles" for an access or role request, "Propose database changes" for a change. A retry that still waits for an approver asks nothing, so the point above does not see it |
 | The check a tool makes before it asks | The row of each action its form covers, which the tool passes to the check, so R4 holds for tools with a form of their own |
 | The SQL statement check | R3 |
 | Server info | Returns the allowed rows in every mode, which is what the consent page shows. Over MCP they are narrowed for a Read only connection, so an agent can see what it may do. A list kept while another mode is on is only in the setting |
@@ -216,8 +218,8 @@ wider Read-write.
 
 | The policy allows | Permission | Capabilities |
 |---|---|---|
-| Any write row | Read only or Read and write, with Read and write selected, as in a Read-write workspace | "9 of 24", and "5 of 24" when Read only is selected |
-| Read rows only, some or all | "Permission: Read only", with no choice. The connection stores Read only | "3 of 24" |
+| Any write row | Read only or Read and write, with Read and write selected, as in a Read-write workspace | "9 of 25", and "5 of 25" when Read only is selected |
+| Read rows only, some or all | "Permission: Read only", with no choice. The connection stores Read only | "3 of 25" |
 
 - **A tool that asked for read-only** gets "Permission: Read only" with no choice, as today.
 - **A page sentence names only what is allowed.** The caution above the buttons shows when Read and
@@ -266,6 +268,8 @@ Read-write is on `main`.
   "Out of scope" entry on a custom policy, which describes presets and a Custom chip, is replaced by
   a link to this file. Its steps for keeping the rows true gain three: the rows a new row works with,
   no change to a released row's value, and a migration for a split.
+- **[mcp-consent-layout.md](mcp-consent-layout.md):** its row counts, and what the page shows under
+  Customized.
 
 ## Test plan
 
@@ -274,7 +278,7 @@ Read-write is on `main`.
 | Pure functions, `backend/api/v1` and `backend/api/auth` | Every served request uses at least one row. A method that writes uses a write row. Every action belongs to one row. The rows of the server, the proto and the frontend are the same. For each mode and permission, the allowed rows are the ones above |
 | Gate, `backend/api/v1` | For each row: with every other row on and this one off, its requests are refused, through `call_api` too, and the refusal names it. Customized with the read rows answers as Read-only does, and with every row as Read-write does. A request that uses two rows is refused when either is off |
 | Tools, `backend/api/mcp` | For each row: with only this row and the ones it works with, Bytebase's tools for it finish. With one of those off, the refusal names it. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out |
-| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind and a project's members, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. |
+| Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind, a project's members and a retried approval check, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. |
 | Store on PostgreSQL, `backend/store` | The mode and its list are read back with and without a project limit. The list survives a change of mode and the purge of an allowed project. A mode or row value the server does not know narrows or refuses, and never widens |
 | Settings API, `backend/api/v1` | A list without the row that is always on, or under another mode, is refused. A list with a row but not the ones it works with is saved. A save of the projects alone keeps the list |
 | Components, `frontend` | A switch that changes its own row only, the line that names a row it works with, the locked row and its reason, the starting switches from each mode, coming back to a stored list, and each row of the consent table |
