@@ -304,13 +304,13 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 		{
 			name:    "token endpoint fails without an OAuth2 error",
 			token:   respond(http.StatusBadGateway, "text/html", "secret-body "+code+" "+clientSecret),
-			wantErr: "502 Bad Gateway",
-			wantLog: "502 Bad Gateway",
+			wantErr: "status 502",
+			wantLog: "status 502",
 		},
 		{
 			name:    "token endpoint fails with an OAuth2 error",
-			token:   respond(http.StatusBadRequest, "application/json", `{"error":"invalid_grant","error_description":"code expired","hint":"secret-body"}`),
-			wantErr: `"invalid_grant" "code expired"`,
+			token:   respond(http.StatusBadRequest, "application/json", `{"error":"invalid_grant","error_description":"code `+code+` of `+clientSecret+` expired","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`),
+			wantErr: `status 400 "invalid_grant" "code [redacted] of [redacted] expired"`,
 			wantLog: "invalid_grant",
 		},
 		{

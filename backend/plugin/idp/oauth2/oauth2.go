@@ -73,7 +73,7 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURL, code 
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, p.client)
 	token, err := conf.Exchange(ctx, code)
 	if err != nil {
-		err = idp.ExchangeError(err)
+		err = idp.ExchangeError(err, code, p.config.ClientSecret)
 		slog.Error("Failed to exchange access token", log.BBError(err))
 		return "", errors.Wrap(err, "failed to exchange access token")
 	}

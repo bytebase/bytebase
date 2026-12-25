@@ -1,12 +1,13 @@
 // Package idp is the plugin for Identity Provider.
 //
-// The server log and the audit log keep what the provider packages log and the
-// errors they return. Neither may carry a client secret, an authorization code,
-// a token, a claim value, or the body of a response to a request that carried a
-// code or a token.
+// The server log and the audit log keep what the oauth2 and oidc packages log
+// and the errors they return. Neither may carry a client secret, an authorization
+// code, a token, a claim value that describes the user, or the body of a response
+// to a request that carried a code or a token.
 package idp
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -15,15 +16,27 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// ExchangeError returns err, the failure of an OAuth2 token exchange, without
-// the response body. [oauth2.RetrieveError] prints the body when the response
-// has no OAuth2 error code.
-func ExchangeError(err error) error {
+// ExchangeError returns err, the failure of an OAuth2 token exchange, in a form
+// that is safe to log. [oauth2.RetrieveError] can print the response body, and a
+// provider can repeat the secrets of the request in its error description.
+func ExchangeError(err error, secrets ...string) error {
 	var retrieveErr *oauth2.RetrieveError
-	if errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "" {
-		return errors.Errorf("token endpoint returned %s", retrieveErr.Response.Status)
+	if !errors.As(err, &retrieveErr) {
+		return err
 	}
-	return err
+	message := fmt.Sprintf("token endpoint returned status %d", retrieveErr.Response.StatusCode)
+	for _, detail := range []string{retrieveErr.ErrorCode, retrieveErr.ErrorDescription} {
+		if detail == "" {
+			continue
+		}
+		for _, secret := range secrets {
+			if secret != "" {
+				detail = strings.ReplaceAll(detail, secret, "[redacted]")
+			}
+		}
+		message += fmt.Sprintf(" %q", detail)
+	}
+	return errors.New(message)
 }
 
 // ClaimNames returns the sorted names of claims, which are safe to log.

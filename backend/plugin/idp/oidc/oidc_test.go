@@ -445,8 +445,8 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 	for _, test := range []struct {
 		name, contentType, body, wantErr string
 	}{
-		{"token endpoint fails without an OAuth2 error", "text/html", "secret-body secret-code secret-client", "502 Bad Gateway"},
-		{"token endpoint fails with an OAuth2 error", "application/json", `{"error":"invalid_grant","error_description":"code expired","hint":"secret-body"}`, `"invalid_grant" "code expired"`},
+		{"token endpoint fails without an OAuth2 error", "text/html", "secret-body secret-code secret-client", "status 502"},
+		{"token endpoint fails with an OAuth2 error", "application/json", `{"error":"invalid_grant","error_description":"code secret-code of secret-client expired","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`, `status 502 "invalid_grant" "code [redacted] of [redacted] expired"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -472,11 +472,12 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 	for _, test := range []struct {
 		name, body string
 		status     int
-		wantLog    string
+		wantLogs   []string
 	}{
-		{"user info status is not OK", "secret-body test-access-token " + userEmail, http.StatusForbidden, "403 Forbidden"},
-		{"user info is not JSON", "<html>secret-body " + userEmail, http.StatusOK, "invalid character '<'"},
-		{"sign-in succeeds", `{"sub":"123456789","email":"` + userEmail + `","groups":["secret-group"]}`, http.StatusOK, `"email"`},
+		{"user info status is not OK", "secret-body test-access-token " + userEmail, http.StatusForbidden, []string{"403 Forbidden"}},
+		{"user info is not JSON", "<html>secret-body " + userEmail, http.StatusOK, []string{"failed to decode user info"}},
+		{"user info has a claim of the wrong type", `{"sub":"123456789","email_verified":"` + userEmail + `"}`, http.StatusOK, []string{"failed to decode user info"}},
+		{"sign-in succeeds", `{"sub":"123456789","email":"` + userEmail + `","groups":["secret-group"]}`, http.StatusOK, []string{`"email"`, `"count":1`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logs := captureLogs(t)
@@ -490,8 +491,12 @@ func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
 			userInfo, _, err := p.UserInfo(t.Context(), token, "")
 			require.NoError(t, err)
 			require.Equal(t, "123456789", userInfo.Identifier)
-			require.Contains(t, logs.String(), test.wantLog)
-			for _, private := range []string{"secret-", "test-access-token", userEmail, "123456789"} {
+			for _, want := range test.wantLogs {
+				require.Contains(t, logs.String(), want)
+			}
+			idToken, ok := token.Extra("id_token").(string)
+			require.True(t, ok)
+			for _, private := range []string{"secret-", "test-access-token", "test-refresh-token", idToken, userEmail, "123456789"} {
 				require.NotContains(t, logs.String(), private)
 			}
 		})

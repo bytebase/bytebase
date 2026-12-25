@@ -85,7 +85,7 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURL, code 
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, p.client)
 	token, err := oauth2Config.Exchange(ctx, code)
 	if err != nil {
-		return nil, errors.Wrap(idp.ExchangeError(err), "exchange token")
+		return nil, errors.Wrap(idp.ExchangeError(err, code, p.config.ClientSecret), "exchange token")
 	}
 	return token, nil
 }
@@ -133,6 +133,10 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	userInfoClient := &http.Client{Transport: errorBodyRemover{p.client.Transport}}
 	rawUserInfo, err := p.provider.UserInfo(context.WithValue(ctx, oauth2.HTTPClient, userInfoClient), oauth2.StaticTokenSource(token))
 	if err != nil {
+		if strings.HasPrefix(err.Error(), "oidc: failed to decode userinfo") {
+			// go-oidc's error can quote a claim value.
+			err = errors.New("failed to decode user info")
+		}
 		// Log as warning, not error, since we can proceed with ID token claims
 		slog.Warn("Failed to fetch UserInfo endpoint, using ID token claims only",
 			slog.String("error", err.Error()),

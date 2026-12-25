@@ -505,6 +505,15 @@ func TestStoredIdentityProviderMissingPart(t *testing.T) {
 					_, err = client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
 					require.ErrorContains(t, err, want)
 				})
+				t.Run(id+"/test without the secret", func(t *testing.T) {
+					damage(t)
+					want := k.secret
+					if tc.name == "no field mapping" {
+						want = k.unreachable
+					}
+					_, err := client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+					require.ErrorContains(t, err, want)
+				})
 				t.Run(id+"/sign in", func(t *testing.T) {
 					damage(t)
 					req := &v1pb.LoginRequest{IdpName: name, Email: "member@example.com", Password: "test"}
