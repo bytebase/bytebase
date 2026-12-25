@@ -322,6 +322,10 @@ test.describe("approver's card", () => {
       "Can run DDL/DML in SQL Editor in every environment without approval.",
     ],
   ];
+  // The sample project is created with role requests off.
+  test.beforeAll(() => env.api.updateProjectSettings(env.project, { allowRequestRole: true }));
+  test.afterAll(() => env.api.updateProjectSettings(env.project, { allowRequestRole: false }));
+
   for (const [state, expression, text, chip] of states) {
     test(`${state}: the execution row says what approving grants`, async ({ page }) => {
       const issue = await env.api.createRoleGrantIssue(

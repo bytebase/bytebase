@@ -310,15 +310,86 @@ func TestValidateIAMPolicyExpression(t *testing.T) {
 			maximumExpiration: thirtyDays,
 			wantErr:           true,
 		},
+		{
+			name:              "inclusive bound within cap",
+			expr:              fmt.Sprintf(`request.time <= timestamp("%s")`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "inclusive bound exceeds cap",
+			expr:              fmt.Sprintf(`request.time <= timestamp("%s")`, timeNow.AddDate(0, 0, 60).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "reversed bound within cap",
+			expr:              fmt.Sprintf(`timestamp("%s") > request.time`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "reversed bound exceeds cap",
+			expr:              fmt.Sprintf(`timestamp("%s") >= request.time`, timeNow.AddDate(0, 0, 60).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "the earlier bound wins",
+			expr:              overCap + " && " + withinCap,
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "every alternative is bounded",
+			expr:              fmt.Sprintf(`(%s && resource.database == "a") || (%s && resource.database == "b")`, withinCap, withinCap),
+			maximumExpiration: thirtyDays,
+		},
+		{
+			name:              "one alternative exceeds cap",
+			expr:              withinCap + " || " + overCap,
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "one alternative has no bound",
+			expr:              withinCap + ` || resource.database == "a"`,
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "negated bound",
+			expr:              fmt.Sprintf(`!(request.time >= timestamp("%s"))`, timeNow.AddDate(0, 0, 60).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "lower bound only",
+			expr:              fmt.Sprintf(`request.time > timestamp("%s")`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "computed bound",
+			expr:              fmt.Sprintf(`request.time < timestamp("%s") + duration("8760h")`, timeNow.AddDate(0, 0, 15).Format(time.RFC3339)),
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
+		{
+			name:              "bound inside a conditional",
+			expr:              withinCap + ` ? true : resource.database == "a"`,
+			maximumExpiration: thirtyDays,
+			wantErr:           true,
+		},
 	}
 
 	for _, tt := range tests {
-		err := validateExpirationInExpression(tt.expr, tt.maximumExpiration)
-		if tt.wantErr {
-			require.Error(t, err, tt.name)
-		} else {
-			require.NoError(t, err, tt.name)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateExpirationInExpression(tt.expr, tt.maximumExpiration)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
 	}
 }
 
@@ -722,7 +793,8 @@ func TestBindingsGainingMembersAreValidated(t *testing.T) {
 		{"loses a member", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com"}, Condition: thirtyDays}, ""},
 		{"gains a member past the maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com", "user:bob@example.com", "user:carol@example.com"}, Condition: thirtyDays}, "failed to validate expiration"},
 		{"swaps a member at the same count", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:alice@example.com", "user:carol@example.com"}, Condition: thirtyDays}, "failed to validate expiration"},
-		{"gains a member with no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:erin@example.com", "user:frank@example.com"}, Condition: &expr.Expr{}}, "request.time is required"},
+		{"gains a member with no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: developer, Members: []string{"user:erin@example.com", "user:frank@example.com"}, Condition: &expr.Expr{}}, "requires a condition that ends the access"},
+		{"a project owner needs no expiry under a maximum", "projects/hr", true, &v1pb.Binding{Role: common.FormatRole(store.ProjectOwnerRole), Members: []string{"user:frank@example.com"}, Condition: &expr.Expr{}}, ""},
 		{"keeps allUsers where it is not allowed", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{"user:alice@example.com", common.AllUsers}, Condition: &expr.Expr{}}, ""},
 		{"loses a member beside allUsers", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{common.AllUsers}, Condition: &expr.Expr{}}, ""},
 		{"gains a member beside allUsers", "workspaces/default", false, &v1pb.Binding{Role: member, Members: []string{"user:alice@example.com", common.AllUsers, "user:bob@example.com"}, Condition: &expr.Expr{}}, ""},

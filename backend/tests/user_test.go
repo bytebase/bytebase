@@ -421,6 +421,8 @@ func TestUpdateUserEmail(t *testing.T) {
 	})
 	a.NoError(err)
 
+	a.NoError(ctl.allowRequestRole(ctx, "projects/"+projectID))
+
 	// 1.6 Create a group and add the user to it
 	groupEmail := "test-group@bytebase.com"
 	groupResp, err := ctl.groupServiceClient.CreateGroup(ctx, &v1pb.CreateGroupRequest{
