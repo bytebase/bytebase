@@ -26,8 +26,8 @@ function TabsTrigger({
     <BaseTabs.Tab
       className={cn(
         "relative px-1 pb-2 text-sm font-medium text-control-light transition-colors hover:text-control cursor-pointer",
-        "aria-selected:text-accent aria-selected:after:absolute aria-selected:after:inset-x-0 aria-selected:after:-bottom-px aria-selected:after:h-0.5 aria-selected:after:bg-accent",
-        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2",
+        "aria-selected:text-main aria-selected:font-semibold aria-selected:after:absolute aria-selected:after:inset-x-0 aria-selected:after:-bottom-px aria-selected:after:h-0.5 aria-selected:after:bg-indicator",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       {...props}

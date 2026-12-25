@@ -14,6 +14,7 @@ import {
   toFailedSharePointExport,
 } from "@/components/SharePointExportResultDialog";
 import { Button } from "@/components/ui/button";
+import { TabScroller } from "@/components/ui/tab-scroller";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { isDisallowChangeDatabaseError } from "@/hooks/useExecuteSQL";
@@ -423,49 +424,50 @@ export function ResultView({
               )}
             >
               <div className="flex items-center justify-between gap-x-2">
-                <TabsList
-                  className={
-                    lookupFailed ? "max-w-full overflow-x-auto" : undefined
-                  }
-                >
-                  {filteredResults.map((result, i) => {
-                    const share = costShares?.[i];
-                    return (
-                      <Tooltip
-                        key={i}
-                        content={
-                          share === undefined ? (
-                            result.statement
-                          ) : (
-                            <span className="flex flex-col gap-1">
-                              <span>
-                                {t("sql-editor.plan-cost-share", {
-                                  share: formatPlanShare(share),
-                                })}
+                <TabScroller className="flex-1">
+                  <TabsList className="w-max min-w-full">
+                    {filteredResults.map((result, i) => {
+                      const share = costShares?.[i];
+                      return (
+                        <Tooltip
+                          key={i}
+                          content={
+                            share === undefined ? (
+                              result.statement
+                            ) : (
+                              <span className="flex flex-col gap-1">
+                                <span>
+                                  {t("sql-editor.plan-cost-share", {
+                                    share: formatPlanShare(share),
+                                  })}
+                                </span>
+                                <span>{result.statement}</span>
                               </span>
-                              <span>{result.statement}</span>
-                            </span>
-                          )
-                        }
-                        popupClassName="ph-no-capture"
-                      >
-                        <TabsTrigger value={tabName(i)}>
-                          <div className="flex items-center gap-x-2 mb-1">
-                            <span>{tabName(i)}</span>
-                            {share === undefined ? null : (
-                              <span className="text-xs text-control-light tabular-nums">
-                                {formatPlanShare(share)}
-                              </span>
-                            )}
-                            {result.error && (
-                              <InfoIcon className="size-4 text-warning" />
-                            )}
-                          </div>
-                        </TabsTrigger>
-                      </Tooltip>
-                    );
-                  })}
-                </TabsList>
+                            )
+                          }
+                          popupClassName="ph-no-capture"
+                        >
+                          <TabsTrigger
+                            value={tabName(i)}
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            <div className="flex items-center gap-x-2 mb-1">
+                              <span>{tabName(i)}</span>
+                              {share === undefined ? null : (
+                                <span className="text-xs text-control-light tabular-nums">
+                                  {formatPlanShare(share)}
+                                </span>
+                              )}
+                              {result.error && (
+                                <InfoIcon className="size-4 text-warning" />
+                              )}
+                            </div>
+                          </TabsTrigger>
+                        </Tooltip>
+                      );
+                    })}
+                  </TabsList>
+                </TabScroller>
                 <div className="mb-1 flex items-center gap-x-2">
                   {showExport && (
                     <DataExportButton

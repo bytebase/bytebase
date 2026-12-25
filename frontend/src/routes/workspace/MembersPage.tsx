@@ -51,6 +51,7 @@ import { FormError, FormField, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SearchInput } from "@/components/ui/search-input";
+import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   Sheet,
   SheetBody,
@@ -67,7 +68,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
+import { TabsPanel } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
@@ -2502,18 +2503,14 @@ export function MembersPage({ projectId }: { projectId?: string }) {
         </div>
       </PageToolbar>
 
-      <Tabs
+      <SectionTabs
         value={memberViewTab}
         onValueChange={(v) => setMemberViewTab(v as "MEMBERS" | "ROLES")}
+        items={[
+          { value: "MEMBERS", label: t("settings.members.view-by-members") },
+          { value: "ROLES", label: t("settings.members.view-by-roles") },
+        ]}
       >
-        <TabsList>
-          <TabsTrigger value="MEMBERS">
-            {t("settings.members.view-by-members")}
-          </TabsTrigger>
-          <TabsTrigger value="ROLES">
-            {t("settings.members.view-by-roles")}
-          </TabsTrigger>
-        </TabsList>
         <TabsPanel value="MEMBERS">
           <div className="py-4">
             <MemberTable
@@ -2538,7 +2535,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
             />
           </div>
         </TabsPanel>
-      </Tabs>
+      </SectionTabs>
 
       {project && (
         <RequestRoleSheet

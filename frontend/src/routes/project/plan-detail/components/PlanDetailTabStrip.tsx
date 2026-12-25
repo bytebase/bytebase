@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { TabScroller } from "@/components/ui/tab-scroller";
 import { cn } from "@/lib/utils";
 
 export function PlanDetailTabStrip({
@@ -15,14 +16,16 @@ export function PlanDetailTabStrip({
     <div className="relative bg-background pt-3">
       <div className="absolute bottom-0 w-full border-b border-b-block-border leading-0" />
       <div className="flex min-w-0 items-center gap-x-2">
-        <div
-          className={cn(
-            "flex min-w-0 items-center overflow-x-auto",
-            trailing ? "pl-4" : "flex-1 px-4"
-          )}
-        >
-          {children}
-        </div>
+        <TabScroller className={trailing ? undefined : "flex-1"}>
+          <div
+            className={cn(
+              "flex w-max min-w-full items-center pl-4",
+              !trailing && "pr-4"
+            )}
+          >
+            {children}
+          </div>
+        </TabScroller>
         {trailing && (
           <div className="flex shrink-0 items-center pr-4">{trailing}</div>
         )}
@@ -49,6 +52,7 @@ export function PlanDetailTabItem({
 }) {
   return (
     <div
+      data-tab-active={selected ? "" : undefined}
       className={cn(
         // No transition here: the tab body swaps in the same commit, so a
         // color fade makes the highlight lag the content and read as flicker.

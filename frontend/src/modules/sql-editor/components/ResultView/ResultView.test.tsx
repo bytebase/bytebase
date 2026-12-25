@@ -737,8 +737,8 @@ describe("ResultView", () => {
     expect(notice.parentElement).toHaveClass("mb-2", "shrink-0");
     if (count === 2) {
       const panel = screen.getByRole("tabpanel");
-      const header = screen.getByRole("tablist").parentElement;
-      expect(header?.nextElementSibling).toBe(notice.parentElement);
+      const header = notice.parentElement?.previousElementSibling;
+      expect(header?.contains(screen.getByRole("tablist"))).toBe(true);
       expect(panel.previousElementSibling).toBe(notice.parentElement);
       expect(notice.parentElement).toHaveClass("mt-2");
       expect(panel.parentElement).not.toHaveClass("overflow-hidden");

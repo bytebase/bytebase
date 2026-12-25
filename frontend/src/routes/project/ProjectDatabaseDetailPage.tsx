@@ -8,7 +8,7 @@ import { transferDatabasesToProject } from "@/components/database/transferDataba
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   MARK_SENSITIVE_DATA_PRODUCT_INTRO,
   PRODUCT_INTRO_QUERY_KEY,
@@ -203,25 +203,32 @@ export function ProjectDatabaseDetailPage({
         />
       </div>
 
-      <Tabs value={selectedTab} onValueChange={handleTabChange}>
-        <TabsList>
-          <TabsTrigger value={PROJECT_DATABASE_DETAIL_TAB_OVERVIEW}>
-            {t("common.overview")}
-          </TabsTrigger>
-          <TabsTrigger value={PROJECT_DATABASE_DETAIL_TAB_CHANGELOG}>
-            {t("common.changelog")}
-          </TabsTrigger>
-          <TabsTrigger value={PROJECT_DATABASE_DETAIL_TAB_REVISION}>
-            {t("database.revision.self")}
-          </TabsTrigger>
-          <TabsTrigger value={PROJECT_DATABASE_DETAIL_TAB_CATALOG}>
-            {t("common.catalog")}
-          </TabsTrigger>
-          <TabsTrigger value={PROJECT_DATABASE_DETAIL_TAB_SETTING}>
-            {t("common.settings")}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <SectionTabs
+        value={selectedTab}
+        onValueChange={handleTabChange}
+        items={[
+          {
+            value: PROJECT_DATABASE_DETAIL_TAB_OVERVIEW,
+            label: t("common.overview"),
+          },
+          {
+            value: PROJECT_DATABASE_DETAIL_TAB_CHANGELOG,
+            label: t("common.changelog"),
+          },
+          {
+            value: PROJECT_DATABASE_DETAIL_TAB_REVISION,
+            label: t("database.revision.self"),
+          },
+          {
+            value: PROJECT_DATABASE_DETAIL_TAB_CATALOG,
+            label: t("common.catalog"),
+          },
+          {
+            value: PROJECT_DATABASE_DETAIL_TAB_SETTING,
+            label: t("common.settings"),
+          },
+        ]}
+      />
 
       {selectedTab === PROJECT_DATABASE_DETAIL_TAB_SETTING && (
         <DatabaseSettingsPanel database={detail.database} />

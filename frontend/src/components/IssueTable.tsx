@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
 import { FormField, FormLabel } from "@/components/ui/form";
+import { SectionTabs } from "@/components/ui/section-tabs";
 import {
   Sheet,
   SheetBody,
@@ -38,7 +39,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
@@ -303,25 +303,12 @@ export function PresetButtons({
   );
 
   return (
-    <Tabs
-      // `null` keeps the Tabs controlled with no active tab when the current
-      // filter matches no preset; `undefined` would flip it to uncontrolled,
-      // which auto-selects (and dead-locks) the first tab.
+    <SectionTabs
+      // Custom filters may match no preset. Keep that state controlled.
       value={activePreset || null}
       onValueChange={(value) => selectPreset(value as PresetValue)}
-    >
-      <TabsList className="relative overflow-x-auto border-b-0 pt-2 gap-x-0 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-control-border hide-scrollbar">
-        {presets.map((preset) => (
-          <TabsTrigger
-            key={preset.value}
-            value={preset.value}
-            className="z-10 border-b-2 border-transparent px-3 aria-selected:border-accent aria-selected:after:hidden focus-visible:ring-inset focus-visible:ring-offset-0"
-          >
-            {preset.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
+      items={presets}
+    />
   );
 }
 

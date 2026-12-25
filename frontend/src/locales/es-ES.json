@@ -1057,6 +1057,8 @@
     "save": "Guardar",
     "schema": "Esquema",
     "scope": "Alcance",
+    "scroll-tabs-left": "Desplazar pestañas a la izquierda",
+    "scroll-tabs-right": "Desplazar pestañas a la derecha",
     "search": "Buscar",
     "search-for-more": "Buscar más",
     "search-no-result": "No se encontraron resultados coincidentes",

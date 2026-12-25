@@ -72,6 +72,7 @@ import {
 } from "@/components/ui/sheet";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
+import { TabScroller } from "@/components/ui/tab-scroller";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { useEnvironmentList } from "@/hooks/useAppState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
@@ -1581,25 +1582,27 @@ export function EnvironmentsPage() {
         onValueChange={(v) => selectTab(v as string)}
         className="flex-1 flex flex-col overflow-hidden"
       >
-        <TabsList className="flex-wrap">
-          {environmentList.map((env, index) => (
-            <TabsTrigger
-              key={env.id}
-              value={env.id}
-              className="px-4"
-              ref={(node) => {
-                if (node) tabRefs.current.set(env.id, node);
-                else tabRefs.current.delete(env.id);
-              }}
-            >
-              <span className="opacity-60 mr-1">{index + 1}.</span>
-              <EnvironmentLabel environment={env} />
-            </TabsTrigger>
-          ))}
-          <div className="flex-1" />
-          {/* Toolbar */}
+        <div className="flex min-w-0 shrink-0 flex-col-reverse gap-1 border-b border-control-border px-4 sm:flex-row sm:items-center sm:gap-4">
+          <TabScroller className="sm:flex-1">
+            <TabsList className="w-max min-w-full gap-x-3 border-b-0">
+              {environmentList.map((env, index) => (
+                <TabsTrigger
+                  key={env.id}
+                  value={env.id}
+                  className="shrink-0 min-h-9 px-1.5 py-1.5 whitespace-nowrap aria-selected:after:bottom-0"
+                  ref={(node) => {
+                    if (node) tabRefs.current.set(env.id, node);
+                    else tabRefs.current.delete(env.id);
+                  }}
+                >
+                  <span className="opacity-60 mr-1">{index + 1}.</span>
+                  <EnvironmentLabel environment={env} />
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </TabScroller>
           <PermissionGuard permissions={["bb.settings.setEnvironment"]}>
-            <div className="flex items-center gap-x-2 pb-2 mr-2 shrink-0">
+            <div className="flex shrink-0 items-center justify-end gap-2 sm:pb-1">
               <Button
                 appearance="outline"
                 disabled={
@@ -1622,7 +1625,7 @@ export function EnvironmentsPage() {
               </Button>
             </div>
           </PermissionGuard>
-        </TabsList>
+        </div>
 
         {/* Tab content */}
         {environmentList.map((env) => (
