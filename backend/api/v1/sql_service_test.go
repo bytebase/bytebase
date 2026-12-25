@@ -14,6 +14,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/query"
 	"github.com/bytebase/bytebase/backend/enterprise"
@@ -257,7 +258,7 @@ func TestReadOnlyDataSourcePricingPolicy(t *testing.T) {
 			// Seed the existing instance before the license service enforces growth limits.
 			licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, tc.saas, "")
 			require.NoError(t, err)
-			service := &SQLService{store: stores, licenseService: licenses}
+			service := &SQLService{store: stores, licenseService: licenses, profile: &config.Profile{SaaS: tc.saas}}
 			name := formatDatabaseResourceName(instance, db)
 			_, exportErr := service.Export(ctx, &v1pb.ExportRequest{Name: name, Statement: "SELECT 1"})
 			_, queryErr := service.Query(ctx, &v1pb.QueryRequest{Name: name, Statement: "SELECT 1", DataSourceId: "reader"})
@@ -866,4 +867,28 @@ func TestCheckRequestSchema(t *testing.T) {
 		require.ErrorContains(t, err, `query database "HR" instead`)
 	}
 	require.NoError(t, checkRequestSchema(instance(storepb.Engine_POSTGRES), schema("hr")))
+}
+
+func TestEffectiveQueryDataPolicyFixesResultSizeInSaaS(t *testing.T) {
+	t.Parallel()
+	s, createWorkspace := newTestSubscriptionService(t, true)
+	ctx := createWorkspace(t, "ws")
+	installTestLicense(ctx, t, s.licenseService, "ws", v1pb.PlanType_TEAM)
+
+	for _, stored := range []int64{1024, 10 * common.DefaultMaximumSQLResultSize} {
+		_, err := s.store.UpsertSetting(ctx, &store.SettingMessage{
+			Name:      storepb.SettingName_WORKSPACE_PROFILE,
+			Workspace: "ws",
+			Value:     &storepb.WorkspaceProfileSetting{SqlResultSize: stored},
+		})
+		require.NoError(t, err)
+
+		policy, err := getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, true /* saas */, 0, "project")
+		require.NoError(t, err)
+		require.Equal(t, common.DefaultMaximumSQLResultSize, policy.MaximumResultSize)
+
+		policy, err = getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, false /* saas */, 0, "project")
+		require.NoError(t, err)
+		require.Equal(t, stored, policy.MaximumResultSize)
+	}
 }

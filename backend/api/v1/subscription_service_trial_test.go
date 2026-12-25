@@ -472,7 +472,7 @@ func TestUnknownPricingVersion(t *testing.T) {
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		_, err = s.ListPurchasePlans(ctx, &v1pb.ListPurchasePlansRequest{})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		_, err = getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, 0, "project")
+		_, err = getEffectiveQueryDataPolicy(ctx, s.store, s.licenseService, true /* saas */, 0, "project")
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		_, err = s.store.PatchWorkspaceIamPolicy(ctx, &store.PatchIamPolicyMessage{
 			Workspace: "unknown", Member: "users/new@example.com", Roles: []string{common.FormatRole(store.WorkspaceMemberRole)},

@@ -1234,6 +1234,11 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.PasswordRestriction != nil && payload.PasswordRestriction.MinLength < 8 {
 				return connect.NewError(connect.CodeInvalidArgument, "invalid password minimum length: must be at least 8")
 			}
+		case "value.workspace_profile.sql_result_size":
+			// Results are held in the memory of a replica that workspaces share.
+			if s.profile.SaaS {
+				return connect.NewError(connect.CodeInvalidArgument, "the sql_result_size cannot be changed in SaaS mode")
+			}
 		case "value.workspace_profile.task_run_log_retention_days":
 			// Bytebase Cloud uses one period for every workspace.
 			if s.profile.SaaS {
