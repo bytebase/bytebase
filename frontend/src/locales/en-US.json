@@ -4517,7 +4517,7 @@
         },
         "n-members": "{{n}} members",
         "self": "Groups",
-        "workspace-domain-required": "Please set a workspace domain first."
+        "workspace-domain-required": "Set a workspace domain to create groups."
       },
       "inactive-users": "Inactive users",
       "invite-email-hint": "Invitation emails will be sent to new members.",

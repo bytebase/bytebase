@@ -1,7 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import dayjs from "dayjs";
 import { isEqual } from "lodash-es";
-import { CircleHelp } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -17,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { ExpirationPicker } from "@/components/ui/expiration-picker";
 import { FeatureModal } from "@/components/ui/feature-modal";
 import { FormControlGroup, FormField } from "@/components/ui/form";
+import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
@@ -660,9 +660,10 @@ export function ProjectMaskingExemptionCreatePage({
               <span className="flex items-center gap-x-1">
                 {t("settings.members.select-account", { count: 2 })}
                 <span className="text-error">*</span>
-                <Tooltip content={t("settings.members.select-account-hint")}>
-                  <CircleHelp className="size-4 textinfolabel" />
-                </Tooltip>
+                <HelpTooltip
+                  label={t("settings.members.select-account", { count: 2 })}
+                  content={t("settings.members.select-account-hint")}
+                />
               </span>
             }
           >

@@ -1,11 +1,13 @@
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { cloneElement } from "react";
+import { cloneElement, useId } from "react";
 import { cn } from "@/lib/utils";
 import { getLayerRoot, LAYER_SURFACE_CLASS, type LayerFamily } from "./layer";
 
 interface TooltipProps {
   readonly content: ReactNode;
+  /** For supplementary descriptions, not tooltips repeating the control name. */
+  readonly describeTrigger?: boolean;
   readonly children: ReactNode;
   readonly side?: "top" | "bottom" | "left" | "right";
   readonly delayDuration?: number;
@@ -27,6 +29,7 @@ interface TooltipProps {
 
 export function Tooltip({
   content,
+  describeTrigger,
   children,
   side = "top",
   delayDuration = 100,
@@ -37,6 +40,7 @@ export function Tooltip({
   onOpenChange,
   render,
 }: TooltipProps) {
+  const id = useId();
   if (!content) {
     // A caller's `render` element carries that row's layout, not the tooltip's:
     // dropping it when there is nothing to say would move their classes onto a
@@ -48,6 +52,7 @@ export function Tooltip({
   return (
     <BaseTooltip.Root open={open} onOpenChange={onOpenChange}>
       <BaseTooltip.Trigger
+        aria-describedby={describeTrigger && open ? id : undefined}
         delay={delayDuration}
         closeOnClick={closeOnClick}
         render={render ?? <span className="inline-flex" />}
@@ -61,9 +66,12 @@ export function Tooltip({
           className={LAYER_SURFACE_CLASS}
         >
           <BaseTooltip.Popup
+            id={id}
+            role="tooltip"
             className={cn(
-              "max-w-[min(14rem,calc(100vw-1rem))] wrap-anywhere rounded-xs bg-main px-2.5 py-1.5 text-xs text-main-text",
-              popupClassName
+              "max-w-[min(14rem,calc(100vw-1rem))] rounded-xs bg-main px-2.5 py-1.5 text-xs text-main-text",
+              popupClassName,
+              "wrap-anywhere max-h-[var(--available-height)] overflow-y-auto"
             )}
           >
             {content}

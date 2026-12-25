@@ -1,4 +1,4 @@
-import { CircleHelpIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EngineIcon } from "@/components/EngineIcon";
@@ -14,6 +14,7 @@ import {
   FormField,
   FormFieldGroup,
 } from "@/components/ui/form";
+import { HelpTooltip } from "@/components/ui/help-tooltip";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -23,7 +24,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
 import type { PayloadValueType } from "@/lib/sql-review/rule-config-types";
 import { getRulePayload } from "@/lib/sql-review/rule-config-utils";
@@ -198,9 +198,10 @@ export function RuleConfig({
               <div className="flex items-center gap-x-1">
                 <p className="font-medium">{configTitle(rule, config)}</p>
                 {configTooltip(rule, config) && (
-                  <Tooltip content={configTooltip(rule, config)}>
-                    <CircleHelpIcon className="w-4 h-4" />
-                  </Tooltip>
+                  <HelpTooltip
+                    label={configTitle(rule, config)}
+                    content={configTooltip(rule, config)}
+                  />
                 )}
               </div>
             ) : undefined
@@ -244,9 +245,10 @@ export function RuleConfig({
                 onCheckedChange={(checked) => updatePayload(index, checked)}
               />
               {configTooltip(rule, config) && (
-                <Tooltip content={configTooltip(rule, config)}>
-                  <CircleHelpIcon className="w-4 h-4" />
-                </Tooltip>
+                <HelpTooltip
+                  label={configTitle(rule, config)}
+                  content={configTooltip(rule, config)}
+                />
               )}
             </FormControlRow>
           )}

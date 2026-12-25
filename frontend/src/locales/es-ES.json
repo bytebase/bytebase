@@ -4517,7 +4517,7 @@
         },
         "n-members": "{{n}} miembros",
         "self": "Grupos",
-        "workspace-domain-required": "Primero configure un dominio de espacio de trabajo."
+        "workspace-domain-required": "Configure un dominio del espacio de trabajo para crear grupos."
       },
       "inactive-users": "Usuarios inactivos",
       "invite-email-hint": "Se enviarán correos de invitación a los nuevos miembros.",

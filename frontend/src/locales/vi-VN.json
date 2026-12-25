@@ -4517,7 +4517,7 @@
         },
         "n-members": "{{n}} thành viên",
         "self": "Nhóm",
-        "workspace-domain-required": "Vui lòng thiết lập tên miền không gian làm việc trước."
+        "workspace-domain-required": "Thiết lập tên miền không gian làm việc để tạo nhóm."
       },
       "inactive-users": "Người dùng không hoạt động",
       "invite-email-hint": "Email mời sẽ được gửi đến các thành viên mới.",

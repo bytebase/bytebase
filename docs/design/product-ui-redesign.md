@@ -284,10 +284,9 @@ Redefine the two steps the code already uses, in `@theme`. No class names change
 --radius-sm: 6px;  /* was 4px: panels, tables, menus */
 ```
 
-`rounded-lg` stays 8px, and dialogs move to it in D. Two small things use `rounded-sm` and would look
-too round at 6px: [`checkbox.tsx`](../../frontend/src/components/ui/checkbox.tsx) and
-[`tooltip.tsx`](../../frontend/src/components/ui/tooltip.tsx), with its copy in
-`AgentTooltip.tsx`. Move them to `rounded-xs`.
+`rounded-lg` stays 8px, and dialogs move to it in D. Keep
+[`checkbox.tsx`](../../frontend/src/components/ui/checkbox.tsx) and both standard and
+Agent [tooltips](#tooltip) at `rounded-xs` (4px).
 
 ### Control height
 
@@ -362,6 +361,38 @@ when the toolbar wraps.
 
 See the [button guidelines](../agents/frontend-ux.md#buttons-and-icon-buttons) for appearance,
 accessible names, focus and pending states.
+
+### Tooltip
+
+Keep the current dark, compact tooltip. Choose where the information belongs by asking
+what someone needs to do with it.
+
+**Read a hint.** An icon button shows its name on hover or keyboard focus. Copy still
+copies on the first click or tap. In Roles, don't repeat a description that already fits.
+Only a clipped description needs a tooltip on hover or focus. On a phone, let the
+description wrap so reading it doesn't depend on hover.
+
+![Tooltip mockup: Copy resource ID on keyboard focus, a fully visible role description, a clipped description with a tooltip and wrapped descriptions on mobile](product-ui-redesign/tooltip-hints.webp)
+
+**Follow a link.** A link inside a hover hint is hard to reach without a mouse. In
+Project settings, make the approval indicator beside **Allow request role** a separate
+button that opens a [Popover](../../frontend/src/components/ui/popover.tsx). The warning
+remains visible when closed. Opening it takes a click, tap or keypress, but the
+**View approval flow** link stays available as the pointer or focus moves into the
+popover. Inspecting the status never toggles the switch.
+
+![Popover mockup: a separate approval indicator opens a status explanation and View approval flow link beside the project setting](product-ui-redesign/tooltip-popover.webp)
+
+**Unblock an action.** In Groups, **Create** is disabled until a workspace domain is set.
+Show the reason beside the action and a **Configure** link for people who can change the
+setting. Let the message take another line on narrow screens. The extra space is
+worth it here: without the message, there's no visible next step. Remove the message
+when the prerequisite is met.
+
+![Disabled action mockup: Groups shows the workspace domain requirement and Configure link without hovering over Create](product-ui-redesign/tooltip-disabled.webp)
+
+See the [tooltip guidelines](../agents/frontend-ux.md#tooltips) for focus, dismissal,
+overflow and touch behavior.
 
 ### Component reference
 

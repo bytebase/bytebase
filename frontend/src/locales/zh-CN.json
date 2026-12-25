@@ -4517,7 +4517,7 @@
         },
         "n-members": "{{n}} 位成员",
         "self": "群组",
-        "workspace-domain-required": "请先设置工作空间的域名。"
+        "workspace-domain-required": "创建群组前，请先设置工作空间的域名。"
       },
       "inactive-users": "未激活用户",
       "invite-email-hint": "将向新成员发送邀请邮件。",

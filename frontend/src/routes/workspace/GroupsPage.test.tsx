@@ -27,6 +27,8 @@ type CapturedBeforeEachGuard = (
 const mocks = vi.hoisted(() => ({
   beforeEachGuard: undefined as CapturedBeforeEachGuard | undefined,
   deleteGroup: vi.fn(),
+  domains: ['example.com'],
+  canConfigure: true,
   isSaaSMode: true,
   pagedGroups: [] as Array<{
     email: string;
@@ -123,12 +125,13 @@ vi.mock("@/components/ui/button", () => ({
     children,
     disabled,
     onClick,
+    "aria-describedby": describedBy,
     variant: _variant,
     size: _size,
   }: ButtonHTMLAttributes<HTMLButtonElement> & {
     size?: string;
     variant?: string;
-  }) => createElement("button", { disabled, onClick }, children),
+  }) => createElement("button", { disabled, onClick, "aria-describedby": describedBy }, children),
 }));
 
 vi.mock("@/components/ui/copy-button", () => ({
@@ -254,7 +257,7 @@ vi.mock("@/stores/app", () => {
     deleteGroup: mocks.deleteGroup,
     fetchGroup: vi.fn(),
     getOrFetchUserByIdentifier: vi.fn(),
-    getWorkspaceProfile: () => ({ domains: ["example.com"] }),
+    getWorkspaceProfile: () => ({ domains: mocks.domains }),
     hasInstanceFeature: () => true,
     isSaaSMode: () => mocks.isSaaSMode,
     listGroups: vi.fn(async () => ({ groups: [], nextPageToken: "" })),
@@ -287,7 +290,7 @@ vi.mock("@/types/proto-es/v1/subscription_service_pb", () => ({
 }));
 
 vi.mock("@/utils", () => ({
-  hasWorkspacePermissionV2: () => true,
+  hasWorkspacePermissionV2: (permission: string) => permission !== "bb.settings.setWorkspaceProfile" || mocks.canConfigure,
   isValidEmail: (email: string) => email.includes("@"),
 }));
 
@@ -312,6 +315,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.deleteGroup.mockReset();
+  mocks.domains = ["example.com"];
+  mocks.canConfigure = true;
   mocks.beforeEachGuard = undefined;
   mocks.isSaaSMode = true;
   mocks.pagedGroups = [];
@@ -351,6 +356,27 @@ describe("GroupsPage directory sync", () => {
 });
 
 describe("GroupsPage create group sheet", () => {
+  it.each([true,false])("shows the missing domain reason without hover (can configure: %s)",async canConfigure=>{
+    mocks.domains = [];
+    mocks.canConfigure = canConfigure;
+    await renderPage();
+    const create=screen.getByRole("button",{name:"common.create"});
+    expect(create).toBeDisabled();
+    expect(create).toHaveAccessibleDescription("settings.members.groups.workspace-domain-required");
+    expect(screen.getByText("settings.members.groups.workspace-domain-required")).toBeVisible();
+    const link=screen.queryByRole("link",{name:"common.configure"});
+    if(canConfigure){
+      expect(link).toHaveAttribute("href","/settings/general");
+      await act(async()=>link?.click());
+      expect(mocks.routerPush).toHaveBeenCalledWith(expect.objectContaining({hash:"#domain-restriction"}));
+    } else expect(link).toBeNull();
+    mocks.domains = ["example.com"];
+    await renderPage();
+    expect(create).toBeEnabled();
+    expect(create).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByText("settings.members.groups.workspace-domain-required")).toBeNull();
+  });
+
   it("renders the title-required error under the title field", async () => {
     await renderPage();
 

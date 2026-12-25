@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 interface EllipsisTextProps {
   readonly text: string;
+  readonly tooltipContent?: ReactNode;
   readonly className?: string;
   readonly children?: ReactNode;
   readonly tooltipLayer?: LayerFamily;
@@ -21,19 +22,28 @@ interface EllipsisTextProps {
  */
 export function EllipsisText({
   text,
+  tooltipContent,
   className,
   children,
   tooltipLayer,
 }: EllipsisTextProps) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [isTruncated, setIsTruncated] = useState(false);
+  const [focusable, setFocusable] = useState(false);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const check = () => {
-      setIsTruncated(el.scrollWidth > el.clientWidth);
+      const clipped = el.scrollWidth > el.clientWidth;
+      // A clipped label inside a control must not create a nested tab stop.
+      setFocusable(
+        clipped &&
+          !el.parentElement?.closest(
+            'a[href],button,[tabindex],[role="button"],[role="link"],[role="tab"],[role="option"],[role="menuitem"]'
+          )
+      );
+      if (!clipped) setOpen(false);
     };
     check();
     const ro = new ResizeObserver(check);
@@ -43,13 +53,28 @@ export function EllipsisText({
 
   return (
     <BlockTooltip
-      content={text}
+      content={tooltipContent ?? text}
       layer={tooltipLayer}
       delayDuration={300}
-      open={isTruncated && open}
-      onOpenChange={setOpen}
-      popupClassName="max-w-none whitespace-nowrap"
-      render={<span ref={ref} className={cn("block truncate", className)} />}
+      open={open}
+      onOpenChange={(next) => {
+        const el = ref.current;
+        const clipped = !!el && el.scrollWidth > el.clientWidth;
+        setOpen(next && clipped);
+      }}
+      popupClassName="whitespace-pre-wrap"
+      render={
+        <span
+          ref={ref}
+          tabIndex={focusable ? 0 : undefined}
+          className={cn(
+            "block truncate",
+            focusable &&
+              "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indicator",
+            className
+          )}
+        />
+      }
     >
       {children ?? text}
     </BlockTooltip>

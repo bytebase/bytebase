@@ -10,13 +10,14 @@ import { ProjectSettingsPage } from "./ProjectSettingsPage";
 
 const mocks = vi.hoisted(() => ({
   project: undefined as unknown,
+  canReadSettings: false,
   archiveProject: vi.fn(),
   restoreProject: vi.fn(),
   deleteProject: vi.fn(),
 }));
 
 vi.mock("@/app/router", () => ({
-  router: { push: vi.fn() },
+  router: { push: vi.fn(), resolve: () => ({ href: "/approval" }) },
   useCurrentRoute: () => ({ params: { projectId: "sample" } }),
 }));
 vi.mock("@/hooks/useProjectByName", () => ({
@@ -54,7 +55,7 @@ vi.mock("@/stores/sqlReview", () => {
   };
 });
 vi.mock("@/stores/workspaceApprovalSetting", () => ({
-  useWorkspaceApprovalSettingStore: { getState: vi.fn() },
+  useWorkspaceApprovalSettingStore: { getState: () => ({fetchConfig:async()=>{}, getRulesBySource:()=>[]}) },
 }));
 vi.mock("@/types", () => ({ isDefaultProject: () => false }));
 vi.mock("@/utils", () => ({
@@ -63,7 +64,7 @@ vi.mock("@/utils", () => ({
   extractProjectResourceName: () => "sample",
   hasProjectPermissionV2: (_project: unknown, permission: string) =>
     ["bb.projects.delete", "bb.projects.undelete", "bb.projects.update"].includes(permission),
-  hasWorkspacePermissionV2: () => false,
+  hasWorkspacePermissionV2: (permission: string) => mocks.canReadSettings && permission === "bb.settings.get",
 }));
 vi.mock("@/utils/featureGates", () => ({ sqlReviewV2Enabled: () => true }));
 vi.mock("@/components/FeatureBadge", () => ({ FeatureBadge: () => null }));
@@ -78,11 +79,29 @@ vi.mock("./ProjectExportDestinationField", () => ({
 
 afterEach(() => {
   cleanup();
+  mocks.canReadSettings=false;
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
 describe("ProjectSettingsPage", () => {
+  test("opens approval details independently of the request role switch", async()=>{
+    mocks.canReadSettings=true;
+    mocks.project=create(ProjectSchema,{name:"projects/sample",title:"Sample project",state:State.ACTIVE});
+    render(<ProjectSettingsPage/>);
+    const trigger=await screen.findByRole("button",{name:/Allow request role: No approval flow configured/i});
+    const control=screen.getByRole("switch",{name:"Allow request role"});
+    const checked=control.getAttribute("aria-checked");
+    expect(screen.queryByRole("link",{name:"View approval flow"})).toBeNull();
+    fireEvent.click(trigger);
+    const link=await screen.findByRole("link",{name:"View approval flow"});
+    expect(link).toHaveAttribute("href","/approval");
+    expect(trigger).toHaveAttribute("aria-expanded","true");
+    fireEvent.keyDown(link,{key:"Escape"});
+    await vi.waitFor(()=>expect(trigger).toHaveAttribute("aria-expanded","false"));
+    expect(control.getAttribute("aria-checked")).toBe(checked);
+  });
+
   test("does not offer permanent deletion for an active project", () => {
     mocks.project = create(ProjectSchema, {
       name: "projects/sample",

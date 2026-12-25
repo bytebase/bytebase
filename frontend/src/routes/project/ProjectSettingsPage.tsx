@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
-import { ShieldCheck, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router, useCurrentRoute } from "@/app/router";
@@ -35,10 +35,14 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
-import { Tooltip } from "@/components/ui/tooltip";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { cn } from "@/lib/utils";
@@ -114,33 +118,57 @@ function ApprovalFlowIndicator({
   if (!ready) return null;
 
   const configured = status !== "none";
-  const tooltipText =
+  const statusText =
     status === "source"
       ? t("project.settings.issue-related.approval-flow-configured")
       : status === "fallback"
         ? t("project.settings.issue-related.approval-flow-fallback")
         : t("project.settings.issue-related.approval-flow-not-configured");
 
+  const subject =
+    source === WorkspaceApprovalSetting_Rule_Source.REQUEST_ROLE
+      ? t("project.settings.issue-related.allow-request-role.self")
+      : t("project.settings.issue-related.allow-access-grants.self");
+  const name = `${subject}: ${statusText}`;
+
   return (
-    <Tooltip
-      content={
-        <div className="flex flex-col gap-y-1">
-          <span>{tooltipText}</span>
-          <RouterLink
-            to={{ name: WORKSPACE_ROUTE_CUSTOM_APPROVAL }}
-            className="text-accent underline text-left hover:text-main"
-          >
-            {t("project.settings.issue-related.view-approval-flow")}
-          </RouterLink>
-        </div>
-      }
-    >
-      {configured ? (
-        <ShieldCheck className="size-4 text-success" />
-      ) : (
-        <TriangleAlert className="size-4 text-warning" />
-      )}
-    </Tooltip>
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            appearance="secondary"
+            size="xs"
+            aria-label={name}
+            className="group shrink-0 data-[popup-open]:bg-control-bg-hover"
+          />
+        }
+      >
+        {configured ? (
+          <ShieldCheck aria-hidden="true" className="size-3.5 text-success" />
+        ) : (
+          <TriangleAlert aria-hidden="true" className="size-3.5 text-warning" />
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3.5 group-data-[popup-open]:rotate-180"
+        />
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="center"
+        aria-label={name}
+        className="flex max-w-72 flex-col items-start gap-1.5 wrap-anywhere"
+      >
+        <span>{statusText}</span>
+        <RouterLink
+          to={{ name: WORKSPACE_ROUTE_CUSTOM_APPROVAL }}
+          className="text-accent underline underline-offset-2 hover:text-main focus-visible:ring-2 focus-visible:ring-indicator"
+        >
+          {t("project.settings.issue-related.view-approval-flow")}
+        </RouterLink>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -1057,19 +1085,19 @@ export function ProjectSettingsPage() {
                 label={t(
                   "project.settings.issue-related.labels.force-issue-labels.self"
                 )}
-                description={t(
-                  "project.settings.issue-related.labels.force-issue-labels.description"
-                )}
-                extra={
-                  canUpdateProject && issueLabels.length === 0 ? (
-                    <Tooltip
-                      content={t(
-                        "project.settings.issue-related.labels.force-issue-labels.warning"
-                      )}
-                    >
-                      <TriangleAlert className="size-4 text-warning" />
-                    </Tooltip>
-                  ) : undefined
+                description={
+                  <>
+                    {t(
+                      "project.settings.issue-related.labels.force-issue-labels.description"
+                    )}
+                    {canUpdateProject && issueLabels.length === 0 && (
+                      <span className="block text-warning">
+                        {t(
+                          "project.settings.issue-related.labels.force-issue-labels.warning"
+                        )}
+                      </span>
+                    )}
+                  </>
                 }
               />
               <SwitchField

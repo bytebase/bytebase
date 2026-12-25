@@ -8,7 +8,14 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { NavigationHistoryAction } from "@/app/router";
 import { router } from "@/app/router";
@@ -52,7 +59,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tooltip } from "@/components/ui/tooltip";
 import {
   WorkspacePageFooter,
   WorkspacePageLayout,
@@ -1165,6 +1171,11 @@ export function GroupsPage() {
   );
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
   const canAccessSettings = hasWorkspacePermissionV2("bb.settings.get");
+  const domainHintId = useId();
+  const missingDomain = !workspaceDomains.some((domain) => domain.trim());
+  const canConfigureDomain =
+    canAccessSettings &&
+    hasWorkspacePermissionV2("bb.settings.setWorkspaceProfile");
 
   const [groupSearchText, setGroupSearchText] = useState("");
   const [showCreateGroupDrawer, setShowCreateGroupDrawer] = useState(false);
@@ -1258,56 +1269,49 @@ export function GroupsPage() {
               {t("settings.members.entra-sync.self")}
             </Button>
           )}
-          {workspaceDomains.length === 0 ? (
-            <Tooltip
-              content={
-                <span>
-                  {t("settings.members.groups.workspace-domain-required")}{" "}
-                  <RouterLink
-                    to={{
-                      name: SETTING_ROUTE_WORKSPACE_GENERAL,
-                      hash: "#domain-restriction",
-                      query: {
-                        [PRODUCT_INTRO_QUERY_KEY]:
-                          DOMAIN_RESTRICTION_PRODUCT_INTRO,
-                      },
-                    }}
-                    className="underline text-accent"
-                  >
-                    {t("common.configure")}
-                  </RouterLink>
-                </span>
-              }
-            >
-              <Button disabled>
-                <FeatureBadge
-                  feature={PlanFeature.FEATURE_USER_GROUPS}
-                  className="inline-flex text-inherit"
-                  clickable={false}
-                  fallback={<Plus className="h-4 w-4 mr-1" />}
-                />
-                {t("common.create")}
-              </Button>
-            </Tooltip>
-          ) : (
-            <Button
-              disabled={
-                !hasUserGroupFeature ||
-                !hasWorkspacePermissionV2("bb.groups.create")
-              }
-              onClick={() => openGroupSheet()}
-            >
-              <FeatureBadge
-                feature={PlanFeature.FEATURE_USER_GROUPS}
-                className="inline-flex text-inherit"
-                clickable={false}
-                fallback={<Plus className="h-4 w-4 mr-1" />}
-              />
-              {t("common.create")}
-            </Button>
-          )}
+          <Button
+            aria-describedby={missingDomain ? domainHintId : undefined}
+            disabled={
+              missingDomain ||
+              !hasUserGroupFeature ||
+              !hasWorkspacePermissionV2("bb.groups.create")
+            }
+            onClick={() => openGroupSheet()}
+          >
+            <FeatureBadge
+              feature={PlanFeature.FEATURE_USER_GROUPS}
+              className="inline-flex text-inherit"
+              clickable={false}
+              fallback={<Plus className="size-4" />}
+            />
+            {t("common.create")}
+          </Button>
         </div>
       </WorkspacePageToolbar>
+      {missingDomain && (
+        <p className="text-compact wrap-anywhere sm:text-right">
+          <span id={domainHintId}>
+            {t("settings.members.groups.workspace-domain-required")}
+          </span>
+          {canConfigureDomain && (
+            <>
+              {" "}
+              <RouterLink
+                to={{
+                  name: SETTING_ROUTE_WORKSPACE_GENERAL,
+                  hash: "#domain-restriction",
+                  query: {
+                    [PRODUCT_INTRO_QUERY_KEY]: DOMAIN_RESTRICTION_PRODUCT_INTRO,
+                  },
+                }}
+                className="text-accent underline underline-offset-2 hover:text-main focus-visible:ring-2 focus-visible:ring-indicator"
+              >
+                {t("common.configure")}
+              </RouterLink>
+            </>
+          )}
+        </p>
+      )}
 
       {/* Groups table */}
       <ComponentPermissionGuard permissions={["bb.groups.list"]}>
