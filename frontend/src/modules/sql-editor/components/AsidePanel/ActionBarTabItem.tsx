@@ -17,8 +17,6 @@ type Props = {
  * the current tab's `viewState.view` equals the action's view. Click
  * opens (or focuses) a tab for that view via
  * `useSchemaPaneActions().openNewTab`.
- *
- * The label rides in a right-aligned tooltip.
  */
 export function ActionBarTabItem({ action, disabled }: Props) {
   const { database } = useConnectionOfCurrentSQLEditorTab();
@@ -38,38 +36,35 @@ export function ActionBarTabItem({ action, disabled }: Props) {
   };
 
   return (
-    <Tooltip side="right" content={action.title} delayDuration={300}>
-      <Button
-        type="button"
-        appearance="secondary"
-        size="sm"
-        disabled={disabled}
-        onClick={handleClick}
+    <Tooltip
+      side="right"
+      content={action.title}
+      delayDuration={300}
+      render={
+        <Button
+          type="button"
+          aria-label={action.title}
+          appearance="secondary"
+          size="sm"
+          disabled={disabled}
+          onClick={handleClick}
+          className={cn(
+            "w-9 px-1 flex items-center justify-center",
+            active && "bg-accent/10 text-accent hover:bg-accent/15"
+          )}
+        />
+      }
+    >
+      {/* Schema tree glyphs have their own muted colors outside this rail. */}
+      <span
+        aria-hidden="true"
         className={cn(
-          "w-9 px-1 flex items-center justify-center",
-          active && "bg-accent/10 text-accent hover:bg-accent/15"
+          "size-4 inline-flex items-center justify-center [&_*]:!text-current",
+          !active && "text-main"
         )}
       >
-        {/*
-          Several schema icons (`FunctionIcon`, `ProcedureIcon`,
-          `ViewIcon`, `SequenceIcon`, `PackageIcon`) hardcode `text-gray-400`
-          / `text-gray-500` on themselves — and in `ViewIcon`'s case on a
-          nested `<Table>` — to look de-emphasized inside the schema tree.
-          In the ActionBar rail those same icons read as a navigation
-          control, not as disabled. The `[&_*]:!text-current` selector
-          forces every descendant element to inherit this span's color
-          (`text-main` when inactive, the button's `text-accent` when
-          active), beating the icons' hardcoded gray.
-        */}
-        <span
-          className={cn(
-            "size-4 inline-flex items-center justify-center [&_*]:!text-current",
-            !active && "text-main"
-          )}
-        >
-          {action.icon}
-        </span>
-      </Button>
+        {action.icon}
+      </span>
     </Tooltip>
   );
 }

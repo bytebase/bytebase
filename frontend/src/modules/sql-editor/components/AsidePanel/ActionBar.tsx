@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useAvailableActions } from "../SchemaPane/availableActions";
 import { ActionBarTabItem } from "./ActionBarTabItem";
 
@@ -8,11 +9,16 @@ import { ActionBarTabItem } from "./ActionBarTabItem";
  * Schema column when a connection is active.
  */
 export function ActionBar() {
+  const { t } = useTranslation();
   const actions = useAvailableActions();
 
   return (
     <div className="h-full flex flex-col items-stretch justify-between overflow-hidden text-sm p-1 shrink-0">
-      <div className="flex flex-col gap-y-1">
+      <div
+        role="group"
+        aria-label={t("common.schema")}
+        className="flex flex-col gap-y-1"
+      >
         {actions.map((action) => (
           <ActionBarTabItem key={action.view} action={action} />
         ))}

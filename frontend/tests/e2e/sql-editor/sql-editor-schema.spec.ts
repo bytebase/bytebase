@@ -29,6 +29,23 @@ test.afterAll(async () => {
   await sharedContext?.close();
 });
 
+test("schema rail commands have names without a tooltip and show hints on focus", async ({ page }) => {
+  const editor = new SqlEditorPage(page, env.baseURL);
+  await editor.gotoWithDb(env.project.split("/").pop()!, env.instanceId, env.databaseId);
+  await editor.gutterSchemaTab.click();
+  const rail = page.getByRole("group", { name: "Schema", exact: true });
+  const tables = rail.getByRole("button", { name: "Tables", exact: true });
+  await expect(tables).toBeVisible();
+  await expect(rail.getByRole("button", { name: "", exact: true })).toHaveCount(0);
+  await rail.getByRole("button", { name: "Info", exact: true }).press("Tab");
+  await expect(tables).toBeFocused();
+  await expect(page.getByRole("tooltip")).toHaveText("Tables");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toBeHidden();
+  await expect(tables).toBeFocused();
+  await expect(tables).toHaveAccessibleName("Tables");
+});
+
 test.describe("Schema Diagram fits all table cards into the viewport on mount", () => {
   // BYT-9481, BYT-10363: without a fit on mount, most table cards land
   // off-screen and the diagram looks empty.
