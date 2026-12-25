@@ -110,7 +110,7 @@ export function UserCell({
       {showAvatar &&
         (avatar ?? <UserAvatar title={title || subtitle || "?"} size={size} />)}
       <div className="flex flex-col min-w-0">
-        <div className="flex items-center gap-x-1.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
           {hoverableNameEl}
           {badges}
         </div>

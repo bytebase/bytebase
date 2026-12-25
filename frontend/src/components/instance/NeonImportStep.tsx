@@ -522,7 +522,7 @@ export function NeonImportStep({
       {awaiting.length > 0 && (
         <Group
           badge={
-            <Badge variant="secondary">
+            <Badge>
               <LoaderCircle className="size-3 motion-safe:animate-spin" />
               {t("instance.neon.import.state.awaiting")}
             </Badge>

@@ -54,6 +54,15 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+test("keeps the System label neutral and together with the role", async () => {
+  mocks.role = create(RoleSchema, { name: "roles/workspaceAdmin" });
+  render(<RolesPage />);
+  const badge = await screen.findByText("common.system");
+  expect(badge).toHaveClass("bg-control-bg-hover", "text-control");
+  expect(badge.parentElement).toHaveClass("flex-wrap");
+  expect(badge.closest("tr")).toHaveClass("max-sm:grid");
+});
+
 test("links the title error and description count without losing the draft", async () => {
   mocks.role = create(RoleSchema, {
     name: "roles/example",

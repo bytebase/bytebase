@@ -366,9 +366,7 @@ function GroupRow({
                   })}
                   )
                 </span>
-                {group.source && (
-                  <Badge className="text-xs px-1.5 py-0">{group.source}</Badge>
-                )}
+                {group.source && <Badge>{group.source}</Badge>}
               </div>
               <div className="flex items-center gap-x-1 min-w-0">
                 <span className="textinfolabel text-xs truncate">
@@ -433,14 +431,11 @@ function GroupRow({
                   size="sm"
                   badges={
                     isOwner ? (
-                      <Badge
-                        variant="secondary"
-                        className="text-xs px-1.5 py-0"
-                      >
+                      <Badge>
                         {t("settings.members.groups.form.role.owner")}
                       </Badge>
                     ) : (
-                      <Badge variant="default" className="text-xs px-1.5 py-0">
+                      <Badge>
                         {t("settings.members.groups.form.role.member")}
                       </Badge>
                     )

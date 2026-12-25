@@ -43,7 +43,7 @@ export function TableInfo({ database, schema, table }: Props) {
       <InfoItem title={t("common.name")}>{tableMetadata.name}</InfoItem>
       <InfoItem title={t("database.engine")}>
         <span className="flex items-center gap-x-1">
-          <EngineIcon engine={instanceEngine} className="size-4" />
+          <EngineIcon alt="" engine={instanceEngine} className="size-4" />
           {engineNameV1(instanceEngine)}
         </span>
       </InfoItem>

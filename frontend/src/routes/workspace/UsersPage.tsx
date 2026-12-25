@@ -2,10 +2,10 @@ import { create } from "@bufbuild/protobuf";
 import { Plus, Settings } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { router } from "@/app/router";
 import { WORKSPACE_ROUTE_GROUPS } from "@/app/router/handles";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { FeatureBadge } from "@/components/FeatureBadge";
+import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,6 @@ import { useAppStore } from "@/stores/app";
 import { getUserFullNameByType } from "@/stores/modules/v1/common";
 import { AccountType, getAccountTypeByEmail } from "@/types";
 import { State } from "@/types/proto-es/v1/common_pb";
-import type { Group } from "@/types/proto-es/v1/group_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
@@ -50,12 +49,10 @@ function UserTable({
   users,
   onUserUpdated,
   onUserEdit,
-  onGroupSelected,
 }: {
   users: User[];
   onUserUpdated: (user: User, replaces?: User) => void;
   onUserEdit?: (user: User) => void;
-  onGroupSelected?: (group: Group) => void;
 }) {
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
@@ -211,31 +208,17 @@ function UserTable({
                     }
                     badges={
                       <>
-                        {isSelf && (
-                          <Badge
-                            variant="secondary"
-                            className="text-xs px-1.5 py-0"
-                          >
-                            {t("common.you")}
-                          </Badge>
-                        )}
+                        {isSelf && <Badge>{t("common.you")}</Badge>}
                         {accountType !== AccountType.USER && (
-                          <Badge className="text-xs px-1.5 py-0">
-                            {getAccountTypeLabel(accountType)}
-                          </Badge>
+                          <Badge>{getAccountTypeLabel(accountType)}</Badge>
                         )}
                         {user.mfaEnabled && (
-                          <Badge
-                            variant="success"
-                            className="text-xs px-1.5 py-0"
-                          >
+                          <Badge variant="success">
                             {t("two-factor.enabled")}
                           </Badge>
                         )}
                         {user.profile?.source && (
-                          <Badge className="text-xs px-1.5 py-0">
-                            {user.profile.source}
-                          </Badge>
+                          <Badge>{user.profile.source}</Badge>
                         )}
                       </>
                     }
@@ -244,10 +227,7 @@ function UserTable({
 
                 {/* Groups column */}
                 <TableCell className="py-2">
-                  <UserGroupsCell
-                    user={user}
-                    onGroupSelected={onGroupSelected}
-                  />
+                  <UserGroupsCell user={user} />
                 </TableCell>
 
                 {/* Operations column — the overflow menu is the row's only
@@ -277,45 +257,27 @@ function UserTable({
 // UserGroupsCell
 // ============================================================
 
-function UserGroupsCell({
-  user,
-  onGroupSelected,
-}: {
-  user: User;
-  onGroupSelected?: (group: Group) => void;
-}) {
-  const getGroupByIdentifier = useAppStore(
-    (state) => state.getGroupByIdentifier
-  );
-
-  if (!user.groups || user.groups.length === 0) {
-    return <span className="text-control-light">-</span>;
-  }
-
+function UserGroupsCell({ user }: { user: User }) {
+  if (!user.groups.length) return <span className="text-control-light">-</span>;
   return (
-    <div className="flex flex-wrap gap-1">
-      {user.groups.map((groupName) => {
-        const group = getGroupByIdentifier(groupName);
-        return (
-          <Badge
-            key={groupName}
-            variant="secondary"
-            className="text-xs cursor-pointer"
-            // The parent TableRow is a row-click button — stop propagation so
-            // clicking a group badge navigates to the group without also
-            // opening the user detail sheet.
-            onClick={(e) => {
-              e.stopPropagation();
-              if (group && onGroupSelected) {
-                onGroupSelected(group);
-              }
-            }}
-          >
-            {group?.title || groupName}
-          </Badge>
-        );
-      })}
+    <div className="flex flex-wrap gap-x-3 gap-y-1 whitespace-normal wrap-anywhere">
+      {user.groups.map((name) => (
+        <UserGroupLink key={name} name={name} />
+      ))}
     </div>
+  );
+}
+
+function UserGroupLink({ name }: { name: string }) {
+  const group = useAppStore((state) => state.getGroupByIdentifier(name));
+  if (!group) return <span>{name}</span>;
+  return (
+    <RouterLink
+      to={{ name: WORKSPACE_ROUTE_GROUPS, query: { name: group.name } }}
+      className="text-accent underline underline-offset-2 hover:text-main focus-visible:ring-2 focus-visible:ring-indicator"
+    >
+      {group.title || name}
+    </RouterLink>
   );
 }
 
@@ -417,10 +379,6 @@ export function UsersPage() {
     }
   };
 
-  const handleGroupSelected = (group: Group) => {
-    router.push({ name: WORKSPACE_ROUTE_GROUPS, query: { name: group.name } });
-  };
-
   return (
     <WorkspacePageLayout>
       {/* Action bar */}
@@ -468,7 +426,6 @@ export function UsersPage() {
                 users={activeUsers.dataList}
                 onUserUpdated={handleActiveUserUpdated}
                 onUserEdit={(user) => setEditingUser(user)}
-                onGroupSelected={handleGroupSelected}
               />
               <PagedTableFooter
                 pageSize={activeUsers.pageSize}
@@ -519,7 +476,6 @@ export function UsersPage() {
                   users={inactiveUsers.dataList}
                   onUserUpdated={handleInactiveUserUpdated}
                   onUserEdit={(user) => setEditingUser(user)}
-                  onGroupSelected={handleGroupSelected}
                 />
                 <PagedTableFooter
                   pageSize={inactiveUsers.pageSize}

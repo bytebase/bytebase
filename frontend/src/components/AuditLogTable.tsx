@@ -351,9 +351,7 @@ function AuditLogActorCell({ log }: Readonly<{ log: AuditLog }>) {
           content={<McpProvenanceDetail delegation={log.mcpDelegation} />}
           popupClassName="max-w-96"
         >
-          <Badge variant="secondary" className="text-xs px-1.5 py-0 shrink-0">
-            {t("audit-log.mcp.badge")}
-          </Badge>
+          <Badge className="shrink-0">{t("audit-log.mcp.badge")}</Badge>
         </Tooltip>
       )}
     </div>

@@ -441,7 +441,7 @@ export function RuleEditDialog({
           <div className="flex items-center justify-between">
             <DialogTitle>{localization.title}</DialogTitle>
             <div className="flex items-center gap-x-1 text-control-light">
-              <EngineIcon engine={rule.engine} className="h-4 w-4" />
+              <EngineIcon alt="" engine={rule.engine} className="h-4 w-4" />
               <span className="text-sm">{engine.title}</span>
               {engine.subtitle && (
                 <span className="text-xs">{engine.subtitle}</span>

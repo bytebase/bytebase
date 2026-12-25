@@ -2802,8 +2802,11 @@
     "risk-level": {
       "filter": "リスクレベルでフィルタリング",
       "high": "高い",
+      "high-risk": "高リスク",
       "low": "低い",
+      "low-risk": "低リスク",
       "moderate": "適度",
+      "moderate-risk": "中リスク",
       "self": "リスクレベル"
     },
     "role-grant": {

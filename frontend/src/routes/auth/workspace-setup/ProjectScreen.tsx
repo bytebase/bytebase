@@ -224,7 +224,7 @@ export function ProjectScreen({
               >
                 <div className="flex flex-wrap items-center gap-x-2 font-medium text-main">
                   {t("workspace-setup.project.sample.title")}
-                  <Badge variant="secondary">
+                  <Badge>
                     {t("workspace-setup.project.sample.recommended")}
                   </Badge>
                 </div>

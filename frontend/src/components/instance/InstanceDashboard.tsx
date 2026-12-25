@@ -297,7 +297,7 @@ export function InstanceDashboard({
           custom: true,
           render: () => (
             <span className="inline-flex items-center gap-x-1.5">
-              <EngineIcon engine={engine} className="h-4 w-4" />
+              <EngineIcon alt="" engine={engine} className="h-4 w-4" />
               <span>{engineNameV1(engine)}</span>
             </span>
           ),

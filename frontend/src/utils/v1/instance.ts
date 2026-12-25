@@ -298,34 +298,7 @@ export const engineOfInstanceV1 = (
   return instanceOrEngine.engine;
 };
 
-const ENGINE_NAMES: Partial<Record<Engine, string>> = {
-  [Engine.CLICKHOUSE]: "ClickHouse",
-  [Engine.MYSQL]: "MySQL",
-  [Engine.POSTGRES]: "PostgreSQL",
-  [Engine.COCKROACHDB]: "CockroachDB",
-  [Engine.SNOWFLAKE]: "Snowflake",
-  [Engine.TIDB]: "TiDB",
-  [Engine.MONGODB]: "MongoDB",
-  [Engine.SPANNER]: "Spanner",
-  [Engine.REDIS]: "Redis",
-  [Engine.ORACLE]: "Oracle",
-  [Engine.MSSQL]: "MSSQL",
-  [Engine.REDSHIFT]: "Redshift",
-  [Engine.MARIADB]: "MariaDB",
-  [Engine.OCEANBASE]: "OceanBase (MySQL)",
-  [Engine.STARROCKS]: "StarRocks",
-  [Engine.DORIS]: "Doris",
-  [Engine.HIVE]: "Hive",
-  [Engine.ELASTICSEARCH]: "Elasticsearch",
-  [Engine.BIGQUERY]: "BigQuery",
-  [Engine.DYNAMODB]: "DynamoDB",
-  [Engine.DATABRICKS]: "Databricks",
-  [Engine.COSMOSDB]: "CosmosDB",
-  [Engine.CASSANDRA]: "Cassandra",
-  [Engine.TRINO]: "Trino",
-};
-
-export const engineNameV1 = (type: Engine): string => ENGINE_NAMES[type] ?? "";
+export { engineNameV1 } from "./engineName";
 
 // The server refuses a query schema on any other engine (engines.Schemas).
 export const hasSchemaProperty = (databaseEngine: Engine) => {

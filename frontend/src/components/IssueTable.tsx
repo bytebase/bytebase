@@ -13,6 +13,7 @@ import {
   type ValueOption,
 } from "@/components/AdvancedSearch";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
+import { IssueRisk } from "@/components/IssueRisk";
 import { IssueSummary } from "@/components/IssueSummary";
 import { RouterLink } from "@/components/RouterLink";
 import { SelectionActionBar } from "@/components/SelectionActionBar";
@@ -39,7 +40,6 @@ import {
 } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip } from "@/components/ui/tooltip";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
 import { invalidateProjectPlansPagedDataCacheForIssues } from "@/lib/projectPagedDataCache";
@@ -745,7 +745,7 @@ export const IssueListItem = memo(function IssueListItem({
             }
             titleTrailing={
               <>
-                <RiskLevelIcon riskLevel={issue.riskLevel} />
+                <IssueRisk presentation="list" riskLevel={issue.riskLevel} />
                 {labels.map((label: Label) => (
                   <span
                     key={label.value}
@@ -824,43 +824,6 @@ export const IssueListItem = memo(function IssueListItem({
     </div>
   );
 });
-
-// ===========================================================================
-// RiskLevelIcon
-// ===========================================================================
-
-function RiskLevelIcon({ riskLevel }: { riskLevel: RiskLevel }) {
-  const { t } = useTranslation();
-  if (
-    riskLevel === RiskLevel.RISK_LEVEL_UNSPECIFIED ||
-    riskLevel === RiskLevel.LOW
-  ) {
-    return null;
-  }
-  const color =
-    riskLevel === RiskLevel.MODERATE ? "text-warning" : "text-error";
-  const label =
-    riskLevel === RiskLevel.MODERATE
-      ? t("issue.risk-level.moderate")
-      : t("issue.risk-level.high");
-  return (
-    <Tooltip content={`${label} (${t("issue.risk-level.self")})`}>
-      <svg
-        className={`size-4 shrink-0 ${color}`}
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={2}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"
-        />
-      </svg>
-    </Tooltip>
-  );
-}
 
 // ===========================================================================
 // IssueApprovalStatusTag

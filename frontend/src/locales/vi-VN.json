@@ -2802,8 +2802,11 @@
     "risk-level": {
       "filter": "Lọc theo mức độ rủi ro",
       "high": "Cao",
+      "high-risk": "Rủi ro cao",
       "low": "Thấp",
+      "low-risk": "Rủi ro thấp",
       "moderate": "Trung bình",
+      "moderate-risk": "Rủi ro trung bình",
       "self": "Mức độ rủi ro"
     },
     "role-grant": {
