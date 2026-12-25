@@ -1,4 +1,4 @@
-import { SquareTerminal } from "lucide-react";
+import { ExternalLink, SquareTerminal } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -99,6 +99,9 @@ export function SQLEditorButton({
       target={openInNewTab ? "_blank" : undefined}
       rel={openInNewTab ? "noopener noreferrer" : undefined}
       aria-label={accessibleLabel}
+      aria-description={
+        openInNewTab ? t("sql-editor.open-in-new-tab") : undefined
+      }
       aria-disabled={disabled || undefined}
       tabIndex={disabled ? -1 : tabIndex}
       className={buttonVariants({
@@ -117,6 +120,9 @@ export function SQLEditorButton({
     >
       <SquareTerminal className="size-4" />
       {label === undefined ? defaultLabel : label}
+      {openInNewTab && (
+        <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
+      )}
     </RouterLink>
   );
 }

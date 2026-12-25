@@ -618,55 +618,13 @@ describe("SQLEditorHeader", () => {
     unmount();
   });
 
-  test("keeps a compact accessible Workspace Home control available below the desktop breakpoint", () => {
+  test("does not duplicate the workspace action outside the picker", () => {
     const { container, render, unmount } = renderIntoContainer(<SQLEditorHeader />);
     render();
-    const button = within(container).getByRole("button", { name: "Workspace" });
-    expect(button.textContent).toBe("");
-    expect(button.querySelector("svg")).not.toBeNull();
-    expect(button.classList.contains("shrink-0")).toBe(true);
-    expect(button.parentElement?.classList.contains("md:hidden")).toBe(true);
-    expect(button.parentElement?.classList.contains("shrink-0")).toBe(true);
+    expect(within(container).queryByRole("button", { name: "Workspace" })).toBeNull();
+    expect(mocks.breadcrumbProps?.onSelectWorkspace).toEqual(expect.any(Function));
     unmount();
   });
-
-  test.each(["none", "ctrlKey", "metaKey"] as const)(
-    "opens Workspace Home from its mobile control with %s without changing retained SQL",
-    (modifier) => {
-      const draft = {
-        status: "DIRTY" as const,
-        statement: "SELECT 42;",
-        savedQuery: "",
-      };
-      mocks.openTmpTabList = [{ id: "tab-1" }];
-      mocks.tabsById = new Map([["tab-1", draft]]);
-      const { container, render, unmount } = renderIntoContainer(<SQLEditorHeader />);
-      render();
-      const button = within(container).getByRole("button", { name: "Workspace" });
-      act(() => {
-        button.dispatchEvent(new MouseEvent("click", {
-          bubbles: true,
-          ...(modifier === "none" ? {} : { [modifier]: true }),
-        }));
-      });
-      expect(mocks.record).toHaveBeenCalledWith("/sql-editor");
-      if (modifier === "none") {
-        expect(mocks.push).toHaveBeenCalledWith({ fullPath: "/sql-editor" });
-        expect(window.open).not.toHaveBeenCalled();
-      } else {
-        expect(window.open).toHaveBeenCalledWith("/sql-editor", "_blank");
-        expect(mocks.push).not.toHaveBeenCalled();
-      }
-      expect(mocks.switchWorkspace).not.toHaveBeenCalled();
-      expect(mocks.assignLocation).not.toHaveBeenCalled();
-      expect(mocks.maybeSwitchProject).not.toHaveBeenCalled();
-      expect(mocks.project).toBe("projects/recent-project");
-      expect(mocks.openTmpTabList).toEqual([{ id: "tab-1" }]);
-      expect(mocks.tabsById.get("tab-1")).toEqual(draft);
-      expect(window.alert).not.toHaveBeenCalled();
-      unmount();
-    }
-  );
 
   test.each(["ctrlKey", "metaKey"] as const)(
     "opens workspace Home in a new tab with %s",

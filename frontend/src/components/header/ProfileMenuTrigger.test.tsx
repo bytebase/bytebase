@@ -248,6 +248,20 @@ describe("ProfileMenuTrigger", () => {
     }
   );
 
+  test("keeps Free-plan help reachable from the sidebar account", () => {
+    mocks.currentRoute.name = "workspace.landing";
+    const view = renderIntoContainer(<ProfileMenuTrigger sidebar />);
+    view.render();
+    const help = within(view.container).getByText("common.want-help");
+    act(() => help.click());
+    expect(window.open).toHaveBeenCalledWith(
+      "https://docs.bytebase.com/faq#how-to-reach-us",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    view.unmount();
+  });
+
   test("expands the profile menu content instead of scrolling it", () => {
     const { container, render, unmount } = renderIntoContainer(
       <ProfileMenuTrigger size="medium" link />

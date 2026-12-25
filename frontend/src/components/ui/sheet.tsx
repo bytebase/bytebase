@@ -66,7 +66,7 @@ const sheetContentVariants = cva(
         left: "left-0 border-r data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full",
       },
       width: {
-        navigation: "w-52",
+        navigation: "w-76 max-w-[calc(100vw-2rem)]",
         "navigation-wide": "w-[80vw]",
         narrow: "w-[24rem]",
         panel: "w-[31.25rem]",

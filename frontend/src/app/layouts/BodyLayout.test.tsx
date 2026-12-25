@@ -23,6 +23,7 @@ vi.mock("react-router", () => ({
   useMatches: () => [{ handle: { name: "workspace.landing" } }],
 }));
 
+vi.mock("@/components/header/HeaderBreadcrumb",()=>({DashboardSwitchProvider: ({children}:{children:React.ReactNode})=>children}));
 vi.mock("@/components/DashboardBodyShell", () => ({
   DashboardBodyShell: ({ onReady }: { onReady: (targets: DashboardShellTargets) => void }) => {
     const open = mocks.mobileSidebarOpen;

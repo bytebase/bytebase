@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   preCreateIssue: vi.fn(),
   productModelContent: "guide content" as string | undefined,
   routerPush: vi.fn(),
+  resolve: vi.fn(() => ({fullPath: "/sql-editor/resolved"})),
   saveIntroStateByKey: vi.fn(),
   scenarioId: undefined as GuideScenarioId | undefined,
   workspaceUsage: undefined as GuideWorkspaceUsage | undefined,
@@ -78,7 +79,8 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/app/router", () => ({
-  router: { push: mocks.routerPush },
+  router: { push: mocks.routerPush, resolve: mocks.resolve },
+  isSqlEditorRouteName: (name: string) => name.startsWith("sql-editor"),
   useCurrentRoute: () => mocks.currentRoute,
 }));
 
@@ -174,7 +176,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("WorkspaceSetupGuide", () => {
   test("uses the same guide title for generic and scenario journeys", () => {
@@ -232,6 +237,17 @@ describe("WorkspaceSetupGuide", () => {
       "setup-step-explore-database",
       "setup-step-query-data",
     ]);
+    const step = screen.getByTestId("setup-step-query-data");
+    expect(step).toHaveAttribute("aria-description", "sql-editor.open-in-new-tab");
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    fireEvent.click(step);
+    expect(mocks.resolve).toHaveBeenCalledWith({
+      name: "sql-editor.database",
+      params: {project: "app", instance: "sample", database: "employee"},
+      query: {schema: "public", table: "employee", intro: "run-query", panel: "schema"},
+    });
+    expect(open).toHaveBeenCalledWith("/sql-editor/resolved", "_blank", "noopener,noreferrer");
+    expect(mocks.routerPush).not.toHaveBeenCalled();
     expect(screen.getByTestId("active-action")).toHaveTextContent(
       "workspace-setup-guide.actions.query"
     );
@@ -473,9 +489,9 @@ describe("WorkspaceSetupGuide", () => {
   test("changes spacing but keeps step typography at the 2xl breakpoint", () => {
     render(<WorkspaceSetupGuide />);
 
-    const title = screen.getByText("workspace-setup-guide.getting-started");
-    const guideBar = title.parentElement?.parentElement?.parentElement;
-    expect(guideBar).toHaveClass("px-4", "py-3", "2xl:px-5", "2xl:py-4");
+    const guideBar = screen.getByTestId("workspace-setup-guide");
+    expect(guideBar).toHaveClass("flex-wrap", "px-3", "py-1");
+    expect(guideBar).toHaveClass("md:px-4", "md:py-3", "2xl:px-5", "2xl:py-4");
 
     const firstStep = screen.getByTestId("setup-step-create-project");
     expect(firstStep).toHaveClass(
@@ -834,6 +850,7 @@ describe("WorkspaceSetupGuide", () => {
     "create-database-change",
     "mark-sensitive-data",
   ] as const)("keeps all steps after %s completes", (scenarioId) => {
+    mocks.currentRoute.name = "sql-editor.home";
     mocks.scenarioId = scenarioId;
     mocks.guideContext = guideContext({
       hasProject: true,
@@ -862,6 +879,7 @@ describe("WorkspaceSetupGuide", () => {
       screen.queryByText("workspace-setup-guide.actions.query")
     ).not.toBeInTheDocument();
     if (scenarioId !== "create-database-change") {
+      expect(screen.getByTestId("setup-step-query-data")).not.toHaveAttribute("aria-description");
       fireEvent.click(screen.getByTestId("setup-step-query-data"));
       expect(mocks.routerPush).toHaveBeenCalledWith({
         name: "sql-editor.database",

@@ -48,6 +48,19 @@ export const STORAGE_KEY_SQL_REVIEW_VERSION = "bb.sql-review.version";
 
 // --- User-scoped (cleaned on logout) ---
 // Workspace-scoped: holds route paths / project names that are workspace-local.
+export const storageKeySidebarGroup = (
+  workspace: string,
+  projectId: string | undefined,
+  groupId: string,
+  email: string
+) =>
+  withScope(
+    "bb.dashboard.group",
+    workspace,
+    projectId ? "projects/" + projectId : "workspace",
+    groupId,
+    email
+  );
 export const storageKeyRecentVisit = (scope: string, email: string) =>
   withScope("bb.recent-visit", scope, email);
 export const storageKeyRecentProjects = (scope: string, email: string) =>
@@ -128,3 +141,5 @@ export const storageKeySqlEditorSavedQueryFolder = (
 // --- AI ---
 export const storageKeyAiConversations = (scope: string, email: string) =>
   withScope("bb.ai.conversations", scope, email);
+
+export const STORAGE_KEY_SIDEBAR_HIDDEN = "bb.dashboard.sidebar-hidden";

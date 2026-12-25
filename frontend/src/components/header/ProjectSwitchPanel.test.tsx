@@ -146,21 +146,7 @@ describe("ProjectSwitchPanel", () => {
     expect(screen.queryByRole("button", { name: "quick-action.new-project" })).toBeNull();
   });
 
-  test.each([false, true])("returns to the workspace with modified-click semantics: modified=%s", (modified) => {
-    render(view());
-    fireEvent.click(screen.getByRole("button", { name: "common.back-to-workspace" }), { metaKey: modified });
-    expect(mocks.record).toHaveBeenCalledWith("/landing");
-    if (modified) {
-      expect(window.open).toHaveBeenCalledWith("/landing", "_blank");
-      expect(mocks.push).not.toHaveBeenCalled();
-    } else {
-      expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.landing" });
-    }
-    expect(mocks.close).toHaveBeenCalledOnce();
-  });
-
-  test("omits Back to workspace without current project context", () => {
-    mocks.route.params.projectId = undefined;
+  test("does not introduce a second workspace destination inside project results", () => {
     render(view());
     expect(screen.queryByRole("button", { name: "common.back-to-workspace" })).toBeNull();
   });

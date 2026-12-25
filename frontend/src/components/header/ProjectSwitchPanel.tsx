@@ -1,25 +1,16 @@
-import { ChevronLeft, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { type MouseEvent as ReactMouseEvent, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import {
   PROJECT_V1_ROUTE_DETAIL,
   useCurrentRoute,
   useNavigate,
-  WORKSPACE_ROUTE_LANDING,
 } from "@/app/router";
 import { ProjectPicker } from "@/components/ProjectPicker";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import {
-  useProject,
-  useRecentVisit,
-  useWorkspacePermission,
-} from "@/hooks/useAppState";
-import {
-  getProjectName,
-  isValidProjectName,
-  projectNamePrefix,
-} from "@/lib/resourceName";
+import { useRecentVisit, useWorkspacePermission } from "@/hooks/useAppState";
+import { getProjectName, projectNamePrefix } from "@/lib/resourceName";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 
 export interface ProjectSwitchPanelProps {
@@ -48,7 +39,6 @@ export function ProjectSwitchPanel({
   const currentProjectName =
     currentProjectNameOverride ??
     (projectId ? `${projectNamePrefix}${projectId}` : "");
-  const currentProject = useProject(currentProjectName);
   const allowToCreateProject = useWorkspacePermission("bb.projects.create");
 
   const handleProjectSelect = useCallback(
@@ -74,34 +64,10 @@ export function ProjectSwitchPanel({
     [navigate, onClose, onSelectProject, record]
   );
 
-  const handleGotoWorkspace = useCallback(
-    (event: ReactMouseEvent<HTMLButtonElement>) => {
-      const route = navigate.resolve({ name: WORKSPACE_ROUTE_LANDING });
-      record(route.fullPath);
-      if (event.ctrlKey || event.metaKey) {
-        window.open(route.fullPath, "_blank");
-      } else {
-        void navigate.push({ name: WORKSPACE_ROUTE_LANDING });
-      }
-      onClose();
-    },
-    [navigate, onClose, record]
-  );
-
   return (
-    <div className="flex w-full max-h-[calc(100vh-10rem)] flex-col">
-      {isValidProjectName(currentProject?.name) ? (
-        <Button
-          appearance="secondary"
-          size="sm"
-          className="mb-2 w-fit px-0 text-control-light hover:bg-transparent hover:text-control"
-          onClick={handleGotoWorkspace}
-        >
-          <ChevronLeft size={16} className="opacity-80" />
-          {t("common.back-to-workspace")}
-        </Button>
-      ) : null}
+    <div className="flex w-full max-h-[calc(100dvh-11rem)] flex-col">
       <ProjectPicker
+        className="max-md:[&_[role=tab]]:min-h-11 max-md:[&_[role=tab]]:min-w-11 max-md:[&_input]:min-h-11 max-md:[&_[role=combobox]]:min-h-11"
         currentProjectName={currentProjectName}
         excludeDefaultProject={excludeDefaultProject}
         onSelectProject={handleProjectSelect}
@@ -112,6 +78,7 @@ export function ProjectSwitchPanel({
               <Button
                 size="sm"
                 appearance="outline"
+                className="max-md:min-h-11 max-md:min-w-11"
                 aria-label={t("quick-action.new-project")}
                 onClick={onRequestCreate}
               >

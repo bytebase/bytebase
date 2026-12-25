@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { PanelLeftClose } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type {
   DashboardBodyShellProps,
@@ -6,13 +13,17 @@ import type {
 } from "@/app/dashboard-shell";
 import { MAIN_SCROLL_RESTORATION_ID } from "@/app/router/NavigationScrollRestoration";
 import { DashboardHeader } from "@/components/header/DashboardHeader";
+import { SidebarChrome, SidebarLogo } from "@/components/header/SidebarChrome";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { navigationStyles } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
+import { STORAGE_KEY_SIDEBAR_HIDDEN } from "@/utils/storage-keys";
 
 function subscribeToViewport(onStoreChange: () => void) {
   window.addEventListener("resize", onStoreChange);
@@ -36,7 +47,6 @@ function useDesktopViewport() {
 }
 
 export function DashboardBodyShell({
-  variant,
   isRootPath = false,
   routeKey = "",
   onReady,
@@ -53,8 +63,36 @@ export function DashboardBodyShell({
   const isDesktop = useDesktopViewport();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  const showWorkspaceChrome = variant === "workspace" && !isRootPath;
-  const showHeader = variant === "issues" || showWorkspaceChrome;
+  const showWorkspaceChrome = !isRootPath;
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY_SIDEBAR_HIDDEN) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const visible = isDesktop && !hidden;
+  const showRef = useRef<HTMLButtonElement>(null);
+  const hideRef = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+
+  function changeVisibility(nextHidden: boolean) {
+    moveFocus.current = true;
+    setHidden(nextHidden);
+    try {
+      localStorage.setItem(STORAGE_KEY_SIDEBAR_HIDDEN, String(nextHidden));
+    } catch {
+      // Keep the toggle usable when the browser blocks storage.
+    }
+  }
+  useLayoutEffect(() => {
+    if (moveFocus.current) {
+      moveFocus.current = false;
+      (hidden ? showRef : hideRef).current?.focus();
+    }
+  }, [hidden]);
+  const scrollArea = "min-h-0 flex-1 overflow-y-auto overscroll-y-contain";
+
   const mobileSidebarOverlay = (
     <Sheet
       open={isMobileSidebarOpen && !isDesktop}
@@ -66,15 +104,15 @@ export function DashboardBodyShell({
         keepMounted
         inert={!isMobileSidebarOpen || isDesktop}
         finalFocus={() => (isDesktop ? false : mobileSidebarOpenerRef.current)}
-        className="bg-control-bg"
+        className="bg-sidebar px-2.5"
       >
-        <SheetHeader>
+        <SheetHeader className="min-h-13 items-center border-none px-0 py-1 [&>button]:size-11 [&>button]:grid [&>button]:place-items-center">
           <SheetTitle className="sr-only">{t("common.navigation")}</SheetTitle>
+          <SidebarLogo />
         </SheetHeader>
-        <div
-          ref={setMobileSidebarTarget}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-control-bg"
-        />
+        <SidebarChrome visible={isMobileSidebarOpen && !isDesktop}>
+          <div ref={setMobileSidebarTarget} className={scrollArea} />
+        </SidebarChrome>
       </SheetContent>
     </Sheet>
   );
@@ -109,71 +147,63 @@ export function DashboardBodyShell({
   ]);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      {showHeader ? (
-        <nav
-          className="shrink-0 border-b border-block-border bg-background"
-          data-label="bb-dashboard-header"
-        >
-          <div className="mx-auto max-w-full">
-            <DashboardHeader
-              showLogo={showHeader}
-              showMobileSidebarToggle={showWorkspaceChrome}
-              mobileSidebarOpen={isMobileSidebarOpen && !isDesktop}
-              onOpenMobileSidebar={(trigger) => {
-                mobileSidebarOpenerRef.current = trigger;
-                setIsMobileSidebarOpen(true);
-              }}
-            />
-          </div>
-        </nav>
-      ) : null}
-
-      <div
-        className="flex flex-1 overflow-hidden"
-        data-label="bb-dashboard-body"
-      >
-        {showWorkspaceChrome ? (
-          <>
-            {mobileSidebarOverlay}
-
-            <aside
-              className={cn("shrink-0", isDesktop ? "flex" : "hidden")}
-              data-label="bb-dashboard-static-sidebar"
-            >
-              <div className="flex w-52 flex-col bg-control-bg">
-                <div
-                  ref={desktopSidebarRef}
-                  className="flex flex-1 flex-col overflow-y-auto overscroll-y-contain py-0"
-                />
-              </div>
-            </aside>
-          </>
-        ) : null}
-
-        <div
-          className={cn(
-            "flex min-w-0 flex-1 flex-col",
-            variant === "issues" ? "border-x border-block-border" : ""
-          )}
-          data-label="bb-main-body-wrapper"
-        >
-          <div
-            id="bb-layout-main"
-            role="main"
-            data-scroll-restoration-id={MAIN_SCROLL_RESTORATION_ID}
-            ref={mainContainerRef}
+    <div className="flex h-full overflow-hidden" data-label="bb-dashboard-body">
+      {showWorkspaceChrome && (
+        <>
+          {mobileSidebarOverlay}
+          <aside
+            data-label="bb-dashboard-static-sidebar"
+            inert={!visible}
             className={cn(
-              "flex-1 overflow-y-auto overscroll-y-contain",
-              variant === "workspace" ? "overflow-x-auto md:min-w-0" : "min-w-0"
+              "w-52 shrink-0 flex-col border-r border-block-border bg-sidebar px-2.5",
+              visible ? "flex" : "hidden"
             )}
           >
-            <div ref={contentRef} className="h-full" />
-          </div>
+            <div className={cn(navigationStyles.bar, "justify-between")}>
+              <SidebarLogo />
+              {visible && (
+                <IconButton
+                  ref={hideRef}
+                  icon={PanelLeftClose}
+                  tooltip
+                  aria-label={t("common.hide-sidebar")}
+                  onClick={() => changeVisibility(true)}
+                />
+              )}
+            </div>
+            <SidebarChrome visible={visible}>
+              <div ref={desktopSidebarRef} className={scrollArea} />
+            </SidebarChrome>
+          </aside>
+        </>
+      )}
+      <div
+        className="flex min-w-0 flex-1 flex-col"
+        data-label="bb-main-body-wrapper"
+      >
+        {showWorkspaceChrome && (
+          <DashboardHeader
+            sidebarHidden={hidden}
+            showRef={showRef}
+            onShowSidebar={() => changeVisibility(false)}
+            mobileSidebarOpen={isMobileSidebarOpen && !isDesktop}
+            onOpenMobileSidebar={(trigger) => {
+              mobileSidebarOpenerRef.current = trigger;
+              setIsMobileSidebarOpen(true);
+            }}
+          />
+        )}
+        <div
+          id="bb-layout-main"
+          role="main"
+          data-scroll-restoration-id={MAIN_SCROLL_RESTORATION_ID}
+          ref={mainContainerRef}
+          className="min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-y-contain"
+        >
+          <div ref={contentRef} className="h-full" />
         </div>
+        <div ref={quickstartRef} className="shrink-0" />
       </div>
-
-      <div ref={quickstartRef} />
     </div>
   );
 }

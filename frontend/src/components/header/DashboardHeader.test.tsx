@@ -1,20 +1,15 @@
 import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { screen } from "@testing-library/react";
+
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import {
-  SQL_EDITOR_DATABASE_MODULE,
-  WORKSPACE_ROUTE_MY_ISSUES,
-} from "@/app/router";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
+import { SQL_EDITOR_DATABASE_MODULE } from "@/app/router";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
-  record: vi.fn(),
   openAgent: vi.fn(),
   toggleAgent: vi.fn(),
   resolve: vi.fn(({ name }: { name: string }) => ({
@@ -22,7 +17,6 @@ const mocks = vi.hoisted(() => ({
     fullPath: `/${name}`,
   })),
   push: vi.fn(),
-  currentPlan: 0,
   currentRoute: {
     name: "workspace.project.database.detail",
     fullPath: "/projects/sample-project",
@@ -30,7 +24,7 @@ const mocks = vi.hoisted(() => ({
       projectId: "sample-project",
       instanceId: "prod",
       databaseName: "db",
-    },
+    } as Record<string, string>,
     query: {},
   },
 }));
@@ -44,39 +38,23 @@ vi.mock("react-i18next", () => ({
     t: (key: string) =>
       ({
         "agent.self": "Agent",
-        "common.want-help": "Want help",
         "sql-editor.self": "SQL Editor",
-        "issue.my-issues": "My Issues",
-        "common.more": "More",
       })[key] ?? key,
   }),
 }));
 
-vi.mock("@/hooks/useAppState", () => ({
-  useRecentVisit: () => ({
-    record: mocks.record,
-  }),
-  useSubscription: () => ({
-    subscription: {
-      plan: mocks.currentPlan,
-    },
-  }),
-}));
-
-vi.mock("@/components/BytebaseLogo", () => ({
-  BytebaseLogo: ({ redirect }: { redirect?: string }) => (
-    <div data-testid="bytebase-logo" data-redirect={redirect} />
-  ),
-}));
-
 vi.mock("@/components/header/HeaderBreadcrumb", () => ({
-  HeaderBreadcrumb: () => <div data-testid="header-breadcrumb" />,
+  HeaderBreadcrumb: () => <button type="button">Sample Project</button>,
 }));
-
-vi.mock("@/components/header/ProfileMenuTrigger", () => ({
-  ProfileMenuTrigger: () => <div data-testid="profile-menu-trigger" />,
+vi.mock("@/components/DashboardSidebar", () => ({
+  useWorkspaceNavigation: () => [],
 }));
-
+vi.mock("@/components/ProjectSidebar", () => ({
+  useProjectNavigation: () => [
+    { title: "Databases", name: "workspace.project.database" },
+    { title: "Plans", name: "workspace.project.plan" },
+  ],
+}));
 vi.mock("@/app/router", () => ({
   router: {
     resolve: mocks.resolve,
@@ -93,13 +71,6 @@ vi.mock("@/app/router", () => ({
   SQL_EDITOR_PROJECT_MODULE: "sql-editor.project",
   SQL_EDITOR_DATABASE_MODULE: "sql-editor.database",
 }));
-
-vi.mock("@/utils/storage-keys", async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...(actual as Record<string, unknown>),
-  };
-});
 
 vi.mock("@/modules/agent/store/agent", () => ({
   useAgentStore: {
@@ -139,7 +110,6 @@ beforeEach(async () => {
     value: 1024,
   });
   window.open = vi.fn();
-  mocks.currentPlan = PlanType.FREE;
   mocks.currentRoute = {
     name: "workspace.project.database.detail",
     fullPath: "/projects/sample-project",
@@ -154,35 +124,27 @@ beforeEach(async () => {
 });
 
 describe("DashboardHeader", () => {
-  test.each([PlanType.FREE, PlanType.ENTERPRISE])(
-    "keeps secondary commands reachable through overflow on narrow phones (%s)",
-    async (plan) => {
-      window.innerWidth = 320;
-      mocks.currentPlan = plan;
-      const { container, render, unmount } = renderIntoContainer(
-        <DashboardHeader showLogo showMobileSidebarToggle />
-      );
-      try {
-        render();
-        expect(container.querySelector('button[aria-label="Agent"]')).not.toBeNull();
-        expect(container.querySelector('a[aria-label="SQL Editor"]')).not.toBeNull();
-        expect(container.querySelector('button[aria-label="My Issues"]')).toBeNull();
-
-        await act(async () => screen.getByRole("button", { name: "More" }).click());
-        const issues = screen.getByRole("menuitem", { name: "My Issues" });
-        expect(screen.queryByRole("menuitem", { name: "Want help" }) !== null).toBe(plan === PlanType.FREE);
-        await act(async () => issues.click());
-        expect(mocks.push).toHaveBeenCalledWith({ name: WORKSPACE_ROUTE_MY_ISSUES });
-        expect(mocks.record).toHaveBeenCalledWith(`/${WORKSPACE_ROUTE_MY_ISSUES}`);
-      } finally {
-        unmount();
-      }
-    }
-  );
-
+  test.each([["create","plan.create-plan"],["123","#123"]])("labels plan %s without exposing route sentinels", (planId, label) => {
+    mocks.currentRoute.name = "workspace.project.plan.detail";
+    mocks.currentRoute.params = {projectId: "sample-project", planId};
+    const view = renderIntoContainer(<DashboardHeader />);
+    view.render();
+    expect(view.container).toHaveTextContent("Plans/" + label);
+    expect(view.container.querySelector("a")).toHaveAttribute("href", "/workspace.project.plan");
+    view.unmount();
+  });
+  test("links two-factor settings back to the account", () => {
+    mocks.currentRoute.name = "account.two-factor";
+    mocks.currentRoute.params = {};
+    const view = renderIntoContainer(<DashboardHeader />);
+    view.render();
+    expect(view.container).toHaveTextContent("settings.account.self/two-factor.self");
+    expect(view.container.querySelector("a")).toHaveAttribute("href", "/account");
+    view.unmount();
+  });
   test("uses the shared open action for every Agent launch", async () => {
     const { container, render, unmount } = renderIntoContainer(
-      <DashboardHeader showLogo={false} />
+      <DashboardHeader />
     );
     try {
       render();
@@ -212,12 +174,18 @@ describe("DashboardHeader", () => {
     (width) => {
       window.innerWidth = width;
       const { container, render, unmount } = renderIntoContainer(
-        <DashboardHeader showLogo={false} />
+        <DashboardHeader />
       );
       try {
         render();
         const agent = container.querySelector('button[aria-label="Agent"]');
-        expect(agent).toHaveClass("h-7", "w-7", "px-0", "border", "text-control");
+        expect(agent).toHaveClass(
+          "h-7",
+          "w-7",
+          "px-0",
+          "border",
+          "text-control"
+        );
         expect(agent).toHaveAttribute("title", "Agent");
         expect(agent).toHaveTextContent("");
         expect(agent?.querySelector("svg")).toHaveAttribute("width", "16");
@@ -227,78 +195,50 @@ describe("DashboardHeader", () => {
     }
   );
 
-  test("renders logo, toggle, and shared entrypoints", () => {
-    const onOpenMobileSidebar = vi.fn();
-    const { container, render, unmount } = renderIntoContainer(
-      <DashboardHeader
-        showLogo
-        showMobileSidebarToggle
-        onOpenMobileSidebar={onOpenMobileSidebar}
-      />
+  test.each([320, 390, 1440])(
+    "keeps project, destination and database SQL target when the sidebar is not visible at %ipx",
+    (width) => {
+      window.innerWidth = width;
+      const onOpenMobileSidebar = vi.fn();
+      const onShowSidebar = vi.fn();
+      const view = renderIntoContainer(
+        <DashboardHeader
+          sidebarHidden
+          onOpenMobileSidebar={onOpenMobileSidebar}
+          onShowSidebar={onShowSidebar}
+        />
+      );
+      view.render();
+      expect(view.container.textContent).toContain(
+        "Sample Project/Databases/db"
+      );
+      const sql = view.container.querySelector('a[aria-label="SQL Editor"]');
+      expect(sql).toHaveAttribute("target", "_blank");
+      expect(sql).toHaveAttribute("rel", "noopener noreferrer");
+      expect(sql).toHaveAttribute(
+        "aria-description",
+        "sql-editor.open-in-new-tab"
+      );
+      expect(mocks.resolve).toHaveBeenCalledWith({
+        name: SQL_EDITOR_DATABASE_MODULE,
+        params: { project: "sample-project", instance: "prod", database: "db" },
+      });
+      act(() => view.container.querySelector("button")!.click());
+      expect(
+        width < 768 ? onOpenMobileSidebar : onShowSidebar
+      ).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+  );
+  test("links the parent without repeating the visible project switcher", () => {
+    const view = renderIntoContainer(<DashboardHeader />);
+    view.render();
+    expect(view.container.textContent).not.toContain("Sample Project");
+    expect(view.container.querySelector("a")).toHaveAttribute(
+      "href",
+      "/workspace.project.database"
     );
-
-    render();
-
-    expect(
-      container.querySelector('[data-testid="bytebase-logo"]')
-    ).not.toBeNull();
-    expect(
-      container.querySelector('[data-testid="header-breadcrumb"]')
-    ).not.toBeNull();
-    expect(
-      container.querySelector('[data-label="bb-header-breadcrumb-slot"]')
-        ?.className
-    ).toContain("hidden md:flex");
-    expect(
-      container.querySelector('[data-testid="profile-menu-trigger"]')
-    ).not.toBeNull();
-
-    const toggleButton = container.querySelector(
-      ".md\\:hidden"
-    ) as HTMLButtonElement | null;
-    expect(toggleButton).not.toBeNull();
-    act(() => {
-      toggleButton?.click();
-    });
-    expect(onOpenMobileSidebar).toHaveBeenCalledTimes(1);
-
-    unmount();
-  });
-
-  test("routes sql editor and my issues actions correctly", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <DashboardHeader showLogo={false} />
-    );
-
-    render();
-
-    const sqlEditorLink = container.querySelector(
-      'a[aria-label="SQL Editor"]'
-    );
-    expect(sqlEditorLink?.getAttribute("target")).toBe("_blank");
-    expect(sqlEditorLink?.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(mocks.resolve).toHaveBeenCalledWith({
-      name: SQL_EDITOR_DATABASE_MODULE,
-      params: {
-        project: "sample-project",
-        instance: "prod",
-        database: "db",
-      },
-    });
-
-    const myIssuesButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) => button.textContent?.includes("My Issues"));
-    expect(myIssuesButton).not.toBeUndefined();
-    act(() => {
-      myIssuesButton?.click();
-    });
-    expect(mocks.record).toHaveBeenCalledWith(`/${WORKSPACE_ROUTE_MY_ISSUES}`);
-    expect(mocks.push).toHaveBeenCalledWith({
-      name: WORKSPACE_ROUTE_MY_ISSUES,
-    });
-    expect(localStorage.getItem("bb.components.MY_ISSUES.id")).not.toBeNull();
-
-    unmount();
+    expect(view.container.querySelector("a[target=_blank]")).toBeNull();
+    view.unmount();
   });
 });

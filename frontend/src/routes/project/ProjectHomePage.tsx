@@ -3,6 +3,7 @@ import {
   ArrowRightLeft,
   ChevronRight,
   Database,
+  ExternalLink,
   PlugZap,
   SquareTerminal,
   UsersRound,
@@ -670,10 +671,14 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                 name: SQL_EDITOR_PROJECT_MODULE,
                 params: { project: projectId },
               }}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-description={t("sql-editor.open-in-new-tab")}
               className={buttonVariants({ appearance: "outline" })}
             >
               <SquareTerminal />
               {t("project.home.query-database")}
+              <ExternalLink aria-hidden="true" />
             </RouterLink>
           )}
           {canCreateChange && projectName !== defaultProject && (

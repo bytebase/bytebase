@@ -37,7 +37,7 @@ export function VersionMenuItem({ onCloseMenu }: { onCloseMenu: () => void }) {
           {canManageSettings ? (
             <RouterLink
               to={{ name: SETTING_ROUTE_WORKSPACE_SUBSCRIPTION }}
-              className="cursor-pointer text-sm text-accent hover:underline"
+              className="cursor-pointer text-sm text-accent hover:underline max-md:flex max-md:min-h-11 max-md:min-w-11 max-md:items-center"
               onClick={onCloseMenu}
             >
               {planLabel}

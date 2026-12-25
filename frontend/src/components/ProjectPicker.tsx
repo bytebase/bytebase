@@ -390,7 +390,7 @@ function ProjectPickerContent({
           variant="error"
           className="mb-2 shrink-0"
           actions={
-            <AlertActions>
+            <AlertActions className="max-md:[&_button]:min-h-11">
               <AlertRetryButton
                 onClick={() => {
                   if (isCurrent()) setRecentAttempt((attempt) => attempt + 1);
@@ -446,7 +446,7 @@ function ProjectPickerContent({
             variant="error"
             className="mb-2 shrink-0"
             actions={
-              <AlertActions>
+              <AlertActions className="max-md:[&_button]:min-h-11">
                 <AlertRetryButton onClick={retryAll}>
                   {t("common.retry")}
                 </AlertRetryButton>
@@ -478,6 +478,7 @@ function ProjectPickerContent({
                   <Button
                     size="sm"
                     appearance="outline"
+                    className="max-md:min-h-11 max-md:min-w-11"
                     onClick={() => {
                       if (isCurrent()) setSearchText("");
                     }}
@@ -493,7 +494,7 @@ function ProjectPickerContent({
             onRowClick={handleSelect}
           />
         </div>
-        <div className="mt-2 shrink-0">
+        <div className="mt-2 shrink-0 max-md:[&_button]:min-h-11">
           <PagedTableFooter
             pageSize={paged.pageSize}
             pageSizeOptions={paged.pageSizeOptions}

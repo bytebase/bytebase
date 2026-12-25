@@ -535,12 +535,9 @@ async function expectQueryStripAligned(page: Page) {
   }
 }
 
-function workspaceBreadcrumb(page: Page, title: string) {
-  if ((page.viewportSize()?.width ?? 1280) < 768)
-    return page.getByRole("banner").getByRole("button", { name: "Workspace", exact: true });
-  return page.getByRole("banner").getByRole("button").filter({
-    has: page.getByText(title, { exact: true }),
-  });
+async function openWorkspaceHome(page: Page) {
+  await page.getByRole("banner").getByRole("button", { name: "Select project", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "All projects", exact: true }).click();
 }
 
 async function chooseOwnedProject(page: Page) {
@@ -1082,14 +1079,14 @@ for (const width of [320, 390, 1280]) {
       await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]"), recentKey)).toContain(env.project);
       await page.getByRole("button", { name: "Select project", exact: true }).click();
       const picker = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) });
-      const back = picker.getByRole("button", { name: "Back to workspace", exact: true });
+      const back = picker.getByRole("button", { name: "All projects", exact: true });
       await expect(back).toBeVisible();
       await expect(picker.getByRole("tab", { name: "Recent", exact: true })).toHaveAttribute("aria-selected", "true");
       const backBox = (await back.boundingBox())!;
       const pickerBox = (await picker.boundingBox())!;
       const toolbarBox = (await picker.getByRole("tablist").boundingBox())!;
-      expect(backBox.x - pickerBox.x, "Back to workspace outer inset").toBeGreaterThanOrEqual(12);
-      expect(Math.abs(backBox.x - toolbarBox.x), "Back to workspace shares the toolbar inset").toBeLessThanOrEqual(1);
+      expect(backBox.x - pickerBox.x, "All projects outer inset").toBeGreaterThanOrEqual(12);
+      expect(Math.abs(backBox.x - toolbarBox.x), "All projects shares the toolbar inset").toBeLessThanOrEqual(1);
       await expectFullBleedProjectTable(picker);
       expect(provider.requests).toEqual([]);
       expect(executions).toEqual([]);
@@ -1437,7 +1434,7 @@ for (const width of [390, 1280]) {
         metadata,
       });
       const page = await context.newPage();
-      const workspace = await stubWorkspaceTitle(page);
+      await stubWorkspaceTitle(page);
       const provider = await stubLandingAgent(page, { saas: false, enabled: false });
       const dataRequests = observeLandingDataRequests(page);
       const executions = observeExecutionRequests(page);
@@ -1459,7 +1456,7 @@ for (const width of [390, 1280]) {
       await captureLanding(page, testInfo, `sql-query-strip-aligned-${width}.png`);
       await page.waitForLoadState("networkidle");
       dataRequests.splice(0);
-      await workspaceBreadcrumb(page, workspace.title).click();
+      await openWorkspaceHome(page);
       await expect(page).toHaveURL(`${env.baseURL}/sql-editor`);
       await expect(workspaceLanding(page)).toBeVisible();
       await expect(page.locator("[data-tab-id]")).toHaveCount(0);
@@ -1482,7 +1479,7 @@ for (const width of [390, 1280]) {
       await page.locator(`[data-tab-id="${tabIds[0]}"]`).click();
       await expect.poll(readSql).toBe(draft);
       await expectQueryStripAligned(page);
-      await workspaceBreadcrumb(page, workspace.title).click();
+      await openWorkspaceHome(page);
       dataRequests.splice(0);
       await gotoSqlEditor(page);
       await expect(workspaceLanding(page)).toBeVisible();
@@ -1524,7 +1521,7 @@ test("a database deep link cannot leak retained SQL into the Workspace starter",
     await expect.poll(() => editor.readEditorContent()).toBe(draft);
     await page.waitForLoadState("networkidle");
     dataRequests.splice(0);
-    await workspaceBreadcrumb(page, workspace.title).click();
+    await openWorkspaceHome(page);
     await expect(workspaceLanding(page)).toBeVisible();
     await expect(page).toHaveURL(`${env.baseURL}/sql-editor`);
     await expect(page.locator("[data-tab-id]")).toHaveCount(0);
@@ -1561,7 +1558,7 @@ test("late worksheet restoration cannot reclaim Workspace Home", async ({ browse
       localStorage.setItem(key, JSON.stringify([{ id: "landing-late-owned-query", mode: "SAVED_QUERY", savedQuery }]));
     }, { key: tabsKey, savedQuery: savedQueries[0].name });
     const page = await context.newPage();
-    const workspace = await stubWorkspaceTitle(page);
+    await stubWorkspaceTitle(page);
     await stubLandingAgent(page, { saas: false, enabled: false });
     const dataRequests = observeLandingDataRequests(page);
     const executions = observeExecutionRequests(page);
@@ -1577,7 +1574,7 @@ test("late worksheet restoration cannot reclaim Workspace Home", async ({ browse
     const directoryProject = projectDirectory(page).getByRole("tabpanel", { name: "All", exact: true }).getByRole("button", { name: projectTitle, exact: true });
     await directoryProject.click();
     await started;
-    await workspaceBreadcrumb(page, workspace.title).click();
+    await openWorkspaceHome(page);
     await expect(workspaceLanding(page)).toBeVisible();
     dataRequests.splice(0);
     const response = page.waitForResponse("**/bytebase.v1.SavedQueryService/GetSavedQuery");
