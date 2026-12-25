@@ -3,7 +3,6 @@ package iam
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,27 +24,6 @@ type RoleGrant struct {
 	Condition string
 }
 
-var celTimestamp = regexp.MustCompile(`timestamp\(\s*["']([^"']+)["']\s*\)`)
-
-// everHolds reports whether holds is true now or later. What a condition allows
-// changes only at the times it names, so it is enough to look at each and right
-// after it.
-func everHolds(condition string, holds func(at time.Time) (bool, error)) (bool, error) {
-	now := time.Now()
-	moments := []time.Time{now}
-	for _, match := range celTimestamp.FindAllStringSubmatch(condition, -1) {
-		if at, err := time.Parse(time.RFC3339, match[1]); err == nil && at.After(now) {
-			moments = append(moments, at, at.Add(time.Nanosecond))
-		}
-	}
-	for _, at := range moments {
-		if ok, err := holds(at); ok || err != nil {
-			return ok, err
-		}
-	}
-	return false, nil
-}
-
 // DataChangeWarning says where grants let people change data in SQL Editor, and
 // is empty when they do not. A grant with no environment condition does
 // everywhere until it ends, also when it starts later.
@@ -54,6 +32,7 @@ func (m *Manager) DataChangeWarning(ctx context.Context, workspaceID string, gra
 	if err != nil {
 		return "", errors.Wrap(err, "failed to get environments")
 	}
+	now := time.Now()
 	everywhere, unset := false, false
 	var in []string
 	for _, grant := range grants {
@@ -65,9 +44,7 @@ func (m *Manager) DataChangeWarning(ctx context.Context, workspaceID string, gra
 			continue
 		}
 		if !strings.Contains(grant.Condition, common.CELAttributeResourceEnvironmentID) {
-			holds, err := everHolds(grant.Condition, func(at time.Time) (bool, error) {
-				return common.EvalBindingCondition(grant.Condition, at)
-			})
+			holds, err := mayHoldFrom(now, grant.Condition, nil)
 			if err != nil {
 				return "", errors.Wrapf(err, "invalid condition for %s", grant.Role)
 			}
@@ -75,9 +52,7 @@ func (m *Manager) DataChangeWarning(ctx context.Context, workspaceID string, gra
 			continue
 		}
 		allowedIn := func(environmentID string) (bool, error) {
-			ok, err := everHolds(grant.Condition, func(at time.Time) (bool, error) {
-				return common.EvalBindingConditionIn(grant.Condition, at, environmentID)
-			})
+			ok, err := mayHoldFrom(now, grant.Condition, map[string]any{common.CELAttributeResourceEnvironmentID: environmentID})
 			return ok, errors.Wrapf(err, "invalid condition for %s", grant.Role)
 		}
 		for _, environment := range environments.GetEnvironments() {

@@ -336,6 +336,11 @@ func TestMCPAsksBeforeUnattendedAccess(t *testing.T) {
 	require.NoError(t, confirmUnattendedAccess(mcpSessionContext(), procedure, request, ownerApproves, grant), "a person approves it")
 	require.NoError(t, confirmUnattendedAccess(console, procedure, request, noTemplate, grant), "the console does not ask")
 	require.Empty(t, changeToConfirm(t, confirmUnattendedAccess(auth.WithMCPAnswered(mcpSessionContext()), procedure, request, ownerApproves, grant)).Digest, "the user answered about access with no approval, not a request for it")
+	confirmed := auth.WithMCPConfirmedDecision(mcpSessionContext(), auth.MCPConfirmedDecision{Procedure: procedure, Request: auth.MCPRequestDigest(request)})
+	require.Empty(t, changeToConfirm(t, confirmUnattendedAccess(confirmed, procedure, request, ownerApproves, grant)).Digest, "the rules changed before the write")
+	withExport := proto.CloneOf(grant)
+	withExport.Export = true
+	require.Equal(t, "Request unmasked access with export", changeToConfirm(t, confirmUnattendedAccess(mcpSessionContext(), procedure, request, noTemplate, withExport)).Title)
 	noFlow := &storepb.IssuePayloadApproval{ApprovalFindingDone: true, ApprovalTemplate: &storepb.ApprovalTemplate{}}
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(confirmUnattendedAccess(mcpSessionContext(), procedure, request, noFlow, grant)))
 
@@ -523,4 +528,14 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 	issue, err := stores.GetIssue(ctx, &store.FindIssueMessage{ProjectIDs: []string{"project-a"}, UID: &issueUID})
 	require.NoError(t, err)
 	require.NoError(t, service.checkMCPApprovalRetry(mcpCtx, request, issue), "a rule that names an approver leaves the request waiting")
+
+	setRules(roleRule("true", "roles/projectOwner"))
+	waiting := unfinished(storepb.Issue_ROLE_GRANT, &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/alice@example.com"}})
+	retried, err := service.RetryIssueApproval(mcpCtx, waiting)
+	require.NoError(t, err)
+	require.Equal(t, v1pb.IssueStatus_OPEN, retried.Status)
+	require.Equal(t, []string{"roles/projectOwner"}, retried.GetApprovalTemplate().GetFlow().GetRoles())
+	policy, err = stores.GetProjectIamPolicy(ctx, "default", "project-a")
+	require.NoError(t, err)
+	require.Len(t, policy.Policy.GetBindings(), 1)
 }

@@ -346,7 +346,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 
 	t.Run("the issue create says how to request a role", func(t *testing.T) {
 		text := searchText(t, s, SearchInput{OperationID: "IssueService/CreateIssue"})
-		for _, want := range []string{"type ROLE_GRANT", "roles/{role}", "users/{email}", "604800s", "administer_workspace tool"} {
+		for _, want := range []string{"type ROLE_GRANT", "roles/{role}", "users/{email}", "604800s", "Send a role request through the administer_workspace tool, not call_api"} {
 			require.Contains(t, text, want)
 		}
 	})

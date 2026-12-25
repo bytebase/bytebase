@@ -330,8 +330,6 @@ func roleRule(condition string, approvers ...string) *storepb.WorkspaceApprovalS
 	}
 }
 
-// The form says the same on the second send, although the server's end moves
-// with the clock.
 func TestMCPRoleRequestEndInForm(t *testing.T) {
 	t.Parallel()
 	const scope = `resource.environment_id == "prod"`
@@ -347,16 +345,31 @@ func TestMCPRoleRequestEndInForm(t *testing.T) {
 		{"a duration on a scoped request", scope, durationpb.New(day), "It ends after 1 day."},
 		{"only an end", fixed, nil, "It ends 2099-01-02 03:04 UTC."},
 		{"a duration earlier than the end", fixed, durationpb.New(12 * time.Hour), "It ends after 12 hours."},
-		{"an end the server does not read", `request.time < timestamp("2099-01-02T03:04:05Z") || ` + scope, nil, "It may never end."},
-		{"a start and no end", `request.time > timestamp("2020-01-01T00:00:00Z")`, nil, "It may never end."},
+		{"an end the server does not read", `request.time < timestamp("2099-01-02T03:04:05Z") || ` + scope, nil, "It may never end (see condition)."},
+		{"a start and no end", `request.time > timestamp("2020-01-01T00:00:00Z")`, nil, "It may never end (see condition)."},
 	} {
 		request := roleGrantRequest("roles/projectViewer", tc.condition, tc.duration)
 		_, err := r.service.CreateIssue(r.ctx, request)
 		first := changeToConfirm(t, err)
 		require.Contains(t, first.Facts, auth.MCPFact{Text: "It will be granted without approval. " + tc.ends, Leads: true}, tc.name)
+		// A form with a two-line title has room only for lines like these.
+		for _, fact := range first.Facts {
+			require.True(t, fact.Minor || fact.Leads && len(fact.Text) <= 70, "%s: %s", tc.name, fact.Text)
+		}
 		_, err = r.service.CreateIssue(auth.WithMCPAnswered(r.ctx), request)
 		require.Equal(t, first.Digest, changeToConfirm(t, err).Digest, tc.name)
 	}
+}
+
+func TestMCPRoleRequestWithALongDescription(t *testing.T) {
+	t.Parallel()
+	r := newMCPRoleRequests(t)
+	request := roleGrantRequest("roles/projectViewer", "", nil)
+	request.Issue.Description = strings.Repeat("é", 5000)
+	_, err := r.service.CreateIssue(r.ctx, request)
+	require.Contains(t, changeToConfirm(t, err).Facts, auth.MCPFact{
+		Text: `Issue description: "` + strings.Repeat("é", 200) + `"… (the first 200 of 5000 characters)`, Minor: true,
+	})
 }
 
 func TestMCPRoleRequestAfterItsRuleChanged(t *testing.T) {
@@ -368,11 +381,12 @@ func TestMCPRoleRequestAfterItsRuleChanged(t *testing.T) {
 
 	// The answer was to a role given with no approval, not to a request for it.
 	r.setRules(t, roleRule("true", "roles/projectOwner"))
-	_, err = r.service.CreateIssue(auth.WithMCPAnswered(r.ctx), request)
-	require.Empty(t, changeToConfirm(t, err).Digest)
-	require.Empty(t, r.issues(t))
+	for _, ctx := range []context.Context{auth.WithMCPAnswered(r.ctx), r.confirmed(v1connect.IssueServiceCreateIssueProcedure, request, change)} {
+		_, err = r.service.CreateIssue(ctx, request)
+		require.Empty(t, changeToConfirm(t, err).Digest)
+		require.Empty(t, r.issues(t))
+	}
 
-	// Rules that cannot be evaluated file nothing, whatever the user confirmed.
 	r.setRules(t, roleRule("no_such_variable == 1", "roles/projectOwner"))
 	for _, ctx := range []context.Context{r.ctx, r.confirmed(v1connect.IssueServiceCreateIssueProcedure, request, change)} {
 		_, err = r.service.CreateIssue(ctx, request)

@@ -267,7 +267,7 @@ and the gate would, in their words: `LicenseService.IsFeatureEnabled` and
 - The handler and the gate still decide every write. The early checks only improve the answer, and
   the license can lapse or the ceiling be lowered while the form is open.
 - For a client that can show the form, the checks are the last step before the form. A request the
-  tool refuses, a change already in place and a role request keep their own answers. The ceiling is
+  tool refuses and a change already in place keep their own answers. The ceiling is
   read live, so it cannot change unseen while the tool prepares the form. The license comes through
   the cache the handler uses, so a change made through another replica can reach both late.
 - For a client that cannot, the checks stand where the form check does. What a tool checks before
@@ -687,8 +687,8 @@ under
   projects, instances, databases, the audit log, users, roles, policies and settings; a request
   carrying anything that cannot be shown to be a read is refused, and query results are not
   exported". Read-write: "Read everything Read-only reads; run statements, export, propose and roll
-  out changes, approve, and manage data access, saved queries, instances, databases, projects, users,
-  roles, sign-in, settings and policies".
+  out changes, approve, request access and project roles, and manage data access, saved queries,
+  instances, databases, projects, users, roles, sign-in, settings and policies".
   List heading: "What this policy allows". Group headings: "Database access", "Changes and
   approvals", "Workspace administration", each followed by "{n} of {total} allowed", then "Never
   allowed over MCP". Docs link: "What each capability covers".

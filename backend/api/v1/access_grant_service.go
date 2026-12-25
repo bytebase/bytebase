@@ -292,10 +292,7 @@ func confirmUnattendedAccess(ctx context.Context, procedure string, request prot
 		return nil
 	}
 	if !approved {
-		if auth.IsMCPAnswered(ctx) {
-			return noLongerAsks()
-		}
-		return nil
+		return refuseAnsweredRequest(ctx)
 	}
 	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestAccess}}}
 	what := "access"

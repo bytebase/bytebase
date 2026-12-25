@@ -263,7 +263,7 @@ request alone, by these parts of it:
 | `validate_only` | Judged as the real request, since validating an instance or a data source connects with its credential. The form says that nothing is saved, and the answer covers no request that saves |
 | `purge`, `force` | A delete asks either way. The form says when it is permanent, and when databases move to the default project |
 | A setting's name | Which row, by the settings table below. For the workspace profile, the update mask too |
-| An issue's type | A role request, or another issue |
+| An issue's type | A role request, or another issue. An update files one only with `allow_missing` |
 | Policy type | Which policy row. `CreatePolicy` carries the type in its body; `UpdatePolicy` and `DeletePolicy` in the policy's name. An `UpdatePolicy` whose body names another type is refused, because one that creates the policy follows the body |
 | An inline value | A stored connection, or one from the request |
 | `allow_missing` | The update, or the create it becomes when nothing is stored under that name |
@@ -273,8 +273,7 @@ These methods carry too little to settle a kind. For them the table returns the 
 confirmed decision names each one the form covered, and the handler checks that they match what is
 stored:
 
-- `ApproveIssue`, `RejectIssue` and `RetryIssueApproval` name an issue, and its type decides the
-  action.
+- `RetryIssueApproval` names an issue, and its type decides the action.
 - `ProjectService/SetIamPolicy` carries a whole policy. It is the grant for a new CI identity only
   when the tool makes it right after creating that identity, and the change from the stored policy
   adds nothing else. That grant is part of creating the identity, under `manage_service_accounts`.
@@ -691,7 +690,7 @@ sentence and a row here.
 | Change | What the form says | When |
 |---|---|---|
 | **Opens access** | | |
-| Giving a role, requesting one that is granted at once, or approving a request for one, that can run DDL or DML in SQL Editor | In which environments it can, without approval, or how many when their names do not fit a line. A database with no environment counts as one more. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | The role can, now or from a later time its condition names |
+| Giving a role, requesting one that is granted at once, or approving a request for one, that can run DDL or DML in SQL Editor | In which environments it can, without approval, or how many when their names do not fit a line. A database with no environment counts as one more. With no environment condition that is every one its other conditions leave, while the console adds a condition that allows none unless the admin picks some | Its condition can still allow it, now or later. One whose times cannot be read counts as able to |
 | Rolling out a change | That nobody approved it, and whether the project requires approval | No person did |
 | An approval rule | That what it matches needs no approval, or that what no rule matches needs none | A rule names no approver, or a removal leaves no rule to match |
 | Removing an approval rule, or its approvers | That some changes or requests may no longer need approval | It named an approver, and the first rule left with the same condition, or for everything, names none or is missing |
@@ -831,10 +830,11 @@ a role request, an access request for several databases, or a retry. This replac
 
 Both titles say that this is a request, *Request role "sqlEditorUser" in project "hr"* or *Request
 unmasked access with export*, and the first line says "It will be granted without approval." and
-when it ends. A role condition with no end that can be read from it says "It may never end." A role
-request can be for another user, as in the console, so its title then names them. The message also
-keeps when the role ends and whether it can change data; the condition and the issue's own text go
-under the choice when they do not fit. Its end is counted from when it is filed, so the form gives a
+when it ends. A role condition that names a time and no end that can be read from it says "It may
+never end (see condition)." A role request can be for another user, as in the console, so its title
+then names them. The message also keeps when the role ends and whether it can change data; the
+condition and the issue's own text go under the choice when they do not fit, and a long description
+shows only its start and its length. Its end is counted from when it is filed, so the form gives a
 duration and not a time that would differ on the second send.
 
 Approving or rejecting a role request asks, as an access request does. Every one of these forms
@@ -929,7 +929,7 @@ page, so most of it follows by itself.
 | Part | Change |
 |---|---|
 | "What this allows" | Removed. Its three rows only repeated the permission picked above them (Peter Zhu, 2026-12-23) |
-| The list | "Capabilities", folded, with "All 22" for Read and write and "5 of 22" for Read only. Opened, the rows sit in three groups: Database access, Changes and approvals, Workspace administration. Each group says how many of its rows are allowed, and each row keeps its place and shows ✓ or ✕ |
+| The list | "Capabilities", folded, with "All 23" for Read and write and "5 of 23" for Read only. Opened, the rows sit in three groups: Database access, Changes and approvals, Workspace administration. Each group says how many of its rows are allowed, and each row keeps its place and shows ✓ or ✕ |
 | "Never allowed over MCP" | The last part of the list, with the floor row's new text |
 | Caution | It says that a session with write access also changes users, roles and sign-in, so that is in view without opening the list, and that in a client that can't ask, write queries and rollouts run without asking. It leaves out that risky administration changes are refused there: that is no risk, and on a phone the longer text hid the choice |
 | Projects picked | "Only the projects you pick. Workspace settings, users and roles are not limited." |
@@ -1046,8 +1046,8 @@ Not in scope: the switches of Customized mode, skipping a confirmation, and tool
   or written, with a confirmation too; an access request under a rule that names an approver,
   one whose approver's role nobody holds, one that names none, and no rule, filed and retried, with
   a confirmation and without; a role request the same way, also for another user, filed through an
-  update, with a rule changed after the form, and with rules that cannot be evaluated; one approved
-  whose title misstates the grant;
+  update, with a rule changed after the form and before the write, and with rules that cannot be
+  evaluated; one approved whose title misstates the grant;
   `validate_only` on a removed environment and, with a confirmation, on the approval rules, which
   changes nothing; a policy whose name and type disagree; creating a policy that exists; the role
   for CI granted to an identity that already existed, which is a change of role assignments; an

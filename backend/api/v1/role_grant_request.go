@@ -3,13 +3,12 @@ package v1
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
-	celast "github.com/google/cel-go/common/ast"
-	"github.com/google/cel-go/common/operators"
-	"github.com/google/cel-go/common/overloads"
 	"github.com/pkg/errors"
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
@@ -37,7 +36,7 @@ const (
 	mcpNeverEnds              = "It never ends."
 	// mcpMayNotEnd is for a condition whose end cannot be read from it, which may
 	// leave some of the access for good.
-	mcpMayNotEnd = "It may never end."
+	mcpMayNotEnd = "It may never end (see condition)."
 )
 
 func mcpEndsAt(end time.Time) string {
@@ -98,7 +97,7 @@ func limitConditionEnd(condition *expr.Expr, limit time.Time) (*expr.Expr, error
 	if expression != "" {
 		// Parsing the expression on its own also refuses text such as
 		// `a) || (b`, which would escape the parentheses added below.
-		end, ok, err := conditionEnd(expression)
+		end, ok, err := iam.ConditionEnd(expression)
 		if err != nil {
 			return nil, err
 		}
@@ -122,19 +121,14 @@ func limitConditionEnd(condition *expr.Expr, limit time.Time) (*expr.Expr, error
 	return limited, nil
 }
 
-// conditionEnd returns a time after which the condition is never true. It
-// reports false when it cannot find one, which callers must treat as no end.
-func conditionEnd(expression string) (time.Time, bool, error) {
-	env, err := common.IAMConditionCELEnv()
-	if err != nil {
-		return time.Time{}, false, errors.Wrap(err, "failed to create cel environment")
+// refuseAnsweredRequest refuses to file a request that waits for an approver when
+// the user's answer was to one granted at once.
+func refuseAnsweredRequest(ctx context.Context) error {
+	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
+	if auth.IsMCPAnswered(ctx) || (ok && !confirmed.Unasked) {
+		return noLongerAsks()
 	}
-	ast, iss := env.Parse(expression)
-	if iss.Err() != nil {
-		return time.Time{}, false, errors.Wrap(iss.Err(), "failed to parse expression")
-	}
-	end, ok := exprEnd(ast.NativeRep().Expr())
-	return end, ok, nil
+	return nil
 }
 
 // confirmUnattendedRole asks the user before an MCP request for grant that no
@@ -145,10 +139,7 @@ func (s *IssueService) confirmUnattendedRole(ctx context.Context, procedure stri
 		return connect.Errorf(connect.CodeInternal, "failed to check the approval finding: %v", err).WithCause(err)
 	}
 	if !approved {
-		if auth.IsMCPAnswered(ctx) {
-			return noLongerAsks()
-		}
-		return nil
+		return refuseAnsweredRequest(ctx)
 	}
 	grant := issue.Payload.GetRoleGrant()
 	b := &mcpFormBuilder{change: &auth.MCPChange{Actions: []auth.MCPAction{auth.MCPActionRequestAccess}}}
@@ -165,14 +156,12 @@ func (s *IssueService) confirmUnattendedRole(ctx context.Context, procedure stri
 	if warning != "" {
 		b.lead("%s", warning)
 	}
-	if ends == mcpMayNotEnd {
-		b.fact("Condition: %s", mcpConditionText(condition))
-	} else {
-		b.minor("Condition: %s", mcpConditionText(condition))
-	}
+	// The message points to a condition whose end it cannot give, so the condition
+	// needs no line that counts it.
+	b.minor("Condition: %s", mcpConditionText(condition))
 	b.minor("Issue title: %q", issue.Title)
 	if issue.Description != "" {
-		b.minor("Issue description: %q", issue.Description)
+		b.minor("Issue description: %s", mcpIssueText(issue.Description))
 	}
 	if labels := issue.Payload.GetLabels(); len(labels) > 0 {
 		b.minor("Issue labels: %q", labels)
@@ -181,12 +170,23 @@ func (s *IssueService) confirmUnattendedRole(ctx context.Context, procedure stri
 	return err
 }
 
+// mcpIssueText quotes the start of an issue's own text. It changes nothing about
+// what is granted, so a long one must not leave the form without room.
+func mcpIssueText(text string) string {
+	const shown = 200
+	start, cut := common.TruncateString(text, shown)
+	if !cut {
+		return strconv.Quote(text)
+	}
+	return fmt.Sprintf("%q… (the first %d of %d characters)", start, shown, utf8.RuneCountInString(text))
+}
+
 // roleEndText says when the access under a role's condition ends.
 func roleEndText(expression string) (string, error) {
 	if expression == "" {
 		return mcpNeverEnds, nil
 	}
-	end, ok, err := conditionEnd(expression)
+	end, ok, err := iam.ConditionEnd(expression)
 	switch {
 	case err != nil:
 		return "", err
@@ -197,63 +197,4 @@ func roleEndText(expression string) (string, error) {
 	default:
 		return mcpNeverEnds, nil
 	}
-}
-
-func exprEnd(e celast.Expr) (time.Time, bool) {
-	if e.Kind() != celast.CallKind {
-		return time.Time{}, false
-	}
-	args := e.AsCall().Args()
-	switch e.AsCall().FunctionName() {
-	case operators.LogicalAnd:
-		var earliest time.Time
-		found := false
-		for _, arg := range args {
-			if end, ok := exprEnd(arg); ok && (!found || end.Before(earliest)) {
-				earliest, found = end, true
-			}
-		}
-		return earliest, found
-	case operators.LogicalOr:
-		var latest time.Time
-		for _, arg := range args {
-			end, ok := exprEnd(arg)
-			if !ok {
-				return time.Time{}, false
-			}
-			if end.After(latest) {
-				latest = end
-			}
-		}
-		return latest, true
-	case operators.Less, operators.LessEquals:
-		return upperBound(args[0], args[1])
-	case operators.Greater, operators.GreaterEquals:
-		return upperBound(args[1], args[0])
-	default:
-		return time.Time{}, false
-	}
-}
-
-// upperBound reads request.time on the lower side and timestamp("...") on the
-// upper side of a comparison.
-func upperBound(lower, upper celast.Expr) (time.Time, bool) {
-	if lower.Kind() != celast.SelectKind || lower.AsSelect().Operand().Kind() != celast.IdentKind ||
-		lower.AsSelect().Operand().AsIdent()+"."+lower.AsSelect().FieldName() != common.CELAttributeRequestTime {
-		return time.Time{}, false
-	}
-	if upper.Kind() != celast.CallKind || upper.AsCall().IsMemberFunction() ||
-		upper.AsCall().FunctionName() != overloads.TypeConvertTimestamp || len(upper.AsCall().Args()) != 1 {
-		return time.Time{}, false
-	}
-	literal := upper.AsCall().Args()[0]
-	if literal.Kind() != celast.LiteralKind {
-		return time.Time{}, false
-	}
-	value, ok := literal.AsLiteral().Value().(string)
-	if !ok {
-		return time.Time{}, false
-	}
-	end, err := time.Parse(time.RFC3339, value)
-	return end, err == nil
 }

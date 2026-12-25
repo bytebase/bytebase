@@ -180,8 +180,8 @@ in as" with the account's email. A person with two accounts sees which one the A
 [mcp-wider-read-write.md](mcp-wider-read-write.md)). This changes D10 of
 [mcp-capability-ladder.md](mcp-capability-ladder.md).
 
-- **"Capabilities"** is folded on load. Its toggle shows "All 22" when every row is allowed, and "N of
-  22" otherwise. Opened, it has three groups by the plan's plain names: Database access (`databases`),
+- **"Capabilities"** is folded on load. Its toggle shows "All 23" when every row is allowed, and "N of
+  23" otherwise. Opened, it has three groups by the plan's plain names: Database access (`databases`),
   Changes and approvals (`changes`), Workspace administration (`workspace` and `policies`). Each says
   how many of its rows are allowed. A row keeps its place under either permission, and only its mark
   changes. "Never allowed over MCP" ends the list.
@@ -442,9 +442,9 @@ centered, so a height that changes in one frame moves the whole card in that fra
 
 | State | Header | Body | Footer |
 |---|---|---|---|
-| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, "All 22" | Caption, caution, name line (D10), Cancel, Allow access |
-| Read-write workspace, Read only selected | Same | Permission choice, "N of 22" | Caption, name line (D10), Cancel, Allow access |
-| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", "N of 22" | Caption, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, "All 23" | Caption, caution, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read only selected | Same | Permission choice, "N of 23" | Caption, name line (D10), Cancel, Allow access |
+| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", "N of 23" | Caption, name line (D10), Cancel, Allow access |
 | Projects opened, any of the above | Same | The switch, then the available projects or the picks (D18) | Same; Allow access disabled while none is picked |
 | MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
 | Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |

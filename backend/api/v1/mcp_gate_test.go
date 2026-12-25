@@ -572,6 +572,24 @@ func TestMCPRequestKindTableCoversServedMethods(t *testing.T) {
 	require.ElementsMatch(t, served, slices.Collect(maps.Keys(mcpRequestKindTable)))
 }
 
+func TestMCPIssueRequestRows(t *testing.T) {
+	t.Parallel()
+	roleRequest, change := &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}, &v1pb.Issue{Type: v1pb.Issue_DATABASE_CHANGE}
+	for _, tc := range []struct {
+		name, procedure string
+		request         proto.Message
+		want            mcpRow
+	}{
+		{"a role request", v1connect.IssueServiceCreateIssueProcedure, &v1pb.CreateIssueRequest{Issue: roleRequest}, mcpRowRequestAccess},
+		{"another issue", v1connect.IssueServiceCreateIssueProcedure, &v1pb.CreateIssueRequest{Issue: change}, mcpRowPropose},
+		{"an update that may file a role request", v1connect.IssueServiceUpdateIssueProcedure, &v1pb.UpdateIssueRequest{Issue: roleRequest, AllowMissing: true}, mcpRowRequestAccess},
+		{"an update that may create another issue", v1connect.IssueServiceUpdateIssueProcedure, &v1pb.UpdateIssueRequest{Issue: change, AllowMissing: true}, mcpRowPropose},
+		{"an edit of a role request", v1connect.IssueServiceUpdateIssueProcedure, &v1pb.UpdateIssueRequest{Issue: roleRequest}, mcpRowPropose},
+	} {
+		require.Equal(t, mcpRequestKinds{all: []mcpRequestKind{quietKind(tc.want)}}, mcpRequestKindTable[tc.procedure](tc.request), tc.name)
+	}
+}
+
 // TestMCPGeneralFormsCoverWhatAsks holds every request that asks to a form: a
 // request without one could be made by nobody.
 func TestMCPGeneralFormsCoverWhatAsks(t *testing.T) {

@@ -134,6 +134,23 @@ func inRow(row mcpRow) mcpKindsOf { return always(quietKind(row)) }
 // without a confirmation.
 func settledLater(row mcpRow, _ ...mcpRequestKind) mcpKindsOf { return inRow(row) }
 
+// createIssueKinds tells a role request from another issue.
+func createIssueKinds(msg any) mcpRequestKinds {
+	r, ok := msg.(interface{ GetIssue() *v1pb.Issue })
+	if ok && r.GetIssue().GetType() == v1pb.Issue_ROLE_GRANT {
+		return settledLater(mcpRowRequestAccess, grantWithoutRule)(msg)
+	}
+	return inRow(mcpRowPropose)(msg)
+}
+
+// updateIssueKinds is createIssueKinds for an update that may create the issue.
+func updateIssueKinds(msg any) mcpRequestKinds {
+	if r, ok := msg.(*v1pb.UpdateIssueRequest); ok && r.GetAllowMissing() {
+		return createIssueKinds(msg)
+	}
+	return inRow(mcpRowPropose)(msg)
+}
+
 // oneOfKinds is for a method that always asks, under a name stored data settles.
 func oneOfKinds(kinds ...mcpRequestKind) mcpKindsOf {
 	return func(any) mcpRequestKinds { return mcpRequestKinds{oneOf: kinds} }
@@ -287,8 +304,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.PlanServiceUpdatePlanProcedure:               inRow(mcpRowPropose),
 	v1connect.PlanServiceRunPlanChecksProcedure:            inRow(mcpRowPropose),
 	v1connect.PlanServiceCancelPlanCheckRunProcedure:       inRow(mcpRowPropose),
-	v1connect.IssueServiceCreateIssueProcedure:             settledLater(mcpRowPropose, grantWithoutRule),
-	v1connect.IssueServiceUpdateIssueProcedure:             settledLater(mcpRowPropose, grantWithoutRule),
+	v1connect.IssueServiceCreateIssueProcedure:             createIssueKinds,
+	v1connect.IssueServiceUpdateIssueProcedure:             updateIssueKinds,
 	v1connect.IssueServiceCreateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceUpdateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: inRow(mcpRowPropose),

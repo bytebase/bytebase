@@ -184,21 +184,12 @@ func ValidateProjectMemberCELExpr(expression *expr.Expr) (cel.Program, error) {
 }
 
 func EvalBindingCondition(expression string, requestTime time.Time) (bool, error) {
-	return evalBindingCondition(expression, map[string]any{CELAttributeRequestTime: requestTime})
+	return evalCondition(IAMConditionCELEnv, expression, map[string]any{CELAttributeRequestTime: requestTime})
 }
 
 // EvalMaskingExemptionCondition is EvalBindingCondition for a masking exemption.
 func EvalMaskingExemptionCondition(expression string, requestTime time.Time) (bool, error) {
 	return evalCondition(MaskingExemptionCELEnv, expression, map[string]any{CELAttributeRequestTime: requestTime})
-}
-
-// EvalBindingConditionIn is EvalBindingCondition for a database in environment.
-func EvalBindingConditionIn(expression string, requestTime time.Time, environment string) (bool, error) {
-	return evalBindingCondition(expression, map[string]any{CELAttributeRequestTime: requestTime, CELAttributeResourceEnvironmentID: environment})
-}
-
-func evalBindingCondition(expression string, attributes map[string]any) (bool, error) {
-	return evalCondition(IAMConditionCELEnv, expression, attributes)
 }
 
 // evalCondition reports whether expression can hold given attributes. An

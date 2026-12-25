@@ -1483,7 +1483,7 @@ func validateBindings(
 }
 
 // validateExpirationInExpression requires the condition to end within the
-// maximum. An end written in a form conditionEnd cannot read is refused.
+// maximum. An end written in a form iam.ConditionEnd cannot read is refused.
 func validateExpirationInExpression(expr string, maximumExpiration *durationpb.Duration) error {
 	if maximumExpiration == nil {
 		return nil
@@ -1491,7 +1491,7 @@ func validateExpirationInExpression(expr string, maximumExpiration *durationpb.D
 	end, ok := time.Time{}, false
 	if expr != "" {
 		var err error
-		if end, ok, err = conditionEnd(expr); err != nil {
+		if end, ok, err = iam.ConditionEnd(expr); err != nil {
 			return err
 		}
 	}
