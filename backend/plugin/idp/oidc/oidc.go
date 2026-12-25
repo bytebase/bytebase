@@ -82,10 +82,11 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURL, code 
 	}
 	oauth2Config.Endpoint.AuthStyle = authStyle
 
-	ctx = context.WithValue(ctx, oauth2.HTTPClient, p.client)
+	client, recorder := idp.RecordResponses(p.client)
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 	token, err := oauth2Config.Exchange(ctx, code)
 	if err != nil {
-		return nil, errors.Wrap(err, "exchange token")
+		return nil, errors.Wrap(recorder.Error("token endpoint", err), "exchange token")
 	}
 	return token, nil
 }
@@ -130,8 +131,10 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 
 	// Try to fetch UserInfo to get additional/updated claims
 	// But if it fails, we can still proceed with ID token claims
-	rawUserInfo, err := p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	client, recorder := idp.RecordResponses(p.client)
+	rawUserInfo, err := p.provider.UserInfo(context.WithValue(ctx, oauth2.HTTPClient, client), oauth2.StaticTokenSource(token))
 	if err != nil {
+		err = recorder.Error("user info endpoint", err)
 		// Log as warning, not error, since we can proceed with ID token claims
 		slog.Warn("Failed to fetch UserInfo endpoint, using ID token claims only",
 			slog.String("error", err.Error()),
@@ -150,8 +153,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 		}
 	}
 
-	// Log the merged claims for debugging
-	slog.Debug("OIDC merged claims", slog.Any("claims", claims))
+	slog.Debug("OIDC merged claims", slog.Any("claims", idp.ClaimNames(claims)))
 
 	userInfo := &storepb.IdentityProviderUserInfo{}
 	if v, ok := idp.GetValueWithKey(claims, p.config.FieldMapping.Identifier).(string); ok {
@@ -175,7 +177,7 @@ func (p *IdentityProvider) UserInfo(ctx context.Context, token *oauth2.Token, no
 	}
 	if p.config.FieldMapping.Groups != "" {
 		if v, ok := idp.GetValueWithKey(claims, p.config.FieldMapping.Groups).([]any); ok {
-			slog.Debug("User groups", slog.Any("groups", v))
+			slog.Debug("User groups", slog.Int("count", len(v)))
 			userInfo.HasGroups = true
 			for _, group := range v {
 				// Only handle string type here.

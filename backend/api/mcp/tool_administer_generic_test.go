@@ -726,7 +726,7 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 			('t5', 'c2', 'carol@example.com', 'ws-other', now() + interval '1 day');
 		INSERT INTO idp (resource_id, workspace, name, domain, type, config) VALUES
 			('okta', 'ws-test', 'Okta', 'example.com', 'OAUTH2', '{"authUrl": "https://okta.example.com/auth", "tokenUrl": "https://okta.example.com/token", "userInfoUrl": "https://okta.example.com/user", "clientId": "c", "clientSecret": "s", "fieldMapping": {"identifier": "email"}}'),
-			('ldap', 'ws-test', 'LDAP', 'example.com', 'LDAP', '{"host": "ldap.example.com", "port": 389, "bindDn": "cn=x", "bindPassword": "s", "baseDn": "dc=x", "userFilter": "(uid=%s)", "fieldMapping": {"identifier": "mail"}}');
+			('ldap', 'ws-test', 'LDAP', 'example.com', 'LDAP', '{"host": "ldap.example.com", "port": 389, "bindDn": "cn=x", "bindPassword": "s", "securityProtocol": "START_TLS", "baseDn": "dc=x", "userFilter": "(uid=%s)", "fieldMapping": {"identifier": "mail"}}');
 		INSERT INTO project_webhook (project, payload) VALUES ('hr', '{"type": "SLACK"}'), ('other', '{"type": "SLACK"}');
 		UPDATE setting SET value = '{"externalUrl": "https://bb.example.com"}' WHERE workspace = 'ws-test' AND name = 'WORKSPACE_PROFILE';
 		INSERT INTO setting (workspace, name, value) VALUES
@@ -822,11 +822,16 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 		{"another path of the AI address", "SettingService/UpdateSetting", ai("value.ai.endpoint", "https://ai.example.com/v2"), nil, []string{"stored secret"}},
 
 		{"a new sign-in provider", "IdentityProviderService/CreateIdentityProvider", map[string]any{"identityProviderId": "new-ldap", "identityProvider": newLDAP}, []string{signIn}, nil},
-		{"a provider at another address", "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "mail", "LDAP", "config"), []string{signIn, `The stored secret goes to "ldap.new.example.com:389".`}, nil},
+		{"a provider at another address", "IdentityProviderService/UpdateIdentityProvider", map[string]any{"identityProvider": ldap("ldap.new.example.com", "mail", "LDAP", "p"), "updateMask": "config"}, []string{signIn}, []string{"stored secret"}},
 		{"a provider with another email field", "IdentityProviderService/UpdateIdentityProvider", provider("ldap.example.com", "uid", "LDAP", "config"), []string{signIn}, []string{"stored secret"}},
 		{"a provider's title", "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "uid", "Directory", "title"), nil, []string{signIn, "stored secret"}},
 		{"a provider's connection test", "IdentityProviderService/TestIdentityProvider", map[string]any{"identityProvider": ldap("ldap.example.com", "mail", "LDAP", "")}, []string{`The stored secret goes to "ldap.example.com:389".`}, nil},
 	})
+
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := w.administer(t, user, "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "mail", "LDAP", "config"))
+	require.Contains(t, resultToolError(t, res).Message, "bind_password is required")
+	require.Zero(t, user.asked.Load(), "a refused change is not worth asking about")
 
 	// These rules send some or all of a kind of request to an approver.
 	inProd, owner := `resource.environment_id == "prod"`, `request.role == "roles/projectOwner"`

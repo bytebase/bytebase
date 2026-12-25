@@ -265,7 +265,7 @@ message OAuth2IdentityProviderConfig {
   repeated string scopes = 6;
 
   // Mapping configuration for user attributes from OAuth2 response.
-  FieldMapping field_mapping = 7;
+  FieldMapping field_mapping = 7 [(google.api.field_behavior) = REQUIRED];
 
   // Whether to skip TLS certificate verification.
   bool skip_tls_verify = 8;
@@ -290,7 +290,7 @@ message OIDCIdentityProviderConfig {
   repeated string scopes = 4;
 
   // Mapping configuration for user attributes from OIDC claims.
-  FieldMapping field_mapping = 5;
+  FieldMapping field_mapping = 5 [(google.api.field_behavior) = REQUIRED];
 
   // Whether to skip TLS certificate verification.
   bool skip_tls_verify = 6;
@@ -328,7 +328,7 @@ message LDAPIdentityProviderConfig {
   SecurityProtocol security_protocol = 8;
   // FieldMapping is the mapping of the user attributes returned by the LDAP
   // server.
-  FieldMapping field_mapping = 9;
+  FieldMapping field_mapping = 9 [(google.api.field_behavior) = REQUIRED];
 
   enum SecurityProtocol {
     SECURITY_PROTOCOL_UNSPECIFIED = 0;

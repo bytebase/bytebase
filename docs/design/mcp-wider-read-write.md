@@ -949,10 +949,10 @@ happens unseen.
   confirmations do not apply. The directory sync token can create users and change a user's email,
   which MCP itself refuses. Nothing here limits a credential afterwards, so the form says what it
   can do.
-- **Stored secrets sent to a new address.** An update to a data source, a sign-in provider or the AI
-  setting that changes the host and sends no secret keeps the stored one. Testing an LDAP provider
-  does the same. The form names the host that will receive it. The mail setting is stricter for
-  every caller: Bytebase refuses to save or test another server without its password.
+- **Stored secrets sent to a new address.** An update to a data source or the AI setting that changes
+  the host and sends no secret keeps the stored one. The form names the host that will receive it.
+  The mail setting and sign-in providers are stricter for every caller: Bytebase refuses to save or
+  test another address without the secret. The form for an LDAP provider's test still names the host.
 - **Instructions hidden in data.** An agent reads query results and issue text that others wrote,
   and such text can now ask for more. The confirmation is the defense, so it shows what the request
   does, taken from the request and never from the agent's description. An action that an admin lets

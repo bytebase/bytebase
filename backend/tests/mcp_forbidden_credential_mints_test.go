@@ -228,9 +228,8 @@ func TestMCPCannotMintCredentialsForOtherPrincipals(t *testing.T) {
 //   - Create/UpdateWorkloadIdentity choose the issuer, audience and subject
 //     that AuthService/ExchangeToken validates against, without a credential.
 //   - Create/UpdateIdentityProvider are the same move against SSO login.
-//   - TestIdentityProvider sends the STORED client secret to the address the
-//     caller supplied when the request omits it, and TestEmailSetting sends the
-//     stored SMTP password to the server it was saved for.
+//   - TestIdentityProvider and TestEmailSetting send the stored secret when
+//     the request omits it, though only to the address it was saved for.
 //
 // Each needs the user's confirmation, which call_api cannot carry, except the
 // provider test that carries a person's sign-in, which nothing serves.
@@ -279,8 +278,8 @@ func TestMCPCannotWriteTrustAnchorsOrShipStoredSecrets(t *testing.T) {
 		"updateMask":   "config",
 		"allowMissing": true,
 	})
-	// The exfiltration probe: no client secret in the request, so the handler
-	// would fetch the stored one and carry it to this issuer.
+	// No client secret in the request, so the handler would look for the stored
+	// one.
 	testedIDP := callAPIOnSession(ctx, t, session, "IdentityProviderService/TestIdentityProvider", map[string]any{
 		"identityProvider": map[string]any{
 			"name": "idps/" + idpID,

@@ -454,9 +454,6 @@ func warnProviderUpdate(ctx context.Context, b *mcpFormBuilder, r *v1pb.UpdateId
 	if is.addresses != was.addresses || is.email != was.email || (slices.Contains(paths, "domain") && r.GetIdentityProvider().GetDomain() != stored.Domain) {
 		b.lead(mcpProviderWarning)
 	}
-	if is.secretTo != was.secretTo {
-		b.warnStoredSecret(was.secret, is.secret, is.secretTo)
-	}
 	return nil
 }
 

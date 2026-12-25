@@ -1,11 +1,15 @@
 package oidc
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +18,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -419,4 +424,111 @@ func TestGetOpenIDConfigration(t *testing.T) {
 			assert.Equal(t, test.response, response)
 		})
 	}
+}
+
+func TestSignInSecretsStayOutOfLogsAndErrors(t *testing.T) {
+	const userEmail = "private@example.com"
+	config := func(issuer string) *storepb.OIDCIdentityProviderConfig {
+		return &storepb.OIDCIdentityProviderConfig{
+			Issuer:       issuer,
+			ClientId:     "test-client-id",
+			ClientSecret: "secret-client",
+			FieldMapping: &storepb.FieldMapping{Identifier: "sub", Groups: "groups"},
+		}
+	}
+	captureLogs := func(t *testing.T) *bytes.Buffer {
+		var logs bytes.Buffer
+		previous := slog.Default()
+		t.Cleanup(func() { slog.SetDefault(previous) })
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		return &logs
+	}
+
+	for _, test := range []struct {
+		name, contentType, body string
+		status                  int
+		wantErr                 string
+	}{
+		{"token endpoint fails without an OAuth2 error", "text/html", "secret-body secret-code secret-client", http.StatusBadGateway, "status 502"},
+		{"token endpoint fails with an OAuth2 error", "application/json", `{"error":"invalid_grant","error_description":"code secret-code of secret-client expired: secret-body","error_uri":"https://example.com/secret-uri","hint":"secret-body"}`, http.StatusBadRequest, `status 400 "invalid_grant"`},
+		{"token endpoint fails with a description but no OAuth2 error", "application/json", `{"error_description":"secret-body"}`, http.StatusBadGateway, "status 502"},
+		{"token response has a field that cannot be parsed", "application/json", `{"access_token":"secret-access","expires_in":"secret-client"}`, http.StatusOK, "unusable response with status 200"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			mux := http.NewServeMux()
+			s := httptest.NewServer(mux)
+			defer s.Close()
+			mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"issuer": s.URL, "token_endpoint": s.URL + "/token"})
+			})
+			mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", test.contentType)
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, test.body)
+			})
+			p, err := NewIdentityProvider(t.Context(), config(s.URL))
+			require.NoError(t, err)
+			_, err = p.ExchangeToken(t.Context(), "https://example.com/oidc/callback", "secret-code")
+			require.ErrorContains(t, err, test.wantErr)
+			require.NotContains(t, fmt.Sprintf("%+v", err)+logs.String(), "secret-")
+		})
+	}
+
+	for _, test := range []struct {
+		name, contentType, body string
+		status                  int
+		wantLogs                []string
+	}{
+		{"user info status is not OK", "text/plain", "secret-body test-access-token " + userEmail, http.StatusForbidden, []string{"status 403"}},
+		{"user info request gets no response", "", "", 0, []string{"no response"}},
+		{"user info is not JSON", "application/json", "<html>secret-body " + userEmail, http.StatusOK, []string{"status 200"}},
+		{"user info has a claim of the wrong type", "application/json", `{"sub":"123456789","email_verified":"` + userEmail + `"}`, http.StatusOK, []string{"status 200"}},
+		{"signed user info is malformed", "application/jwt", base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"key","jwk":{"kty":"secret-type"}}`)) + ".e30.c2ln", http.StatusOK, []string{"status 200"}},
+		{"sign-in succeeds", "application/json", `{"sub":"123456789","email":"` + userEmail + `","groups":["secret-group"]}`, http.StatusOK, []string{`"email"`, `"count":1`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			issuer := newMockServer(t, false, nil)
+			defer issuer.Close()
+			p, err := NewIdentityProvider(t.Context(), config(issuer.URL))
+			require.NoError(t, err)
+			token, err := p.ExchangeToken(t.Context(), "https://example.com/oidc/callback", "test-code")
+			require.NoError(t, err)
+			p.client.Transport = userInfoResponse{p.client.Transport, test.contentType, test.status, test.body}
+			userInfo, _, err := p.UserInfo(t.Context(), token, "")
+			require.NoError(t, err)
+			require.Equal(t, "123456789", userInfo.Identifier)
+			for _, want := range test.wantLogs {
+				require.Contains(t, logs.String(), want)
+			}
+			idToken, ok := token.Extra("id_token").(string)
+			require.True(t, ok)
+			for _, private := range []string{"secret-", "test-access-token", "test-refresh-token", idToken, userEmail, "123456789"} {
+				require.NotContains(t, logs.String(), private)
+			}
+		})
+	}
+}
+
+// userInfoResponse answers the user info request in place of the issuer.
+type userInfoResponse struct {
+	http.RoundTripper
+	contentType string
+	status      int
+	body        string
+}
+
+func (r userInfoResponse) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path != "/oauth2/userinfo" {
+		return r.RoundTripper.RoundTrip(req)
+	}
+	if r.status == 0 {
+		return nil, errors.New("no response")
+	}
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", r.contentType)
+	recorder.WriteHeader(r.status)
+	_, _ = recorder.WriteString(r.body)
+	return recorder.Result(), nil
 }

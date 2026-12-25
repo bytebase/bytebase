@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -393,6 +394,97 @@ func TestIdentityProviderRequiresPlanAndExternalURLFirst(t *testing.T) {
 	}
 }
 
+func TestSavedIdentityProviderSecretKeepsItsDestination(t *testing.T) {
+	ctx := t.Context()
+	stores, client, _ := newIdentityProviderClients(t)
+	workspace := "local"
+	mapping := &v1pb.FieldMapping{Identifier: "email"}
+	changes := map[v1pb.IdentityProviderType]map[string]func(*v1pb.IdentityProviderConfig){
+		v1pb.IdentityProviderType_OAUTH2: {
+			"token URL":  func(c *v1pb.IdentityProviderConfig) { c.GetOauth2Config().TokenUrl = "http://127.0.0.1:2" },
+			"TLS verify": func(c *v1pb.IdentityProviderConfig) { c.GetOauth2Config().SkipTlsVerify = true },
+		},
+		v1pb.IdentityProviderType_OIDC: {
+			"issuer":     func(c *v1pb.IdentityProviderConfig) { c.GetOidcConfig().Issuer = "http://127.0.0.1:2" },
+			"TLS verify": func(c *v1pb.IdentityProviderConfig) { c.GetOidcConfig().SkipTlsVerify = true },
+		},
+		v1pb.IdentityProviderType_LDAP: {
+			"host": func(c *v1pb.IdentityProviderConfig) { c.GetLdapConfig().Host = "localhost" },
+			"port": func(c *v1pb.IdentityProviderConfig) { c.GetLdapConfig().Port = 2 },
+			"security protocol": func(c *v1pb.IdentityProviderConfig) {
+				c.GetLdapConfig().SecurityProtocol = v1pb.LDAPIdentityProviderConfig_LDAPS
+			},
+			"TLS verify": func(c *v1pb.IdentityProviderConfig) { c.GetLdapConfig().SkipTlsVerify = true },
+		},
+	}
+
+	for _, k := range identityProviderKinds {
+		id := strings.ToLower(k.kind.String())
+		name := common.IdentityProviderNamePrefix + id
+		update := func(config *v1pb.IdentityProviderConfig) error {
+			_, err := client.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+				IdentityProvider: &v1pb.IdentityProvider{Name: name, Type: k.kind, Config: config},
+				UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"config"}},
+				AllowMissing:     true,
+			})
+			return err
+		}
+		savedSecret := func(t *testing.T) string {
+			t.Helper()
+			saved, err := stores.GetIdentityProvider(ctx, &store.FindIdentityProviderMessage{Workspace: &workspace, ResourceID: &id})
+			require.NoError(t, err)
+			return saved.Config.GetOauth2Config().GetClientSecret() + saved.Config.GetOidcConfig().GetClientSecret() + saved.Config.GetLdapConfig().GetBindPassword()
+		}
+		for change, apply := range changes[k.kind] {
+			t.Run(id+"/"+change, func(t *testing.T) {
+				require.NoError(t, update(k.config("saved", mapping)))
+				config := k.config("", mapping)
+				apply(config)
+
+				_, err := client.TestIdentityProvider(ctx, k.testRequest(name, config))
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				require.ErrorContains(t, err, k.secretPath+" is required")
+				err = update(config)
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				require.ErrorContains(t, err, k.secretPath+" is required")
+				// The refused update saved nothing, so the saved destination still gets the secret.
+				_, err = client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+				require.ErrorContains(t, err, k.unreachable)
+
+				config = k.config("new", mapping)
+				apply(config)
+				require.NoError(t, update(config))
+				require.Equal(t, "new", savedSecret(t))
+			})
+		}
+		if k.kind == v1pb.IdentityProviderType_LDAP {
+			for protocol, port := range map[v1pb.LDAPIdentityProviderConfig_SecurityProtocol]int32{
+				v1pb.LDAPIdentityProviderConfig_START_TLS: 389,
+				v1pb.LDAPIdentityProviderConfig_LDAPS:     636,
+			} {
+				t.Run(id+"/default port of "+protocol.String(), func(t *testing.T) {
+					config := func(password string, port int32) *v1pb.IdentityProviderConfig {
+						config := k.config(password, mapping)
+						config.GetLdapConfig().SecurityProtocol = protocol
+						config.GetLdapConfig().Port = port
+						return config
+					}
+					require.NoError(t, update(config("saved", 0)))
+					require.NoError(t, update(config("", port)))
+					require.NoError(t, update(config("", 0)))
+					require.Equal(t, "saved", savedSecret(t))
+					require.ErrorContains(t, update(config("", port+1)), k.secretPath+" is required")
+				})
+			}
+		}
+		t.Run(id+"/other settings", func(t *testing.T) {
+			require.NoError(t, update(k.config("saved", mapping)))
+			require.NoError(t, update(k.config("", &v1pb.FieldMapping{Identifier: "login"})))
+			require.Equal(t, "saved", savedSecret(t))
+		})
+	}
+}
+
 func TestStoredIdentityProviderMissingPart(t *testing.T) {
 	ctx := t.Context()
 	stores, client, auth := newIdentityProviderClients(t)
@@ -504,6 +596,15 @@ func TestStoredIdentityProviderMissingPart(t *testing.T) {
 					_, err = client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
 					require.ErrorContains(t, err, want)
 				})
+				t.Run(id+"/test without the secret", func(t *testing.T) {
+					damage(t)
+					want := k.secret
+					if tc.name == "no field mapping" {
+						want = k.unreachable
+					}
+					_, err := client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+					require.ErrorContains(t, err, want)
+				})
 				t.Run(id+"/sign in", func(t *testing.T) {
 					damage(t)
 					req := &v1pb.LoginRequest{IdpName: name, Email: "member@example.com", Password: "test"}
@@ -522,7 +623,7 @@ func TestStoredIdentityProviderMissingPart(t *testing.T) {
 	}
 }
 
-func TestIdentityProviderTestNeedsSecretOfItsType(t *testing.T) {
+func TestIdentityProviderTestNeedsSecret(t *testing.T) {
 	ctx := t.Context()
 	_, client, _ := newIdentityProviderClients(t)
 	mapping := &v1pb.FieldMapping{Identifier: "email"}
@@ -545,5 +646,17 @@ func TestIdentityProviderTestNeedsSecretOfItsType(t *testing.T) {
 				require.ErrorContains(t, err, k.secret)
 			})
 		}
+		for _, name := range []string{"", "missing"} {
+			t.Run(fmt.Sprintf("%s with %q, which names no provider", k.kind, name), func(t *testing.T) {
+				_, err := client.TestIdentityProvider(ctx, k.testRequest(name, k.config("", mapping)))
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				require.ErrorContains(t, err, k.secretPath+" is required")
+			})
+		}
+		t.Run(k.kind.String()+" with the name of a provider that does not exist", func(t *testing.T) {
+			_, err := client.TestIdentityProvider(ctx, k.testRequest("idps/missing", k.config("", mapping)))
+			require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+			require.ErrorContains(t, err, "idps/missing")
+		})
 	}
 }
