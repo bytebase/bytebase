@@ -427,6 +427,31 @@ only returns one of them. Removing a chip must never require guessing which targ
 See the [selection guidelines](../agents/frontend-ux.md#select-and-combobox) for keyboard
 behavior, long labels and loading states.
 
+### Alerts
+
+**Explain what happened in words.** Keep the text neutral. Use the icon, pale fill
+and border to distinguish information, warnings and errors. Don't rely on color
+to explain the outcome. A sync in progress is information. An unconfirmed save
+is a warning to verify the result, not proof that the save failed. A confirmed
+failure is an error.
+
+**Choose how to announce it separately.** A project-bound instance notice is a
+note to read while exploring the page. A sync update is a polite status message.
+A new failure that needs immediate attention is an alert. The same database
+guidance can be a status after sync and a note when opened from the setup guide.
+Changing the announcement shouldn't move the message or its actions.
+
+![Global masking guidance as a note and database sync as a status, with actions inside both alerts at 390px](product-ui-redesign/alerts.webp)
+
+**Keep recovery with the message.** Use a frame for standalone notices and any
+message with commands. Put Refresh or Retry below the copy, not beside the
+icon or in the surrounding form footer. Let the actions wrap on a phone. A
+caption is for short, local feedback without a command. Offer Dismiss only
+when the notice can safely go away; closing it doesn't retry the operation.
+
+See the [Alert guideline](../agents/frontend-ux.md#alerts-and-recovery-messages)
+for roles, layout and action order.
+
 ### Badge and Icon
 
 **A badge describes its neighbor.** In Roles, `System` tells you where the role came from.
@@ -454,31 +479,6 @@ known level, not which issues get a risk marker or how risk is calculated.
 See the [badge and icon guidelines](../agents/frontend-ux.md#badges-and-icons) for sizing,
 keyboard behavior and accessible names. Production colors and round issue labels remain
 [open decisions](#9-decisions-still-open).
-
-### Alerts
-
-**Explain what happened in words.** Keep the text neutral. Use the icon, pale fill
-and border to distinguish information, warnings and errors. Don't rely on color
-to explain the outcome. A sync in progress is information. An unconfirmed save
-is a warning to verify the result, not proof that the save failed. A confirmed
-failure is an error.
-
-**Choose how to announce it separately.** A project-bound instance notice is a
-note to read while exploring the page. A sync update is a polite status message.
-A new failure that needs immediate attention is an alert. The same database
-guidance can be a status after sync and a note when opened from the setup guide.
-Changing the announcement shouldn't move the message or its actions.
-
-![Global masking guidance as a note and database sync as a status, with actions inside both alerts at 390px](product-ui-redesign/alerts.webp)
-
-**Keep recovery with the message.** Use a frame for standalone notices and any
-message with commands. Put Refresh or Retry below the copy, not beside the
-icon or in the surrounding form footer. Let the actions wrap on a phone. A
-caption is for short, local feedback without a command. Offer Dismiss only
-when the notice can safely go away; closing it doesn't retry the operation.
-
-See the [Alert guideline](../agents/frontend-ux.md#alerts-and-recovery-messages)
-for roles, layout and action order.
 
 ### Component changes
 

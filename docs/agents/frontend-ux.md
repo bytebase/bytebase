@@ -575,7 +575,8 @@ solely because that content appears inside a button.
     variants). Use this explicitly for a non-urgent warning or an error
     shown as an example, not a new failure.
   - Use `role="status"` for polite progress and result updates such as
-    database sync or a busy SQL fix. The same instructions opened directly
+    database sync or a busy SQL fix. Keep the live region mounted while
+    replacing progress with the result. The same instructions opened directly
     from a guide are context, not a new status.
   - Reserve `role="alert"` (the warning and error default) for changes that
     need immediate attention. Don't announce the same event twice. Preserve

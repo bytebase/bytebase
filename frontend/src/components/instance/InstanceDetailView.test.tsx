@@ -195,14 +195,16 @@ vi.mock("@/components/database", () => ({
   },
   DatabaseTable: ({
     onDatabasesChange,
+    refreshToken,
     selectionColumnIntroTarget,
   }: {
     onDatabasesChange?: (databases: Database[]) => void;
+    refreshToken: number;
     selectionColumnIntroTarget?: string;
   }) => {
     useEffect(() => {
       onDatabasesChange?.(mocks.databases);
-    }, [onDatabasesChange]);
+    }, [onDatabasesChange, refreshToken]);
     return (
       <div
         data-selection-column-intro-target={selectionColumnIntroTarget ?? ""}
@@ -380,6 +382,8 @@ describe("InstanceDetailView", () => {
   });
 
   it("shows the post-sync transfer action when there is a user project", async () => {
+    const synced = mocks.databases;
+    mocks.databases = [];
     mocks.projects = [
       { name: "projects/default" },
       { name: "projects/app" },
@@ -387,7 +391,15 @@ describe("InstanceDetailView", () => {
 
     await render(<InstanceDetailView instanceName="instances/prod" />);
 
-    expect(container.textContent).toContain(
+    const region = container.querySelector('[role="status"]');
+    expect(region).toHaveTextContent("db.project-instance-syncing-description");
+    mocks.databases = synced;
+    const refresh = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.refresh"
+    );
+    await act(async () => refresh!.click());
+    expect(container.querySelector('[role="status"]')).toBe(region);
+    expect(region).toHaveTextContent(
       "db.instance-databases-synced-title"
     );
     const button = Array.from(container.querySelectorAll("button")).find(
@@ -422,9 +434,12 @@ describe("InstanceDetailView", () => {
     try {
       mocks.databases = [];
       await render(<InstanceDetailView instanceName="instances/prod" />);
+      const region = container.querySelector('[role="status"]');
+      expect(region).toHaveTextContent("db.project-instance-syncing-description");
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60000);
       });
+      expect(container.querySelector('[role="status"]')).toBe(region);
       const button = Array.from(container.querySelectorAll("button")).find(
         (button) => button.textContent === "db.instance-no-databases-action"
       );

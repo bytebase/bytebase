@@ -10,6 +10,7 @@ import { Engine } from "@/types/proto-es/v1/common_pb";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  reportDatabases: vi.fn<(databases: { name: string; project?: string }[]) => void>(),
   visibleDatabases: [] as { name: string; project?: string; instanceResource?: { engine: number } }[],
   databasesByName: {} as Record<string, { name: string }>,
   instancesByName: {} as Record<string, { name: string; title: string }>,
@@ -183,6 +184,7 @@ vi.mock("@/components/database", async () => {
       onDatabasesChange: (databases: { name: string }[]) => void;
     }) => {
       React.useEffect(() => {
+        mocks.reportDatabases.mockImplementation(onDatabasesChange);
         onDatabasesChange(mocks.visibleDatabases);
         onSelectedNamesChange(
           new Set(mocks.visibleDatabases.map((d) => d.name))
@@ -639,6 +641,9 @@ describe("ProjectDatabasesPage", () => {
 
   test("shows syncing guidance when redirected from project-aware instance creation", async () => {
     mocks.routerCurrentQuery = { syncingInstance: "prod" };
+    mocks.fetchInstanceList.mockResolvedValueOnce({
+      instances: [{ name: "instances/prod", title: "Prod" }],
+    });
     mocks.instancesByName = {
       "projects/demo/instances/prod": {
         name: "projects/demo/instances/prod",
@@ -674,7 +679,12 @@ describe("ProjectDatabasesPage", () => {
     expect(refreshButton).toHaveClass("h-auto", "min-h-7", "px-2", "text-xs", "leading-4", "whitespace-normal", "wrap-anywhere");
     await act(async () => {
       refreshButton.click();
+      mocks.reportDatabases([
+        { name: "projects/demo/instances/prod/databases/app", project: "projects/demo" },
+      ]);
     });
+    expect(within(container).getByRole("status")).toBe(alert);
+    expect(alert).toHaveTextContent("db.project-instance-synced-title");
 
     act(() => {
       root.unmount();
@@ -789,7 +799,7 @@ describe("ProjectDatabasesPage", () => {
     );
     expect(
       container
-        .querySelector("[role='status']")
+        .querySelector("[role='status'] [data-product-intro-target]")
         ?.getAttribute("data-product-intro-target")
     ).toBe("project-instance-synced");
     const actions = container.querySelector(

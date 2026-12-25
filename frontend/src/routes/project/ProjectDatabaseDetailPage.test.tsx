@@ -774,12 +774,15 @@ describe("ProjectDatabaseDetailPage", () => {
       await Promise.resolve();
     });
 
-    expect(container.textContent).toContain("instance.no-environment");
+    expect(container.querySelector('[role="note"]')).toHaveTextContent(
+      "instance.no-environment"
+    );
 
     const warningAction = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "database.edit-environment"
     );
     expect(warningAction).toBeDefined();
+    expect(warningAction?.closest('[role="note"]')).not.toBeNull();
     expect(warningAction?.closest('[data-slot="alert-actions"]')).toHaveClass(
       "mt-3"
     );
