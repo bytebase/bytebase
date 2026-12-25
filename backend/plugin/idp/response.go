@@ -39,7 +39,11 @@ type ResponseRecorder struct {
 // RecordResponses returns a copy of client for one operation, and the recorder
 // of its responses.
 func RecordResponses(client *http.Client) (*http.Client, *ResponseRecorder) {
-	recorder := &ResponseRecorder{transport: client.Transport}
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	recorder := &ResponseRecorder{transport: transport}
 	recording := *client
 	recording.Transport = recorder
 	return &recording, recorder
