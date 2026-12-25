@@ -4801,7 +4801,7 @@
         "scopes-description": "访问 Auth URL 时携带的范围参数，使用空格分隔多个值",
         "scopes-placeholder": "例如，user、email、profile",
         "scopes-placeholder-oidc": "例如，openid、user、email、profile",
-        "secret-keep-placeholder": "留空则保留已保存的值",
+        "secret-keep-hint": "留空则保留已保存的值。",
         "secret-required-again": "地址或 TLS 设置已更改，请重新输入。",
         "security-options": "安全选项",
         "security-protocol": "安全协议",

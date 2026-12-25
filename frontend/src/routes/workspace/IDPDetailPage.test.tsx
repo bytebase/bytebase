@@ -90,11 +90,9 @@ describe("IDPDetailPage saved secret", () => {
     mocks.fetchIdentityProvider.mockResolvedValue(create(IdentityProviderSchema, {
       name: "idps/example", title: "Example provider", type, config: { config: config as IdentityProviderConfig["config"] },
     }));
-    const { container } = render(<IDPDetailPage />);
+    render(<IDPDetailPage />);
     await screen.findByDisplayValue("Example provider");
-    const secret = container.querySelector<HTMLInputElement>("input[type=password]");
-    if (!secret) throw new Error("no secret field");
-    return secret;
+    return screen.getByLabelText(/Client Secret|bind-password/);
   }
   const update = () => screen.getByRole("button", { name: "common.update" });
   const change = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
@@ -112,7 +110,8 @@ describe("IDPDetailPage saved secret", () => {
   ])("asks for the secret again when the %s changes", async (_, type, config, edit) => {
     const secret = await openProvider(type, config);
     edit();
-    expect(screen.getByText("settings.sso.form.secret-required-again")).toBeVisible();
+    expect(secret).toBeRequired();
+    expect(secret).toHaveAccessibleDescription("settings.sso.form.secret-required-again");
     expect(update()).toBeDisabled();
     expect(screen.getByRole("button", { name: "test" })).toBeDisabled();
     fireEvent.change(secret, { target: { value: "new" } });
@@ -123,9 +122,25 @@ describe("IDPDetailPage saved secret", () => {
   test("keeps the saved secret when other settings change", async () => {
     const secret = await openProvider(IdentityProviderType.OAUTH2, { case: "oauth2Config", value: oauth2 });
     change("client", "another-client");
-    expect(secret).toHaveAttribute("placeholder", "settings.sso.form.secret-keep-placeholder");
-    expect(screen.queryByText("settings.sso.form.secret-required-again")).toBeNull();
+    expect(secret).not.toBeRequired();
+    expect(secret).toHaveAccessibleDescription("settings.sso.form.secret-keep-hint");
     expect(update()).toBeEnabled();
+  });
+
+  test.each([
+    ["OAuth2", IdentityProviderType.OAUTH2, { case: "oauth2Config", value: oauth2 }, oauth2.tokenUrl, "client"],
+    ["OIDC", IdentityProviderType.OIDC, { case: "oidcConfig", value: oidc }, oidc.issuer, "client"],
+    ["LDAP", IdentityProviderType.LDAP, { case: "ldapConfig", value: ldap }, ldap.host, "cn=bind"],
+  ])("%s keeps the saved secret after an address change is undone", async (_, type, config, address, account) => {
+    const secret = await openProvider(type, config);
+    change(address, "https://other.example.com");
+    fireEvent.change(secret, { target: { value: "new" } });
+    change("https://other.example.com", address);
+    fireEvent.change(secret, { target: { value: "" } });
+    change(account, "another");
+    expect(secret).toHaveAccessibleDescription("settings.sso.form.secret-keep-hint");
+    expect(update()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "test" })).toBeEnabled();
   });
 });
 

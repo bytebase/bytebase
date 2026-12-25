@@ -4801,7 +4801,7 @@
         "scopes-description": "認証 URL にアクセスするときに渡される範囲パラメーター。複数の値を区切るにはスペースを使用します。",
         "scopes-placeholder": "例: user, email, profile",
         "scopes-placeholder-oidc": "例: openid, user, email, profile",
-        "secret-keep-placeholder": "空欄のままにすると保存済みの値を保持します",
+        "secret-keep-hint": "空欄のままにすると保存済みの値を保持します。",
         "secret-required-again": "アドレスまたは TLS 設定が変更されたため、もう一度入力してください。",
         "security-options": "セキュリティオプション",
         "security-protocol": "セキュリティプロトコル",

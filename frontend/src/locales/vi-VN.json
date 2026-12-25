@@ -4801,7 +4801,7 @@
         "scopes-description": "Danh sách các phạm vi được phân tách bằng dấu cách sẽ được thực hiện khi truy cập URL Xác thực",
         "scopes-placeholder": "ví dụ: user, email, profile",
         "scopes-placeholder-oidc": "ví dụ: openid, user, email, profile",
-        "secret-keep-placeholder": "Để trống để giữ giá trị đã lưu",
+        "secret-keep-hint": "Để trống để giữ giá trị đã lưu.",
         "secret-required-again": "Nhập lại vì địa chỉ hoặc cài đặt TLS đã thay đổi.",
         "security-options": "Tùy chọn bảo mật",
         "security-protocol": "Giao thức bảo mật",

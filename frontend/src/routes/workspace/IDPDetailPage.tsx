@@ -1,7 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import { cloneDeep, isEqual } from "lodash-es";
 import { ArrowRight, Database, Info, Key, ShieldCheck } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { router, useCurrentRoute } from "@/app/router";
 import { WORKSPACE_ROUTE_IDENTITY_PROVIDERS } from "@/app/router/handles";
@@ -104,6 +111,53 @@ function DeleteConfirmDialog({
 }
 
 // ============================================================
+// SavedSecretField
+// ============================================================
+
+function SavedSecretField({
+  label,
+  value,
+  required,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  required: boolean;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const hintId = `${id}-hint`;
+
+  return (
+    <FormField
+      title={
+        <label htmlFor={id}>
+          {label} {required && <span className="text-error">*</span>}
+        </label>
+      }
+      description={
+        <span id={hintId}>
+          {required
+            ? t("settings.sso.form.secret-required-again")
+            : t("settings.sso.form.secret-keep-hint")}
+        </span>
+      }
+    >
+      <Input
+        id={id}
+        type="password"
+        autoComplete="new-password"
+        required={required}
+        aria-describedby={hintId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </FormField>
+  );
+}
+
+// ============================================================
 // ProviderConfigForm
 // ============================================================
 
@@ -135,7 +189,7 @@ function ProviderConfigForm({
   if (providerType === IdentityProviderType.OAUTH2) {
     return (
       <div className="flex flex-col gap-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="flex flex-col gap-y-6">
           <div>
             <label className="block text-base font-semibold text-main mb-2">
               Client ID <span className="text-error">*</span>
@@ -151,32 +205,14 @@ function ProviderConfigForm({
               placeholder="e.g. 6655asd77895265aa110ac0d3"
             />
           </div>
-          <div>
-            <label className="block text-base font-semibold text-main mb-2">
-              Client Secret{" "}
-              {secretRequired && <span className="text-error">*</span>}
-            </label>
-            <Input
-              type="password"
-              value={configForOAuth2.clientSecret}
-              onChange={(e) =>
-                onUpdateOAuth2({
-                  ...configForOAuth2,
-                  clientSecret: e.target.value,
-                })
-              }
-              placeholder={
-                secretRequired
-                  ? undefined
-                  : t("settings.sso.form.secret-keep-placeholder")
-              }
-            />
-            {secretRequired && (
-              <p className="text-sm text-control-light mt-1">
-                {t("settings.sso.form.secret-required-again")}
-              </p>
-            )}
-          </div>
+          <SavedSecretField
+            label="Client Secret"
+            value={configForOAuth2.clientSecret}
+            required={secretRequired}
+            onChange={(clientSecret) =>
+              onUpdateOAuth2({ ...configForOAuth2, clientSecret })
+            }
+          />
         </div>
 
         <div>
@@ -322,7 +358,7 @@ function ProviderConfigForm({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="flex flex-col gap-y-6">
           <div>
             <label className="block text-base font-semibold text-main mb-2">
               Client ID <span className="text-error">*</span>
@@ -335,32 +371,14 @@ function ProviderConfigForm({
               placeholder="e.g. 6655asd77895265aa110ac0d3"
             />
           </div>
-          <div>
-            <label className="block text-base font-semibold text-main mb-2">
-              Client Secret{" "}
-              {secretRequired && <span className="text-error">*</span>}
-            </label>
-            <Input
-              type="password"
-              value={configForOIDC.clientSecret}
-              onChange={(e) =>
-                onUpdateOIDC({
-                  ...configForOIDC,
-                  clientSecret: e.target.value,
-                })
-              }
-              placeholder={
-                secretRequired
-                  ? undefined
-                  : t("settings.sso.form.secret-keep-placeholder")
-              }
-            />
-            {secretRequired && (
-              <p className="text-sm text-control-light mt-1">
-                {t("settings.sso.form.secret-required-again")}
-              </p>
-            )}
-          </div>
+          <SavedSecretField
+            label="Client Secret"
+            value={configForOIDC.clientSecret}
+            required={secretRequired}
+            onChange={(clientSecret) =>
+              onUpdateOIDC({ ...configForOIDC, clientSecret })
+            }
+          />
         </div>
 
         <div>
@@ -486,32 +504,14 @@ function ProviderConfigForm({
           </p>
         </div>
 
-        <div>
-          <label className="block text-base font-semibold text-main mb-2">
-            {t("settings.sso.form.bind-password")}{" "}
-            {secretRequired && <span className="text-error">*</span>}
-          </label>
-          <Input
-            type="password"
-            value={configForLDAP.bindPassword}
-            onChange={(e) =>
-              onUpdateLDAP({
-                ...configForLDAP,
-                bindPassword: e.target.value,
-              })
-            }
-            placeholder={
-              secretRequired
-                ? undefined
-                : t("settings.sso.form.secret-keep-placeholder")
-            }
-          />
-          {secretRequired && (
-            <p className="text-sm text-control-light mt-1">
-              {t("settings.sso.form.secret-required-again")}
-            </p>
-          )}
-        </div>
+        <SavedSecretField
+          label={t("settings.sso.form.bind-password")}
+          value={configForLDAP.bindPassword}
+          required={secretRequired}
+          onChange={(bindPassword) =>
+            onUpdateLDAP({ ...configForLDAP, bindPassword })
+          }
+        />
 
         <div>
           <label className="block text-base font-semibold text-main mb-2">
@@ -835,11 +835,6 @@ export function IDPDetailPage() {
     groups: "",
   });
 
-  // Track whether secrets have been modified from the initial empty state
-  const initializedRef = useRef(false);
-  const [isClientSecretModified, setIsClientSecretModified] = useState(false);
-  const [isBindPasswordModified, setIsBindPasswordModified] = useState(false);
-
   const idpName = useMemo(() => {
     if (!idpId) return "";
     return `${idpNamePrefix}${idpId}`;
@@ -854,8 +849,6 @@ export function IDPDetailPage() {
 
   const initializeFromIdp = useCallback((idp: IdentityProvider) => {
     setLocalIdp(cloneDeep(idp));
-    setIsClientSecretModified(false);
-    setIsBindPasswordModified(false);
 
     const state = extractConfigState(idp);
     setConfigForOAuth2(state.configForOAuth2);
@@ -863,7 +856,6 @@ export function IDPDetailPage() {
     setConfigForLDAP(state.configForLDAP);
     setScopesString(state.scopesString);
     setFieldMapping(state.fieldMapping);
-    initializedRef.current = true;
   }, []);
 
   // Fetch the IDP
@@ -877,7 +869,6 @@ export function IDPDetailPage() {
     setIsLoading(true);
     setOriginalIdp(null);
     setLocalIdp(null);
-    initializedRef.current = false;
 
     fetchIdentityProvider(idpName)
       .then((idp) => {
@@ -984,9 +975,7 @@ export function IDPDetailPage() {
 
     if (localIdp.type === IdentityProviderType.OAUTH2) {
       const isClientSecretValid =
-        isClientSecretModified || secretRequired
-          ? !!configForOAuth2.clientSecret
-          : true;
+        !secretRequired || !!configForOAuth2.clientSecret;
       return !!(
         configForOAuth2.clientId &&
         isClientSecretValid &&
@@ -996,9 +985,7 @@ export function IDPDetailPage() {
       );
     } else if (localIdp.type === IdentityProviderType.OIDC) {
       const isClientSecretValid =
-        isClientSecretModified || secretRequired
-          ? !!configForOIDC.clientSecret
-          : true;
+        !secretRequired || !!configForOIDC.clientSecret;
       return !!(
         configForOIDC.clientId &&
         isClientSecretValid &&
@@ -1006,9 +993,7 @@ export function IDPDetailPage() {
       );
     } else if (localIdp.type === IdentityProviderType.LDAP) {
       const isBindPasswordValid =
-        isBindPasswordModified || secretRequired
-          ? !!configForLDAP.bindPassword
-          : true;
+        !secretRequired || !!configForLDAP.bindPassword;
       return !!(
         configForLDAP.host &&
         configForLDAP.port &&
@@ -1026,8 +1011,6 @@ export function IDPDetailPage() {
     configForOAuth2,
     configForOIDC,
     configForLDAP,
-    isClientSecretModified,
-    isBindPasswordModified,
     secretRequired,
   ]);
 
@@ -1164,45 +1147,6 @@ export function IDPDetailPage() {
     setShowDeleteConfirm(false);
   };
 
-  const handleOAuth2Update = useCallback(
-    (config: OAuth2IdentityProviderConfig) => {
-      if (
-        initializedRef.current &&
-        config.clientSecret !== configForOAuth2.clientSecret
-      ) {
-        setIsClientSecretModified(true);
-      }
-      setConfigForOAuth2(config);
-    },
-    [configForOAuth2.clientSecret]
-  );
-
-  const handleOIDCUpdate = useCallback(
-    (config: OIDCIdentityProviderConfig) => {
-      if (
-        initializedRef.current &&
-        config.clientSecret !== configForOIDC.clientSecret
-      ) {
-        setIsClientSecretModified(true);
-      }
-      setConfigForOIDC(config);
-    },
-    [configForOIDC.clientSecret]
-  );
-
-  const handleLDAPUpdate = useCallback(
-    (config: LDAPIdentityProviderConfig) => {
-      if (
-        initializedRef.current &&
-        config.bindPassword !== configForLDAP.bindPassword
-      ) {
-        setIsBindPasswordModified(true);
-      }
-      setConfigForLDAP(config);
-    },
-    [configForLDAP.bindPassword]
-  );
-
   const builtIdp = useMemo(
     () => buildUpdatedIdentityProvider(),
     [buildUpdatedIdentityProvider]
@@ -1309,9 +1253,9 @@ export function IDPDetailPage() {
             configForLDAP={configForLDAP}
             scopesString={scopesString}
             secretRequired={secretRequired}
-            onUpdateOAuth2={handleOAuth2Update}
-            onUpdateOIDC={handleOIDCUpdate}
-            onUpdateLDAP={handleLDAPUpdate}
+            onUpdateOAuth2={setConfigForOAuth2}
+            onUpdateOIDC={setConfigForOIDC}
+            onUpdateLDAP={setConfigForLDAP}
             onUpdateScopes={setScopesString}
           />
         </FormSection>
