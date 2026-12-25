@@ -457,6 +457,26 @@ func TestSavedIdentityProviderSecretKeepsItsDestination(t *testing.T) {
 				require.Equal(t, "new", savedSecret(t))
 			})
 		}
+		if k.kind == v1pb.IdentityProviderType_LDAP {
+			for protocol, port := range map[v1pb.LDAPIdentityProviderConfig_SecurityProtocol]int32{
+				v1pb.LDAPIdentityProviderConfig_START_TLS: 389,
+				v1pb.LDAPIdentityProviderConfig_LDAPS:     636,
+			} {
+				t.Run(id+"/default port of "+protocol.String(), func(t *testing.T) {
+					config := func(password string, port int32) *v1pb.IdentityProviderConfig {
+						config := k.config(password, mapping)
+						config.GetLdapConfig().SecurityProtocol = protocol
+						config.GetLdapConfig().Port = port
+						return config
+					}
+					require.NoError(t, update(config("saved", 0)))
+					require.NoError(t, update(config("", port)))
+					require.NoError(t, update(config("", 0)))
+					require.Equal(t, "saved", savedSecret(t))
+					require.ErrorContains(t, update(config("", port+1)), k.secretPath+" is required")
+				})
+			}
+		}
 		t.Run(id+"/other settings", func(t *testing.T) {
 			require.NoError(t, update(k.config("saved", mapping)))
 			require.NoError(t, update(k.config("", &v1pb.FieldMapping{Identifier: "login"})))

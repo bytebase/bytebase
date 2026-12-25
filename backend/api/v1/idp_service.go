@@ -506,7 +506,8 @@ func savedSecretFor(requested, saved *storepb.IdentityProviderConfig, field stri
 	case *storepb.IdentityProviderConfig_LdapConfig:
 		r, s := requested.GetLdapConfig(), saved.GetLdapConfig()
 		secret = s.GetBindPassword()
-		sameDestination = r.GetHost() == s.GetHost() && r.GetPort() == s.GetPort() &&
+		sameDestination = r.GetHost() == s.GetHost() &&
+			ldap.EffectivePort(int(r.GetPort()), r.GetSecurityProtocol()) == ldap.EffectivePort(int(s.GetPort()), s.GetSecurityProtocol()) &&
 			r.GetSecurityProtocol() == s.GetSecurityProtocol() && r.GetSkipTlsVerify() == s.GetSkipTlsVerify()
 	default:
 	}

@@ -1,4 +1,20 @@
-import type { IdentityProviderConfig } from "@/types/proto-es/v1/idp_service_pb";
+import {
+  type IdentityProviderConfig,
+  LDAPIdentityProviderConfig_SecurityProtocol,
+} from "@/types/proto-es/v1/idp_service_pb";
+
+// EffectivePort in backend/plugin/idp/ldap/ldap.go.
+function effectiveLDAPPort(
+  port: number,
+  protocol: LDAPIdentityProviderConfig_SecurityProtocol
+) {
+  if (port > 0) {
+    return port;
+  }
+  return protocol === LDAPIdentityProviderConfig_SecurityProtocol.LDAPS
+    ? 636
+    : 389;
+}
 
 // The settings that decide where the server sends the saved secret. It refuses
 // to use the secret when they differ from the saved ones (savedSecretFor in
@@ -16,7 +32,12 @@ function secretDestination(config: IdentityProviderConfig | undefined) {
     case "ldapConfig": {
       const { host, port, securityProtocol, skipTlsVerify } =
         config.config.value;
-      return [host, port, securityProtocol, skipTlsVerify];
+      return [
+        host,
+        effectiveLDAPPort(port, securityProtocol),
+        securityProtocol,
+        skipTlsVerify,
+      ];
     }
     default:
       return [];

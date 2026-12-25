@@ -132,6 +132,19 @@ describe("IDPDetailPage saved secret", () => {
   });
 
   test.each([
+    ["StartTLS", LDAPIdentityProviderConfig_SecurityProtocol.START_TLS, "389"],
+    ["LDAPS", LDAPIdentityProviderConfig_SecurityProtocol.LDAPS, "636"],
+  ])("keeps the saved password when an omitted port becomes the default of %s", async (_, securityProtocol, port) => {
+    const secret = await openProvider(IdentityProviderType.LDAP, { case: "ldapConfig", value: { ...ldap, securityProtocol, port: 0 } });
+    const portInput = screen.getByPlaceholderText("389");
+    fireEvent.change(portInput, { target: { value: port } });
+    expect(secret).not.toBeRequired();
+    expect(update()).toBeEnabled();
+    fireEvent.change(portInput, { target: { value: "1389" } });
+    expect(secret).toBeRequired();
+  });
+
+  test.each([
     ["OAuth2", IdentityProviderType.OAUTH2, { case: "oauth2Config", value: oauth2 }, oauth2.tokenUrl, "client"],
     ["OIDC", IdentityProviderType.OIDC, { case: "oidcConfig", value: oidc }, oidc.issuer, "client"],
     ["LDAP", IdentityProviderType.LDAP, { case: "ldapConfig", value: ldap }, ldap.host, "cn=bind"],

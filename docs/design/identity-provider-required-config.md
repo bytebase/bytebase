@@ -74,7 +74,8 @@ secret or bind password, so a caller who can change a provider may not know it. 
 that leaves the secret out uses the saved one only when the settings that decide where it goes are the
 saved ones. Otherwise the request is refused with `INVALID_ARGUMENT` and asks for the secret. The
 update needs the rule as much as the test does, because the next test or sign-in uses what it saved.
-The provider page asks for the secret as soon as one of these settings changes.
+The provider page asks for the secret as soon as one of these settings changes. Settings are compared
+as the server uses them, so leaving out the LDAP port is the same as naming the protocol's default.
 
 | Type | Settings that decide where the secret goes |
 |---|---|
