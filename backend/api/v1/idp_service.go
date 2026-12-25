@@ -183,15 +183,27 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 		switch identityProviderMessage.Type {
 		case storepb.IdentityProviderType_OAUTH2:
 			if req.IdentityProvider.Config.GetOauth2Config().ClientSecret == "" {
-				patch.Config.GetOauth2Config().ClientSecret = identityProviderMessage.Config.GetOauth2Config().ClientSecret
+				stored := identityProviderMessage.Config.GetOauth2Config()
+				if stored == nil {
+					return nil, unreadableSecretError("config.oauth2_config.client_secret")
+				}
+				patch.Config.GetOauth2Config().ClientSecret = stored.ClientSecret
 			}
 		case storepb.IdentityProviderType_OIDC:
 			if req.IdentityProvider.Config.GetOidcConfig().ClientSecret == "" {
-				patch.Config.GetOidcConfig().ClientSecret = identityProviderMessage.Config.GetOidcConfig().ClientSecret
+				stored := identityProviderMessage.Config.GetOidcConfig()
+				if stored == nil {
+					return nil, unreadableSecretError("config.oidc_config.client_secret")
+				}
+				patch.Config.GetOidcConfig().ClientSecret = stored.ClientSecret
 			}
 		case storepb.IdentityProviderType_LDAP:
 			if req.IdentityProvider.Config.GetLdapConfig().BindPassword == "" {
-				patch.Config.GetLdapConfig().BindPassword = identityProviderMessage.Config.GetLdapConfig().BindPassword
+				stored := identityProviderMessage.Config.GetLdapConfig()
+				if stored == nil {
+					return nil, unreadableSecretError("config.ldap_config.bind_password")
+				}
+				patch.Config.GetLdapConfig().BindPassword = stored.BindPassword
 			}
 		default:
 		}
@@ -285,6 +297,10 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		return nil, err
 	}
 
+	if err := validIdentityProviderConfig(identityProvider.Type, identityProvider.Config); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+
 	switch identityProvider.Type {
 	case v1pb.IdentityProviderType_OAUTH2:
 		// Find client secret for those existed identity providers.
@@ -296,7 +312,7 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			if storedIdentityProvider == nil {
 				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
 			}
-			identityProvider.Config.GetOauth2Config().ClientSecret = storedIdentityProvider.Config.GetOauth2Config().ClientSecret
+			identityProvider.Config.GetOauth2Config().ClientSecret = storedIdentityProvider.Config.GetOauth2Config().GetClientSecret()
 		}
 		oauth2Context := req.GetOauth2Context()
 		if oauth2Context == nil {
@@ -305,7 +321,7 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 		identityProviderConfig := convertIdentityProviderConfigToStore(identityProvider.Config)
 		oauth2IdentityProvider, err := oauth2.NewIdentityProvider(identityProviderConfig.GetOauth2Config())
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, "failed to new oauth2 identity provider")
+			return nil, connect.Errorf(connect.CodeInternal, "failed to create new OAuth2 identity provider: %v", err).WithCause(err)
 		}
 
 		redirectURL := fmt.Sprintf("%s/oauth/callback", externalURL)
@@ -345,7 +361,7 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			if storedIdentityProvider == nil {
 				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
 			}
-			identityProvider.Config.GetOidcConfig().ClientSecret = storedIdentityProvider.Config.GetOidcConfig().ClientSecret
+			identityProvider.Config.GetOidcConfig().ClientSecret = storedIdentityProvider.Config.GetOidcConfig().GetClientSecret()
 		}
 
 		oidcContext := req.GetOidcContext()
@@ -399,7 +415,7 @@ func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req 
 			if storedIdentityProvider == nil {
 				return nil, connect.Errorf(connect.CodeInternal, "identity provider %s not found", identityProvider.Name)
 			}
-			identityProvider.Config.GetLdapConfig().BindPassword = storedIdentityProvider.Config.GetLdapConfig().BindPassword
+			identityProvider.Config.GetLdapConfig().BindPassword = storedIdentityProvider.Config.GetLdapConfig().GetBindPassword()
 		}
 		identityProviderConfig := convertIdentityProviderConfigToStore(identityProvider.Config).GetLdapConfig()
 		ldapIdentityProvider, err := ldap.NewIdentityProvider(
@@ -494,10 +510,10 @@ func convertToIdentityProvider(identityProvider *store.IdentityProviderMessage) 
 func convertIdentityProviderConfigFromStore(identityProviderConfig *storepb.IdentityProviderConfig) *v1pb.IdentityProviderConfig {
 	if v := identityProviderConfig.GetOauth2Config(); v != nil {
 		fieldMapping := v1pb.FieldMapping{
-			Identifier:  v.FieldMapping.Identifier,
-			DisplayName: v.FieldMapping.DisplayName,
-			Phone:       v.FieldMapping.Phone,
-			Groups:      v.FieldMapping.Groups,
+			Identifier:  v.FieldMapping.GetIdentifier(),
+			DisplayName: v.FieldMapping.GetDisplayName(),
+			Phone:       v.FieldMapping.GetPhone(),
+			Groups:      v.FieldMapping.GetGroups(),
 		}
 		return &v1pb.IdentityProviderConfig{
 			Config: &v1pb.IdentityProviderConfig_Oauth2Config{
@@ -516,10 +532,10 @@ func convertIdentityProviderConfigFromStore(identityProviderConfig *storepb.Iden
 		}
 	} else if v := identityProviderConfig.GetOidcConfig(); v != nil {
 		fieldMapping := v1pb.FieldMapping{
-			Identifier:  v.FieldMapping.Identifier,
-			DisplayName: v.FieldMapping.DisplayName,
-			Phone:       v.FieldMapping.Phone,
-			Groups:      v.FieldMapping.Groups,
+			Identifier:  v.FieldMapping.GetIdentifier(),
+			DisplayName: v.FieldMapping.GetDisplayName(),
+			Phone:       v.FieldMapping.GetPhone(),
+			Groups:      v.FieldMapping.GetGroups(),
 		}
 		oidcConfig := &v1pb.OIDCIdentityProviderConfig{
 			Issuer:        v.Issuer,
@@ -549,10 +565,10 @@ func convertIdentityProviderConfigFromStore(identityProviderConfig *storepb.Iden
 		}
 	} else if v := identityProviderConfig.GetLdapConfig(); v != nil {
 		fieldMapping := v1pb.FieldMapping{
-			Identifier:  v.FieldMapping.Identifier,
-			DisplayName: v.FieldMapping.DisplayName,
-			Phone:       v.FieldMapping.Phone,
-			Groups:      v.FieldMapping.Groups,
+			Identifier:  v.FieldMapping.GetIdentifier(),
+			DisplayName: v.FieldMapping.GetDisplayName(),
+			Phone:       v.FieldMapping.GetPhone(),
+			Groups:      v.FieldMapping.GetGroups(),
 		}
 		return &v1pb.IdentityProviderConfig{
 			Config: &v1pb.IdentityProviderConfig_LdapConfig{
@@ -642,23 +658,37 @@ func convertIdentityProviderConfigToStore(identityProviderConfig *v1pb.IdentityP
 	return nil
 }
 
-// validIdentityProviderConfig validates the identity provider's config is a valid JSON.
+// unreadableSecretError refuses an update that would keep a stored secret, when
+// the stored config cannot be decoded. Saving it would erase the secret.
+func unreadableSecretError(field string) error {
+	return connect.Errorf(connect.CodeInvalidArgument, "%s is required because the stored one cannot be read", field)
+}
+
+// validIdentityProviderConfig checks that a request carries every message that
+// convertIdentityProviderConfigToStore reads. Empty values inside them are
+// refused by the provider packages, when the provider is used.
 func validIdentityProviderConfig(identityProviderType v1pb.IdentityProviderType, identityProviderConfig *v1pb.IdentityProviderConfig) error {
+	var field string
+	var hasConfig bool
+	var fieldMapping *v1pb.FieldMapping
 	switch identityProviderType {
 	case v1pb.IdentityProviderType_OAUTH2:
-		if identityProviderConfig.GetOauth2Config() == nil {
-			return errors.Errorf("unexpected provider config value")
-		}
+		v := identityProviderConfig.GetOauth2Config()
+		field, hasConfig, fieldMapping = "config.oauth2_config", v != nil, v.GetFieldMapping()
 	case v1pb.IdentityProviderType_OIDC:
-		if identityProviderConfig.GetOidcConfig() == nil {
-			return errors.Errorf("unexpected provider config value")
-		}
+		v := identityProviderConfig.GetOidcConfig()
+		field, hasConfig, fieldMapping = "config.oidc_config", v != nil, v.GetFieldMapping()
 	case v1pb.IdentityProviderType_LDAP:
-		if identityProviderConfig.GetLdapConfig() == nil {
-			return errors.Errorf("unexpected provider config value")
-		}
+		v := identityProviderConfig.GetLdapConfig()
+		field, hasConfig, fieldMapping = "config.ldap_config", v != nil, v.GetFieldMapping()
 	default:
 		return errors.Errorf("unexpected provider type %s", identityProviderType)
+	}
+	if !hasConfig {
+		return errors.Errorf("%s is required for provider type %s", field, identityProviderType)
+	}
+	if fieldMapping == nil {
+		return errors.Errorf("%s.field_mapping is required", field)
 	}
 	return nil
 }
