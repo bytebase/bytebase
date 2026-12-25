@@ -295,7 +295,7 @@ describe("FeatureAttention", () => {
 
     render();
 
-    const alert = container.querySelector('[role="alert"]');
+    const alert = container.querySelector('[role="note"]');
     expect(alert?.classList.contains("bg-info/10")).toBe(true);
     expect(alert?.querySelector("svg.lucide-info")).toBeTruthy();
     expect(container.textContent).toContain(
@@ -351,7 +351,7 @@ describe("FeatureAttention", () => {
 
     render();
 
-    const alert = container.querySelector('[role="alert"]');
+    const alert = container.querySelector('[role="note"]');
     expect(alert).toBeTruthy();
     expect(alert?.classList.contains("bg-info/10")).toBe(true);
     expect(alert?.querySelector("svg.lucide-info")).toBeTruthy();
@@ -401,7 +401,7 @@ describe("FeatureAttention", () => {
 
       render();
 
-      expect(container.querySelector('[role="alert"]')).toBeTruthy();
+      expect(container.querySelector(compact ? '[role="note"]' : '[role="alert"]')).toBeTruthy();
       expect(container.querySelector("button")).toBeNull();
 
       unmount();
@@ -453,7 +453,7 @@ describe("FeatureAttention", () => {
 
     render();
 
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[role="alert"], [role="note"]')).toBeNull();
     expect(
       [...container.querySelectorAll("button")].some((button) =>
         button.textContent?.includes(

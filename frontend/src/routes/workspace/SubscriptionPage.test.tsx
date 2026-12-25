@@ -882,16 +882,29 @@ describe("SubscriptionPage", () => {
       expect(container).toHaveTextContent("subscription.plan.cloud.checkout");
     });
 
+    const billingStatus = () =>
+      within(container).getByRole("status", { name: "subscription.plan.cloud.pricing" });
+
     test("a reduction already applied during grace does not hide renewal recovery", async () => {
       mocks.subscription.userCountLimit = paid.seats;
-      mocks.getPaymentInfo.mockResolvedValueOnce({
-        ...paid, renewalPending: true, pendingSeats: paid.seats, effectiveTime: { seconds: 1n },
-      }).mockResolvedValueOnce(paid);
+      const first = Promise.withResolvers<typeof paid>();
+      mocks.getPaymentInfo.mockReturnValueOnce(first.promise).mockResolvedValueOnce(paid);
       mocks.refreshSubscription.mockResolvedValue({ plan: PlanType.CLOUD, seats: paid.seats });
       await render();
-      expect(container).toHaveTextContent("subscription.plan.cloud.renewal-pending");
+      const region = billingStatus();
+      expect(region).toHaveTextContent("common.loading");
+      await act(async () => first.resolve({
+        ...paid,
+        renewalPending: true,
+        pendingSeats: paid.seats,
+        effectiveTime: timestampFromDate(new Date("2026-06-01")),
+      }));
+      expect(billingStatus()).toBe(region);
+      expect(region).toHaveTextContent("subscription.plan.cloud.renewal-pending");
       expect(container).not.toHaveTextContent("subscription.plan.cloud.scheduled");
       await click("common.refresh");
+      expect(billingStatus()).toBe(region);
+      expect(region).toBeEmptyDOMElement();
       expect(button("subscription.plan.cloud.increase")).toBeEnabled();
       expect(mocks.updatePurchase).not.toHaveBeenCalled();
     });
@@ -905,6 +918,8 @@ describe("SubscriptionPage", () => {
       });
       await render();
       expect(container.querySelector("a")?.href).toBe(paid.invoiceUrl);
+      const region = billingStatus();
+      expect(region).toBeEmptyDOMElement();
       await click("subscription.plan.cloud.increase");
       expect(container).toHaveTextContent("subscription.plan.cloud.prorate");
       await click("subscription.purchase.update");
@@ -930,7 +945,8 @@ describe("SubscriptionPage", () => {
         etag: "requested",
       });
       await click("common.refresh");
-      expect(container).toHaveTextContent("subscription.plan.cloud.pending 13");
+      expect(billingStatus()).toBe(region);
+      expect(region).toHaveTextContent("subscription.plan.cloud.pending 13");
       expect(button("subscription.plan.cloud.increase")).toBeDisabled();
       expect(mocks.updatePurchase).toHaveBeenCalledOnce();
       mocks.updatePurchase.mockRejectedValueOnce(new Error("lost response"));
@@ -942,6 +958,8 @@ describe("SubscriptionPage", () => {
       expect(container).toHaveTextContent(
         "subscription.plan.cloud.billing-failed"
       );
+      expect(region).toBeEmptyDOMElement();
+      expect(within(container).getByRole("alert")).toHaveTextContent("subscription.plan.cloud.billing-failed");
     });
 
     test("retains capacity through a scheduled reduction and cancellation", async () => {
@@ -963,6 +981,8 @@ describe("SubscriptionPage", () => {
         });
       await render();
       expect(container).toHaveTextContent("subscription.plan.cloud.manage");
+      const region = billingStatus();
+      expect(region).toBeEmptyDOMElement();
       expect(button("subscription.plan.cloud.increase")).toBeEnabled();
       await click("subscription.plan.cloud.decrease");
       expect(container).toHaveTextContent(
@@ -978,7 +998,8 @@ describe("SubscriptionPage", () => {
         },
         expect.anything()
       );
-      expect(container).toHaveTextContent(
+      expect(billingStatus()).toBe(region);
+      expect(region).toHaveTextContent(
         "subscription.plan.cloud.scheduled 11 2026-06-01"
       );
       expect(container).toHaveTextContent("subscription.plan.cloud.pricing");
@@ -989,7 +1010,8 @@ describe("SubscriptionPage", () => {
         { feedback: "unused", comment: "", etag: "reduced" },
         expect.anything()
       );
-      expect(container).toHaveTextContent(
+      expect(billingStatus()).toBe(region);
+      expect(region).toHaveTextContent(
         "subscription.plan.cloud.scheduled 10 2026-06-01"
       );
       expect(container).toHaveTextContent("4/12");

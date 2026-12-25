@@ -645,72 +645,77 @@ export function InstanceDetailView({
 
         <TabsPanel value="databases" keepMounted={false}>
           <div className="flex flex-col gap-y-2">
-            {showSyncingInstanceHint && (
-              <Alert
-                variant="info"
-                title={
-                  <Trans
-                    t={t}
-                    i18nKey="db.project-instance-syncing-title"
-                    components={{
-                      instance: (
-                        <InstanceLabel
-                          instance={syncingInstance}
-                          instanceName={syncingInstanceName}
-                        />
-                      ),
-                    }}
-                  />
-                }
-                description={t("db.project-instance-syncing-description")}
-                actions={
-                  <AlertActions>
-                    <AlertRetryButton onClick={refresh}>
-                      {t("common.refresh")}
-                    </AlertRetryButton>
-                  </AlertActions>
-                }
-              />
-            )}
-            {showPostSyncTransferAction && (
-              <Alert
-                variant="info"
-                title={t("db.instance-databases-synced-title")}
-                description={t("db.instance-databases-synced-description")}
-                actions={
-                  <AlertActions>
-                    <Button
-                      size="sm"
-                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                      onClick={handleTransferSyncedDatabases}
-                    >
-                      {t("db.instance-databases-synced-action")}
-                    </Button>
-                  </AlertActions>
-                }
-              />
-            )}
-            {showNoDatabasesAfterSync && (
-              <Alert
-                variant="info"
-                title={t("db.instance-no-databases-title")}
-                description={t("db.instance-no-databases-description")}
-                actions={
-                  !isProjectOwned ? (
+            <div
+              role={syncingInstanceId ? "status" : undefined}
+              className="empty:sr-only"
+            >
+              {showSyncingInstanceHint && (
+                <Alert
+                  variant="info"
+                  title={
+                    <Trans
+                      t={t}
+                      i18nKey="db.project-instance-syncing-title"
+                      components={{
+                        instance: (
+                          <InstanceLabel
+                            instance={syncingInstance}
+                            instanceName={syncingInstanceName}
+                          />
+                        ),
+                      }}
+                    />
+                  }
+                  description={t("db.project-instance-syncing-description")}
+                  actions={
+                    <AlertActions>
+                      <AlertRetryButton onClick={refresh}>
+                        {t("common.refresh")}
+                      </AlertRetryButton>
+                    </AlertActions>
+                  }
+                />
+              )}
+              {showPostSyncTransferAction && (
+                <Alert
+                  variant="info"
+                  title={t("db.instance-databases-synced-title")}
+                  description={t("db.instance-databases-synced-description")}
+                  actions={
                     <AlertActions>
                       <Button
                         size="sm"
-                        appearance="outline"
                         className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                        onClick={() => setShowCreateDrawer(true)}
+                        onClick={handleTransferSyncedDatabases}
                       >
-                        {t("db.instance-no-databases-action")}
+                        {t("db.instance-databases-synced-action")}
                       </Button>
                     </AlertActions>
-                  ) : undefined
-                }
-              />
-            )}
+                  }
+                />
+              )}
+              {showNoDatabasesAfterSync && (
+                <Alert
+                  variant="info"
+                  title={t("db.instance-no-databases-title")}
+                  description={t("db.instance-no-databases-description")}
+                  actions={
+                    !isProjectOwned ? (
+                      <AlertActions>
+                        <Button
+                          size="sm"
+                          appearance="outline"
+                          className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                          onClick={() => setShowCreateDrawer(true)}
+                        >
+                          {t("db.instance-no-databases-action")}
+                        </Button>
+                      </AlertActions>
+                    ) : undefined
+                  }
+                />
+              )}
+            </div>
             <AdvancedSearch
               params={searchParams}
               onParamsChange={setSearchParams}

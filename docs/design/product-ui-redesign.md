@@ -427,6 +427,31 @@ only returns one of them. Removing a chip must never require guessing which targ
 See the [selection guidelines](../agents/frontend-ux.md#select-and-combobox) for keyboard
 behavior, long labels and loading states.
 
+### Alerts
+
+**Explain what happened in words.** Keep the text neutral. Use the icon, pale fill
+and border to distinguish information, warnings and errors. Don't rely on color
+to explain the outcome. A sync in progress is information. An unconfirmed save
+is a warning to verify the result, not proof that the save failed. A confirmed
+failure is an error.
+
+**Choose how to announce it separately.** A project-bound instance notice is a
+note to read while exploring the page. A sync update is a polite status message.
+A new failure that needs immediate attention is an alert. The same database
+guidance can be a status after sync and a note when opened from the setup guide.
+Changing the announcement shouldn't move the message or its actions.
+
+![Global masking guidance as a note and database sync as a status, with actions inside both alerts at 390px](product-ui-redesign/alerts.webp)
+
+**Keep recovery with the message.** Use a frame for standalone notices and any
+message with commands. Put Refresh or Retry below the copy, not beside the
+icon or in the surrounding form footer. Let the actions wrap on a phone. A
+caption is for short, local feedback without a command. Offer Dismiss only
+when the notice can safely go away; closing it doesn't retry the operation.
+
+See the [Alert guideline](../agents/frontend-ux.md#alerts-and-recovery-messages)
+for roles, layout and action order.
+
 ### Badge and Icon
 
 **A badge describes its neighbor.** In Roles, `System` tells you where the role came from.
@@ -486,7 +511,7 @@ what the tabs represent, not the width of the screen.
 | Component | Change |
 | --- | --- |
 | [`badge.tsx`](../../frontend/src/components/ui/badge.tsx) | Default fill is `control-bg-hover`. Status badges keep `bg-<status>/10` with `text-<status>`; `secondary` uses `text-accent`. See [Badge and Icon](#badge-and-icon) for when to use each. |
-| [`alert.tsx`](../../frontend/src/components/ui/alert.tsx) | `info` and `error` text becomes neutral (`text-main`), as `warning` already is. Color stays on the icon, the border and the pale fill. No shadow. |
+| [`alert.tsx`](../../frontend/src/components/ui/alert.tsx) | Neutral `text-main` on all variants. Keep color on the icon, border and pale fill. No shadow. See [Alerts](#alerts) for announcements and recovery. |
 | [`segmented-control.tsx`](../../frontend/src/components/ui/segmented-control.tsx) | Selected is white on a `control-bg-hover` track with a `control-border` ring and `text-main`, not solid accent. |
 | [`tabs.tsx`](../../frontend/src/components/ui/tabs.tsx) | Selected is `text-main`, semibold, with a 2px indicator. Use [More for sections and chevrons for sequences](#tabs). |
 | [`table.tsx`](../../frontend/src/components/ui/table.tsx) | Header is `bg-control-bg`, 12px, medium. Rows are separated by a line, not stripes: `striped` defaults to false, then remove the prop if nothing needs it. Row heights don't change. |

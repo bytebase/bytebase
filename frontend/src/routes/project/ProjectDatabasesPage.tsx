@@ -743,86 +743,91 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
         )}
       </ProjectPageToolbar>
 
-      {showSyncingInstanceHint && (
-        <Alert
-          variant="info"
-          title={
-            <Trans
-              t={t}
-              i18nKey="db.project-instance-syncing-title"
-              components={{
-                instance: (
-                  <InstanceLabel
-                    instanceName={syncingInstanceName ?? ""}
-                    link
-                  />
-                ),
-              }}
-            />
-          }
-          description={t("db.project-instance-syncing-description")}
-          actions={
-            <AlertActions>
-              <AlertRetryButton onClick={refresh}>
-                {t("common.refresh")}
-              </AlertRetryButton>
-            </AlertActions>
-          }
-        />
-      )}
+      <div
+        role={syncingInstanceId ? "status" : undefined}
+        className="empty:sr-only"
+      >
+        {showSyncingInstanceHint && (
+          <Alert
+            variant="info"
+            title={
+              <Trans
+                t={t}
+                i18nKey="db.project-instance-syncing-title"
+                components={{
+                  instance: (
+                    <InstanceLabel
+                      instanceName={syncingInstanceName ?? ""}
+                      link
+                    />
+                  ),
+                }}
+              />
+            }
+            description={t("db.project-instance-syncing-description")}
+            actions={
+              <AlertActions>
+                <AlertRetryButton onClick={refresh}>
+                  {t("common.refresh")}
+                </AlertRetryButton>
+              </AlertActions>
+            }
+          />
+        )}
 
-      {showDatabaseNextAction && (
-        <Alert
-          variant="info"
-          data-product-intro-target={PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO}
-          title={databaseNextAction.title}
-          description={databaseNextAction.description}
-          actions={
-            <AlertActions>
-              {databaseNextAction.showCreateChange && (
-                <PermissionGuard
-                  permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
-                  project={project}
-                >
+        {showDatabaseNextAction && (
+          <Alert
+            variant="info"
+            data-product-intro-target={PROJECT_INSTANCE_SYNCED_PRODUCT_INTRO}
+            title={databaseNextAction.title}
+            description={databaseNextAction.description}
+            actions={
+              <AlertActions>
+                {databaseNextAction.showCreateChange && (
+                  <PermissionGuard
+                    permissions={PERMISSIONS_FOR_DATABASE_CREATE_ISSUE}
+                    project={project}
+                  >
+                    <Button
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
+                      appearance={
+                        databaseNextAction.showSqlEditor ? "outline" : undefined
+                      }
+                      onClick={handleCreateFirstChange}
+                    >
+                      {t("db.project-instance-synced-action")}
+                    </Button>
+                  </PermissionGuard>
+                )}
+                {databaseNextAction.showSqlEditor && (
+                  <span
+                    className="inline-flex min-w-0 max-w-full"
+                    onClickCapture={handleOpenFirstDatabaseInSQLEditor}
+                  >
+                    <SQLEditorButton
+                      size="sm"
+                      className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
+                      database={visibleDatabases[0]}
+                      label={t("db.project-instance-synced-sql-editor-action")}
+                    />
+                  </span>
+                )}
+                {databaseNextAction.showMarkSensitiveData && (
                   <Button
                     size="sm"
                     className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                    appearance={
-                      databaseNextAction.showSqlEditor ? "outline" : undefined
-                    }
-                    onClick={handleCreateFirstChange}
+                    disabled={!maskingDatabase}
+                    onClick={handleMarkSensitiveData}
                   >
-                    {t("db.project-instance-synced-action")}
+                    {t("db.project-instance-synced-mark-sensitive-data-action")}
                   </Button>
-                </PermissionGuard>
-              )}
-              {databaseNextAction.showSqlEditor && (
-                <span
-                  className="inline-flex min-w-0 max-w-full"
-                  onClickCapture={handleOpenFirstDatabaseInSQLEditor}
-                >
-                  <SQLEditorButton
-                    size="sm"
-                    className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere [&>svg]:size-3.5"
-                    database={visibleDatabases[0]}
-                    label={t("db.project-instance-synced-sql-editor-action")}
-                  />
-                </span>
-              )}
-              {databaseNextAction.showMarkSensitiveData && (
-                <Button
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
-                  disabled={!maskingDatabase}
-                  onClick={handleMarkSensitiveData}
-                >
-                  {t("db.project-instance-synced-mark-sensitive-data-action")}
-                </Button>
-              )}
-            </AlertActions>
-          }
-        />
-      )}
+                )}
+              </AlertActions>
+            }
+          />
+        )}
+      </div>
 
       <DatabaseTable
         filter={filter}

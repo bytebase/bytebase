@@ -13,8 +13,10 @@ import {
   type ReactNode,
   useContext,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { Button, type ButtonProps, buttonVariants } from "./button";
+import { IconButton } from "./icon-button";
 
 const alertVariants = cva(
   "relative flex w-full items-start gap-x-3 rounded-sm border px-4 py-3 text-sm leading-5 text-main",
@@ -91,10 +93,26 @@ type AlertProps = Omit<ComponentProps<"div">, "title"> &
     onDismiss?: () => void;
   };
 
+function AlertDismissButton({ onDismiss }: { onDismiss: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <IconButton
+      type="button"
+      icon={X}
+      size="xs"
+      className="shrink-0"
+      aria-label={t("common.dismiss")}
+      tooltip
+      onClick={onDismiss}
+    />
+  );
+}
+
 function Alert({
   appearance = "default",
   className,
   variant = "info",
+  role = variant === "warning" || variant === "error" ? "alert" : "note",
   showIcon = true,
   title,
   description,
@@ -107,12 +125,15 @@ function Alert({
 
   return (
     <div
-      role="alert"
+      role={role}
       className={cn(alertVariants({ appearance, variant }), className)}
       {...props}
     >
       {showIcon && (
-        <Icon className={alertIconVariants({ appearance, variant })} />
+        <Icon
+          aria-hidden="true"
+          className={alertIconVariants({ appearance, variant })}
+        />
       )}
       <div className="min-w-0 flex-1 wrap-anywhere">
         {title !== undefined && <h5 className="font-semibold">{title}</h5>}
@@ -128,16 +149,7 @@ function Alert({
           </div>
         ) : null}
       </div>
-      {onDismiss && (
-        <button
-          type="button"
-          aria-label="Dismiss"
-          className="shrink-0 rounded-xs p-0.5 text-control-light hover:bg-overlay/5 hover:text-control"
-          onClick={onDismiss}
-        >
-          <X className="size-4" />
-        </button>
-      )}
+      {onDismiss && <AlertDismissButton onDismiss={onDismiss} />}
     </div>
   );
 }

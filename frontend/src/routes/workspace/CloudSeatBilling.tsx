@@ -257,63 +257,15 @@ export function CloudSeatPricing({
 
 export function CloudSeatBilling(props: BillingProps) {
   const { t } = useTranslation();
-  const { state, run } = useCloudBilling(props.rate.freeCount);
-  const pricing = (
-    <CloudSeatPricing rate={props.rate} userLimit={props.userLimit} />
-  );
-  if (state === "loading" || state === "confirming") {
-    return (
-      <>
-        {pricing}
-        <p role="status" className="text-sm text-control-light">
-          {state === "confirming"
-            ? t("subscription.purchase.pending-title")
-            : t("common.loading")}
-        </p>
-      </>
-    );
-  }
-  if (
-    typeof state === "string" ||
-    (state.payment?.seats ?? props.rate.freeCount) !== props.userLimit
-  ) {
-    const status = typeof state === "string" ? state : "pending";
-    return (
-      <>
-        {pricing}
-        <Alert
-          variant={
-            status === "declined" || status === "invalidSeats"
-              ? "error"
-              : "warning"
-          }
-          title={t(billingMessages[status])}
-          actions={
-            <AlertActions>
-              <AlertRetryButton onClick={() => run({ type: "refresh" })}>
-                {t("common.refresh")}
-              </AlertRetryButton>
-            </AlertActions>
-          }
-        />
-      </>
-    );
-  }
-  return <SeatForm {...props} payment={state.payment} run={run} />;
-}
-
-function SeatForm({
-  rate,
-  used,
-  userLimit,
-  payment,
-  run,
-}: BillingProps & {
-  payment: PaymentInfo | null;
-  run: (action: BillingAction) => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const inputId = useId();
+  const { rate, userLimit } = props;
+  const { state, run } = useCloudBilling(rate.freeCount);
+  const result =
+    typeof state !== "string" &&
+    (state.payment?.seats ?? rate.freeCount) !== userLimit
+      ? "pending"
+      : state;
+  const status = typeof result === "string" ? result : null;
+  const payment = typeof result === "string" ? null : result.payment;
   const active = payment?.status === Status.ACTIVE;
   const renewing = payment?.renewalPending;
   const paused = payment?.status === Status.PAUSED;
@@ -321,24 +273,16 @@ function SeatForm({
   const scheduled =
     active && !renewing && (payment.cancelAtPeriodEnd || payment.effectiveTime);
   const canceling = pending === rate.freeCount;
-  const retry = active && !scheduled && pending > 0;
-  const [seats, setSeats] = useState<number | null>(pending || userLimit);
-  const [accepted, setAccepted] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const min = active ? rate.minimumCount : rate.freeCount;
-  const max = rate.maximumCount > 0 ? rate.maximumCount : undefined;
-  // An interrupted reduction can only be retried at its reserved quantity.
-  const retryReduction = retry && seats === pending && pending < userLimit;
-  const valid =
-    seats !== null &&
-    Number.isInteger(seats) &&
-    seats >= rate.minimumCount &&
-    (seats >= used || retryReduction) &&
-    (max === undefined || seats <= max) &&
-    seats !== userLimit;
-  const extraSeats = Math.max(0, (seats ?? 0) - rate.freeCount);
-  const monthlyTotal = formatUSD(extraSeats * rate.unitPrice);
-  const canEdit = !paused && !scheduled && !canceling && !renewing;
+  const canEdit = !status && !paused && !scheduled && !canceling && !renewing;
+  const loading = status === "loading" || status === "confirming";
+  const refreshAction = (
+    <AlertActions>
+      <AlertRetryButton onClick={() => run({ type: "refresh" })}>
+        {t("common.refresh")}
+      </AlertRetryButton>
+    </AlertActions>
+  );
+
   return (
     <div className="flex flex-col gap-4 text-sm">
       <CloudSeatPricing
@@ -358,35 +302,96 @@ function SeatForm({
           {payment.periodEnd}
         </p>
       )}
+      <div
+        role="status"
+        aria-label={t("subscription.plan.cloud.pricing")}
+        className="empty:sr-only"
+      >
+        {loading && (
+          <p className="text-control-light">
+            {status === "confirming"
+              ? t("subscription.purchase.pending-title")
+              : t("common.loading")}
+          </p>
+        )}
+        {scheduled && payment && (
+          <Alert
+            variant="info"
+            title={t("subscription.plan.cloud.scheduled", {
+              seats: payment.cancelAtPeriodEnd ? rate.freeCount : pending,
+              date: payment.periodEnd,
+            })}
+          />
+        )}
+        {!paused && !scheduled && (renewing || pending > 0) && (
+          <Alert
+            variant="info"
+            title={
+              renewing
+                ? t("subscription.plan.cloud.renewal-pending")
+                : t("subscription.plan.cloud.pending", { seats: pending })
+            }
+            actions={refreshAction}
+          />
+        )}
+      </div>
+      {status && !loading && (
+        <Alert
+          variant={
+            status === "declined" || status === "invalidSeats"
+              ? "error"
+              : "warning"
+          }
+          title={t(billingMessages[status])}
+          actions={refreshAction}
+        />
+      )}
       {paused && (
         <Alert variant="warning" title={t("subscription.plan.cloud.paused")} />
       )}
-      {scheduled && payment && (
-        <Alert
-          variant="info"
-          title={t("subscription.plan.cloud.scheduled", {
-            seats: payment.cancelAtPeriodEnd ? rate.freeCount : pending,
-            date: payment.periodEnd,
-          })}
-        />
+      {!status && (
+        <SeatForm {...props} payment={payment} canEdit={canEdit} run={run} />
       )}
-      {!paused && !scheduled && (renewing || pending > 0) && (
-        <Alert
-          variant="info"
-          title={
-            renewing
-              ? t("subscription.plan.cloud.renewal-pending")
-              : t("subscription.plan.cloud.pending", { seats: pending })
-          }
-          actions={
-            <AlertActions>
-              <AlertRetryButton onClick={() => run({ type: "refresh" })}>
-                {t("common.refresh")}
-              </AlertRetryButton>
-            </AlertActions>
-          }
-        />
-      )}
+    </div>
+  );
+}
+
+function SeatForm({
+  rate,
+  used,
+  userLimit,
+  payment,
+  canEdit,
+  run,
+}: BillingProps & {
+  payment: PaymentInfo | null;
+  canEdit: boolean;
+  run: (action: BillingAction) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const inputId = useId();
+  const active = payment?.status === Status.ACTIVE;
+  const paused = payment?.status === Status.PAUSED;
+  const pending = payment?.pendingSeats || 0;
+  const retry = active && pending > 0;
+  const [seats, setSeats] = useState<number | null>(pending || userLimit);
+  const [accepted, setAccepted] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const min = active ? rate.minimumCount : rate.freeCount;
+  const max = rate.maximumCount > 0 ? rate.maximumCount : undefined;
+  // An interrupted reduction can only be retried at its reserved quantity.
+  const retryReduction = retry && seats === pending && pending < userLimit;
+  const valid =
+    seats !== null &&
+    Number.isInteger(seats) &&
+    seats >= rate.minimumCount &&
+    (seats >= used || retryReduction) &&
+    (max === undefined || seats <= max) &&
+    seats !== userLimit;
+  const extraSeats = Math.max(0, (seats ?? 0) - rate.freeCount);
+  const monthlyTotal = formatUSD(extraSeats * rate.unitPrice);
+  return (
+    <>
       {canEdit && (
         <>
           <FormField>
@@ -564,6 +569,6 @@ function SeatForm({
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }

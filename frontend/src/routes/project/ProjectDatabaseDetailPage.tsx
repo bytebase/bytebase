@@ -176,6 +176,7 @@ export function ProjectDatabaseDetailPage({
       {!detail.database.effectiveEnvironment && (
         <Alert
           variant="warning"
+          role="note"
           description={t("instance.no-environment")}
           actions={
             <AlertActions>

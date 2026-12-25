@@ -143,7 +143,7 @@ describe("AgentSqlFixReviewAction", () => {
     targetStatus = status === "busy" ? "ready" : status;
     if (status === "busy") useAgentStore.setState({ remoteBusyChatIds: { [chatId]: true } });
     const { container } = show();
-    const reason = screen.getByRole("alert");
+    const reason = screen.getByRole(status === "busy" ? "note" : "alert");
     const commands = screen.getAllByRole("button");
     const row = commands[0].closest("[data-slot='alert-actions']");
     const footer = reason.querySelector("[data-slot='alert-footer']");
@@ -152,8 +152,9 @@ describe("AgentSqlFixReviewAction", () => {
     expect(row?.parentElement).toBe(footer);
     expect(footer?.parentElement?.parentElement).toBe(reason);
     expect(footer?.parentElement?.lastElementChild).toBe(footer);
-    expect(reason.parentElement).toBe(container.firstElementChild);
-    expect(reason.parentElement?.lastElementChild).toBe(reason);
+    const region = status === "busy" ? screen.getByRole("status") : reason;
+    expect(region.parentElement).toBe(container.firstElementChild);
+    expect(region.parentElement?.lastElementChild).toBe(region);
     expect(row).toHaveClass("justify-start", "flex-wrap", "gap-2");
     expect(within(reason).getAllByRole("button")).toEqual(commands);
     for (const command of commands) expect(command.parentElement).toBe(row);
@@ -161,8 +162,12 @@ describe("AgentSqlFixReviewAction", () => {
 
   test.each(["busy", "stale", "readonly", "permission-denied", "unavailable"] as const)("uses the same framed %s status alert in the response and dialog", async (status) => {
     const { container } = show();
+    const entryStatus = screen.getByRole("status");
+    expect(entryStatus).toBeEmptyDOMElement();
     open();
     await screen.findByLabelText("original SQL");
+    const dialogStatus = dialog().getByRole("status");
+    expect(dialogStatus).toBeEmptyDOMElement();
     act(() => {
       if (status === "busy") useAgentStore.setState({ remoteBusyChatIds: { [chatId]: true } });
       else {
@@ -170,8 +175,18 @@ describe("AgentSqlFixReviewAction", () => {
         notifyAgentSqlFixTargetChanged();
       }
     });
-    const entry = container.querySelector('[role="alert"]')!;
-    const preview = dialog().getByRole("alert");
+    const role = status === "busy" ? "note" : "alert";
+    const entry = within(container).getByRole(role, { hidden: true });
+    const preview = dialog().getByRole(role);
+    expect(within(container).getByRole("status", { hidden: true })).toBe(entryStatus);
+    expect(dialog().getByRole("status")).toBe(dialogStatus);
+    if (status === "busy") {
+      expect(entryStatus).toContainElement(entry);
+      expect(dialogStatus).toContainElement(preview);
+    } else {
+      expect(entryStatus).toBeEmptyDOMElement();
+      expect(dialogStatus).toBeEmptyDOMElement();
+    }
     expect(entry).toHaveTextContent(`agent.sql-fix.${status}`);
     expect(preview).toHaveTextContent(`agent.sql-fix.${status}`);
     expect(entry).toHaveClass("border", "px-4", "py-3", "text-sm");
@@ -188,10 +203,10 @@ describe("AgentSqlFixReviewAction", () => {
     targetStatus = "loading";
     show(); open();
     await screen.findByLabelText("original SQL");
-    const alert = dialog().getByRole("alert");
+    const alert = within(dialog().getByRole("status")).getByRole("note");
     expect(alert).toHaveTextContent("agent.sql-fix.loading");
     expect(alert).toHaveClass("border-info/40");
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(dialog().queryByRole("button", { name: "agent.sql-fix.apply" })).toBeNull();
     expect(currentSql).toBe(original);
     expect(applyCount).toBe(0);
@@ -408,7 +423,7 @@ describe("AgentSqlFixReviewAction", () => {
     open();
     expect(revealCount).toBe(1);
     expect(screen.getByRole("dialog", { name: "agent.sql-fix.review" })).toBeDefined();
-    expect(dialog().getByRole("alert")).toHaveTextContent("agent.sql-fix.loading");
+    expect(dialog().getByRole("status")).toHaveTextContent("agent.sql-fix.loading");
     expect(dialog().queryByRole("button", { name: "agent.sql-fix.apply" })).toBeNull();
     act(() => {
       targetStatus = "ready";
@@ -478,7 +493,7 @@ describe("AgentSqlFixReviewAction", () => {
     show();
     const review = screen.getByRole("button", { name: "agent.sql-fix.review" });
     expect(review).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent("agent.sql-fix.busy");
+    expect(screen.getByRole("status")).toHaveTextContent("agent.sql-fix.busy");
     fireEvent.click(review);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(revealCount).toBe(0);
@@ -509,7 +524,7 @@ describe("AgentSqlFixReviewAction", () => {
     targetStatus = status;
     fireEvent.click(dialog().getByRole("button", { name: "agent.sql-fix.apply" }));
     expect(dialog().queryByRole("button", { name: "agent.sql-fix.apply" })).toBeNull();
-    expect(dialog().getByRole("alert")).toHaveTextContent(`agent.sql-fix.${status}`);
+    expect(dialog().getByRole(status === "loading" ? "status" : "alert")).toHaveTextContent(`agent.sql-fix.${status}`);
     expect(currentSql).toBe(original);
     expect(applyCount).toBe(0);
     expect(mocks.notify).not.toHaveBeenCalled();

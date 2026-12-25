@@ -518,7 +518,7 @@ describe("DatabasesPage", () => {
     expect(container.textContent).toContain(
       "workspace-setup-guide.prepare-database-tip"
     );
-    const alert = container.querySelector("[role='alert']");
+    const alert = container.querySelector("[role='note']");
     expect(alert).toHaveClass("w-full");
     expect(alert).not.toHaveClass("mx-4");
     expect(alert?.hasAttribute("data-product-intro-target")).toBe(false);
