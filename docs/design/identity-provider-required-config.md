@@ -1,6 +1,6 @@
 # Identity providers: refuse a request that lacks a required part
 
-Status: implemented in this PR · 2026-12-24 · BYT-10850
+Status: implemented · 2026-12-25 · BYT-10850, and BYT-10853 for D8
 
 An identity provider request carries its settings in nested messages: a config for its type (OAuth2,
 OIDC or LDAP), and inside it a field mapping that says which provider field holds the user's email,
@@ -125,13 +125,13 @@ the secret out. Every other refused request already failed, with a less useful e
 
 ## Scope
 
-One PR: the check and its use in `backend/api/v1/idp_service.go`, and nil-safe reads of the stored
+The check and its use in `backend/api/v1/idp_service.go`, and nil-safe reads of the stored
 config there, in `auth_service_idp.go`, and in the three packages under `backend/plugin/idp`. The
 error of an OAuth2 test includes its cause, as the errors of OIDC and LDAP tests do. The tests sit
 beside the code and have one case per provider type for each cell of the tables above, and for a
-stored config that is empty or cannot be decoded.
+stored config that is empty or cannot be decoded. D8 also covers the provider page.
 
-## Not in this PR
+## Out of scope
 
 - Checking values at save time (D4).
 - The `INTERNAL` code that a test returns when a required value is empty.
