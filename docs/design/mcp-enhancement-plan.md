@@ -124,6 +124,7 @@ one of its sub-issues.
 | Skipping confirmations ([BYT-10559](https://linear.app/bytebase/issue/BYT-10559)) | Change and approve | P0 | A customer's unattended agents stop at every approval |
 | Wider Read-write | Change and approve | P0 | MCP refuses 103 of the 223 API methods in every mode. A customer's agent could not classify columns across many tables, and no setting allows it |
 | Customized mode ([BYT-10829](https://linear.app/bytebase/issue/BYT-10829)) | Admin allows it | P0 | Wider Read-write adds many actions to every workspace on Read-write, and an admin cannot allow only some of them. Agents also cannot propose changes unless the admin allows direct writes |
+| Docs for wider Read-write and Customized | Admin allows it | P1 | The MCP settings page links to the docs table of what each mode allows, and that table is from before wider Read-write |
 | Antigravity plugin and server list ([BYT-10828](https://linear.app/bytebase/issue/BYT-10828)) | Set up | P1 | Setup is a hand-edited config file, while other database tools install from Antigravity's Marketplace |
 | Short consent page ([BYT-10827](https://linear.app/bytebase/issue/BYT-10827)) | Sign in | P1 | The page is long, the buttons can be off screen, the AI tool's name is easy to miss, and the user cannot ask for less than the workspace allows |
 | Confirming in Claude Desktop ([BYT-10624](https://linear.app/bytebase/issue/BYT-10624)) | Change and approve | P1 | The user has to leave for the console |
@@ -343,6 +344,27 @@ Its design doc settles:
   (`mcpReadOnlyClampApplies` in `backend/api/v1/mcp_sql_clamp.go`). Under Customized it must run
   whenever "Run DML and DDL statements" is off.
 - **Rows added later.** Proposed: off in a workspace that already uses Customized.
+
+### Docs for wider Read-write and Customized (P1)
+
+The MCP docs page, and the `bytebase-mcp` repository where needed, are updated once wider Read-write
+and Customized are both done.
+
+- **What each mode allows.** The MCP settings page links to this section of the docs page
+  (`https://docs.bytebase.com/integrations/mcp#what-each-mode-allows`), and its table is from before
+  wider Read-write. The new table follows the rows in
+  [mcp-capability-ladder.md](mcp-capability-ladder.md), with the titles the settings page shows. The
+  section keeps its anchor.
+- **The actions that ask.** The page lists the actions that ask the user to confirm first, from
+  [mcp-wider-read-write.md](mcp-wider-read-write.md#the-actions-that-ask).
+- **The consent page.** A picture of it, where the docs have one, shows the short page.
+- **Customized.** The page says what the fourth mode adds.
+- **The `bytebase-mcp` repository.** What it says about modes, tools and capabilities is checked
+  against the server, and corrected where it is now wrong.
+
+If a release ships wider Read-write before Customized is done, the settings page links to an
+out-of-date table until this lands. Proposed: the wider Read-write part goes out with that release, and
+the Customized part follows.
 
 ### Require a read-only data source (P2)
 
@@ -729,6 +751,7 @@ Each enhancement is one pull request: its design doc, backend and pages.
 | 17 | Wider Read-write: design doc with a row and a confirmation rule for every newly served method, then the method classes, confirmations, project-limit rules and page rows | P0 | Design doc: now |
 | 4 | Skipping confirmations: design doc, address options in sign-in, setting, enforcement, settings page, Connect option and consent page | P0 | Design doc: now. Build: 2, 6 and 17 |
 | 9 | Customized: design doc, row table, enforcement, settings page and consent page | P0 | 2, 6 and 17 |
+| 18 | Docs: what each mode allows, the actions that ask, the consent page picture and Customized, and the `bytebase-mcp` repository where needed | P1 | 17 and 9 |
 | 7 | Protocol 2026-07-28: design doc and second handler | P1 | Any time, best before 4 |
 | 13 | Tool labels for registries | P1 | Any time |
 | 14 | Antigravity plugin: design doc, plugin, and the Remote Agents callback once tested | P1 | 1 |
@@ -743,7 +766,9 @@ The short consent page (6) comes before skipping confirmations (4), which adds a
 Wider Read-write (17) comes before skipping confirmations (4) and Customized (9), which both depend on
 it: it adds to the actions that ask, which 4 lists, and to the rows that 9 switches. The list in 4 is
 final once the design doc of 17 is. Customized follows wider Read-write at once, so that an admin can
-allow only part of what it adds. Setup (8) and connection choices (11) follow Customized. The "via MCP"
+allow only part of what it adds. The docs (18) follow wider Read-write and Customized, and change the
+docs site and the `bytebase-mcp` repository, not this one. Setup (8) and connection choices (11) follow
+Customized. The "via MCP"
 label (15) needs none of the others. The access change note (16) follows allowed projects (2).
 
 The picker's display has an owner and its own issue. Confirming in Claude Desktop is counted after its
@@ -754,7 +779,8 @@ address carry options. Connection choices then reuses it. Pull requests 2, 4, 9 
 sequential, because they change `MCPSetting` or the gate that reads it, and the same pages. None needs
 another's behavior, so a design doc can start before the pull requests ahead of it merge. The
 Terraform provider and the docs site each need a change for allowed projects, Customized and skipping
-confirmations, and the npm package needs one for address options.
+confirmations, and the npm package needs one for address options. The docs change for Customized is
+part of 18.
 
 ## Not planned
 
