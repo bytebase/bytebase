@@ -310,9 +310,9 @@ test.describe("MCP access policy capability ladder", () => {
 
 // #21527 retired the "Ignore masking exemptions" toggle from the access policy:
 // an MCP session applies the caller's own masking provisioning exactly as the
-// console does, so the editor holds nothing but the mode cards.
-test.describe("The policy editor holds only the mode cards (X4)", () => {
-  test("Edit policy offers the three modes and no masking control", async ({
+// console does, so the editor holds only the mode cards and the project limit.
+test.describe("The policy editor holds the mode cards and the project limit (X4)", () => {
+  test("Edit policy offers the three modes, the project switch and no masking control", async ({
     page,
   }) => {
     await setCapability("READ_ONLY");
@@ -327,7 +327,10 @@ test.describe("The policy editor holds only the mode cards (X4)", () => {
         page.getByRole("radio", { name: new RegExp(`^${COPY.policy.mode[mode].title}`) })
       ).toBeVisible();
     }
-    await expect(page.getByRole("switch")).toHaveCount(0);
+    await expect(page.getByRole("switch")).toHaveCount(1);
+    await expect(
+      page.getByRole("switch", { name: COPY.policy.projects["allow-all"] })
+    ).toBeVisible();
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByText(/masking exemption/i)).toHaveCount(0);
     // Nothing to save until a different mode is picked.
