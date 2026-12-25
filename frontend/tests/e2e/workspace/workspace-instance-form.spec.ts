@@ -177,7 +177,11 @@ test.describe("Test, create, then edit the secret (I3)", () => {
       await page.getByRole("tab", { name: COMMON.overview, exact: true }).click();
 
       const password = page.getByRole("textbox", { name: "Password", exact: true });
-      const clear = page.getByRole("button", { name: COMMON.clear, exact: true });
+      // The environment picker has a Clear button of its own.
+      const clear = page
+        .locator("[data-agent-sensitive]")
+        .filter({ has: password })
+        .getByRole("button", { name: COMMON.clear, exact: true });
       const reveal = page.getByRole("button", { name: COMMON["toggle-password-visibility"] });
       const update = page.getByRole("button", { name: COMMON.update, exact: true });
 
