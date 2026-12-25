@@ -770,17 +770,21 @@ func (s *InstanceService) checkDataSource(ctx context.Context, instance *store.I
 		return err
 	}
 
-	if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
-		missingFeatureError := featureAccessError(err)
-		if dataSource.GetExternalSecret() != nil {
-			return missingFeatureError
+	// Refuse an extra connection parameter the engine's driver would refuse.
+	engine := instance.Metadata.GetEngine()
+	if err := validateExtraConnectionParameters(engine, dataSource.GetExtraConnectionParameters()); err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	if s.profile.SaaS {
+		if err := drivers.ValidateParamsForSaaS(engine, dataSource); err != nil {
+			return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
-		return nil
 	}
 
-	// Refuse an extra connection parameter the engine's driver would refuse.
-	if err := validateExtraConnectionParameters(instance.Metadata.GetEngine(), dataSource.GetExtraConnectionParameters()); err != nil {
-		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	if dataSource.GetExternalSecret() != nil {
+		if err := s.licenseService.IsFeatureEnabledForInstance(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, instance); err != nil {
+			return featureAccessError(err)
+		}
 	}
 
 	return nil
