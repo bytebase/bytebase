@@ -133,7 +133,14 @@ function WorkspaceSegment({
       <span className="min-w-0 truncate font-medium" title={workspace?.title}>
         {workspace?.title}
       </span>
-      {label && <Badge variant={planVariant(currentPlan)}>{label}</Badge>}
+      {label && (
+        <Badge
+          variant={planVariant(currentPlan)}
+          className="shrink-0 whitespace-nowrap"
+        >
+          {label}
+        </Badge>
+      )}
     </>
   );
   const row =
@@ -286,9 +293,10 @@ export function HeaderBreadcrumb({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-96 max-w-[calc(100vw-2rem)] max-h-[min(var(--available-height),calc(100dvh-2rem))] overflow-y-auto"
+          collisionAvoidance={{ side: "shift", align: "shift" }}
+          className="flex max-h-[calc(100dvh-1rem)] w-96 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto"
         >
-          <div className="mb-2 flex flex-col gap-1">
+          <div className="mb-2 flex shrink-0 flex-col gap-1">
             <WorkspaceSegment
               onClose={() => setOpen(false)}
               onBeforeSwitchWorkspace={onBeforeSwitchWorkspace}

@@ -1,6 +1,7 @@
-import { fromJsonString, toBinary } from "@bufbuild/protobuf";
+import { fromBinary, fromJsonString, toBinary, toJsonString } from "@bufbuild/protobuf";
 import { expect, test, type Locator } from "@playwright/test";
-import { ListProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
+import { ListProjectsResponseSchema, SearchProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
+import { WorkspaceSchema } from "../../../src/types/proto-es/v1/workspace_service_pb";
 import {
   storageKeyIntroState,
   storageKeyWorkspaceSetupGuideScenario,
@@ -465,6 +466,59 @@ for (const width of [390, 1440]) {
       await picker.press("Space");
       await dialog.getByRole(editor ? "button" : "link", { name: "All projects", exact: true }).click();
       await expect(page).toHaveURL(env.baseURL + (editor ? "/sql-editor" : "/projects"));
+    }
+  });
+}
+
+for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [768, 600], [1440, 900]]) {
+  test(`scope picker keeps the plan and paging visible at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const title = "Development environments and database administration workspace";
+    await page.route("**/bytebase.v1.WorkspaceService/GetWorkspace*", async (route) => {
+      const response = await route.fetch();
+      const binary = response.headers()["content-type"]?.includes("application/proto");
+      const workspace = binary
+        ? fromBinary(WorkspaceSchema, await response.body())
+        : fromJsonString(WorkspaceSchema, await response.text());
+      workspace.title = title;
+      await route.fulfill({
+        response,
+        body: binary ? Buffer.from(toBinary(WorkspaceSchema, workspace)) : toJsonString(WorkspaceSchema, workspace),
+      });
+    });
+    const projects = JSON.stringify({
+      projects: Array.from({ length: 50 }, (_, i) => ({ name: `projects/team-${i}`, title: `Team ${i}`, state: "ACTIVE" })),
+      nextPageToken: "more",
+    });
+    await page.route("**/bytebase.v1.ProjectService/SearchProjects*", (route) => {
+      const binary = route.request().headers()["content-type"]?.includes("application/proto");
+      return route.fulfill({
+        contentType: binary ? "application/proto" : "application/json",
+        body: binary ? Buffer.from(toBinary(SearchProjectsResponseSchema, fromJsonString(SearchProjectsResponseSchema, projects))) : projects,
+      });
+    });
+    for (const editor of [false, true]) {
+      await page.goto(env.baseURL + (editor ? "/sql-editor/" : "/") + env.project);
+      if (!editor && width < 768) await page.getByRole("button", { name: "Open mobile sidebar" }).click();
+      await page.getByRole("button", { name: "Select project", exact: true }).click();
+      const picker = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) }).last();
+      await picker.getByRole("tab", { name: "All", exact: true }).click();
+      const results = picker.getByRole("tabpanel", { name: "All", exact: true });
+      const more = results.getByRole("button", { name: "Load more" });
+      await expect(more).toBeVisible();
+      await expect(picker.getByText(title, { exact: true })).toBeVisible();
+      const badge = picker.getByText("Enterprise", { exact: true });
+      await expect(badge).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      expect.soft(await badge.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects().length;
+      })).toBe(1);
+      await expect.soft(results.getByRole("columnheader", { name: "ID", exact: true })).toHaveCount(width < 768 ? 0 : 1);
+      await expect.soft(results.getByText("team-0", { exact: true }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
+      await expect.soft(more).toBeInViewport({ ratio: 1 });
+      expect.soft(await picker.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
     }
   });
 }

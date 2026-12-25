@@ -65,13 +65,13 @@ export function ProjectSwitchPanel({
   );
 
   return (
-    <div className="flex w-full max-h-[calc(100dvh-11rem)] flex-col">
+    <div className="flex min-h-0 w-full flex-col">
       <ProjectPicker
         className="max-md:[&_[role=tab]]:min-h-11 max-md:[&_[role=tab]]:min-w-11 max-md:[&_input]:min-h-11 max-md:[&_[role=combobox]]:min-h-11"
         currentProjectName={currentProjectName}
         excludeDefaultProject={excludeDefaultProject}
         onSelectProject={handleProjectSelect}
-        scrollAreaClassName="-mx-3 max-h-[26rem] overflow-y-auto overflow-x-hidden"
+        scrollAreaClassName="-mx-3 min-h-24 max-h-[26rem] overflow-y-auto overflow-x-hidden"
         toolbarActions={
           allowToCreateProject ? (
             <Tooltip content={t("quick-action.new-project")}>

@@ -17,6 +17,7 @@ function PopoverContent({
   side = "bottom",
   align = "end",
   sideOffset = 4,
+  collisionAvoidance,
   anchor,
   positionMethod,
   layer = "overlay",
@@ -26,6 +27,9 @@ function PopoverContent({
   side?: ComponentProps<typeof BasePopover.Positioner>["side"];
   align?: ComponentProps<typeof BasePopover.Positioner>["align"];
   sideOffset?: ComponentProps<typeof BasePopover.Positioner>["sideOffset"];
+  collisionAvoidance?: ComponentProps<
+    typeof BasePopover.Positioner
+  >["collisionAvoidance"];
   anchor?: ComponentProps<typeof BasePopover.Positioner>["anchor"];
   positionMethod?: ComponentProps<
     typeof BasePopover.Positioner
@@ -38,6 +42,7 @@ function PopoverContent({
         side={side}
         align={align}
         sideOffset={sideOffset}
+        collisionAvoidance={collisionAvoidance}
         anchor={anchor}
         positionMethod={positionMethod}
         className={LAYER_SURFACE_CLASS}

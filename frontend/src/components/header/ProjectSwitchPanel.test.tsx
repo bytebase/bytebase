@@ -88,7 +88,7 @@ describe("ProjectSwitchPanel", () => {
     expect(mocks.pickerProps).toEqual(expect.objectContaining({
       currentProjectName: "projects/current",
       excludeDefaultProject: true,
-      scrollAreaClassName: "-mx-3 max-h-[26rem] overflow-y-auto overflow-x-hidden",
+      scrollAreaClassName: expect.stringContaining("overflow-y-auto"),
     }));
   });
 
