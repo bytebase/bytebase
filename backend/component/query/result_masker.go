@@ -51,6 +51,11 @@ type queryMasker struct {
 	eval      *maskingEvaluator
 	dbs       map[string]*dbMaskScope
 	projects  map[string]*projectMaskScope
+	// maskedInstances is masksOnInstance's answer, by instance.
+	maskedInstances map[string]bool
+	// untraced is set once a statement of the script whose columns are not
+	// traced has run, which leaves those after it untraced too.
+	untraced bool
 }
 
 func newQueryMasker(ctx context.Context, stores *store.Store, getSchema parser.GetDBSchemaFunc) (*queryMasker, error) {
@@ -69,7 +74,7 @@ func newQueryMasker(ctx context.Context, stores *store.Store, getSchema parser.G
 	}
 	return &queryMasker{
 		store: stores, getSchema: getSchema, eval: newMaskingEvaluator(rulePolicy, classification, semanticTypes),
-		dbs: make(map[string]*dbMaskScope), projects: make(map[string]*projectMaskScope),
+		dbs: make(map[string]*dbMaskScope), projects: make(map[string]*projectMaskScope), maskedInstances: make(map[string]bool),
 	}, nil
 }
 

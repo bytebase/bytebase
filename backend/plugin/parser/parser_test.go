@@ -214,6 +214,50 @@ func TestGetQuerySpanCatalog(t *testing.T) {
 	require.Equal(t, missing, span.NotFoundError)
 }
 
+// A statement whose columns cannot be traced still tells what it accesses.
+func TestGetStatementAccesses(t *testing.T) {
+	reads := 0
+	database := testDatabase("", testTable("t", "a"))
+	database.Schemas[0].Views = []*metadatapb.ViewMetadata{{Name: "v", Definition: "not a query"}}
+	catalog := testCatalog(storepb.Engine_MYSQL, database)
+	get := catalog.GetDatabase
+	catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
+		reads++
+		return get(ctx, name)
+	}
+	request := omnianalysis.QuerySpanRequest{DefaultDatabase: "db", Catalog: catalog}
+	statements := []omnianalysis.QuerySpanStatement{{Text: "SELECT a FROM t"}, {Text: "SELECT a FROM v WHERE a = 1"}}
+
+	require.True(t, ResolvesAccess(storepb.Engine_MYSQL))
+	_, err := GetQuerySpan(context.Background(), storepb.Engine_MYSQL, request, statements)
+	require.Error(t, err)
+	reads = 0
+	accesses, err := GetStatementAccesses(context.Background(), storepb.Engine_MYSQL, request, statements)
+	require.NoError(t, err)
+	require.Equal(t, 1, reads)
+	table, view := omnianalysis.ColumnResource{Database: "db", Table: "t"}, omnianalysis.ColumnResource{Database: "db", Table: "v"}
+	require.Len(t, accesses, 2)
+	require.Equal(t, omnianalysis.ColumnSet{table: true}, accesses[0].Tables)
+	require.Empty(t, accesses[0].Unexpanded)
+	require.False(t, accesses[0].HasConditions)
+	require.Equal(t, omnianalysis.ColumnSet{view: true}, accesses[1].Tables)
+	require.Equal(t, omnianalysis.ColumnSet{view: true}, accesses[1].Unexpanded)
+	require.True(t, accesses[1].HasConditions)
+
+	// A statement with no position starts the script.
+	_, err = GetStatementAccesses(context.Background(), storepb.Engine_MYSQL, request, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FORM t"}})
+	var syntaxErr *omnianalysis.SyntaxError
+	require.ErrorAs(t, err, &syntaxErr)
+	require.Equal(t, 1, syntaxErr.Position.Line)
+
+	accesses, err = GetStatementAccesses(context.Background(), storepb.Engine_MYSQL, request, nil)
+	require.NoError(t, err)
+	require.Nil(t, accesses)
+	require.False(t, ResolvesAccess(storepb.Engine_POSTGRES))
+	_, err = GetStatementAccesses(context.Background(), storepb.Engine_POSTGRES, request, statements)
+	require.Error(t, err)
+}
+
 func TestValidateSQLForEditor(t *testing.T) {
 	for _, tc := range []struct {
 		engine    storepb.Engine

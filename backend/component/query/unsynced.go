@@ -2,10 +2,9 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strconv"
-
-	"github.com/pkg/errors"
 
 	"github.com/bytebase/bytebase/backend/common"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -17,16 +16,22 @@ import (
 // has no error type for it.
 var omniNotSynced = regexp.MustCompile(`database metadata for database ("(?:[^"\\]|\\.)*") not found \(database not synced\)$`)
 
+type unsyncedDatabaseError struct {
+	message string
+}
+
+func (e *unsyncedDatabaseError) Error() string { return e.message }
+
 // UnsyncedDatabaseError tells a user why SQL cannot run on a database Bytebase
 // holds no schema of, and what to do. Bytebase does not record that a sync is
 // running, so the first message covers one that was lost too.
 func UnsyncedDatabaseError(database *store.DatabaseMessage) error {
 	if database.Metadata.GetSyncStatus() == storepb.SyncStatus_SYNC_STATUS_FAILED {
-		return errors.Errorf("Bytebase could not sync database %q, so it cannot run SQL on it. "+
-			"The database page shows the error. Fix it, sync the database, and try again.", database.DatabaseName)
+		return &unsyncedDatabaseError{message: fmt.Sprintf("Bytebase could not sync database %q, so it cannot run SQL on it. "+
+			"The database page shows the error. Fix it, sync the database, and try again.", database.DatabaseName)}
 	}
-	return errors.Errorf("Bytebase has not finished the first sync of database %q, so it cannot run SQL on it yet. "+
-		"Try again in a moment. If it still fails, sync the database and try again.", database.DatabaseName)
+	return &unsyncedDatabaseError{message: fmt.Sprintf("Bytebase has not finished the first sync of database %q, so it cannot run SQL on it yet. "+
+		"Try again in a moment. If it still fails, sync the database and try again.", database.DatabaseName)}
 }
 
 // explainUnsynced replaces omni's not-synced error with UnsyncedDatabaseError

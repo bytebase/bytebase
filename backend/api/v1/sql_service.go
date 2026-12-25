@@ -203,7 +203,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream v1connect.SQLServi
 }
 
 // buildQueryContext assembles the common db.QueryContext fields from the effective
-// query policy. query.Env.Run/RunStatements read SkipMasking; drivers ignore it.
+// query policy. query.Env.Run and StreamExport read SkipMasking; drivers ignore it.
 func buildQueryContext(restriction *store.EffectiveQueryDataPolicy, engine storepb.Engine, schema *string, container string, skipMasking bool) db.QueryContext {
 	qc := db.QueryContext{
 		Limit:                int(restriction.MaximumResultRows),
@@ -437,7 +437,7 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 	// to clear the regular IAM check on the foreign database. See PR
 	// #20487 review for the cross-DB exfiltration scenario this guards.
 	optionalAccessCheck := s.accessCheckWithGrant(accessGrant, false /* export */)
-	results, _, duration, queryErr := s.queryEnv().Run(ctx, user, instance, database, driver, statement, queryContext, optionalAccessCheck)
+	results, duration, queryErr := s.queryEnv().Run(ctx, user, instance, database, driver, statement, queryContext, optionalAccessCheck)
 	slog.Debug("query finished",
 		log.BBError(queryErr),
 		slog.Duration("duration", time.Since(startTime)),
@@ -531,7 +531,7 @@ func getEffectiveQueryDataPolicy(
 // instance. SUP-222 / BYT-9698, BYT-10226.
 func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns omnianalysis.ColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
 	targets := map[string]*store.DatabaseMessage{}
-	for _, column := range query.LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: columns}}) {
+	for _, column := range query.LinkedColumns([]query.StatementAccess{{StatementAccess: omnianalysis.StatementAccess{Tables: columns}}}) {
 		target, seen := targets[column.Database]
 		if !seen {
 			databaseName := column.Database
@@ -903,8 +903,8 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 	}
 	var bindings []queryBinding
 	resolved := false
-	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
-		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans); err != nil {
+	return func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, accesses []query.StatementAccess, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error {
+		if err := s.refuseStatementOutsideMCPProjects(ctx, instance, database, accesses); err != nil {
 			if connect.CodeOf(err) == connect.CodePermissionDenied {
 				return &queryError{err: err, mcpRefused: true}
 			}
@@ -917,7 +917,7 @@ func (s *SQLService) accessCheckWithGrant(accessGrant *store.AccessGrantMessage,
 			}
 			resolved = true
 		}
-		return s.accessCheckWithGrantedTargets(ctx, instance, database, spans, isExplain, statements, bindings, grantedTargets, export, requestSchema, multiStatement)
+		return s.accessCheckWithGrantedTargets(ctx, instance, database, accesses, isExplain, statements, bindings, grantedTargets, export, requestSchema, multiStatement)
 	}
 }
 
@@ -998,14 +998,14 @@ func queryPermission(t omnianalysis.QueryType, newACL bool) (permission.Permissi
 	}
 }
 
-// accessCheckWithGrantedTargets authorizes each statement span. For Export,
+// accessCheckWithGrantedTargets authorizes each statement's access. For Export,
 // reading data, including info-schema output, requires bb.sql.export in place
 // of bb.sql.select or bb.sql.info; explain, DML and DDL keep their permissions.
 func (s *SQLService) accessCheckWithGrantedTargets(
 	ctx context.Context,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	spans []*omnianalysis.ResolvedSpan,
+	accesses []query.StatementAccess,
 	isExplain bool,
 	statements []omnianalysis.QuerySpanStatement,
 	bindings []queryBinding,
@@ -1069,9 +1069,9 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		return nil
 	}
 
-	// No spans: an engine without a span extractor. Check at the database level,
+	// No accesses: an engine whose statements are not analyzed. Check at the database level,
 	// with the explain permission for an explain request.
-	if len(spans) == 0 {
+	if len(accesses) == 0 {
 		perm := readPermission(permission.SQLSelect)
 		if isExplain {
 			perm = permission.SQLExplain
@@ -1080,18 +1080,18 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 	}
 
 	newACL := engines.Supports(instance.Metadata.GetEngine(), engines.QueryNewACL)
-	for i, span := range spans {
+	for i, access := range accesses {
 		// An explain request plans a write without running it on these engines,
 		// so it needs only bb.sql.explain, checked below.
-		perm, err := queryPermission(span.Type, newACL || isExplain)
+		perm, err := queryPermission(access.Type, newACL || isExplain)
 		if err != nil {
 			return permissionDeniedError(ctx, err)
 		}
 		perm = readPermission(perm)
 		// The statement runs in the database an earlier statement switched to.
 		target := database
-		if span.Database != "" {
-			if target, err = s.sessionDatabase(ctx, instance, database, span.Database, perm); err != nil {
+		if access.Database != "" {
+			if target, err = s.sessionDatabase(ctx, instance, database, access.Database, perm); err != nil {
 				return err
 			}
 		}
@@ -1100,14 +1100,14 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// every database the statement references, not only the connected one.
 		// A plain EXPLAIN, typed or requested, executes nothing and is done here;
 		// an explain that executes is checked for what it executes, below.
-		if isExplain || perm == permission.SQLExplain || (span.ExplainAnalyze && newACL) {
-			if err := s.checkExplainAccess(ctx, instance, target, span, bindings); err != nil {
+		if isExplain || perm == permission.SQLExplain || (access.ExplainAnalyze && newACL) {
+			if err := s.checkExplainAccess(ctx, instance, target, access.Tables, bindings); err != nil {
 				return err
 			}
 			// An engine that plans a statement only by running it, as
 			// Elasticsearch profiles a search, reads what the statement reads,
 			// so it needs that permission too, as EXPLAIN ANALYZE does.
-			explainRuns := span.ExplainAnalyze ||
+			explainRuns := access.ExplainAnalyze ||
 				(isExplain && parser.Execution(instance.Metadata.GetEngine()).ExplainRuns)
 			if !explainRuns {
 				continue
@@ -1115,7 +1115,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		}
 
 		// DML/DDL: authorize per write-target so table/schema-scoped grants work. Resolve the
-		// write targets of the statement aligned with this span.
+		// write targets of the statement aligned with this access.
 		//
 		// A single statement is authorized at full per-(schema,table) precision. A multi-statement
 		// batch can rebind the session's default schema (SET search_path) or database (USE) mid-
@@ -1159,7 +1159,7 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 
 		// For non-SELECT queries or SELECT queries with no source columns (e.g., SELECT 1),
 		// check at database level and skip column-level checks
-		if span.Type != omnianalysis.Select || len(span.SourceColumns) == 0 {
+		if access.Type != omnianalysis.Select || len(access.Tables) == 0 {
 			if err := checkDatabaseAccess(target, perm); err != nil {
 				return err
 			}
@@ -1173,19 +1173,19 @@ func (s *SQLService) accessCheckWithGrantedTargets(
 		// database name (ALLOWED_S.T@REMOTE2), which a grant on that database would otherwise
 		// authorize. A SQL Server linked-server reference keeps its pre-existing path (BYT-10235).
 		if _, ok := parser.Capability[omnianalysis.DatabaseLinker](instance.Metadata.GetEngine()); ok {
-			if qe := remoteColumnRefusal(ctx, query.LinkReads(span), instance.ResourceID, perm); qe != nil {
+			if qe := remoteColumnRefusal(ctx, query.LinkReads(access.StatementAccess), instance.ResourceID, perm); qe != nil {
 				return qe
 			}
 			// An authorization, so like the grant check below it reads only what the
 			// statement names.
-			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, span.SourceColumns, instance, target, perm); err != nil {
+			if qe, err := s.refuseLinkedTargetsOutsideProject(ctx, access.Tables, instance, target, perm); err != nil {
 				return err
 			} else if qe != nil {
 				return qe
 			}
 		}
 		var deniedResources []string
-		for column := range span.SourceColumns {
+		for column := range access.Tables {
 			columnDatabaseFullName := formatDatabaseResourceName(instance, &store.DatabaseMessage{
 				InstanceID:   instance.ResourceID,
 				DatabaseName: column.Database,
@@ -1251,23 +1251,23 @@ func deniedResourcesError(ctx context.Context, resources []string, perm permissi
 	}
 }
 
-// checkExplainAccess requires bb.sql.explain on every database a plan of the
-// span's statement would describe: the connected database and each tracked
-// database the statement's tables live in, authorized like a write's targets.
+// checkExplainAccess requires bb.sql.explain on every database a plan of a
+// statement that names tables would describe: the connected database and each
+// tracked database the tables live in, authorized like a write's targets.
 // Access grants do not apply; they convey data access, not plan access. What
-// the span cannot place in a tracked database — a procedure call that names no
+// has no place in a tracked database — a procedure call that names no
 // table, a system schema such as Oracle's SYS — is left to the connected
 // database's check.
 func (s *SQLService) checkExplainAccess(
 	ctx context.Context,
 	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
-	span *omnianalysis.ResolvedSpan,
+	tables omnianalysis.ColumnSet,
 	bindings []queryBinding,
 ) error {
 	targets := []writeTargetResource{{database: database.DatabaseName}}
 	var referenced []string
-	for column := range span.SourceColumns {
+	for column := range tables {
 		if column.Database != "" && column.Database != database.DatabaseName {
 			referenced = append(referenced, column.Database)
 		}

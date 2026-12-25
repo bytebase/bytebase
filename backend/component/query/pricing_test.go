@@ -21,11 +21,11 @@ func TestUnknownMaskingPolicyStopsBeforeExecution(t *testing.T) {
 	require.NoError(t, err)
 	environment := Env{License: license}
 	instance := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
-	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) { return nil, nil }
-	results, _, _, err := environment.executeStatements(t.Context(), nil, instance, nil, nil, nil, resolve, "SELECT 1", db.QueryContext{}, nil, false, nil)
+	run := execution{spans: func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) { return nil, nil }}
+	results, _, err := environment.executeStatements(t.Context(), nil, instance, nil, nil, nil, run, "SELECT 1", db.QueryContext{}, nil, false, nil)
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	require.Nil(t, results)
 
-	_, err = environment.streamStatements(t.Context(), nil, instance, nil, nil, nil, resolve, "SELECT 1", db.QueryContext{}, nil, false, nil)
+	_, err = environment.streamStatements(t.Context(), nil, instance, nil, nil, nil, run, "SELECT 1", db.QueryContext{}, nil, false, nil)
 	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 }

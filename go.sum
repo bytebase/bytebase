@@ -219,8 +219,8 @@ github.com/bytebase/gh-ost2 v0.0.0-20261120013736-268c77f2c0ca h1:FyAHW8oPmQYDm+
 github.com/bytebase/gh-ost2 v0.0.0-20261120013736-268c77f2c0ca/go.mod h1:5TUCb0AtTtEWhDdHTKeBO8mFytCo31aO5XvF2vHgmP0=
 github.com/bytebase/lsp-protocol v0.0.0-20250324071136-1586d0c10ff0 h1:bJ8NSf2K+pccl5m/wuu97fiYjDwpJH6IzURAq/3XA2U=
 github.com/bytebase/lsp-protocol v0.0.0-20250324071136-1586d0c10ff0/go.mod h1:BEWMfiZtqshdmulKJcIsWb45MUaEvDO4CROcgi8dfFg=
-github.com/bytebase/omni v0.0.0-20261225072513-85d7a82a24c6 h1:8tHTG23tl3z8C3lh0gLyy/aHNmMwTSz83sHcIw8CqsE=
-github.com/bytebase/omni v0.0.0-20261225072513-85d7a82a24c6/go.mod h1:DkZ+JTRT+YeM0jsB97y4ckcUUfALmb9pG5P+ft6z4LU=
+github.com/bytebase/omni v0.0.0-20261225133310-8aa4f5edba9d h1:HqHhLYA8g9xFOVfw9rqNqH6q2m6XWDHNgfXkZGbrA88=
+github.com/bytebase/omni v0.0.0-20261225133310-8aa4f5edba9d/go.mod h1:DkZ+JTRT+YeM0jsB97y4ckcUUfALmb9pG5P+ft6z4LU=
 github.com/caarlos0/env/v11 v11.4.2 h1:fosEVW/SjFBBzATf+buI6vsAfOzXxPrchST/RNzmBWQ=
 github.com/caarlos0/env/v11 v11.4.2/go.mod h1:sH0CUPGS25jkIKlk2q4qs0c+C7y++K7W3crU70JVB/k=
 github.com/cenkalti/backoff/v3 v3.0.0/go.mod h1:cIeZDE3IrqwwJl6VUwCN6trj1oXrTS4rc0ij+ULvLYs=

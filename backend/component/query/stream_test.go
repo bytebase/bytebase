@@ -134,10 +134,9 @@ func runStreamWithMasker(
 		database:        database,
 		driver:          driver,
 		queryContext:    qc,
-		spans:           spans,
+		lineage:         lineage{accesses: SpanAccesses(spans), spans: spans},
 		qm:              qm,
 		docPlan:         docPlan,
-		maskingEnabled:  qm != nil || docPlan != nil,
 		columnMasking:   qm != nil,
 		documentMasking: docPlan != nil,
 		sink:            sink,
@@ -480,9 +479,9 @@ func TestStreamExportDocumentMasking(t *testing.T) {
 
 func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 	t.Parallel()
-	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+	run := execution{spans: func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
 		return nil, nil
-	}
+	}}
 	instance := &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}}
 	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
 
@@ -490,7 +489,7 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 		t.Parallel()
 		_, err := (Env{}).streamStatements(
 			context.Background(), nil, instance, database, blockingQueryDriver{},
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT 1"}}, resolve,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT 1"}}, run,
 			"SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Millisecond)},
 			nil, false, &capturingSink{},
 		)
@@ -505,7 +504,7 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 		defer cancel()
 		_, err := (Env{}).streamStatements(
 			ctx, nil, instance, database, blockingQueryDriver{started: cancel},
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT 1"}}, resolve,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT 1"}}, run,
 			"SELECT 1", db.QueryContext{Timeout: durationpb.New(time.Hour)},
 			nil, false, &capturingSink{},
 		)
@@ -525,7 +524,7 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 		}
 		_, err := (Env{}).streamStatements(
 			context.Background(), nil, instance, database, driver,
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, resolve,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, run,
 			"SELECT pg_sleep(5)", db.QueryContext{Timeout: durationpb.New(time.Millisecond)},
 			nil, false, &capturingSink{},
 		)
@@ -550,7 +549,7 @@ func TestStreamExportTimeoutAndCancellation(t *testing.T) {
 		}
 		_, err := (Env{}).streamStatements(
 			ctx, nil, instance, database, driver,
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, resolve,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT pg_sleep(5)"}}, run,
 			"SELECT pg_sleep(5)", db.QueryContext{Timeout: durationpb.New(time.Hour)},
 			nil, false, &capturingSink{},
 		)
@@ -604,17 +603,16 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		spans, err := resolve(context.Background(), false)
 		require.NoError(t, err)
 		stream := &exportResultStream{
-			ctx:            context.Background(),
-			instance:       instanceOn(storepb.Engine_POSTGRES),
-			database:       &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
-			driver:         driver,
-			queryContext:   db.QueryContext{MaskingEnabled: true},
-			resolveSpans:   resolve,
-			spans:          spans,
-			qm:             qm,
-			maskingEnabled: true,
-			columnMasking:  true,
-			sink:           sink,
+			ctx:           context.Background(),
+			instance:      instanceOn(storepb.Engine_POSTGRES),
+			database:      &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
+			driver:        driver,
+			queryContext:  db.QueryContext{MaskingEnabled: true},
+			run:           execution{spans: resolve},
+			lineage:       lineage{accesses: SpanAccesses(spans), spans: spans},
+			qm:            qm,
+			columnMasking: true,
+			sink:          sink,
 			syncDBs: func(_ context.Context, names map[string]bool) error {
 				for name := range names {
 					syncedDBs = append(syncedDBs, name)
@@ -668,17 +666,16 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		spans, err := resolve(context.Background(), false)
 		require.NoError(t, err)
 		stream := &exportResultStream{
-			ctx:            context.Background(),
-			instance:       instanceOn(storepb.Engine_POSTGRES),
-			database:       &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
-			driver:         driver,
-			queryContext:   db.QueryContext{MaskingEnabled: true},
-			resolveSpans:   resolve,
-			spans:          spans,
-			qm:             qm,
-			maskingEnabled: true,
-			columnMasking:  true,
-			sink:           sink,
+			ctx:           context.Background(),
+			instance:      instanceOn(storepb.Engine_POSTGRES),
+			database:      &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
+			driver:        driver,
+			queryContext:  db.QueryContext{MaskingEnabled: true},
+			run:           execution{spans: resolve},
+			lineage:       lineage{accesses: SpanAccesses(spans), spans: spans},
+			qm:            qm,
+			columnMasking: true,
+			sink:          sink,
 			syncDBs: func(_ context.Context, names map[string]bool) error {
 				for name := range names {
 					syncedDBs = append(syncedDBs, name)
@@ -710,16 +707,15 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		}
 		sink := &capturingSink{}
 		stream := &exportResultStream{
-			ctx:            context.Background(),
-			instance:       instanceOn(storepb.Engine_POSTGRES),
-			database:       &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
-			driver:         driver,
-			queryContext:   db.QueryContext{MaskingEnabled: true},
-			spans:          spans,
-			qm:             qm,
-			maskingEnabled: true,
-			columnMasking:  true,
-			sink:           sink,
+			ctx:           context.Background(),
+			instance:      instanceOn(storepb.Engine_POSTGRES),
+			database:      &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "reporting", ProjectID: "proj-1"},
+			driver:        driver,
+			queryContext:  db.QueryContext{MaskingEnabled: true},
+			lineage:       lineage{accesses: SpanAccesses(spans), spans: spans},
+			qm:            qm,
+			columnMasking: true,
+			sink:          sink,
 			syncDBs: func(context.Context, map[string]bool) error {
 				syncCalled = true
 				return nil
@@ -736,9 +732,9 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 
 func TestStreamExportCancelsQueryContextOnCallbackAbort(t *testing.T) {
 	t.Parallel()
-	resolve := func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
+	run := execution{spans: func(context.Context, bool) ([]*omnianalysis.ResolvedSpan, error) {
 		return nil, nil
-	}
+	}}
 	instance := &store.InstanceMessage{ResourceID: "inst-1", Metadata: &storepb.Instance{Engine: storepb.Engine_COCKROACHDB}}
 	database := &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
 
@@ -778,7 +774,7 @@ func TestStreamExportCancelsQueryContextOnCallbackAbort(t *testing.T) {
 			sink := &capturingSink{rowErr: export.ErrExportLimitExceeded}
 			_, err := (Env{}).streamStatements(
 				context.Background(), nil, instance, database, driver,
-				[]omnianalysis.QuerySpanStatement{{Text: "SELECT id FROM big_table"}}, resolve,
+				[]omnianalysis.QuerySpanStatement{{Text: "SELECT id FROM big_table"}}, run,
 				"SELECT id FROM big_table", db.QueryContext{Timeout: tc.timeout},
 				nil, false, sink,
 			)
@@ -875,7 +871,7 @@ func TestStreamExportDiscardsPartialRowsOnMidStreamResultEndError(t *testing.T) 
 		sink := &capturingSink{}
 		_, err := (Env{}).streamStatements(
 			context.Background(), nil, instance, database, driver,
-			[]omnianalysis.QuerySpanStatement{{Text: "SELECT id, ssn FROM users"}}, resolve,
+			[]omnianalysis.QuerySpanStatement{{Text: "SELECT id, ssn FROM users"}}, execution{spans: resolve},
 			"SELECT id, ssn FROM users", db.QueryContext{Timeout: durationpb.New(time.Hour)},
 			nil, false, sink,
 		)

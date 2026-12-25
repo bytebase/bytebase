@@ -95,12 +95,41 @@ func GetQuerySpan(ctx context.Context, engine storepb.Engine, request omnianalys
 	if !ok || len(statements) == 0 {
 		return nil, nil
 	}
-	positioned := make([]omnianalysis.QuerySpanStatement, 0, len(statements))
-	for _, s := range statements {
-		positioned = append(positioned, omnianalysis.QuerySpanStatement{Text: s.Text, Start: cmp.Or(s.Start, omnianalysis.Position{Line: 1, Column: 1})})
+	return resolver.QuerySpans(ctx, readOncePerScript(request), positioned(statements))
+}
+
+// ResolvesAccess reports whether engine tells what a statement accesses apart
+// from where its columns come from. On any other engine only a statement's
+// span states its access.
+func ResolvesAccess(engine storepb.Engine) bool {
+	return has[omnianalysis.AccessResolver](engine)
+}
+
+// GetStatementAccesses resolves what each statement accesses, in order, on an
+// engine ResolvesAccess holds for. It succeeds where GetQuerySpan cannot tell
+// where a statement's columns come from.
+func GetStatementAccesses(ctx context.Context, engine storepb.Engine, request omnianalysis.QuerySpanRequest, statements []omnianalysis.QuerySpanStatement) ([]*omnianalysis.StatementAccess, error) {
+	resolver, ok := Capability[omnianalysis.AccessResolver](engine)
+	if !ok {
+		return nil, notSupportedError(engine, "")
 	}
+	if len(statements) == 0 {
+		return nil, nil
+	}
+	return resolver.Accesses(ctx, readOncePerScript(request), positioned(statements))
+}
+
+func positioned(statements []omnianalysis.QuerySpanStatement) []omnianalysis.QuerySpanStatement {
+	result := make([]omnianalysis.QuerySpanStatement, 0, len(statements))
+	for _, s := range statements {
+		result = append(result, omnianalysis.QuerySpanStatement{Text: s.Text, Start: cmp.Or(s.Start, omnianalysis.Position{Line: 1, Column: 1})})
+	}
+	return result
+}
+
+// readOncePerScript makes the request's catalog read each database once.
+func readOncePerScript(request omnianalysis.QuerySpanRequest) omnianalysis.QuerySpanRequest {
 	if get := request.Catalog.GetDatabase; get != nil {
-		// Each database is read once per script.
 		databases := map[string]*omnianalysis.Database{}
 		request.Catalog.GetDatabase = func(ctx context.Context, name string) (*omnianalysis.Database, error) {
 			if database, ok := databases[name]; ok {
@@ -114,7 +143,7 @@ func GetQuerySpan(ctx context.Context, engine storepb.Engine, request omnianalys
 			return database, nil
 		}
 	}
-	return resolver.QuerySpans(ctx, request, positioned)
+	return request
 }
 
 // ValidateSQLForEditor reports whether the script can run in read-only mode
