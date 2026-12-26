@@ -37,7 +37,7 @@ test("text fields keep one continuous focus edge across pointer and keyboard inp
     await field.click();
     await expect(field).toBeFocused();
     await expect(field).toHaveCSS("outline-color", "rgba(0, 0, 0, 0)");
-    await field.press("Control+a");
+    await field.press("ControlOrMeta+a");
     await expect(field).toHaveCSS("outline-color", "rgba(0, 0, 0, 0)");
 
     await field.press("Shift+Tab");
