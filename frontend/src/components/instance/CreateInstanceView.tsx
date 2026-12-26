@@ -303,7 +303,7 @@ function CreateInstanceFormInner({
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
           <ResponsiveFormLayout
             density="compact"
-            className="mx-auto flex w-full max-w-page-instance flex-col gap-y-4 px-page py-4"
+            className="mx-auto flex w-full max-w-5xl flex-col gap-y-4 px-page py-4"
           >
             {canPrepareSampleProjectInstance && !hideNeonEntryHeader && (
               <Alert
@@ -416,12 +416,12 @@ function CreateInstanceFormInner({
         <div ref={actionsRef} className="max-w-full shrink-0">
           <div
             ref={setActionBarSlot}
-            className="relative mx-auto w-full max-w-page-instance"
+            className="relative mx-auto w-full max-w-5xl"
           />
           <div ref={setFooterSlot} />
           {!showNeonImport && (
             <InstanceFormButtons
-              contentClassName="mx-auto w-full max-w-page-instance"
+              contentClassName="mx-auto w-full max-w-5xl"
               onCreated={onCreated}
               onAskAgent={handleAskAgent}
             />

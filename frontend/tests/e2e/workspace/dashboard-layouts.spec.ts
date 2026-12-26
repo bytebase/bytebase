@@ -169,19 +169,40 @@ for (const width of [390, 1440]) {
       ).toBeCloseTo(16, 0);
     });
 
-    test("Add instance fields and pinned actions share the same edges", async ({
+    test("Add instance keeps the engine grid readable and aligns fields with actions", async ({
       page,
     }) => {
       await page.goto(loadTestEnv().baseURL + "/instances/new");
-      const body = page
-        .locator("#bb-layout-main .overflow-auto > .max-w-page-instance")
-        .first();
+      const engines = page.getByRole("radiogroup", { name: "Engine" });
+      const body = page.locator("#bb-layout-main .overflow-auto > div").filter({
+        has: engines,
+      });
       const actions = page.locator(
         '[data-slot="sticky-action-footer-content"]'
       );
       await expect(actions).toBeInViewport({ ratio: 1 });
+      const longLabel = engines.getByText("OceanBase (MySQL)", { exact: true });
+      await expect(longLabel).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const firstRow = await engines
+        .getByRole("radio")
+        .evaluateAll((radios) => {
+          const top = radios[0].getBoundingClientRect().top;
+          return radios.filter(
+            (radio) => radio.getBoundingClientRect().top === top
+          ).length;
+        });
+      expect(firstRow).toBe(width === 390 ? 1 : 3);
+      expect(
+        await longLabel.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        })
+      ).toBe(1);
       const form = await edges(body);
-      expect(form.width).toBe(width === 390 ? 358 : 1120);
+      expect(form.width).toBe(width === 390 ? 358 : 976);
+      if (width === 390) expect(form.left).toBe(16);
       await expect.poll(() => edges(actions)).toEqual(form);
     });
 

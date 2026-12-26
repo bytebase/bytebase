@@ -842,9 +842,11 @@ inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dia
   the pager. Keep table scrolling local and center loading, empty and retry states
   in the visible scroll area. Align plan metadata and phases with the sticky title,
   keeping phase markers inside that boundary.
-- **Forms.** Add instance uses up to 1120px of content, excluding page insets.
-  Center the form and actions in the same available width, accounting for the
-  form scrollbar. Do not add parent gaps between already padded settings sections.
+- **Forms.** Center the Add instance form and actions in the same `max-w-5xl`
+  wrapper width (1024px including insets), accounting for the form scrollbar.
+  At 1440px, verify three engine columns with single-line English labels. At
+  390px, verify one column and a shared 16px inset for fields and actions.
+  Do not add parent gaps between already padded settings sections.
 - **Scrolling.** Preserve the dashboard main scroller, scroll restoration and
   independent form or split-pane scrolling. Measure wrapped sticky headers and
   footers rather than subtracting a fixed height from the viewport.

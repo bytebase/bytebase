@@ -863,11 +863,12 @@ Issues has 1184px with the 208px sidebar and 1392px without it. At 390px it has 
 | My Issues and project Issues | Let long titles and status information use the pane. Align filters, rows and pagination without a second inset. |
 | Plan and deployment details | Keep the full width for SQL, tasks and file comparisons. Align the sticky title, metadata and phase area. Narrow the marker gutter on phones. |
 | Operational tables | Scroll wide columns locally. Center loading, empty and retry feedback in the visible area, even after horizontal scrolling. Leave one 16px gap above the pager. |
-| Add instance | Center up to 1120px of usable form width, excluding insets. This fits more engines per row without stretching fields across an ultrawide display. |
+| Add instance | Center the form and actions in the same 1024px maximum width, including insets. At 1440px, 976px of content leaves room for three engine choices per row without wrapping longer names such as OceanBase (MySQL). |
 
-Add instance keeps its own form scroller. Account for the same scrollbar space in the
-form and action row, including when help is open. At 390px the first field and Cancel
-both start at x=16. The form should not introduce a second page scrollbar.
+Add instance keeps its own form scroller. Let the grid use fewer columns as the
+available space shrinks. Account for the same scrollbar space in the form and action
+row, including when help is open. At 390px, show one engine per row and align the
+first field and Cancel at x=16. Do not introduce a second page scrollbar.
 
 ### Settings and save recovery
 

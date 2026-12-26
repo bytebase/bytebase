@@ -1693,7 +1693,7 @@ export function InstanceFormBody({
   );
   if (engineOnly) {
     return (
-      <FormFieldGroup density="compact" className="w-full">
+      <FormFieldGroup density="compact" className="w-full max-w-5xl">
         {engineSelection}
       </FormFieldGroup>
     );
@@ -1707,7 +1707,7 @@ export function InstanceFormBody({
         ...(!basicInfo.title.trim() ? { title: "required" } : {}),
       }}
     >
-      <div className={cn("flex w-full flex-col", !isCreating && "max-w-5xl")}>
+      <div className="w-full max-w-5xl flex flex-col">
         {/* Basic Info Card */}
         <FormSection layout="stacked" title={t("instance.section.basic-info")}>
           <div className="flex flex-col gap-4">

@@ -2,11 +2,6 @@
 @import "@fontsource-variable/zalando-sans";
 @import "@fontsource-variable/roboto-mono";
 
-/* The form limit excludes both page insets. */
-@theme inline {
-  --container-page-instance: calc(1120px + 2 * var(--page-inset));
-}
-
 @utility px-page {
   padding-inline: var(--page-inset);
 }
