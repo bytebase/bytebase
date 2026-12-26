@@ -597,8 +597,10 @@ for spacing and accessible labels.
 
 Use [Input](../../frontend/src/components/ui/input.tsx) for one line and
 [Textarea](../../frontend/src/components/ui/textarea.tsx) when line breaks matter.
-Keep the existing field shape, type and focus treatment. The same state should mean the
-same thing across both controls.
+Use one continuous focus edge for both controls. Pointer focus has a 1px border
+and a subtle 2px halo. Keyboard navigation adds 1px directly against the border,
+without a gap or layout shift. Editing shortcuts such as paste don't change the
+focus treatment. In a composite field, only the outer frame highlights when typing.
 
 **Can I edit this value?** An editable field uses the form surface. A read-only value
 has a subtle fill but keeps its full text contrast. People can still focus it and copy
