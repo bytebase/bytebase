@@ -233,8 +233,9 @@ Use semantic utilities backed by CSS custom properties:
 - Use `field-focus` for input-like controls and picker triggers. Strengthen
   the 1px `control-outline` border on hover. Focus uses the theme's
   `indicator` for the border and a 2px halo at 15% opacity. Keyboard navigation
-  adds a separate 1px outline with a 2px offset. Invalid fields use the
-  error color instead.
+  adds a 1px outline flush against the border (zero offset) so the two
+  form a single continuous edge. Editing shortcuts such as Cmd/Ctrl+A
+  MUST NOT switch focus mode. Invalid fields use the error color instead.
 - For composite inputs, apply `field-group` to the visible frame. Show one
   indicator when editing, not a second ring inside it. Give embedded actions
   their own keyboard indicator. Don't apply the field recipe to action
