@@ -125,7 +125,7 @@ spec:
             value: postgres://{{ $externalPgUsername }}:$(PG_PASSWORD)@{{ $externalPgHost }}:{{ $externalPgPort }}/{{ $externalPgDatabase }}
           {{- else }}
           - name: PG_URL
-            value: {{ printf "postgres://%s:%v@%s:%v/%s" $externalPgUsername $externalPgPassword $externalPgHost $externalPgPort $externalPgDatabase | quote }}
+            value: {{ printf "postgres://%v:%v@%v:%v/%v" $externalPgUsername $externalPgPassword $externalPgHost $externalPgPort $externalPgDatabase | quote }}
           {{- end }}
           {{- end }}
           command:
