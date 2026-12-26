@@ -113,6 +113,7 @@ export const AnnouncementSection = forwardRef<
 
   const update = useCallback(async () => {
     await useAppStore.getState().updateWorkspaceProfile({
+      report: { byCaller: true },
       payload: {
         announcement: create(AnnouncementSchema, {
           text: state.text,

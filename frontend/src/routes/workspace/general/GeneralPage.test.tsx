@@ -1,3 +1,5 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { fireEvent, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,11 +13,13 @@ const mocks = vi.hoisted(() => ({
   ha: false,
   isSaaSMode: false,
   dirty: new Set<string>(),
+  failures: new Map<string, Error>(),
+  attempts: vi.fn(),
   pushNotification: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, args?: { title?: string }) => args?.title ? key + ":" + args.title : key }),
 }));
 
 vi.mock("@/components/PermissionGuard", () => ({
@@ -29,7 +33,7 @@ vi.mock("@/components/WorkspacePageLayout", () => ({
 }));
 
 vi.mock("@/components/ui/sticky-action-footer", () => ({
-  StickyActionFooter: ({ right }: { right: ReactNode }) => <div>{right}</div>,
+  StickyActionFooter: ({ left, right }: { left: ReactNode; right: ReactNode }) => <div>{left}{right}</div>,
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
@@ -58,8 +62,10 @@ const section = vi.hoisted(() => async (name: string) => {
     function Section({ onDirtyChange }, ref) {
       useImperativeHandle(ref, () => ({
         isDirty: () => mocks.dirty.has(name),
-        revert: () => {},
+        revert: () => mocks.dirty.delete(name),
         update: async () => {
+          mocks.attempts(name);
+          if (mocks.failures.has(name)) throw mocks.failures.get(name);
           mocks.dirty.delete(name);
           // Saving re-renders the page, as the store update does in the app.
           onDirtyChange?.();
@@ -134,11 +140,53 @@ const save = async () => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.dirty.clear();
+  mocks.failures.clear();
   mocks.isSaaSMode = false;
   ({ GeneralPage } = await import("./GeneralPage"));
 });
 
 describe("GeneralPage", () => {
+  test("one inline alert names the unsaved sections and retry only saves those sections", async () => {
+    mocks.ha = true;
+    for (const name of ["general", "branding", "log"]) mocks.dirty.add(name);
+    mocks.failures.set("general", new ConnectError("invalid", Code.InvalidArgument));
+    mocks.failures.set("branding", new ConnectError("timeout", Code.DeadlineExceeded));
+    const view = render(<GeneralPage />);
+    fireEvent.click(view.getByText("common.update"));
+    const alert = await view.findByRole("alert");
+    expect(alert).toHaveTextContent("config-partly-updated");
+    expect(alert).toHaveTextContent("failed-to-update-setting:common.general");
+    expect(alert).toHaveTextContent("save-unconfirmed:settings.general.workspace.branding");
+    expect(alert).toHaveTextContent("log-replica-restart");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.dirty).toEqual(new Set(["general", "branding"]));
+    mocks.failures.clear();
+    mocks.attempts.mockClear();
+    fireEvent.click(view.getByText("common.update"));
+    await vi.waitFor(() => expect(mocks.pushNotification).toHaveBeenCalledOnce());
+    expect(mocks.attempts.mock.calls).toEqual([["general"], ["branding"]]);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.queryByText("common.update")).toBeNull();
+    view.unmount();
+  });
+
+  test("an uncertain save keeps the draft and stays visible until Cancel without retrying", async () => {
+    mocks.dirty.add("general");
+    mocks.failures.set("general", new ConnectError("timeout", Code.Unavailable));
+    const view = render(<GeneralPage />);
+    fireEvent.click(view.getByText("common.update"));
+    const alert = await view.findByRole("alert");
+    expect(alert).toHaveTextContent("save-unconfirmed:common.general");
+    expect(alert).not.toHaveTextContent("failed-to-update-setting");
+    expect(within(alert).queryByRole("button")).toBeNull();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    expect(mocks.dirty.has("general")).toBe(true);
+    fireEvent.click(view.getByText("common.cancel"));
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.queryByText("common.update")).toBeNull();
+    expect(mocks.attempts).toHaveBeenCalledOnce();
+    view.unmount();
+  });
   test.each([
     { isSaaSMode: false, shown: true },
     { isSaaSMode: true, shown: false },

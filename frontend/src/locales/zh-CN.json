@@ -2075,6 +2075,7 @@
     "keytab-resupply-required": "该数据源现在连接到新的目标地址。请重新上传 keytab，以确认您仍持有它。",
     "keytab-upload-placeholder": "点击或拖拽 .keytab 文件到此处",
     "keytab-write-only": "Keytab 仅写入。上传新文件以替换现有 keytab。",
+    "load-failed": "无法加载实例。",
     "master-name": "主节点名称",
     "master-password": "主节点密码",
     "master-username": "主节点用户名",
@@ -4234,6 +4235,7 @@
           "description": "启用之后，没有配置双重认证的用户将被强制要求进行配置操作。",
           "enable": "要求所有用户配置双重认证"
         },
+        "save-unconfirmed": "无法确认对“{{title}}”的更改是否已保存。请先检查已保存的设置，再重试。",
         "security": "安全",
         "select-logo": "选择",
         "sql-editor-theme": {

@@ -59,7 +59,12 @@ import { colorToHex, hexToColor } from "@/utils";
 import { formatAbsoluteDateTime } from "@/utils/datetime";
 import { emptyDatabaseCache } from "./database";
 import { emptyInstanceCache } from "./instance";
-import type { AppSliceCreator, AppStoreState, WorkspaceSlice } from "./types";
+import type {
+  AppSliceCreator,
+  AppStoreState,
+  ErrorReport,
+  WorkspaceSlice,
+} from "./types";
 import { callOptions } from "./utils";
 
 let workspaceSwitchListenerRegistered = false;
@@ -233,14 +238,14 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
   // Both reads must wait for the accepted license and its counts to publish
   // together. A queued read must never follow the user into another workspace.
   const afterLicenseUpload =
-    <T>(read: () => Promise<T>) =>
-    async () => {
+    <T, Args extends unknown[]>(read: (...args: Args) => Promise<T>) =>
+    async (...args: Args) => {
       const { workspaceRevision } = get();
       while (publishingLicense) {
         await publishingLicense;
         if (workspaceRevision !== get().workspaceRevision) return undefined;
       }
-      return read();
+      return read(...args);
     };
 
   const readSubscription = () =>
@@ -253,8 +258,11 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       )
       .catch(() => undefined);
 
-  const refreshServerInfo = afterLicenseUpload(async () => {
-    const request = actuatorServiceClientConnect.getActuatorInfo({});
+  const refreshServerInfo = afterLicenseUpload(async (report?: ErrorReport) => {
+    const request = actuatorServiceClientConnect.getActuatorInfo(
+      {},
+      callOptions(report)
+    );
     set({ serverInfoRequest: request });
     try {
       const info = await request;
@@ -407,7 +415,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
       }
     },
 
-    loadWorkspaceProfile: async (force = false) => {
+    loadWorkspaceProfile: async (force = false, report) => {
       const existing = get().workspaceProfile;
       if (!force && existing) return existing;
       const pending = get().workspaceProfileRequest;
@@ -419,7 +427,8 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         .getSetting(
           createProto(GetSettingRequestSchema, {
             name: workspaceProfileSettingName,
-          })
+          }),
+          callOptions(report)
         )
         .then((setting) => {
           if (get().workspaceProfileRequest !== request) {
@@ -514,6 +523,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     },
 
     upsertSetting: async ({
+      report,
       name,
       value,
       validateOnly = false,
@@ -528,7 +538,8 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
           validateOnly,
           allowMissing: true,
           updateMask,
-        })
+        }),
+        callOptions(report)
       );
       get().setSettingByName(response);
       const settingValue = response.value?.value;
@@ -795,13 +806,14 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         .classification()
         .find((config) => config.id === classificationId),
 
-    updateWorkspaceProfile: async ({ payload, updateMask }) => {
+    updateWorkspaceProfile: async ({ payload, updateMask, report }) => {
       const base =
         get().workspaceProfile ??
         createProto(WorkspaceProfileSettingSchema, {});
       const profile = { ...base, ...payload };
       await get().upsertSetting({
         name: Setting_SettingName.WORKSPACE_PROFILE,
+        report,
         value: createProto(SettingValueSchema, {
           value: { case: "workspaceProfile", value: profile },
         }),
@@ -814,7 +826,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         ),
       });
       // Refresh the latest server info.
-      await get().fetchServerInfo();
+      await get().fetchServerInfo(report);
     },
 
     fetchEnvironments: async (force = false) => {

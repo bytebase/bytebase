@@ -263,7 +263,7 @@ export function NeonImportStep({
   })();
 
   return (
-    <div className="flex w-full max-w-5xl flex-col gap-4">
+    <div className="flex w-full flex-col gap-4">
       <h1
         data-step-heading
         tabIndex={-1}

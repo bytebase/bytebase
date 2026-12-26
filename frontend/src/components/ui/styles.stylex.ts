@@ -250,10 +250,11 @@ export function controlTextStyle(size: ControlSize) {
 
 export const pageStyles = stylex.create({
   padding: {
-    paddingInline: 16,
-    "@media (min-width: 1024px)": {
-      paddingInline: 24,
-    },
+    paddingInline: "var(--page-inset)",
+  },
+  paddedSections: {
+    paddingBlock: 0,
+    rowGap: 0,
   },
   toolbar: {
     alignItems: "center",

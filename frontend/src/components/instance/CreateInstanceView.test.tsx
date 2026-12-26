@@ -315,11 +315,11 @@ describe("CreateInstanceView", () => {
     const scroller = container
       .querySelector("[data-testid='instance-form-body']")
       ?.closest(".overflow-auto");
-    expect(scroller).toHaveClass("scrollbar-gutter-stable");
+    expect(scroller).not.toHaveClass("scrollbar-gutter-stable");
     expect(scroller?.firstElementChild).toHaveClass("mx-auto");
-    expect(scroller?.firstElementChild).toHaveClass("max-w-5xl");
-    expect(scroller?.firstElementChild).toHaveClass("px-4");
-    expect(scroller?.firstElementChild).toHaveClass("sm:px-6");
+    expect(scroller?.firstElementChild).toHaveClass("max-w-page-instance");
+    expect(scroller?.firstElementChild).toHaveClass("px-page");
+    expect(scroller?.firstElementChild).not.toHaveClass("sm:px-6");
 
     const buttons = container.querySelector(
       "[data-testid='instance-form-buttons']"
@@ -328,7 +328,7 @@ describe("CreateInstanceView", () => {
     expect(buttons).not.toHaveClass("sm:px-6");
     expect(buttons).toHaveAttribute(
       "data-content-class",
-      "mx-auto w-full max-w-5xl"
+      "mx-auto w-full max-w-page-instance"
     );
 
     act(() => {
@@ -845,20 +845,20 @@ test("collapses the engine, hosting, and method controls after Connect", () => {
   const scroller = view.container.querySelector(
     ".overflow-auto"
   ) as HTMLElement;
-  expect(scroller.firstElementChild).toHaveClass("mx-auto", "max-w-5xl");
+  expect(scroller.firstElementChild).toHaveClass("mx-auto", "max-w-page-instance");
   const engine = view.getAllByTestId("instance-form-body")[0];
   expect(engine).toBeVisible();
   expect(
     view.getByRole("radiogroup", { name: "instance.neon.method.title" })
   ).toBeVisible();
   fireEvent.click(view.getByText("mock discovered"));
-  expect(scroller.firstElementChild).toHaveClass("mx-auto", "max-w-5xl");
+  expect(scroller.firstElementChild).toHaveClass("mx-auto", "max-w-page-instance");
   expect(engine).not.toBeVisible();
   expect(
     view.queryByRole("radiogroup", { name: "instance.neon.method.title" })
   ).toBeNull();
   fireEvent.click(view.getByText("mock back to connect"));
-  expect(scroller.firstElementChild).toHaveClass("mx-auto", "max-w-5xl");
+  expect(scroller.firstElementChild).toHaveClass("mx-auto", "max-w-page-instance");
   expect(engine).toBeVisible();
   expect(
     view.getByRole("radiogroup", { name: "instance.neon.method.title" })

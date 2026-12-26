@@ -891,21 +891,21 @@ test("Back preserves selections and settings", async () => {
   mount();
   expect(
     document.querySelector('[data-slot="sticky-action-footer-content"]')
-  ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
+  ).toHaveClass("mx-auto", "w-full", "max-w-page-instance");
   await connect();
   selectAll();
   expect(
     document.querySelector('[data-slot="sticky-action-footer-content"]')
-  ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
+  ).toHaveClass("mx-auto", "w-full", "max-w-page-instance");
   fireEvent.click(button(/select.configure.*"count":2/));
   expect(
     document.querySelector('[data-slot="sticky-action-footer-content"]')
-  ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
+  ).toHaveClass("mx-auto", "w-full", "max-w-page-instance");
   fireEvent.click(button("common.back"));
   fireEvent.click(button("common.back"));
   expect(
     document.querySelector('[data-slot="sticky-action-footer-content"]')
-  ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
+  ).toHaveClass("mx-auto", "w-full", "max-w-page-instance");
   expect(screen.getByLabelText("instance.neon.connect.api-key")).toHaveValue(
     "napi_example"
   );
@@ -931,7 +931,7 @@ test("portals Step 0 StickyActionFooter into footerContainer when provided", () 
     ).toBeNull();
     expect(
       footerSlot.querySelector('[data-slot="sticky-action-footer-content"]')
-    ).toHaveClass("mx-auto", "w-full", "max-w-5xl");
+    ).toHaveClass("mx-auto", "w-full", "max-w-page-instance");
     expect(
       within(footerSlot).getByRole("button", { name: "common.cancel" })
     ).toBeVisible();

@@ -2075,6 +2075,7 @@
     "keytab-resupply-required": "このデータソースの接続先が変わりました。keytab を再アップロードして、引き続き保持していることを確認してください。",
     "keytab-upload-placeholder": ".keytab ファイルをクリックまたはドラッグしてください",
     "keytab-write-only": "キータブは書き込み専用です。新しいファイルをアップロードすると既存のものを置き換えます。",
+    "load-failed": "インスタンスを読み込めませんでした。",
     "master-name": "マスター名",
     "master-password": "マスターパスワード",
     "master-username": "マスターユーザー名",
@@ -4234,6 +4235,7 @@
           "description": "有効にすると、2 要素認証が設定されていないユーザーは強制的に設定されます。",
           "enable": "すべてのユーザーに 2 要素認証の設定を要求する"
         },
+        "save-unconfirmed": "「{{title}}」の変更を確認できませんでした。再試行する前に保存済みの設定を確認してください。",
         "security": "セキュリティ",
         "select-logo": "選ぶ",
         "sql-editor-theme": {

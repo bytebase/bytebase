@@ -36,18 +36,21 @@ const styles = stylex.create({
 type WorkspacePageLayoutProps = ComponentProps<"div"> & {
   allowHorizontalOverflow?: boolean;
   padding?: "page" | "flush";
+  paddedSections?: boolean;
 };
 
 function WorkspacePageLayout({
   className,
   allowHorizontalOverflow = false,
   padding = "page",
+  paddedSections = false,
   ref,
   style,
   ...props
 }: WorkspacePageLayoutProps) {
   const stylexProps = stylex.props(
     styles.root,
+    paddedSections && pageStyles.paddedSections,
     padding === "page" && pageStyles.padding,
     allowHorizontalOverflow && styles.horizontalOverflow
   );
@@ -109,12 +112,13 @@ function WorkspacePageContent({
 }
 
 function WorkspacePageFooter({
+  nested = true,
   className,
   ref,
   style,
   ...props
-}: ComponentProps<"div">) {
-  const stylexProps = stylex.props(styles.footer);
+}: ComponentProps<"div"> & { nested?: boolean }) {
+  const stylexProps = stylex.props(nested && styles.footer);
   return (
     <div
       ref={ref}

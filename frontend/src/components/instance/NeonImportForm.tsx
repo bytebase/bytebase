@@ -74,7 +74,7 @@ import {
 } from "./neon-import";
 
 const PAGE_SIZE = 50;
-const FOOTER_CONTENT_CLASS = "mx-auto w-full max-w-5xl";
+const FOOTER_CONTENT_CLASS = "mx-auto w-full max-w-page-instance";
 
 type Step = 0 | 1 | 2 | 3;
 type Confirm =

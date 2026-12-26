@@ -636,7 +636,7 @@ export function PlanDetailHeader() {
   }
 
   return (
-    <div className="px-2 py-2 sm:px-4">
+    <div className="px-page py-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 basis-full flex-1 items-center gap-x-2 sm:basis-auto">
           {/* Terminal status (Closed / Deployed) sits at the far left, before

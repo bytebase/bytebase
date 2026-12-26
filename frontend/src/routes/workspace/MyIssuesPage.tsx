@@ -187,7 +187,7 @@ export function MyIssuesPage() {
           showProject
         />
         {paged.dataList.length > 0 && (
-          <WorkspacePageFooter className="px-2">
+          <WorkspacePageFooter>
             <PagedTableFooter
               pageSize={paged.pageSize}
               pageSizeOptions={paged.pageSizeOptions}

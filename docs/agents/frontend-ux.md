@@ -829,6 +829,39 @@ solely because that content appears inside a button.
   ordering and alignment. Table, comment, and section-header actions keep their
   contextual placement.
 
+## Dashboard Layouts
+
+Apply the [dashboard layout design](../design/product-ui-redesign.md#dashboard-layouts)
+inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dialogs or sheets.
+
+- **Width.** Use the remaining pane after sidebars, panels and scrollbars. Apply
+  [page insets](#spacing) once. At 768-1023px the desktop sidebar and 16px insets
+  coexist. Home, Issues, plans, deployments, split views and operational tables
+  MUST NOT inherit a reading-column maximum. Preserve the existing Home layouts.
+- **Alignment.** Align filters, rows and pagination. Use a single 16px gap before
+  the pager. Keep table scrolling local and center loading, empty and retry states
+  in the visible scroll area. Align plan metadata and phases with the sticky title,
+  keeping phase markers inside that boundary.
+- **Forms.** Add instance uses up to 1120px of content, excluding page insets.
+  Center the form and actions in the same available width, accounting for the
+  form scrollbar. Do not add parent gaps between already padded settings sections.
+- **Scrolling.** Preserve the dashboard main scroller, scroll restoration and
+  independent form or split-pane scrolling. Measure wrapped sticky headers and
+  footers rather than subtracting a fixed height from the viewport.
+- **Saving.** Leave the draft and actions available after a failed settings save.
+  Show one [recovery alert](#alerts-and-recovery-messages) above the actions.
+  Identify failed sections separately from unconfirmed writes. Never automatically
+  retry a write or duplicate its alert in a toast. On short screens let long
+  feedback scroll while the last field, its error and actions remain reachable.
+
+**Acceptance checks.** Verify 320px, 390px, both sides of 768px and 1024px, 1440px,
+wide desktops, short screens, 200% zoom and long translations. Check both sidebar
+states and Back navigation with filters and scroll on both Issues routes. Exercise
+table states after horizontal scrolling and keyboard access during edits, invalid
+input, navigation cancellation, saving, failure and success. Use matching data for
+before/after comparisons. Show the affected region; verify unchanged layouts with
+tests instead of presenting them as redesigns.
+
 ## Choosing A Workflow Surface
 
 | Need | Surface |

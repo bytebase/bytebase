@@ -327,6 +327,7 @@ export const SQLEditorSection = forwardRef<
     // Update query timeout if changed
     if (init.maxQueryTimeInSeconds !== maxQueryTimeInSeconds) {
       await useAppStore.getState().updateWorkspaceProfile({
+        report: { byCaller: true },
         payload: {
           queryTimeout: create(DurationSchema, {
             seconds: BigInt(maxQueryTimeInSeconds),
@@ -341,6 +342,7 @@ export const SQLEditorSection = forwardRef<
     // Update result size if changed
     if (init.maximumResultSize !== maximumResultSize) {
       await useAppStore.getState().updateWorkspaceProfile({
+        report: { byCaller: true },
         payload: {
           sqlResultSize: BigInt(maximumResultSize * 1024 * 1024),
         },
@@ -353,6 +355,7 @@ export const SQLEditorSection = forwardRef<
     // Update policy (toggles + rows)
     if (isPolicyDirty()) {
       await useAppStore.getState().upsertPolicy({
+        report: { byCaller: true },
         parentPath: resource,
         policy: {
           type: PolicyType.DATA_QUERY,
@@ -374,6 +377,7 @@ export const SQLEditorSection = forwardRef<
     // Update SQL Editor theme if changed.
     if (isThemeDirty()) {
       await useAppStore.getState().updateWorkspaceProfile({
+        report: { byCaller: true },
         payload: {
           sqlEditorThemeId: selectedThemeId,
           // `undefined` clears the custom theme when a built-in is selected.

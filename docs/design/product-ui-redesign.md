@@ -1,7 +1,7 @@
 # Product UI redesign
 
 **Status:** Stage 1.1 (frontend colors) implemented. [Stage 2.3 navigation](#7-left-sidebar-and-top-bar-e)
-is a proposal for review, not an implemented change. Stage 2.4 covers page layouts separately.
+is a proposal for review. [Stage 2.4](#dashboard-layouts) covers dashboard page layouts.
 The original design is from 2026-12-13. Code references are to `main` at
 `c90703ebcc`.
 
@@ -14,6 +14,7 @@ and its finish line, so a person or an agent can pick one up without reading the
 - [3. Color (A)](#3-color-a) · [4. Font (B)](#4-font-b) · [5. Size and shape (C)](#5-size-and-shape-c) ·
   [6. Shared components (D)](#6-shared-components-d)
 - [7. Left sidebar and top bar (E)](#7-left-sidebar-and-top-bar-e)
+- [Dashboard layouts (Stage 2.4)](#dashboard-layouts)
 - [8. Pages (F1 to F9)](#8-pages-f1-to-f9)
 - [9. Decisions still open](#9-decisions-still-open)
 - [10. Finish line](#10-finish-line)
@@ -324,9 +325,9 @@ const twMerge = extendTailwindMerge({ extend: { theme: { text: ["compact"] } } }
 
 ### Spacing
 
-No new values. Page padding is 24px at the sides, 8px between controls and 24px between sections.
-List pages are at most 1280px wide, Plan and Deploy 1200px, Add instance 1120px, and the Home column
-768px. Only menus, popovers and dialogs have a shadow.
+Use 16px side insets below 1024px and 24px from 1024px up. Leave 8px between sibling
+controls and 24px between form groups. Apply [page spacing](#dashboard-layouts) once.
+Only menus, popovers and dialogs have a shadow.
 
 **Contract:** in "Controls", the `md` row and every mention of 36px, including the Copy and Agent
 tables. In "Typography", add the 13 / 20 role. In "Borders, Corners", allow `rounded-lg` on dialogs,
@@ -844,6 +845,42 @@ and return. Verify that only an explicit toggle changes the saved choice. Follow
 header, both sidebars, route transitions and keyboard focus in the browser. See section 2 of the
 [pre-PR checklist](../pre-pr-checklist.md).
 
+## Dashboard layouts
+
+Stage 2.4 aligns the content inside the navigation shell. It does not redesign individual
+pages or change the SQL Editor. The shell owns the destination title. Keep resource names
+such as a plan title below the breadcrumb, but don't repeat Home names or the project path.
+
+### Use the available pane
+
+Subtract the sidebar, docked panels and scrollbar before applying the page insets.
+Hiding the sidebar should return its full width to the user. For example, at 1440px,
+Issues has 1184px with the 208px sidebar and 1392px without it. At 390px it has 358px.
+
+| Surface | Layout and rationale |
+| --- | --- |
+| Workspace and Project Home | Keep both fluid and retain the current quick links, section spacing and responsive overview. Review changes to Home content in F5. |
+| My Issues and project Issues | Let long titles and status information use the pane. Align filters, rows and pagination without a second inset. |
+| Plan and deployment details | Keep the full width for SQL, tasks and file comparisons. Align the sticky title, metadata and phase area. Narrow the marker gutter on phones. |
+| Operational tables | Scroll wide columns locally. Center loading, empty and retry feedback in the visible area, even after horizontal scrolling. Leave one 16px gap above the pager. |
+| Add instance | Center up to 1120px of usable form width, excluding insets. This fits more engines per row without stretching fields across an ultrawide display. |
+
+Add instance keeps its own form scroller. Account for the same scrollbar space in the
+form and action row, including when help is open. At 390px the first field and Cancel
+both start at x=16. The form should not introduce a second page scrollbar.
+
+### Settings and save recovery
+
+Padded sections own the spacing around their divider. Don't add a parent gap between
+them. Align Update with the fields and show actions only for pending edits or a save
+in progress. Preserve the draft after a failed save. Show one alert above the actions,
+identify unsaved sections on partial failure, and ask the user to verify uncertain
+outcomes before retrying. Do not cover Update with a second notification.
+
+Allow for wrapped feedback and actions. If the message would crowd out the controls,
+let it scroll with the form. Keep the last field and its error reachable by keyboard.
+See [layout acceptance checks](../agents/frontend-ux.md#dashboard-layouts).
+
 ## 8. Pages (F1 to F9)
 
 ### F1. Issues
@@ -955,7 +992,8 @@ AI is off.
 **Files:** [`LandingPage.tsx`](../../frontend/src/routes/workspace/LandingPage.tsx),
 `ProjectHomePage.tsx`, `LandingAgentComposer.tsx`, `modules/workspace-setup-guide/`.
 
-- One column, 768px. The question box comes first, with three visible suggestions. It holds only the
+- Review the Home column width with the new content in F5, not as a shared layout limit.
+  The question box comes first, with three visible suggestions. It holds only the
   text and Send; `@` picks a project or database, so there is no picker in it.
 - **Needs you** comes next: failed deploys, approvals waiting for me, plans ready to deploy. Then
   **Jump back in** replaces Quick links. On the workspace Home, every row in both lists names its

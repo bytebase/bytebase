@@ -66,8 +66,7 @@ describe("StickyActionFooter", () => {
       stylex.props(stickyActionFooterStyle()).className ?? ""
     );
     expect(footer?.firstElementChild).toBe(content);
-    expect(content?.className).toContain("px-4");
-    expect(content?.className).toContain("sm:px-6");
+    expect(content?.className).toContain("px-(--page-inset)");
     expect(content?.className).toContain(
       stylex.props(stickyActionFooterContentStyle()).className ?? ""
     );
@@ -108,7 +107,7 @@ describe("StickyActionFooter", () => {
     );
 
     expect(content).not.toHaveClass("px-4");
-    expect(content).not.toHaveClass("sm:px-6");
+    expect(content).not.toHaveClass("px-(--page-inset)");
 
     unmount();
   });
