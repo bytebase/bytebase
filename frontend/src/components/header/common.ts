@@ -13,6 +13,7 @@ export const HEADER_LANGUAGE_OPTIONS: HeaderLocaleOption[] = [
   { label: "Español", value: "es-ES" },
   { label: "日本語", value: "ja-JP" },
   { label: "Tiếng việt", value: "vi-VN" },
+  { label: "العربية", value: "ar-SA" },
 ];
 
 export function setAppLocale(lang: string) {
