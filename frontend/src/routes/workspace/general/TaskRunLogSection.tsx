@@ -55,6 +55,7 @@ export const TaskRunLogSection = forwardRef<
 
   const update = useCallback(async () => {
     await useAppStore.getState().updateWorkspaceProfile({
+      report: { byCaller: true },
       payload: { taskRunLogRetentionDays: retentionDays },
       updateMask: create(FieldMaskSchema, {
         paths: ["value.workspace_profile.task_run_log_retention_days"],

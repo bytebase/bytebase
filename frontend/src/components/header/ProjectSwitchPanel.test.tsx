@@ -9,7 +9,7 @@ type PickerProps = {
   excludeDefaultProject?: boolean;
   onSelectProject: (project: Project, event: MouseEvent<HTMLElement>) => void;
   toolbarActions?: ReactNode;
-  scrollAreaClassName?: string;
+  navigation?: boolean;
 };
 
 const project = create(ProjectSchema, {
@@ -71,7 +71,7 @@ beforeEach(() => {
   mocks.route.params.projectId = "current";
   mocks.canCreate = true;
   mocks.pickerProps = undefined;
-  window.open = vi.fn();
+  window.open = vi.fn(() => window);
 });
 
 const view = (props: Partial<Parameters<typeof ProjectSwitchPanel>[0]> = {}) => (
@@ -83,12 +83,12 @@ const view = (props: Partial<Parameters<typeof ProjectSwitchPanel>[0]> = {}) => 
 );
 
 describe("ProjectSwitchPanel", () => {
-  test("passes its route context and overlay scrolling constraint to the shared picker", () => {
+  test("requests the navigation view of the shared picker", () => {
     render(view());
     expect(mocks.pickerProps).toEqual(expect.objectContaining({
       currentProjectName: "projects/current",
       excludeDefaultProject: true,
-      scrollAreaClassName: "-mx-3 max-h-[26rem] overflow-y-auto overflow-x-hidden",
+      navigation:true,
     }));
   });
 
@@ -121,6 +121,15 @@ describe("ProjectSwitchPanel", () => {
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
+  test("does not record a project visit when the browser blocks a new tab", () => {
+    window.open = vi.fn(() => null);
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Choose project" }), { metaKey: true });
+    expect(window.open).toHaveBeenCalledWith("/projects/selected", "_blank");
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
   test("delegates modified selection without generic navigation or recording", () => {
     const select = vi.fn();
     render(view({ onSelectProject: select }));
@@ -146,21 +155,7 @@ describe("ProjectSwitchPanel", () => {
     expect(screen.queryByRole("button", { name: "quick-action.new-project" })).toBeNull();
   });
 
-  test.each([false, true])("returns to the workspace with modified-click semantics: modified=%s", (modified) => {
-    render(view());
-    fireEvent.click(screen.getByRole("button", { name: "common.back-to-workspace" }), { metaKey: modified });
-    expect(mocks.record).toHaveBeenCalledWith("/landing");
-    if (modified) {
-      expect(window.open).toHaveBeenCalledWith("/landing", "_blank");
-      expect(mocks.push).not.toHaveBeenCalled();
-    } else {
-      expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.landing" });
-    }
-    expect(mocks.close).toHaveBeenCalledOnce();
-  });
-
-  test("omits Back to workspace without current project context", () => {
-    mocks.route.params.projectId = undefined;
+  test("does not introduce a second workspace destination inside project results", () => {
     render(view());
     expect(screen.queryByRole("button", { name: "common.back-to-workspace" })).toBeNull();
   });

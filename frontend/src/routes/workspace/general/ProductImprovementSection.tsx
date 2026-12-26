@@ -50,6 +50,7 @@ export const ProductImprovementSection = forwardRef<
 
   const update = useCallback(async () => {
     await useAppStore.getState().updateWorkspaceProfile({
+      report: { byCaller: true },
       payload: {
         enableMetricCollection: state.enableMetricCollection,
       },

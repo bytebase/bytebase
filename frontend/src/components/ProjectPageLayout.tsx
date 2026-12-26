@@ -103,12 +103,13 @@ function ProjectPageContent({
 }
 
 function ProjectPageFooter({
+  nested = true,
   className,
   ref,
   style,
   ...props
-}: ComponentProps<"div">) {
-  const stylexProps = stylex.props(styles.footer);
+}: ComponentProps<"div"> & { nested?: boolean }) {
+  const stylexProps = stylex.props(nested && styles.footer);
   return (
     <div
       ref={ref}

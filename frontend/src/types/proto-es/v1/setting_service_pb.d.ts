@@ -700,6 +700,7 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   /**
    * The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
    * The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+   * It cannot be changed on Bytebase Cloud, which ignores it and always uses the default.
    *
    * @generated from field: int64 sql_result_size = 20;
    */

@@ -32,7 +32,7 @@ import {
   SelectionActionBar,
 } from "@/components/SelectionActionBar";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -50,6 +50,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableEmptyView,
   TableHead,
   TableHeader,
   TableRow,
@@ -396,7 +397,9 @@ export function InstanceDashboard({
 
   // Data fetching
   const [instances, setInstances] = useState<Instance[]>([]);
+  const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [failedRequest, setFailedRequest] = useState<"refresh" | "more">();
   const nextPageTokenRef = useRef("");
   const [hasMore, setHasMore] = useState(false);
   const [isFetchingMore, setIsFetchingMore] = useState(false);
@@ -450,6 +453,7 @@ export function InstanceDashboard({
   const fetchInstances = useCallback(
     async (isRefresh: boolean) => {
       const currentFetchId = ++fetchIdRef.current;
+      setFailedRequest(undefined);
 
       if (isRefresh) {
         setLoading(true);
@@ -460,6 +464,7 @@ export function InstanceDashboard({
       try {
         const token = isRefresh ? "" : nextPageTokenRef.current;
         const result = await useAppStore.getState().fetchInstanceList({
+          report: { byCaller: true },
           parent,
           pageToken: token,
           pageSize,
@@ -471,14 +476,29 @@ export function InstanceDashboard({
 
         if (isRefresh) {
           setInstances(result.instances);
+          setSelectedNames((selected) => {
+            if (!selected.size) return selected;
+            const visible = new Set(result.instances.map((item) => item.name));
+            return new Set([...selected].filter((name) => visible.has(name)));
+          });
         } else {
           setInstances((prev) => [...prev, ...result.instances]);
         }
         nextPageTokenRef.current = result.nextPageToken ?? "";
         setHasMore(Boolean(result.nextPageToken));
       } catch (e) {
-        if (e instanceof Error && e.name === "AbortError") return;
-        console.error(e);
+        if (
+          currentFetchId !== fetchIdRef.current ||
+          (e instanceof Error && e.name === "AbortError")
+        )
+          return;
+        if (isRefresh) {
+          setInstances([]);
+          setSelectedNames(new Set());
+          nextPageTokenRef.current = "";
+          setHasMore(false);
+        }
+        setFailedRequest(isRefresh ? "refresh" : "more");
       } finally {
         if (currentFetchId === fetchIdRef.current) {
           setLoading(false);
@@ -491,36 +511,34 @@ export function InstanceDashboard({
 
   // Fetch on mount + re-fetch on filter/sort/pageSize changes
   useEffect(() => {
+    if (previousParentRef.current !== parent) {
+      previousParentRef.current = parent;
+      setInstances([]);
+      nextPageTokenRef.current = "";
+      setHasMore(false);
+      setIsFetchingMore(false);
+      setSelectedNames(new Set());
+    }
     fetchInstances(true);
-  }, [fetchInstances]);
+  }, [fetchInstances, parent]);
 
   const loadMore = useCallback(() => {
-    if (nextPageTokenRef.current && !isFetchingMore) {
+    if (
+      nextPageTokenRef.current &&
+      !loading &&
+      !isFetchingMore &&
+      !failedRequest
+    ) {
       fetchInstances(false);
     }
-  }, [isFetchingMore, fetchInstances]);
+  }, [loading, isFetchingMore, failedRequest, fetchInstances]);
   useListScrollRestorationLoadMore({
     dataList: instances,
-    hasMore,
+    hasMore: hasMore && !failedRequest,
     isFetchingMore,
     isLoading: loading,
     loadMore,
   });
-
-  // Selection state
-  const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (previousParentRef.current === parent) return;
-    previousParentRef.current = parent;
-    fetchIdRef.current += 1;
-    setInstances([]);
-    nextPageTokenRef.current = "";
-    setHasMore(false);
-    setIsFetchingMore(false);
-    setLoading(true);
-    setSelectedNames(new Set());
-  }, [parent]);
 
   const selectedInstanceList = useMemo(() => {
     if (selectedNames.size === 0) return [];
@@ -836,19 +854,31 @@ export function InstanceDashboard({
     layout === "project" ? ProjectPageContent : WorkspacePageContent;
   const PageFooter =
     layout === "project" ? ProjectPageFooter : WorkspacePageFooter;
+  const retry = failedRequest && (
+    <Alert
+      variant="error"
+      className="text-left"
+      actions={
+        <AlertActions>
+          <AlertRetryButton
+            onClick={() => void fetchInstances(failedRequest === "refresh")}
+          >
+            {t("common.retry")}
+          </AlertRetryButton>
+        </AlertActions>
+      }
+    >
+      {t("instance.load-failed")}
+    </Alert>
+  );
 
   return (
     <>
       {/* Instance count warning */}
-      {subscriptionUnavailable && (
-        <SubscriptionLoadError
-          className={cn(layout === "workspace" && "mb-4")}
-        />
-      )}
+      {subscriptionUnavailable && <SubscriptionLoadError />}
       {quotaExhausted && (
         <Alert
           variant="warning"
-          className={cn(layout === "workspace" && "mb-4")}
           title={t("subscription.usage.instance-count.title")}
           description={t("subscription.usage.instance-count.runoutof", {
             count: totalInstanceCount,
@@ -858,7 +888,7 @@ export function InstanceDashboard({
       )}
 
       {/* Header: Search + Create */}
-      <PageToolbar>
+      <PageToolbar align="end">
         <AdvancedSearch
           className="grow basis-64"
           params={searchParams}
@@ -881,7 +911,7 @@ export function InstanceDashboard({
         </PermissionGuard>
       </PageToolbar>
 
-      <PageContent className="overflow-x-auto border rounded-sm">
+      <PageContent className="@container overflow-x-auto border rounded-sm">
         <Table className="table-fixed" style={{ minWidth: `${totalWidth}px` }}>
           <colgroup>
             {widths.map((w, i) => (
@@ -916,27 +946,21 @@ export function InstanceDashboard({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading && instances.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="px-4 py-8 text-center text-control-placeholder"
-                >
-                  <div className="flex items-center justify-center gap-x-2">
-                    <div className="animate-spin size-4 border-2 border-accent border-t-transparent rounded-full" />
-                    {t("common.loading")}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ) : instances.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="px-4 py-8 text-center text-control-placeholder"
-                >
-                  {t("common.no-data")}
-                </TableCell>
-              </TableRow>
+            {instances.length === 0 ? (
+              <TableEmptyView
+                colSpan={columns.length}
+                className="px-0 py-8"
+                contentClassName="sticky left-0 min-h-0 max-w-[100cqi] gap-2 px-4"
+              >
+                {retry ?? (
+                  <span role="status" className="flex items-center gap-2">
+                    {loading && (
+                      <span className="animate-spin size-4 rounded-full border-2 border-accent border-t-transparent" />
+                    )}
+                    {loading ? t("common.loading") : t("common.no-data")}
+                  </span>
+                )}
+              </TableEmptyView>
             ) : (
               instances.map((instance) => (
                 <TableRow
@@ -970,12 +994,13 @@ export function InstanceDashboard({
         </Table>
       </PageContent>
 
-      <PageFooter>
+      {failedRequest === "more" && instances.length > 0 && retry}
+      <PageFooter nested={false}>
         <PagedTableFooter
           pageSize={pageSize}
           pageSizeOptions={pageSizeOptions}
           onPageSizeChange={setPageSize}
-          hasMore={hasMore}
+          hasMore={hasMore && !failedRequest}
           isFetchingMore={isFetchingMore}
           onLoadMore={loadMore}
         />

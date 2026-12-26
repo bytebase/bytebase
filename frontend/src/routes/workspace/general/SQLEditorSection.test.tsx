@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   return {
+    isSaaSMode: false,
     profile: {
       sqlEditorThemeId: "",
       sqlEditorCustomTheme: undefined as
@@ -68,6 +69,7 @@ vi.mock("@/utils", () => ({
 
 vi.mock("@/hooks/useAppState", () => ({
   usePlanFeature: () => true,
+  useServerState: () => ({ isSaaSMode: mocks.isSaaSMode }),
   useWorkspaceResourceName: () => "workspaces/-",
 }));
 
@@ -183,6 +185,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
+  mocks.isSaaSMode = false;
   mocks.profile.sqlEditorThemeId = "";
   mocks.profile.sqlEditorCustomTheme = undefined;
   mocks.profile.sqlResultSize = 0n;
@@ -462,5 +465,25 @@ describe("SQLEditorSection query data policy toggles", () => {
       "false"
     );
     expect(ref.current?.isDirty()).toBe(false);
+  });
+});
+
+describe("SQLEditorSection maximum result size", () => {
+  const RESULT_SIZE = "settings.general.workspace.maximum-sql-result.size.self";
+  const RESULT_ROWS = "settings.general.workspace.maximum-sql-result.rows.self";
+
+  test("shows the size and rows limits when self-hosted", () => {
+    render(<SQLEditorSection title="SQL Editor" onDirtyChange={() => {}} />);
+
+    expect(within(container).getByText(RESULT_SIZE)).toBeInTheDocument();
+    expect(within(container).getByText(RESULT_ROWS)).toBeInTheDocument();
+  });
+
+  test("hides only the size limit on Cloud", () => {
+    mocks.isSaaSMode = true;
+    render(<SQLEditorSection title="SQL Editor" onDirtyChange={() => {}} />);
+
+    expect(within(container).queryByText(RESULT_SIZE)).not.toBeInTheDocument();
+    expect(within(container).getByText(RESULT_ROWS)).toBeInTheDocument();
   });
 });

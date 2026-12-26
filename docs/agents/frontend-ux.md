@@ -233,8 +233,9 @@ Use semantic utilities backed by CSS custom properties:
 - Use `field-focus` for input-like controls and picker triggers. Strengthen
   the 1px `control-outline` border on hover. Focus uses the theme's
   `indicator` for the border and a 2px halo at 15% opacity. Keyboard navigation
-  adds a separate 1px outline with a 2px offset. Invalid fields use the
-  error color instead.
+  adds a 1px outline flush against the border (zero offset) so the two
+  form a single continuous edge. Editing shortcuts such as Cmd/Ctrl+A
+  MUST NOT switch focus mode. Invalid fields use the error color instead.
 - For composite inputs, apply `field-group` to the visible frame. Show one
   indicator when editing, not a second ring inside it. Give embedded actions
   their own keyboard indicator. Don't apply the field recipe to action
@@ -270,6 +271,11 @@ may have none.
   than placing a lone icon inside a padded `Button`. Supply a localized
   `aria-label` and a matching tooltip available on hover and keyboard focus.
   Include the target for repeated actions. A tooltip alone is not a name.
+- **New-tab buttons:** Use a real link. With a visible label, use one
+  trailing `ArrowUpRight` and omit the leading destination icon. In a
+  compact square, use the destination icon alone, never a second glyph.
+  Name the destination and describe the new tab accessibly in both cases.
+  For icon-only links include both in the hover and keyboard tooltip.
 - **Sizing:** Use the shared [control sizes](#controls). Match the field's
   size for a suffix and use the same square targets for peer row tools.
   When space is tight, wrap between commands or move supporting actions
@@ -357,19 +363,35 @@ header on each page. See the
 - **Logo.** The dashboard logo links to the current workspace landing page,
   even in a project. It MUST NOT open the switcher or toggle navigation.
   The SQL Editor logo is not interactive.
-- **Switching.** Use the same named scope picker in the dashboard sidebar or
-  drawer and the SQL Editor header. Show project above workspace, or workspace
-  above “All projects”. Keep the same current indicator, plan, Recent/All,
-  search, pagination, permitted creation and keyboard behavior. Offer workspace
-  switching only for multiple workspaces. Escape returns focus to the trigger.
-- **Picker results.** Use [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx)
-  in both surfaces. Keep search and permitted creation beside Recent/All.
-  Show project ID and name in separate desktop columns, with the ID below
-  the name on phones. On All, use Rows per page and Load more when available,
-  not numbered pages or previous/next arrows.
-- **Destination.** A project choice opens project Home in the dashboard or
-  that project in SQL Editor. “All projects” opens workspace Projects or
-  SQL Editor home respectively. A dashboard workspace switch MUST use the
+- **Switching.** Use the same named picker in the dashboard and SQL Editor.
+  Keep the full trigger two lines tall. At workspace scope show **Workspace**
+  above the workspace name. In a project show the workspace name above the
+  project name. The inline trigger shows just the active name. Reserve
+  **All projects** for the list inside the picker. Focus
+  project search on open, even when the workspace row is interactive.
+  Pin workspace name and plan above search and keep permitted project
+  creation beside search. The flush search row has a single continuous
+  `indicator` underline (1px pointer, 2px keyboard), not an offset outline.
+  Preserve separate keyboard focus for the create button.
+- **Picker results.** Use the navigation view of [ProjectPicker](../../frontend/src/components/ProjectPicker.tsx),
+  not the editor directory's tabbed table. Show a single list. With recent
+  projects, use a segmented control: Recent (default, up to three accessible
+  projects in visit order) or All projects (title order). Without recents
+  show All directly. Count only a complete list. Stack name above ID and
+  check the current selection. Search all accessible projects, hiding the
+  segments until cleared. Only results scroll. Append pages, preserve
+  earlier rows on failure and support manual Load more, Retry and Clear.
+- **Switch workspace.** Make the top row a single named button with Switch
+  and a chevron only for multiple workspaces. Otherwise it is informational.
+  Replace the project view in the same popup; focus Back. Show workspace
+  names and IDs. Mark the current workspace and show only its known plan.
+  Back, Escape or selecting it restores the segment, search, scroll and
+  switch action focus. Escape from projects closes the popup and restores
+  trigger focus.
+- **Destination.** A project opens project Home or that project's SQL Editor.
+  No dashboard picker footer: the sidebar logo opens workspace Home and
+  Resources contains Projects. Pin **SQL Editor home** below results only
+  in the editor. A dashboard workspace switch MUST use the
   explicit workspace Home route (`/landing`), not the workspace's default
   entry point. Preserve editor-specific permissions. Do not add a dashboard
   sidebar to SQL Editor.
@@ -377,9 +399,9 @@ header on each page. See the
   switching the session. Cancel preserves the draft; confirm switches once.
   In SQL Editor, warn and block same-tab switches to a different project or
   workspace while any worksheet has unsaved SQL. Do not offer to discard it.
-  Preserve scope, session, URL, tabs and drafts. Allow All projects and a
+  Preserve scope, session, URL, tabs and drafts. Allow SQL Editor home and a
   return to the retained project without losing worksheets. Ctrl/Cmd-click
-  on a project or All projects opens a separate editor tab.
+  on a project or SQL Editor home opens a separate editor tab.
 - **Desktop.** At 768px and above, use a full-height 208px sidebar beside
   the top bar. Show it by default on every dashboard page, including both
   Issues views. **Hide sidebar** beside the logo hides the whole column.
@@ -403,14 +425,26 @@ header on each page. See the
   collapsed group and describe the current page accessibly. Keep
   `aria-expanded="false"`; reserve `aria-current="page"` for the visible
   current link. Users can collapse a group while viewing its child.
-- **Location.** Keep the top bar at least 52px high. Show the destination
+- **Location.** Use a 44px minimum top bar (52px below 768px). Show the destination
   once, with a linked parent for nested pages. Match the sidebar: use
   `Plans / #109` for regular plans, `Plans / Create Plan` for drafts and
-  `Releases / #117` for releases and GitOps plans. Preserve the outlined
-  [Agent entry](#agent-controls). With no visible sidebar, prefix a project
-  location with its switcher and keep SQL Editor directly available. Long
-  names MUST NOT displace the destination or actions. Preserve the main
-  scroll container and restoration, banners and setup guide.
+  `Releases / #117` for releases and GitOps plans. On Home show the actual
+  workspace or project name. Keep the project resource path next to the name
+  in the top bar, never in the Home body. Let it wrap below the name on
+  narrow screens. When the sidebar is hidden, the scope picker
+  serves as the Home heading and prefixes other project locations.
+  The top bar owns the page heading. Do not repeat it in the body, even
+  under a longer label (e.g. **MCP Integration** below **MCP**). Keep
+  descriptions, resource paths, actions, section headings and distinct
+  resource titles such as the plan title under its number. Long names MUST NOT
+  displace the destination or actions. Preserve the main scroll container
+  and restoration, banners and setup guide.
+- **Global tools.** On every dashboard page keep SQL Editor immediately
+  before the outlined [Agent entry](#agent-controls) in the top bar, never
+  in the destination list. At 1024px and above use a quiet **SQL Editor ↗**
+  link and labeled Agent button. Below that use separate outlined terminal
+  and bot icons, 28px square with 44px targets below 768px. Keep Agent
+  available independently of the Home composer and sidebar visibility.
 - **Phones.** Below 768px, use the existing left sheet, 304px wide at 390px
   and constrained to the viewport. Use at least 44px navigation targets.
   On open, scroll the list to the current link or its collapsed heading.
@@ -433,9 +467,10 @@ that the group stays closed until toggled and other scopes are unaffected.
 
 ## SQL Editor Entry
 
-- Links from outside SQL Editor MUST open in a new browser tab, show an
-  external-link indicator and communicate the new tab in the accessible
-  description. Preserve their project and database targets. Do not change
+- Links from outside SQL Editor MUST open in a new browser tab. Use
+  [SQLEditorButton](../../frontend/src/components/SQLEditorButton.tsx) and the
+  [new-tab button pattern](#buttons-and-icon-buttons) for commands. Keep the
+  accessible new-tab description and project and database targets. Do not change
   navigation within the editor or replace its header with the dashboard bar.
 
 - Project Home's Query database command MUST create and select a fresh,
@@ -793,6 +828,41 @@ solely because that content appears inside a button.
   popover, approval, or form decision footers. Preserve those workflows' action
   ordering and alignment. Table, comment, and section-header actions keep their
   contextual placement.
+
+## Dashboard Layouts
+
+Apply the [dashboard layout design](../design/product-ui-redesign.md#dashboard-layouts)
+inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dialogs or sheets.
+
+- **Width.** Use the remaining pane after sidebars, panels and scrollbars. Apply
+  [page insets](#spacing) once. At 768-1023px the desktop sidebar and 16px insets
+  coexist. Home, Issues, plans, deployments, split views and operational tables
+  MUST NOT inherit a reading-column maximum. Preserve the existing Home layouts.
+- **Alignment.** Align filters, rows and pagination. Use a single 16px gap before
+  the pager. Keep table scrolling local and center loading, empty and retry states
+  in the visible scroll area. Align plan metadata and phases with the sticky title,
+  keeping phase markers inside that boundary.
+- **Forms.** Center the Add instance form and actions in the same `max-w-5xl`
+  wrapper width (1024px including insets), accounting for the form scrollbar.
+  At 1440px, verify three engine columns with single-line English labels. At
+  390px, verify one column and a shared 16px inset for fields and actions.
+  Do not add parent gaps between already padded settings sections.
+- **Scrolling.** Preserve the dashboard main scroller, scroll restoration and
+  independent form or split-pane scrolling. Measure wrapped sticky headers and
+  footers rather than subtracting a fixed height from the viewport.
+- **Saving.** Leave the draft and actions available after a failed settings save.
+  Show one [recovery alert](#alerts-and-recovery-messages) above the actions.
+  Identify failed sections separately from unconfirmed writes. Never automatically
+  retry a write or duplicate its alert in a toast. On short screens let long
+  feedback scroll while the last field, its error and actions remain reachable.
+
+**Acceptance checks.** Verify 320px, 390px, both sides of 768px and 1024px, 1440px,
+wide desktops, short screens, 200% zoom and long translations. Check both sidebar
+states and Back navigation with filters and scroll on both Issues routes. Exercise
+table states after horizontal scrolling and keyboard access during edits, invalid
+input, navigation cancellation, saving, failure and success. Use matching data for
+before/after comparisons. Show the affected region; verify unchanged layouts with
+tests instead of presenting them as redesigns.
 
 ## Choosing A Workflow Surface
 

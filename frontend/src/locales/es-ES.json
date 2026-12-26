@@ -830,11 +830,13 @@
     "active": "Activo",
     "activity": "Actividad",
     "add": "Agregar",
+    "add-instance": "Añadir instancia",
     "add-permissions": "Agregar permisos",
     "added": "Agregado",
     "address": "Dirección",
     "admin": "Administrador",
     "all": "Todos",
+    "all-projects": "Todos los proyectos",
     "and": "y",
     "apply": "Aplicar",
     "approve": "Aprobar",
@@ -844,7 +846,6 @@
     "archive-resource": "Archivar {{type}}",
     "archived": "Archivada",
     "back": "Volver",
-    "back-to-workspace": "Volver al espacio de trabajo",
     "bypassed": "Omitido",
     "cancel": "Cancelar",
     "canceled": "Cancelado",
@@ -951,6 +952,7 @@
     "group": "Grupo",
     "groups": "Grupos",
     "hide": "Ocultar",
+    "hide-sidebar": "Ocultar barra lateral",
     "history": "Historial",
     "home": "Inicio",
     "id": "ID",
@@ -1075,6 +1077,7 @@
     "show": "Mostrar",
     "show-less": "Mostrar menos",
     "show-more": "Mostrar más",
+    "show-sidebar": "Mostrar barra lateral",
     "sign-in": "Iniciar sesión",
     "sign-up": "Registrarse",
     "skip": "Omitir",
@@ -1090,6 +1093,7 @@
     "submitting": "Enviando",
     "succeed": "Tener éxito",
     "success": "Éxito",
+    "switch-workspace": "Cambiar de espacio de trabajo",
     "system": "Sistema",
     "table": "Tabla",
     "task": "Tarea",
@@ -1127,6 +1131,9 @@
     "warning": "Advertencia",
     "webhooks": "Webhooks",
     "wecom": "WeCom",
+    "workspace": "Espacio de trabajo",
+    "workspace-home": "Inicio del espacio de trabajo",
+    "workspace-settings": "Configuración del espacio de trabajo",
     "write-only": "solo escritura",
     "yes": "Sí",
     "you": "tu"
@@ -1594,7 +1601,6 @@
     }
   },
   "gitops": {
-    "back-to-releases": "Volver a Lanzamientos",
     "setup": {
       "databases": {
         "create-group": "Crear un grupo de bases de datos",
@@ -1718,7 +1724,6 @@
         "summary_other": "{{count}} archivos de {{database}}"
       },
       "scope": "La configuración genera archivos de flujo de trabajo para GitHub Actions y GitLab CI. Para otras plataformas de CI/CD, consulta la <docs>documentación de GitOps</docs>.",
-      "title": "GitOps",
       "workflow-type": {
         "label": "Tipo de flujo de trabajo",
         "limits-engines": "<b>PostgreSQL recomendado.</b> También se admite MySQL 8.0 o posterior.",
@@ -2070,6 +2075,7 @@
     "keytab-resupply-required": "Esta fuente de datos ahora se conecta a un destino nuevo. Vuelva a subir el keytab para confirmar que todavía lo tiene.",
     "keytab-upload-placeholder": "Haga clic o arrastre su archivo .keytab aquí",
     "keytab-write-only": "El keytab es de solo escritura. Suba un archivo nuevo para reemplazar el existente.",
+    "load-failed": "No se pudieron cargar las instancias.",
     "master-name": "Nombre del nodo maestro",
     "master-password": "Contraseña del nodo maestro",
     "master-username": "Usuario del nodo maestro",
@@ -3583,11 +3589,14 @@
       "revoke-role-from-member": "¿Revocar '{{role}}' de '{{member}}'?"
     },
     "picker": {
+      "editor-home": "Inicio del editor SQL",
       "load-error": "No se pudieron cargar los proyectos.",
       "no-matches": "Ningún proyecto coincide con tu búsqueda.",
       "no-projects": "Aún no hay proyectos accesibles.",
       "no-recent-projects": "No hay proyectos recientes.",
-      "recent-error": "No se pudieron cargar los proyectos recientes."
+      "recent-error": "No se pudieron cargar los proyectos recientes.",
+      "search": "Buscar proyecto por nombre o ID",
+      "switch": "Cambiar"
     },
     "select": "Seleccionar proyecto",
     "settings": {
@@ -3728,7 +3737,6 @@
       "direct-messages-warning": "Debes configurar la integración IM para que funcione.",
       "enable-direct-messages": "Habilitar mensajes directos",
       "fail-tested-title": "La prueba de evento de webhook falló.",
-      "self": "Webhook",
       "success-created-prompt": "Webhook {{name}} creado exitosamente.",
       "success-deleted-prompt": "Webhook {{name}} eliminado exitosamente.",
       "success-tested-prompt": "Prueba de evento de webhook OK.",
@@ -4151,6 +4159,7 @@
         "external-url": {
           "cannot-edit-flag": "La URL externa no se puede cambiar porque está configurada mediante el parámetro de línea de comandos --external-url",
           "description": "La URL externa donde el usuario visita Bytebase, debe comenzar con http:// o https://.",
+          "invalid": "La URL externa debe comenzar con http:// o https:// e incluir un host. Elimina las credenciales, la cadena de consulta y el fragmento.",
           "self": "URL Externa"
         },
         "extra-link": {
@@ -4227,6 +4236,7 @@
           "description": "Cuando está habilitado, los usuarios que no tienen la autenticación de dos factores habilitada para sus cuentas personales serán obligados a configurarla.",
           "enable": "Requerir autenticación de dos factores para todos los usuarios"
         },
+        "save-unconfirmed": "No se pudieron confirmar los cambios en {{title}}. Comprueba los ajustes guardados antes de volver a intentarlo.",
         "security": "Seguridad",
         "select-logo": "Subir un archivo",
         "sql-editor-theme": {
@@ -4481,8 +4491,7 @@
           "description": "Este espacio de trabajo almacena {{stored}}, que esta versión no admite. Se rechaza toda conexión MCP. Elija un modo y guarde para corregirlo.",
           "title": "La política de acceso almacenada no es compatible con esta versión"
         }
-      },
-      "title": "Integración MCP"
+      }
     },
     "members": {
       "action": {

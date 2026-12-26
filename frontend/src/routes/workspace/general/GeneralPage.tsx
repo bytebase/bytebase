@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Code, ConnectError } from "@connectrpc/connect";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { PermissionGuard } from "@/components/PermissionGuard";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
@@ -26,6 +34,27 @@ interface SavedSection {
   name: string;
   handle: SectionHandle;
   isLog?: boolean;
+}
+
+interface SaveFeedback {
+  failed: { name: string; detail?: string }[];
+  uncertain: string[];
+  partial: boolean;
+  restart: boolean;
+}
+
+function isUnconfirmed(error: unknown) {
+  return (
+    !(error instanceof ConnectError) ||
+    [
+      Code.Canceled,
+      Code.Unknown,
+      Code.DeadlineExceeded,
+      Code.Internal,
+      Code.Unavailable,
+      Code.DataLoss,
+    ].includes(error.code)
+  );
 }
 
 export function GeneralPage() {
@@ -65,15 +94,75 @@ export function GeneralPage() {
   ];
 
   const isDirty = allRefs.some((ref) => ref.current?.isDirty());
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<SaveFeedback>();
+  const footer = useRef<HTMLDivElement>(null);
+  const message = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const actions = footer.current;
+    const main = actions?.closest<HTMLElement>("#bb-layout-main");
+    if (!actions || !main) return;
+    const notice = message.current;
+    const form = actions.parentElement!;
+    const measure = () => {
+      const height = actions.offsetHeight;
+      const pin =
+        notice && height + notice.offsetHeight <= main.clientHeight / 2;
+      if (notice) {
+        notice.style.position = pin ? "sticky" : "static";
+        notice.style.bottom = `${height}px`;
+      }
+      // Only fields need clearance; applying scroll padding to the pane also scrolls the sticky buttons.
+      form.style.setProperty(
+        "--settings-clearance",
+        `${height + (pin ? notice.offsetHeight : 0)}px`
+      );
+    };
+    measure();
+    if (notice?.style.position === "static")
+      notice.scrollIntoView({ block: "nearest" });
+    const observer = new ResizeObserver(measure);
+    observer.observe(actions);
+    observer.observe(main);
+    if (notice) observer.observe(notice);
+    return () => {
+      observer.disconnect();
+      form.style.removeProperty("--settings-clearance");
+    };
+  }, [isDirty, feedback]);
+
+  const clearFeedback = useCallback(() => {
+    if (feedback?.restart) {
+      pushNotification({
+        module: "bytebase",
+        style: "INFO",
+        title: t("settings.general.workspace.log-replica-restart"),
+        manualHide: true,
+      });
+    }
+    setFeedback(undefined);
+  }, [feedback, t]);
+
+  useEffect(() => {
+    // The user can also restore the original field values without clicking Cancel.
+    if (!saving && !isDirty && feedback && !feedback.uncertain.length) {
+      clearFeedback();
+    }
+  }, [saving, isDirty, feedback, clearFeedback]);
 
   const handleRevert = useCallback(() => {
+    clearFeedback();
     for (const ref of allRefs) {
       ref.current?.revert();
     }
     setDirtyKey((k) => k + 1);
-  }, []);
+  }, [clearFeedback]);
 
   const handleUpdate = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    setFeedback(undefined);
     const sections: SavedSection[] = [
       { name: t("common.general"), handle: generalRef.current! },
       {
@@ -118,7 +207,8 @@ export function GeneralPage() {
       });
     }
 
-    let failedCount = 0;
+    const failed: SaveFeedback["failed"] = [];
+    const uncertain: string[] = [];
     let totalCount = 0;
     let logSaved = false;
     for (const { name, handle, isLog } of sections) {
@@ -127,37 +217,50 @@ export function GeneralPage() {
         try {
           await handle.update();
           logSaved ||= !!isLog;
-        } catch (e) {
-          console.error(e);
-          failedCount++;
-          pushNotification({
-            module: "bytebase",
-            style: "WARN",
-            title: t("settings.general.workspace.failed-to-update-setting", {
-              title: name,
-            }),
-          });
+        } catch (error) {
+          if (isUnconfirmed(error)) {
+            uncertain.push(name);
+          } else {
+            const validation =
+              error instanceof ConnectError &&
+              error.code === Code.InvalidArgument
+                ? error.rawMessage.trim()
+                : undefined;
+            // NormalizeExternalURL echoes the full rejected URL, including any credentials.
+            const detail = validation?.startsWith("invalid external url:")
+              ? t("settings.general.workspace.external-url.invalid")
+              : validation;
+            failed.push({ name, detail });
+          }
         }
       }
     }
-    if (totalCount > 0 && totalCount !== failedCount) {
-      // Log settings apply only on the replica that served the update.
-      const needRestart = logSaved && !!useAppStore.getState().subscription?.ha;
+    // Log settings apply only on the replica that served the update.
+    const needRestart =
+      feedback?.restart ||
+      (logSaved && !!useAppStore.getState().subscription?.ha);
+    const failures = failed.length + uncertain.length;
+    if (failures) {
+      setFeedback({
+        failed,
+        uncertain,
+        partial: failures < totalCount,
+        restart: needRestart,
+      });
+    } else if (totalCount > 0) {
       pushNotification({
         module: "bytebase",
-        style: failedCount === 0 ? "SUCCESS" : "WARN",
-        title:
-          failedCount === 0
-            ? t("settings.general.workspace.config-updated")
-            : t("settings.general.workspace.config-partly-updated"),
+        style: "SUCCESS",
+        title: t("settings.general.workspace.config-updated"),
         description: needRestart
           ? t("settings.general.workspace.log-replica-restart")
           : undefined,
         manualHide: needRestart,
       });
     }
+    setSaving(false);
     setDirtyKey((k) => k + 1);
-  }, [t]);
+  }, [t, saving, feedback?.restart]);
 
   // Route change guard — both browser close and in-app navigation
   useUnsavedChangesGuard(isDirty);
@@ -170,7 +273,10 @@ export function GeneralPage() {
   }, []);
 
   return (
-    <WorkspacePageLayout className="py-0 divide-y divide-block-border">
+    <WorkspacePageLayout
+      paddedSections
+      className="divide-y divide-block-border [&_[data-slot=form-section-content]]:pe-0! [&_section_:focus]:scroll-mb-(--settings-clearance)"
+    >
       <GeneralSection
         ref={generalRef}
         title={t("common.general")}
@@ -245,15 +351,51 @@ export function GeneralPage() {
 
       {isSaaSMode && <DangerZoneSection />}
 
-      {isDirty && (
+      {feedback && (
+        <div ref={message} className="z-10 bg-background py-2">
+          <Alert variant={feedback.failed.length ? "error" : "warning"}>
+            {feedback.partial && (
+              <p>{t("settings.general.workspace.config-partly-updated")}</p>
+            )}
+            {feedback.failed.map(({ name, detail }) => (
+              <p key={name} className="wrap-anywhere">
+                {t("settings.general.workspace.failed-to-update-setting", {
+                  title: name,
+                })}
+                {detail && `: ${detail}`}
+              </p>
+            ))}
+            {feedback.uncertain.length > 0 && (
+              <p>
+                {t("settings.general.workspace.save-unconfirmed", {
+                  title: feedback.uncertain.join(", "),
+                })}
+              </p>
+            )}
+            {feedback.restart && (
+              <p>{t("settings.general.workspace.log-replica-restart")}</p>
+            )}
+          </Alert>
+        </div>
+      )}
+      {(isDirty || saving) && (
         <StickyActionFooter
+          ref={footer}
           contentPadding={false}
           left={
-            <Button appearance="outline" onClick={handleRevert}>
+            <Button
+              appearance="outline"
+              disabled={saving}
+              onClick={handleRevert}
+            >
               {t("common.cancel")}
             </Button>
           }
-          right={<Button onClick={handleUpdate}>{t("common.update")}</Button>}
+          right={
+            <Button disabled={saving} onClick={handleUpdate}>
+              {t("common.update")}
+            </Button>
+          }
         />
       )}
     </WorkspacePageLayout>

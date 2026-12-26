@@ -26,7 +26,7 @@ const TIER_VARIANT: Record<MCPCapabilityTier, BadgeProps["variant"]> = {
 interface Props {
   readonly mode: MCPServingMode;
   /** The level that nests the group headings under the caller's own. */
-  readonly headingLevel: 3 | 5;
+  readonly headingLevel: 3 | 4;
   /** Tighter rows, for a page that has to fit a phone. */
   readonly compact?: boolean;
 }
@@ -41,7 +41,7 @@ export function MCPCapabilityList({
   compact = false,
 }: Props) {
   const { t } = useTranslation();
-  const Heading = headingLevel === 3 ? "h3" : "h5";
+  const Heading = headingLevel === 3 ? "h3" : "h4";
   const rowsClass = cn(
     "flex flex-col gap-y-2",
     compact && "-mx-1 gap-y-0 sm:gap-y-1"

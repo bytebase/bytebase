@@ -281,14 +281,9 @@ export function AccountSettingsPage() {
           >
             {getInitials(title || user.email)}
           </div>
-          <div className="flex min-w-0 flex-col gap-y-1">
-            <h1 className="text-2xl font-semibold text-main">
-              {t("settings.account.self")}
-            </h1>
-            <p className="text-sm text-control-light">
-              {t("settings.account.description")}
-            </p>
-          </div>
+          <p className="min-w-0 text-sm text-control-light">
+            {t("settings.account.description")}
+          </p>
         </div>
 
         {/* Who you are. Email leads because it identifies the account; the two

@@ -98,11 +98,13 @@ const t = vi.hoisted(
 );
 
 vi.mock("react-i18next", () => ({
+  initReactI18next: {type:"3rdParty",init:vi.fn()},
   useTranslation: () => ({
     t,
   }),
 }));
 
+vi.mock("@/stores/app",()=>({useAppStore:(select:(state:unknown)=>unknown)=>select({currentUser:{workspace:mocks.workspace.name,email:"demo@example.com"}})}));
 vi.mock("@/hooks/useAppState", () => ({
   useIsSaaSMode: () => mocks.isSaaSMode,
   useProject: () => mocks.project,
@@ -123,6 +125,7 @@ vi.mock("@/app/router", () => ({
     push: mocks.push,
     resolve: mocks.resolve,
   }),
+  SQL_EDITOR_HOME_MODULE:"sql-editor.home",
   router: {
     push: mocks.push,
     resolve: mocks.resolve,
@@ -184,6 +187,7 @@ const renderIntoContainer = (element: ReactElement) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  localStorage.clear();
   mocks.currentRoute.name = WORKSPACE_ROUTE_LANDING;
   mocks.currentRoute.fullPath = "/";
   mocks.currentRoute.params = {};
@@ -213,9 +217,9 @@ describe("DashboardSidebar", () => {
         const group = Array.from(view.container.querySelectorAll("button")).find(
           (button) => button.textContent?.trim() === title
         );
-        expect(group?.classList).toContain("px-4");
+        expect(group?.classList).toContain("px-2");
         expect(group?.classList).toContain("gap-2");
-        expect(group?.querySelector("svg")?.classList).toContain("size-5");
+        expect(group?.querySelector("svg")?.classList).toContain("size-4");
       } finally {
         view.unmount();
       }
@@ -229,12 +233,19 @@ describe("DashboardSidebar", () => {
       const rows = view.container.querySelectorAll(
         "nav > div:last-child > a, nav > div:last-child > div > button"
       );
-      expect(rows).toHaveLength(10);
+      expect(rows).toHaveLength(8);
+      expect(view.container.querySelector('nav a[target="_blank"]')).toBeNull();
       for (const row of rows) {
-        expect(row.classList).toContain("text-main");
+        expect(row.classList).toContain(
+          row.hasAttribute("aria-current") ? "text-main" : "text-control"
+        );
         expect(row.classList).toContain("text-sm");
         expect(row.classList).toContain("leading-5");
-        expect(row.classList).toContain(row.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal");
+        expect(row.classList).toContain(
+          row.getAttribute("aria-current") === "page"
+            ? "font-medium"
+            : "font-normal"
+        );
         expect(row.classList).toContain("hover:bg-link-hover");
         expect(row.classList).not.toContain("outline-item");
         expect(row.classList).not.toContain("text-inherit");
@@ -253,10 +264,18 @@ describe("DashboardSidebar", () => {
         "nav > div:last-child > div > div a"
       );
       expect(children.length).toBeGreaterThan(0);
-      expect(view.container.querySelector('a[aria-current="page"]')).toHaveClass("font-medium");
+      expect(
+        view.container.querySelector('a[aria-current="page"]')
+      ).toHaveClass("font-medium");
       for (const child of children) {
-        expect(child.classList).toContain(child.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal");
-        expect(child.classList).toContain("text-control");
+        expect(child.classList).toContain(
+          child.getAttribute("aria-current") === "page"
+            ? "font-medium"
+            : "font-normal"
+        );
+        expect(child.classList).toContain(
+          child.hasAttribute("aria-current") ? "text-main" : "text-control"
+        );
         expect(child.classList).not.toContain("text-inherit");
       }
     } finally {
@@ -271,17 +290,15 @@ describe("DashboardSidebar", () => {
       (button) => button.textContent?.trim() === "IAM & Admin"
     );
     expect(group).toBeInstanceOf(HTMLButtonElement);
-    expect(group?.getAttribute("aria-expanded")).toBe("false");
-    act(() => {
-      group?.focus();
-      group?.click();
-    });
-    expect(document.activeElement).toBe(group);
-    expect(group?.getAttribute("aria-expanded")).toBe("true");
+    expect(view.container.querySelectorAll("button[aria-expanded=true]")).toHaveLength(6);
     expect(view.container.textContent).toContain("Service Accounts");
-    act(() => group?.click());
-    expect(group?.getAttribute("aria-expanded")).toBe("false");
+    act(()=>{group?.focus();group?.click()});
+    expect(document.activeElement).toBe(group);
+    expect(group).toHaveAttribute("aria-expanded","false");
     expect(view.container.textContent).not.toContain("Service Accounts");
+    act(()=>group?.click());
+    expect(group).toHaveAttribute("aria-expanded","true");
+    expect(view.container.textContent).toContain("Service Accounts");
     view.unmount();
   });
 
@@ -322,27 +339,25 @@ describe("DashboardSidebar", () => {
     expect(container.querySelector("nav > a > img")).toBeNull();
     expect(
       container.querySelector("nav > div:last-child")?.className
-    ).toContain("pt-3");
+    ).toContain("py-2");
     expect(mocks.record).not.toHaveBeenCalled();
 
     unmount();
   });
 
-  test("places workspace and project switchers in a mobile-only sidebar block", () => {
+  test("offers My Issues as a workspace destination and records its tab", () => {
+    mocks.currentRoute.name = "workspace.my-issues";
     const { container, render, unmount } = renderIntoContainer(
-      <DashboardSidebar />
+      <DashboardSidebar mobile />
     );
     render();
-
-    const switcherBlock = container.querySelector(
-      '[data-label="bb-mobile-sidebar-switchers"]'
-    );
-    expect(switcherBlock).not.toBeNull();
-    expect(switcherBlock?.className).toContain("md:hidden");
-    expect(switcherBlock?.textContent).toContain("Default Workspace");
-    expect(switcherBlock?.textContent).toContain("Select project");
-    expect(switcherBlock?.previousElementSibling).toBeNull();
-
+    const link = container.querySelector<HTMLAnchorElement>(
+      "a[aria-current=page]"
+    )!;
+    expect(link.textContent).toContain(t("issue.my-issues"));
+    act(() => link.click());
+    expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.my-issues" });
+    expect(localStorage.getItem("bb.components.MY_ISSUES.id")).not.toBeNull();
     unmount();
   });
 

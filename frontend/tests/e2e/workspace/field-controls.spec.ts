@@ -23,6 +23,36 @@ async function firstTextLine(locator: Locator) {
   });
 }
 
+test("text fields keep one continuous focus edge across pointer and keyboard input", async ({
+  page,
+}) => {
+  await page.goto(`${loadTestEnv().baseURL}/roles`);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByRole("textbox", { name: "Title", exact: true });
+  const description = dialog.getByRole("textbox", { name: "Description" });
+  await title.fill("Reviewer");
+
+  for (const field of [title, description]) {
+    await field.click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS("outline-color", "rgba(0, 0, 0, 0)");
+    await field.press("ControlOrMeta+a");
+    await expect(field).toHaveCSS("outline-color", "rgba(0, 0, 0, 0)");
+
+    await field.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(field).toBeFocused();
+    await expect.poll(() => field.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return style.outlineColor === style.borderTopColor;
+    })).toBe(true);
+    await expect(field).toHaveCSS("outline-style", "solid");
+    await expect(field).toHaveCSS("outline-width", "1px");
+    await expect(field).toHaveCSS("outline-offset", "0px");
+  }
+});
+
 for (const width of [390, 1440]) {
   test(`role validation keeps the description and count at ${width}px`, async ({
     page,

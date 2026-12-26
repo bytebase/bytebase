@@ -55,7 +55,7 @@ function StickyActionFooter({
         data-slot="sticky-action-footer-content"
         className={cn(
           "min-w-0 flex-wrap gap-x-2 gap-y-2",
-          contentPadding && "px-4 sm:px-6",
+          contentPadding && "px-(--page-inset)",
           contentStylexProps.className,
           contentClassName
         )}

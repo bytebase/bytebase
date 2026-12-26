@@ -231,6 +231,10 @@ export function Welcome({
             (!tab.savedQuery && tab.statement.trim().length > 0)
         );
       if (unsavedQueries) {
+        if (sourceProject) {
+          window.alert(t("sql-editor.tab.unsaved-changes"));
+          return false;
+        }
         setConfirmSwitch(true);
         const accepted = await new Promise<boolean>((resolve) => {
           pendingConfirmation.current = resolve;
@@ -592,9 +596,7 @@ export function Welcome({
               {t("sql-editor.landing.unsaved-projectless-title")}
             </DialogTitle>
             <DialogDescription>
-              {retainedProjectName
-                ? `${t("sql-editor.tab.unsaved-changes")} ${t("common.leave-without-saving")}`
-                : t("sql-editor.landing.unsaved-projectless-description")}
+              {t("sql-editor.landing.unsaved-projectless-description")}
             </DialogDescription>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <Button

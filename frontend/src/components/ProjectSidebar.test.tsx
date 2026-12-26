@@ -3,6 +3,26 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+  test("keeps group changes available across portals if storage is blocked",()=>{
+    mocks.currentRoute.params.projectId="storage-blocked";
+    const write=vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("Storage unavailable")});
+    const desktop=renderIntoContainer(<ProjectSidebar/>);
+    const phone=renderIntoContainer(<ProjectSidebar mobile/>);
+    try {
+      desktop.render();
+      phone.render();
+      const button=(container:HTMLElement)=>Array.from(container.querySelectorAll("button")).find(b=>b.textContent==="Database")!;
+      act(()=>button(desktop.container).click());
+      expect(button(phone.container)).toHaveAttribute("aria-expanded","false");
+      act(()=>button(phone.container).click());
+      expect(button(desktop.container)).toHaveAttribute("aria-expanded","true");
+    } finally {
+      write.mockRestore();
+      desktop.unmount();
+      phone.unmount();
+    }
+  });
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,6 +40,7 @@ const mocks = vi.hoisted(() => ({
     | { name: string; isReleaseBacked: boolean }
     | undefined,
   defaultProject: "",
+  currentUser: {workspace:"workspaces/default", email:"demo@example.com"},
   dev: true,
   getOrFetchProjectByName: vi.fn(),
   record: vi.fn(),
@@ -80,6 +101,7 @@ vi.mock("@/hooks/useRecentVisit", () => ({
 }));
 
 vi.mock("@/app/router", () => ({
+  SQL_EDITOR_PROJECT_MODULE:"sql-editor.project",
   router: {
     push: mocks.push,
     resolve: mocks.resolve,
@@ -92,6 +114,7 @@ vi.mock("@/stores/app", () => {
     selector: (state: {
       getOrFetchProjectByName: typeof mocks.getOrFetchProjectByName;
       serverInfo: { defaultProject: string };
+      currentUser: typeof mocks.currentUser;
       viewedPlan: typeof mocks.viewedPlan;
     }) => unknown
   ) =>
@@ -100,6 +123,7 @@ vi.mock("@/stores/app", () => {
       serverInfo: {
         defaultProject: mocks.defaultProject,
       },
+      currentUser: mocks.currentUser,
       viewedPlan: mocks.viewedPlan,
     });
   useAppStore.getState = () => ({
@@ -136,6 +160,8 @@ const renderIntoContainer = (element: ReactElement) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  localStorage.clear();
+  mocks.currentUser={workspace:"workspaces/default",email:"demo@example.com"};
   mocks.currentRoute.name = "workspace.project.masking-exemption";
   mocks.currentRoute.params = {
     projectId: "sample",
@@ -147,47 +173,25 @@ beforeEach(async () => {
 });
 
 describe("ProjectSidebar", () => {
-  test("uses the same typography and color for top-level routes and groups", () => {
+  test("renders compact groups and 14px destinations without duplicating the header SQL Editor link", () => {
     const { container, render, unmount } = renderIntoContainer(
       <ProjectSidebar />
     );
     render();
-
-    for (const label of [
-      "Home",
-      "Issues",
-      "CI/CD",
-      "Database",
-      "Data Access",
-      "Manage",
-      "Settings",
-    ]) {
-      const item = Array.from(container.querySelectorAll("a, button")).find(
-        (element) => element.textContent?.trim() === label
-      );
-
-      expect(item, label).toBeTruthy();
-      for (const className of [
-        "min-h-9",
-        "h-auto",
+    for (const row of container.querySelectorAll("nav a,nav button")) {
+      expect(row).toHaveClass(
         "gap-2",
-        "text-main",
-        "text-sm",
-        "leading-5",
-        item?.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal",
-        "hover:bg-link-hover",
-      ]) {
-        expect(item?.classList.contains(className), `${label}: ${className}`).toBe(true);
-      }
-      for (const className of ["outline-item", "text-control", "text-inherit"]) {
-        expect(item?.classList.contains(className), label).toBe(false);
-      }
+        "min-h-11",
+        "md:min-h-7.5",
+        "hover:bg-link-hover"
+      );
+      expect(row).toHaveClass("text-sm");
     }
-
+    expect(container.querySelector('a[target="_blank"]')).toBeNull();
     unmount();
   });
 
-  test("emphasizes only the current child without changing its secondary color", () => {
+  test("emphasizes only the current child", () => {
     mocks.currentRoute.name = "workspace.project.plan";
     const { container, render, unmount } = renderIntoContainer(
       <ProjectSidebar />
@@ -195,12 +199,20 @@ describe("ProjectSidebar", () => {
     render();
 
     const childLinks = Array.from(container.querySelectorAll("a")).filter(
-      (link) => !["Home", "Issues", "Settings"].includes(link.textContent!.trim())
+      (link) =>
+        !["Home", "Issues", "Settings"].includes(link.textContent!.trim())
     );
     expect(childLinks.length).toBeGreaterThan(0);
-    expect(container.querySelector('a[aria-current="page"]')).toHaveClass("font-medium");
+    expect(container.querySelector('a[aria-current="page"]')).toHaveClass(
+      "font-medium"
+    );
     for (const link of childLinks) {
-      expect(link).toHaveClass("text-control", link.getAttribute("aria-current") === "page" ? "font-medium" : "font-normal");
+      expect(link).toHaveClass(
+        link.hasAttribute("aria-current") ? "text-main" : "text-control",
+        link.getAttribute("aria-current") === "page"
+          ? "font-medium"
+          : "font-normal"
+      );
       expect(link.classList.contains("text-inherit")).toBe(false);
       expect(link.title).toBe(link.textContent);
     }
@@ -244,6 +256,48 @@ describe("ProjectSidebar", () => {
     expect(home?.getAttribute("href")).toContain("workspace.project.detail");
 
     unmount();
+  });
+
+  test("opens every group on a fresh phone visit",()=>{
+    const view=renderIntoContainer(<ProjectSidebar mobile/>);
+    view.render();
+    expect(Array.from(view.container.querySelectorAll("button[aria-expanded=true]"),row=>row.textContent)).toEqual(["CI/CD","Database","Data Access","Manage"]);
+    view.unmount();
+  });
+
+  test("persists only the manually collapsed group and scopes it by project, workspace and user",()=>{
+    const renderGroup=(mobile=false)=>{
+      const view=renderIntoContainer(<ProjectSidebar mobile={mobile}/>);
+      view.render();
+      const group=Array.from(view.container.querySelectorAll("button")).find(b=>b.textContent==="Data Access")!;
+      expect(view.container.querySelectorAll('[aria-expanded=true]').length).toBeGreaterThanOrEqual(3);
+      return {group,unmount:view.unmount};
+    };
+    const first=renderGroup();
+    act(()=>first.group.click());
+    expect(first.group).toHaveAttribute("aria-description","Masking Exemptions");
+    expect(first.group).not.toHaveAttribute("aria-current");
+    expect(first.group).toHaveClass("bg-link-hover");
+    first.unmount();
+    const expectSaved=(closed:boolean)=>{
+      const view=renderGroup(true);
+      expect(view.group).toHaveAttribute("aria-expanded",String(!closed));
+      view.unmount();
+    };
+    mocks.currentRoute.name="workspace.project.issue";
+    expectSaved(true);
+    mocks.currentRoute.name="workspace.project.masking-exemption";
+    expectSaved(true);
+    mocks.currentRoute.params.projectId="second";
+    expectSaved(false);
+    mocks.currentRoute.params.projectId="sample";
+    mocks.currentUser.workspace="workspaces/second";
+    expectSaved(false);
+    mocks.currentUser.workspace="workspaces/default";
+    mocks.currentUser.email="other@example.com";
+    expectSaved(false);
+    mocks.currentUser.email="demo@example.com";
+    expectSaved(true);
   });
 
   test("renders project instances before databases", () => {
@@ -326,7 +380,7 @@ describe("ProjectSidebar", () => {
     expect(container.querySelector("nav > a > img")).toBeNull();
     expect(
       container.querySelector("nav > div:last-child")?.className
-    ).toContain("pt-3");
+    ).toContain("py-2");
 
     unmount();
   });

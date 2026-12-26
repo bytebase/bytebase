@@ -32,7 +32,7 @@ test("keeps closed left navigation content mounted but hidden", async () => {
   expect(dialog?.hidden).toBe(true);
   expect(dialog?.className).toContain("left-0");
   expect(dialog?.className).not.toContain("right-0");
-  expect(dialog?.className).toContain("w-52");
+  expect(dialog?.className).toContain("w-76");
   const input = dialog?.querySelector("input");
   await render(true);
   expect(dialog?.hidden).toBe(false);

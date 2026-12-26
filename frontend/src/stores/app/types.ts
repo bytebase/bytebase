@@ -248,7 +248,7 @@ export type WorkspaceSlice = {
   // Subscription purchase metadata (SaaS).
   loadServerInfo: () => Promise<ActuatorInfo | undefined>;
   refreshServerInfo: () => Promise<ActuatorInfo | undefined>;
-  fetchServerInfo: () => Promise<ActuatorInfo | undefined>;
+  fetchServerInfo: (report?: ErrorReport) => Promise<ActuatorInfo | undefined>;
   loadWorkspace: () => Promise<Workspace | undefined>;
   loadWorkspaceList: () => Promise<Workspace[]>;
   updateWorkspace: (
@@ -263,7 +263,8 @@ export type WorkspaceSlice = {
     recordVisit?: boolean
   ) => Promise<void>;
   loadWorkspaceProfile: (
-    force?: boolean
+    force?: boolean,
+    report?: ErrorReport
   ) => Promise<WorkspaceProfileSetting | undefined>;
   loadEnvironmentList: (force?: boolean) => Promise<Environment[]>;
   refreshEnvironmentList: () => Promise<Environment[]>;
@@ -278,6 +279,7 @@ export type WorkspaceSlice = {
   setSettingByName: (setting: Setting) => void;
   // Writes a setting to the server and updates the cache.
   upsertSetting: (params: {
+    report?: ErrorReport;
     name: Setting_SettingName;
     value: SettingValue;
     validateOnly?: boolean;
@@ -328,6 +330,7 @@ export type WorkspaceSlice = {
     classificationId: string
   ) => DataClassificationSetting_DataClassificationConfig | undefined;
   updateWorkspaceProfile: (params: {
+    report?: ErrorReport;
     payload: Partial<WorkspaceProfileSetting>;
     updateMask: FieldMask;
   }) => Promise<void>;
@@ -513,6 +516,7 @@ export type InstanceSlice = {
     instance?: Instance
   ) => Promise<ListInstanceDatabaseResponse>;
   fetchInstanceList: (params: {
+    report?: ErrorReport;
     parent?: string;
     pageSize?: number;
     pageToken?: string;
@@ -980,6 +984,7 @@ export type PolicySlice = {
   }) => Promise<Policy | null | undefined>;
   getQueryDataPolicyByParent: (parent: string) => QueryDataPolicy;
   upsertPolicy: (params: {
+    report?: ErrorReport;
     parentPath: string;
     policy: Partial<Policy>;
   }) => Promise<Policy>;

@@ -200,7 +200,6 @@ export function SubscriptionPage({
 
   return (
     <WorkspacePageLayout className="@container">
-      <h1 className="sr-only">{t("settings.sidebar.subscription")}</h1>
       {(workspaceId || canManageAssignments || canUploadLicense) && (
         <header className="flex flex-wrap items-center gap-3">
           {workspaceId && (

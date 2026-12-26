@@ -830,11 +830,13 @@
     "active": "Active",
     "activity": "Activity",
     "add": "Add",
+    "add-instance": "Add instance",
     "add-permissions": "Add permissions",
     "added": "Added",
     "address": "Address",
     "admin": "Admin",
     "all": "All",
+    "all-projects": "All projects",
     "and": "and",
     "apply": "Apply",
     "approve": "Approve",
@@ -844,7 +846,6 @@
     "archive-resource": "Archive {{type}}",
     "archived": "Archived",
     "back": "Back",
-    "back-to-workspace": "Back to workspace",
     "bypassed": "Bypassed",
     "cancel": "Cancel",
     "canceled": "Canceled",
@@ -951,6 +952,7 @@
     "group": "Group",
     "groups": "Groups",
     "hide": "Hide",
+    "hide-sidebar": "Hide sidebar",
     "history": "History",
     "home": "Home",
     "id": "ID",
@@ -1075,6 +1077,7 @@
     "show": "Show",
     "show-less": "Show less",
     "show-more": "Show more",
+    "show-sidebar": "Show sidebar",
     "sign-in": "Sign in",
     "sign-up": "Sign up",
     "skip": "Skip",
@@ -1090,6 +1093,7 @@
     "submitting": "Submitting",
     "succeed": "Succeed",
     "success": "Success",
+    "switch-workspace": "Switch workspace",
     "system": "System",
     "table": "Table",
     "task": "Task",
@@ -1127,6 +1131,9 @@
     "warning": "Warning",
     "webhooks": "Webhooks",
     "wecom": "WeCom",
+    "workspace": "Workspace",
+    "workspace-home": "Workspace home",
+    "workspace-settings": "Workspace settings",
     "write-only": "write only",
     "yes": "Yes",
     "you": "you"
@@ -1594,7 +1601,6 @@
     }
   },
   "gitops": {
-    "back-to-releases": "Back to Releases",
     "setup": {
       "databases": {
         "create-group": "Create a database group",
@@ -1718,7 +1724,6 @@
         "summary_other": "{{count}} files from {{database}}"
       },
       "scope": "Setup writes workflow files for GitHub Actions and GitLab CI. For other CI/CD platforms, see the <docs>GitOps docs</docs>.",
-      "title": "GitOps",
       "workflow-type": {
         "label": "Workflow type",
         "limits-engines": "<b>PostgreSQL recommended.</b> MySQL 8.0 or later is also supported.",
@@ -2070,6 +2075,7 @@
     "keytab-resupply-required": "This data source now connects somewhere new. Re-upload the keytab to confirm you still hold it.",
     "keytab-upload-placeholder": "Click or drag your .keytab file here",
     "keytab-write-only": "Keytab is write-only. Upload a new file to replace the existing one.",
+    "load-failed": "Could not load instances.",
     "master-name": "Master name",
     "master-password": "Master password",
     "master-username": "Master username",
@@ -3583,11 +3589,14 @@
       "revoke-role-from-member": "Revoke '{{role}}' from '{{member}}'?"
     },
     "picker": {
+      "editor-home": "SQL Editor home",
       "load-error": "Couldn't load projects.",
       "no-matches": "No projects match your search.",
       "no-projects": "No accessible projects yet.",
       "no-recent-projects": "No recent projects.",
-      "recent-error": "Couldn't load recent projects."
+      "recent-error": "Couldn't load recent projects.",
+      "search": "Find a project by name or ID",
+      "switch": "Switch"
     },
     "select": "Select project",
     "settings": {
@@ -3728,7 +3737,6 @@
       "direct-messages-warning": "You need to configure IM integration to make it work.",
       "enable-direct-messages": "Enable direct messages",
       "fail-tested-title": "Test webhook event failed.",
-      "self": "Webhook",
       "success-created-prompt": "Successfully created webhook {{name}}.",
       "success-deleted-prompt": "Successfully deleted webhook {{name}}.",
       "success-tested-prompt": "Test webhook event OK.",
@@ -4151,6 +4159,7 @@
         "external-url": {
           "cannot-edit-flag": "External URL cannot be changed because it is set via --external-url command-line flag",
           "description": "The external URL where users access Bytebase. It must start with http:// or https://.",
+          "invalid": "The external URL must start with http:// or https:// and include a host. Remove any credentials, query string, or fragment.",
           "self": "External URL"
         },
         "extra-link": {
@@ -4227,6 +4236,7 @@
           "description": "Users who have not enabled two-factor authentication will be required to set it up.",
           "enable": "Require two-factor authentication for all users"
         },
+        "save-unconfirmed": "Could not confirm changes to {{title}}. Check the saved settings before trying again.",
         "security": "Security",
         "select-logo": "Upload a file",
         "sql-editor-theme": {
@@ -4481,8 +4491,7 @@
           "description": "This workspace stores {{stored}}, which this build does not support. Every MCP connection is being refused. Pick a mode and save to correct it.",
           "title": "The stored access policy is not supported by this build"
         }
-      },
-      "title": "MCP Integration"
+      }
     },
     "members": {
       "action": {

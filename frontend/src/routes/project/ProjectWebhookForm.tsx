@@ -385,18 +385,10 @@ export function ProjectWebhookForm({
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex-1 mb-6 px-4 sm:px-6">
-        {/* Title */}
-        {create ? (
+      <div className="flex-1 mb-6 px-4 pt-4 sm:px-6">
+        {!create && (
           <>
-            <div className="text-2xl font-semibold text-main pt-4">
-              {t("project.webhook.self")}
-            </div>
-            <hr className="my-4" />
-          </>
-        ) : (
-          <>
-            <div className="flex flex-row justify-between items-center pt-4">
+            <div className="flex flex-row justify-between items-center">
               <div className="flex flex-row gap-x-2 items-center">
                 <WebhookTypeIcon type={webhook.type} className="size-6" />
                 <h3 className="text-2xl font-semibold text-main">

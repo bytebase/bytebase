@@ -168,6 +168,7 @@ func (s *SQLService) AdminExecute(ctx context.Context, stream v1connect.SQLServi
 			ctx,
 			s.store,
 			s.licenseService,
+			s.profile.SaaS,
 			request.Limit,
 			database.ProjectID,
 		)
@@ -382,6 +383,7 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 		ctx,
 		s.store,
 		s.licenseService,
+		s.profile.SaaS,
 		request.Limit,
 		database.ProjectID,
 	)
@@ -498,6 +500,7 @@ func getEffectiveQueryDataPolicy(
 	ctx context.Context,
 	stores *store.Store,
 	licenseService *enterprise.LicenseService,
+	saas bool,
 	limit int32,
 	projectID string,
 ) (*store.EffectiveQueryDataPolicy, error) {
@@ -515,6 +518,10 @@ func getEffectiveQueryDataPolicy(
 			return nil, connect.Errorf(connect.CodeInternal, "failed to get the query data policy: %v", err).WithCause(err)
 		}
 		value = policy
+	}
+	if saas {
+		// A workspace may have stored a size before SaaS disallowed changing it.
+		value.MaximumResultSize = common.DefaultMaximumSQLResultSize
 	}
 	if limit > 0 {
 		value.MaximumResultRows = min(limit, value.MaximumResultRows)
@@ -778,6 +785,7 @@ func (s *SQLService) doExport(
 		ctx,
 		s.store,
 		s.licenseService,
+		s.profile.SaaS,
 		request.Limit,
 		database.ProjectID,
 	)

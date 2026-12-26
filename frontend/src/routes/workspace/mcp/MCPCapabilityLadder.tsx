@@ -38,7 +38,7 @@ export function MCPCapabilityLadder({
     <Collapsible open={expanded} onOpenChange={onExpandedChange}>
       {/* Expanded, the trigger is the list's heading; it stays inside
           the heading element collapsed too, so toggling keeps its focus. */}
-      <h4 className="py-2">
+      <h3 className="py-2">
         <CollapsibleTrigger
           className="min-w-0 rounded-xs"
           data-testid="mcp-ladder-trigger"
@@ -64,10 +64,10 @@ export function MCPCapabilityLadder({
               : t(mcpSummaryKey(mode))}
           </span>
         </CollapsibleTrigger>
-      </h4>
+      </h3>
 
       <CollapsiblePanel className="flex flex-col gap-y-3">
-        <MCPCapabilityList mode={mode} headingLevel={5} />
+        <MCPCapabilityList mode={mode} headingLevel={4} />
         <a
           href={MCP_CAPABILITY_DOCS_URL}
           target="_blank"

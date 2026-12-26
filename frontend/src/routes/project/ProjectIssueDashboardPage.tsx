@@ -226,7 +226,7 @@ export function ProjectIssueDashboardPage({
           onOpenIssue={markListScrollRestorationEntry}
         />
         {paged.dataList.length > 0 && (
-          <ProjectPageFooter className="px-2">
+          <ProjectPageFooter>
             <PagedTableFooter
               pageSize={paged.pageSize}
               pageSizeOptions={paged.pageSizeOptions}

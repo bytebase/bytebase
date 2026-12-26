@@ -9,7 +9,7 @@ export function useKeyboardNavigation() {
       const editing =
         event.target instanceof Element &&
         event.target.matches("input, textarea");
-      if (!editing || event.key === "Tab" || event.ctrlKey || event.metaKey) {
+      if (!editing || event.key === "Tab") {
         root.toggleAttribute("data-keyboard-navigation", true);
       }
     };

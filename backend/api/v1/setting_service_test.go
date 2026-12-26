@@ -388,6 +388,7 @@ func TestPreflightWorkspaceProfileSaaSRestrictedPaths(t *testing.T) {
 		"value.workspace_profile.enable_debug",
 		"value.workspace_profile.enable_audit_log_stdout",
 		"value.workspace_profile.task_run_log_retention_days",
+		"value.workspace_profile.sql_result_size",
 		"value.workspace_profile.enable_metric_collection",
 	} {
 		err := saas.preflightWorkspaceProfilePaths(context.Background(), "ws", newRequest(path), &storepb.WorkspaceProfileSetting{})

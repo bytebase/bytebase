@@ -175,6 +175,7 @@ export const AIAugmentationSection = forwardRef<
       paths.push("value.ai.api_key");
 
     await useAppStore.getState().upsertSetting({
+      report: { byCaller: true },
       name: Setting_SettingName.AI,
       value: create(SettingValueSchema, {
         value: {

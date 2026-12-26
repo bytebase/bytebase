@@ -458,9 +458,7 @@ describe("SubscriptionPage", () => {
     await act(async () => root.render(<SubscriptionPage />));
     const summary = container.querySelector("dl")!;
     expect(container.querySelector("header code")).toHaveTextContent("workspace-id");
-    expect(within(container).getByRole("heading", { level: 1 })).toHaveTextContent(
-      "settings.sidebar.subscription"
-    );
+    expect(within(container).queryByRole("heading", { level: 1 })).toBeNull();
     expect(summary.querySelector("dt")).toHaveTextContent(
       "subscription.current"
     );

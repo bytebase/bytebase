@@ -189,9 +189,9 @@ export function MCPConnectSection() {
   return (
     <div className="flex flex-col gap-y-3">
       <div className="flex items-center justify-between gap-x-2">
-        <h3 className="text-lg font-semibold">
+        <h2 className="text-lg font-semibold">
           {t("settings.mcp.connect.title")}
-        </h3>
+        </h2>
         <GuideLink href={MCP_SETUP_GUIDE_URL}>
           {t("settings.mcp.connect.setup-guide")}
         </GuideLink>
@@ -251,7 +251,7 @@ function Step({
         {!last && <span className="w-px flex-1 bg-block-border" />}
       </div>
       <div className={cn("min-w-0 flex-1", !last && "pb-6")}>
-        <h4 className="text-sm leading-6 font-medium text-main">{title}</h4>
+        <h3 className="text-sm leading-6 font-medium text-main">{title}</h3>
         <div className="mt-2">{children}</div>
       </div>
     </li>

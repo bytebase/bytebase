@@ -2,6 +2,10 @@
 @import "@fontsource-variable/zalando-sans";
 @import "@fontsource-variable/roboto-mono";
 
+@utility px-page {
+  padding-inline: var(--page-inset);
+}
+
 @theme {
   --font-sans: "Zalando Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono:
@@ -96,7 +100,7 @@
     border-color: rgb(var(--field-ink));
     box-shadow: 0 0 0 2px rgb(var(--field-ink) / 15%);
     outline: 1px solid transparent;
-    outline-offset: 2px;
+    outline-offset: 0;
   }
 
   [data-keyboard-navigation] .field-focus:focus-visible,
@@ -108,6 +112,16 @@
   .field-group :is(input, textarea):focus {
     box-shadow: none;
     outline: none;
+  }
+
+  /* A flush search row has only a bottom edge. Thicken it for keyboard focus. */
+  .field-group.project-picker-search:has(input:focus) {
+    box-shadow: none;
+    outline: none;
+  }
+
+  [data-keyboard-navigation] .project-picker-search:has(input:focus-visible) {
+    box-shadow: inset 0 -1px rgb(var(--field-ink));
   }
 }
 
@@ -225,6 +239,11 @@
 
 @layer base {
   :root {
+    --page-inset: 16px;
+
+    @media (min-width: 1024px) {
+      --page-inset: 24px;
+    }
     --color-accent: 43 102 255; /* #2b66ff */
     --color-accent-disabled: 170 194 255; /* #aac2ff */
     --color-accent-hover: 28 73 190; /* #1c49be */
