@@ -105,7 +105,7 @@ func TestWorkloadIdentityTokenCarriesActorClaim(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &federated, parsed.federatedIdentity())
 
-	tokenStr, err = GenerateAPIToken("ci@service.bytebase.com", "ws-test", testSecret)
+	tokenStr, err = GenerateAccessToken("ci@service.bytebase.com", "ws-test", testSecret, time.Hour)
 	require.NoError(t, err)
 	require.NotContains(t, parse(t, tokenStr), "act")
 }
