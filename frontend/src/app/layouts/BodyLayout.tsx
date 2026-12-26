@@ -8,10 +8,10 @@ import {
 import {
   PROJECT_V1_ROUTE_DASHBOARD,
   WORKSPACE_ROOT_MODULE,
-  WORKSPACE_ROUTE_MY_ISSUES,
 } from "@/app/router/handles";
 import { DashboardBodyShell } from "@/components/DashboardBodyShell";
 import { DashboardSidebar } from "@/components/DashboardSidebar";
+import { DashboardSwitchProvider } from "@/components/header/HeaderBreadcrumb";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { RoutePermissionGuardShell } from "@/components/RoutePermissionGuardShell";
 import { GuideContextProvider } from "@/modules/workspace-setup-guide/GuideContextProvider";
@@ -29,16 +29,12 @@ export function BodyLayout() {
     matches.at(-1)?.handle as { name?: string } | undefined
   )?.name;
   const isRootPath = currentRouteName === WORKSPACE_ROOT_MODULE;
-  // Workspace "My Issues" is a standalone full-width page: header (with logo)
-  // but no sidebar (the shell's `issues` variant).
-  const isMyIssues = currentRouteName === WORKSPACE_ROUTE_MY_ISSUES;
   // Project-scoped routes (`workspace.project.*`) get the project sidebar; the
   // bare projects list (`workspace.project`) keeps the workspace sidebar.
   const isProjectRoute = Boolean(
     currentRouteName?.startsWith(`${PROJECT_V1_ROUTE_DASHBOARD}.`)
   );
   const Sidebar = isProjectRoute ? ProjectSidebar : DashboardSidebar;
-  const variant = isMyIssues ? "issues" : "workspace";
   const routeKey = `${location.pathname}${location.search}`;
 
   const [targets, setTargets] = useState<DashboardShellTargets>({
@@ -77,12 +73,13 @@ export function BodyLayout() {
 
   return (
     <GuideContextProvider>
-      <DashboardBodyShell
-        variant={variant}
-        isRootPath={isRootPath}
-        routeKey={routeKey}
-        onReady={setTargets}
-      />
+      <DashboardSwitchProvider>
+        <DashboardBodyShell
+          isRootPath={isRootPath}
+          routeKey={routeKey}
+          onReady={setTargets}
+        />
+      </DashboardSwitchProvider>
 
       {showSidebar
         ? sidebarTargets.map((target, i) =>
@@ -91,7 +88,7 @@ export function BodyLayout() {
                   <SidebarVisibilityContext.Provider
                     value={i === 0 || targets.mobileSidebarOpen === true}
                   >
-                    <Sidebar />
+                    <Sidebar mobile={i === 1} />
                   </SidebarVisibilityContext.Provider>,
                   target,
                   `sidebar-${i}`

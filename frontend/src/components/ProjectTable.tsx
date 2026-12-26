@@ -193,7 +193,7 @@ export function ProjectTable({
           ) : null}
           <TableHead
             className={cn(
-              pickerLayout ? "hidden w-2/5 sm:table-cell" : "min-w-[128px]"
+              pickerLayout ? "hidden w-2/5 md:table-cell" : "min-w-[128px]"
             )}
           >
             {t("common.id")}
@@ -333,7 +333,7 @@ const ProjectRowView = memo(function ProjectRowView({
           {isCurrent ? <Check className="size-4 text-accent" /> : null}
         </TableCell>
       ) : null}
-      <TableCell className={cn(pickerLayout && "hidden sm:table-cell")}>
+      <TableCell className={cn(pickerLayout && "hidden md:table-cell")}>
         {resourceIdContent}
       </TableCell>
       <TableCell className={cn(pickerLayout && "min-w-0")}>
@@ -366,7 +366,7 @@ const ProjectRowView = memo(function ProjectRowView({
           ) : null}
         </div>
         {pickerLayout ? (
-          <div className="min-w-0 text-xs text-control-light sm:hidden">
+          <div className="min-w-0 text-xs text-control-light md:hidden">
             {resourceIdContent}
           </div>
         ) : null}

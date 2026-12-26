@@ -1,4 +1,11 @@
-import { CheckCircle, Circle, CircleHelp, ListChecks, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  CheckCircle,
+  Circle,
+  CircleHelp,
+  ListChecks,
+  X,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -41,7 +48,11 @@ import {
 import { GUIDE_STEP_DEFINITIONS } from "./steps";
 import type { GuideAction, GuideStepId, ResolvedGuideStep } from "./types";
 
-export function WorkspaceSetupGuide() {
+export function WorkspaceSetupGuide({
+  editorProjectName,
+}: {
+  editorProjectName?: string;
+}) {
   const { i18n, t } = useTranslation();
   const currentRoute = useCurrentRoute();
   const scenarioId = readSelectedGuideScenarioId();
@@ -198,11 +209,32 @@ export function WorkspaceSetupGuide() {
       action_type: action.type,
     });
   };
+  // Editor Home can retain worksheets for a different project than the guide's database.
+  const openQueryInNewTab =
+    !editorProjectName || editorProjectName !== context.databaseProjectName;
+  const opensEditorTab = (step: ResolvedGuideStep) =>
+    openQueryInNewTab && !step.blocked && step.definition.id === "query-data";
+  const stepDescription = (step: ResolvedGuideStep) =>
+    opensEditorTab(step) ? t("sql-editor.open-in-new-tab") : undefined;
+  const stepIndicator = (step: ResolvedGuideStep) =>
+    opensEditorTab(step) && (
+      <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
+    );
   const onSelectStep = (step: ResolvedGuideStep) => {
     setSelectedStepId(step.definition.id);
     const action = step.actions.select;
     if (action) captureStepAction(step, action);
-    if (action?.type === "navigate") void router.push(action.target);
+    if (action?.type === "navigate") {
+      if (opensEditorTab(step)) {
+        window.open(
+          router.resolve(action.target).fullPath,
+          "_blank",
+          "noopener,noreferrer"
+        );
+      } else {
+        void router.push(action.target);
+      }
+    }
     if (action?.type === "create-change") {
       void preCreateIssue(action.project, [action.database]);
     }
@@ -226,11 +258,11 @@ export function WorkspaceSetupGuide() {
     <>
       <div
         data-testid="workspace-setup-guide"
-        className="flex w-full shrink-0 items-center gap-x-2 border-t border-block-border bg-background px-4 py-3 2xl:gap-x-4 2xl:px-5 2xl:py-4"
+        className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-block-border bg-background px-3 py-1 md:px-4 md:py-3 2xl:gap-x-4 2xl:px-5 2xl:py-4"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-x-2 overflow-hidden 2xl:gap-x-4">
+        <div className="flex min-w-0 flex-[1_1_26rem] items-center gap-x-2 overflow-hidden max-sm:basis-60 2xl:gap-x-4">
           <div className="flex shrink-0 items-center gap-x-1">
-            <div className="shrink-0 text-sm font-semibold text-main">
+            <div className="shrink-0 text-sm font-semibold text-main max-sm:sr-only">
               {t("workspace-setup-guide.getting-started")}
             </div>
             {productModelAvailable && (
@@ -239,6 +271,7 @@ export function WorkspaceSetupGuide() {
                   type="button"
                   appearance="secondary"
                   size="sm"
+                  className="max-md:size-11"
                   data-testid="open-product-model"
                   aria-label={t("workspace-setup-guide.product-model")}
                   onClick={() => setProductModelOpen(true)}
@@ -276,6 +309,7 @@ export function WorkspaceSetupGuide() {
                       <Circle className="size-4 2xl:size-5" />
                     )}
                     <span>{t(step.definition.labelKey)}</span>
+                    {stepIndicator(step)}
                   </Button>
                   {index < guide.steps.length - 1 && (
                     <span className="text-sm">&rsaquo;</span>
@@ -315,8 +349,9 @@ export function WorkspaceSetupGuide() {
                         type="button"
                         appearance="secondary"
                         data-testid="compact-active-step"
-                        className="inline-flex h-auto w-full min-w-0 items-center justify-start gap-x-1 rounded-xs bg-accent/10 px-2.5 py-1.5 text-sm font-medium text-accent 2xl:gap-x-2 2xl:px-3 2xl:py-2"
+                        className="inline-flex h-auto w-full min-w-0 items-center justify-start gap-x-1 max-md:min-h-11 rounded-xs bg-accent/10 px-2.5 py-1.5 text-sm font-medium text-accent 2xl:gap-x-2 2xl:px-3 2xl:py-2"
                         disabled={compactStep.blocked}
+                        aria-description={stepDescription(compactStep)}
                         onClick={() => onSelectStep(compactStep)}
                       >
                         {compactStep.done ? (
@@ -327,6 +362,7 @@ export function WorkspaceSetupGuide() {
                         <span className="truncate">
                           {t(compactStep.definition.labelKey)}
                         </span>
+                        {stepIndicator(compactStep)}
                       </Button>
                     </BlockTooltip>
                   </>
@@ -338,6 +374,7 @@ export function WorkspaceSetupGuide() {
                         type="button"
                         appearance="secondary"
                         size="sm"
+                        className="max-md:size-11"
                         data-testid="open-step-list"
                         aria-label={t("workspace-setup-guide.view-all-steps")}
                         title={t("workspace-setup-guide.view-all-steps")}
@@ -359,6 +396,7 @@ export function WorkspaceSetupGuide() {
                             highlighted && "bg-control-bg"
                           )}
                           disabled={step.blocked}
+                          aria-description={stepDescription(step)}
                           onClick={() => onSelectStep(step)}
                         >
                           {step.done ? (
@@ -369,6 +407,7 @@ export function WorkspaceSetupGuide() {
                           <span className="truncate">
                             {t(step.definition.labelKey)}
                           </span>
+                          {stepIndicator(step)}
                         </DropdownMenuItem>
                       );
                     })}
@@ -408,6 +447,7 @@ export function WorkspaceSetupGuide() {
                                 : "text-control"
                           )}
                           disabled={step.blocked}
+                          aria-description={stepDescription(step)}
                           onClick={() => onSelectStep(step)}
                         >
                           {step.done ? (
@@ -416,6 +456,7 @@ export function WorkspaceSetupGuide() {
                             <Circle className="size-4 2xl:size-5" />
                           )}
                           <span>{t(step.definition.labelKey)}</span>
+                          {stepIndicator(step)}
                         </Button>
                       </Tooltip>
                       {index < guide.steps.length - 1 && (
@@ -446,9 +487,9 @@ export function WorkspaceSetupGuide() {
                   data-testid="active-action"
                   database={primaryAction.database}
                   query={primaryAction.query}
-                  openInNewTab
+                  openInNewTab={openQueryInNewTab}
                   size="sm"
-                  className="2xl:h-8 2xl:gap-1.5 2xl:px-3"
+                  className="max-md:min-h-11 2xl:h-8 2xl:gap-1.5 2xl:px-3"
                   label={t("workspace-setup-guide.actions.query")}
                 />
               </span>
@@ -459,7 +500,7 @@ export function WorkspaceSetupGuide() {
             aria-label={t("workspace-setup-guide.dismiss")}
             appearance="secondary"
             size="sm"
-            className="text-control-light hover:text-control w-7 shrink-0 px-0 2xl:size-8"
+            className="text-control-light hover:text-control w-7 shrink-0 px-0 max-md:size-11 2xl:size-8"
             onClick={handleDismiss}
           >
             <X className="size-4" />

@@ -1,6 +1,6 @@
 import { act, useState } from "react";
 import { createPortal } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type {
   DashboardBodyShellProps,
@@ -13,23 +13,29 @@ import { LAYER_ROOT_ID } from "./ui/layer";
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock("@/components/header/SidebarChrome", () => ({
+  SidebarChrome: ({ children }: { children: React.ReactNode }) => children,
+  SidebarLogo: () => null,
+}));
 vi.mock("@/components/header/DashboardHeader", () => ({
   DashboardHeader: ({
-    showLogo,
-    showMobileSidebarToggle,
+    sidebarHidden,
+    onShowSidebar,
+    showRef,
     onOpenMobileSidebar,
-  }: {
-    showLogo: boolean;
-    showMobileSidebarToggle?: boolean;
-    onOpenMobileSidebar?: (trigger: HTMLButtonElement) => void;
-  }) => (
-    <button
-      type="button"
-      data-testid="dashboard-header"
-      data-show-logo={String(showLogo)}
-      data-show-mobile-toggle={String(showMobileSidebarToggle)}
-      onClick={(event) => onOpenMobileSidebar?.(event.currentTarget)}
-    />
+  }: import("./header/DashboardHeader").DashboardHeaderProps) => (
+    <div data-label="bb-dashboard-header">
+      <button
+        type="button"
+        ref={showRef}
+        data-testid="dashboard-header"
+        onClick={(event) =>
+          sidebarHidden
+            ? onShowSidebar?.()
+            : onOpenMobileSidebar?.(event.currentTarget)
+        }
+      />
+    </div>
   ),
 }));
 
@@ -56,7 +62,6 @@ function createShellHarness(
     act(() => {
       root.render(
         <DashboardBodyShell
-          variant="workspace"
           routeKey="/"
           onReady={onReady}
           {...props}
@@ -91,6 +96,7 @@ function getLastTargets(mock: ReturnType<typeof vi.fn>) {
 }
 
 afterEach(() => {
+  localStorage.clear();
   document.body.innerHTML = "";
   setWindowWidth(1024);
 });
@@ -106,6 +112,8 @@ describe("DashboardBodyShell", () => {
     expect(targets.mobileSidebar).toBeInstanceOf(HTMLDivElement);
     expect(targets.content).toBeInstanceOf(HTMLDivElement);
     expect(targets.quickstart).toBeInstanceOf(HTMLDivElement);
+    expect(targets.mainContainer?.nextElementSibling).toBe(targets.quickstart);
+    expect(targets.quickstart?.parentElement).toHaveClass("flex-col");
     expect(targets.mainContainer?.id).toBe("bb-layout-main");
     expect(targets.mainContainer?.className).toContain("overscroll-y-contain");
     expect(targets.mainContainer?.className).toContain("overflow-x-auto");
@@ -128,15 +136,10 @@ describe("DashboardBodyShell", () => {
     );
     expect(header).not.toBeNull();
     expect(body).not.toBeNull();
-    expect(header?.nextElementSibling).toBe(body);
+    expect(sidebar?.nextElementSibling).toBe(mainBody);
     expect(body?.contains(sidebar)).toBe(true);
     expect(body?.contains(mainBody)).toBe(true);
-    expect(mainBody?.contains(header)).toBe(false);
-    expect(
-      harness.container.querySelector(
-        '[data-testid="dashboard-header"][data-show-logo="true"][data-show-mobile-toggle="true"]'
-      )
-    ).not.toBeNull();
+    expect(mainBody?.firstElementChild).toBe(header);
     expect(sidebar).not.toBeNull();
 
     harness.unmount();
@@ -269,7 +272,7 @@ describe("DashboardBodyShell", () => {
       const [targets, setTargets] = useState<DashboardShellTargets>();
       return (
         <>
-          <DashboardBodyShell variant="workspace" onReady={setTargets} />
+          <DashboardBodyShell  onReady={setTargets} />
           {targets?.mobileSidebar && createPortal(
             <input aria-label="Sidebar filter" defaultValue="" />,
             targets.mobileSidebar
@@ -311,38 +314,32 @@ describe("DashboardBodyShell", () => {
     harness.unmount();
   });
 
-  test("uses the issues variant without sidebar targets", () => {
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root: Root = createRoot(container);
-    const onReady = vi.fn<(targets: DashboardShellTargets) => void>();
 
-    act(() => {
-      root.render(
-        <DashboardBodyShell
-          variant="issues"
-          routeKey="/issues"
-          onReady={onReady}
-        />
-      );
-    });
-
-    const targets = getLastTargets(onReady);
-    expect(targets.desktopSidebar).toBeNull();
-    expect(targets.mobileSidebar).toBeNull();
-    expect(
-      container.querySelector('[data-label="bb-main-body-wrapper"]')?.className
-    ).toContain("border-x");
-    expect(targets.mainContainer?.className).not.toContain("overflow-x-auto");
-    expect(
-      container.querySelector(
-        '[data-testid="dashboard-header"][data-show-logo="true"][data-show-mobile-toggle="false"]'
-      )
-    ).not.toBeNull();
-
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
+  test("remembers a manual hide across My Issues, reload and phone layout, and restores keyboard focus", () => {
+    setWindowWidth(1440);
+    const view = createShellHarness({ routeKey: "/issues" });
+    view.render();
+    const sidebar = view.container.querySelector("aside")!;
+    expect(sidebar.hasAttribute("inert")).toBe(false);
+    act(() => sidebar.querySelector("button")!.click());
+    expect(sidebar.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(
+      view.container.querySelector("[data-testid=dashboard-header]")
+    );
+    view.unmount();
+    const next = createShellHarness({ routeKey: "/projects/sample/issues" });
+    next.render();
+    setWindowWidth(390);
+    setWindowWidth(1440);
+    const restored = next.container.querySelector("aside")!;
+    expect(restored.hasAttribute("inert")).toBe(true);
+    act(() =>
+      next.container
+        .querySelector<HTMLButtonElement>("[data-testid=dashboard-header]")!
+        .click()
+    );
+    expect(restored.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(restored.querySelector("button"));
+    next.unmount();
   });
 });

@@ -149,14 +149,12 @@ describe("MCPCapabilityLadder", () => {
 
   test("expanded, each group says how much of it is allowed", () => {
     const { container, unmount } = renderIntoContainer(ladder({}));
-    const headings = [...container.querySelectorAll("h4")].map(
+    const headings = [...container.querySelectorAll("h3")].map(
       (node) => node.textContent
     );
-    expect(headings).toEqual([
-      "settings.mcp.ladder.heading",
-    ]);
+    expect(headings).toEqual(["settings.mcp.ladder.heading"]);
     expect(
-      [...container.querySelectorAll("h5")].map((node) => node.textContent)
+      [...container.querySelectorAll("h4")].map((node) => node.textContent)
     ).toEqual([
       "settings.mcp.ladder.group.databasessettings.mcp.ladder.count(1,4)",
       "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,5)",
@@ -166,7 +164,7 @@ describe("MCPCapabilityLadder", () => {
     expect(
       container
         .querySelector('[data-testid="mcp-ladder-trigger"]')
-        ?.closest("h4")
+        ?.closest("h3")
     ).not.toBeNull();
     expect(container.textContent).not.toContain(
       "settings.mcp.ladder.summary.read-only"

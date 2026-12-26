@@ -1,36 +1,188 @@
-import { CircleDot, Ellipsis, Menu, MessagesSquare } from "lucide-react";
-import { useMemo, useSyncExternalStore } from "react";
+import { Menu, PanelLeftOpen } from "lucide-react";
+import { type Ref, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { v4 as uuidv4 } from "uuid";
+import { useCurrentRoute } from "@/app/router";
 import {
-  useNavigate,
+  ACCOUNT_ROUTE,
+  ACCOUNT_ROUTE_TWO_FACTOR,
+  INSTANCE_ROUTE_CREATE,
+  PROJECT_V1_ROUTE_DATABASE_DETAIL,
+  PROJECT_V1_ROUTE_DETAIL,
+  PROJECT_V1_ROUTE_GITOPS,
+  PROJECT_V1_ROUTE_INSTANCE_CREATE,
+  PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE,
+  PROJECT_V1_ROUTE_WEBHOOK_CREATE,
+  SETTING_ROUTE_WORKSPACE_GENERAL,
   WORKSPACE_ROUTE_LANDING,
-  WORKSPACE_ROUTE_MY_ISSUES,
-} from "@/app/router";
-import { BytebaseLogo } from "@/components/BytebaseLogo";
-import { SQLEditorButton } from "@/components/SQLEditorButton";
-import { Button } from "@/components/ui/button";
+} from "@/app/router/handles";
+import { useWorkspaceNavigation } from "@/components/DashboardSidebar";
+import { useProjectNavigation } from "@/components/ProjectSidebar";
+import { RouterLink } from "@/components/RouterLink";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useRecentVisit, useSubscription } from "@/hooks/useAppState";
+  currentDestination,
+  type SidebarItem,
+} from "@/components/SidebarNavigation";
+import { SQLEditorButton } from "@/components/SQLEditorButton";
+import { IconButton } from "@/components/ui/icon-button";
+import { navigationStyles } from "@/components/ui/styles.stylex";
+import { projectNamePrefix } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
-import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
-import { STORAGE_KEY_MY_ISSUES_TAB } from "@/utils/storage-keys";
+import { useAppStore } from "@/stores/app";
 import { HeaderBreadcrumb } from "./HeaderBreadcrumb";
-import { ProfileMenuTrigger } from "./ProfileMenuTrigger";
 
 export interface DashboardHeaderProps {
-  showLogo: boolean;
-  showMobileSidebarToggle?: boolean;
+  sidebarHidden?: boolean;
+  onShowSidebar?: () => void;
+  showRef?: Ref<HTMLButtonElement>;
   mobileSidebarOpen?: boolean;
   onOpenMobileSidebar?: (trigger: HTMLButtonElement) => void;
 }
 
+function HomeLocation({
+  inline,
+  projectId,
+}: {
+  inline: boolean;
+  projectId?: string;
+}) {
+  const { t } = useTranslation();
+  const projectName = projectId ? projectNamePrefix + projectId : undefined;
+  const title =
+    useAppStore((state) =>
+      projectName
+        ? state.projectsByName[projectName]?.title
+        : state.workspace?.title
+    ) ||
+    projectId ||
+    t("common.workspace-home");
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 wrap-anywhere">
+      <h1
+        className="min-w-0 text-sm font-semibold leading-5 text-main"
+        aria-label={inline ? title : undefined}
+      >
+        {inline ? <HeaderBreadcrumb inline /> : title}
+      </h1>
+      {projectName && (
+        <span className="min-w-0 font-mono text-xs text-control-light">
+          {projectName}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function PageLocation({
+  items,
+  inline,
+}: {
+  items: SidebarItem[];
+  inline: boolean;
+}) {
+  const { t } = useTranslation();
+  const { name = "", params } = useCurrentRoute();
+  if (name === PROJECT_V1_ROUTE_DETAIL || name === WORKSPACE_ROUTE_LANDING) {
+    return (
+      <HomeLocation
+        inline={inline}
+        projectId={params.projectId as string | undefined}
+      />
+    );
+  }
+  const destination =
+    name === ACCOUNT_ROUTE_TWO_FACTOR
+      ? { name: ACCOUNT_ROUTE, title: t("settings.account.self") }
+      : currentDestination(items, name);
+  function detailLabel() {
+    if (
+      name === INSTANCE_ROUTE_CREATE ||
+      name === PROJECT_V1_ROUTE_INSTANCE_CREATE
+    ) {
+      return t("common.add-instance");
+    }
+    if (name === ACCOUNT_ROUTE_TWO_FACTOR) return t("two-factor.self");
+    if (params.planId === "create") return t("plan.create-plan");
+    if (name === PROJECT_V1_ROUTE_GITOPS) return t("release.gitops-setup");
+    if (name === PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE) {
+      return t("project.masking-exemption.grant-exemption");
+    }
+    if (name.endsWith(".create")) return t("common.create");
+    const id = params.planId ?? params.issueId ?? params.releaseId;
+    if (id) return "#" + id;
+    return (
+      params.revisionId ??
+      params.changelogId ??
+      params.databaseName ??
+      params.instanceId ??
+      params.environmentName ??
+      params.webhookResourceId ??
+      params.databaseGroupName ??
+      params.idpId ??
+      params.sqlReviewPolicySlug
+    );
+  }
+  const detail = detailLabel();
+  const title =
+    name === SETTING_ROUTE_WORKSPACE_GENERAL
+      ? t("common.workspace-settings")
+      : name === ACCOUNT_ROUTE
+        ? t("settings.account.self")
+        : destination?.title;
+  const showScope = inline && params.projectId;
+  const nested = destination && detail && destination.name !== name;
+  const LocationTag =
+    !nested ||
+    name === PROJECT_V1_ROUTE_DATABASE_DETAIL ||
+    name === PROJECT_V1_ROUTE_GITOPS ||
+    name === PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE ||
+    name === PROJECT_V1_ROUTE_WEBHOOK_CREATE ||
+    name === ACCOUNT_ROUTE_TWO_FACTOR
+      ? "h1"
+      : "div";
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm leading-5 wrap-anywhere text-main">
+      {showScope && <HeaderBreadcrumb inline />}
+      {title && (
+        <LocationTag className="flex min-w-0 max-w-full items-center gap-2">
+          {showScope && (
+            <span aria-hidden="true" className="text-control-light">
+              /
+            </span>
+          )}
+          {nested ? (
+            <>
+              <RouterLink
+                className="flex items-center text-control hover:underline max-md:min-h-11 max-md:min-w-11"
+                to={{
+                  name: destination.name,
+                  params: params.projectId
+                    ? { projectId: params.projectId }
+                    : undefined,
+                }}
+              >
+                {title}
+              </RouterLink>
+              <span aria-hidden="true" className="text-control-light">
+                /
+              </span>
+              <span className="min-w-0 font-semibold">{detail}</span>
+            </>
+          ) : (
+            <span className="font-semibold">{title}</span>
+          )}
+        </LocationTag>
+      )}
+    </div>
+  );
+}
+
+function WorkspaceLocation({ inline }: { inline: boolean }) {
+  return <PageLocation items={useWorkspaceNavigation()} inline={inline} />;
+}
+function ProjectLocation({ inline }: { inline: boolean }) {
+  return <PageLocation items={useProjectNavigation()} inline={inline} />;
+}
 function subscribeToViewport(onStoreChange: () => void) {
   window.addEventListener("resize", onStoreChange);
   return () => window.removeEventListener("resize", onStoreChange);
@@ -41,88 +193,69 @@ function getWindowWidth() {
 }
 
 export function DashboardHeader({
-  showLogo,
-  showMobileSidebarToggle = false,
+  sidebarHidden = false,
+  onShowSidebar,
+  showRef,
   mobileSidebarOpen = false,
   onOpenMobileSidebar,
 }: DashboardHeaderProps) {
   const { t } = useTranslation();
-  const { record } = useRecentVisit();
-  const { subscription } = useSubscription();
-  const navigate = useNavigate();
-  const currentPlan = subscription?.plan ?? PlanType.FREE;
-  const windowWidth = useSyncExternalStore(
+  const width = useSyncExternalStore(
     subscribeToViewport,
     getWindowWidth,
     () => 1024
   );
-  const isDesktopLabelVisible = windowWidth >= 640;
-  const isLargeLabelVisible = windowWidth >= 1024;
-  const isNarrowPhone = windowWidth < 384;
-  const useActionOverflow =
-    isNarrowPhone || (!showMobileSidebarToggle && windowWidth < 640);
-
-  const myIssueHref = useMemo(
-    () =>
-      navigate.resolve({
-        name: WORKSPACE_ROUTE_MY_ISSUES,
-      }).href,
-    [navigate]
-  );
-
-  const openMyIssues = () => {
-    record(myIssueHref);
-    localStorage.setItem(STORAGE_KEY_MY_ISSUES_TAB, uuidv4());
-    void navigate.push({ name: WORKSPACE_ROUTE_MY_ISSUES });
-  };
-
-  const openHelp = () => {
-    window.open("https://docs.bytebase.com/faq#how-to-reach-us", "_blank");
-  };
-
+  const mobile = width < 768;
+  const compact = width < 1024;
+  const inline = mobile || sidebarHidden;
+  const Location = useCurrentRoute().params.projectId
+    ? ProjectLocation
+    : WorkspaceLocation;
   return (
-    <div className="my-1 flex min-h-10 flex-wrap items-center justify-between gap-1 px-3 sm:gap-x-3 sm:px-4 md:flex-nowrap">
-      {showLogo ? (
-        <BytebaseLogo
-          className={cn(
-            "h-10 sm:max-w-44",
-            isNarrowPhone && !showMobileSidebarToggle ? "max-w-20" : "max-w-28"
-          )}
-          redirect={WORKSPACE_ROUTE_LANDING}
-        />
-      ) : null}
-
-      {showMobileSidebarToggle ? (
-        <Button
-          type="button"
-          appearance="secondary"
-          size="xs"
+    <div
+      className={cn(
+        navigationStyles.bar,
+        "gap-2 border-b border-block-border bg-background px-3 py-1 md:px-6"
+      )}
+      data-label="bb-dashboard-header"
+    >
+      {mobile ? (
+        <IconButton
+          icon={Menu}
+          size="lg"
+          className="min-h-11 min-w-11"
           aria-label={t("common.open-mobile-sidebar")}
           aria-expanded={mobileSidebarOpen}
           aria-haspopup="dialog"
-          title={t("common.open-mobile-sidebar")}
-          className="text-control-light hover:text-main md:hidden"
           onClick={(event) => onOpenMobileSidebar?.(event.currentTarget)}
-        >
-          <Menu className="h-4 w-4" />
-        </Button>
-      ) : null}
-
-      <div
-        data-label="bb-header-breadcrumb-slot"
-        className={cn(
-          "min-w-0 flex-1",
-          showMobileSidebarToggle ? "hidden md:flex" : "flex"
-        )}
-      >
-        <HeaderBreadcrumb />
-      </div>
-
-      <div className="flex shrink-0 items-center justify-end gap-x-2">
+        />
+      ) : (
+        sidebarHidden && (
+          <IconButton
+            ref={showRef}
+            icon={PanelLeftOpen}
+            tooltip
+            aria-label={t("common.show-sidebar")}
+            onClick={onShowSidebar}
+          />
+        )
+      )}
+      <Location inline={inline} />
+      <div className="flex shrink-0 items-center gap-2">
+        <SQLEditorButton
+          size="sm"
+          className={
+            compact ? "w-7 px-0 max-md:min-h-11 max-md:min-w-11" : undefined
+          }
+          appearance={compact ? "outline" : "secondary"}
+          openInNewTab
+          label={compact ? null : t("sql-editor.self")}
+        />
         <AgentHelpButton
           size="sm"
+          className="max-md:min-h-11 max-md:min-w-11"
           appearance="outline"
-          iconOnly={!isLargeLabelVisible}
+          iconOnly={compact}
           aria-label={t("agent.self")}
           title={t("agent.self")}
           onClick={() => {
@@ -135,75 +268,6 @@ export function DashboardHeader({
         >
           {t("agent.self")}
         </AgentHelpButton>
-
-        {currentPlan === PlanType.FREE && !useActionOverflow ? (
-          <Button
-            size="sm"
-            appearance="outline"
-            aria-label={t("common.want-help")}
-            title={t("common.want-help")}
-            className="border-success text-success hover:bg-success/10"
-            onClick={openHelp}
-          >
-            <MessagesSquare className="h-4 w-4" />
-            {isLargeLabelVisible ? <span>{t("common.want-help")}</span> : null}
-          </Button>
-        ) : null}
-
-        <SQLEditorButton
-          size="sm"
-          appearance="outline"
-          aria-label={t("sql-editor.self")}
-          title={t("sql-editor.self")}
-          openInNewTab
-          label={
-            isLargeLabelVisible ? (
-              <span className="whitespace-nowrap">{t("sql-editor.self")}</span>
-            ) : null
-          }
-        />
-
-        {useActionOverflow ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  size="sm"
-                  appearance="outline"
-                  aria-label={t("common.more")}
-                  title={t("common.more")}
-                />
-              }
-            >
-              <Ellipsis className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onClick={openMyIssues}>
-                <CircleDot className="size-4" />
-                {t("issue.my-issues")}
-              </DropdownMenuItem>
-              {currentPlan === PlanType.FREE ? (
-                <DropdownMenuItem onClick={openHelp}>
-                  <MessagesSquare className="size-4" />
-                  {t("common.want-help")}
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <Button
-            size="sm"
-            appearance="outline"
-            aria-label={t("issue.my-issues")}
-            title={t("issue.my-issues")}
-            onClick={openMyIssues}
-          >
-            <CircleDot className="size-4" />
-            {isDesktopLabelVisible ? <span>{t("issue.my-issues")}</span> : null}
-          </Button>
-        )}
-
-        <ProfileMenuTrigger size="medium" link />
       </div>
     </div>
   );

@@ -16,14 +16,11 @@ export type DashboardShellTargets = {
   mainContainer: HTMLDivElement | null;
 };
 
-export type DashboardBodyShellVariant = "workspace" | "issues";
-
 export type DashboardFrameShellProps = {
   onReady?: (targets: DashboardFrameShellTargets) => void;
 };
 
 export type DashboardBodyShellProps = {
-  variant: DashboardBodyShellVariant;
   isRootPath?: boolean;
   routeKey?: string;
   onReady?: (targets: DashboardShellTargets) => void;

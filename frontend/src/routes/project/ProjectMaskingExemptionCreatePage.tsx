@@ -550,18 +550,6 @@ export function ProjectMaskingExemptionCreatePage({
 
   return (
     <div className="h-full flex flex-col">
-      {/* Header */}
-      <div className="px-4 sm:px-6 pt-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-2xl font-semibold">
-            {t("project.masking-exemption.grant-exemption")}
-          </h2>
-          <AgentPageHelpButton />
-        </div>
-        <div className="border-b border-block-border mt-3" />
-      </div>
-
-      {/* Body */}
       <div className="flex-1 mb-6 px-4 sm:px-6 overflow-y-auto">
         <div className="flex flex-col gap-y-8 pt-4">
           <FeatureAttention feature={PlanFeature.FEATURE_DATA_MASKING} />
@@ -571,6 +559,7 @@ export function ProjectMaskingExemptionCreatePage({
             <div className="flex items-center gap-x-1 mb-2">
               <span className="text-main">{t("common.resources")}</span>
               <span className="text-error">*</span>
+              <AgentPageHelpButton />
             </div>
 
             {/* Radio group */}

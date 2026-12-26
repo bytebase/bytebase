@@ -75,6 +75,84 @@ beforeEach(() => {
 });
 
 describe("ProjectPicker", () => {
+  test("navigation shows one list at a time and searches beyond the recent projects", async () => {
+    const items = ["orders", "sales", "shipping", "finance"].map((id) => project(id, id));
+    recentNames(items.map((item) => item.name));
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [...items].reverse() });
+    mocks.searchProjects
+      .mockResolvedValueOnce({ projects: items })
+      .mockResolvedValue({ projects: [project("tax", "Taxes")] });
+    render(
+      <ProjectPicker
+        navigation
+        currentProjectName={items[0].name}
+        onSelectProject={mocks.select}
+      />
+    );
+    const recent = within(await screen.findByRole("group", { name: "common.recent" }));
+    expect(recent.getAllByRole("button").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "orders",
+      "sales",
+      "shipping",
+    ]);
+    expect(recent.getByRole("button", { name: "orders" })).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("group", { name: "common.all-projects" })).toBeNull();
+    expect(screen.getAllByRole("button", {name:"orders"})).toHaveLength(1);
+    fireEvent.click(await screen.findByText("common.all-projects (4)"));
+    const all = within(await screen.findByRole("group", { name: "common.all-projects" }));
+    expect(await all.findByRole("button", { name: "finance" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "common.recent" })).toBeNull();
+    fireEvent.click(screen.getByText("common.recent"));
+    const input = screen.getByRole("textbox", { name: "common.search" });
+    fireEvent.change(input, { target: { value: "tax" } });
+    const result = await screen.findByRole("button", { name: "Taxes" });
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("group", { name: "common.recent" })).toBeNull();
+    expect(result).toHaveTextContent("tax");
+    fireEvent.click(result, { metaKey: true });
+    expect(mocks.select).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "projects/tax" }),
+      expect.objectContaining({ metaKey: true })
+    );
+  });
+
+  test("navigation restores the previous segment after clearing a search", async () => {
+    recentNames(["projects/orders"]);
+    const orders = project("orders", "Orders");
+    mocks.searchRecentProjects.mockResolvedValue({ projects: [orders] });
+    mocks.searchProjects.mockResolvedValue({ projects: [orders, project("new", "New orders")] });
+    render(<ProjectPicker navigation onSelectProject={mocks.select} />);
+    const input = screen.getByRole("textbox");
+    await screen.findByRole("group", {name:"common.recent"});
+    fireEvent.change(input, { target: { value: "orders" } });
+    expect(await screen.findByRole("button", {name:"New orders"})).toBeVisible();
+    fireEvent.change(input, { target: { value: "" } });
+    await screen.findByRole("group", {name:"common.recent"});
+    expect(screen.queryByRole("button", {name:"New orders"})).toBeNull();
+  });
+
+  test("navigation retries a failed next page without losing the loaded rows", async () => {
+    mocks.searchProjects
+      .mockResolvedValueOnce({ projects: [project("one", "First")], nextPageToken: "more" })
+      .mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable))
+      .mockResolvedValueOnce({ projects: [project("two", "Second")] });
+    render(<ProjectPicker navigation onSelectProject={mocks.select} />);
+    const more = await screen.findByRole("button", { name: "common.load-more" });
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.getByText("common.all-projects")).toBeVisible();
+    fireEvent.click(more);
+    const retry = await screen.findByRole("button", { name: "common.retry" });
+    expect(screen.getByRole("button", { name: "First" })).toBeVisible();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("button", { name: "Second" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "First" })).toBeVisible();
+    expect(mocks.searchProjects.mock.calls.map(([request]) => request.pageToken)).toEqual([
+      "",
+      "more",
+      "more",
+    ]);
+  });
+
   test.each([true, false])("serializes the read-only search request with exclusion=%s without using the cache mutator", async (excludeDefaultProject) => {
     render(<ProjectPicker onSelectProject={mocks.select} excludeDefaultProject={excludeDefaultProject} />);
     await screen.findByText("project.picker.no-projects");

@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Database,
   PlugZap,
-  SquareTerminal,
   UsersRound,
   Workflow,
 } from "lucide-react";
@@ -16,7 +15,6 @@ import {
   PROJECT_V1_ROUTE_DATABASES,
   PROJECT_V1_ROUTE_ISSUES,
   PROJECT_V1_ROUTE_MEMBERS,
-  SQL_EDITOR_PROJECT_MODULE,
 } from "@/app/router/handles";
 import { buildPlanCreateRoute } from "@/app/router/routeHelpers";
 import { useComponentPermissionState } from "@/components/ComponentPermissionGuard";
@@ -25,6 +23,7 @@ import { HumanizeTs } from "@/components/HumanizeTs";
 import { IssueStatusIcon } from "@/components/IssueStatusIcon";
 import { ProjectPageLayout } from "@/components/ProjectPageLayout";
 import { RouterLink } from "@/components/RouterLink";
+import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { usePlanFeature } from "@/hooks/useAppState";
@@ -637,14 +636,6 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
   if (isArchived) {
     return (
       <ProjectPageLayout>
-        <header className="min-w-0">
-          <h1 className="max-w-full break-words text-2xl font-semibold text-main">
-            {project.title}
-          </h1>
-          <p className="mt-1 break-all text-sm text-control-light">
-            {project.name}
-          </p>
-        </header>
         <p className="text-sm text-control-light">
           {t("project.home.archived-description")}
         </p>
@@ -652,31 +643,24 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
     );
   }
 
+  const showChange = canCreateChange && projectName !== defaultProject;
   return (
     <ProjectPageLayout>
-      <header className="flex min-w-0 flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-full lg:basis-0">
-          <h1 className="max-w-full break-words text-2xl font-semibold text-main">
-            {project.title}
-          </h1>
-          <p className="mt-1 break-all text-sm text-control-light">
-            {project.name}
-          </p>
-        </div>
-        <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+      {(canQueryDatabase || showChange) && (
+        <div
+          role="group"
+          aria-label={t("common.actions")}
+          className="flex min-w-0 flex-wrap gap-2 sm:justify-end"
+        >
           {canQueryDatabase && (
-            <RouterLink
-              to={{
-                name: SQL_EDITOR_PROJECT_MODULE,
-                params: { project: projectId },
-              }}
-              className={buttonVariants({ appearance: "outline" })}
-            >
-              <SquareTerminal />
-              {t("project.home.query-database")}
-            </RouterLink>
+            <SQLEditorButton
+              project={project}
+              openInNewTab
+              appearance="outline"
+              label={t("project.home.query-database")}
+            />
           )}
-          {canCreateChange && projectName !== defaultProject && (
+          {showChange && (
             <RouterLink
               to={buildPlanCreateRoute(projectId, {})}
               className={buttonVariants()}
@@ -686,7 +670,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
             </RouterLink>
           )}
         </div>
-      </header>
+      )}
 
       {showAgentChat && (
         <LandingAgentComposer

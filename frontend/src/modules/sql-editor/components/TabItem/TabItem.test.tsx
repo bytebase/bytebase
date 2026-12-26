@@ -86,6 +86,7 @@ describe("TabItem", () => {
     const { container } = render(<TabItem tab={draft} index={0} {...callbacks} />);
     const item = container.querySelector("[data-tab-id='draft']");
     expect(item?.classList.contains("current")).toBe(true);
+    expect(item?.querySelector(".body")).toHaveClass("h-8");
     expect(item?.querySelector(".body")?.classList.contains("border-accent")).toBe(true);
   });
 

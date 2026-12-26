@@ -239,6 +239,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
                   {t("common.ok")}
                 </Button>
                 <SQLEditorButton
+                  openInNewTab
                   label={t(
                     "settings.general.workspace.default-landing-page.go-to-sql-editor"
                   )}

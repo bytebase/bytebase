@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Ellipsis, MessagesSquare } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
@@ -32,6 +32,7 @@ import {
   useWorkspace,
   useWorkspaceSetupGuideResume,
 } from "@/hooks/useAppState";
+import { cn } from "@/lib/utils";
 import { guideCompletionAcknowledgedKey } from "@/modules/workspace-setup-guide/progress";
 import { getGuideJourney } from "@/modules/workspace-setup-guide/scenarios";
 import {
@@ -45,13 +46,18 @@ import { isDev } from "@/utils/util";
 import { HEADER_LANGUAGE_OPTIONS, setAppLocale } from "./common";
 import { VersionMenuItem } from "./VersionMenuItem";
 
+// The shared menu row has an unlayered StyleX minimum height.
+const phoneMenuTargets = "max-md:[&_[role=menuitem]]:min-h-11!";
+
 export interface ProfileMenuProps {
+  sidebar?: boolean;
   size?: "small" | "medium";
   link?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
 export function ProfileMenuTrigger({
+  sidebar = false,
   size = "medium",
   link = true,
   onOpenChange,
@@ -92,7 +98,7 @@ export function ProfileMenuTrigger({
       plan: PlanType.ENTERPRISE,
     },
   ];
-  const customLogo = workspace?.logo ?? "";
+  const customLogo = sidebar ? "" : (workspace?.logo ?? "");
   const profileLinesRef = useRef<HTMLDivElement>(null);
   const [open, setMenuOpen] = useState(false);
   const setOpen = (next: boolean) => {
@@ -136,7 +142,7 @@ export function ProfileMenuTrigger({
   };
 
   return (
-    <div className={wrapperClass}>
+    <div className={sidebar ? "shrink-0" : wrapperClass}>
       {customLogo ? (
         <img
           src={customLogo}
@@ -152,7 +158,18 @@ export function ProfileMenuTrigger({
               appearance="secondary"
               size="xs"
               type="button"
-              className="h-auto rounded-full p-0"
+              aria-label={
+                sidebar
+                  ? currentUser?.title ||
+                    currentUser?.email ||
+                    t("settings.account.self")
+                  : undefined
+              }
+              className={
+                sidebar
+                  ? "h-auto min-h-11 w-full justify-start gap-2 px-2 text-sm font-normal hover:bg-link-hover"
+                  : "h-auto rounded-full p-0 max-md:min-h-11 max-md:min-w-11"
+              }
             />
           }
         >
@@ -161,9 +178,24 @@ export function ProfileMenuTrigger({
             className="cursor-pointer"
             title={currentUser?.title || currentUser?.email || ""}
           />
+          {sidebar && (
+            <>
+              <span className="flex-1 truncate text-left">
+                {currentUser?.title || currentUser?.email}
+              </span>
+              <Ellipsis className="size-4 shrink-0" />
+            </>
+          )}
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent className="w-56 max-w-[calc(100vw-1rem)] max-h-none overflow-visible p-0">
+        <DropdownMenuContent
+          align={sidebar ? "start" : "end"}
+          className={cn(
+            "w-56 max-w-[calc(100vw-1rem)] max-h-[var(--available-height)] overflow-y-auto p-0",
+            phoneMenuTargets,
+            !sidebar && "md:max-h-none md:overflow-visible"
+          )}
+        >
           <BlockTooltip
             side="left"
             onOpenChange={(nextOpen, details) => {
@@ -207,7 +239,9 @@ export function ProfileMenuTrigger({
               {t("common.language")}
               <ChevronRight className="h-4 w-4 text-control-light" />
             </DropdownMenuSubmenuTrigger>
-            <DropdownMenuSubmenuContent className="w-48">
+            <DropdownMenuSubmenuContent
+              className={cn("w-48", phoneMenuTargets)}
+            >
               <RadioGroup
                 className="flex-col items-stretch gap-0"
                 value={i18n.language}
@@ -242,7 +276,9 @@ export function ProfileMenuTrigger({
                 {t("common.license")}
                 <ChevronRight className="h-4 w-4 text-control-light" />
               </DropdownMenuSubmenuTrigger>
-              <DropdownMenuSubmenuContent className="w-48">
+              <DropdownMenuSubmenuContent
+                className={cn("w-48", phoneMenuTargets)}
+              >
                 <RadioGroup
                   className="flex-col items-stretch gap-0"
                   value={String(currentPlan)}
@@ -273,6 +309,20 @@ export function ProfileMenuTrigger({
             </DropdownMenuSubmenu>
           ) : null}
 
+          {sidebar && currentPlan === PlanType.FREE && (
+            <DropdownMenuItem
+              onClick={() =>
+                window.open(
+                  "https://docs.bytebase.com/faq#how-to-reach-us",
+                  "_blank",
+                  "noopener,noreferrer"
+                )
+              }
+            >
+              <MessagesSquare className="size-4" />
+              {t("common.want-help")}
+            </DropdownMenuItem>
+          )}
           {workspaceSetupGuideEnabled ? (
             <DropdownMenuItem
               onClick={() => {

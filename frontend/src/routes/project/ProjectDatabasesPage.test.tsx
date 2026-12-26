@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   routerCurrentName: "workspace.project.database",
   routerCurrentQuery: {} as Record<string, unknown>,
   routerPush: vi.fn(),
+  resolve: vi.fn(({name}:{name?:string})=>({href:`/${name??""}`})),
   batchUpdateDatabases: vi.fn(),
   transferDatabasesToProject: vi.fn(),
   transferFailure: vi.fn(),
@@ -71,7 +72,7 @@ vi.mock("react-i18next", async (importOriginal) => {
 vi.mock("@/app/router", () => ({
   router: {
     push: mocks.routerPush,
-    resolve: ({ name }: { name?: string }) => ({ href: `/${name ?? ""}` }),
+    resolve: mocks.resolve,
     currentRoute: {
       get value() {
         return {
@@ -847,7 +848,11 @@ describe("ProjectDatabasesPage", () => {
       sqlEditorButton.click();
     });
 
-    expect(mocks.routerPush).toHaveBeenCalledWith({
+    expect(sqlEditorButton).toHaveAttribute("target","_blank");
+    expect(sqlEditorButton).toHaveAttribute("rel","noopener noreferrer");
+    expect(sqlEditorButton).toHaveAttribute("aria-description","sql-editor.open-in-new-tab");
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.resolve).toHaveBeenCalledWith({
       name: "sql-editor.database",
       params: {
         project: "demo",

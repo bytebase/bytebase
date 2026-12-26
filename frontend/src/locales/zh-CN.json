@@ -830,11 +830,13 @@
     "active": "开启",
     "activity": "活动",
     "add": "添加",
+    "add-instance": "添加实例",
     "add-permissions": "添加权限",
     "added": "已创建",
     "address": "地址",
     "admin": "管理员",
     "all": "全部",
+    "all-projects": "所有项目",
     "and": "和",
     "apply": "应用",
     "approve": "批准",
@@ -844,7 +846,6 @@
     "archive-resource": "归档{{type}}",
     "archived": "已归档",
     "back": "返回",
-    "back-to-workspace": "返回工作区",
     "bypassed": "已绕过",
     "cancel": "取消",
     "canceled": "已取消",
@@ -951,6 +952,7 @@
     "group": "组",
     "groups": "分组",
     "hide": "隐藏",
+    "hide-sidebar": "隐藏侧边栏",
     "history": "历史记录",
     "home": "主页",
     "id": "ID",
@@ -1075,6 +1077,7 @@
     "show": "显示",
     "show-less": "收起",
     "show-more": "显示更多",
+    "show-sidebar": "显示侧边栏",
     "sign-in": "登录",
     "sign-up": "注册",
     "skip": "跳过",
@@ -1090,6 +1093,7 @@
     "submitting": "正在提交",
     "succeed": "成功",
     "success": "成功",
+    "switch-workspace": "切换工作区",
     "system": "系统",
     "table": "表",
     "task": "任务",
@@ -1127,6 +1131,9 @@
     "warning": "警告",
     "webhooks": "Webhook",
     "wecom": "企业微信",
+    "workspace": "工作空间",
+    "workspace-home": "工作空间首页",
+    "workspace-settings": "工作区设置",
     "write-only": "仅写入",
     "yes": "是",
     "you": "您"
@@ -1594,7 +1601,6 @@
     }
   },
   "gitops": {
-    "back-to-releases": "返回发布包",
     "setup": {
       "databases": {
         "create-group": "创建数据库组",
@@ -1718,7 +1724,6 @@
         "summary_other": "来自 {{database}} 的 {{count}} 个文件"
       },
       "scope": "设置会为 GitHub Actions 和 GitLab CI 生成工作流文件。其他 CI/CD 平台请参阅 <docs>GitOps 文档</docs>。",
-      "title": "GitOps",
       "workflow-type": {
         "label": "工作流类型",
         "limits-engines": "<b>推荐 PostgreSQL。</b>也支持 MySQL 8.0 及以上版本。",
@@ -3583,11 +3588,14 @@
       "revoke-role-from-member": "从 '{{member}}' 撤销 '{{role}}' 角色？"
     },
     "picker": {
+      "editor-home": "SQL 编辑器首页",
       "load-error": "无法加载项目。",
       "no-matches": "没有匹配搜索条件的项目。",
       "no-projects": "暂无可访问的项目。",
       "no-recent-projects": "暂无最近访问的项目。",
-      "recent-error": "无法加载最近访问的项目。"
+      "recent-error": "无法加载最近访问的项目。",
+      "search": "按名称或 ID 查找项目",
+      "switch": "切换"
     },
     "select": "选择项目",
     "settings": {
@@ -3728,7 +3736,6 @@
       "direct-messages-warning": "您需要配置 IM 集成才能使其正常工作。",
       "enable-direct-messages": "启用私信通知",
       "fail-tested-title": "测试 webhook 事件失败.",
-      "self": "Webhook",
       "success-created-prompt": "成功创建 {{name}} webhook.",
       "success-deleted-prompt": "成功删除 {{name}} webhook.",
       "success-tested-prompt": "测试 webhook 事件成功.",
@@ -4481,8 +4488,7 @@
           "description": "本工作空间存储了 {{stored}}，当前构建不支持该值。所有 MCP 连接都会被拒绝。请选择一种模式并保存以修正。",
           "title": "当前构建不支持已存储的访问策略"
         }
-      },
-      "title": "MCP 集成"
+      }
     },
     "members": {
       "action": {

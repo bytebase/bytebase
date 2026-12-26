@@ -1,6 +1,7 @@
-import type { MouseEvent, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cloneElement, createContext, useContext } from "react";
 import { act } from "react";
+import { createMemoryRouter, RouterProvider, useBlocker } from "react-router";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -49,6 +50,7 @@ vi.mock("react-i18next", () => ({
     t: (key: string) =>
       ({
         "project.select": "Select project",
+        "common.workspace": "Workspace",
         "subscription.plan.free.title": "Free",
       })[key] ?? key,
   }),
@@ -76,33 +78,6 @@ vi.mock("@/hooks/useAppState", () => ({
     title: "Default Workspace",
   }),
   useWorkspaceList: () => mocks.workspaceList,
-}));
-
-vi.mock("@/components/RouterLink", () => ({
-  RouterLink: ({
-    to,
-    children,
-    className,
-    onClick,
-  }: {
-    to: { name?: string; params?: Record<string, string | undefined> };
-    children: ReactNode;
-    className?: string;
-    onClick?: () => void;
-  }) => (
-    <a
-      className={className}
-      data-route-name={to.name}
-      data-project-id={to.params?.projectId}
-      href={`/${to.name ?? ""}`}
-      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-        event.preventDefault();
-        onClick?.();
-      }}
-    >
-      {children}
-    </a>
-  ),
 }));
 
 type PopoverContextValue = {
@@ -133,12 +108,14 @@ vi.mock("@/components/ui/popover", () => ({
   PopoverTrigger: ({
     render,
     children,
+    ...attrs
   }: {
     render: ReactElement<{ onClick?: () => void; children?: ReactNode }>;
     children: ReactNode;
   }) => {
     const context = useContext(PopoverContext);
-    return cloneElement(render, {
+    return cloneElement(render ?? <button type="button"/>, {
+      ...attrs,
       onClick: () => context?.onOpenChange(!context.open),
       children,
     });
@@ -195,6 +172,57 @@ beforeEach(async () => {
 });
 
 describe("HeaderBreadcrumb", () => {
+  test.each([true, false])(
+    "only switches workspace after an accepted dashboard navigation (blocked: %s)",
+    async (blocked) => {
+      const { DashboardSwitchProvider } = await import(
+        "./HeaderBreadcrumb"
+      );
+      mocks.workspaceList.push({
+        name: "workspaces/other",
+        title: "Other Workspace",
+      });
+      function Shell() {
+        useBlocker(blocked);
+        return (
+          <DashboardSwitchProvider>
+            <HeaderBreadcrumb />
+          </DashboardSwitchProvider>
+        );
+      }
+      const router = createMemoryRouter([{ path: "*", Component: Shell }], {
+        initialEntries: ["/setting/general"],
+      });
+      const view = renderIntoContainer(<RouterProvider router={router} />);
+      view.render();
+      try {
+        const button = (selector: string) =>
+          view.container.querySelector<HTMLButtonElement>(selector)!;
+        act(() => button("button").click());
+        expect(view.container.querySelector('[data-testid="breadcrumb-popover"] a')).toBeNull();
+        act(() =>
+          button('button[aria-label="common.switch-workspace"]').click()
+        );
+        const option = Array.from(
+          view.container.querySelectorAll("button")
+        ).find((b) => b.textContent?.includes("Other Workspace"))!;
+        await act(async () => option.click());
+        expect(router.state.location.pathname).toBe(
+          blocked ? "/setting/general" : "/workspace.landing"
+        );
+        if (blocked) expect(mocks.switchWorkspace).not.toHaveBeenCalled();
+        else
+          expect(mocks.switchWorkspace).toHaveBeenCalledExactlyOnceWith(
+            "workspaces/other",
+            "/workspace.landing"
+          );
+      } finally {
+        view.unmount();
+        router.dispose();
+      }
+    }
+  );
+
   test.each(["workspace", "project"])("closes the portaled %s switcher when its sidebar becomes hidden", (kind) => {
     mocks.portalPopovers = true;
     mocks.workspaceList = [
@@ -208,6 +236,8 @@ describe("HeaderBreadcrumb", () => {
       ? view.container.querySelector<HTMLButtonElement>('button[aria-label="Select project"]')!
       : view.container.querySelector<HTMLButtonElement>("button")!;
     act(() => opener.click());
+    if(kind==="workspace")act(()=>document.querySelector<HTMLButtonElement>('button[aria-label="common.switch-workspace"]')!.click());
+    expect(document.querySelectorAll('[data-testid="breadcrumb-popover"]')).toHaveLength(1);
     expect(document.querySelector('[data-testid="breadcrumb-popover"]')).not.toBeNull();
     view.render(tree(false));
     expect(document.querySelector('[data-testid="breadcrumb-popover"]')).toBeNull();
@@ -252,124 +282,76 @@ describe("HeaderBreadcrumb", () => {
     }
   });
 
-  test("opens project switcher only from the chevron and links title to project home", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <HeaderBreadcrumb />
-    );
+  test("shows scope above the workspace name only in the full picker", () => {
+    const view = renderIntoContainer(<HeaderBreadcrumb projectId="" />);
+    view.render();
+    const trigger = view.container.querySelector("button")!;
+    expect(trigger).toHaveAccessibleName("Select project");
+    expect(trigger).toHaveAttribute("aria-description", "Default Workspace");
+    expect(Array.from(trigger.querySelectorAll("span[title]"), el => el.textContent))
+      .toEqual(["Workspace", "Default Workspace"]);
 
-    render();
-
-    const projectLink = container.querySelector<HTMLAnchorElement>(
-      `a[data-route-name="${PROJECT_V1_ROUTE_DETAIL}"]`
-    );
-    expect(projectLink).not.toBeNull();
-    expect(projectLink?.textContent).toContain("Recent Project");
-    expect(projectLink?.dataset.projectId).toBe("recent-project");
-
-    act(() => {
-      projectLink?.click();
-    });
-    expect(
-      container.querySelector('[data-testid="project-switch-panel"]')
-    ).toBeNull();
-
-    const projectSwitchButton = container.querySelector<HTMLButtonElement>(
-      "button"
-    );
-    act(() => {
-      projectSwitchButton?.click();
-    });
-    expect(
-      container.querySelector('[data-testid="project-switch-panel"]')
-    ).not.toBeNull();
-
-    unmount();
+    view.render(<HeaderBreadcrumb projectId="" inline />);
+    expect(trigger.textContent).toBe("Default Workspace");
+    view.unmount();
   });
 
-  test("opens project switcher from the empty project placeholder", () => {
-    mocks.project = undefined;
-    const { container, render, unmount } = renderIntoContainer(
-      <HeaderBreadcrumb />
-    );
-
-    render();
-
-    const projectSelector = Array.from(
-      container.querySelectorAll<HTMLButtonElement>("button")
-    ).find((button) => button.textContent?.includes("Select project"));
-    expect(projectSelector).not.toBeUndefined();
-
-    act(() => {
-      projectSelector?.click();
-    });
-    expect(
-      container.querySelector('[data-testid="project-switch-panel"]')
-    ).not.toBeNull();
-
-    unmount();
+  test.each([true,false])("uses a single picker trigger for dashboard scope (inline: %s)",(inline)=>{
+    const view=renderIntoContainer(<HeaderBreadcrumb inline={inline}/>);
+    view.render();
+    const trigger=view.container.querySelector("button")!;
+    expect(view.container.querySelectorAll("button")).toHaveLength(1);
+    expect(trigger).toHaveTextContent("Recent Project");
+    if (!inline) {
+      expect(Array.from(trigger.querySelectorAll("span[title]"), el => el.textContent))
+        .toEqual(["Default Workspace", "Recent Project"]);
+    }
+    expect(trigger.textContent?.includes("Default Workspace")).toBe(!inline);
+    act(()=>trigger.click());
+    const picker = view.container.querySelector('[data-testid="breadcrumb-popover"]')!;
+    expect(picker.firstElementChild?.firstElementChild).toHaveTextContent("Default Workspace");
+    expect(picker.querySelector("a")).toBeNull();
+    expect(view.container.querySelector('[aria-label="common.switch-workspace"]')).toBeNull();
+    expect(mocks.projectSwitchPanelProps).toMatchObject({currentProjectName:"projects/recent-project"});
+    view.unmount();
   });
 
-  test("uses custom project selection when clicking the project title", () => {
-    const onSelectProject = vi.fn();
-    const { container, render, unmount } = renderIntoContainer(
-      <HeaderBreadcrumb onSelectProject={onSelectProject} />
-    );
-
-    render();
-
-    expect(
-      container.querySelector(`a[data-route-name="${PROJECT_V1_ROUTE_DETAIL}"]`)
-    ).toBeNull();
-    const projectButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Recent Project")
-    );
-    expect(projectButton).not.toBeUndefined();
-    expect(projectButton?.classList.contains("h-7")).toBe(true);
-    expect(projectButton?.classList.contains("h-auto")).toBe(false);
-
-    act(() => {
-      projectButton?.click();
-    });
-
-    expect(onSelectProject).toHaveBeenCalledTimes(1);
-    expect(onSelectProject).toHaveBeenCalledWith(
-      { name: "projects/recent-project", title: "Recent Project" },
-      expect.objectContaining({ ctrlKey: false, metaKey: false })
-    );
-    expect(mocks.record).not.toHaveBeenCalled();
-
-    unmount();
+  test.each(["ctrlKey","metaKey"] as const)("routes SQL Editor home through the editor callback with %s", modifier=>{
+    const onSelectProject=vi.fn();
+    const view=renderIntoContainer(<HeaderBreadcrumb onSelectProject={onSelectProject} onSelectWorkspace={mocks.onSelectWorkspace}/>);
+    view.render();
+    act(()=>view.container.querySelector("button")!.click());
+    expect(view.container.querySelector("a")).toBeNull();
+    expect(mocks.projectSwitchPanelProps).toMatchObject({onSelectProject});
+    const all=Array.from(view.container.querySelectorAll("button")).find(b=>b.textContent==="project.picker.editor-home")!;
+    act(()=>{all.dispatchEvent(new window.MouseEvent("click",{bubbles:true,[modifier]:true}))});
+    expect(mocks.onSelectWorkspace).toHaveBeenCalledWith("workspaces/default",expect.objectContaining({[modifier]:true}));
+    expect(view.container.querySelector('[data-testid="breadcrumb-popover"]')).toBeNull();
+    view.unmount();
   });
 
-  test("uses custom workspace selection when clicking the workspace title", () => {
-    const { container, render, unmount } = renderIntoContainer(
-      <HeaderBreadcrumb onSelectWorkspace={mocks.onSelectWorkspace} />
-    );
-
-    render();
-
-    expect(
-      container.querySelector('a[data-route-name="workspace.landing"]')
-    ).toBeNull();
-    const workspaceButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) => button.textContent?.includes("Default Workspace"));
-    expect(workspaceButton).not.toBeUndefined();
-    expect(workspaceButton).not.toHaveTextContent("Free");
-    expect(workspaceButton?.classList.contains("h-7")).toBe(true);
-    expect(workspaceButton?.classList.contains("h-auto")).toBe(false);
-
-    act(() => {
-      workspaceButton?.click();
-    });
-
-    expect(mocks.onSelectWorkspace).toHaveBeenCalledWith(
-      "workspaces/default",
-      expect.objectContaining({ ctrlKey: false, metaKey: false })
-    );
-    expect(mocks.record).not.toHaveBeenCalled();
-
-    unmount();
+  test("uses one popover and restores the original switch action on Back", () => {
+    mocks.workspaceList = [
+      { name: "workspaces/default", title: "Default Workspace" },
+      { name: "workspaces/other", title: "Other Workspace" },
+    ];
+    const view = renderIntoContainer(<HeaderBreadcrumb />);
+    view.render();
+    const button = (label: string) =>
+      view.container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+    act(() => button("Select project").click());
+    const change = button("common.switch-workspace");
+    expect(change).toHaveTextContent("Default Workspace");
+    expect(change).toHaveTextContent("project.picker.switch");
+    act(() => change.click());
+    expect(view.container.querySelectorAll('[data-testid="breadcrumb-popover"]')).toHaveLength(1);
+    expect(button("common.back")).toHaveFocus();
+    expect(view.container.querySelector('[aria-current="true"]')).toHaveTextContent("Default Workspace");
+    act(() => button("common.back").click());
+    expect(change).toHaveFocus();
+    expect(view.container).not.toHaveTextContent("Other Workspace");
+    expect(mocks.switchWorkspace).not.toHaveBeenCalled();
+    view.unmount();
   });
 
   test("uses custom workspace selection when switching workspace", () => {
@@ -393,12 +375,8 @@ describe("HeaderBreadcrumb", () => {
 
     render();
 
-    const workspaceSwitchButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) => button.textContent === "");
-    act(() => {
-      workspaceSwitchButton?.click();
-    });
+    act(()=>container.querySelector("button")!.click());
+    act(()=>container.querySelector<HTMLButtonElement>('[aria-label="common.switch-workspace"]')!.click());
     const otherWorkspaceButton = Array.from(
       container.querySelectorAll("button")
     ).find((button) => button.textContent?.includes("Other Workspace"));
@@ -433,12 +411,8 @@ describe("HeaderBreadcrumb", () => {
 
     render();
 
-    const workspaceSwitchButton = container.querySelector<HTMLButtonElement>(
-      "button"
-    );
-    act(() => {
-      workspaceSwitchButton?.click();
-    });
+    act(()=>container.querySelector("button")!.click());
+    act(()=>container.querySelector<HTMLButtonElement>('[aria-label="common.switch-workspace"]')!.click());
 
     const otherWorkspaceButton = Array.from(
       container.querySelectorAll("button")
@@ -467,12 +441,8 @@ describe("HeaderBreadcrumb", () => {
 
     render();
 
-    const workspaceSwitchButton = container.querySelector<HTMLButtonElement>(
-      "button"
-    );
-    act(() => {
-      workspaceSwitchButton?.click();
-    });
+    act(()=>container.querySelector("button")!.click());
+    act(()=>container.querySelector<HTMLButtonElement>('[aria-label="common.switch-workspace"]')!.click());
     const otherWorkspaceButton = Array.from(
       container.querySelectorAll("button")
     ).find((button) => button.textContent?.includes("Other Workspace"));

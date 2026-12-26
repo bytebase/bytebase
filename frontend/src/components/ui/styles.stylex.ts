@@ -6,6 +6,11 @@ export const typography = {
   resultValue: "font-mono text-compact font-normal",
 } as const;
 
+export const navigationStyles = {
+  row: "flex min-h-11 md:min-h-7.5 w-full shrink-0 items-center gap-2 rounded-xs px-2 py-1 text-left text-sm leading-5 font-normal text-control hover:bg-link-hover hover:text-main focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indicator cursor-pointer",
+  bar: "flex min-h-13 shrink-0 items-center md:min-h-11",
+} as const;
+
 export const tableStyles = stylex.create({
   cellContent: {
     minHeight: 24,
