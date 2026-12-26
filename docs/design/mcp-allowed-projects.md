@@ -301,7 +301,10 @@ request project's IAM policy, not to the project that owns them (`accessCheckWit
     `SCOTT` among them, and all that a materialized view reads. The view is found in the database's
     synced schema, and a database never synced is refused the same way;
   - a span that reports its reads only as a document (MongoDB, Elasticsearch, Cosmos DB);
-  - a span with a not-found, lookup or unresolved-columns error.
+  - a span with a not-found, lookup or unresolved-columns error. MySQL, MariaDB, OceanBase, TiDB and
+    SQL Server report what a statement accesses apart from its span; there it is a statement that
+    reads an object whose own reads are unknown: one not in the synced schema, a view whose
+    definition cannot be read, or a table function.
 
 The request's own database is the one the handler already read. The shared test is read only when a
 statement holds one of those or, on an engine where a view is refused, may read a view; the schema

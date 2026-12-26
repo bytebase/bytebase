@@ -2,6 +2,7 @@ package query
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,8 @@ type maskingEvaluator struct {
 	querySalt       []byte
 	querySaltErr    error
 	evalTime        time.Time
+	// reaches are the conditions canMask reads, compiled on first use.
+	reaches []*common.PartialCondition
 }
 
 func newMaskingEvaluator(rulePolicy *storepb.MaskingRulePolicy, classification *storepb.DataClassificationSetting, semanticTypes *storepb.SemanticTypeSetting) *maskingEvaluator {
@@ -167,6 +170,63 @@ func (m *maskingEvaluator) evaluate(t maskTarget) (masker.Masker, *v1pb.MaskingR
 		}
 	}
 	return masker.NewNoneMasker(), nil, false, nil
+}
+
+// canMask reports whether a rule or a tag can mask a column of database for a
+// reader without exemptions, told from the database and the tags its columns
+// have, without reading its schema. An answer it cannot tell is true.
+func (m *maskingEvaluator) canMask(database *store.DatabaseMessage, tags store.CatalogTags) bool {
+	if tags.SemanticType {
+		return true
+	}
+	attributes := map[string]any{
+		common.CELAttributeResourceEnvironmentID: "",
+		common.CELAttributeResourceProjectID:     database.ProjectID,
+		common.CELAttributeResourceInstanceID:    database.InstanceID,
+		common.CELAttributeResourceDatabaseName:  database.DatabaseName,
+		common.CELAttributeResourceSemanticType:  "",
+		common.CELAttributeRequestTime:           m.evalTime,
+	}
+	if database.EffectiveEnvironmentID != nil {
+		attributes[common.CELAttributeResourceEnvironmentID] = *database.EffectiveEnvironmentID
+	}
+	if !tags.Classification {
+		attributes[common.CELAttributeResourceClassificationLevel] = int64(0)
+	}
+	if m.reaches == nil {
+		m.reaches = m.ruleReaches()
+	}
+	return slices.ContainsFunc(m.reaches, func(reach *common.PartialCondition) bool {
+		can, err := reach.CanHold(attributes)
+		return can || err != nil
+	})
+}
+
+// ruleReaches returns the conditions of the rules that mask values. A rule
+// that cannot be read counts as one that masks everywhere.
+func (m *maskingEvaluator) ruleReaches() []*common.PartialCondition {
+	reaches := []*common.PartialCondition{}
+	for _, compiled := range m.rules {
+		rule := compiled.rule
+		var mk masker.Masker
+		var err error
+		if alg := rule.GetAlgorithm(); alg.GetMask() != nil {
+			mk, err = masker.ForAlgorithm(alg, m.querySalt)
+		} else if semanticType := m.semanticTypes[rule.GetSemanticType()]; semanticType != nil { //nolint:staticcheck // backward compatibility for legacy semantic_type rules
+			mk, err = masker.ForSemanticType(semanticType, m.querySalt)
+		} else {
+			continue
+		}
+		if err == nil && !masker.MasksValues(mk) {
+			continue
+		}
+		reach, err := common.CompilePartialMaskingRule(rule.GetCondition().GetExpression())
+		if err != nil {
+			reach = &common.PartialCondition{}
+		}
+		reaches = append(reaches, reach)
+	}
+	return reaches
 }
 
 func newMaskingReason(stID string, st *storepb.SemanticTypeSetting_SemanticType, ruleID, alg, ctx string, level int32) *v1pb.MaskingReason {

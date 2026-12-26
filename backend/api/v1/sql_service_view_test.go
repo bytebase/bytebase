@@ -76,6 +76,8 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 						Name:       "order_view",
 						Definition: "select `source`.`orders`.`id` AS `id`,`source`.`orders`.`amount` AS `amount` from `source`.`orders`",
 						Columns:    []*metadatapb.ColumnMetadata{{Name: "id", Type: "int"}, {Name: "amount", Type: "int"}},
+					}, {
+						Name: "opaque_view",
 					}},
 				}}},
 			}
@@ -91,19 +93,24 @@ func TestViewReaderNeedsNoGrantBehindTheView(t *testing.T) {
 					reporting = database
 				}
 			}
-			check := func(statement string) (*omnianalysis.ResolvedSpan, error) {
+			check := func(statement string) (query.StatementAccess, error) {
 				statements := []omnianalysis.QuerySpanStatement{{Text: statement}}
-				spans, err := query.BuildSpans(ctx, stores, stores.GetDBSchema, instance, reporting, statements, "")
+				accesses, err := query.BuildAccesses(ctx, stores, stores.GetDBSchema, instance, reporting, statements, "")
 				require.NoError(t, err)
-				require.Len(t, spans, 1)
-				return spans[0], service.accessCheckWithGrant(nil, false)(ctx, instance, reporting, user, spans, false, statements, "", false)
+				require.Len(t, accesses, 1)
+				return accesses[0], service.accessCheckWithGrant(nil, false)(ctx, instance, reporting, user, accesses, false, statements, "", false)
 			}
 
-			span, err := check("SELECT * FROM order_view")
+			access, err := check("SELECT * FROM order_view")
 			require.NoError(t, err)
-			require.Equal(t, omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true}, span.SourceColumns)
-			require.Equal(t, omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true}, span.TablesBehindViews)
-			require.Nil(t, span.NotFoundError)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "reporting", Table: "order_view"}: true}, access.Tables)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "source", Table: "orders"}: true}, access.TablesBehindViews)
+			require.Empty(t, access.Unexpanded)
+
+			// A view whose definition cannot be read is read by the same grant.
+			access, err = check("SELECT * FROM opaque_view")
+			require.NoError(t, err)
+			require.Equal(t, omnianalysis.ColumnSet{{Database: "reporting", Table: "opaque_view"}: true}, access.Unexpanded)
 
 			_, err = check("SELECT * FROM source.orders")
 			requireDenied(t, err, permission.SQLSelect, "instances/"+instance.ResourceID+"/databases/source/tables/orders")
@@ -148,7 +155,7 @@ func TestViewOverDatabaseLink(t *testing.T) {
 	check := func(span *omnianalysis.ResolvedSpan) error {
 		span.Type = omnianalysis.Select
 		return service.accessCheckWithGrant(nil, false)(ctx, instance, app, &store.UserMessage{Email: "reader@example.com"},
-			[]*omnianalysis.ResolvedSpan{span}, false, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, "", false)
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), false, []omnianalysis.QuerySpanStatement{{Text: "SELECT * FROM LV"}}, "", false)
 	}
 	view := omnianalysis.ColumnResource{Database: "APP", Table: "LV"}
 	otherProject := omnianalysis.ColumnResource{Instance: instance.ResourceID, Server: "REMOTE", Database: "SECRET_SCHEMA", Table: "SECRET_T"}
