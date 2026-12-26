@@ -68,30 +68,33 @@ The standards point the same way:
 
 ### 1. Switching workspace never extends a session
 
-- With a refresh token, the new session keeps the end of the old one, and an ended session is refused.
-- Without one, the new access token expires when the presented one does.
+- With a refresh token, the session keeps its end, and an ended session is refused.
+- Without one, the new access token expires when the presented one does and stays in the same session.
 
 ### 2. Every web access token belongs to a session
 
-One `web_refresh_token` row is one session. Add four columns:
+One `web_refresh_token` row is one session. Add three columns:
 
 | Column | Meaning |
 | --- | --- |
 | `session_id` | Stays the same when the refresh token is replaced. Unique, with a generated default |
-| `last_active_at` | When a person last did something. Defaults to now |
 | `previous_token_hash`, `renewed_at` | The refresh token this one replaced, and when. Used to [detect theft](#6-theft-and-websocket-checks) |
 
+- All of this state is in PostgreSQL, with no cache in the server. A deployment can have one replica or
+  many, and a session ended on one replica is refused by every other on its next request.
 - The access token carries the session ID. On each request, the server looks up the session and refuses it
   if it is gone, past its end or idle. The server already looks up the user on each request, so this adds
   one indexed read. The admin terminal checks each message. The SQL editor's language server checks once a
   minute, as it does for the user today, because it gets a request on nearly every keystroke.
-- Renewing updates the row in place, so the replacement is atomic and the session keeps its ID.
+- Renewing updates the row in place. The session keeps its ID, and a password change on one replica cannot
+  miss a session that another replica is renewing.
 - Logout deletes the row, so it now takes effect on the next request.
 - A password change ends every other session and gives the browser that made it a new one with the same end.
   Today it deletes the caller's session too, which goes unnoticed while the access token lasts. With session
   checks, a user forced to change a password at login would have to log in twice.
 - The password and the sessions change in one transaction. Today a failed deletion is only logged, so old
-  sessions could outlive the change.
+  sessions could outlive the change. `bytebase recovery reset-password` ends sessions too.
+- `/mcp` accepts browser access tokens and checks their session as well.
 - Approving an MCP connection needs a live session. Otherwise a stolen access token could be turned into a
   grant that renews itself.
 
@@ -99,6 +102,9 @@ Tokens without a session keep working until they expire, at most 1 hour. These a
 workload identities, scripts that log in as a person, and browser tokens issued before the upgrade.
 
 ### 3. The server ends idle sessions
+
+Add a `last_active_at` column in the PR that starts reporting activity. Added earlier, it would hold only
+the login time, and turning the timeout on would log out people who are working.
 
 A session is idle when `now - last_active_at` is greater than the timeout. Any request on an idle session
 is refused, including a renewal, which also deletes it.
@@ -131,9 +137,12 @@ configurations keep working.
 
 ### 6. Theft and WebSocket checks
 
-- Remember the previous refresh token of each session. If it is used again after a 1-minute grace period,
-  delete the session. The grace period covers a renewal whose response was lost, which today forces a login.
-- Accept a WebSocket only from the server's own origin or the configured external URL.
+- A refresh token contains its session ID, so any replaced one is recognized, however old. Using it ends the
+  session. Remembering only the previous token would miss a thief who renews twice before the user returns.
+- The token that was just replaced still works for 1 minute, by the database clock. This covers a renewal
+  whose response was lost, which today forces a login.
+- Accept a WebSocket only from the server's own origin or the configured external URL. The server's own
+  origin includes `X-Forwarded-Host`, which a page cannot set on a WebSocket.
 
 ## What users see with the inactivity timeout
 
@@ -161,6 +170,9 @@ would stay visible behind it on an unattended screen, which is what the timeout 
 | Service accounts and workload identities | Nothing changes | None |
 | Connected AI tools (MCP) | Nothing changes after approval | None |
 | Scripts that log in as a person | Switching workspace no longer extends their token past 1 hour | Use a service account |
+| Approving an MCP connection with an API token | Refused, because it needs a browser session | Approve it in the browser |
+| Browsers logged in before the upgrade | Approving an MCP connection is refused for up to 1 hour | Sign out and in again |
+| A proxy that changes `Host`, with no external URL set | The SQL editor's WebSockets are refused | Set the external URL |
 | Workspaces with an inactivity timeout set | Idle users are really logged out | Mention it in the release notes |
 | Browser users in every workspace | Logout and password changes end the affected sessions at once | None |
 
@@ -168,7 +180,8 @@ Three PRs:
 
 1. **Switching workspace never extends a session** (section 1).
 2. **Session checks** (sections 2 and 6), with one migration.
-3. **Inactivity timeout** (sections 3 to 5), with the server, browser and settings page together.
+3. **Inactivity timeout** (sections 3 to 5), with one migration, and the server, browser and settings page
+   together.
 
 The generated column defaults keep a rolling upgrade safe: an old replica can still insert a row, and its
 tokens work until they expire.
@@ -209,5 +222,6 @@ of the session read before merging the second PR.
   Security-conscious customers should set it to 24 hours or less.
 - A session can end up to 1 minute late, because activity is reported at most once a minute. An open SQL
   editor's language server can take another minute to notice.
+- Anyone holding a session's access token can end that session, because it reveals the session ID.
 - A script holding a person's non-browser access token can use it for up to 1 hour. Only deactivating the
   user stops it sooner.

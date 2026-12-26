@@ -46,8 +46,8 @@ const (
 	LSPCustomMethodSQLStatementRanges Method = "$/textDocument/statementRanges"
 )
 
-// userCheckInterval bounds how long a connection outlives its user. The editor
-// sends a request on nearly every keystroke, too often to check each one.
+// userCheckInterval bounds how long a connection outlives its user or session. The
+// editor sends a request on nearly every keystroke, too often to check each one.
 const userCheckInterval = time.Minute
 
 func newHandler(s *store.Store, iamManager *iam.Manager, tokenExpiry time.Time, checkUser func(context.Context) error) jsonrpc2.Handler {
@@ -221,8 +221,8 @@ func (h *Handler) checkReady() error {
 	return nil
 }
 
-// checkSession checks the token expiry on every request, and the user once per
-// userCheckInterval.
+// checkSession checks the token expiry on every request, and the user and the browser
+// session once per userCheckInterval.
 func (h *Handler) checkSession(ctx context.Context) error {
 	now := time.Now()
 	if !h.tokenExpiry.IsZero() && now.After(h.tokenExpiry) {
