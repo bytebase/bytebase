@@ -82,6 +82,7 @@ import {
 import { resolveAgentHandoffRoute } from "../logic/handoff";
 import { withDefaultAccessGrantReason } from "../logic/justInTime";
 import type { LandingStarterId } from "../logic/landingStarters";
+import { passiveSqlHistory } from "../logic/legacySqlMessages";
 import {
   captureAgentPageHandoffContext,
   minimizeAgentAfterPageHandoff,
@@ -1072,7 +1073,7 @@ export function AgentChat({
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const selectedMessages = useAgentStore(selectMessages);
   const selectedChat = useAgentStore(selectCurrentChat);
-  const passive = !!selectedChat?.legacySqlImport;
+  const passive = !!selectedChat?.legacySqlImport?.readOnly;
   const currentChat =
     passive && selectedChat
       ? {
@@ -1085,20 +1086,10 @@ export function AgentChat({
       : selectedChat;
   const messages = useMemo<AgentMessage[]>(
     () =>
-      passive
-        ? selectedMessages.map((m) => ({
-            id: m.id,
-            chatId: m.chatId,
-            createdTs: m.createdTs,
-            role: m.role,
-            content: m.content,
-            metadata: {
-              error: m.metadata?.error,
-              legacySqlStatus: m.metadata?.legacySqlStatus,
-            },
-          }))
+      selectedChat?.legacySqlImport
+        ? passiveSqlHistory(selectedMessages, passive)
         : selectedMessages,
-    [selectedMessages, passive]
+    [selectedMessages, selectedChat?.legacySqlImport, passive]
   );
   const workspaceName = useAgentStore((state) => state.workspaceName);
   const loading = useAgentStore((s) => !passive && selectLoading(s));
@@ -1195,6 +1186,7 @@ export function AgentChat({
       for (const message of messages) {
         if (
           message.role !== "assistant" ||
+          message.metadata?.legacySqlStatus ||
           !message.content ||
           message.toolCalls?.length
         )
@@ -1311,7 +1303,7 @@ export function AgentChat({
     return interruptions;
   }, [displayMessages]);
   const latestUserMessage = displayMessages.findLast(
-    (message) => message.role === "user"
+    (message) => message.role === "user" && !message.metadata?.legacySqlStatus
   );
   const latestUserMessageId = latestUserMessage?.id;
   const latestTurnRunsSql = Boolean(
@@ -1581,8 +1573,10 @@ export function AgentChat({
         </div>
       )}
       {displayMessages.map((msg) => {
+        const historical = !!msg.metadata?.legacySqlStatus;
         const interruption = interruptionByLastMessageId.get(msg.id);
         const showInterruption =
+          !historical &&
           interruption &&
           (interruption.userMessageId !== latestUserMessageId ||
             !feedback ||
@@ -1681,7 +1675,10 @@ export function AgentChat({
         const references = msg.role === "user" ? boundReferences : [];
         const content = msg.content ?? "";
         const expressionDraft =
-          msg.role === "assistant" && !isPending && !msg.metadata?.error
+          !historical &&
+          msg.role === "assistant" &&
+          !isPending &&
+          !msg.metadata?.error
             ? extractAgentExpressionDraft(content)
             : undefined;
         const projectReference = references.find(
@@ -1738,6 +1735,7 @@ export function AgentChat({
                     tooltipLayer="agent"
                   />
                   {onResend &&
+                    !historical &&
                     !currentChat?.archived &&
                     !msg.metadata?.sqlExecutionAction && (
                       <AgentTooltip content={t("agent.resend-message")}>
@@ -2067,7 +2065,7 @@ export function AgentChat({
                   )}
               </div>
             )}
-            {passive &&
+            {historical &&
               (msg.metadata?.error ||
                 (msg.metadata?.legacySqlStatus &&
                   msg.metadata.legacySqlStatus !== "DONE")) && (

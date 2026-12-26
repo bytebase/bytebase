@@ -238,6 +238,23 @@ describe("canRetireLegacyAgentState", () => {
       )
     ).toBe(false);
   });
+  test("retires earlier history only when SQL import receipts are preserved", () => {
+    const source = state();
+    const copied = { ...source, legacySqlSourceIds: ["one"] };
+    expect(canRetireLegacyAgentState(source, copied)).toBe(true);
+    expect(canRetireLegacyAgentState(copied, source)).toBe(false);
+    expect(
+      canRetireLegacyAgentState(copied, {
+        ...source,
+        legacySqlSourceIds: ["two", "one"],
+      })
+    ).toBe(true);
+    for (const legacySqlSourceIds of ["one", [1], Array(21).fill("one")]) {
+      const malformed = { ...source, legacySqlSourceIds };
+      expect(canRetireLegacyAgentState(malformed, malformed)).toBe(false);
+    }
+  });
+
   test("accepts an exact recognized copy without modifying either state", () => {
     const source = state();
     const saved = structuredClone(source);

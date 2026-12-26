@@ -2090,7 +2090,8 @@ test("shows an empty start on general pages without discarding the previous disc
 });
 
 describe("AgentWindow", () => {
-  test.each(["console", "sql-editor"] as const)("opening %s leaves original SQL Assistant storage untouched", async (surface) => {
+  test.each(["console", "sql-editor"] as const)("opening %s skips SQL history import without Web Locks", async (surface) => {
+    vi.stubGlobal("navigator", { locks: undefined });
     const key = storageKeyAiConversations(mocks.workspace.name, "first@example.com");
     const raw = JSON.stringify({ version: 1, conversations: [{
       id: "retained-source", name: "Original SQL history", created_ts: 10,

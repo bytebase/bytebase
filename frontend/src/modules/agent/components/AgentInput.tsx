@@ -4195,6 +4195,7 @@ export function AgentInput({
         : messages.findLast((candidate) => candidate.role === "user");
       if (
         message?.role !== "user" ||
+        message.metadata?.legacySqlStatus ||
         message.metadata?.sqlExecutionAction ||
         message.metadata?.sqlEditorContextInvalid ||
         !message.content?.trim() ||

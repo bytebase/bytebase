@@ -9,6 +9,7 @@ import {
 } from "../logic/runOwnership";
 import type { PersistedAgentState } from "./agent";
 import { removeAgentHistoryChats } from "./historyRetention";
+import { isLegacySqlSourceIds } from "./legacySqlChats";
 import {
   canDiscardStoredAgentHistory,
   canRetireLegacyAgentState,
@@ -306,6 +307,24 @@ export async function reclaimOtherAgentHistory(
           options.isCurrent,
           () => {
             if (storage.getItem(key) !== source) return 0;
+            // The SQL Assistant source is retained. Forgetting these IDs would
+            // bring deleted transcripts back when this workspace next opens.
+            if (
+              isRecord(raw) &&
+              isLegacySqlSourceIds(raw.legacySqlSourceIds) &&
+              raw.legacySqlSourceIds.length
+            ) {
+              const empty = JSON.stringify({
+                legacySqlSourceIds: raw.legacySqlSourceIds,
+                chats: [],
+                messagesByChatId: {},
+              });
+              if (empty.length >= source.length) return 0;
+              storage.setItem(key, empty);
+              return storage.getItem(key) === empty
+                ? 2 * (source.length - empty.length)
+                : 0;
+            }
             storage.removeItem(key);
             return storage.getItem(key) === null ? entryBytes(key, source) : 0;
           }
