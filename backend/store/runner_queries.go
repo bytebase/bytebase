@@ -20,67 +20,32 @@ import (
 // GetProjectByResourceID gets a project by its globally unique resource ID without workspace filter.
 // For use by runners that resolve workspace from the loaded entity.
 func (s *Store) GetProjectByResourceID(ctx context.Context, resourceID string) (*ProjectMessage, error) {
-	projects, err := s.BatchGetProjectsByResourceID(ctx, []string{resourceID})
+	q := qb.Q().Space("SELECT resource_id, workspace, name, setting, deleted FROM project WHERE resource_id = ?", resourceID)
+	query, args, err := q.ToSQL()
 	if err != nil {
 		return nil, err
 	}
-	return projects[resourceID], nil
-}
 
-// BatchGetProjectsByResourceID is GetProjectByResourceID for many projects,
-// keyed by resource ID. A project that does not exist has no entry.
-func (s *Store) BatchGetProjectsByResourceID(ctx context.Context, resourceIDs []string) (map[string]*ProjectMessage, error) {
-	projects := make(map[string]*ProjectMessage, len(resourceIDs))
-	if len(resourceIDs) == 0 {
-		return projects, nil
-	}
-	rows, err := s.GetDB().QueryContext(ctx, `
-		SELECT resource_id, workspace, name, setting, deleted
-		FROM project
-		WHERE resource_id = ANY($1)
-	`, resourceIDs)
-	if err != nil {
+	var project ProjectMessage
+	var payload []byte
+	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
+		&project.ResourceID,
+		&project.Workspace,
+		&project.Title,
+		&payload,
+		&project.Deleted,
+	); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		project := &ProjectMessage{Setting: &storepb.Project{}}
-		var setting []byte
-		if err := rows.Scan(&project.ResourceID, &project.Workspace, &project.Title, &setting, &project.Deleted); err != nil {
-			return nil, err
-		}
-		if err := common.ProtojsonUnmarshaler.Unmarshal(setting, project.Setting); err != nil {
-			return nil, err
-		}
-		projects[project.ResourceID] = project
+	setting := &storepb.Project{}
+	if err := common.ProtojsonUnmarshaler.Unmarshal(payload, setting); err != nil {
+		return nil, err
 	}
-	return projects, rows.Err()
-}
-
-// ListActiveProjectIDs returns which of the projects exist and are not archived.
-// An empty workspace skips the workspace filter, for runners.
-func (s *Store) ListActiveProjectIDs(ctx context.Context, workspace string, resourceIDs []string) (map[string]bool, error) {
-	active := make(map[string]bool, len(resourceIDs))
-	if len(resourceIDs) == 0 {
-		return active, nil
-	}
-	rows, err := s.GetDB().QueryContext(ctx, `
-		SELECT resource_id
-		FROM project
-		WHERE resource_id = ANY($1) AND NOT deleted AND ($2 = '' OR workspace = $2)
-	`, resourceIDs, workspace)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to list active projects")
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var resourceID string
-		if err := rows.Scan(&resourceID); err != nil {
-			return nil, errors.Wrap(err, "failed to scan active project")
-		}
-		active[resourceID] = true
-	}
-	return active, errors.Wrap(rows.Err(), "failed to list active projects")
+	project.Setting = setting
+	return &project, nil
 }
 
 // GetInstanceByResourceID gets an instance by its globally unique resource ID without workspace filter.

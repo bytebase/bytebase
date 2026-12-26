@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -496,7 +495,6 @@ func (s *UserService) hasExtraWorkspaceAdmin(ctx context.Context, policy *storep
 	workspaceAdminRole := common.FormatRole(store.WorkspaceAdminRole)
 	userMember := common.FormatUserEmail(user.Email)
 
-	var members []string
 	for _, binding := range policy.GetBindings() {
 		if binding.GetRole() != workspaceAdminRole {
 			continue
@@ -514,13 +512,15 @@ func (s *UserService) hasExtraWorkspaceAdmin(ctx context.Context, policy *storep
 				}
 				return count > 1, nil
 			}
-			members = append(members, member)
+			users := utils.GetUsersByMember(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), member)
+			for _, user := range users {
+				if !user.MemberDeleted && user.Type == storepb.PrincipalType_END_USER {
+					return true, nil
+				}
+			}
 		}
 	}
-	users := utils.GetUsersByMembers(ctx, s.store, common.GetWorkspaceIDFromContext(ctx), members)
-	return slices.ContainsFunc(users, func(user *store.UserMessage) bool {
-		return !user.MemberDeleted && user.Type == storepb.PrincipalType_END_USER
-	}), nil
+	return false, nil
 }
 
 // UndeleteUser undeletes a user.

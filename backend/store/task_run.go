@@ -429,18 +429,21 @@ func (s *Store) CreatePendingTaskRuns(ctx context.Context, creator string, creat
 	if lockedTaskCount == 0 {
 		return nil
 	}
-	// task.instance references instance, so every locked instance exists.
-	var archivedInstanceID string
-	switch err := tx.QueryRowContext(ctx, `
-		SELECT resource_id FROM instance
-		WHERE resource_id = ANY($1) AND deleted
-		ORDER BY resource_id
-		LIMIT 1
-	`, lockedInstanceIDs).Scan(&archivedInstanceID); {
-	case err == nil:
-		return common.Errorf(common.Conflict, "instance %s is archived", archivedInstanceID)
-	case !errors.Is(err, sql.ErrNoRows):
-		return errors.Wrap(err, "failed to check the instances of the tasks")
+	slices.Sort(lockedInstanceIDs)
+	lockedInstanceIDs = slices.Compact(lockedInstanceIDs)
+	for _, instanceID := range lockedInstanceIDs {
+		var deleted bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT deleted FROM instance WHERE resource_id = $1
+		`, instanceID).Scan(&deleted); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return common.Errorf(common.NotFound, "instance %s not found", instanceID)
+			}
+			return errors.Wrapf(err, "failed to find instance %s", instanceID)
+		}
+		if deleted {
+			return common.Errorf(common.Conflict, "instance %s is archived", instanceID)
+		}
 	}
 
 	// nextProjectID locks the project row to serialize ID allocation.
@@ -686,9 +689,8 @@ func (s *Store) FailStaleTaskRuns(ctx context.Context, stalenessThreshold time.D
 
 // PromoteTaskRuns makes pending task runs available and clears why they waited.
 func (s *Store) PromoteTaskRuns(ctx context.Context, taskRuns []*TaskRunMessage) error {
-	_, err := s.updateTaskRunsInStatus(ctx, taskRuns, []storepb.TaskRun_Status{storepb.TaskRun_PENDING},
+	return s.updatePendingTaskRuns(ctx, taskRuns,
 		qb.Q().Space("status = ?, payload = payload - 'schedulerInfo'", storepb.TaskRun_AVAILABLE.String()))
-	return err
 }
 
 // SetTaskRunsSchedulerInfo records why pending task runs are waiting.
@@ -697,77 +699,37 @@ func (s *Store) SetTaskRunsSchedulerInfo(ctx context.Context, taskRuns []*TaskRu
 	if err != nil {
 		return errors.Wrapf(err, "failed to marshal task run payload")
 	}
-	_, err = s.updateTaskRunsInStatus(ctx, taskRuns, []storepb.TaskRun_Status{storepb.TaskRun_PENDING},
-		qb.Q().Space("payload = payload || ?::JSONB", string(payload)))
-	return err
+	return s.updatePendingTaskRuns(ctx, taskRuns, qb.Q().Space("payload = payload || ?::JSONB", string(payload)))
 }
 
-// FailWaitingTaskRuns fails the task runs that no replica has claimed yet, and
-// returns those it failed.
-func (s *Store) FailWaitingTaskRuns(ctx context.Context, taskRuns []*TaskRunMessage, result *storepb.TaskRunResult) ([]*TaskRunMessage, error) {
-	resultBytes, err := protojson.Marshal(result)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to marshal task run result")
-	}
-	return s.updateTaskRunsInStatus(ctx, taskRuns, []storepb.TaskRun_Status{storepb.TaskRun_PENDING, storepb.TaskRun_AVAILABLE},
-		qb.Q().Space("status = ?, result = ?", storepb.TaskRun_FAILED.String(), string(resultBytes)))
-}
-
-// updateTaskRunsInStatus skips task runs that have left the statuses, and returns
-// those it updated. SKIP LOCKED also leaves out those being canceled, so a batch
-// never waits on, or deadlocks with, a batch cancel.
-func (s *Store) updateTaskRunsInStatus(ctx context.Context, taskRuns []*TaskRunMessage, statuses []storepb.TaskRun_Status, set *qb.Query) ([]*TaskRunMessage, error) {
+// updatePendingTaskRuns skips task runs that are no longer pending. SKIP LOCKED
+// also leaves out those being canceled, so a batch never waits on, or deadlocks
+// with, a batch cancel.
+func (s *Store) updatePendingTaskRuns(ctx context.Context, taskRuns []*TaskRunMessage, set *qb.Query) error {
 	if len(taskRuns) == 0 {
-		return nil, nil
+		return nil
 	}
-	type taskRunKey struct {
-		projectID string
-		id        int64
-	}
-	var projects, statusStrings []string
+	var projects []string
 	var ids []int64
 	for _, taskRun := range taskRuns {
 		projects = append(projects, taskRun.ProjectID)
 		ids = append(ids, taskRun.ID)
-	}
-	for _, status := range statuses {
-		statusStrings = append(statusStrings, status.String())
 	}
 	query, args, err := qb.Q().Space(`
 		UPDATE task_run
 		SET updated_at = now(), ?
 		WHERE (project, id) IN (
 			SELECT project, id FROM task_run
-			WHERE (project, id) IN (SELECT * FROM unnest(?::TEXT[], ?::BIGINT[])) AND status = ANY(?)
+			WHERE (project, id) IN (SELECT * FROM unnest(?::TEXT[], ?::BIGINT[])) AND status = ?
 			ORDER BY project, id
 			FOR UPDATE SKIP LOCKED
 		)
-		RETURNING project, id
-	`, set, projects, ids, statusStrings).ToSQL()
+	`, set, projects, ids, storepb.TaskRun_PENDING.String()).ToSQL()
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to build sql")
+		return errors.Wrapf(err, "failed to build sql")
 	}
-	rows, err := s.GetDB().QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to update task runs")
+	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
+		return errors.Wrapf(err, "failed to update pending task runs")
 	}
-	defer rows.Close()
-	updatedKeys := map[taskRunKey]bool{}
-	for rows.Next() {
-		var key taskRunKey
-		if err := rows.Scan(&key.projectID, &key.id); err != nil {
-			return nil, errors.Wrapf(err, "failed to scan updated task run")
-		}
-		updatedKeys[key] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrapf(err, "failed to update task runs")
-	}
-	var updated []*TaskRunMessage
-	for _, taskRun := range taskRuns {
-		if updatedKeys[taskRunKey{taskRun.ProjectID, taskRun.ID}] {
-			updated = append(updated, taskRun)
-		}
-	}
-	return updated, nil
+	return nil
 }

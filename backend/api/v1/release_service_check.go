@@ -29,6 +29,7 @@ import (
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
+	"github.com/bytebase/bytebase/backend/utils"
 )
 
 // CheckRelease checks the release files against every target database.
@@ -119,7 +120,6 @@ func (s *ReleaseService) listReleaseTargets(ctx context.Context, projectID strin
 	}
 
 	var databases []*store.DatabaseMessage
-	groupTargets := newGroupDatabaseLookup(s.store, projectID)
 	for _, target := range targets {
 		if targetProjectID, instanceID, databaseName, err := common.GetDatabaseResourceName(target); err == nil {
 			if targetProjectID != nil && *targetProjectID != projectID {
@@ -139,12 +139,9 @@ func (s *ReleaseService) listReleaseTargets(ctx context.Context, projectID strin
 			if targetProjectID != projectID {
 				return nil, connect.Errorf(connect.CodeInvalidArgument, "database group target %q does not belong to project %q", target, projectID)
 			}
-			found, groupDatabases, err := groupTargets.find(ctx, groupID)
+			groupDatabases, err := s.listGroupDatabases(ctx, projectID, groupID)
 			if err != nil {
-				return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-			}
-			if !found {
-				return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", groupID)
+				return nil, err
 			}
 			databases = append(databases, groupDatabases...)
 			continue
@@ -153,6 +150,27 @@ func (s *ReleaseService) listReleaseTargets(ctx context.Context, projectID strin
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported target %q", target)
 	}
 	return databases, nil
+}
+
+func (s *ReleaseService) listGroupDatabases(ctx context.Context, projectID, groupID string) ([]*store.DatabaseMessage, error) {
+	group, err := s.store.GetDatabaseGroup(ctx, &store.FindDatabaseGroupMessage{
+		ProjectIDs: []string{projectID},
+		ResourceID: &groupID,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	if group == nil {
+		return nil, connect.Errorf(connect.CodeNotFound, "database group %q not found", groupID)
+	}
+	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ProjectID: &projectID,
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return utils.GetMatchedDatabasesInDatabaseGroup(ctx, group, databases)
 }
 
 // loadReleaseFileStatements sets the Statement of the files that reference a

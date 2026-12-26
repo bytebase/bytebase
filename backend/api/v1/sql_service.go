@@ -537,42 +537,27 @@ func getEffectiveQueryDataPolicy(
 // refused. Runs after remoteColumnRefusal, so every linked column is on the connected
 // instance. SUP-222 / BYT-9698, BYT-10226.
 func (s *SQLService) refuseLinkedTargetsOutsideProject(ctx context.Context, columns omnianalysis.ColumnSet, instance *store.InstanceMessage, database *store.DatabaseMessage, perm permission.Permission) (*queryError, error) {
-	linked := query.LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: columns}})
-	var names []string
-	for _, column := range linked {
-		names = append(names, column.Database)
-	}
-	targets, err := s.listInstanceDatabases(ctx, instance, names)
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve linked databases: %v", err)
-	}
-	for _, column := range linked {
-		if qe := linkedTargetProjectRefusal(ctx, column, targets[column.Database], database.ProjectID, perm); qe != nil {
+	targets := map[string]*store.DatabaseMessage{}
+	for _, column := range query.LinkedColumns([]*omnianalysis.ResolvedSpan{{SourceColumns: columns}}) {
+		target, seen := targets[column.Database]
+		if !seen {
+			databaseName := column.Database
+			var err error
+			target, err = s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
+				Workspace:    common.GetWorkspaceIDFromContext(ctx),
+				InstanceID:   &instance.ResourceID,
+				DatabaseName: &databaseName,
+			})
+			if err != nil {
+				return nil, connect.Errorf(connect.CodeInternal, "failed to resolve linked database %q: %v", column.Database, err)
+			}
+			targets[column.Database] = target
+		}
+		if qe := linkedTargetProjectRefusal(ctx, column, target, database.ProjectID, perm); qe != nil {
 			return qe, nil
 		}
 	}
 	return nil, nil
-}
-
-// listInstanceDatabases reads the named databases of the instance in one query,
-// keyed by name. A name Bytebase does not track has no entry.
-func (s *SQLService) listInstanceDatabases(ctx context.Context, instance *store.InstanceMessage, names []string) (map[string]*store.DatabaseMessage, error) {
-	databaseByName := make(map[string]*store.DatabaseMessage, len(names))
-	if len(names) == 0 {
-		return databaseByName, nil
-	}
-	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{
-		Workspace:     common.GetWorkspaceIDFromContext(ctx),
-		InstanceID:    &instance.ResourceID,
-		DatabaseNames: common.Uniq(names),
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, database := range databases {
-		databaseByName[database.DatabaseName] = database
-	}
-	return databaseByName, nil
 }
 
 // linkedTargetProjectRefusal decides refuseLinkedTargetsOutsideProject for one column, given
@@ -1296,13 +1281,12 @@ func (s *SQLService) checkExplainAccess(
 		}
 	}
 	slices.Sort(referenced)
-	referenced = slices.Compact(referenced)
-	databases, err := s.findDatabasesAsTyped(ctx, instance, referenced...)
-	if err != nil {
-		return err
-	}
-	for _, name := range referenced {
-		if tracked := databases[name]; tracked != nil {
+	for _, name := range slices.Compact(referenced) {
+		tracked, err := s.findDatabaseAsTyped(ctx, instance, name)
+		if err != nil {
+			return err
+		}
+		if tracked != nil {
 			targets = append(targets, writeTargetResource{database: tracked.DatabaseName})
 		}
 	}
@@ -1316,32 +1300,29 @@ func (s *SQLService) checkExplainAccess(
 	return nil
 }
 
-// findDatabasesAsTyped resolves database names as a statement spells them, keyed
-// by that spelling. An instance that folds database names accepts DB_B for db_b,
-// so there a name is matched case-insensitively against the instance's
-// databases. A name Bytebase does not track has no entry.
-func (s *SQLService) findDatabasesAsTyped(ctx context.Context, instance *store.InstanceMessage, names ...string) (map[string]*store.DatabaseMessage, error) {
-	found, err := s.listInstanceDatabases(ctx, instance, names)
+// findDatabaseAsTyped resolves a database name as a statement spells it. An
+// instance that folds database names accepts DB_B for db_b, so there the name
+// is matched case-insensitively against the instance's databases. nil means
+// Bytebase does not track the name.
+func (s *SQLService) findDatabaseAsTyped(ctx context.Context, instance *store.InstanceMessage, name string) (*store.DatabaseMessage, error) {
+	workspace := common.GetWorkspaceIDFromContext(ctx)
+	database, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID, DatabaseName: &name})
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve databases of %q: %v", instance.ResourceID, err)
+		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve database %q: %v", name, err)
 	}
-	unresolved := func(name string) bool { return found[name] == nil }
-	if store.IsDatabaseNameCaseSensitive(instance) || !slices.ContainsFunc(names, unresolved) {
-		return found, nil
+	if database != nil || store.IsDatabaseNameCaseSensitive(instance) {
+		return database, nil
 	}
-	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), InstanceID: &instance.ResourceID})
+	databases, err := s.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID})
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to list databases of %q: %v", instance.ResourceID, err)
 	}
-	for _, name := range names {
-		if !unresolved(name) {
-			continue
-		}
-		if i := slices.IndexFunc(databases, func(d *store.DatabaseMessage) bool { return strings.EqualFold(d.DatabaseName, name) }); i >= 0 {
-			found[name] = databases[i]
+	for _, candidate := range databases {
+		if strings.EqualFold(candidate.DatabaseName, name) {
+			return candidate, nil
 		}
 	}
-	return found, nil
+	return nil, nil
 }
 
 // authorizeWriteTargets evaluates perm for each resolved DML/DDL write target and returns the
@@ -1368,7 +1349,7 @@ func (s *SQLService) findDatabasesAsTyped(ctx context.Context, instance *store.I
 // target — copying the request database's environment (or authorizing against the request
 // database at all) would let a grant on the request database authorize a write into another
 // database/environment. The request database needs no lookup (the common same-database case);
-// other targets are fetched in one query, and an unknown target fails closed. The attribute is
+// other targets are fetched once and cached, and an unknown target fails closed. The attribute is
 // always present because hasDatabaseAccessRights keeps the environment clause for SQLDml/SQLDdl,
 // so omitting it would reintroduce a "no such attribute" error. SUP-222 / BYT-9698.
 func (s *SQLService) authorizeWriteTargets(
@@ -1384,17 +1365,11 @@ func (s *SQLService) authorizeWriteTargets(
 	// One timestamp per request so every target evaluates request.time consistently.
 	requestTime := time.Now()
 
-	var otherNames []string
-	for _, t := range targets {
-		if t.database != database.DatabaseName {
-			otherNames = append(otherNames, t.database)
-		}
+	// environment_id of the request database, reused without a lookup for same-database targets.
+	envByDatabase := map[string]string{database.DatabaseName: ""}
+	if database.EffectiveEnvironmentID != nil {
+		envByDatabase[database.DatabaseName] = *database.EffectiveEnvironmentID
 	}
-	targetDatabases, err := s.listInstanceDatabases(ctx, instance, otherNames)
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to resolve target databases: %v", err)
-	}
-	targetDatabases[database.DatabaseName] = database
 	checkedDatabase := map[string]bool{} // databaseLevelOnly: authorize each target database once
 
 	var deniedResources []string
@@ -1430,23 +1405,34 @@ func (s *SQLService) authorizeWriteTargets(
 			deniedResource = formatWriteTargetResource(databaseFullName, t.schema, t.table)
 		}
 
-		targetDB := targetDatabases[t.database]
-		if targetDB == nil {
-			// Unknown target database → its environment can't be established → fail closed.
-			deniedResources = append(deniedResources, deniedResource)
-			continue
-		}
-		if targetDB.ProjectID != database.ProjectID {
-			// A write target in a DIFFERENT project than the SQL-Editor session must be gated
-			// by that target project's IAM policy, which this check (evaluating the request
-			// project's policy) does not consult. Fail closed to preserve the project
-			// boundary — a cross-project write is denied. SUP-222 / BYT-9698.
-			deniedResources = append(deniedResources, deniedResource)
-			continue
-		}
-		env := ""
-		if targetDB.EffectiveEnvironmentID != nil {
-			env = *targetDB.EffectiveEnvironmentID
+		env, known := envByDatabase[t.database]
+		if !known {
+			targetName := t.database
+			targetDB, err := s.store.GetDatabase(ctx, &store.FindDatabaseMessage{
+				Workspace:    common.GetWorkspaceIDFromContext(ctx),
+				InstanceID:   &instance.ResourceID,
+				DatabaseName: &targetName,
+			})
+			if err != nil {
+				return nil, connect.Errorf(connect.CodeInternal, "failed to resolve target database %q: %v", t.database, err)
+			}
+			if targetDB == nil {
+				// Unknown target database → its environment can't be established → fail closed.
+				deniedResources = append(deniedResources, deniedResource)
+				continue
+			}
+			if targetDB.ProjectID != database.ProjectID {
+				// A write target in a DIFFERENT project than the SQL-Editor session must be gated
+				// by that target project's IAM policy, which this check (evaluating the request
+				// project's policy) does not consult. Fail closed to preserve the project
+				// boundary — a cross-project write is denied. SUP-222 / BYT-9698.
+				deniedResources = append(deniedResources, deniedResource)
+				continue
+			}
+			if targetDB.EffectiveEnvironmentID != nil {
+				env = *targetDB.EffectiveEnvironmentID
+			}
+			envByDatabase[t.database] = env
 		}
 
 		attributes := writeTargetAttributes(requestTime, databaseFullName, env, t, useDatabaseLevel)

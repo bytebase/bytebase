@@ -74,9 +74,19 @@ func (s *ProjectService) GetProject(ctx context.Context, req *v1pb.GetProjectReq
 
 // BatchGetProjects gets projects in batch.
 func (s *ProjectService) BatchGetProjects(ctx context.Context, req *v1pb.BatchGetProjectsRequest) (*v1pb.BatchGetProjectsResponse, error) {
-	projects, err := s.getProjectMessages(ctx, req.Names)
+	found, err := listProjectsByName(ctx, s.store, req.Names, true)
 	if err != nil {
-		return nil, err
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	var projects []*store.ProjectMessage
+	for _, name := range req.Names {
+		if _, err := common.GetProjectID(name); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
+		if found[name] == nil {
+			return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", name)
+		}
+		projects = append(projects, found[name])
 	}
 	v1Projects, err := s.convertToProjects(ctx, projects)
 	if err != nil {
@@ -602,15 +612,18 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *v1pb.
 
 	// Handle purge (hard delete)
 	if request.Purge {
-		projectsToPurge, err := s.getProjectMessages(ctx, request.Names)
-		if err != nil {
-			return nil, err
-		}
-		for _, project := range projectsToPurge {
+		var projectsToPurge []*store.ProjectMessage
+		for _, name := range request.Names {
+			project, err := s.getProjectMessage(ctx, name)
+			if err != nil {
+				return nil, err
+			}
 			if common.IsDefaultProject(project.Workspace, project.ResourceID) {
 				return nil, connect.NewError(connect.CodeInvalidArgument, "default project cannot be purged")
 			}
+			projectsToPurge = append(projectsToPurge, project)
 		}
+
 		for _, project := range projectsToPurge {
 			if !project.Deleted {
 				return nil, connect.Errorf(connect.CodeFailedPrecondition, "project %q must be archived before it can be deleted", project.GetName())
@@ -645,12 +658,12 @@ func (s *ProjectService) BatchDeleteProjects(ctx context.Context, request *v1pb.
 
 	// Regular soft delete (archive) flow
 	// Phase 1: Load all projects and check permissions
-	requested, err := s.getProjectMessages(ctx, request.Names)
-	if err != nil {
-		return nil, err
-	}
 	var projects []*store.ProjectMessage
-	for _, project := range requested {
+	for _, name := range request.Names {
+		project, err := s.getProjectMessage(ctx, name)
+		if err != nil {
+			return nil, err
+		}
 		if common.IsDefaultProject(project.Workspace, project.ResourceID) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "default project cannot be deleted")
 		}
@@ -1249,58 +1262,53 @@ func (s *ProjectService) TestWebhook(ctx context.Context, req *v1pb.TestWebhookR
 }
 
 func (s *ProjectService) getProjectMessage(ctx context.Context, name string) (*store.ProjectMessage, error) {
-	projects, err := s.getProjectMessages(ctx, []string{name})
+	projectID, err := common.GetProjectID(name)
 	if err != nil {
-		return nil, err
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	return projects[0], nil
-}
 
-// getProjectMessages gets the named projects, archived ones too, in the order of
-// the names.
-func (s *ProjectService) getProjectMessages(ctx context.Context, names []string) ([]*store.ProjectMessage, error) {
-	projectIDs := make([]string, 0, len(names))
-	for _, name := range names {
-		projectID, err := common.GetProjectID(name)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-		}
-		projectIDs = append(projectIDs, projectID)
+	find := &store.FindProjectMessage{
+		Workspace:   common.GetWorkspaceIDFromContext(ctx),
+		ResourceID:  &projectID,
+		ShowDeleted: true,
 	}
-	projectByID, err := listProjectsByID(ctx, s.store, projectIDs)
+	project, err := s.store.GetProject(ctx, find)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	projects := make([]*store.ProjectMessage, 0, len(names))
-	for i, projectID := range projectIDs {
-		project := projectByID[projectID]
-		if project == nil {
-			return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", names[i])
-		}
-		projects = append(projects, project)
+	if project == nil {
+		return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", name)
 	}
-	return projects, nil
+
+	return project, nil
 }
 
-// listProjectsByID reads the workspace's projects with the IDs in one query,
-// archived ones too, keyed by ID.
-func listProjectsByID(ctx context.Context, stores *store.Store, projectIDs []string) (map[string]*store.ProjectMessage, error) {
-	projectByID := make(map[string]*store.ProjectMessage, len(projectIDs))
+// listProjectsByName reads the named projects in one query. Malformed names and
+// missing projects have no entry.
+func listProjectsByName(ctx context.Context, stores *store.Store, names []string, showDeleted bool) (map[string]*store.ProjectMessage, error) {
+	var projectIDs []string
+	for _, name := range names {
+		if projectID, err := common.GetProjectID(name); err == nil {
+			projectIDs = append(projectIDs, projectID)
+		}
+	}
+	// Empty ResourceIDs would match every project.
 	if len(projectIDs) == 0 {
-		return projectByID, nil
+		return nil, nil
 	}
 	projects, err := stores.ListProjects(ctx, &store.FindProjectMessage{
 		Workspace:   common.GetWorkspaceIDFromContext(ctx),
-		ResourceIDs: common.Uniq(projectIDs),
-		ShowDeleted: true,
+		ResourceIDs: projectIDs,
+		ShowDeleted: showDeleted,
 	})
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to list projects")
+		return nil, errors.Wrap(err, "failed to get projects")
 	}
+	projectByName := map[string]*store.ProjectMessage{}
 	for _, project := range projects {
-		projectByID[project.ResourceID] = project
+		projectByName[common.FormatProject(project.ResourceID)] = project
 	}
-	return projectByID, nil
+	return projectByName, nil
 }
 
 // convertToProjects converts the projects, loading their webhooks in one query.

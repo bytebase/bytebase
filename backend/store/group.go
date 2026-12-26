@@ -326,24 +326,16 @@ func (s *Store) PatchGroupMemberships(ctx context.Context, workspace string, pat
 		if err != nil {
 			return err
 		}
-		var ids, payloads []string
 		for _, patch := range patches(groups) {
 			payload, err := protojson.Marshal(patch.Payload)
 			if err != nil {
 				return err
 			}
-			ids, payloads = append(ids, patch.ID), append(payloads, string(payload))
+			if _, err := tx.ExecContext(ctx, `UPDATE user_group SET payload = $1 WHERE workspace = $2 AND id = $3`, payload, workspace, patch.ID); err != nil {
+				return err
+			}
 		}
-		if len(ids) == 0 {
-			return nil
-		}
-		_, err = tx.ExecContext(ctx, `
-			UPDATE user_group
-			SET payload = patch.payload::JSONB
-			FROM unnest($1::TEXT[], $2::TEXT[]) AS patch(id, payload)
-			WHERE user_group.workspace = $3 AND user_group.id = patch.id
-		`, ids, payloads, workspace)
-		return err
+		return nil
 	})
 }
 

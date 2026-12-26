@@ -30,9 +30,9 @@ func TestDatabaseWritersRespectProjectInstanceOwnership(t *testing.T) {
 
 	// Discovery always inherits the project-instance owner, even though schema
 	// sync supplies the default project as its legacy assignment.
-	discovered, err := s.BatchCreateDatabaseDefault(ctx, "project-instance", "default", []string{"discovered"})
+	discovered, err := s.CreateDefaultDatabases(ctx, "project-instance", "default", []string{"discovered", "discovered-too"})
 	require.NoError(t, err)
-	require.Len(t, discovered, 1)
+	require.Len(t, discovered, 2)
 	require.Equal(t, projectB, discovered[0].ProjectID)
 
 	database, err := s.UpsertDatabase(ctx, &store.DatabaseMessage{

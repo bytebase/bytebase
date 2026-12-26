@@ -109,19 +109,16 @@ func (s *Service) EnablePasswordSignin(ctx context.Context, workspaceID string) 
 		true,
 		policy.Policy,
 	)
-	var adminEmails []string
-	for _, effectiveAdmin := range effectiveAdmins {
-		if effectiveAdmin.Type == storepb.PrincipalType_END_USER {
-			adminEmails = append(adminEmails, effectiveAdmin.Email)
-		}
-	}
-	admins, err := s.store.BatchGetUsersByEmails(ctx, "" /* workspace */, adminEmails)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to load effective administrators")
-	}
 	usableAdminCount := 0
-	for _, admin := range admins {
-		if !admin.MemberDeleted && admin.PasswordHash != "" {
+	for _, effectiveAdmin := range effectiveAdmins {
+		if effectiveAdmin.Type != storepb.PrincipalType_END_USER {
+			continue
+		}
+		admin, err := s.store.GetUserByEmail(ctx, effectiveAdmin.Email)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to load effective administrator %q", effectiveAdmin.Email)
+		}
+		if admin != nil && !admin.MemberDeleted && admin.PasswordHash != "" {
 			usableAdminCount++
 		}
 	}

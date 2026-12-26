@@ -11,7 +11,6 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/bus"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
@@ -112,14 +111,14 @@ func (s *Scheduler) schedulePendingTaskRuns(ctx context.Context) (err error) {
 	}
 
 	// Build context once per cycle.
-	sc, err := newSchedulingContext(ctx, s.store, taskRuns)
+	sc, err := newSchedulingContext(ctx, s.store)
 	if err != nil {
 		return errors.Wrapf(err, "failed to create scheduling context")
 	}
 
 	var processingErr error
 	for _, taskRun := range taskRuns {
-		if err := schedulePendingTaskRun(taskRun, sc); err != nil {
+		if err := s.schedulePendingTaskRun(ctx, taskRun, sc); err != nil {
 			if processingErr == nil {
 				processingErr = err
 			}
@@ -159,16 +158,16 @@ func (s *Scheduler) schedulePendingTaskRuns(ctx context.Context) (err error) {
 }
 
 // schedulePendingTaskRun decides whether the task run is promoted this cycle.
-func schedulePendingTaskRun(taskRun *store.TaskRunMessage, sc *schedulingContext) error {
+func (s *Scheduler) schedulePendingTaskRun(ctx context.Context, taskRun *store.TaskRunMessage, sc *schedulingContext) error {
 	if taskRun.RunAt != nil && time.Now().Before(*taskRun.RunAt) {
 		return nil
 	}
 
 	// A pending task run must not be promoted while its project or target
 	// instance is archived.
-	project := sc.projects[taskRun.ProjectID]
-	if project == nil {
-		return errors.Errorf("project %v not found", taskRun.ProjectID)
+	project, err := sc.getProject(ctx, s.store, taskRun.ProjectID)
+	if err != nil {
+		return err
 	}
 	if project.Deleted || taskRun.InstanceDeleted {
 		return nil
@@ -220,15 +219,7 @@ type schedulingContext struct {
 	waiting  []*store.TaskRunMessage
 }
 
-func newSchedulingContext(ctx context.Context, s *store.Store, pendingTaskRuns []*store.TaskRunMessage) (*schedulingContext, error) {
-	var projectIDs []string
-	for _, taskRun := range pendingTaskRuns {
-		projectIDs = append(projectIDs, taskRun.ProjectID)
-	}
-	projects, err := s.BatchGetProjectsByResourceID(ctx, common.Uniq(projectIDs))
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get projects")
-	}
+func newSchedulingContext(ctx context.Context, s *store.Store) (*schedulingContext, error) {
 	activeTaskRuns, err := s.ListTaskRuns(ctx, &store.FindTaskRunMessage{
 		Status: new([]storepb.TaskRun_Status{storepb.TaskRun_AVAILABLE, storepb.TaskRun_RUNNING}),
 	})
@@ -237,7 +228,7 @@ func newSchedulingContext(ctx context.Context, s *store.Store, pendingTaskRuns [
 	}
 
 	sc := &schedulingContext{
-		projects:      projects,
+		projects:      make(map[string]*store.ProjectMessage),
 		busyDatabases: make(map[string]bool),
 		activeCounts:  make(map[planKey]int),
 	}
@@ -252,4 +243,20 @@ func (sc *schedulingContext) addActive(taskRun *store.TaskRunMessage) {
 	if isSequentialTaskRun(taskRun) {
 		sc.busyDatabases[getDatabaseKey(taskRun.InstanceID, *taskRun.DatabaseName)] = true
 	}
+}
+
+// getProject reads each project once per cycle.
+func (sc *schedulingContext) getProject(ctx context.Context, s *store.Store, projectID string) (*store.ProjectMessage, error) {
+	if project, ok := sc.projects[projectID]; ok {
+		return project, nil
+	}
+	project, err := s.GetProjectByResourceID(ctx, projectID)
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to get project")
+	}
+	if project == nil {
+		return nil, errors.Errorf("project %v not found", projectID)
+	}
+	sc.projects[projectID] = project
+	return project, nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -181,9 +182,47 @@ func (s *ReviewConfigService) DeleteReviewConfig(ctx context.Context, req *v1pb.
 		return nil, connect.Errorf(connect.CodeInternal, "failed to delete review config: %v", err).WithCause(err)
 	}
 
-	if err := s.store.RemovePolicyTag(ctx, common.GetWorkspaceIDFromContext(ctx), common.ReservedTagReviewConfig, req.Name); err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to update tag policy: %v", err).WithCause(err)
+	policyType := storepb.Policy_TAG
+	policies, err := s.store.ListPolicies(ctx, &store.FindPolicyMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		Type:      &policyType,
+	})
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to list tag policy: %v", err).WithCause(err)
 	}
+	for _, policy := range policies {
+		payload := &storepb.TagPolicy{}
+		if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), payload); err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to unmarshal rollout policy payload: %v", err).WithCause(err)
+		}
+		reviewConfigName, ok := payload.Tags[common.ReservedTagReviewConfig]
+		if !ok {
+			continue
+		}
+		if reviewConfigName != req.Name {
+			continue
+		}
+		delete(payload.Tags, common.ReservedTagReviewConfig)
+
+		payloadBytes, err := protojson.Marshal(payload)
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to marshal tag policy: %v", err).WithCause(err)
+		}
+		updatedPolicy, err := s.store.UpdatePolicy(ctx, &store.UpdatePolicyMessage{
+			ResourceType: policy.ResourceType,
+			Type:         storepb.Policy_TAG,
+			Resource:     policy.Resource,
+			Workspace:    policy.Workspace,
+			Payload:      new(string(payloadBytes)),
+		})
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to update tag policy: %v", err).WithCause(err)
+		}
+		if updatedPolicy == nil {
+			return nil, connect.Errorf(connect.CodeInternal, "tag policy %q not found", policy.Resource)
+		}
+	}
+
 	return &emptypb.Empty{}, nil
 }
 
@@ -258,20 +297,6 @@ func (s *ReviewConfigService) convertToV1ReviewConfigs(ctx context.Context, revi
 		return nil, connect.Errorf(connect.CodeInternal, "failed to get environments: %v", err).WithCause(err)
 	}
 
-	var projectIDs []string
-	for _, policy := range tagPolicies {
-		if policy.ResourceType != storepb.Policy_PROJECT {
-			continue
-		}
-		if projectID, err := common.GetProjectID(policy.Resource); err == nil {
-			projectIDs = append(projectIDs, projectID)
-		}
-	}
-	projects, err := listProjectsByID(ctx, s.store, projectIDs)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-	}
-
 	for _, policy := range tagPolicies {
 		p := &v1pb.TagPolicy{}
 		if err := common.ProtojsonUnmarshaler.Unmarshal([]byte(policy.Payload), p); err != nil {
@@ -297,7 +322,14 @@ func (s *ReviewConfigService) convertToV1ReviewConfigs(ctx context.Context, revi
 			if err != nil {
 				return nil, err
 			}
-			project := projects[projectID]
+			project, err := s.store.GetProject(ctx, &store.FindProjectMessage{
+				Workspace:   common.GetWorkspaceIDFromContext(ctx),
+				ResourceID:  &projectID,
+				ShowDeleted: false,
+			})
+			if err != nil {
+				return nil, connect.Errorf(connect.CodeInternal, "failed to get project %s: %v", projectID, err).WithCause(err)
+			}
 			if project == nil {
 				continue
 			}

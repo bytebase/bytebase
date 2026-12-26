@@ -278,43 +278,23 @@ func (s *Store) ListDatabases(ctx context.Context, find *FindDatabaseMessage) ([
 	return databases, nil
 }
 
-// BatchCreateDatabaseDefault creates the databases schema sync discovered on an
-// instance. One that exists but was marked deleted is restored in its own project.
-func (s *Store) BatchCreateDatabaseDefault(ctx context.Context, instanceID, requestedProjectID string, databaseNames []string) ([]*DatabaseMessage, error) {
-	if len(databaseNames) == 0 {
+// CreateDefaultDatabases creates the databases that schema sync discovered on an
+// instance. A project instance's databases belong to its project, not projectID.
+func (s *Store) CreateDefaultDatabases(ctx context.Context, instanceID, projectID string, names []string) ([]*DatabaseMessage, error) {
+	if len(names) == 0 {
 		return nil, nil
 	}
-	databaseNames = common.Uniq(databaseNames)
-	err := s.withDatabaseBatchWrite(ctx, func(tx *sql.Tx) error {
-		existing, err := lockDatabaseBatchTargets(ctx, tx, qb.Q().Space("db.instance = ? AND db.name = ANY(?)", instanceID, databaseNames))
-		if err != nil {
-			return err
-		}
-		instanceProject, err := getActiveInstanceProject(ctx, tx, instanceID)
-		if err != nil {
-			return err
-		}
-		projectID, err := (&databaseOwnership{instanceProject: instanceProject}).projectForDefaultCreate(requestedProjectID)
-		if err != nil {
-			return err
-		}
-		for _, database := range existing {
-			ownership := &databaseOwnership{exists: true, projectID: database.projectID, instanceProject: instanceProject}
-			if _, err := ownership.projectForDefaultCreate(requestedProjectID); err != nil {
-				return err
-			}
-		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO db (instance, project, name, deleted)
-			SELECT $1, $2, name, FALSE FROM unnest($3::TEXT[]) AS name ORDER BY name
-			ON CONFLICT (instance, name) DO UPDATE SET deleted = EXCLUDED.deleted
-		`, instanceID, projectID, databaseNames)
-		return errors.Wrap(err, "failed to create databases")
-	})
-	if err != nil {
-		return nil, err
+	if _, err := s.GetDB().ExecContext(ctx, `
+		INSERT INTO db (instance, project, name, deleted)
+		SELECT DISTINCT instance.resource_id, COALESCE(instance.project, $2), discovered.name, FALSE
+		FROM instance, unnest($3::TEXT[]) AS discovered(name)
+		WHERE instance.resource_id = $1 AND NOT instance.deleted
+		ORDER BY discovered.name
+		ON CONFLICT (instance, name) DO UPDATE SET deleted = EXCLUDED.deleted
+	`, instanceID, projectID, names); err != nil {
+		return nil, errors.Wrapf(err, "failed to create databases on instance %s", instanceID)
 	}
-	return s.ListDatabases(ctx, &FindDatabaseMessage{InstanceID: &instanceID, DatabaseNames: databaseNames, ShowDeleted: true})
+	return s.ListDatabases(ctx, &FindDatabaseMessage{InstanceID: &instanceID, DatabaseNames: names})
 }
 
 // UpsertDatabase upserts a database.
@@ -366,210 +346,69 @@ func (s *Store) UpsertDatabase(ctx context.Context, create *DatabaseMessage) (*D
 
 // UpdateDatabase updates a database.
 func (s *Store) UpdateDatabase(ctx context.Context, patch *UpdateDatabaseMessage) (*DatabaseMessage, error) {
-	databases, err := s.UpdateDatabases(ctx, patch)
-	if err != nil {
-		return nil, err
-	}
-	return databases[0], nil
-}
-
-// UpdateDatabases applies the patches in order, all or none, and returns the
-// database of each patch as the whole batch left it.
-func (s *Store) UpdateDatabases(ctx context.Context, patches ...*UpdateDatabaseMessage) ([]*DatabaseMessage, error) {
-	if len(patches) == 0 {
-		return nil, nil
-	}
-	keys := make([]DatabaseKey, 0, len(patches))
-	for _, patch := range patches {
-		keys = append(keys, DatabaseKey{InstanceID: patch.InstanceID, DatabaseName: patch.DatabaseName})
-	}
-	if err := s.withDatabaseBatchWrite(ctx, func(tx *sql.Tx) error {
-		rows, err := lockDatabaseRows(ctx, tx, keys)
-		if err != nil {
-			return err
+	err := s.withDatabaseWrite(ctx, patch.InstanceID, patch.DatabaseName, nil, func(tx *sql.Tx, ownership *databaseOwnership) error {
+		if !ownership.exists {
+			return common.Errorf(common.NotFound, "database %s not found", common.FormatDatabase(patch.InstanceID, patch.DatabaseName))
 		}
-		instances, err := getDatabaseInstances(ctx, tx, keys)
-		if err != nil {
-			return err
+		metadata := &storepb.DatabaseMetadata{}
+		if patch.ValidateReplaced != nil || len(patch.MetadataUpdates) > 0 {
+			if err := common.ProtojsonUnmarshaler.Unmarshal(ownership.metadata, metadata); err != nil {
+				return errors.Wrapf(err, "failed to unmarshal metadata for database %q", common.FormatDatabase(patch.InstanceID, patch.DatabaseName))
+			}
 		}
-		for i, patch := range patches {
-			instance := instances[patch.InstanceID]
-			if instance == nil {
-				return common.Errorf(common.NotFound, "instance %s not found", patch.InstanceID)
-			}
-			if instance.deleted {
-				return common.Errorf(common.NotFound, "instance %s is deleted", patch.InstanceID)
-			}
-			row := rows[keys[i]]
-			if row == nil {
-				return common.Errorf(common.NotFound, "database %s not found", common.FormatDatabase(patch.InstanceID, patch.DatabaseName))
-			}
-			if err := row.apply(patch, instance.projectID); err != nil {
+		if patch.ValidateReplaced != nil {
+			if err := patch.ValidateReplaced(&DatabaseMessage{
+				InstanceID:    patch.InstanceID,
+				DatabaseName:  patch.DatabaseName,
+				ProjectID:     ownership.projectID,
+				EnvironmentID: ownership.environmentID,
+				Metadata:      metadata,
+			}); err != nil {
 				return err
 			}
 		}
-		return updateDatabaseRows(ctx, tx, rows)
-	}); err != nil {
-		return nil, err
-	}
-
-	databases, err := s.ListDatabases(ctx, &FindDatabaseMessage{Keys: &keys, ShowDeleted: true})
-	if err != nil {
-		return nil, err
-	}
-	databaseByKey := make(map[DatabaseKey]*DatabaseMessage, len(databases))
-	for _, database := range databases {
-		databaseByKey[DatabaseKey{InstanceID: database.InstanceID, DatabaseName: database.DatabaseName}] = database
-	}
-	updated := make([]*DatabaseMessage, 0, len(patches))
-	for _, key := range keys {
-		updated = append(updated, databaseByKey[key])
-	}
-	return updated, nil
-}
-
-// databaseRow is the columns of a locked database that an update can set.
-type databaseRow struct {
-	projectID     string
-	environmentID *string
-	deleted       bool
-	metadata      []byte
-}
-
-// apply sets on the row what the patch updates. instanceProject is empty for a
-// workspace instance.
-func (row *databaseRow) apply(patch *UpdateDatabaseMessage, instanceProject string) error {
-	metadata := &storepb.DatabaseMetadata{}
-	if patch.ValidateReplaced != nil || len(patch.MetadataUpdates) > 0 {
-		if err := common.ProtojsonUnmarshaler.Unmarshal(row.metadata, metadata); err != nil {
-			return errors.Wrapf(err, "failed to unmarshal metadata for database %q", common.FormatDatabase(patch.InstanceID, patch.DatabaseName))
-		}
-	}
-	if patch.ValidateReplaced != nil {
-		if err := patch.ValidateReplaced(&DatabaseMessage{
-			InstanceID:    patch.InstanceID,
-			DatabaseName:  patch.DatabaseName,
-			ProjectID:     row.projectID,
-			EnvironmentID: row.environmentID,
-			Metadata:      metadata,
-		}); err != nil {
+		projectID, err := ownership.projectForUpdate(patch.ProjectID)
+		if err != nil {
 			return err
 		}
-	}
-	projectID, err := row.projectForUpdate(patch.ProjectID, instanceProject)
-	if err != nil {
+		set := qb.Q()
+		if patch.ProjectID != nil {
+			set.Comma("project = ?", projectID)
+		}
+		if v := patch.EnvironmentID; v != nil {
+			if *v == "" {
+				set.Comma("environment = NULL")
+			} else {
+				set.Comma("environment = ?", *v)
+			}
+		}
+		if v := patch.Deleted; v != nil {
+			set.Comma("deleted = ?", *v)
+		}
+		if len(patch.MetadataUpdates) > 0 {
+			for _, update := range patch.MetadataUpdates {
+				update(metadata)
+			}
+			metadataBytes, err := protojson.Marshal(metadata)
+			if err != nil {
+				return err
+			}
+			set.Comma("metadata = ?", metadataBytes)
+		}
+		if set.Len() == 0 {
+			return errors.New("no fields to update")
+		}
+		query, args, err := qb.Q().Space("UPDATE db SET ? WHERE instance = ? AND name = ?", set, patch.InstanceID, patch.DatabaseName).ToSQL()
+		if err != nil {
+			return errors.Wrap(err, "failed to build sql")
+		}
+		_, err = tx.ExecContext(ctx, query, args...)
 		return err
-	}
-	if patch.ProjectID == nil && patch.EnvironmentID == nil && patch.Deleted == nil && len(patch.MetadataUpdates) == 0 {
-		return errors.New("no fields to update")
-	}
-	row.projectID = projectID
-	if v := patch.EnvironmentID; v != nil {
-		row.environmentID = v
-		if *v == "" {
-			row.environmentID = nil
-		}
-	}
-	if v := patch.Deleted; v != nil {
-		row.deleted = *v
-	}
-	if len(patch.MetadataUpdates) > 0 {
-		for _, update := range patch.MetadataUpdates {
-			update(metadata)
-		}
-		if row.metadata, err = protojson.Marshal(metadata); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (row *databaseRow) projectForUpdate(requestedProjectID *string, instanceProject string) (string, error) {
-	projectID := row.projectID
-	if requestedProjectID != nil {
-		projectID = *requestedProjectID
-	}
-	if projectID == "" {
-		return "", common.Errorf(common.Invalid, "database project cannot be empty")
-	}
-	if instanceProject != "" && (row.projectID != instanceProject || projectID != instanceProject) {
-		return "", common.Errorf(common.Invalid, "database on project instance must belong to project %s", instanceProject)
-	}
-	return projectID, nil
-}
-
-// lockDatabaseRows locks the databases in primary-key order.
-func lockDatabaseRows(ctx context.Context, tx *sql.Tx, keys []DatabaseKey) (map[DatabaseKey]*databaseRow, error) {
-	instanceIDs, names := splitDatabaseKeys(keys)
-	rows, err := tx.QueryContext(ctx, `
-		SELECT instance, name, project, environment, deleted, metadata FROM db
-		WHERE (instance, name) IN (SELECT * FROM unnest($1::TEXT[], $2::TEXT[]))
-		ORDER BY instance, name
-		FOR UPDATE
-	`, instanceIDs, names)
+	})
 	if err != nil {
-		return nil, errors.Wrap(err, "failed to lock databases")
+		return nil, err
 	}
-	defer rows.Close()
-	locked := make(map[DatabaseKey]*databaseRow, len(keys))
-	for rows.Next() {
-		var key DatabaseKey
-		row := &databaseRow{}
-		if err := rows.Scan(&key.InstanceID, &key.DatabaseName, &row.projectID, &row.environmentID, &row.deleted, &row.metadata); err != nil {
-			return nil, errors.Wrap(err, "failed to scan locked database")
-		}
-		locked[key] = row
-	}
-	return locked, errors.Wrap(rows.Err(), "failed to lock databases")
-}
-
-// getDatabaseInstances reads the owner and lifecycle of the databases' instances,
-// without locking them.
-func getDatabaseInstances(ctx context.Context, tx *sql.Tx, keys []DatabaseKey) (map[string]*databaseBatchInstance, error) {
-	instanceIDs, _ := splitDatabaseKeys(keys)
-	rows, err := tx.QueryContext(ctx, `
-		SELECT resource_id, COALESCE(project, ''), deleted FROM instance WHERE resource_id = ANY($1)
-	`, common.Uniq(instanceIDs))
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to find the instances of databases")
-	}
-	defer rows.Close()
-	instances := map[string]*databaseBatchInstance{}
-	for rows.Next() {
-		var instanceID string
-		instance := &databaseBatchInstance{}
-		if err := rows.Scan(&instanceID, &instance.projectID, &instance.deleted); err != nil {
-			return nil, errors.Wrap(err, "failed to scan the instance of a database")
-		}
-		instances[instanceID] = instance
-	}
-	return instances, errors.Wrap(rows.Err(), "failed to find the instances of databases")
-}
-
-func updateDatabaseRows(ctx context.Context, tx *sql.Tx, rows map[DatabaseKey]*databaseRow) error {
-	var instanceIDs, names, projects, metadatas []string
-	var environments []*string
-	var deleteds []bool
-	for key, row := range rows {
-		instanceIDs, names = append(instanceIDs, key.InstanceID), append(names, key.DatabaseName)
-		projects, environments = append(projects, row.projectID), append(environments, row.environmentID)
-		deleteds, metadatas = append(deleteds, row.deleted), append(metadatas, string(row.metadata))
-	}
-	_, err := tx.ExecContext(ctx, `
-		UPDATE db
-		SET project = u.project, environment = u.environment, deleted = u.deleted, metadata = u.metadata::JSONB
-		FROM unnest($1::TEXT[], $2::TEXT[], $3::TEXT[], $4::TEXT[], $5::BOOLEAN[], $6::TEXT[])
-			AS u(instance, name, project, environment, deleted, metadata)
-		WHERE db.instance = u.instance AND db.name = u.name
-	`, instanceIDs, names, projects, environments, deleteds, metadatas)
-	return errors.Wrap(err, "failed to update databases")
-}
-
-func splitDatabaseKeys(keys []DatabaseKey) (instanceIDs, names []string) {
-	for _, key := range keys {
-		instanceIDs, names = append(instanceIDs, key.InstanceID), append(names, key.DatabaseName)
-	}
-	return instanceIDs, names
+	return s.GetDatabase(ctx, &FindDatabaseMessage{InstanceID: &patch.InstanceID, DatabaseName: &patch.DatabaseName, ShowDeleted: true})
 }
 
 // BatchUpdateDatabases updates databases in batch.
@@ -775,6 +614,8 @@ func lockDatabaseBatchInstances(ctx context.Context, tx *sql.Tx, targets []datab
 type databaseOwnership struct {
 	exists          bool
 	projectID       string
+	environmentID   *string
+	metadata        []byte
 	instanceProject *string
 }
 
@@ -809,10 +650,10 @@ func lockDatabaseOwnership(ctx context.Context, tx *sql.Tx, instanceID, database
 	ownership := &databaseOwnership{}
 	var databaseProject sql.NullString
 	if err := tx.QueryRowContext(ctx, `
-		SELECT project FROM db
+		SELECT project, environment, metadata FROM db
 		WHERE instance = $1 AND name = $2
 		FOR UPDATE
-	`, instanceID, databaseName).Scan(&databaseProject); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	`, instanceID, databaseName).Scan(&databaseProject, &ownership.environmentID, &ownership.metadata); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.Wrapf(err, "failed to lock database %s", common.FormatDatabase(instanceID, databaseName))
 	}
 	if databaseProject.Valid {
@@ -820,22 +661,11 @@ func lockDatabaseOwnership(ctx context.Context, tx *sql.Tx, instanceID, database
 		ownership.projectID = databaseProject.String
 	}
 
-	instanceProject, err := getActiveInstanceProject(ctx, tx, instanceID)
-	if err != nil {
-		return nil, err
-	}
-	ownership.instanceProject = instanceProject
-	return ownership, nil
-}
-
-// getActiveInstanceProject returns the project that owns the instance, nil for a
-// workspace instance. A deleted instance is not found.
-func getActiveInstanceProject(ctx context.Context, tx *sql.Tx, instanceID string) (*string, error) {
-	var project *string
+	var instanceProject sql.NullString
 	var deleted bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT project, deleted FROM instance WHERE resource_id = $1
-	`, instanceID).Scan(&project, &deleted); err != nil {
+	`, instanceID).Scan(&instanceProject, &deleted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, common.Errorf(common.NotFound, "instance %s not found", instanceID)
 		}
@@ -844,20 +674,11 @@ func getActiveInstanceProject(ctx context.Context, tx *sql.Tx, instanceID string
 	if deleted {
 		return nil, common.Errorf(common.NotFound, "instance %s is deleted", instanceID)
 	}
-	return project, nil
-}
-
-func (ownership *databaseOwnership) projectForDefaultCreate(requestedProjectID string) (string, error) {
-	if ownership.instanceProject != nil {
-		if ownership.exists && ownership.projectID != *ownership.instanceProject {
-			return "", common.Errorf(common.Invalid, "database on project instance must belong to project %s", *ownership.instanceProject)
-		}
-		return *ownership.instanceProject, nil
+	if instanceProject.Valid {
+		projectID := instanceProject.String
+		ownership.instanceProject = &projectID
 	}
-	if requestedProjectID == "" {
-		return "", common.Errorf(common.Invalid, "database project cannot be empty")
-	}
-	return requestedProjectID, nil
+	return ownership, nil
 }
 
 func (ownership *databaseOwnership) projectForUpsert(requestedProjectID string) (string, error) {
@@ -871,6 +692,20 @@ func (ownership *databaseOwnership) projectForUpsert(requestedProjectID string) 
 		return "", common.Errorf(common.Invalid, "database project cannot be empty")
 	}
 	return requestedProjectID, nil
+}
+
+func (ownership *databaseOwnership) projectForUpdate(requestedProjectID *string) (string, error) {
+	projectID := ownership.projectID
+	if requestedProjectID != nil {
+		projectID = *requestedProjectID
+	}
+	if projectID == "" {
+		return "", common.Errorf(common.Invalid, "database project cannot be empty")
+	}
+	if ownership.instanceProject != nil && (ownership.projectID != *ownership.instanceProject || projectID != *ownership.instanceProject) {
+		return "", common.Errorf(common.Invalid, "database on project instance must belong to project %s", *ownership.instanceProject)
+	}
+	return projectID, nil
 }
 
 func GetListDatabaseFilter(workspace, filter string) (*qb.Query, error) {

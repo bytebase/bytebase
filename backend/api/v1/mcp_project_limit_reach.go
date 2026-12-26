@@ -37,13 +37,12 @@ func (in *mcpProjectLimitInterceptor) checkReach(ctx context.Context, limit *mcp
 		}
 	}
 	var instances []string
-	allowsDefaultProject := false
 	for _, name := range reach.instances {
 		instanceID, inProject, err := instanceIDOfName(name)
 		if err != nil {
 			return err
 		}
-		if !inProject && !allowsDefaultProject {
+		if !inProject {
 			defaultProjectID, err := in.store.GetDefaultProjectID(ctx, limit.workspace)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
@@ -51,7 +50,6 @@ func (in *mcpProjectLimitInterceptor) checkReach(ctx context.Context, limit *mcp
 			if !limit.allows(defaultProjectID) {
 				return limit.refusal(procedure)
 			}
-			allowsDefaultProject = true
 		}
 		instances = append(instances, instanceID)
 	}
@@ -101,7 +99,6 @@ func updateInstanceReach(ctx context.Context, s *store.Store, msg any) (*mcpReac
 		return nil, connect.Errorf(connect.CodeInternal, "unexpected request %T", msg)
 	}
 	reach := &mcpReach{}
-	var instanceIDs []string
 	for _, update := range updates {
 		name := update.GetInstance().GetName()
 		if update.GetAllowMissing() {
@@ -109,20 +106,15 @@ func updateInstanceReach(ctx context.Context, s *store.Store, msg any) (*mcpReac
 			if err != nil {
 				return nil, err
 			}
-			instanceIDs = append(instanceIDs, instanceID)
+			instance, err := s.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &instanceID})
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+			}
+			if instance == nil {
+				return &mcpReach{refused: mcpNewInstanceReason}, nil
+			}
 		}
 		reach.instances = append(reach.instances, name)
-	}
-	if len(instanceIDs) == 0 {
-		return reach, nil
-	}
-	instanceIDs = common.Uniq(instanceIDs)
-	instances, err := s.ListInstances(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceIDs: &instanceIDs, ShowDeleted: true})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-	}
-	if len(instances) < len(instanceIDs) {
-		return &mcpReach{refused: mcpNewInstanceReason}, nil
 	}
 	return reach, nil
 }

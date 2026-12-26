@@ -494,7 +494,7 @@ func (w *administration) requireWarnings(t *testing.T, cases []warned) {
 	}
 }
 
-// A batch saves the items before the first refused one.
+// An item of a batch is saved before the next one is tried.
 func TestAdministerWorkspaceSaysABatchMayHaveChangedInPart(t *testing.T) {
 	w := newAdministration(t)
 	w.exec(t, `
@@ -509,11 +509,13 @@ func TestAdministerWorkspaceSaysABatchMayHaveChangedInPart(t *testing.T) {
 	res := w.administer(t, user, "DatabaseService/BatchUpdateDatabases", map[string]any{"parent": "-", "requests": []any{update("a"), update("b")}})
 	require.Equal(t, int32(1), user.asked.Load(), resultText(t, res))
 	refusal := resultToolError(t, res)
-	require.Contains(t, refusal.Message, "may have saved some of this", "the server failed on the write")
+	require.Contains(t, refusal.Message, "the batch did not finish, but it saved 1 of its 2 items, in order")
 	require.NotContains(t, refusal.Message, "nothing changed")
 	var environment string
-	require.NoError(t, w.db.QueryRowContext(context.Background(), `SELECT COALESCE(environment, '') FROM db WHERE instance = 'pg' AND name = 'a'`).Scan(&environment))
-	require.Equal(t, "", environment)
+	require.NoError(t, w.db.QueryRowContext(context.Background(), `SELECT environment FROM db WHERE instance = 'pg' AND name = 'a'`).Scan(&environment))
+	require.Equal(t, "test", environment)
+
+	require.Contains(t, refusal.Message, "may have saved more", "the server failed on the second")
 
 	res = w.administer(t, user, "bytebase.v1.DatabaseService.BatchUpdateDatabases", map[string]any{"parent": "-", "requests": []any{update("a"), update("a")}})
 	require.Contains(t, resultToolError(t, res).Message, "nothing changed", "a refusal saves nothing")

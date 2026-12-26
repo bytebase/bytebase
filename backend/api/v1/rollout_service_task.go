@@ -24,7 +24,6 @@ import (
 
 func applyDatabaseGroupSpecTransformations(ctx context.Context, s *store.Store, specs []*storepb.PlanConfig_Spec, projectID string) ([]*storepb.PlanConfig_Spec, error) {
 	var result []*storepb.PlanConfig_Spec
-	groupTargets := newGroupDatabaseLookup(s, projectID)
 	for _, spec := range specs {
 		// Clone the spec to avoid modifying the original
 		clonedSpec := proto.CloneOf(spec)
@@ -34,12 +33,25 @@ func applyDatabaseGroupSpecTransformations(ctx context.Context, s *store.Store, 
 			if len(config.Targets) == 1 {
 				if _, databaseGroupID, err := common.GetProjectIDDatabaseGroupID(config.Targets[0]); err == nil {
 					// Re-evaluate database group matches live instead of using deployment snapshot
-					found, matchedDatabases, err := groupTargets.find(ctx, databaseGroupID)
+					databaseGroup, err := s.GetDatabaseGroup(ctx, &store.FindDatabaseGroupMessage{
+						ResourceID: &databaseGroupID,
+						ProjectIDs: []string{projectID},
+					})
 					if err != nil {
-						return nil, err
+						return nil, errors.Wrapf(err, "failed to get database group")
 					}
-					if !found {
+					if databaseGroup == nil {
 						return nil, errors.Errorf("database group %q not found", config.Targets[0])
+					}
+
+					allDatabases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: &projectID})
+					if err != nil {
+						return nil, errors.Wrapf(err, "failed to list databases for project %q", projectID)
+					}
+
+					matchedDatabases, err := utils.GetMatchedDatabasesInDatabaseGroup(ctx, databaseGroup, allDatabases)
+					if err != nil {
+						return nil, errors.Wrapf(err, "failed to get matched databases in database group %q", databaseGroupID)
 					}
 
 					var databases []string
@@ -53,42 +65,6 @@ func applyDatabaseGroupSpecTransformations(ctx context.Context, s *store.Store, 
 		result = append(result, clonedSpec)
 	}
 	return result, nil
-}
-
-// groupDatabaseLookup finds the databases of one project's database groups. It
-// reads the project's groups and databases once, when the first is asked for.
-type groupDatabaseLookup struct {
-	store     *store.Store
-	projectID string
-	groups    map[string]*store.DatabaseGroupMessage
-	databases []*store.DatabaseMessage
-}
-
-func newGroupDatabaseLookup(s *store.Store, projectID string) *groupDatabaseLookup {
-	return &groupDatabaseLookup{store: s, projectID: projectID}
-}
-
-// find returns the databases the group matches, and whether the group exists.
-func (l *groupDatabaseLookup) find(ctx context.Context, groupID string) (bool, []*store.DatabaseMessage, error) {
-	if l.groups == nil {
-		groups, err := l.store.ListDatabaseGroups(ctx, &store.FindDatabaseGroupMessage{ProjectIDs: []string{l.projectID}})
-		if err != nil {
-			return false, nil, errors.Wrap(err, "failed to list database groups")
-		}
-		if l.databases, err = l.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectID: &l.projectID}); err != nil {
-			return false, nil, errors.Wrapf(err, "failed to list databases for project %q", l.projectID)
-		}
-		l.groups = make(map[string]*store.DatabaseGroupMessage, len(groups))
-		for _, group := range groups {
-			l.groups[group.ResourceID] = group
-		}
-	}
-	group := l.groups[groupID]
-	if group == nil {
-		return false, nil, nil
-	}
-	databases, err := utils.GetMatchedDatabasesInDatabaseGroup(ctx, group, l.databases)
-	return true, databases, errors.Wrapf(err, "failed to get matched databases in database group %q", groupID)
 }
 
 func getTaskCreatesFromSpec(ctx context.Context, s *store.Store, spec *storepb.PlanConfig_Spec, projectID string) ([]*store.TaskMessage, error) {

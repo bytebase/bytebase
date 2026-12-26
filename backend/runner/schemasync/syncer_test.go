@@ -285,7 +285,7 @@ func TestCanScheduleInstanceSyncRequiresActiveProject(t *testing.T) {
 		Workspace:  "default",
 		Delete:     &archived,
 	}))
-	canSchedule, err := syncer.canScheduleInstanceSync(ctx, instance)
+	canSchedule, err := syncer.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 	require.NoError(t, err)
 	require.False(t, canSchedule)
 
@@ -295,7 +295,7 @@ func TestCanScheduleInstanceSyncRequiresActiveProject(t *testing.T) {
 		Workspace:  "default",
 		Delete:     &archived,
 	}))
-	canSchedule, err = syncer.canScheduleInstanceSync(ctx, instance)
+	canSchedule, err = syncer.canScheduleInstanceSync(ctx, instance, map[string]bool{})
 	require.NoError(t, err)
 	require.True(t, canSchedule)
 }
@@ -340,14 +340,18 @@ func TestSyncQueuedDatabasesProjectLookupFailureRecordsFailure(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	_, err = stores.GetDB().ExecContext(ctx, "ALTER TABLE project RENAME TO unavailable_project")
+	_, err = stores.GetDB().ExecContext(ctx, `
+		UPDATE project SET setting = '[]' WHERE resource_id = 'project-a';
+		INSERT INTO project (resource_id, workspace, name, deleted) VALUES ('project-b', 'default', 'Project B', TRUE);
+	`)
 	require.NoError(t, err)
 
 	metrics := productmetrics.New(nil, nil)
 	syncer := NewSyncer(stores, nil, nil, metrics)
 	syncer.SyncDatabasesAsync([]*store.DatabaseMessage{
-		{ProjectID: "project-a", InstanceID: "instance-a", DatabaseName: "app1"},
-		{ProjectID: "project-a", InstanceID: "instance-a", DatabaseName: "app2"},
+		{ProjectID: "project-a", InstanceID: "instance-a", DatabaseName: "unreadable1"},
+		{ProjectID: "project-a", InstanceID: "instance-a", DatabaseName: "unreadable2"},
+		{ProjectID: "project-b", InstanceID: "instance-a", DatabaseName: "archived"},
 	})
 
 	require.Error(t, syncer.syncQueuedDatabases(ctx))
@@ -358,7 +362,7 @@ func TestSyncQueuedDatabasesProjectLookupFailureRecordsFailure(t *testing.T) {
 		queued = append(queued, value.(*store.DatabaseMessage).DatabaseName)
 		return true
 	})
-	require.ElementsMatch(t, []string{"app1", "app2"}, queued)
+	require.ElementsMatch(t, []string{"unreadable1", "unreadable2"}, queued)
 }
 
 func TestSyncCyclesReadEachProjectOnce(t *testing.T) {

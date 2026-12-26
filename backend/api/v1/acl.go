@@ -505,27 +505,29 @@ func populateRawResources(ctx context.Context, stores *store.Store, request any,
 		return nil, err
 	}
 
-	// A batch reads its resources in one query per type and resolves a repeated
-	// name once. Every name those do not settle goes through its own resolver.
+	// A batch reads its projects and its databases in one query each and resolves a
+	// repeated name once. Every name those do not settle goes through its own resolver.
 	resolved := map[string]*common.Resource{}
 	if len(rawNames) > 1 {
-		if resolved, err = resolveProjectsAndInstances(ctx, stores, rawNames); err != nil {
-			return nil, err
+		projects, err := listProjectsByName(ctx, stores, rawNames, false)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		}
+		for name, project := range projects {
+			resolved[name] = &common.Resource{Type: common.ResourceTypeProject, ID: project.ResourceID}
 		}
 		databases, err := listDatabasesByName(ctx, stores, rawNames, true)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
-		activeProjects, err := listActiveInstanceProjects(ctx, stores, databases)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-		}
+		activeProjects := map[string]bool{}
 		for _, database := range databases {
 			projectID := database.ProjectID
 			if owner := database.InstanceProjectID; owner != nil {
-				if !activeProjects[*owner] {
+				if !activeProjects[*owner] && ensureProjectIsActive(ctx, stores, *owner) != nil {
 					continue
 				}
+				activeProjects[*owner] = true
 				projectID = *owner
 			}
 			resolved[database.ResourceName()] = &common.Resource{Type: common.ResourceTypeProject, ID: projectID}
@@ -547,55 +549,6 @@ func populateRawResources(ctx context.Context, stores *store.Store, request any,
 		}
 	}
 	return resources, nil
-}
-
-// resolveProjectsAndInstances resolves the names that identify an existing
-// project or instance, or something under one other than a database.
-func resolveProjectsAndInstances(ctx context.Context, stores *store.Store, names []string) (map[string]*common.Resource, error) {
-	var projectIDs, instanceNames []string
-	projectOf, instanceOf := map[string]string{}, map[string]string{}
-	for _, name := range names {
-		parts := strings.Split(name, "/")
-		route, _, _ := findResourceResolver(getResourceRoute(parts))
-		switch {
-		case route == resourceRoute{projectCollection} && len(parts) > 1:
-			projectOf[name] = parts[1]
-			projectIDs = append(projectIDs, parts[1])
-		case route == resourceRoute{projectCollection, instanceCollection} && len(parts) > 3:
-			instanceOf[name] = strings.Join(parts[:4], "/")
-			instanceNames = append(instanceNames, instanceOf[name])
-		case route == resourceRoute{instanceCollection} && len(parts) > 1:
-			instanceOf[name] = strings.Join(parts[:2], "/")
-			instanceNames = append(instanceNames, instanceOf[name])
-		default:
-		}
-	}
-
-	resolved := map[string]*common.Resource{}
-	projects, err := listProjectsByID(ctx, stores, projectIDs)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-	}
-	for name, projectID := range projectOf {
-		if projects[projectID] != nil {
-			resolved[name] = &common.Resource{Type: common.ResourceTypeProject, ID: projectID}
-		}
-	}
-	getInstance, err := newInstanceLookup(ctx, stores, instanceNames)
-	if err != nil {
-		return nil, err
-	}
-	for name, instanceName := range instanceOf {
-		instance, err := getInstance(instanceName)
-		if err != nil {
-			continue
-		}
-		resolved[name] = &common.Resource{Type: common.ResourceTypeWorkspace, ID: instance.Workspace}
-		if instance.ProjectID != nil {
-			resolved[name] = &common.Resource{Type: common.ResourceTypeProject, ID: *instance.ProjectID}
-		}
-	}
-	return resolved, nil
 }
 
 func getProjectScopedInstance(ctx context.Context, stores *store.Store, projectID, instanceID string) (*store.InstanceMessage, error) {

@@ -11,7 +11,6 @@ import (
 	"github.com/bytebase/omni/review"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bytebase/bytebase/backend/common/engines"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/runner/plancheck"
 	"github.com/bytebase/bytebase/backend/store"
@@ -482,22 +481,26 @@ func TestMergedResultFingerprints(t *testing.T) {
 	require.NotEqual(t, repeated, fingerprints("DROP TABLE a;\nDROP TABLE a;\nDROP TABLE a;\nDROP TABLE a;"))
 }
 
-// PostgreSQL's backup location is an archive schema in the synced metadata.
-func TestBackupDatabaseExists(t *testing.T) {
+// TestBackupDatabaseExistsPostgres reads the PostgreSQL archive schema from
+// the synced metadata; no store lookup is involved, so the executor has none.
+func TestBackupDatabaseExistsPostgres(t *testing.T) {
 	t.Parallel()
-	pg := &store.InstanceMessage{ResourceID: "pg", Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
+	e := &RuleExecutor{}
+	pg := &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_POSTGRES}}
 	withArchive := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}, {Name: "bbdataarchive"}}}
 	withoutArchive := &metadatapb.DatabaseSchemaMetadata{Schemas: []*metadatapb.SchemaMetadata{{Name: "public"}}}
-	require.True(t, backupDatabaseExists(pg, withArchive, nil))
-	require.False(t, backupDatabaseExists(pg, withoutArchive, nil))
 
-	mysql := &store.InstanceMessage{ResourceID: "mysql", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}
-	name := engines.BackupDatabaseName(storepb.Engine_MYSQL)
-	require.True(t, backupDatabaseExists(mysql, withoutArchive, map[store.DatabaseKey]bool{{InstanceID: "mysql", DatabaseName: name}: true}))
-	require.False(t, backupDatabaseExists(mysql, withoutArchive, map[store.DatabaseKey]bool{{InstanceID: "other", DatabaseName: name}: true}))
+	exists, err := e.backupDatabaseExists(context.Background(), pg, withArchive)
+	require.NoError(t, err)
+	require.True(t, exists)
+	exists, err = e.backupDatabaseExists(context.Background(), pg, withoutArchive)
+	require.NoError(t, err)
+	require.False(t, exists)
 
 	// An engine without prior backup never has a backup location.
-	require.False(t, backupDatabaseExists(&store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_SNOWFLAKE}}, withArchive, nil))
+	exists, err = e.backupDatabaseExists(context.Background(), &store.InstanceMessage{Metadata: &storepb.Instance{Engine: storepb.Engine_SNOWFLAKE}}, withArchive)
+	require.NoError(t, err)
+	require.False(t, exists)
 }
 
 func TestAggregateUnitErrors(t *testing.T) {

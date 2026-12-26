@@ -138,9 +138,9 @@ var mcpSaveChecks = map[string]mcpSaveCheck{
 	}), checkBatchedInstanceUpdate),
 
 	v1connect.DatabaseServiceUpdateDatabaseProcedure: checkDatabaseUpdate,
-	v1connect.DatabaseServiceBatchUpdateDatabasesProcedure: checkOf(func(f *mcpForms) func(context.Context, *v1pb.BatchUpdateDatabasesRequest) (*v1pb.BatchUpdateDatabasesResponse, error) {
+	v1connect.DatabaseServiceBatchUpdateDatabasesProcedure: eachItem(checkOf(func(f *mcpForms) func(context.Context, *v1pb.BatchUpdateDatabasesRequest) (*v1pb.BatchUpdateDatabasesResponse, error) {
 		return f.databases.BatchUpdateDatabases
-	}),
+	}), checkDatabaseUpdate),
 	v1connect.DatabaseGroupServiceCreateDatabaseGroupProcedure: checkOf(func(f *mcpForms) func(context.Context, *v1pb.CreateDatabaseGroupRequest) (*v1pb.DatabaseGroup, error) {
 		return f.groups.CreateDatabaseGroup
 	}),

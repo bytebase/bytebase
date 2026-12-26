@@ -130,13 +130,13 @@ func (m *queryMasker) preload(ctx context.Context, instanceID string, dbNames []
 		}
 		return groupNames
 	})
-	policies, err := m.store.ListMaskingExemptionPolicies(ctx, ws, missingProjects)
-	if err != nil {
-		return errors.Wrap(err, "failed to list masking exemption policies")
-	}
 	for _, proj := range projects {
+		policy, err := m.store.GetMaskingExemptionPolicyByProject(ctx, ws, proj.ResourceID)
+		if err != nil {
+			return errors.Wrapf(err, "failed to get masking exemption policy for project %q", proj.ResourceID)
+		}
 		var exemptions []*storepb.MaskingExemptionPolicy_Exemption
-		for _, e := range policies[proj.ResourceID].GetExemptions() {
+		for _, e := range policy.GetExemptions() {
 			if slices.ContainsFunc(e.Members, func(member string) bool { return utils.MemberContainsUser(member, user, getUserGroups) }) {
 				exemptions = append(exemptions, e)
 			}

@@ -82,32 +82,18 @@ func TestResolveDatabaseTarget(t *testing.T) {
 		},
 	}
 
-	targets := []string{"malformed"}
-	for _, tt := range tests {
-		targets = append(targets, tt.target)
-	}
-	resolveBatched, err := NewDatabaseTargetResolver(ctx, stores, &store.ProjectMessage{ResourceID: projectID, Workspace: "default"}, targets)
-	require.NoError(t, err)
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, resolve := range []func(string) (*store.InstanceMessage, *store.DatabaseMessage, error){
-				func(target string) (*store.InstanceMessage, *store.DatabaseMessage, error) {
-					return ResolveDatabaseTarget(ctx, stores, projectID, target)
-				},
-				resolveBatched,
-			} {
-				instance, database, err := resolve(tt.target)
-				if tt.wantErr != "" {
-					require.ErrorContains(t, err, tt.wantErr)
-					require.Nil(t, instance)
-					require.Nil(t, database)
-					continue
-				}
-				require.NoError(t, err)
-				require.Equal(t, tt.instanceID, instance.ResourceID)
-				require.Equal(t, tt.databaseID, database.DatabaseName)
+			instance, database, err := ResolveDatabaseTarget(ctx, stores, projectID, tt.target)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				require.Nil(t, instance)
+				require.Nil(t, database)
+				return
 			}
+			require.NoError(t, err)
+			require.Equal(t, tt.instanceID, instance.ResourceID)
+			require.Equal(t, tt.databaseID, database.DatabaseName)
 		})
 	}
 }
