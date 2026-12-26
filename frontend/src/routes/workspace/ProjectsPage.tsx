@@ -798,7 +798,7 @@ export function ProjectsPage() {
         />
       </WorkspacePageContent>
 
-      <WorkspacePageFooter>
+      <WorkspacePageFooter nested={false}>
         <PagedTableFooter
           pageSize={pageSize}
           pageSizeOptions={pageSizeOptions}

@@ -98,6 +98,7 @@ test("Cloud can remove the last group domain even with a hidden stale member res
   fireEvent.click(within(screen.getByText("example.com")).getByRole("button"));
   await section.current!.update();
   expect(updateWorkspaceProfile).toHaveBeenCalledWith({
+    report: { byCaller: true },
     payload: { domains: [], enforceIdentityDomain: false },
     updateMask: expect.objectContaining({
       paths: expect.arrayContaining([

@@ -43,7 +43,6 @@ interface LocalState {
 export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
   function GeneralSection({ title, onDirtyChange }, ref) {
     const { t } = useTranslation();
-    const refreshServerInfo = useAppStore((state) => state.refreshServerInfo);
 
     const { isSaaSMode, externalUrl, serverInfo } = useServerState();
     const externalUrlFromFlag = serverInfo?.externalUrlFromFlag ?? false;
@@ -80,6 +79,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
       const initState = getInitialState();
       if (state.externalUrl !== initState.externalUrl) {
         await useAppStore.getState().updateWorkspaceProfile({
+          report: { byCaller: true },
           payload: {
             externalUrl: state.externalUrl,
           },
@@ -87,10 +87,10 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
             paths: ["value.workspace_profile.external_url"],
           }),
         });
-        await refreshServerInfo();
       }
       if (state.databaseChangeMode !== initState.databaseChangeMode) {
         await useAppStore.getState().updateWorkspaceProfile({
+          report: { byCaller: true },
           payload: {
             databaseChangeMode: state.databaseChangeMode,
           },
@@ -102,7 +102,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
           setShowModal(true);
         }
       }
-    }, [state, getInitialState, refreshServerInfo]);
+    }, [state, getInitialState]);
 
     useImperativeHandle(
       ref,
@@ -128,7 +128,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
 
     return (
       <>
-        <FormSection title={title} style={{ paddingTop: 8 }}>
+        <FormSection title={title}>
           <PermissionGuard
             permissions={["bb.settings.setWorkspaceProfile"]}
             display="block"

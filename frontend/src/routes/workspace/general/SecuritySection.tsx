@@ -143,6 +143,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       // Watermark
       if (state.enableWatermark !== init.enableWatermark) {
         await useAppStore.getState().updateWorkspaceProfile({
+          report: { byCaller: true },
           payload: { watermark: state.enableWatermark },
           updateMask: create(FieldMaskSchema, {
             paths: ["value.workspace_profile.watermark"],
@@ -153,6 +154,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       // Maximum role expiration
       if (!isEqual(state.maximumRoleExpiration, init.maximumRoleExpiration)) {
         await useAppStore.getState().updateWorkspaceProfile({
+          report: { byCaller: true },
           payload: {
             maximumRoleExpiration: getExpirationDuration(
               state.maximumRoleExpiration
@@ -169,6 +171,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
         !isEqual(state.maximumRequestExpiration, init.maximumRequestExpiration)
       ) {
         await useAppStore.getState().updateWorkspaceProfile({
+          report: { byCaller: true },
           payload: {
             maximumRequestExpiration: getExpirationDuration(
               state.maximumRequestExpiration
@@ -202,6 +205,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       }
       if (domainUpdatePaths.length > 0) {
         await useAppStore.getState().updateWorkspaceProfile({
+          report: { byCaller: true },
           payload: {
             domains: currentValidDomains,
             enforceIdentityDomain: effectiveRestriction,
@@ -212,7 +216,9 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
         });
       }
 
-      await useAppStore.getState().loadWorkspaceProfile(true);
+      await useAppStore
+        .getState()
+        .loadWorkspaceProfile(true, { byCaller: true });
     }, [state, domainInput, getInitialState, showDomainRestriction]);
 
     useImperativeHandle(ref, () => ({ isDirty, revert, update }));

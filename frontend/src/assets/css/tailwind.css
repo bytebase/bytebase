@@ -2,6 +2,10 @@
 @import "@fontsource-variable/zalando-sans";
 @import "@fontsource-variable/roboto-mono";
 
+@utility px-page {
+  padding-inline: var(--page-inset);
+}
+
 @theme {
   --font-sans: "Zalando Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono:
@@ -235,6 +239,11 @@
 
 @layer base {
   :root {
+    --page-inset: 16px;
+
+    @media (min-width: 1024px) {
+      --page-inset: 24px;
+    }
     --color-accent: 43 102 255; /* #2b66ff */
     --color-accent-disabled: 170 194 255; /* #aac2ff */
     --color-accent-hover: 28 73 190; /* #1c49be */

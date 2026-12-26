@@ -1,0 +1,288 @@
+import { expect, type Locator, test } from "@playwright/test";
+import { loadTestEnv } from "../framework/env";
+import { seedDraftPlan } from "../plan-detail/plan-helpers";
+
+async function edges(locator: Locator) {
+  await expect(locator).toBeVisible();
+  return locator.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const left = rect.left + parseFloat(style.paddingLeft);
+    const right = rect.right - parseFloat(style.paddingRight);
+    return { left, right, width: right - left };
+  });
+}
+
+test("Workspace Home fills the pane at both sidebar and inset breakpoints", async ({
+  page,
+}) => {
+  const env = loadTestEnv();
+  await page.goto(env.baseURL + "/landing");
+  const main = page.locator("#bb-layout-main");
+  const workspace = main.locator('[data-slot="workspace-page-layout"]');
+  for (const width of [320, 390, 767, 768, 1023, 1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 844 });
+    const sidebar = width >= 768 ? 208 : 0;
+    const inset = width >= 1024 ? 24 : 16;
+    await expect
+      .poll(async () => {
+        const frame = await edges(workspace);
+        const pane = await edges(main);
+        return [frame.width, frame.left + frame.right, pane.left];
+      })
+      .toEqual([width - sidebar - 2 * inset, width + sidebar, sidebar]);
+  }
+});
+
+test("both Issues lists and their pagers reclaim the full sidebar width", async ({
+  page,
+}) => {
+  const env = loadTestEnv();
+  await env.api.login(env.adminEmail, env.adminPassword);
+  const title = `Layout pager ${Date.now()}`;
+  const sheet = await env.api.createSheet(env.project, "SELECT 1;");
+  const plan = await env.api.createPlan(env.project, title, [
+    { id: "pager", targets: [env.database], sheet },
+  ]);
+  await env.api.createIssue(env.project, title, plan.name);
+  const main = page.locator("#bb-layout-main");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const route of ["/issues", `/${env.project}/issues`]) {
+    await page.goto(`${env.baseURL}${route}?q=${encodeURIComponent(title)}`);
+    await page.getByRole("tab", { name: "All", exact: true }).click();
+    await expect(main.getByTestId("issue-list-item").first()).toBeVisible();
+    const layout = main.locator('[data-slot$="-page-layout"]');
+    const pager = main.locator('[data-slot$="-page-footer"]');
+    await expect.poll(async () => (await edges(layout)).width).toBe(1184);
+    await page.getByRole("button", { name: "Hide sidebar" }).click();
+    await expect.poll(async () => (await edges(layout)).width).toBe(1392);
+    expect(await edges(pager)).toEqual(await edges(layout));
+    await page.getByRole("button", { name: "Show sidebar" }).click();
+    await expect.poll(async () => (await edges(layout)).width).toBe(1184);
+    expect(await edges(pager)).toEqual(await edges(layout));
+  }
+});
+
+test("plan metadata and phase rail follow the sticky title on wide and narrow screens", async ({
+  page,
+}) => {
+  const env = loadTestEnv();
+  await env.api.login(env.adminEmail, env.adminPassword);
+  const plan = await seedDraftPlan(env.api, env.project, env.database, {
+    prefix: "Dashboard layout",
+    sql: "CREATE TABLE layout_example (id integer PRIMARY KEY);",
+  });
+  await page.goto(env.baseURL + "/" + plan.planName);
+  const title = page.locator("[data-plan-sticky-header] > div").first();
+  const metadata = page.locator("[data-plan-sticky-header] + div");
+  const phase = page.locator("#plan-phase-changes");
+  for (const width of [1920, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(async () => (await edges(title)).width)
+      .toBe(width === 390 ? 358 : 1920 - 208 - 2 * 24);
+    const expected = await edges(title);
+    expect(await edges(metadata)).toEqual(expected);
+    expect(await edges(phase)).toEqual(expected);
+    await expect
+      .poll(async () =>
+        phase.evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginTop))
+      )
+      .toEqual(
+        await page
+          .locator("[data-plan-sticky-header]")
+          .evaluate((el) => el.offsetHeight)
+      );
+  }
+});
+
+test("a failed instance refresh clears bulk actions for rows no longer shown", async ({
+  page,
+}) => {
+  const env = loadTestEnv();
+  await page.goto(`${env.baseURL}/${env.project}/instances`);
+  const area = page.locator('[data-slot="project-page-content"]');
+  await area.locator("tbody").getByRole("checkbox").first().click();
+  const selected = page.getByText("1 selected", { exact: true });
+  await expect(selected).toBeVisible();
+  await page.route("**/bytebase.v1.InstanceService/ListInstances*", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { code: "unavailable", message: "Unavailable" },
+    })
+  );
+  await area.getByRole("columnheader", { name: "Name" }).click();
+  await expect(area.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(selected).toHaveCount(0);
+});
+
+test("an invalid external URL shows a single actionable error until the draft is restored", async ({
+  page,
+}) => {
+  await page.goto(loadTestEnv().baseURL + "/setting/general");
+  const main = page.locator("#bb-layout-main");
+  const field = main.locator("#external-url").getByRole("textbox");
+  const original = await field.inputValue();
+  await field.fill("console.example.com");
+  const update = main.getByRole("button", { name: "Update", exact: true });
+  await update.click();
+  const alert = main.getByRole("alert").filter({ hasText: "Failed to update" });
+  await expect(alert).toContainText("must start with http:// or https://");
+  await expect(alert).not.toContainText("console.example.com");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await field.fill(original);
+  await expect(update).toHaveCount(0);
+  await expect(alert).toHaveCount(0);
+});
+
+for (const width of [390, 1440]) {
+  test.describe(`Dashboard layouts at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("Project Home keeps both sections visible and stacks only on narrow panes", async ({
+      page,
+    }) => {
+      const env = loadTestEnv();
+      await page.goto(env.baseURL + "/" + env.project);
+      const issues = page.locator(
+        'section[aria-labelledby="project-home-active-issues"]'
+      );
+      const databases = page.locator(
+        'section[aria-labelledby="project-home-databases"]'
+      );
+      await expect(issues).toBeVisible();
+      await expect(databases).toBeVisible();
+      const first = (await issues.boundingBox())!;
+      const second = (await databases.boundingBox())!;
+      if (width === 390) {
+        expect(second.x).toEqual(first.x);
+        expect(second.y).toBeGreaterThan(first.y + first.height);
+      } else {
+        expect(second.y).toEqual(first.y);
+        expect(second.x).toBeGreaterThan(first.x + first.width);
+        expect(second.x + second.width).toBeCloseTo(width - 24, 1);
+      }
+    });
+
+    test("instance table keeps failure, retry and empty results inside the visible columns", async ({
+      page,
+    }) => {
+      let failed = true;
+      await page.route(
+        "**/bytebase.v1.InstanceService/ListInstances*",
+        (route) =>
+          failed
+            ? route.fulfill({
+                status: 503,
+                json: { code: "unavailable", message: "Unavailable" },
+              })
+            : route
+                  .request()
+                  .headers()
+                  ["content-type"]?.includes("application/proto")
+              ? route.fulfill({
+                  contentType: "application/proto",
+                  body: Buffer.alloc(0),
+                })
+              : route.fulfill({ json: {} })
+      );
+      await page.goto(loadTestEnv().baseURL + "/instances");
+      const area = page.locator('[data-slot="workspace-page-content"]');
+      const retry = area.getByRole("button", { name: "Retry" });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      await area.evaluate((element) => {
+        element.scrollLeft = element.scrollWidth;
+      });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      failed = false;
+      await retry.click();
+      const empty = await edges(area.getByText("No data", { exact: true }));
+      const frame = await edges(area);
+      expect(
+        Math.abs(empty.left + empty.right - frame.left - frame.right)
+      ).toBeLessThan(2);
+      const footer = page.locator('[data-slot="workspace-page-footer"]');
+      const box = await area.boundingBox();
+      expect(
+        (await footer.boundingBox())!.y - box!.y - box!.height
+      ).toBeCloseTo(16, 0);
+    });
+
+    test("Add instance keeps the engine grid readable and aligns fields with actions", async ({
+      page,
+    }) => {
+      await page.goto(loadTestEnv().baseURL + "/instances/new");
+      const engines = page.getByRole("radiogroup", { name: "Engine" });
+      const body = page.locator("#bb-layout-main .overflow-auto > div").filter({
+        has: engines,
+      });
+      const actions = page.locator(
+        '[data-slot="sticky-action-footer-content"]'
+      );
+      await expect(actions).toBeInViewport({ ratio: 1 });
+      const longLabel = engines.getByText("OceanBase (MySQL)", { exact: true });
+      await expect(longLabel).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const firstRow = await engines
+        .getByRole("radio")
+        .evaluateAll((radios) => {
+          const top = radios[0].getBoundingClientRect().top;
+          return radios.filter(
+            (radio) => radio.getBoundingClientRect().top === top
+          ).length;
+        });
+      expect(firstRow).toBe(width === 390 ? 1 : 3);
+      expect(
+        await longLabel.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        })
+      ).toBe(1);
+      const form = await edges(body);
+      expect(form.width).toBe(width === 390 ? 358 : 976);
+      if (width === 390) expect(form.left).toBe(16);
+      await expect.poll(() => edges(actions)).toEqual(form);
+    });
+
+    test("a save failure leaves the draft, scroll position and actions accessible", async ({
+      page,
+    }) => {
+      await page.route(
+        "**/bytebase.v1.SettingService/UpdateSetting*",
+        (route) =>
+          route.fulfill({
+            status: 503,
+            json: { code: "unavailable", message: "Unavailable" },
+          })
+      );
+      await page.goto(loadTestEnv().baseURL + "/setting/general");
+      const main = page.locator("#bb-layout-main");
+      const field = main.locator("#external-url").getByRole("textbox");
+      const update = main.getByRole("button", { name: "Update", exact: true });
+      const cancel = main.getByRole("button", { name: "Cancel", exact: true });
+      await expect(update).toHaveCount(0);
+      await field.fill("https://console.example.com");
+      const before = await main.evaluate((el) => el.scrollTop);
+      await update.click();
+      const alert = main
+        .getByRole("alert")
+        .filter({ hasText: "Check the saved settings" });
+      await expect(alert).toBeInViewport({ ratio: 1 });
+      await expect(field).toHaveValue("https://console.example.com");
+      expect(await main.evaluate((el) => el.scrollTop)).toBe(before);
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      const error = (await alert.boundingBox())!;
+      expect(error.y + error.height).toBeLessThanOrEqual(
+        (await update.boundingBox())!.y
+      );
+      await expect(update).toBeEnabled();
+      await page.setViewportSize({ width, height: 320 });
+      await expect(update).toBeInViewport({ ratio: 1 });
+      await expect(cancel).toBeInViewport({ ratio: 1 });
+      await cancel.click();
+      await expect(alert).toHaveCount(0);
+      await expect(update).toHaveCount(0);
+    });
+  });
+}

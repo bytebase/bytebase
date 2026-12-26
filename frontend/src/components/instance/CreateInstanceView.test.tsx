@@ -315,11 +315,11 @@ describe("CreateInstanceView", () => {
     const scroller = container
       .querySelector("[data-testid='instance-form-body']")
       ?.closest(".overflow-auto");
-    expect(scroller).toHaveClass("scrollbar-gutter-stable");
+    expect(scroller).not.toHaveClass("scrollbar-gutter-stable");
     expect(scroller?.firstElementChild).toHaveClass("mx-auto");
     expect(scroller?.firstElementChild).toHaveClass("max-w-5xl");
-    expect(scroller?.firstElementChild).toHaveClass("px-4");
-    expect(scroller?.firstElementChild).toHaveClass("sm:px-6");
+    expect(scroller?.firstElementChild).toHaveClass("px-page");
+    expect(scroller?.firstElementChild).not.toHaveClass("sm:px-6");
 
     const buttons = container.querySelector(
       "[data-testid='instance-form-buttons']"

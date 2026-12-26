@@ -207,7 +207,7 @@ describe("SQLReviewDetailPage", () => {
     expect(footer).toHaveClass("shrink-0");
     expect(footer).not.toHaveClass("mt-4");
     expect(footer).not.toHaveClass("mt-auto");
-    expect(content).toHaveClass("px-4", "sm:px-6", "gap-x-2", "gap-y-2");
+    expect(content).toHaveClass("px-(--page-inset)", "gap-x-2", "gap-y-2");
 
     unmount();
   });

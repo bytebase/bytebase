@@ -593,7 +593,7 @@ export function InstanceFormButtons({
 
   const testConnectionFeedback = testConnectionFailure && (
     <div className="border-t border-block-border bg-background py-3">
-      <div className={cn("px-4 sm:px-6", contentClassName)}>
+      <div className={cn("px-(--page-inset)", contentClassName)}>
         <ConnectionRecovery
           category={testConnectionFailure.failureCategory}
           className="max-w-3xl"
@@ -628,7 +628,7 @@ export function InstanceFormButtons({
   );
 
   const createFailureFeedback = createFailure && (
-    <div className={cn("px-4 py-3 sm:px-6", contentClassName)}>
+    <div className={cn("px-(--page-inset) py-3", contentClassName)}>
       <Alert
         variant="error"
         title={t("instance.create-failed")}

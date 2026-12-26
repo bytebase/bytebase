@@ -93,7 +93,7 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
           updateMasks.push("logo");
         }
 
-        await updateWorkspace(ws, updateMasks);
+        await updateWorkspace(ws, updateMasks, { byCaller: true });
       } finally {
         setLoading(false);
       }

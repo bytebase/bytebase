@@ -2075,6 +2075,7 @@
     "keytab-resupply-required": "This data source now connects somewhere new. Re-upload the keytab to confirm you still hold it.",
     "keytab-upload-placeholder": "Click or drag your .keytab file here",
     "keytab-write-only": "Keytab is write-only. Upload a new file to replace the existing one.",
+    "load-failed": "Could not load instances.",
     "master-name": "Master name",
     "master-password": "Master password",
     "master-username": "Master username",
@@ -4158,6 +4159,7 @@
         "external-url": {
           "cannot-edit-flag": "External URL cannot be changed because it is set via --external-url command-line flag",
           "description": "The external URL where users access Bytebase. It must start with http:// or https://.",
+          "invalid": "The external URL must start with http:// or https:// and include a host. Remove any credentials, query string, or fragment.",
           "self": "External URL"
         },
         "extra-link": {
@@ -4234,6 +4236,7 @@
           "description": "Users who have not enabled two-factor authentication will be required to set it up.",
           "enable": "Require two-factor authentication for all users"
         },
+        "save-unconfirmed": "Could not confirm changes to {{title}}. Check the saved settings before trying again.",
         "security": "Security",
         "select-logo": "Upload a file",
         "sql-editor-theme": {

@@ -190,6 +190,7 @@ function CreateInstanceFormInner({
     }
   }, [showNeonImport]);
   const layoutRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [layoutWidth, setLayoutWidth] = useState(0);
 
   useEffect(() => {
@@ -197,10 +198,16 @@ function CreateInstanceFormInner({
     if (!el) return;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
+        if (entry.target === scrollRef.current && actionsRef.current) {
+          // Match the available width even when a classic scrollbar takes space.
+          actionsRef.current.style.width = `${entry.contentRect.width}px`;
+          continue;
+        }
         setLayoutWidth(entry.contentRect.width);
       }
     });
     observer.observe(el);
+    if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, []);
 
@@ -293,13 +300,10 @@ function CreateInstanceFormInner({
     >
       <div className="min-w-0 min-h-0 flex-1 flex flex-col">
         {/* Body */}
-        <div
-          ref={scrollRef}
-          className="flex-1 min-h-0 overflow-auto scrollbar-gutter-stable"
-        >
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
           <ResponsiveFormLayout
             density="compact"
-            className="mx-auto flex w-full max-w-5xl flex-col gap-y-4 px-4 py-4 sm:px-6"
+            className="mx-auto flex w-full max-w-5xl flex-col gap-y-4 px-page py-4"
           >
             {canPrepareSampleProjectInstance && !hideNeonEntryHeader && (
               <Alert
@@ -409,18 +413,20 @@ function CreateInstanceFormInner({
           </ResponsiveFormLayout>
         </div>
 
-        <div
-          ref={setActionBarSlot}
-          className="relative mx-auto w-full max-w-5xl"
-        />
-        <div ref={setFooterSlot} />
-        {!showNeonImport && (
-          <InstanceFormButtons
-            contentClassName="mx-auto w-full max-w-5xl"
-            onCreated={onCreated}
-            onAskAgent={handleAskAgent}
+        <div ref={actionsRef} className="max-w-full shrink-0">
+          <div
+            ref={setActionBarSlot}
+            className="relative mx-auto w-full max-w-5xl"
           />
-        )}
+          <div ref={setFooterSlot} />
+          {!showNeonImport && (
+            <InstanceFormButtons
+              contentClassName="mx-auto w-full max-w-5xl"
+              onCreated={onCreated}
+              onAskAgent={handleAskAgent}
+            />
+          )}
+        </div>
         {!showNeonImport && <UnsavedChangesGuard hasImportDraft={neonDirty} />}
       </div>
 

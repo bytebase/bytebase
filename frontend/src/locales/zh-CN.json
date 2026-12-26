@@ -2075,6 +2075,7 @@
     "keytab-resupply-required": "该数据源现在连接到新的目标地址。请重新上传 keytab，以确认您仍持有它。",
     "keytab-upload-placeholder": "点击或拖拽 .keytab 文件到此处",
     "keytab-write-only": "Keytab 仅写入。上传新文件以替换现有 keytab。",
+    "load-failed": "无法加载实例。",
     "master-name": "主节点名称",
     "master-password": "主节点密码",
     "master-username": "主节点用户名",
@@ -4158,6 +4159,7 @@
         "external-url": {
           "cannot-edit-flag": "外部 URL 无法更改，因为它是通过 --external-url 命令行参数设置的",
           "description": "用户或回调能访问到的 Bytebase URL，必须以 http:// 或 https:// 开头。",
+          "invalid": "外部 URL 必须以 http:// 或 https:// 开头并包含主机名。请移除登录凭据、查询参数和片段标识符。",
           "self": "External URL"
         },
         "extra-link": {
@@ -4234,6 +4236,7 @@
           "description": "启用之后，没有配置双重认证的用户将被强制要求进行配置操作。",
           "enable": "要求所有用户配置双重认证"
         },
+        "save-unconfirmed": "无法确认对“{{title}}”的更改是否已保存。请先检查已保存的设置，再重试。",
         "security": "安全",
         "select-logo": "选择",
         "sql-editor-theme": {

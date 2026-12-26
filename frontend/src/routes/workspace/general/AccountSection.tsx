@@ -301,6 +301,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
       if (updateMaskPaths.length === 0) return;
 
       await useAppStore.getState().updateWorkspaceProfile({
+        report: { byCaller: true },
         payload,
         updateMask: create(FieldMaskSchema, { paths: updateMaskPaths }),
       });

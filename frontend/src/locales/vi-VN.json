@@ -2075,6 +2075,7 @@
     "keytab-resupply-required": "Nguồn dữ liệu này hiện kết nối tới một đích đến mới. Hãy tải lên lại keytab để xác nhận bạn vẫn giữ nó.",
     "keytab-upload-placeholder": "Nhấp hoặc kéo tệp .keytab của bạn vào đây",
     "keytab-write-only": "Keytab chỉ ghi. Tải lên tệp mới để thay thế keytab hiện có.",
+    "load-failed": "Không thể tải các phiên bản.",
     "master-name": "Tên nút chính",
     "master-password": "Mật khẩu nút chính",
     "master-username": "Tên người dùng nút chính",
@@ -4158,6 +4159,7 @@
         "external-url": {
           "cannot-edit-flag": "Không thể thay đổi URL bên ngoài vì nó được đặt thông qua tham số dòng lệnh --external-url",
           "description": "URL bên ngoài mà người dùng truy cập Bytebase, phải bắt đầu bằng http:// hoặc https://.",
+          "invalid": "URL bên ngoài phải bắt đầu bằng http:// hoặc https:// và có tên máy chủ. Hãy xóa thông tin đăng nhập, chuỗi truy vấn và phân đoạn.",
           "self": "URL bên ngoài"
         },
         "extra-link": {
@@ -4234,6 +4236,7 @@
           "description": "Những người dùng chưa bật xác thực hai yếu tố cho tài khoản cá nhân của họ sẽ bị buộc phải định cấu hình.",
           "enable": "Yêu cầu xác thực hai yếu tố cho tất cả người dùng"
         },
+        "save-unconfirmed": "Không thể xác nhận thay đổi đối với {{title}}. Hãy kiểm tra cài đặt đã lưu trước khi thử lại.",
         "security": "Bảo mật",
         "select-logo": "Tải lên một tệp",
         "sql-editor-theme": {

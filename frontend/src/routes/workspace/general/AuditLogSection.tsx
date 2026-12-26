@@ -54,6 +54,7 @@ export const AuditLogSection = forwardRef<SectionHandle, AuditLogSectionProps>(
 
     const update = useCallback(async () => {
       await useAppStore.getState().updateWorkspaceProfile({
+        report: { byCaller: true },
         payload: {
           enableAuditLogStdout: state.enableAuditLogStdout,
           enableDebug: state.enableDebug,

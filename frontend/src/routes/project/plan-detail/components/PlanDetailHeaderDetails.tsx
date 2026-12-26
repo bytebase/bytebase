@@ -141,7 +141,7 @@ export function PlanDetailHeaderDetails() {
   };
 
   return (
-    <div className="shrink-0 border-b bg-background px-2 pb-2 sm:px-4">
+    <div className="shrink-0 border-b bg-background px-page pb-2">
       <PlanDetailMeta />
       <div className="min-w-0">
         {editingDescription ? (
