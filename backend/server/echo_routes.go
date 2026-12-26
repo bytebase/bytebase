@@ -23,10 +23,12 @@ import (
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/productmetrics"
 	stripeplugin "github.com/bytebase/bytebase/backend/plugin/stripe"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 func configureEchoRouters(
 	e *echo.Echo,
+	stores *store.Store,
 	lspServer *lsp.Server,
 	directorySyncServer *directorysync.Service,
 	oauth2Service *oauth2.Service,
@@ -71,7 +73,7 @@ func configureEchoRouters(
 	})
 
 	// LSP server.
-	e.GET(lspAPI, lspServer.Router)
+	e.GET(lspAPI, lspServer.Router, checkWebSocketOrigin(stores, profile))
 
 	hookGroup := e.Group(webhookAPIPrefix)
 	scimGroup := hookGroup.Group(scimAPIPrefix)

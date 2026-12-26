@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/google/uuid"
 	"github.com/pkg/errors"
 
 	"github.com/pquerna/otp/totp"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
@@ -409,12 +411,6 @@ func (s *UserService) UpdateUser(ctx context.Context, request *v1pb.UpdateUserRe
 		}
 
 		patch.PasswordHash = new(string(passwordHash))
-
-		// Revoke all refresh tokens for this user (including current session)
-		// User must re-login after password change for security
-		if err := s.store.DeleteWebRefreshTokensByUser(ctx, user.Email); err != nil {
-			slog.Error("failed to revoke refresh tokens on password change", log.BBError(err), slog.String("user", user.Email))
-		}
 	}
 
 	user, err = s.store.UpdateUser(ctx, user, patch)
@@ -704,8 +700,8 @@ func (s *UserService) RequestReauthCode(ctx context.Context, request *v1pb.Reque
 }
 
 // ChangePassword changes the caller's own password after verifying a
-// CredentialProof, and ends the account's web sessions — the caller's own
-// included. OAuth grants deliberately survive: widening revocation to MCP
+// CredentialProof, and ends the account's browser sessions. A browser that made
+// the change gets a new session. OAuth grants deliberately survive: widening revocation to MCP
 // grants is a separate change with its own blast radius.
 func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePasswordRequest) (*v1pb.User, error) {
 	caller, err := s.resolveSelfUser(ctx, request.Name)
@@ -756,6 +752,12 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 		return nil, connect.NewError(connect.CodeInvalidArgument, "password cannot be the same")
 	}
 
+	info := serverCallInfo(ctx)
+	callerSession, err := s.getCallerSession(ctx, info, caller)
+	if err != nil {
+		return nil, err
+	}
+
 	profile := caller.Profile
 	profile.LastChangePasswordTime = timestamppb.Now()
 	user, err := s.store.UpdateUser(ctx, caller, &store.UpdateUserMessage{
@@ -765,13 +767,43 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
-	// Every session of this account, the caller's own included, has to be
-	// re-established with the new password.
-	if err := s.store.DeleteWebRefreshTokensByUser(ctx, user.Email); err != nil {
-		slog.Error("failed to revoke refresh tokens on password change", log.BBError(err), slog.String("user", user.Email))
+	if callerSession != nil {
+		// The password has changed already, so at worst this browser has to log in.
+		if err := s.replaceCallerSession(ctx, info, user, callerSession); err != nil {
+			slog.Error("failed to start a new session after a password change", log.BBError(err), slog.String("user", user.Email))
+		}
 	}
 	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 	return s.convertUserResponse(ctx, user)
+}
+
+// getCallerSession returns the browser session the request came from, or nil if it does
+// not carry the caller's own refresh token.
+func (s *UserService) getCallerSession(ctx context.Context, info *connect.CallInfo, caller *store.UserMessage) (*store.WebRefreshTokenMessage, error) {
+	refreshToken := auth.GetRefreshTokenFromCookie(info.RequestHeader())
+	if refreshToken == "" {
+		return nil, nil
+	}
+	session, err := s.store.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(refreshToken), auth.HashToken(refreshToken))
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get the session: %v", err).WithCause(err)
+	}
+	if session == nil || session.Superseded || session.UserEmail != caller.Email {
+		return nil, nil
+	}
+	return session, nil
+}
+
+// replaceCallerSession starts a new session with the same end as old. The new ID keeps
+// out anyone holding a copy of the old session's tokens.
+func (s *UserService) replaceCallerSession(ctx context.Context, info *connect.CallInfo, user *store.UserMessage, old *store.WebRefreshTokenMessage) error {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	sessionID := uuid.NewString()
+	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, sessionID, s.secret, auth.AccessTokenDuration)
+	if err != nil {
+		return err
+	}
+	return createWebSession(ctx, s.store, s.licenseService, s.profile, info, sessionID, user.Email, workspaceID, accessToken, old.ExpiresAt)
 }
 
 // StartMFAEnrollment mints a pending TOTP secret and recovery codes. Nothing

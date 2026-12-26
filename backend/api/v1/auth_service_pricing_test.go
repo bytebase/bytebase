@@ -194,7 +194,7 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		temp := "second-step"
 		_, err = s.validateLoginPermissions(ctx, user, "future", &v1pb.LoginRequest{MfaTempToken: &temp})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		_, err = s.generateLoginToken(ctx, &store.UserMessage{Email: user.Email, Type: storepb.PrincipalType_END_USER}, "future", time.Hour)
+		_, err = s.generateLoginToken(ctx, &store.UserMessage{Email: user.Email, Type: storepb.PrincipalType_END_USER}, "future", "", time.Hour)
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
 	t.Run("a paused billing record cannot disable the Cloud MFA policy", func(t *testing.T) {
@@ -271,13 +271,13 @@ func TestRefresh(t *testing.T) {
 				ResourceID: tc.workspace, Payload: &storepb.WorkspacePayload{PricingVersion: tc.version},
 			}, user.Email)
 			require.NoError(t, err)
-			access, err := auth.GenerateAccessToken(user.Email, tc.workspace, s.secret, -time.Minute)
+			access, err := auth.GenerateAccessToken(user.Email, tc.workspace, "", s.secret, -time.Minute)
 			require.NoError(t, err)
 			refresh, err := auth.GenerateOpaqueToken()
 			require.NoError(t, err)
 			expiresAt := time.Now().Add(2 * time.Hour).Truncate(time.Second)
 			require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
-				TokenHash: auth.HashToken(refresh), UserEmail: user.Email, ExpiresAt: expiresAt,
+				SessionID: tc.workspace, TokenHash: auth.HashToken(refresh), UserEmail: user.Email, ExpiresAt: expiresAt,
 			}))
 			req := &v1pb.RefreshRequest{}
 			client := newAuthClient(s)
@@ -298,7 +298,7 @@ func TestRefresh(t *testing.T) {
 			require.WithinDuration(t, claims.IssuedAt.Add(auth.AccessTokenDuration), claims.ExpiresAt.Time, time.Second)
 			newRefresh, err := cookies.Cookie(auth.RefreshTokenCookieName)
 			require.NoError(t, err)
-			session, err := stores.GetWebRefreshToken(ctx, auth.HashToken(newRefresh.Value))
+			session, err := stores.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(newRefresh.Value), auth.HashToken(newRefresh.Value))
 			require.NoError(t, err)
 			require.NotNil(t, session)
 			require.True(t, expiresAt.Equal(session.ExpiresAt))
@@ -307,7 +307,7 @@ func TestRefresh(t *testing.T) {
 			info.RequestHeader().Set("Cookie", auth.RefreshTokenCookieName+"="+newRefresh.Value)
 			_, err = client.Refresh(ctx, req)
 			require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-			session, err = stores.GetWebRefreshToken(ctx, auth.HashToken(newRefresh.Value))
+			session, err = stores.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(newRefresh.Value), auth.HashToken(newRefresh.Value))
 			require.NoError(t, err)
 			require.Nil(t, session, "invalid credentials still invalidate the session")
 		})
@@ -337,7 +337,7 @@ func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
 	workspaces := NewWorkspaceService(stores, nil, profile, licenses, s)
 	client := newWorkspaceClient(workspaces)
 	req := &v1pb.DeleteWorkspaceRequest{Name: "workspaces/current"}
-	token, err := auth.GenerateAccessToken(user.Email, "current", s.secret, time.Hour)
+	token, err := auth.GenerateAccessToken(user.Email, "current", "", s.secret, time.Hour)
 	require.NoError(t, err)
 	ctx, info := connect.NewClientContext(ctx)
 	info.RequestHeader().Set("Authorization", "Bearer "+token)

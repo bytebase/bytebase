@@ -192,6 +192,7 @@ func TestResetUserPassword(t *testing.T) {
 		mfa := &storepb.MFAConfig{OtpSecret: "otp-secret", RecoveryCodes: []string{"recovery-code"}}
 		createRecoveryUser(ctx, t, stores, email, oldPassword, false, userProfile, mfa)
 		require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+			SessionID: "existing-admin-session",
 			TokenHash: "existing-admin-token",
 			UserEmail: email,
 			ExpiresAt: time.Now().Add(time.Hour),
@@ -224,9 +225,9 @@ func TestResetUserPassword(t *testing.T) {
 		profileAfter, err := stores.GetWorkspaceProfileSetting(ctx, workspaceID)
 		require.NoError(t, err)
 		require.True(t, proto.Equal(settingSnapshot, profileAfter))
-		token, err := stores.GetWebRefreshToken(ctx, "existing-admin-token")
+		active, err := stores.WebSessionActive(ctx, "existing-admin-session")
 		require.NoError(t, err)
-		require.NotNil(t, token)
+		require.False(t, active, "a reset password ends the sessions opened with the old one")
 
 		result, err = service.ResetUserPassword(ctx, recovery.ResetUserPasswordRequest{
 			WorkspaceID: workspaceID,

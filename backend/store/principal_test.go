@@ -166,7 +166,7 @@ func TestDeactivateUserDeletesSessions(t *testing.T) {
 		require.NoError(t, err)
 		expiresAt := time.Now().Add(time.Hour)
 		require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
-			TokenHash: "web-" + name, UserEmail: user.Email, ExpiresAt: expiresAt,
+			SessionID: name, TokenHash: "web-" + name, UserEmail: user.Email, ExpiresAt: expiresAt,
 		}))
 		_, err = stores.CreateOAuth2RefreshToken(ctx, &store.OAuth2RefreshTokenMessage{
 			TokenHash: "mcp-" + name, ClientID: "client", UserEmail: user.Email, ExpiresAt: expiresAt, Config: &storepb.OAuth2RefreshTokenConfig{},
@@ -192,6 +192,9 @@ func TestDeactivateUserDeletesSessions(t *testing.T) {
 	_, err = stores.UpdateUser(ctx, leaver, &store.UpdateUserMessage{Name: new("Renamed")})
 	require.NoError(t, err)
 	require.Equal(t, 3, countSessions(leaver))
+	_, err = stores.UpdateUser(ctx, leaver, &store.UpdateUserMessage{PasswordHash: new("changed")})
+	require.NoError(t, err)
+	require.Equal(t, 2, countSessions(leaver), "a new password ends browser sessions and keeps MCP grants")
 
 	leaver, err = stores.DeactivateUser(ctx, leaver, &store.UpdateUserMessage{}, false /* saas */)
 	require.NoError(t, err)
@@ -209,7 +212,7 @@ func TestDeactivateUserDuringEmailChange(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
-		TokenHash: "web", UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+		SessionID: "web", TokenHash: "web", UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
 	}))
 
 	tx, err := db.BeginTx(ctx, nil)

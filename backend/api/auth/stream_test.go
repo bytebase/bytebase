@@ -41,7 +41,7 @@ func TestStreamRefusesMessagesAfterDeactivation(t *testing.T) {
 		ResourceID: workspaceID, Payload: &storepb.WorkspacePayload{},
 	}, user.Email)
 	require.NoError(t, err)
-	token, err := GenerateAccessToken(user.Email, workspaceID, secret, time.Hour)
+	token, err := GenerateAccessToken(user.Email, workspaceID, "", secret, time.Hour)
 	require.NoError(t, err)
 	conn := &fakeServerStream{receive: func() error { return nil }}
 
@@ -65,6 +65,48 @@ func TestStreamRefusesMessagesAfterDeactivation(t *testing.T) {
 	require.True(t, served)
 	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 	require.ErrorContains(t, err, "deactivated")
+}
+
+// Another replica ends the session: it shares the database and nothing else.
+func TestSessionEndedByAnotherReplica(t *testing.T) {
+	const (
+		secret      = "test-secret"
+		workspaceID = "default"
+		sessionID   = "browser"
+	)
+	ctx := t.Context()
+	_, stores, dsn := testcontainer.NewMetadataDB(t)
+	otherReplica, err := store.New(ctx, dsn)
+	require.NoError(t, err)
+	defer otherReplica.Close()
+	user, err := stores.CreateUser(ctx, &store.UserMessage{
+		Name: "Member", Email: "member@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
+	})
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspaceID, Payload: &storepb.WorkspacePayload{},
+	}, user.Email)
+	require.NoError(t, err)
+	require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+		SessionID: sessionID, TokenHash: "hash", UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	browserToken, err := GenerateAccessToken(user.Email, workspaceID, sessionID, secret, time.Hour)
+	require.NoError(t, err)
+	scriptToken, err := GenerateAccessToken(user.Email, workspaceID, "", secret, time.Hour)
+	require.NoError(t, err)
+
+	in := New(stores, secret, nil, nil, &config.Profile{})
+	open, err := in.AuthenticateToken(ctx, browserToken)
+	require.NoError(t, err)
+	require.NoError(t, open.CheckUser(ctx))
+
+	require.NoError(t, otherReplica.DeleteWebSession(ctx, sessionID))
+
+	_, err = in.AuthenticateToken(ctx, browserToken)
+	require.ErrorContains(t, err, "session has ended")
+	require.ErrorContains(t, open.CheckUser(ctx), "session has ended", "open connections are refused too")
+	_, err = in.AuthenticateToken(ctx, scriptToken)
+	require.NoError(t, err, "a token without a session is unaffected")
 }
 
 // Tokens issued before the lifetime was fixed can carry an expiry days away.
@@ -101,13 +143,13 @@ func TestLongLivedAccessToken(t *testing.T) {
 	}
 	in := New(stores, secret, nil, nil, &config.Profile{})
 
-	_, _, _, err = in.AuthenticateToken(ctx, issued(2*time.Hour))
+	_, err = in.AuthenticateToken(ctx, issued(2*time.Hour))
 	require.ErrorContains(t, err, "expired")
 
 	// Connections opened with it close at the returned expiry.
-	_, _, expiry, err := in.AuthenticateToken(ctx, issued(30*time.Minute))
+	authenticated, err := in.AuthenticateToken(ctx, issued(30*time.Minute))
 	require.NoError(t, err)
-	require.WithinDuration(t, time.Now().Add(30*time.Minute), expiry, 5*time.Second)
+	require.WithinDuration(t, time.Now().Add(30*time.Minute), authenticated.Expiry, 5*time.Second)
 }
 
 func TestStreamReceiveChecks(t *testing.T) {

@@ -148,7 +148,7 @@ func TestCheckTokenAudienceRejectsInternalCredential(t *testing.T) {
 // and OAuth2 MCP tokens (both kid "v1") must be refused, as must expired
 // internal credentials and garbage.
 func TestVerifyInternalMCPTokenRejectsPublicTokens(t *testing.T) {
-	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", testSecret, time.Hour)
+	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", "", testSecret, time.Hour)
 	require.NoError(t, err)
 	_, err = VerifyInternalMCPToken(webToken, testSecret)
 	require.Error(t, err, "web session token must be refused on the internal transport")

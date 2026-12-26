@@ -634,8 +634,9 @@ func (s *Store) ReactivateUser(ctx context.Context, user *UserMessage, patch *Up
 	return s.updatePrincipal(ctx, user, patch, new(false))
 }
 
-// UpdateUser updates a user. Use DeactivateUser and ReactivateUser to change
-// whether the user is active, and UpdateUserEmail to change the email.
+// UpdateUser updates a user. A new password also ends the user's browser sessions.
+// Use DeactivateUser and ReactivateUser to change whether the user is active, and
+// UpdateUserEmail to change the email.
 func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch *UpdateUserMessage) (*UserMessage, error) {
 	return s.updatePrincipal(ctx, currentUser, patch, nil)
 }
@@ -710,13 +711,18 @@ func (s *Store) updatePrincipal(ctx context.Context, currentUser *UserMessage, p
 		if err := checkAdmin(); err != nil {
 			return nil, err
 		}
+		var revoke []string
+		if patch.PasswordHash != nil {
+			revoke = []string{"web_refresh_token"}
+		}
 		if deleted != nil && *deleted {
-			// An email change locks the principal and then cascades to these tables, so
-			// follow the same order and use the email it left.
-			for _, table := range []string{"web_refresh_token", "oauth2_refresh_token", "oauth2_authorization_code"} {
-				if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE user_email = $1", table), updated.Email); err != nil {
-					return nil, errors.Wrapf(err, "failed to delete sessions from %s", table)
-				}
+			revoke = []string{"web_refresh_token", "oauth2_refresh_token", "oauth2_authorization_code"}
+		}
+		// An email change locks the principal and then cascades to these tables, so
+		// follow the same order and use the email it left.
+		for _, table := range revoke {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE user_email = $1", table), updated.Email); err != nil {
+				return nil, errors.Wrapf(err, "failed to delete sessions from %s", table)
 			}
 		}
 		if err := s.checkSeatGrowth(ctx, tx, seats...); err != nil {

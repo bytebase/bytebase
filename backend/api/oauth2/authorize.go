@@ -25,6 +25,7 @@ import (
 type sessionClaims struct {
 	jwt.RegisteredClaims
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"sid,omitempty"`
 }
 
 func (s *Service) handleAuthorizeGet(c *echo.Context) error {
@@ -229,6 +230,18 @@ func (s *Service) resolveConsentingUser(c *echo.Context, client *store.OAuth2Cli
 	}
 	if user.MemberDeleted {
 		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "user has been deactivated"}
+	}
+	// A grant renews itself, so approving one takes an active browser session. An access
+	// token on its own lasts an hour at most and must not turn into a grant.
+	if claims.SessionID == "" {
+		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "sign out of Bytebase and sign in again to approve this connection"}
+	}
+	active, err := s.store.WebSessionActive(ctx, claims.SessionID)
+	if err != nil {
+		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "failed to check session"}
+	}
+	if !active {
+		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "session has ended"}
 	}
 	return consentingUser{email: user.Email, workspaceID: workspaceID}, nil
 }

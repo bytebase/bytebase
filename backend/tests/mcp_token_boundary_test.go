@@ -78,7 +78,7 @@ func mintMCPOAuthTokenWithScope(t *testing.T, ctl *controller, consentBearer, sc
 	req, err := http.NewRequest(http.MethodPost, ctl.rootURL+"/api/oauth2/authorize", strings.NewReader(form.Encode()))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", "Bearer "+consentBearer)
+	req.Header.Set("Authorization", "Bearer "+browserToken(t, ctl, consentBearer))
 	consentResp, err := httpClient.Do(req)
 	require.NoError(t, err)
 	defer consentResp.Body.Close()

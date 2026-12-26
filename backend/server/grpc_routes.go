@@ -332,7 +332,7 @@ func configureGrpcRouters(
 		wsproxy.WithTokenCookieName("access-token"),
 		// 100M.
 		wsproxy.WithMaxRespBodyBufferSize(100*1024*1024),
-	)))
+	)), checkWebSocketOrigin(stores, profile))
 	e.Any("/v1/*", echo.WrapHandler(mux))
 
 	// Register Connect RPC handlers
