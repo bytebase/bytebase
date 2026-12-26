@@ -74,13 +74,19 @@ func (s *ProjectService) GetProject(ctx context.Context, req *v1pb.GetProjectReq
 
 // BatchGetProjects gets projects in batch.
 func (s *ProjectService) BatchGetProjects(ctx context.Context, req *v1pb.BatchGetProjectsRequest) (*v1pb.BatchGetProjectsResponse, error) {
+	found, err := listProjectsByName(ctx, s.store, req.Names, true)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
 	var projects []*store.ProjectMessage
 	for _, name := range req.Names {
-		project, err := s.getProjectMessage(ctx, name)
-		if err != nil {
-			return nil, err
+		if _, err := common.GetProjectID(name); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
-		projects = append(projects, project)
+		if found[name] == nil {
+			return nil, connect.Errorf(connect.CodeNotFound, "project %q not found", name)
+		}
+		projects = append(projects, found[name])
 	}
 	v1Projects, err := s.convertToProjects(ctx, projects)
 	if err != nil {
@@ -1275,6 +1281,34 @@ func (s *ProjectService) getProjectMessage(ctx context.Context, name string) (*s
 	}
 
 	return project, nil
+}
+
+// listProjectsByName reads the named projects in one query. Malformed names and
+// missing projects have no entry.
+func listProjectsByName(ctx context.Context, stores *store.Store, names []string, showDeleted bool) (map[string]*store.ProjectMessage, error) {
+	var projectIDs []string
+	for _, name := range names {
+		if projectID, err := common.GetProjectID(name); err == nil {
+			projectIDs = append(projectIDs, projectID)
+		}
+	}
+	// Empty ResourceIDs would match every project.
+	if len(projectIDs) == 0 {
+		return nil, nil
+	}
+	projects, err := stores.ListProjects(ctx, &store.FindProjectMessage{
+		Workspace:   common.GetWorkspaceIDFromContext(ctx),
+		ResourceIDs: projectIDs,
+		ShowDeleted: showDeleted,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get projects")
+	}
+	projectByName := map[string]*store.ProjectMessage{}
+	for _, project := range projects {
+		projectByName[common.FormatProject(project.ResourceID)] = project
+	}
+	return projectByName, nil
 }
 
 // convertToProjects converts the projects, loading their webhooks in one query.

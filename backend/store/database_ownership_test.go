@@ -30,15 +30,12 @@ func TestDatabaseWritersRespectProjectInstanceOwnership(t *testing.T) {
 
 	// Discovery always inherits the project-instance owner, even though schema
 	// sync supplies the default project as its legacy assignment.
-	database, err := s.CreateDatabaseDefault(ctx, &store.DatabaseMessage{
-		InstanceID:   "project-instance",
-		DatabaseName: "discovered",
-		ProjectID:    "default",
-	})
+	discovered, err := s.CreateDefaultDatabases(ctx, "project-instance", "default", []string{"discovered", "discovered-too"})
 	require.NoError(t, err)
-	require.Equal(t, projectB, database.ProjectID)
+	require.Len(t, discovered, 2)
+	require.Equal(t, projectB, discovered[0].ProjectID)
 
-	database, err = s.UpsertDatabase(ctx, &store.DatabaseMessage{
+	database, err := s.UpsertDatabase(ctx, &store.DatabaseMessage{
 		InstanceID:   "project-instance",
 		DatabaseName: "upsert-discovered",
 		ProjectID:    projectC,
@@ -63,10 +60,10 @@ func TestDatabaseWritersRespectProjectInstanceOwnership(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	err = s.BatchUpdateDatabases(ctx, []*store.DatabaseMessage{{
+	err = s.TransferDatabases(ctx, []*store.DatabaseMessage{{
 		InstanceID:   "project-instance",
 		DatabaseName: "discovered",
-	}}, &store.BatchUpdateDatabases{ProjectID: &projectB})
+	}}, projectB)
 	require.NoError(t, err)
 
 	// Every writer rejects changing a project-instance database's assignment.
@@ -87,10 +84,10 @@ func TestDatabaseWritersRespectProjectInstanceOwnership(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, projectB, getDatabaseProject(ctx, t, s, "project-instance", "discovered"))
 
-	err = s.BatchUpdateDatabases(ctx, []*store.DatabaseMessage{{
+	err = s.TransferDatabases(ctx, []*store.DatabaseMessage{{
 		InstanceID:   "project-instance",
 		DatabaseName: "discovered",
-	}}, &store.BatchUpdateDatabases{ProjectID: &projectC})
+	}}, projectC)
 	require.Error(t, err)
 	require.Equal(t, projectB, getDatabaseProject(ctx, t, s, "project-instance", "discovered"))
 
@@ -112,10 +109,10 @@ func TestDatabaseWritersRespectProjectInstanceOwnership(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, projectC, getDatabaseProject(ctx, t, s, "workspace-instance", "independent"))
 
-	err = s.BatchUpdateDatabases(ctx, []*store.DatabaseMessage{{
+	err = s.TransferDatabases(ctx, []*store.DatabaseMessage{{
 		InstanceID:   "workspace-instance",
 		DatabaseName: "independent",
-	}}, &store.BatchUpdateDatabases{ProjectID: &projectB})
+	}}, projectB)
 	require.NoError(t, err)
 	require.Equal(t, projectB, getDatabaseProject(ctx, t, s, "workspace-instance", "independent"))
 
@@ -153,6 +150,47 @@ func TestDatabaseWritersRespectProjectInstanceOwnership(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, projectC, database.ProjectID)
 	require.Equal(t, projectB, getDatabaseProject(ctx, t, s, "workspace-instance", "independent"))
+}
+
+func TestTransferDatabasesMovesAllOrNone(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace, deleted) VALUES
+			('active', 'default', FALSE),
+			('archived', 'default', TRUE);
+		INSERT INTO db (instance, name, project) VALUES
+			('active', 'db', 'default'),
+			('archived', 'db', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+
+	err := s.TransferDatabases(ctx, []*store.DatabaseMessage{
+		{InstanceID: "active", DatabaseName: "db"},
+		{InstanceID: "archived", DatabaseName: "db"},
+	}, "project-a")
+	require.Equal(t, common.Conflict, common.ErrorCode(err))
+	require.Equal(t, "default", getDatabaseProject(ctx, t, s, "active", "db"))
+}
+
+func TestDeleteDatabases(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('a', 'default'), ('b', 'default');
+		INSERT INTO db (instance, name, project) VALUES
+			('a', 'kept', 'default'), ('a', 'dropped', 'default'), ('b', 'dropped', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+
+	require.NoError(t, s.DeleteDatabases(ctx, "a", nil))
+	require.NoError(t, s.DeleteDatabases(ctx, "a", []string{"dropped"}))
+
+	databases, err := s.ListDatabases(ctx, &store.FindDatabaseMessage{})
+	require.NoError(t, err)
+	var names []string
+	for _, database := range databases {
+		names = append(names, database.ResourceName())
+	}
+	require.ElementsMatch(t, []string{"instances/a/databases/kept", "instances/b/databases/dropped"}, names)
 }
 
 // workspaceInstanceSeed seeds two projects and one workspace-level instance.

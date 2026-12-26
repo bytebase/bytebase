@@ -503,52 +503,39 @@ func (s *Syncer) SyncInstance(ctx context.Context, instance *store.InstanceMessa
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "failed to sync database for instance: %s. Failed to find database list", instance.ResourceID)
 	}
-	var filteredDatabaseMetadatas []*metadatapb.DatabaseSchemaMetadata
-	var databaseProjectID string
-	if instance.ProjectID != nil {
-		databaseProjectID = *instance.ProjectID
-	} else {
-		databaseProjectID, err = s.store.GetDefaultProjectID(ctx, instance.Workspace)
-		if err != nil {
-			return nil, nil, nil, errors.Wrapf(err, "failed to get default project ID for instance %q", instance.ResourceID)
-		}
+	defaultProjectID, err := s.store.GetDefaultProjectID(ctx, instance.Workspace)
+	if err != nil {
+		return nil, nil, nil, errors.Wrapf(err, "failed to get default project ID for instance %q", instance.ResourceID)
 	}
 
-	for _, databaseMetadata := range instanceMeta.Databases {
-		if instance.Metadata.SyncDatabases != nil && !slices.Contains(instance.Metadata.SyncDatabases.Databases, databaseMetadata.Name) {
+	stored := map[string]bool{}
+	for _, database := range databases {
+		stored[database.DatabaseName] = true
+	}
+	found := map[string]bool{}
+	var newNames, droppedNames []string
+	for _, database := range instanceMeta.Databases {
+		if allowlist := instance.Metadata.SyncDatabases; allowlist != nil && !slices.Contains(allowlist.Databases, database.Name) {
 			continue
 		}
-		filteredDatabaseMetadatas = append(filteredDatabaseMetadatas, databaseMetadata)
-		idx := slices.IndexFunc(databases, func(db *store.DatabaseMessage) bool { return db.DatabaseName == databaseMetadata.Name })
-
-		if idx < 0 {
-			newDatabase, err := s.store.CreateDatabaseDefault(ctx, &store.DatabaseMessage{
-				InstanceID:   instance.ResourceID,
-				DatabaseName: databaseMetadata.Name,
-				ProjectID:    databaseProjectID,
-			})
-			if err != nil {
-				return nil, nil, nil, errors.Wrapf(err, "failed to create instance %q database %q in sync runner", instance.ResourceID, databaseMetadata.Name)
-			}
-			if newDatabase != nil {
-				newDatabases = append(newDatabases, newDatabase)
-			}
+		found[database.Name] = true
+		if !stored[database.Name] {
+			newNames = append(newNames, database.Name)
+		}
+	}
+	for name := range stored {
+		if !found[name] {
+			droppedNames = append(droppedNames, name)
 		}
 	}
 
-	for _, database := range databases {
-		idx := slices.IndexFunc(filteredDatabaseMetadatas, func(db *metadatapb.DatabaseSchemaMetadata) bool { return db.Name == database.DatabaseName })
-		if idx < 0 {
-			if _, err := s.store.UpdateDatabase(ctx, &store.UpdateDatabaseMessage{
-				InstanceID:   instance.ResourceID,
-				DatabaseName: database.DatabaseName,
-				Deleted:      new(true),
-			}); err != nil {
-				return nil, nil, nil, errors.Errorf("failed to update database %q for instance %q", database.DatabaseName, instance.ResourceID)
-			}
-		}
+	newDatabases, err = s.store.CreateDefaultDatabases(ctx, instance.ResourceID, defaultProjectID, newNames)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-
+	if err := s.store.DeleteDatabases(ctx, instance.ResourceID, droppedNames); err != nil {
+		return nil, nil, nil, err
+	}
 	return updatedInstance, instanceMeta.Databases, newDatabases, nil
 }
 

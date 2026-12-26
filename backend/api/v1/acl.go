@@ -505,10 +505,17 @@ func populateRawResources(ctx context.Context, stores *store.Store, request any,
 		return nil, err
 	}
 
-	// A batch reads its databases in one query and resolves a repeated name once.
-	// Every name that query does not settle goes through its own resolver.
+	// A batch reads its projects and its databases in one query each and resolves a
+	// repeated name once. Every name those do not settle goes through its own resolver.
 	resolved := map[string]*common.Resource{}
 	if len(rawNames) > 1 {
+		projects, err := listProjectsByName(ctx, stores, rawNames, false)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		}
+		for name, project := range projects {
+			resolved[name] = &common.Resource{Type: common.ResourceTypeProject, ID: project.ResourceID}
+		}
 		databases, err := listDatabasesByName(ctx, stores, rawNames, true)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)

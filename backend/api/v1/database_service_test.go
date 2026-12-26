@@ -425,6 +425,44 @@ func TestBatchUpdateDatabases(t *testing.T) {
 	}
 }
 
+func TestBatchTransferDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &DatabaseService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	transfer := func(project string, names ...string) ([]*v1pb.Database, error) {
+		request := &v1pb.BatchUpdateDatabasesRequest{Parent: "-"}
+		for _, name := range names {
+			request.Requests = append(request.Requests, &v1pb.UpdateDatabaseRequest{
+				Database:   &v1pb.Database{Name: name, Project: project},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"project"}},
+			})
+		}
+		resp, err := service.BatchUpdateDatabases(ctx, request)
+		return resp.GetDatabases(), err
+	}
+
+	_, err := transfer("projects/project-archived", prodApp, stagingApp)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = transfer("projects/project-other", prodApp, stagingApp)
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	_, err = transfer("projects/project-b", teamApp)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+
+	databases, err := transfer("projects/project-b", stagingApp, prodApp)
+	require.NoError(t, err)
+	require.Len(t, databases, 2)
+	require.Equal(t, stagingApp, databases[0].Name)
+	require.Equal(t, prodApp, databases[1].Name)
+
+	found, err := listDatabasesByName(ctx, stores, []string{prodApp, stagingApp, prodOrders, teamApp}, false)
+	require.NoError(t, err)
+	projects := map[string]string{}
+	for _, database := range found {
+		projects[database.ResourceName()] = database.ProjectID
+	}
+	require.Equal(t, map[string]string{prodApp: "project-b", stagingApp: "project-b", prodOrders: "project-a", teamApp: "project-a"}, projects)
+}
+
 func TestFormatDatabaseResourceName(t *testing.T) {
 	t.Parallel()
 	database := &store.DatabaseMessage{InstanceID: "instance-a", DatabaseName: "app"}
