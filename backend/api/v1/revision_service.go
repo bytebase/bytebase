@@ -124,7 +124,7 @@ func (s *RevisionService) BatchCreateRevisions(
 
 	createdRevisions, err := s.createRevisions(ctx, formatDatabaseResourceName(instance, database), revisions, database)
 	if err != nil {
-		return nil, err
+		return nil, savedItems(ctx, err, len(createdRevisions), len(revisions))
 	}
 
 	return &v1pb.BatchCreateRevisionsResponse{
@@ -132,6 +132,8 @@ func (s *RevisionService) BatchCreateRevisions(
 	}, nil
 }
 
+// createRevisions saves the revisions in order. On an error it returns those it
+// had saved.
 func (s *RevisionService) createRevisions(
 	ctx context.Context,
 	parent string,
@@ -170,10 +172,10 @@ func (s *RevisionService) createRevisions(
 		if revision.TaskRun != "" {
 			projectID, planID, stageID, taskID, taskRunID, err := common.GetProjectIDPlanIDStageIDTaskIDTaskRunID(revision.TaskRun)
 			if err != nil {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get taskRun from %q", revision.TaskRun)
+				return createdRevisions, connect.Errorf(connect.CodeInvalidArgument, "failed to get taskRun from %q", revision.TaskRun)
 			}
 			if projectID != database.ProjectID {
-				return nil, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
+				return createdRevisions, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
 			}
 			taskRun, err := s.store.GetTaskRunV1(ctx, &store.FindTaskRunMessage{
 				Workspace: common.GetWorkspaceIDFromContext(ctx),
@@ -181,36 +183,36 @@ func (s *RevisionService) createRevisions(
 				UID:       &taskRunID,
 			})
 			if err != nil {
-				return nil, connect.Errorf(connect.CodeInternal, "failed to get taskRun: %v", err).WithCause(err)
+				return createdRevisions, connect.Errorf(connect.CodeInternal, "failed to get taskRun: %v", err).WithCause(err)
 			}
 			if taskRun == nil {
-				return nil, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
+				return createdRevisions, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
 			}
 			if taskRun.ProjectID != projectID ||
 				taskRun.PlanUID != planID ||
 				taskRun.Environment != formatEnvironmentFromStageID(stageID) ||
 				taskRun.TaskUID != taskID {
-				return nil, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
+				return createdRevisions, connect.Errorf(connect.CodeNotFound, "taskRun %q not found", revision.TaskRun)
 			}
 		}
 
 		if revision.Type == v1pb.Revision_TYPE_UNSPECIFIED {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "revision.type cannot be TYPE_UNSPECIFIED")
+			return createdRevisions, connect.NewError(connect.CodeInvalidArgument, "revision.type cannot be TYPE_UNSPECIFIED")
 		}
 
 		if (revision.Release == "") != (revision.File == "") {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "revision.release and revision.file must be set or unset")
+			return createdRevisions, connect.NewError(connect.CodeInvalidArgument, "revision.release and revision.file must be set or unset")
 		}
 		if revision.Release != "" && revision.File != "" {
 			if !strings.HasPrefix(revision.File, revision.Release) {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "file %q is not in release %q", revision.File, revision.Release)
+				return createdRevisions, connect.Errorf(connect.CodeInvalidArgument, "file %q is not in release %q", revision.File, revision.Release)
 			}
 			projectID, releaseID, fileID, err := common.GetProjectReleaseIDFile(revision.File)
 			if err != nil {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to get release and file from %q", revision.File)
+				return createdRevisions, connect.Errorf(connect.CodeInvalidArgument, "failed to get release and file from %q", revision.File)
 			}
 			if projectID != database.ProjectID {
-				return nil, connect.Errorf(connect.CodeNotFound, "release %q not found", revision.Release)
+				return createdRevisions, connect.Errorf(connect.CodeNotFound, "release %q not found", revision.Release)
 			}
 			release, ok := releases[releaseID]
 			if !ok {
@@ -219,10 +221,10 @@ func (s *RevisionService) createRevisions(
 					ReleaseID: &releaseID,
 				})
 				if err != nil {
-					return nil, connect.Errorf(connect.CodeInternal, "failed to get release: %v", err).WithCause(err)
+					return createdRevisions, connect.Errorf(connect.CodeInternal, "failed to get release: %v", err).WithCause(err)
 				}
 				if release == nil {
-					return nil, connect.Errorf(connect.CodeNotFound, "release %q not found", revision.Release)
+					return createdRevisions, connect.Errorf(connect.CodeNotFound, "release %q not found", revision.Release)
 				}
 				releases[releaseID] = release
 			}
@@ -234,20 +236,20 @@ func (s *RevisionService) createRevisions(
 					if fileSheet != revision.Sheet {
 						// Do not echo fileSheet: it embeds the real hash and would
 						// turn this validation into a hash oracle.
-						return nil, connect.Errorf(connect.CodeInvalidArgument, "the sheet in file %q is different from revision.sheet %q", fileID, revision.Sheet)
+						return createdRevisions, connect.Errorf(connect.CodeInvalidArgument, "the sheet in file %q is different from revision.sheet %q", fileID, revision.Sheet)
 					}
 					break
 				}
 			}
 			if !foundFile {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "file %q not found in release %q", fileID, revision.Release)
+				return createdRevisions, connect.Errorf(connect.CodeInvalidArgument, "file %q not found in release %q", fileID, revision.Release)
 			}
 		}
 
 		revisionCreate := convertRevision(revision, database, sheetSha256s[i])
 		revisionM, err := s.store.CreateRevision(ctx, revisionCreate)
 		if err != nil {
-			return nil, connect.Errorf(connect.CodeInternal, "failed to create revision: %v", err).WithCause(err)
+			return createdRevisions, connect.Errorf(connect.CodeInternal, "failed to create revision: %v", err).WithCause(err)
 		}
 		createdRevisions = append(createdRevisions, convertToRevision(parent, revisionM))
 	}

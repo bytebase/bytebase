@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -563,4 +564,77 @@ func TestUpdateSettingAtomicRefusesAnUnparsedRow(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx,
 		`SELECT value::text FROM setting WHERE name = 'WORKSPACE_PROFILE' AND workspace = 'default'`).Scan(&stored))
 	require.Contains(t, stored, "externalUrl", "the refused write must leave the row as it found it")
+}
+
+func environmentsWithout(removed string) func(proto.Message, bool) (proto.Message, error) {
+	return func(current proto.Message, _ bool) (proto.Message, error) {
+		next := proto.CloneOf(current.(*storepb.EnvironmentSetting))
+		next.Environments = slices.DeleteFunc(next.Environments, func(e *storepb.EnvironmentSetting_Environment) bool { return e.GetId() == removed })
+		return next, nil
+	}
+}
+
+const environmentSeed = `
+	INSERT INTO workspace (resource_id) VALUES ('other');
+	INSERT INTO setting (workspace, name, value) VALUES
+		('default', 'ENVIRONMENT', '{"environments": [{"id": "test"}, {"id": "prod"}]}'),
+		('other', 'ENVIRONMENT', '{"environments": [{"id": "test"}, {"id": "prod"}]}');
+	INSERT INTO instance (resource_id, workspace, environment, deleted) VALUES
+		('a', 'default', 'test', false), ('archived', 'default', 'test', true), ('b', 'default', 'prod', false), ('theirs', 'other', 'test', false);
+	INSERT INTO db (instance, name, project, environment) VALUES
+		('a', 'inherits', 'default', NULL), ('a', 'own', 'default', 'test'), ('archived', 'own', 'default', 'test'), ('b', 'own', 'default', 'test'), ('b', 'prod', 'default', 'prod'), ('theirs', 'own', 'default', 'test');`
+
+// environmentsHeld lists the instances and databases in an environment.
+func environmentsHeld(t *testing.T, fixture *storePostgresFixture) string {
+	t.Helper()
+	var held string
+	require.NoError(t, fixture.db.QueryRowContext(fixture.ctx, `
+		SELECT string_agg(name || '=' || environment, ' ' ORDER BY name) FROM (
+			SELECT resource_id AS name, environment FROM instance UNION ALL SELECT instance || '/' || name, environment FROM db
+		) held WHERE environment IS NOT NULL`).Scan(&held))
+	return held
+}
+
+func TestUpsertEnvironmentSettingClearsWhatItRemoves(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, environmentSeed)
+	refused := errors.New("refused")
+	_, err := fixture.store.UpsertEnvironmentSetting(fixture.ctx, "default", func(proto.Message, bool) (proto.Message, error) { return nil, refused })
+	require.ErrorIs(t, err, refused)
+	require.Equal(t, "a=test a/own=test archived=test archived/own=test b=prod b/own=test b/prod=prod theirs=test theirs/own=test", environmentsHeld(t, fixture))
+
+	_, err = fixture.store.UpsertEnvironmentSetting(fixture.ctx, "default", environmentsWithout("test"))
+	require.NoError(t, err)
+	require.Equal(t, "b=prod b/prod=prod theirs=test theirs/own=test", environmentsHeld(t, fixture))
+	for workspace, want := range map[string]int{"default": 1, "other": 2} {
+		setting, err := fixture.store.GetEnvironment(fixture.ctx, workspace)
+		require.NoError(t, err)
+		require.Len(t, setting.GetEnvironments(), want, workspace)
+	}
+}
+
+// A move locks the databases and then their instance, as the removal does.
+func TestUpsertEnvironmentSettingWaitsForADatabaseUpdate(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, environmentSeed)
+	tx, err := fixture.db.BeginTx(fixture.ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(fixture.ctx, `SELECT 1 FROM db WHERE instance = 'a' AND name = 'own' FOR UPDATE`)
+	require.NoError(t, err)
+	removed := make(chan error, 1)
+	go func() {
+		_, err := fixture.store.UpsertEnvironmentSetting(fixture.ctx, "default", environmentsWithout("test"))
+		removed <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := fixture.db.QueryRowContext(fixture.ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+		return err == nil && waiting == 1
+	}, 10*time.Second, 10*time.Millisecond)
+	_, err = tx.ExecContext(fixture.ctx, `SELECT 1 FROM instance WHERE resource_id = 'a' FOR UPDATE`)
+	require.NoError(t, err, "the removal has not locked the instance yet")
+	require.NoError(t, tx.Commit())
+	require.NoError(t, <-removed)
+	require.Equal(t, "b=prod b/prod=prod theirs=test theirs/own=test", environmentsHeld(t, fixture))
 }

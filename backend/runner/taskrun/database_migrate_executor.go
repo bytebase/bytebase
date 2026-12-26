@@ -184,7 +184,7 @@ func (exec *DatabaseMigrateExecutor) ensureBaselineChangelog(ctx context.Context
 func (exec *DatabaseMigrateExecutor) adminDriver(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, project *store.ProjectMessage, taskRunUID int64) (db.Driver, error) {
 	driver, err := exec.dbFactory.GetAdminDatabaseDriver(ctx, instance, database, db.ConnectionContext{
 		TenantMode: project.Setting.GetPostgresDatabaseTenantMode(),
-		TaskRunUID: &taskRunUID,
+		TaskRun:    &db.TaskRun{ProjectID: project.ResourceID, UID: taskRunUID},
 	})
 	return driver, errors.Wrapf(err, "failed to get driver connection for instance %q", instance.ResourceID)
 }

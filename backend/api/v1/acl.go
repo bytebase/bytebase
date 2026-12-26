@@ -56,10 +56,10 @@ func (in *ACLInterceptor) Intercept(next connect.ServerFunc) connect.ServerFunc 
 				}
 				return err
 			}
-			// ACL is the last interceptor on both chains, so admission here is the
-			// call reaching its handler. It is set here, not in doACLCheck, because
+			// Only the MCP chain has a check after this one, and that check takes the
+			// report back when it refuses. It is set here, not in doACLCheck, because
 			// the skipped-authentication return admits too.
-			setHandlerReached(ctx)
+			setHandlerReached(ctx, true)
 			return nil
 		}})
 	}

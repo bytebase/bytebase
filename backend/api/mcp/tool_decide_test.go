@@ -23,7 +23,6 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/width"
-	"google.golang.org/grpc/codes"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -259,6 +258,7 @@ func TestDecideIssueApprovesOnConfirmation(t *testing.T) {
 		Procedure:       v1connect.IssueServiceApproveIssueProcedure,
 		Resource:        decideIssueName,
 		IssueUpdateTime: time.Date(2026, 10, 13, 8, 0, 0, 123456000, time.UTC),
+		Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
 	}, calls[0].confirmed, "the approval must carry the confirmation the gate admits it on, and the issue version it applies to")
 
 	require.Contains(t, resultText(t, res), `Approved projects/hr/issues/42. Approval: "APPROVED". Issue status: DONE.`)
@@ -294,6 +294,7 @@ func TestDecideIssueRejectsOnConfirmation(t *testing.T) {
 		Procedure:       v1connect.IssueServiceRejectIssueProcedure,
 		Resource:        decideIssueName,
 		IssueUpdateTime: time.Date(2026, 10, 13, 8, 0, 0, 123456000, time.UTC),
+		Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
 	}, calls[0].confirmed)
 }
 
@@ -650,30 +651,138 @@ func callDecideIssueWith(t *testing.T, issueType string, unasked mcp.InputRespon
 	return mock, user, res, stores
 }
 
-func TestDecideIssueRefusesARoleRequest(t *testing.T) {
-	for name, unasked := range map[string]mcp.InputResponseMap{
-		"asked as usual":              nil,
-		"with an answer sent unasked": {confirmDecisionRequestID: confirmAnswer(confirmChoiceApply)},
+// roleRequestMock is a role request waiting on its only step. bob@example.com
+// filed it for carol@example.com.
+func roleRequestMock(condition string) *decisionMock {
+	return &decisionMock{issue: map[string]any{
+		"name":             decideIssueName,
+		"title":            "Developer for the migration",
+		"type":             "ROLE_GRANT",
+		"creator":          "users/bob@example.com",
+		"roleGrant":        map[string]any{"role": "roles/projectDeveloper", "user": "users/carol@example.com", "condition": map[string]any{"expression": condition}, "expiration": "3600s"},
+		"approvalStatus":   "PENDING",
+		"approvalTemplate": map[string]any{"flow": map[string]any{"roles": []string{"roles/projectOwner"}}},
+		"updateTime":       issueUpdateTime,
+	}}
+}
+
+func TestDecideIssueDescribesARoleRequest(t *testing.T) {
+	const last = ` Approval: step 1 of 1, role "roles/projectOwner". Requested by "bob@example.com".`
+	for name, tc := range map[string]struct{ condition, shown, ends string }{
+		"with an end": {
+			`resource.environment_id in ["prod"] && request.time < timestamp("2026-12-31T00:00:00.000Z")`,
+			`Condition: "resource.environment_id in [\"prod\"] && request.time < timestamp(\"2026-12-31T00:00:00.000Z\")"`,
+			`Ends: 2026-12-31 00:00 UTC.`,
+		},
+		"with no condition": {"", "Condition: none, so it covers every database in the project", "Ends: never."},
+		"with an end that does not always apply": {
+			`resource.environment_id == "dev" || request.time < timestamp("2026-12-31T00:00:00Z")`,
+			`Condition: "resource.environment_id == \"dev\" || request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
+			"Ends: see its condition.",
+		},
+		"with an end it denies": {
+			`(request.time < timestamp("2026-12-31T00:00:00Z")) == false`,
+			`Condition: "(request.time < timestamp(\"2026-12-31T00:00:00Z\")) == false"`,
+			"Ends: see its condition.",
+		},
+		"with an end in a name": {
+			`resource.database_name == 'request.time < timestamp("2026-12-31T00:00:00Z")'`,
+			`Condition: "resource.database_name == 'request.time < timestamp(\"2026-12-31T00:00:00Z\")'"`,
+			"Ends: see its condition.",
+		},
+		"with an end among other terms": {
+			`(resource.environment_id == "dev" || resource.environment_id == "test") && request.time < timestamp("2026-12-31T00:00:00Z")`,
+			`Condition: "(resource.environment_id == \"dev\" || resource.environment_id == \"test\") && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
+			"Ends: 2026-12-31 00:00 UTC.",
+		},
+		"with the end the server adds for the duration": {
+			"(resource.environment_id == \"dev\"\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")",
+			`Condition: "(resource.environment_id == \"dev\"\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
+			"Ends: 2026-12-31 00:00 UTC.",
+		},
+		"with an end of its own after the one the server adds": {
+			"(request.time < timestamp(\"2027-06-30T00:00:00Z\")\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")",
+			`Condition: "(request.time < timestamp(\"2027-06-30T00:00:00Z\")\n) && request.time < timestamp(\"2026-12-31T00:00:00Z\")"`,
+			"Ends: see its condition.",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			mock, user, res, stores := callDecideIssueWith(t, "ROLE_GRANT", unasked)
-			require.True(t, res.IsError)
-			text := resultText(t, res)
-			require.Contains(t, text, "ROLE_GRANT_NOT_SUPPORTED")
-			require.Contains(t, text, "approving a role request grants a project role, which decide_issue does not do")
-			require.Contains(t, text, "decide it signed in to the Bytebase console: https://bb.example.com/projects/hr/issues/42")
-			require.Zero(t, user.asked.Load(), "no form may be sent for a role request")
-			require.Empty(t, mock.calls(), "no decision, and so no confirmation, may reach the API")
+			require.Equal(t, strings.Join([]string{
+				`Approve issue "projects/hr/issues/42" titled "Developer for the migration" as alice@example.com?`,
+				`Gives "roles/projectDeveloper" in "projects/hr" to "carol@example.com"`,
+				tc.shown,
+				tc.ends + last,
+			}, "\n"), askedMessage(t, roleRequestMock(tc.condition)), "the end is the one the condition enforces")
+		})
+	}
+}
 
-			require.Len(t, stores.auditRows, 1, "the refusal must be recorded, as its creation-side twin is")
-			row := stores.auditRows[0]
-			require.Equal(t, "projects/hr", row.Parent)
-			require.Equal(t, v1connect.IssueServiceApproveIssueProcedure, row.Method)
-			require.Equal(t, decideIssueName, row.Resource)
-			require.Equal(t, "users/alice@example.com", row.User)
-			require.Equal(t, int32(codes.PermissionDenied), row.Status.GetCode())
-			require.Contains(t, row.Status.GetMessage(), "approving a role request grants a project role")
-			require.Equal(t, "client-A", row.McpDelegation.GetClientId())
+func TestDecideIssueSaysWhereARoleRequestChangesData(t *testing.T) {
+	const condition = `resource.environment_id in ["prod"]`
+	for verb, want := range map[string]string{
+		"approve": `Gives "roles/projectDeveloper" in "projects/hr" to "carol@example.com". SQL Editor lets them change data.`,
+		"reject":  `Gives "roles/projectDeveloper" in "projects/hr" to "carol@example.com"`,
+	} {
+		t.Run(verb, func(t *testing.T) {
+			mock := roleRequestMock(condition)
+			profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
+			s, err := newServerWithStore(newTestServerStore(), profile, revalidationSecret, mock)
+			require.NoError(t, err)
+			s.roleDataChanges = func(_ context.Context, workspace, role, expression string) (string, error) {
+				require.Equal(t, []string{"ws-test", "roles/projectDeveloper", condition}, []string{workspace, role, expression})
+				return "SQL Editor lets them change data.", nil
+			}
+			e := echo.New()
+			s.RegisterRoutes(e)
+			ts := httptest.NewServer(e)
+			t.Cleanup(ts.Close)
+			token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", "mcp:read-write", time.Hour)
+			user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
+			_, err = callDecideIssue(t, connectLegacy(t, ts.URL+mcpResourcePath, token, &mcp.ClientOptions{ElicitationHandler: user.handle}), verb)
+			require.NoError(t, err)
+			require.Equal(t, want, strings.Split(user.lastParams(t).Message, "\n")[1])
+		})
+	}
+}
+
+// Changing a role does not touch the issue that asks for it.
+func TestDecideIssueAsksAgainWhenTheRoleChangesWhileAsking(t *testing.T) {
+	mock := roleRequestMock("")
+	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
+	s, err := newServerWithStore(newTestServerStore(), profile, revalidationSecret, mock)
+	require.NoError(t, err)
+	warnings := []string{"", "SQL Editor lets them change data."}
+	s.roleDataChanges = func(context.Context, string, string, string) (string, error) {
+		warning := warnings[0]
+		warnings = warnings[1:]
+		return warning, nil
+	}
+	e := echo.New()
+	s.RegisterRoutes(e)
+	ts := httptest.NewServer(e)
+	t.Cleanup(ts.Close)
+	token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", "mcp:read-write", time.Hour)
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res, err := callDecideIssue(t, connectLegacy(t, ts.URL+mcpResourcePath, token, &mcp.ClientOptions{ElicitationHandler: user.handle}), "approve")
+	require.NoError(t, err)
+	require.Equal(t, "STALE_CONFIRMATION", resultToolError(t, res).Code)
+}
+
+func TestDecideIssueConfirmsEachIssueTypeUnderOneAction(t *testing.T) {
+	for name, mock := range map[string]*decisionMock{
+		"a database change": changeIssueMock(),
+		"an access request": accessRequestMock(),
+		"a role request":    roleRequestMock(""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			endpoint, token := newDecideServer(t, mock)
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			res, err := callDecideIssue(t, connectLegacy(t, endpoint, token, &mcp.ClientOptions{ElicitationHandler: user.handle}), "approve")
+			require.NoError(t, err)
+			require.False(t, res.IsError, resultText(t, res))
+			calls := mock.calls()
+			require.Len(t, calls, 1)
+			require.Equal(t, []auth.MCPAction{auth.MCPActionDecideIssues}, calls[0].confirmed.Actions)
 		})
 	}
 }

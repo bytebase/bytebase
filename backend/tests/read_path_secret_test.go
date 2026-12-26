@@ -2,7 +2,6 @@ package tests
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -235,6 +234,8 @@ func TestMCPServesTheReadsTheRedactionFreed(t *testing.T) {
 		{"InstanceService/ListInstances", map[string]any{}, instanceName},
 		{"InstanceRoleService/ListInstanceRoles", map[string]any{"parent": instanceName}, ""},
 		{"UserService/GetCurrentUser", map[string]any{}, "demo@example.com"},
+		{"UserService/ListUsers", map[string]any{}, "demo@example.com"},
+		{"UserService/GetUser", map[string]any{"name": "users/demo@example.com"}, "demo@example.com"},
 	} {
 		got := callAPIOnSession(ctx, t, session, tc.operation, tc.body)
 		a.Equal(200, got.Status, "%s must be served: %s", tc.operation, got.Error)
@@ -246,26 +247,6 @@ func TestMCPServesTheReadsTheRedactionFreed(t *testing.T) {
 			"%s handed the agent the webhook credential", tc.operation)
 		a.NotContains(got.RawResponse, "tempOtpSecret\":\"",
 			"%s handed the agent an MFA enrollment secret", tc.operation)
-	}
-
-	// Excluded for what they do, not for a leak, so nothing here moved.
-	for _, tc := range []struct {
-		operation string
-		reason    string
-	}{
-		{"UserService/ListUsers", "administers the workspace"},
-		{"UserService/GetUser", "administers the workspace"},
-		{"QueryHistoryService/ListQueryHistories", "SQL that other people wrote"},
-		{"ProjectService/TestWebhook", "third party"},
-		// The deprecated SQLService alias of a refused method, which the MCP
-		// spec indexes by its own operation ID and would otherwise be a way
-		// round the canonical method's class.
-		{"SQLService/ListQueryHistories", "SQL that other people wrote"},
-	} {
-		got := callAPIOnSession(ctx, t, session, tc.operation, map[string]any{})
-		a.Equal(403, got.Status, "%s must stay refused", tc.operation)
-		a.True(strings.Contains(got.Error, tc.reason),
-			"%s must still be refused for what it does; got %q", tc.operation, got.Error)
 	}
 }
 

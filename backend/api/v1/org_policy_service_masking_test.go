@@ -10,11 +10,14 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -349,4 +352,63 @@ func TestValidateMaskingRulePolicyPayload(t *testing.T) {
 	require.Nil(t, roundTripped.Rules[0].GetAlgorithm())
 	require.Empty(t, roundTripped.Rules[1].GetSemanticType()) //nolint:staticcheck // tests verbatim legacy round-trip
 	require.NotNil(t, roundTripped.Rules[1].GetAlgorithm().GetSha256Mask())
+}
+
+func TestPolicyWritesOverMCP(t *testing.T) {
+	t.Parallel()
+	ctx := issueServiceTestContext()
+	stores := setupIssueServiceTestStore(ctx, t)
+	iamManager := iam.NewManager(stores, false)
+	licenses := newEnterpriseLicenseService(ctx, t, stores)
+	forms := newMCPForms(stores, licenses, iamManager, &config.Profile{}, nil)
+	service := forms.policies
+	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+
+	workspaceName := common.FormatWorkspace("default")
+	name := workspaceName + "/policies/data_query"
+	policy := func(limit int32) *v1pb.Policy {
+		return &v1pb.Policy{Name: name, Type: v1pb.PolicyType_DATA_QUERY, Policy: &v1pb.Policy_QueryDataPolicy{QueryDataPolicy: &v1pb.QueryDataPolicy{MaximumResultRows: limit}}}
+	}
+	create := &v1pb.CreatePolicyRequest{Parent: workspaceName, Policy: policy(100)}
+	_, err := service.CreatePolicy(mcpCtx, create)
+	require.NoError(t, err)
+
+	_, err = service.CreatePolicy(mcpCtx, create)
+	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err), err)
+	require.ErrorContains(t, err, "UpdatePolicy")
+	_, _, err = forms.describe(mcpCtx, v1connect.OrgPolicyServiceCreatePolicyProcedure, create)
+	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err), "refused before the user is asked")
+	_, err = service.CreatePolicy(ctx, create)
+	require.NoError(t, err, "another API caller still replaces it")
+
+	update := &v1pb.UpdatePolicyRequest{Policy: policy(200), UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"query_data_policy"}}}
+	confirm := func(request *v1pb.UpdatePolicyRequest) context.Context {
+		_, shown, err := forms.describe(mcpCtx, v1connect.OrgPolicyServiceUpdatePolicyProcedure, request)
+		require.NoError(t, err)
+		decision := auth.MCPConfirmedDecision{Procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, Request: auth.MCPRequestDigest(request)}
+		if shown != nil {
+			decision.Digest = auth.MCPValueDigest(shown)
+		}
+		return auth.WithMCPConfirmedDecision(mcpCtx, decision)
+	}
+	confirmed := confirm(update)
+	_, err = service.UpdatePolicy(ctx, &v1pb.UpdatePolicyRequest{Policy: policy(300), UpdateMask: update.GetUpdateMask()})
+	require.NoError(t, err)
+	_, err = service.UpdatePolicy(confirmed, update)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), err)
+	saved, err := service.UpdatePolicy(confirm(update), update)
+	require.NoError(t, err)
+	require.Equal(t, int32(200), saved.GetQueryDataPolicy().GetMaximumResultRows())
+
+	// Nothing is stored for the workspace's rollout, whose read returns a
+	// default, and one is stored while the user is asked.
+	rollout := &v1pb.Policy{Name: "environments/prod/policies/rollout_policy", Type: v1pb.PolicyType_ROLLOUT_POLICY, Policy: &v1pb.Policy_RolloutPolicy{RolloutPolicy: &v1pb.RolloutPolicy{Automatic: true}}}
+	first := &v1pb.UpdatePolicyRequest{Policy: rollout, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"rollout_policy"}}, AllowMissing: true}
+	confirmed = confirm(first)
+	_, err = service.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{Parent: "environments/prod", Policy: &v1pb.Policy{Type: v1pb.PolicyType_ROLLOUT_POLICY, Policy: &v1pb.Policy_RolloutPolicy{RolloutPolicy: &v1pb.RolloutPolicy{}}}})
+	require.NoError(t, err)
+	_, err = service.UpdatePolicy(confirmed, first)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), err)
+	_, err = service.UpdatePolicy(confirm(first), first)
+	require.NoError(t, err)
 }

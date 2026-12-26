@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -394,7 +395,7 @@ func newRecordingAuditInterceptor() (*AuditInterceptor, *recordingLogWriter) {
 // runs the audit interceptor around a handler with no ACL between them.
 func admitted(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-		setHandlerReached(ctx)
+		setHandlerReached(ctx, true)
 		return next(ctx, spec, stream)
 	}
 }
@@ -710,7 +711,6 @@ func TestAuditSinks(t *testing.T) {
 		{name: "audited refused in handler", audited: true, outcome: outcomeRefusedInHandler, wantRow: true, wantLine: true, wantWarning: true},
 		{name: "audited failed in handler", audited: true, outcome: outcomeFailedInHandler, wantRow: true, wantLine: true},
 		{name: "audited refused by ACL", audited: true, outcome: outcomeRefusedByACL, wantLine: true, wantWarning: true},
-		{name: "audited failed in ACL", audited: true, outcome: outcomeFailedInACL},
 		{name: "unaudited ok", outcome: outcomeOK},
 		{name: "unaudited refused in handler", outcome: outcomeRefusedInHandler, wantLine: true, wantWarning: true},
 		{name: "unaudited failed in handler", outcome: outcomeFailedInHandler},
@@ -719,7 +719,12 @@ func TestAuditSinks(t *testing.T) {
 		{name: "audited validate-only refused in handler", audited: true, validateOnly: true, outcome: outcomeRefusedInHandler, wantRow: true, wantLine: true, wantWarning: true},
 		{name: "audited validate-only refused by ACL", audited: true, validateOnly: true, outcome: outcomeRefusedByACL, wantLine: true, wantWarning: true},
 	}
+	publicCases := []sinkCase{
+		{name: "audited failed in ACL", audited: true, outcome: outcomeFailedInACL},
+	}
 	internalCases := []sinkCase{
+		// The gate refuses a name it cannot read before ACL sees it.
+		{name: "audited naming no setting", audited: true, outcome: outcomeFailedInACL, wantLine: true, wantWarning: true},
 		{name: "audited refused by gate", audited: true, outcome: outcomeRefusedByGate, wantLine: true, wantWarning: true},
 		{name: "unaudited refused by gate", outcome: outcomeRefusedByGate, wantLine: true, wantWarning: true},
 		{name: "audited validate-only refused by gate", audited: true, validateOnly: true, outcome: outcomeRefusedByGate, wantLine: true, wantWarning: true},
@@ -742,9 +747,9 @@ func TestAuditSinks(t *testing.T) {
 	}
 
 	for _, chain := range []string{"public", "internal"} {
-		chainCases := cases
+		chainCases := slices.Concat(cases, publicCases)
 		if chain == "internal" {
-			chainCases = append(slices.Clone(cases), internalCases...)
+			chainCases = slices.Concat(cases, internalCases)
 		}
 		for _, stdout := range []bool{true, false} {
 			for _, tc := range chainCases {
@@ -774,7 +779,9 @@ func TestAuditSinks(t *testing.T) {
 							authCtx.MCPMethodClass = v1pb.MCPMethodClass_FORBIDDEN
 						}
 						// The gate serves an MCP setting update only with the user's confirmation.
-						ctx = auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: procedure, Resource: settingName})
+						ctx = auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
+							Procedure: procedure, Resource: settingName, Actions: []auth.MCPAction{auth.MCPActionManageConnectedServices},
+						})
 						interceptors = []connect.ServerInterceptor{in.Intercept, gate, aclIn.Intercept}
 					}
 					request := &v1pb.UpdateSettingRequest{
@@ -977,4 +984,57 @@ func TestValidateOnlyAuditSkipAppliesOnlyToSuccess(t *testing.T) {
 		require.Len(t, rows, 1, "control: the flag is the only difference between this and the first case")
 		require.True(t, strings.Contains(rows[0].GetMethod(), "UpdateDataSource"))
 	})
+}
+
+func TestAuditOfWhatTheUserIsAsked(t *testing.T) {
+	const webhookURL = "https://hooks.slack.com/services/T0/B0/secret"
+	in, captured := newRecordingAuditInterceptor()
+	setup, stores := newDatabaseBatchFixture(t)
+	_, err := stores.GetDB().ExecContext(setup, `
+		INSERT INTO principal (name, email, password_hash) VALUES ('Agent driver', 'agent-driver@example.com', 'unused');
+		UPDATE instance SET metadata = '{"engine": "POSTGRES", "activation": true, "dataSources": [{"id": "admin", "type": "ADMIN"}]}' WHERE resource_id = 'prod';`)
+	require.NoError(t, err)
+	confirm := &mcpConfirmInterceptor{forms: newMCPForms(stores, newEnterpriseLicenseService(setup, t, stores), nil, &config.Profile{ExternalURL: "https://bytebase.example.com"}, nil)}
+	archive := &v1pb.DeleteProjectRequest{Name: "projects/project-a"}
+	webhook := &v1pb.TestWebhookRequest{Project: "projects/project-a", Webhook: &v1pb.Webhook{Title: "Chat", Type: v1pb.WebhookType_SLACK, Url: webhookURL}}
+	check := &v1pb.AddDataSourceRequest{Name: "instances/prod", DataSource: &v1pb.DataSource{Id: "ro", Type: v1pb.DataSourceType_READ_ONLY}, ValidateOnly: true}
+	for _, tc := range []struct {
+		name, procedure string
+		request         proto.Message
+		response        proto.Message
+		audited         bool
+		confirmed       bool
+		toolTest        bool
+		rows            int
+	}{
+		{"a change the user has not answered yet", v1connect.ProjectServiceDeleteProjectProcedure, archive, &emptypb.Empty{}, true, false, false, 0},
+		{"a change the user confirmed", v1connect.ProjectServiceDeleteProjectProcedure, archive, &emptypb.Empty{}, true, true, false, 1},
+		{"a test the user has not answered yet", v1connect.ProjectServiceTestWebhookProcedure, webhook, &v1pb.TestWebhookResponse{}, false, false, false, 0},
+		{"a test the user confirmed", v1connect.ProjectServiceTestWebhookProcedure, webhook, &v1pb.TestWebhookResponse{Error: "failed to POST " + webhookURL}, false, true, false, 1},
+		{"a check the user confirmed", v1connect.InstanceServiceAddDataSourceProcedure, check, &v1pb.Instance{Name: "instances/prod"}, true, true, false, 1},
+		{"a check the tool makes before a confirmed change", v1connect.InstanceServiceAddDataSourceProcedure, check, &v1pb.Instance{Name: "instances/prod"}, true, true, true, 0},
+	} {
+		grant := &common.DelegatedGrant{CorrelationID: tc.name}
+		ctx := newAuditTestContext(&common.AuthContext{
+			Audit:          tc.audited,
+			AuthMethod:     common.AuthMethodIAM,
+			Resources:      []*common.Resource{{Type: common.ResourceTypeWorkspace, ID: "default"}},
+			DelegatedGrant: grant,
+		})
+		ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, "default")
+		if tc.confirmed {
+			change, _, err := confirm.forms.describe(ctx, tc.procedure, tc.request)
+			require.NoError(t, err, tc.name)
+			ctx = auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
+				Procedure: tc.procedure, Request: auth.MCPRequestDigest(tc.request), Actions: change.Actions, Digest: mcpChangeDigest(change, tc.request, nil), ToolTest: tc.toolTest,
+			})
+		}
+		err := callUnary(ctx, tc.procedure, tc.request, func(context.Context) (proto.Message, error) { return tc.response, nil }, in.Intercept, admitted, confirm.intercept)
+		require.Equal(t, tc.confirmed, err == nil, "%s: %v", tc.name, err)
+		rows := rowsByCorrelation(captured.stored(), tc.name)
+		require.Len(t, rows, tc.rows, tc.name)
+		for _, row := range rows {
+			require.NotContains(t, row.GetRequest()+row.GetResponse(), "secret", tc.name)
+		}
+	}
 }

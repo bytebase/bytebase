@@ -17,6 +17,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/dbfactory"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/sample"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -63,6 +64,13 @@ func TestSampleInstanceLifecycleHooksWrapMetadataUpdate(t *testing.T) {
 	_, err = service.DeleteInstance(ctx, &v1pb.DeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
 	require.Equal(t, []bool{true}, manager.lifecycleCalls)
+
+	expired := &sampleManagerStub{validate: func(context.Context, string, string) error { return errors.New("expired sample instance") }}
+	forms := newMCPForms(stores, service.licenseService, iam.NewManager(stores, false), &config.Profile{}, expired)
+	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	_, _, err = forms.describe(mcpCtx, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: instanceName})
+	require.ErrorContains(t, err, "expired sample instance", "refused before the user is asked")
+	require.Empty(t, expired.lifecycleCalls)
 
 	_, err = service.UndeleteInstance(ctx, &v1pb.UndeleteInstanceRequest{Name: instanceName})
 	require.NoError(t, err)
@@ -531,7 +539,7 @@ func TestValidateExternalSecretForSaaS(t *testing.T) {
 	}
 }
 
-func TestTLSFilePathsStayOffSaaS(t *testing.T) {
+func TestHostFilesStayOffSaaS(t *testing.T) {
 	ctx := context.WithValue(t.Context(), common.WorkspaceIDContextKey, "default")
 	metadataDB, stores, _ := testcontainer.NewMetadataDB(t)
 	_, err := metadataDB.ExecContext(ctx, `INSERT INTO workspace(resource_id) VALUES ('default')`)
@@ -604,6 +612,9 @@ func TestTLSFilePathsStayOffSaaS(t *testing.T) {
 		{"ca", []string{"ssl_ca_path"}, func(ds *v1pb.DataSource) { ds.SslCaPath = caPath }},
 		{"cert with inline key", []string{"ssl_cert_path", "ssl_key"}, func(ds *v1pb.DataSource) { ds.SslCertPath, ds.SslKey = caPath, validKeyPEM }},
 		{"key with inline cert", []string{"ssl_cert", "ssl_key_path"}, func(ds *v1pb.DataSource) { ds.SslCert, ds.SslKeyPath = validCAPEM, caPath }},
+		{"extra parameter", []string{"extra_connection_parameters"}, func(ds *v1pb.DataSource) {
+			ds.ExtraConnectionParameters = map[string]string{"sslrootcert": caPath}
+		}},
 	}
 	for name, call := range calls {
 		for _, m := range material {
@@ -611,7 +622,7 @@ func TestTLSFilePathsStayOffSaaS(t *testing.T) {
 				opened = nil
 				err := call(cloud, m.set, m.paths)
 				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-				require.ErrorContains(t, err, "file paths are not allowed in SaaS mode")
+				require.ErrorContains(t, err, "not allowed in SaaS mode")
 				require.Empty(t, opened)
 			})
 		}
@@ -641,6 +652,28 @@ func TestTLSFilePathsStayOffSaaS(t *testing.T) {
 			require.ErrorContains(t, err, "no server in this test", name)
 			require.Len(t, opened, 1, name)
 			require.Equal(t, validCAPEM, opened[0].GetSslCa(), name)
+		}
+	})
+
+	t.Run("self-hosted passes the extra parameter", func(t *testing.T) {
+		m := material[len(material)-1]
+		for _, name := range []string{"create", "update data source", "list databases"} {
+			opened = nil
+			err := calls[name](newService(false), m.set, m.paths)
+			require.ErrorContains(t, err, "no server in this test", name)
+			require.Len(t, opened, 1, name)
+			require.Equal(t, caPath, opened[0].GetExtraConnectionParameters()["sslrootcert"], name)
+		}
+	})
+
+	t.Run("a parameter the driver refuses fails without the external secret feature", func(t *testing.T) {
+		for _, saas := range []bool{true, false} {
+			s := newService(saas)
+			mysql := &store.InstanceMessage{Workspace: "default", ResourceID: "new", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}
+			require.Error(t, s.licenseService.IsFeatureEnabledForInstance(ctx, "default", v1pb.PlanFeature_FEATURE_EXTERNAL_SECRET_MANAGER, mysql))
+			err := s.checkDataSource(ctx, mysql, &storepb.DataSource{Id: "admin", ExtraConnectionParameters: map[string]string{"allowAllFiles": "true"}})
+			require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			require.ErrorContains(t, err, "allowAllFiles")
 		}
 	})
 }

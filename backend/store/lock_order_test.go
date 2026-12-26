@@ -124,3 +124,33 @@ func requireMaintenanceResult(t *testing.T, result <-chan error) {
 		t.Fatal("timed out waiting for maintenance operation")
 	}
 }
+
+func TestUpdateProjectsLocksInKeyOrder(t *testing.T) {
+	t.Parallel()
+	// The table holds q before p, so an unordered update would lock q first.
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO project (resource_id, workspace, name) VALUES ('q', 'default', 'Q');
+		INSERT INTO project (resource_id, workspace, name) VALUES ('p', 'default', 'P');`)
+	ctx := fixture.ctx
+	holder, err := fixture.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer holder.Rollback()
+	_, err = holder.ExecContext(ctx, `UPDATE project SET name = 'held' WHERE resource_id = 'p'`)
+	require.NoError(t, err)
+
+	title := "mine"
+	done := make(chan error, 1)
+	go func() {
+		done <- fixture.store.UpdateProjects(ctx,
+			&store.UpdateProjectMessage{Workspace: "default", ResourceID: "q", Title: &title},
+			&store.UpdateProjectMessage{Workspace: "default", ResourceID: "p", Title: &title})
+	}()
+	waitForLocked(t, fixture.db, 1)
+	_, err = holder.ExecContext(ctx, `SELECT 1 FROM project WHERE resource_id = 'q' FOR UPDATE NOWAIT`)
+	require.NoError(t, err, "q is not locked before p")
+	require.NoError(t, holder.Commit())
+	require.NoError(t, <-done)
+	var saved int
+	require.NoError(t, fixture.db.QueryRowContext(ctx, `SELECT count(*) FROM project WHERE resource_id IN ('p', 'q') AND name = 'mine'`).Scan(&saved))
+	require.Equal(t, 2, saved)
+}

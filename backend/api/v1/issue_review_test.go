@@ -12,6 +12,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/review"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -82,4 +83,13 @@ func TestConfirmedUpdateTimeComesFromTheMCPConfirmation(t *testing.T) {
 		IssueUpdateTime: at,
 	})
 	require.Equal(t, &at, confirmedUpdateTime(ctx))
+}
+
+func TestMCPDecidesOnlyTheIssueTypesItKnows(t *testing.T) {
+	for _, known := range []storepb.Issue_Type{storepb.Issue_DATABASE_CHANGE, storepb.Issue_ACCESS_GRANT, storepb.Issue_ROLE_GRANT} {
+		require.NoError(t, refuseUnsupportedMCPIssueType(mcpSessionContext(), known), known)
+	}
+	const later = storepb.Issue_Type(999)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(refuseUnsupportedMCPIssueType(mcpSessionContext(), later)))
+	require.NoError(t, refuseUnsupportedMCPIssueType(contextWithAuth(&common.AuthContext{}), later), "the console decides every type")
 }

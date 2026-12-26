@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
@@ -291,9 +292,6 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *v1pb.CreateRoll
 		return nil, permissionDeniedError(ctx, errors.New("permission denied to create rollout"))
 	}
 
-	if err := rejectMCPOriginatedIssuelessRollout(ctx, project, plan, issue, "create a rollout"); err != nil {
-		return nil, err
-	}
 	if issue == nil && review.IssueRequiredForRollout(project, plan) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errRolloutIssueRequired.Error()).WithCause(errRolloutIssueRequired)
 	}
@@ -322,9 +320,26 @@ func (s *RolloutService) CreateRollout(ctx context.Context, req *v1pb.CreateRoll
 		return nil, err
 	}
 
+	rollout := &mcpRolloutRequest{
+		procedure: v1connect.RolloutServiceCreateRolloutProcedure,
+		request:   request,
+		project:   project,
+		plan:      plan,
+		issue:     issue,
+		tasks:     tasks,
+	}
+	if err := s.refuseUnconfirmedMCPRolloutCreation(ctx, rollout); err != nil {
+		return nil, err
+	}
+
 	attachReleaseStates(ctx, s.store, s.store, tasks)
 
-	if err := CreateRolloutAndPendingTasks(ctx, s.store, user.Email, plan, issue, project, tasks); err != nil {
+	mayStart := func(string) bool { return true }
+	if mcpSession(ctx) {
+		// The policies are read again below, and may start more than was checked.
+		mayStart = rollout.startsIn
+	}
+	if err := createRolloutStarting(ctx, s.store, user.Email, plan, issue, project, tasks, mayStart); err != nil {
 		if IsStaleRolloutApprovalError(err) || IsDraftIssueNotSubmittedError(err) || IsRolloutIssueRequiredError(err) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
@@ -460,6 +475,21 @@ func CreateRolloutAndPendingTasks(
 	project *store.ProjectMessage,
 	tasks []*store.TaskMessage,
 ) error {
+	return createRolloutStarting(ctx, s, userEmail, plan, issue, project, tasks, func(string) bool { return true })
+}
+
+// createRolloutStarting starts tasks only in the environments mayStart
+// accepts, of those that roll out on their own.
+func createRolloutStarting(
+	ctx context.Context,
+	s *store.Store,
+	userEmail string,
+	plan *store.PlanMessage,
+	issue *store.IssueMessage,
+	project *store.ProjectMessage,
+	tasks []*store.TaskMessage,
+	mayStart func(environment string) bool,
+) error {
 	if issue != nil && issue.Payload.GetDraft() {
 		return errDraftIssueNotSubmitted
 	}
@@ -555,7 +585,7 @@ func CreateRolloutAndPendingTasks(
 			envPolicies[task.Environment] = policy
 		}
 
-		if policy.Automatic {
+		if policy.Automatic && mayStart(task.Environment) {
 			taskRuns = append(taskRuns, &store.TaskRunMessage{
 				TaskUID:   task.ID,
 				ProjectID: task.ProjectID,
@@ -674,6 +704,19 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *v1pb.GetTas
 	}
 	task := tasks[0]
 
+	taskRun, err := s.store.GetTaskRunV1(ctx, &store.FindTaskRunMessage{
+		Workspace: common.GetWorkspaceIDFromContext(ctx),
+		ProjectID: projectID,
+		UID:       &taskRunUID,
+		TaskUID:   &taskUID,
+	})
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get task run: %v", err).WithCause(err)
+	}
+	if taskRun == nil {
+		return nil, connect.Errorf(connect.CodeNotFound, "task run %d not found in task %d", taskRunUID, taskUID)
+	}
+
 	instance, err := s.store.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &task.InstanceID})
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance: %v", err).WithCause(err)
@@ -689,7 +732,7 @@ func (s *RolloutService) GetTaskRunSession(ctx context.Context, req *v1pb.GetTas
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "failed to get session: session monitoring is only supported for PostgreSQL and CockroachDB")
 	}
-	activity, err := reader.Activity(ctx, db.TaskRunApplicationName(taskRunUID))
+	activity, err := reader.Activity(ctx, db.TaskRun{ProjectID: projectID, UID: taskRunUID}.ApplicationName())
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to get session: %v", err).WithCause(err)
 	}
@@ -786,9 +829,6 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *v1pb.BatchRunTa
 		return nil, permissionDeniedError(ctx, errors.New("Not allowed to run tasks"))
 	}
 
-	if err := rejectMCPOriginatedIssuelessRollout(ctx, project, plan, issueN, "run tasks"); err != nil {
-		return nil, err
-	}
 	if issueN == nil && review.IssueRequiredForRollout(project, plan) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "cannot run the tasks because the project requires issue approval and the plan has no issue")
 	}
@@ -804,6 +844,12 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *v1pb.BatchRunTa
 	}
 
 	var taskRunCreates []*store.TaskRunMessage
+	var tasksToRun []*store.TaskMessage
+	var runTime *time.Time
+	if request.GetRunTime() != nil {
+		t := request.GetRunTime().AsTime()
+		runTime = &t
+	}
 	for _, task := range stageToRunTasks {
 		if !taskIDsToRunMap[task.ID] {
 			continue
@@ -815,10 +861,7 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *v1pb.BatchRunTa
 		create := &store.TaskRunMessage{
 			TaskUID:   task.ID,
 			ProjectID: projectID,
-		}
-		if request.GetRunTime() != nil {
-			t := request.GetRunTime().AsTime()
-			create.RunAt = &t
+			RunAt:     runTime,
 		}
 		if request.GetSkipPriorBackup() {
 			create.PayloadProto = &storepb.TaskRunPayload{
@@ -826,6 +869,20 @@ func (s *RolloutService) BatchRunTasks(ctx context.Context, req *v1pb.BatchRunTa
 			}
 		}
 		taskRunCreates = append(taskRunCreates, create)
+		tasksToRun = append(tasksToRun, task)
+	}
+	if err := s.refuseUnconfirmedMCPRollout(ctx, &mcpRolloutRequest{
+		procedure:  v1connect.RolloutServiceBatchRunTasksProcedure,
+		request:    request,
+		project:    project,
+		plan:       plan,
+		issue:      issueN,
+		tasks:      tasksToRun,
+		starting:   tasksToRun,
+		skipBackup: request.GetSkipPriorBackup(),
+		runTime:    runTime,
+	}); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(taskRunCreates, func(a, b *store.TaskRunMessage) int {
 		switch {
@@ -1382,31 +1439,4 @@ func (s *RolloutService) canUserRunEnvironmentTasks(ctx context.Context, user *s
 
 func (s *RolloutService) canUserCancelEnvironmentTaskRun(ctx context.Context, user *store.UserMessage, project *store.ProjectMessage, issue *store.IssueMessage, environment string, creator string) (bool, error) {
 	return s.canUserRunEnvironmentTasks(ctx, user, project, issue, environment, creator)
-}
-
-// rejectMCPOriginatedIssuelessRollout refuses an MCP session driving a change
-// to execution when the project requires issue approval and the plan carries no
-// linked issue.
-//
-// Every caller is refused the same way just after this unless the plan is
-// release-backed; the guard matters for that plan, which other callers may
-// deploy without an issue for GitOps. It must refuse before the rollout exists,
-// because approval finding then refuses outright and strands the change, so
-// CreateRollout is guarded as well as BatchRunTasks.
-func rejectMCPOriginatedIssuelessRollout(ctx context.Context, project *store.ProjectMessage, plan *store.PlanMessage, issue *store.IssueMessage, action string) error {
-	if !mcpSession(ctx) {
-		return nil
-	}
-	if !project.Setting.GetRequireIssueApproval() || issue != nil {
-		// With an issue linked, the approval check beside this one decides,
-		// and it refuses an unapproved one.
-		return nil
-	}
-	remedy := "Create an issue for the plan and have it approved"
-	if review.IsReleaseBackedPlan(plan.Config) {
-		remedy += ", or perform this action signed in to the Bytebase console instead"
-	}
-	return permissionDeniedError(ctx, errors.Errorf(
-		"an MCP session may not %s for a plan with no issue: this project requires issue approval, and a "+
-			"rollout created without an issue never meets that gate. %s", action, remedy))
 }

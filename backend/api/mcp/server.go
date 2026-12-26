@@ -24,6 +24,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/audit"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/iam"
 	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -51,6 +52,14 @@ type Server struct {
 	// findUnapprovableStep needs the concrete store, which serverStore hides,
 	// so NewServer binds it and tests replace it.
 	findUnapprovableStep func(ctx context.Context, workspace, issueName string) (*review.UnapprovableStep, error)
+
+	// accessGrantedAtOnce says when an access request needs no approver, or is
+	// empty when every one does.
+	accessGrantedAtOnce func(ctx context.Context, workspace string) (string, error)
+
+	// roleDataChanges is iam.Manager.DataChangeWarning for one role. It needs the
+	// concrete store, so NewServer binds it and tests replace it.
+	roleDataChanges func(ctx context.Context, workspace, role, condition string) (string, error)
 
 	// maskingSkipsUnactivated reports whether the plan has masking but
 	// LicenseService.IsFeatureEnabledForInstance would refuse it to an instance
@@ -117,6 +126,17 @@ func NewServer(stores *store.Store, profile *config.Profile, secret string, inte
 	s.findUnapprovableStep = func(ctx context.Context, workspace, issueName string) (*review.UnapprovableStep, error) {
 		return review.FindUnapprovableStep(ctx, stores, workspace, issueName)
 	}
+	s.accessGrantedAtOnce = func(ctx context.Context, workspace string) (string, error) {
+		setting, err := stores.GetWorkspaceApprovalSetting(ctx, workspace)
+		if err != nil {
+			return "", err
+		}
+		return review.CoverageOf(setting.GetRules(), storepb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS).GrantedAtOnce("Access requests"), nil
+	}
+	roles := iam.NewManager(stores, profile.SaaS)
+	s.roleDataChanges = func(ctx context.Context, workspace, role, condition string) (string, error) {
+		return roles.DataChangeWarning(ctx, workspace, &iam.RoleGrant{Role: role, Condition: condition})
+	}
 	s.maskingSkipsUnactivated = maskingSkipsUnactivatedUnder(licenses)
 	s.checkFeature = licenses.IsFeatureEnabled
 	s.checkProjectLimit = checkProjectLimit
@@ -162,12 +182,13 @@ func newServerWithTimeouts(stores serverStore, profile *config.Profile, secret s
 	}
 
 	s := &Server{
-		mcpServer:      mcpServer,
-		store:          stores,
-		profile:        profile,
-		secret:         secret,
-		openAPIIndex:   openAPIIndex,
-		internalClient: newInternalAPIClient(internalAPI),
+		mcpServer:       mcpServer,
+		store:           stores,
+		profile:         profile,
+		secret:          secret,
+		openAPIIndex:    openAPIIndex,
+		internalClient:  newInternalAPIClient(internalAPI),
+		roleDataChanges: func(context.Context, string, string, string) (string, error) { return "", nil },
 		// Until NewServer binds the license, the form warns whenever an
 		// instance is not activated.
 		maskingSkipsUnactivated: func(context.Context, string) bool { return true },
@@ -433,8 +454,8 @@ func nameSignedInAccount(next mcp.MethodHandler) mcp.MethodHandler {
 }
 
 // askInChatWithoutForm ends the instructions of a session whose client declared
-// no form with askInChatInstructions: query_database then runs a write without
-// asking the user (canShowConfirmation).
+// no form with askInChatInstructions: query_database then runs a write, and a
+// rollout its tasks, without asking the user (canShowConfirmation).
 func askInChatWithoutForm(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, req)
@@ -540,7 +561,7 @@ When the MCP access policy and this connection both allow writes, query_database
 
 When Bytebase refuses a call, the error states the reason and may name a next step, such as a tool to use.`
 
-const askInChatInstructions = `This client cannot show Bytebase's confirmation form, so under Read-write query_database runs any statement that may write without asking. Before you run one, show the user the exact statement, say it runs at once with no issue or approval, and ask them to confirm.`
+const askInChatInstructions = `This client cannot show Bytebase's confirmation form, so query_database writes and rollouts (createRollout, RolloutService/CreateRollout, RolloutService/BatchRunTasks) run without asking. First show the user the exact statement or plan and ask them to confirm.`
 
 // authMiddleware validates OAuth2 bearer tokens for MCP requests.
 //

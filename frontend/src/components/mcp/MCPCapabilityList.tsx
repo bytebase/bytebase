@@ -1,12 +1,14 @@
 import { Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
+  MCPCapabilityGroup,
   MCPCapabilityRow,
   MCPCapabilityTier,
 } from "@/components/mcp/mcpCapabilityRows";
 import {
   isRowServed,
-  MCP_CAPABILITY_ROWS,
+  MCP_CAPABILITY_GROUPS,
+  mcpGroupKey,
   mcpRowKey,
   mcpTierKey,
 } from "@/components/mcp/mcpCapabilityRows";
@@ -23,56 +25,79 @@ const TIER_VARIANT: Record<MCPCapabilityTier, BadgeProps["variant"]> = {
 
 interface Props {
   readonly mode: MCPServingMode;
-  /** Omitted where the caller renders the first heading itself. */
-  readonly allowedHeading?: string;
-  readonly refusedHeading: string;
   /** The level that nests the group headings under the caller's own. */
-  readonly headingLevel: 2 | 3 | 4;
+  readonly headingLevel: 3 | 4;
   /** Tighter rows, for a page that has to fit a phone. */
   readonly compact?: boolean;
 }
 
 /**
- * The capability rows shared by policy configuration and consent: what the
- * mode serves, then what it refuses, ending with what no mode serves.
+ * The capability rows shared by policy configuration and consent, in groups
+ * that keep their place in every mode, ending with what no mode serves.
  */
 export function MCPCapabilityList({
   mode,
-  allowedHeading,
-  refusedHeading,
   headingLevel,
   compact = false,
 }: Props) {
-  const Heading = (["h2", "h3", "h4"] as const)[headingLevel - 2];
-  const allowed = MCP_CAPABILITY_ROWS.filter((row) => isRowServed(mode, row));
-  const refused = MCP_CAPABILITY_ROWS.filter((row) => !isRowServed(mode, row));
+  const { t } = useTranslation();
+  const Heading = headingLevel === 3 ? "h3" : "h4";
   const rowsClass = cn(
     "flex flex-col gap-y-2",
     compact && "-mx-1 gap-y-0 sm:gap-y-1"
   );
   return (
-    <div className="flex flex-col gap-y-3">
-      {allowedHeading && (
-        <Heading className={GROUP_HEADING_CLASS}>{allowedHeading}</Heading>
-      )}
-      <ul role="list" className={rowsClass}>
-        {allowed.map((row) => (
-          <CapabilityRow key={row.id} row={row} served />
-        ))}
-      </ul>
+    <div className="flex flex-col gap-y-4">
+      {MCP_CAPABILITY_GROUPS.map((group) => (
+        <section key={group.id} className="flex flex-col gap-y-1">
+          <Heading className={GROUP_HEADING_CLASS}>
+            {t(mcpGroupKey(group))}
+            <GroupCount group={group} mode={mode} />
+          </Heading>
+          <ul role="list" className={rowsClass}>
+            {group.rows.map((row) => (
+              <CapabilityRow
+                key={row.id}
+                row={row}
+                served={isRowServed(mode, row)}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
       <Separator />
-      <Heading className={GROUP_HEADING_CLASS}>{refusedHeading}</Heading>
-      <ul role="list" className={rowsClass}>
-        {refused.map((row) => (
-          <CapabilityRow key={row.id} row={row} served={false} />
-        ))}
-        <FloorRow />
-      </ul>
+      <section className="flex flex-col gap-y-1">
+        <Heading className={GROUP_HEADING_CLASS}>
+          {t("settings.mcp.ladder.floor.title")}
+        </Heading>
+        <ul role="list" className={rowsClass}>
+          <FloorRow />
+        </ul>
+      </section>
     </div>
   );
 }
 
-const GROUP_HEADING_CLASS = "text-base font-semibold text-main";
+const GROUP_HEADING_CLASS =
+  "flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-main";
+
+function GroupCount({
+  group,
+  mode,
+}: {
+  group: MCPCapabilityGroup;
+  mode: MCPServingMode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span className="text-xs font-normal text-control-light">
+      {t("settings.mcp.ladder.count", {
+        allowed: group.rows.filter((row) => isRowServed(mode, row)).length,
+        total: group.rows.length,
+      })}
+    </span>
+  );
+}
 
 function CapabilityRow({
   row,

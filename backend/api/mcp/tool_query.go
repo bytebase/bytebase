@@ -451,8 +451,8 @@ func queryFailure(results []queryResult, failed int, database string) *queryErro
 	} else if denied == nil {
 		advice = append(advice, whatRanUnknown)
 	}
-	// MCP sessions cannot file role requests, so a grant is the only access
-	// advice a denial gets.
+	// A grant covers this one statement. A role would give more than the denial
+	// is about, so the advice does not offer one.
 	if denied != nil && grantLifts(denied.RequiredPermissions) && withinDatabase(denied.Resources, database) {
 		advice = append(advice, grantAdvice)
 	}

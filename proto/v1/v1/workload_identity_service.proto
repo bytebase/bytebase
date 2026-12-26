@@ -71,8 +71,7 @@ service WorkloadIdentityService {
     option (bytebase.v1.permission) = "bb.workloadIdentities.update";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = FORBIDDEN;
-    option (bytebase.v1.mcp_denial_reason) = MINTS_CREDENTIAL_FOR_OTHERS;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Deletes a workload identity.
@@ -83,8 +82,7 @@ service WorkloadIdentityService {
     option (bytebase.v1.permission) = "bb.workloadIdentities.delete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 
   // Restores a deleted workload identity.
@@ -97,8 +95,7 @@ service WorkloadIdentityService {
     option (bytebase.v1.permission) = "bb.workloadIdentities.undelete";
     option (bytebase.v1.auth_method) = IAM;
     option (bytebase.v1.audit) = true;
-    option (bytebase.v1.mcp_method_class) = EXCLUDED;
-    option (bytebase.v1.mcp_denial_reason) = ADMINISTERS_THE_WORKSPACE;
+    option (bytebase.v1.mcp_method_class) = WRITE;
   }
 }
 

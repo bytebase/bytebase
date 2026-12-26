@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
@@ -35,12 +37,12 @@ func TestSearchAPIListServices(t *testing.T) {
 	available, unavailable, ok := strings.Cut(text, "## Not available over MCP")
 	require.True(t, ok, "the list names what MCP cannot do")
 	// A service the MCP ceiling serves nothing of is not on the menu, only on
-	// the list of what MCP cannot do. IdentityProviderService is the clearest
+	// the list of what MCP cannot do. AIService is the clearest
 	// case: its writes choose what will later be trusted to mint a credential
 	// and its reads are workspace administration, so every one of its methods
 	// is refused.
-	require.NotContains(t, available, "IdentityProviderService")
-	require.Contains(t, unavailable, "**IdentityProviderService**")
+	require.NotContains(t, available, "AIService")
+	require.Contains(t, unavailable, "**AIService**")
 	// ProjectService is the mixed case, on the menu with only its reads: an
 	// agent that cannot name a project cannot reach a database at all.
 	require.Contains(t, available, "ProjectService")
@@ -300,8 +302,7 @@ func searchText(t *testing.T, s *Server, input SearchInput) string {
 
 func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 	s := newSearchServer(t)
-	administers := auth.MCPDenialSentence(v1pb.MCPMethodClass_EXCLUDED, v1pb.MCPDenialReason_ADMINISTERS_THE_WORKSPACE)
-	mintsForOthers := auth.MCPDenialSentence(v1pb.MCPMethodClass_FORBIDDEN, v1pb.MCPDenialReason_MINTS_CREDENTIAL_FOR_OTHERS)
+	billing := auth.MCPDenialSentence(v1pb.MCPMethodClass_EXCLUDED, v1pb.MCPDenialReason_MANAGES_BILLING)
 
 	t.Run("the service list names each unavailable service, why, and the console", func(t *testing.T) {
 		_, unavailable, ok := strings.Cut(searchText(t, s, SearchInput{}), "## Not available over MCP")
@@ -309,31 +310,26 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 		require.Contains(t, unavailable, "whatever the user's permissions")
 		require.Contains(t, unavailable, "Bytebase console")
 		require.NotContains(t, unavailable, "Request Body")
-		_, block, ok := strings.Cut(unavailable, "- **ServiceAccountService**")
-		require.True(t, ok)
-		block, _, _ = strings.Cut(block, "\n- **")
-		require.Equal(t, ": manages service accounts for API integrations.\n"+
-			"  - Refused because "+mintsForOthers+".\n"+
-			"  - Refused because "+administers+".", strings.TrimSuffix(block, "\n"), "the service's reasons sit under it")
+		require.Contains(t, unavailable, "- **AIService**")
+		require.NotContains(t, unavailable, "- **ServiceAccountService**")
 	})
 
 	t.Run("a service MCP cannot call is not reported as missing", func(t *testing.T) {
-		text := searchText(t, s, SearchInput{Service: "ServiceAccountService"})
-		require.Contains(t, text, "ServiceAccountService is not available over MCP")
-		require.Contains(t, text, "- ServiceAccountService/CreateServiceAccount, ServiceAccountService/UpdateServiceAccount: refused because "+mintsForOthers+".\n",
-			"operations refused for one reason share one line")
+		text := searchText(t, s, SearchInput{Service: "AIService"})
+		require.Contains(t, text, "AIService is not available over MCP")
+		require.Contains(t, text, "- AIService/Chat: refused because ")
 		require.NotContains(t, text, "Unknown service")
 		require.NotContains(t, text, "Request Body")
 	})
 
 	t.Run("a served service also names the operations MCP cannot call", func(t *testing.T) {
-		text := searchText(t, s, SearchInput{Service: "InstanceService"})
+		text := searchText(t, s, SearchInput{Service: "SubscriptionService"})
 		served, unavailable, ok := strings.Cut(text, "## Not available over MCP")
 		require.True(t, ok)
-		require.Contains(t, served, "InstanceService/GetInstance")
-		require.NotContains(t, served, "InstanceService/DeleteInstance")
-		require.Contains(t, unavailable, "InstanceService/DeleteInstance")
-		require.Equal(t, 1, strings.Count(unavailable, "refused because "+administers), "one line per reason")
+		require.Contains(t, served, "SubscriptionService/GetSubscription")
+		require.NotContains(t, served, "SubscriptionService/CancelPurchase")
+		require.Contains(t, unavailable, "SubscriptionService/CancelPurchase")
+		require.Equal(t, 1, strings.Count(unavailable, "refused because "+billing), "one line per reason")
 	})
 
 	t.Run("the workload identity create names the tool and its fields", func(t *testing.T) {
@@ -342,72 +338,68 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 			"through the administer_workspace tool", "workloadIdentityId", "providerType GITHUB or GITLAB",
 			`\"repo:{owner}/{repo}:*\"`, `\"project_path:{group}/{project}:*\"`, "without it or the repository's ID", "no approval rule holds them",
 			"The pattern admits every job in the repository, which the GitOps workflows need", "say so when the user asked for one branch",
-			"call_api is refused for every workload identity write.", "Request Body",
+			"call_api is refused", "Request Body",
 		} {
 			require.Contains(t, text, strings.ReplaceAll(want, `\"`, `"`))
 		}
 	})
 
-	t.Run("the project policy write names the one change MCP makes", func(t *testing.T) {
-		text := searchText(t, s, SearchInput{OperationID: "ProjectService/SetIamPolicy"})
-		require.Contains(t, text, "only when administer_workspace grants a workload identity it creates")
-		require.Contains(t, text, "change other members, roles and conditions signed in to the Bytebase console")
+	t.Run("the issue create says how to request a role", func(t *testing.T) {
+		text := searchText(t, s, SearchInput{OperationID: "IssueService/CreateIssue"})
+		for _, want := range []string{"type ROLE_GRANT", "roles/{role}", "users/{email}", "604800s", "Send a role request through the administer_workspace tool, not call_api"} {
+			require.Contains(t, text, want)
+		}
 	})
 
 	t.Run("detail mode gives the refusal, not the schema", func(t *testing.T) {
-		text := searchText(t, s, SearchInput{OperationID: "InstanceService/DeleteInstance"})
-		require.Contains(t, text, "## InstanceService/DeleteInstance")
+		text := searchText(t, s, SearchInput{OperationID: "SubscriptionService/CancelPurchase"})
+		require.Contains(t, text, "## SubscriptionService/CancelPurchase")
 		require.Contains(t, text, "Not available over MCP")
-		require.Contains(t, text, administers)
+		require.Contains(t, text, billing)
 		require.Contains(t, text, "Bytebase console")
 		require.NotContains(t, text, "Request Body")
 		require.NotContains(t, text, "Response Body")
 		require.NotContains(t, text, "Unknown operationId")
 	})
 
-	t.Run("the setting read names the settings it serves", func(t *testing.T) {
-		const readable = "settings/WORKSPACE_APPROVAL, settings/ENVIRONMENT, settings/SEMANTIC_TYPES, settings/DATA_CLASSIFICATION"
-		text := searchText(t, s, SearchInput{Service: "SettingService"})
-		served, unavailable, ok := strings.Cut(text, "## Not available over MCP")
-		require.True(t, ok)
-		require.Contains(t, served, "SettingService/GetSetting")
-		require.Contains(t, served, readable)
-		require.Contains(t, served, "own Bytebase permissions still apply")
-		require.Contains(t, served, `returns "setting <NAME> not found"`)
-		require.Contains(t, served, "bb.default (full mask) and bb.default-partial (partial mask) always exist")
-		for _, method := range []string{"ListSettings", "TestEmailSetting"} {
-			require.Contains(t, unavailable, "SettingService/"+method)
+	t.Run("a list the console does not have either is not sent there", func(t *testing.T) {
+		for _, input := range []SearchInput{
+			{OperationID: "SavedQueryService/ListSavedQueries"},
+			{Service: "SavedQueryService"},
+		} {
+			text := searchText(t, s, input)
+			require.Contains(t, text, "The console has no such list either")
+			require.Contains(t, text, "SearchSavedQueries")
+			require.NotContains(t, text, mcpUnavailableWayOut)
 		}
-		require.Contains(t, served, "SettingService/UpdateSetting")
-		require.Contains(t, served, "change only the approval rules for database changes, through the administer_workspace tool")
-		require.NotContains(t, unavailable, "SettingService/UpdateSetting")
+		require.NotContains(t, searchText(t, s, SearchInput{OperationID: "QueryHistoryService/ListQueryHistories"}), "Not available over MCP")
+		require.Contains(t, searchText(t, s, SearchInput{Service: "SubscriptionService"}), billing+". "+mcpUnavailableWayOut)
+	})
 
+	t.Run("the setting read names the one setting it leaves out", func(t *testing.T) {
 		detail := searchText(t, s, SearchInput{OperationID: "SettingService/GetSetting"})
-		require.Contains(t, detail, readable)
-		require.Contains(t, detail, "Request Body")
-
-		detail = searchText(t, s, SearchInput{OperationID: "SettingService/UpdateSetting"})
-		require.Contains(t, detail, "through the administer_workspace tool")
-		require.Contains(t, detail, "Request Body")
-	})
-
-	t.Run("the policy update names the tools that change policies", func(t *testing.T) {
-		detail := searchText(t, s, SearchInput{OperationID: "OrgPolicyService/UpdatePolicy"})
-		require.Contains(t, detail, "the workspace masking rules through the administer_workspace tool")
-		require.Contains(t, detail, "grant_masking_exemption and revoke_masking_exemption")
+		require.Contains(t, detail, "every setting but the MCP access policy")
+		require.Contains(t, detail, "own Bytebase permissions still apply")
+		require.Contains(t, detail, `returns "setting <NAME> not found"`)
+		require.Contains(t, detail, "bb.default (full mask) and bb.default-partial (partial mask) always exist")
 		require.Contains(t, detail, "Request Body")
 	})
 
-	t.Run("the instance create names the tool that adds instances", func(t *testing.T) {
-		text := searchText(t, s, SearchInput{Service: "InstanceService"})
-		served, unavailable, ok := strings.Cut(text, "## Not available over MCP")
-		require.True(t, ok)
-		require.Contains(t, served, "InstanceService/CreateInstance")
-		require.NotContains(t, unavailable, "InstanceService/CreateInstance")
-
-		detail := searchText(t, s, SearchInput{OperationID: "InstanceService/CreateInstance"})
-		require.Contains(t, detail, "add a PostgreSQL instance that signs in with a user name and password to a project, through the administer_workspace tool")
-		require.Contains(t, detail, "Request Body")
+	t.Run("a write that replaces a whole value or asks says so", func(t *testing.T) {
+		for operation, wants := range map[string][]string{
+			"SettingService/UpdateSetting":                 {"administer_workspace", "every setting but the MCP access policy", "replaced whole", "roles/workspaceDBA"},
+			"OrgPolicyService/UpdatePolicy":                {"administer_workspace", "grant_masking_exemption and revoke_masking_exemption", "replaced whole"},
+			"InstanceService/CreateInstance":               {"administer_workspace", "tests the connection first", "leave parent out"},
+			"ProjectService/SetIamPolicy":                  {"administer_workspace", "replaces the whole policy"},
+			"WorkspaceService/SetIamPolicy":                {"administer_workspace", "replaces the whole policy"},
+			"DatabaseCatalogService/UpdateDatabaseCatalog": {"administer_workspace", "keeps everything the request leaves out", `"bb.email" (Email)`, `"bb.default" (Default)`, "settings/SEMANTIC_TYPES"},
+			"IssueService/ApproveIssue":                    {"decide_issue"},
+		} {
+			detail := searchText(t, s, SearchInput{OperationID: operation})
+			for _, want := range append(wants, "Request Body") {
+				require.Contains(t, detail, want, operation)
+			}
+		}
 	})
 }
 
@@ -464,4 +456,54 @@ func TestSearchAPIShowsBytesAsBase64(t *testing.T) {
 	text := searchText(t, s, SearchInput{Schema: "Release.File"})
 	require.Contains(t, text, `"statement": string (base64-encoded bytes)`)
 	require.Contains(t, text, `"path": string //`, "other strings keep their plain type")
+}
+
+func TestSearchAPIShowsEveryFieldOfAOneof(t *testing.T) {
+	s := newSearchServer(t)
+	for _, tc := range []struct {
+		schema string
+		want   []string
+	}{
+		{"ImportInstancesRequest", []string{`"neonCredential": bytebase.v1.NeonCredential`, `"imports": array<bytebase.v1.InstanceImport> (required)`}},
+		// These have no field outside the oneof.
+		{"IdentityProviderConfig", []string{`"ldapConfig": bytebase.v1.LDAPIdentityProviderConfig`, `"oidcConfig": bytebase.v1.OIDCIdentityProviderConfig`, `"oauth2Config": bytebase.v1.OAuth2IdentityProviderConfig (oneof)`}},
+		{"SettingValue", []string{`"semanticType": bytebase.v1.SemanticTypeSetting`, `"workspaceProfile": bytebase.v1.WorkspaceProfileSetting`}},
+	} {
+		text := searchText(t, s, SearchInput{Schema: tc.schema})
+		for _, want := range tc.want {
+			require.Contains(t, text, want, tc.schema)
+		}
+	}
+	require.Contains(t, searchText(t, s, SearchInput{OperationID: "InstanceService/ImportInstances"}), `"neonCredential": bytebase.v1.NeonCredential`)
+	require.Contains(t, searchText(t, s, SearchInput{Schema: "Instance"}), `"state": bytebase.v1.State`, "a field names its type")
+}
+
+func TestSearchAPIDescribesAFieldAndItsType(t *testing.T) {
+	s := newSearchServer(t)
+	for operation, wants := range map[string][]string{
+		"ServiceAccountService/UpdateServiceAccount": {`"updateMask": google.protobuf.FieldMask`, "comma-separated", "service_key (triggers key rotation)"},
+		"RolloutService/BatchRunTasks":               {`"runTime": google.protobuf.Timestamp`, "ISO 8601", "The task run should run after run_time."},
+		"InstanceService/ListInstanceDatabase":       {`"instance": bytebase.v1.Instance`},
+	} {
+		text := searchText(t, s, SearchInput{OperationID: operation})
+		for _, want := range wants {
+			require.Contains(t, text, want, operation)
+		}
+	}
+	require.Contains(t, searchText(t, s, SearchInput{Schema: "WorkspaceProfileSetting"}), "Value <= 0 means no limit")
+}
+
+func TestSearchAPIDurationExamplesAreAccepted(t *testing.T) {
+	description, ok := GetTypeDescription("google.protobuf.Duration")
+	require.True(t, ok)
+	examples := regexp.MustCompile(`"[^"]+"`).FindAllString(description, -1)
+	require.NotEmpty(t, examples)
+	for _, example := range examples {
+		require.NoError(t, common.ProtojsonUnmarshaler.Unmarshal([]byte(example), &durationpb.Duration{}), example)
+	}
+}
+
+func TestSearchAPIDescriptionSendsNoRefusalToTheConsole(t *testing.T) {
+	require.Contains(t, searchAPIDescription, "what no MCP session can do")
+	require.NotContains(t, searchAPIDescription, "console")
 }

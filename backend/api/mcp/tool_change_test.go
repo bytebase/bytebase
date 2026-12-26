@@ -1,19 +1,30 @@
 package mcp
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/labstack/echo/v5"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
+	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
 // --- Change tool test infrastructure ---
@@ -1097,4 +1108,315 @@ func TestChangeDescriptionNamesTheMaskPlaceholder(t *testing.T) {
 	require.Contains(t, proposeChangeDescription, masker.DefaultFullMaskSubstitution)
 	require.Contains(t, queryDatabaseDescription, masker.DefaultFullMaskSubstitution,
 		"the read tool refuses the same literal, so it has to teach the same rule")
+}
+
+// --- Rollouts ask first ---
+
+// rolloutAPI is the change API with a rollout service that refuses a request
+// the user has not confirmed, as the handler does.
+type rolloutAPI struct {
+	*changeMock
+	required auth.MCPRollout
+	// fails is the error a confirmed request ends with, if any.
+	fails *connect.Error
+
+	mu    sync.Mutex
+	filed int
+	ran   []auth.MCPConfirmedDecision
+}
+
+func (m *rolloutAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "IssueService/CreateIssue") {
+		m.mu.Lock()
+		m.filed++
+		m.mu.Unlock()
+	}
+	if !strings.Contains(r.URL.Path, "RolloutService/") {
+		m.handler().ServeHTTP(w, r)
+		return
+	}
+	decision, ok := auth.MCPConfirmedDecisionFromContext(r.Context())
+	if !ok {
+		_ = connecthttp.NewErrorWriter().Write(w, r, auth.MCPRolloutConfirmationRequired(&m.required))
+		return
+	}
+	m.mu.Lock()
+	m.ran = append(m.ran, decision)
+	m.mu.Unlock()
+	if m.fails != nil {
+		_ = connecthttp.NewErrorWriter().Write(w, r, m.fails)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"name": "projects/hr-system/plans/2002/rollout"})
+}
+
+func (m *rolloutAPI) decisions() (int, []auth.MCPConfirmedDecision) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.filed, slices.Clone(m.ran)
+}
+
+func newRolloutAPI() *rolloutAPI {
+	return &rolloutAPI{changeMock: newChangeMock(employeeDB()), required: auth.MCPRollout{
+		Title: "Add status column", Environments: []string{"prod"}, DatabaseCount: 1,
+		Databases: []string{"instances/prod-pg/databases/employee_db"}, WithoutBackup: 1, StartsNow: true, Digest: []byte("as shown"),
+	}}
+}
+
+// connectToRolloutServer connects alice, whose client shows no form when user
+// is nil.
+func connectToRolloutServer(t *testing.T, api http.Handler, user *asker) *mcpsdk.ClientSession {
+	t.Helper()
+	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
+	s, err := newServerWithStore(newTestServerStore(), profile, revalidationSecret, api)
+	require.NoError(t, err)
+	s.planCheckPollBudgetOverride = 100 * time.Millisecond
+	e := echo.New()
+	s.RegisterRoutes(e)
+	ts := httptest.NewServer(e)
+	t.Cleanup(ts.Close)
+	var opts *mcpsdk.ClientOptions
+	if user != nil {
+		opts = &mcpsdk.ClientOptions{ElicitationHandler: user.handle}
+	}
+	return connectLegacy(t, ts.URL+mcpResourcePath, mintMCPToken(t, "alice@example.com", "client-A", "ws-test", "mcp:read-write", time.Hour), opts)
+}
+
+func callRolloutTool(t *testing.T, session *mcpsdk.ClientSession, name string, arguments map[string]any) (*mcpsdk.CallToolResult, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	result, err := session.CallTool(ctx, &mcpsdk.CallToolParams{Name: name, Arguments: arguments})
+	require.NoError(t, err)
+	require.NotEmpty(t, result.Content)
+	text, ok := result.Content[0].(*mcpsdk.TextContent)
+	require.True(t, ok)
+	return result, text.Text
+}
+
+var proposeWithRollout = map[string]any{
+	"database": "employee_db", "sql": "ALTER TABLE users ADD COLUMN status TEXT", "title": "Add status column", "createRollout": true,
+}
+
+func TestChange_AsksBeforeItsRolloutRuns(t *testing.T) {
+	api := newRolloutAPI()
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	result, text := callRolloutTool(t, connectToRolloutServer(t, api, user), "propose_database_change", proposeWithRollout)
+	require.False(t, result.IsError, text)
+
+	asked := user.lastParams(t)
+	require.Equal(t, `Roll out plan 2002 of project "hr-system", as alice@example.com?
+Runs on 1 database in environment "prod" now.
+Nobody approved it. This project does not require approval.
+No prior backup on 1 of 1 database.`, asked.Message)
+	require.Equal(t, "Plan: \"Add status column\"\ninstances/prod-pg/databases/employee_db", choiceDescription(t, asked))
+
+	filed, ran := api.decisions()
+	require.Equal(t, 1, filed, "the answer does not file the change again")
+	require.Len(t, ran, 1)
+	require.Equal(t, []byte("as shown"), ran[0].Digest)
+	require.False(t, ran[0].Unasked)
+	require.Contains(t, text, `"rolloutCreated":true`)
+	require.Contains(t, text, "projects/hr-system/issues/3003")
+}
+
+func TestChange_KeepsTheFiledChangeWhenItsRolloutIsNotConfirmed(t *testing.T) {
+	for name, answer := range map[string]*mcpsdk.ElicitResult{
+		"declined":          {Action: "decline"},
+		"cancelled":         {Action: "cancel"},
+		"change it in chat": confirmAnswer(confirmChoiceChange),
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newRolloutAPI()
+			result, text := callRolloutTool(t, connectToRolloutServer(t, api, &asker{answer: answer}), "propose_database_change", proposeWithRollout)
+			require.False(t, result.IsError, text)
+			require.Equal(t, answer.Action == "accept", strings.Contains(text, "Ask them what to change"), text)
+			require.Contains(t, text, `"rolloutCreated":false`)
+			require.Contains(t, text, "NOT_CONFIRMED")
+			require.Contains(t, text, `"nextAction":"AWAIT_USER_REQUEST"`, "nothing points the agent at another way to run it")
+			require.Contains(t, text, "projects/hr-system/issues/3003")
+			filed, ran := api.decisions()
+			require.Equal(t, 1, filed)
+			require.Empty(t, ran)
+		})
+	}
+}
+
+func TestChange_LeavesTheRolloutToAnotherCallAfterTheDatabaseChoice(t *testing.T) {
+	api := newRolloutAPI()
+	api.databases = append(api.databases, makeDatabase("instances/staging-pg/databases/employee_db", "instances/staging-pg", "projects/hr-system", "POSTGRES", "ds-admin-2"))
+	user := &asker{answer: &mcpsdk.ElicitResult{Action: "accept", Content: map[string]any{
+		databaseChoiceField: "instances/staging-pg/databases/employee_db (staging-pg, POSTGRES)",
+	}}}
+	result, text := callRolloutTool(t, connectToRolloutServer(t, api, user), "propose_database_change", proposeWithRollout)
+	require.False(t, result.IsError, text)
+	require.Equal(t, int32(1), user.asked.Load(), "an older client answers one form per call")
+	require.Contains(t, text, "NOT_CONFIRMED")
+	require.Contains(t, text, "administer_workspace")
+	filed, ran := api.decisions()
+	require.Equal(t, 1, filed)
+	require.Empty(t, ran)
+}
+
+func TestRolloutsRunUnaskedInAClientWithoutForms(t *testing.T) {
+	stage := map[string]any{"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []string{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"}}
+	for name, call := range map[string]struct {
+		tool      string
+		arguments map[string]any
+		procedure string
+	}{
+		"propose":    {tool: "propose_database_change", arguments: proposeWithRollout, procedure: v1connect.RolloutServiceCreateRolloutProcedure},
+		"call_api":   {tool: "call_api", arguments: map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": stage}, procedure: v1connect.RolloutServiceBatchRunTasksProcedure},
+		"administer": {tool: "administer_workspace", arguments: map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": stage}, procedure: v1connect.RolloutServiceBatchRunTasksProcedure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newRolloutAPI()
+			result, text := callRolloutTool(t, connectToRolloutServer(t, api, nil), call.tool, call.arguments)
+			require.False(t, result.IsError, text)
+			_, ran := api.decisions()
+			require.Equal(t, []auth.MCPConfirmedDecision{{Procedure: call.procedure, Unasked: true}}, ran)
+		})
+	}
+}
+
+func TestAdministerWorkspaceRunsConfirmedTasks(t *testing.T) {
+	arguments := map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": map[string]any{
+		"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []string{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"},
+	}}
+	api := newRolloutAPI()
+	session := connectToRolloutServer(t, api, &asker{answer: confirmAnswer(confirmChoiceApply)})
+	_, text := callRolloutTool(t, session, "call_api", arguments)
+	require.Contains(t, text, "administer_workspace", "call_api names the tool that can ask")
+	_, ran := api.decisions()
+	require.Empty(t, ran)
+
+	result, text := callRolloutTool(t, session, "administer_workspace", arguments)
+	require.False(t, result.IsError, text)
+	require.Contains(t, text, "Read RolloutService/ListTaskRuns for what started")
+	require.NotContains(t, text, "Started the tasks", "a finished task is skipped, and a scheduled one waits")
+	_, ran = api.decisions()
+	require.Equal(t, []auth.MCPConfirmedDecision{{
+		Procedure: v1connect.RolloutServiceBatchRunTasksProcedure, Resource: "projects/hr-system/plans/2002", Digest: []byte("as shown"),
+	}}, ran)
+
+	declined := newRolloutAPI()
+	_, text = callRolloutTool(t, connectToRolloutServer(t, declined, &asker{answer: &mcpsdk.ElicitResult{Action: "decline"}}), "administer_workspace", arguments)
+	require.Contains(t, text, "nothing ran")
+	_, ran = declined.decisions()
+	require.Empty(t, ran)
+
+	changed := newRolloutAPI()
+	_, text = callRolloutTool(t, connectToRolloutServer(t, changed, &asker{answer: confirmAnswer(confirmChoiceChange)}), "administer_workspace", arguments)
+	require.Contains(t, text, "nothing ran. Ask them what to change")
+	require.NotContains(t, text, "Do not retry")
+	_, ran = changed.decisions()
+	require.Empty(t, ran)
+
+	for code, want := range map[connect.Code]string{
+		connect.CodeInternal:           "may have started some of this, so read the rollout and its task runs before you retry: broken",
+		connect.CodeFailedPrecondition: "nothing ran: broken",
+	} {
+		failing := newRolloutAPI()
+		failing.fails = connect.NewError(code, "broken")
+		result, text = callRolloutTool(t, connectToRolloutServer(t, failing, &asker{answer: confirmAnswer(confirmChoiceApply)}), "administer_workspace", arguments)
+		require.True(t, result.IsError, text)
+		require.Contains(t, text, want)
+	}
+}
+
+func TestRolloutFormStatesWhatRuns(t *testing.T) {
+	alice := withUserEmail(context.Background(), "alice@example.com")
+	at := time.Date(2026, 12, 24, 10, 30, 0, 0, time.UTC)
+	long := strings.Repeat("e", 63)
+	for _, tc := range []struct {
+		name              string
+		plan              string
+		rollout           auth.MCPRollout
+		message           string
+		descriptionStarts string
+	}{
+		{
+			name:    "approved by a person, with backups, scheduled, in two environments",
+			rollout: auth.MCPRollout{Environments: []string{"test", "prod"}, DatabaseCount: 3, ApprovedByPerson: true, ApprovalRequired: true, StartsNow: true, RunTime: &at},
+			message: "Roll out plan 7 of project \"hr\", as alice@example.com?\n" +
+				"Runs on 3 databases in environments \"test\" and \"prod\" at 2026-12-24\n> 10:30 UTC.",
+		},
+		{
+			name:    "a release with no issue where approval is required",
+			rollout: auth.MCPRollout{Environments: []string{"prod"}, DatabaseCount: 2, ApprovalRequired: true, NoIssue: true, WithoutBackup: 2},
+			message: "Create the rollout of plan 7 of project \"hr\", as alice@example.com?\n" +
+				"Lists tasks for 2 databases in environment \"prod\". Nothing runs yet.\n" +
+				"Nobody approved it. This project requires approval.\n" +
+				"No prior backup on 2 of 2 databases.",
+		},
+		{
+			name:    "an issue that no rule asks to approve",
+			rollout: auth.MCPRollout{Environments: []string{"prod"}, DatabaseCount: 1, ApprovalRequired: true, StartsNow: true},
+			message: "Roll out plan 7 of project \"hr\", as alice@example.com?\n" +
+				"Runs on 1 database in environment \"prod\" now.\n" +
+				"Nobody approved it. No approval rule asks for one.",
+		},
+		{
+			name:    "the longest IDs",
+			plan:    "projects/" + strings.Repeat("p", 63) + "/plans/1234567",
+			rollout: auth.MCPRollout{Environments: []string{long}, DatabaseCount: 1000, ApprovalRequired: true, NoIssue: true, WithoutBackup: 1000, StartsNow: true, RunTime: &at},
+			message: "Roll out plan 1234567 of project\n> \"" + strings.Repeat("p", 63) + "\", as alice@example.com?\n" +
+				"1000 databases, 1 environment. Nobody approved it, though required.\n> No prior backup on 1000.",
+			descriptionStarts: "Starts at 2026-12-24 10:30 UTC.\nEnvironment\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.plan == "" {
+				tc.plan = "projects/hr/plans/7"
+			}
+			form, err := rolloutForm(alice, tc.plan, &tc.rollout)
+			require.NoError(t, err)
+			require.Equal(t, tc.message, form.message)
+			require.True(t, strings.HasPrefix(form.description, tc.descriptionStarts), form.description)
+			lines := strings.Split(form.message, "\n")
+			require.LessOrEqual(t, len(lines), 4, form.message)
+			for _, line := range lines {
+				require.LessOrEqual(t, lineColumns(strings.TrimSuffix(line, ", as alice@example.com?")), 70, form.message)
+			}
+			require.LessOrEqual(t, len(strings.Split(form.description, "\n")), 10)
+		})
+	}
+}
+
+func TestRolloutFormSaysAReleaseCanNoLongerBeApproved(t *testing.T) {
+	rollout := auth.MCPRollout{Title: "r1", Environments: []string{"prod"}, ApprovalRequired: true, NoIssue: true}
+	rollout.AddDatabase("instances/prod/databases/hr")
+	form, err := rolloutForm(context.Background(), "projects/hr/plans/7", &rollout)
+	require.NoError(t, err)
+	require.Equal(t, "Once created, no issue can approve this plan.\nPlan: \"r1\"\ninstances/prod/databases/hr", form.description)
+
+	none := auth.MCPRollout{Title: "r1", ApprovalRequired: true, NoIssue: true}
+	form, err = rolloutForm(context.Background(), "projects/hr/plans/7", &none)
+	require.NoError(t, err)
+	require.Contains(t, form.message, "It changes no database yet.")
+}
+
+func TestRolloutFormListsAsManyDatabasesAsFit(t *testing.T) {
+	rollout := auth.MCPRollout{Title: "Add a column", Environments: []string{"prod"}, StartsNow: true, ApprovedByPerson: true}
+	for i := range 40 {
+		rollout.AddDatabase(fmt.Sprintf("instances/prod/databases/db%d", i))
+	}
+	form, err := rolloutForm(context.Background(), "projects/hr/plans/7", &rollout)
+	require.NoError(t, err)
+	rows := strings.Split(form.description, "\n")
+	require.Len(t, rows, 10)
+	require.Equal(t, `Plan: "Add a column"`, rows[0])
+	require.Equal(t, "and 32 more databases", rows[9])
+}
+
+func TestRolloutFormRefusesEnvironmentsItHasNoRoomFor(t *testing.T) {
+	rollout := auth.MCPRollout{Title: "r1", StartsNow: true, DatabaseCount: 40}
+	for i := range 40 {
+		rollout.Environments = append(rollout.Environments, fmt.Sprintf("environment-with-a-long-name-%d", i))
+	}
+	_, err := rolloutForm(context.Background(), "projects/hr/plans/7", &rollout)
+	var refusal *toolError
+	require.ErrorAs(t, err, &refusal)
+	require.Equal(t, "CHANGE_TOO_LONG", refusal.Code)
 }

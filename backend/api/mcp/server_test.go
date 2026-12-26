@@ -654,6 +654,7 @@ func TestInitializeServesInstructions(t *testing.T) {
 			require.Equal(t, row.instructions, session.InitializeResult().Instructions)
 		})
 	}
+	require.Contains(t, askInChatInstructions, "RolloutService/BatchRunTasks", "a rollout runs unasked there too")
 	for _, name := range []string{"query_database", "get_schema", "propose_database_change", "search_api", "call_api"} {
 		require.Contains(t, serverInstructions, name)
 	}

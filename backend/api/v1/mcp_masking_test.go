@@ -119,15 +119,7 @@ func TestMaskedWriteGuardIsWiredIntoTheGate(t *testing.T) {
 
 	notDoors := []string{
 		v1connect.IssueServiceCreateIssueProcedure,
-		v1connect.IssueServiceApproveIssueProcedure,
-		v1connect.IssueServiceRejectIssueProcedure,
-		v1connect.ProjectServiceUpdateProjectProcedure,
-		v1connect.OrgPolicyServiceUpdatePolicyProcedure,
 		v1connect.SettingServiceGetSettingProcedure,
-		v1connect.SettingServiceUpdateSettingProcedure,
-		v1connect.InstanceServiceCreateInstanceProcedure,
-		v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure,
-		v1connect.ProjectServiceSetIamPolicyProcedure,
 	}
 	listed := slices.Clone(notDoors)
 	for _, door := range maskedWriteDoors {

@@ -367,3 +367,70 @@ func waitForSeatWriters(t *testing.T, db *sql.DB, wantSeats int) {
 		return err == nil && seats == wantSeats
 	}, 10*time.Second, 10*time.Millisecond)
 }
+
+// A write under WithoutCommit saves nothing, and still reports what it breaks.
+func TestWithoutCommitOnlyChecks(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, s, _ := testcontainer.NewMetadataDB(t)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO workspace(resource_id) VALUES ('one');
+		INSERT INTO setting(workspace, name, value) VALUES ('one', 'SYSTEM', '{"authSecret": "secret"}');
+		INSERT INTO principal(name, email, password_hash) VALUES ('A', 'a@example.com', ''), ('B', 'b@example.com', '');
+		INSERT INTO instance(resource_id, workspace, metadata) VALUES ('pg', 'one', '{"title": "Old"}');`)
+	require.NoError(t, err)
+	seats := 10
+	s.SetCapacityResolver(true, func(context.Context, *sql.Tx, string, store.CapacityResource) (store.CapacityLimits, error) {
+		return store.CapacityLimits{Seats: seats}, nil
+	})
+	require.NoError(t, setSeatMembers(ctx, s, "one", "users/a@example.com"))
+	_, err = s.CreateGroup(ctx, &store.GroupMessage{Workspace: "one", ID: "team", Title: "Old", Payload: seatGroup()})
+	require.NoError(t, err)
+	user, err := s.GetUserByEmail(ctx, "b@example.com")
+	require.NoError(t, err)
+
+	stored := func() (all string) {
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT
+			(SELECT jsonb_agg(to_jsonb(i) ORDER BY resource_id) FROM instance i)::text ||
+			(SELECT jsonb_agg(to_jsonb(g) ORDER BY id) FROM user_group g)::text ||
+			(SELECT jsonb_agg(to_jsonb(p) ORDER BY email) FROM principal p)::text ||
+			(SELECT jsonb_agg(to_jsonb(p) ORDER BY resource_type, resource, type) FROM policy p)::text`).Scan(&all))
+		return all
+	}
+	before := stored()
+	checking := store.WithoutCommit(ctx)
+	metadata := func(title string) *storepb.Instance {
+		return &storepb.Instance{Title: title, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}}
+	}
+	writes := map[string]func() error{
+		"create an instance": func() error {
+			_, err := s.CreateInstance(checking, &store.InstanceMessage{Workspace: "one", ResourceID: "new", Metadata: metadata("New")})
+			return err
+		},
+		"update an instance": func() error {
+			_, err := s.UpdateInstance(checking, &store.UpdateInstanceMessage{Workspace: "one", ResourceID: new("pg"), Metadata: metadata("New")})
+			return err
+		},
+		"create a group": func() error {
+			_, err := s.CreateGroup(checking, &store.GroupMessage{Workspace: "one", ID: "new", Payload: seatGroup()})
+			return err
+		},
+		"update a group": func() error {
+			_, err := s.UpdateGroup(checking, &store.UpdateGroupMessage{Workspace: "one", ID: "team", Title: new("New")})
+			return err
+		},
+		"delete a group": func() error { return s.DeleteGroup(checking, "one", "team") },
+		"deactivate a user": func() error {
+			_, err := s.DeactivateUser(checking, user, &store.UpdateUserMessage{}, false)
+			return err
+		},
+		"set a policy": func() error { return setSeatMembers(checking, s, "one", "users/a@example.com", "users/b@example.com") },
+	}
+	for name, write := range writes {
+		require.ErrorIs(t, write(), store.ErrNotCommitted, name)
+		require.Equal(t, before, stored(), name)
+	}
+	seats = 1
+	var quota *store.CapacityError
+	require.ErrorAs(t, writes["set a policy"](), &quota)
+}

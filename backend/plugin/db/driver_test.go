@@ -2,6 +2,8 @@ package db
 
 import (
 	"errors"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,4 +59,13 @@ func TestExecuteOptionsLog(t *testing.T) {
 	require.Equal(t, int32(2), entries[9].GetRetryInfo().GetRetryCount())
 	require.Equal(t, int32(3), entries[9].GetRetryInfo().GetMaximumRetries())
 	require.Equal(t, storepb.TaskRunLog_TransactionControl_COMMIT, entries[10].GetTransactionControl().GetType())
+}
+
+func TestTaskRunApplicationName(t *testing.T) {
+	require.Equal(t, "bytebase-taskrun-7-1b52f3a2e1514873", TaskRun{ProjectID: "hr", UID: 7}.ApplicationName())
+	require.NotEqual(t, TaskRun{ProjectID: "hr", UID: 7}.ApplicationName(), TaskRun{ProjectID: "sales", UID: 7}.ApplicationName(),
+		"runs of two projects can share a number")
+
+	longest := TaskRun{ProjectID: strings.Repeat("p", 63), UID: math.MaxInt64}.ApplicationName()
+	require.LessOrEqual(t, len(longest), 63, "PostgreSQL cuts a longer name")
 }

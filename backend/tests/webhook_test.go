@@ -637,6 +637,33 @@ func TestWebhookIntegration(t *testing.T) {
 		requireWebhookCount(t, collector, project.Name, "Approval required", 0)
 	})
 
+	t.Run("IssueApprovalRequested_FiresOnceForAnMCPRoleRequest", func(t *testing.T) {
+		collector.reset()
+		project := ctl.createTestProject(ctx, t, "mcp-role-approval")
+		require.NoError(t, ctl.allowRequestRole(ctx, project.Name))
+		clearWorkspaceApprovalRules(ctx, t, ctl)
+		installWorkspaceApprovalRule(ctx, t, ctl, project, []string{"roles/projectOwner"})
+		addWebhookForEvents(ctx, t, ctl, project, webhookServer.URL, []v1pb.Activity_Type{v1pb.Activity_ISSUE_APPROVAL_REQUESTED})
+		require.NoError(t, ctl.setMCPCapability(ctx, v1pb.MCPSetting_READ_WRITE))
+		session := openMCPSession(ctx, t, ctl, ctl.authInterceptor.token)
+		defer session.Close()
+
+		filed := callAPIOnSession(ctx, t, session, "IssueService/CreateIssue", map[string]any{
+			"parent": project.Name,
+			"issue": map[string]any{
+				"type": "ROLE_GRANT", "title": "a role with an approver",
+				"roleGrant": map[string]any{"role": "roles/projectDeveloper", "user": "users/demo@example.com"},
+			},
+		})
+		require.Equal(t, http.StatusOK, filed.Status, filed.Error)
+		require.Eventually(t, func() bool {
+			return countWebhooksFor(collector, project.Name, "Approval required") == 1
+		}, webhookWaitTimeout, 100*time.Millisecond)
+		require.Never(t, func() bool {
+			return countWebhooksFor(collector, project.Name, "Approval required") > 1
+		}, 2*time.Second, 100*time.Millisecond)
+	})
+
 	t.Run("IssueApprovalRequested_FiresOnceForAnAccessGrant", func(t *testing.T) {
 		collector.reset()
 		project := ctl.createTestProject(ctx, t, "access-grant-approval")

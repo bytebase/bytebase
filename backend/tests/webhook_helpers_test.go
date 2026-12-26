@@ -103,10 +103,10 @@ func requireWebhookCount(t *testing.T, c *webhookCollector, projectName, eventTi
 	require.Equalf(t, n, got, "expected %d %q webhooks on %s, got %d", n, eventTitle, projectName, got)
 }
 
-func countWebhooksFor(c *webhookCollector, projectName, eventTitle string, resources ...string) int {
+func countWebhooksFor(c *webhookCollector, projectName, eventTitle string) int {
 	n := 0
 	for _, req := range c.getRequests() {
-		if matchesEvent(req, projectName, eventTitle, resources...) {
+		if matchesEvent(req, projectName, eventTitle) {
 			n++
 		}
 	}

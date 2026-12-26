@@ -2959,9 +2959,9 @@
           "policy-label": "工作空间策略",
           "title": "MCP 访问已关闭"
         },
-        "full-list": "完整列表",
-        "full-list-all": "全部 {{total}} 项能力",
-        "full-list-some": "{{total}} 项中的 {{count}} 项能力",
+        "full-list": "能力",
+        "full-list-all": "全部 {{total}} 项",
+        "full-list-some": "{{total}} 项中的 {{count}} 项",
         "permission": {
           "label": "权限",
           "read-only": {
@@ -2977,17 +2977,9 @@
           "all": "全部可用项目",
           "none-picked": "至少选择一个",
           "switch": "所有可用项目",
-          "switch-off": "仅限你选择的项目。工作空间设置不受限制。",
+          "switch-off": "仅限你选择的项目。工作空间设置、用户和角色不受限制。",
           "switch-on": "包括你之后可以访问的项目。"
         },
-        "summary": {
-          "changes": "变更与审批",
-          "databases": "数据库访问",
-          "title": "允许的操作",
-          "workspace": "工作空间管理"
-        },
-        "title": "此会话可以",
-        "title-refused": "此会话不可以",
         "undisclosed": {
           "line": {
             "nothing-approved": "尚未批准任何内容，也未建立任何连接"
@@ -3006,7 +2998,7 @@
           }
         },
         "unverified": "Bytebase 无法确认此请求来自 {{clientName}}。如果不是你发起的，请选择“取消”。",
-        "write-caution": "具有写权限的 AI 会话会造成真实变更。在无法请求确认的客户端中，写入查询会直接执行而不询问。请仅在你可控的机器上批准。"
+        "write-caution": "具有写权限的 AI 会话会造成真实变更，包括更改用户、角色和登录设置。在无法请求确认的客户端中，写入查询和部署会直接执行而不询问。请仅在你可控的机器上批准。"
       },
       "title": "将 {{clientName}} 连接到 Bytebase",
       "workspace-label": "工作空间"
@@ -4331,35 +4323,62 @@
         "example": "列出我的 Bytebase 实例中的所有项目"
       },
       "ladder": {
+        "count": "允许 {{allowed}} 项，共 {{total}} 项",
         "disabled": "不允许任何操作；MCP 会话无法连接。",
         "docs-link": "各项能力包含哪些操作",
         "floor": {
-          "text": "更改 MCP 访问策略、创建服务账号密钥、更改用户的密码、邮箱或多因素认证、显示已存储的机密信息、开启 Admin 模式会话、读取或导出审计日志、查看其他用户的查询历史"
+          "text": "更改 MCP 访问策略、登录或更改用户的密码、邮箱或多因素认证、结束你的会话、离开或删除工作空间、开启 Admin 模式会话、使用 AI 对话、更改账单，或在审计日志之外显示已存储的机密信息",
+          "title": "MCP 始终不允许"
         },
-        "heading": "此策略允许",
-        "heading-refused": "此策略不允许",
+        "group": {
+          "changes": "变更与审批",
+          "databases": "数据库访问",
+          "workspace": "工作空间管理"
+        },
+        "heading": "此策略允许的内容",
         "mark": {
           "allowed": "允许",
           "refused": "不允许"
         },
         "row": {
+          "accounts": {
+            "title": "管理服务账号和工作负载身份"
+          },
           "approve": {
             "title": "批准或拒绝工单"
           },
+          "change-policies": {
+            "title": "管理数据库变更策略：审批规则、SQL 审核、部署和环境"
+          },
+          "connected-services": {
+            "title": "管理已连接的服务：AI、聊天应用、邮件和导出"
+          },
+          "custom-roles": {
+            "title": "创建、编辑和删除自定义角色"
+          },
           "data-access": {
             "title": "管理数据访问：访问授权和脱敏豁免"
+          },
+          "data-policies": {
+            "title": "管理数据访问策略：脱敏、查询限制，以及访问和角色申请的审批规则"
+          },
+          "databases": {
+            "title": "管理数据库和数据库分组"
           },
           "export": {
             "title": "导出查询结果"
           },
           "instances": {
-            "title": "添加并同步实例和数据库"
+            "title": "管理实例"
           },
-          "policies": {
-            "title": "更改策略：审批规则、脱敏规则和访问授权设置"
+          "projects": {
+            "title": "管理项目"
           },
           "propose": {
             "title": "提议并部署数据库变更"
+          },
+          "read-audit-log": {
+            "title": "读取审计日志"
           },
           "read-changes": {
             "title": "读取计划、部署、工单和访问授权"
@@ -4368,10 +4387,13 @@
             "title": "读取数据库模式和数据"
           },
           "read-policies": {
-            "title": "读取成员、角色和策略"
+            "title": "读取用户、账号、角色、策略和设置"
           },
           "read-workspace": {
-            "title": "读取项目、实例和数据库"
+            "title": "读取工作空间基本信息：项目、实例和数据库"
+          },
+          "request-access": {
+            "title": "申请访问授权和项目角色"
           },
           "run-statements": {
             "title": "执行 DML 和 DDL 语句"
@@ -4379,13 +4401,19 @@
           "saved-queries": {
             "title": "管理已保存的查询"
           },
-          "workload-identities": {
-            "title": "为 GitOps 创建工作负载身份"
+          "sign-in": {
+            "title": "管理登录：身份提供商、规则和目录同步"
+          },
+          "users": {
+            "title": "管理用户、用户组和角色分配"
+          },
+          "workspace-settings": {
+            "title": "管理工作空间设置"
           }
         },
         "summary": {
-          "read-only": "读取模式、数据、计划、部署、工单、访问授权、项目、实例、数据库、成员、角色和策略；只要请求中含有无法被确认为读取的内容就会被拒绝，也不能导出",
-          "read-write": "读取模式、数据、计划、部署、工单、访问授权、项目、实例、数据库、成员、角色和策略；执行语句、导出、提议并部署变更、批准、管理数据访问和已保存的查询、添加实例、创建工作负载身份和更改策略"
+          "read-only": "读取模式、数据、计划、部署、工单、访问授权、项目、实例、数据库、审计日志、用户、角色、策略和设置；只要请求中含有无法被确认为读取的内容就会被拒绝，也不能导出查询结果",
+          "read-write": "读取只读模式可读取的所有内容；执行语句、导出、提议并部署变更、批准、申请访问权限和项目角色，以及管理数据访问、已保存的查询、实例、数据库、项目、用户、角色、登录、设置和策略"
         },
         "tier": {
           "read": "读取",

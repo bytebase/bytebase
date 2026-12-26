@@ -445,6 +445,8 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 			&v1pb.UpdateIssueRequest{AllowMissing: true, Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: strings.Replace(storedPlan(t, in, "instances/shared/databases/orders"), "projects/allowed", "projects/default-default", 1)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
 		{"an update that creates an issue for a plan on a shared instance", allowed, v1connect.IssueServiceUpdateIssueProcedure,
 			&v1pb.UpdateIssueRequest{AllowMissing: true, Issue: &v1pb.Issue{Name: "projects/allowed/issues/999", Plan: storedPlan(t, in, "instances/shared/databases/orders")}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}, connect.CodePermissionDenied},
+		{"a role request in an excluded project", allowed, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/excluded", Issue: &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}}, connect.CodePermissionDenied},
 		{"an issue naming a plan of an excluded project", allowed, v1connect.IssueServiceCreateIssueProcedure,
 			&v1pb.CreateIssueRequest{Parent: "projects/allowed", Issue: &v1pb.Issue{Plan: strings.Replace(storedPlan(t, in, "instances/solo/databases/orders"), "projects/allowed", "projects/excluded", 1)}}, connect.CodePermissionDenied},
 		{"an update that creates an issue naming a plan of an excluded project", allowed, v1connect.IssueServiceUpdateIssueProcedure,
@@ -494,6 +496,203 @@ func TestMCPProjectLimitCheck(t *testing.T) {
 				require.ErrorContains(t, err, "keeps out of MCP")
 				require.NotContains(t, err.Error(), "excluded", "a refusal does not name the project")
 			}
+		})
+	}
+}
+
+// TestMCPProjectLimitCheckOfAdministration covers what reads stored data to
+// find the projects a request reaches: instances, purges, restores and
+// removed environments.
+func TestMCPProjectLimitCheckOfAdministration(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")
+	in := newMCPProjectLimitFixture(ctx, t)
+	// "traced" holds a database of the allowed project only, and a purge of it
+	// would delete another project's query history. Of the archived projects,
+	// "waits-shared" and "waits-solo" have a task run that waits, "gives" owns
+	// what a purge moves to the default project, and "bots" has an account that
+	// made a saved query in the excluded project.
+	for _, instance := range []string{"traced", "staging"} {
+		_, err := in.store.CreateInstance(ctx, &store.InstanceMessage{
+			ResourceID: instance, Workspace: "default",
+			Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL, DataSources: []*storepb.DataSource{{Id: "admin", Type: storepb.DataSourceType_ADMIN}}},
+		})
+		require.NoError(t, err)
+	}
+	_, err := in.store.GetDB().ExecContext(ctx, `
+    INSERT INTO project (resource_id, workspace, name, deleted) VALUES
+      ('waits-shared', 'default', 'waits-shared', TRUE),
+      ('waits-solo', 'default', 'waits-solo', TRUE),
+      ('gives', 'default', 'gives', TRUE),
+      ('bots', 'default', 'bots', TRUE),
+      ('empty', 'default', 'empty', TRUE);
+    INSERT INTO plan (id, project, creator, name, description) VALUES
+      (1, 'waits-shared', 'agent@example.com', 'p', ''), (1, 'waits-solo', 'agent@example.com', 'p', '');
+    INSERT INTO task (id, project, plan_id, instance, environment, db_name, type) VALUES
+      (1, 'waits-shared', 1, 'shared', 'prod', 'orders', 'DATABASE_MIGRATE'),
+      (1, 'waits-solo', 1, 'solo', 'prod', 'orders', 'DATABASE_MIGRATE'),
+      (2, 'waits-solo', 1, 'shared', 'prod', 'orders', 'DATABASE_MIGRATE');
+    INSERT INTO task_run (id, project, task_id, attempt, status) VALUES
+      (1, 'waits-shared', 1, 0, 'PENDING'),
+      (1, 'waits-solo', 1, 0, 'AVAILABLE'),
+      (2, 'waits-solo', 2, 0, 'DONE');
+    INSERT INTO query_history (creator, project, database, statement, type) VALUES
+      ('agent@example.com', 'excluded', 'instances/traced/databases/moved', 'SELECT 1', 'QUERY');
+    INSERT INTO saved_query (creator, project, name, statement) VALUES
+      ('agent@example.com', 'gives', 'q', 'SELECT 1'),
+      ('bot@bots.service.bytebase.com', 'excluded', 'q', 'SELECT 1');
+    INSERT INTO service_account (name, email, workspace, service_key_hash, project) VALUES
+      ('bot', 'bot@bots.service.bytebase.com', 'default', 'unused', 'bots');
+    INSERT INTO setting (workspace, name, value) VALUES
+      ('default', 'ENVIRONMENT', '{"environments":[{"id":"prod","title":"Prod"},{"id":"qa","title":"QA"},{"id":"dev","title":"Dev"}]}')
+      ON CONFLICT (workspace, name) DO UPDATE SET value = EXCLUDED.value;
+    UPDATE db SET environment = 'prod' WHERE instance = 'shared' AND name = 'payroll';
+    UPDATE db SET environment = 'qa' WHERE instance = 'solo';
+    UPDATE instance SET environment = 'dev' WHERE resource_id = 'staging';`)
+	require.NoError(t, err)
+
+	allowed := &mcpProjectLimit{workspace: "default", projects: []string{"allowed", "waits-shared", "waits-solo", "gives", "bots", "empty"}}
+	withDefault := &mcpProjectLimit{workspace: "default", projects: append([]string{"default-default"}, allowed.projects...)}
+	const refused = connect.CodePermissionDenied
+	environments := func(ids ...string) *v1pb.UpdateSettingRequest {
+		var list []*v1pb.EnvironmentSetting_Environment
+		for _, id := range ids {
+			list = append(list, &v1pb.EnvironmentSetting_Environment{Id: id, Title: id})
+		}
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/ENVIRONMENT", Value: &v1pb.SettingValue{
+			Value: &v1pb.SettingValue_Environment{Environment: &v1pb.EnvironmentSetting{Environments: list}},
+		}}}
+	}
+	updateInstance := func(name string, allowMissing bool) *v1pb.UpdateInstanceRequest {
+		return &v1pb.UpdateInstanceRequest{Instance: &v1pb.Instance{Name: name, Title: "t"}, AllowMissing: allowMissing, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}}}
+	}
+	moveDatabase := func(name, project string) *v1pb.UpdateDatabaseRequest {
+		return &v1pb.UpdateDatabaseRequest{Database: &v1pb.Database{Name: name, Project: project}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"project"}}}
+	}
+	soloPlan := storedPlan(t, in, "instances/solo/databases/orders")
+	issueOf := func(target string) string {
+		return strings.Replace(storedPlan(t, in, target), "/plans/", "/issues/", 1)
+	}
+
+	cases := []struct {
+		name      string
+		limit     *mcpProjectLimit
+		procedure string
+		request   proto.Message
+		want      connect.Code
+	}{
+		{"updating a shared instance", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/shared", false), refused},
+		{"updating an instance that is not shared", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/solo", false), 0},
+		{"updating a workspace instance with the default project left out", allowed, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/solo", false), refused},
+		{"updating a project's own instance", allowed, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("projects/allowed/instances/own", false), 0},
+		{"an update that creates an instance", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/new", true), refused},
+		{"an update that creates a project's instance", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("projects/allowed/instances/new", true), refused},
+		{"allow_missing on an instance that exists", withDefault, v1connect.InstanceServiceUpdateInstanceProcedure, updateInstance("instances/solo", true), 0},
+		{"a batch update with one shared instance", withDefault, v1connect.InstanceServiceBatchUpdateInstancesProcedure,
+			&v1pb.BatchUpdateInstancesRequest{Requests: []*v1pb.UpdateInstanceRequest{updateInstance("instances/solo", false), updateInstance("instances/shared", false)}}, refused},
+		{"a batch update of an instance that is not shared", withDefault, v1connect.InstanceServiceBatchUpdateInstancesProcedure,
+			&v1pb.BatchUpdateInstancesRequest{Requests: []*v1pb.UpdateInstanceRequest{updateInstance("instances/solo", false)}}, 0},
+		{"archiving a shared instance", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/shared"}, refused},
+		{"archiving an instance that is not shared", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/solo"}, 0},
+		{"archiving an instance another project queried", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/traced"}, 0},
+		{"purging an instance another project queried", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/traced", Purge: true}, refused},
+		{"purging an instance with no other project's history", withDefault, v1connect.InstanceServiceDeleteInstanceProcedure, &v1pb.DeleteInstanceRequest{Name: "instances/solo", Purge: true}, 0},
+		{"restoring a shared instance", withDefault, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: "instances/shared"}, refused},
+		{"restoring an instance that is not shared", withDefault, v1connect.InstanceServiceUndeleteInstanceProcedure, &v1pb.UndeleteInstanceRequest{Name: "instances/solo"}, 0},
+		{"removing a shared instance's data source", withDefault, v1connect.InstanceServiceRemoveDataSourceProcedure, &v1pb.RemoveDataSourceRequest{Name: "instances/shared"}, refused},
+		{"removing a data source of an instance that is not shared", withDefault, v1connect.InstanceServiceRemoveDataSourceProcedure, &v1pb.RemoveDataSourceRequest{Name: "instances/solo"}, 0},
+		{"adding a data source", withDefault, v1connect.InstanceServiceAddDataSourceProcedure, &v1pb.AddDataSourceRequest{Name: "instances/solo"}, refused},
+		{"changing a data source", withDefault, v1connect.InstanceServiceUpdateDataSourceProcedure, &v1pb.UpdateDataSourceRequest{Name: "instances/solo"}, refused},
+		{"listing the databases on a shared server", withDefault, v1connect.InstanceServiceListInstanceDatabaseProcedure, &v1pb.ListInstanceDatabaseRequest{Name: "instances/shared"}, refused},
+		{"listing the databases on a server that is not shared", withDefault, v1connect.InstanceServiceListInstanceDatabaseProcedure, &v1pb.ListInstanceDatabaseRequest{Name: "instances/solo"}, 0},
+		{"listing the databases of a connection in the request", withDefault, v1connect.InstanceServiceListInstanceDatabaseProcedure,
+			&v1pb.ListInstanceDatabaseRequest{Name: "instances/solo", Instance: &v1pb.Instance{}}, refused},
+		{"listing Neon branches", withDefault, v1connect.InstanceServiceDiscoverNeonBranchesProcedure, &v1pb.DiscoverNeonBranchesRequest{}, refused},
+		{"importing instances", withDefault, v1connect.InstanceServiceImportInstancesProcedure, &v1pb.ImportInstancesRequest{}, refused},
+		{"preparing the sample instance", withDefault, v1connect.InstanceServicePrepareSampleProjectInstanceProcedure, &v1pb.PrepareSampleProjectInstanceRequest{Parent: "projects/allowed"}, refused},
+
+		{"moving a database to an allowed project", withDefault, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/solo/databases/orders", "projects/default-default"), 0},
+		{"moving a database to a project left out", withDefault, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/solo/databases/orders", "projects/excluded"), refused},
+		{"moving a database to a default project left out", allowed, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/solo/databases/orders", "projects/default-default"), refused},
+		{"taking a database from a project left out", withDefault, v1connect.DatabaseServiceUpdateDatabaseProcedure, moveDatabase("instances/shared/databases/payroll", "projects/allowed"), refused},
+		{"a batch that takes one database from a project left out", withDefault, v1connect.DatabaseServiceBatchUpdateDatabasesProcedure,
+			&v1pb.BatchUpdateDatabasesRequest{Parent: "-", Requests: []*v1pb.UpdateDatabaseRequest{
+				moveDatabase("instances/solo/databases/orders", "projects/allowed"), moveDatabase("instances/shared/databases/payroll", "projects/allowed"),
+			}}, refused},
+		{"a batch within allowed projects", withDefault, v1connect.DatabaseServiceBatchUpdateDatabasesProcedure,
+			&v1pb.BatchUpdateDatabasesRequest{Parent: "-", Requests: []*v1pb.UpdateDatabaseRequest{moveDatabase("instances/solo/databases/orders", "projects/allowed")}}, 0},
+
+		{"archiving a project left out", withDefault, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/excluded"}, refused},
+		{"archiving a project moves nothing", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/gives"}, 0},
+		{"a purge that moves saved queries to a default project left out", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/gives", Purge: true}, refused},
+		{"a purge that moves saved queries to an allowed default project", withDefault, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/gives", Purge: true}, 0},
+		{"a purge that moves databases to a default project left out", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/allowed", Purge: true}, refused},
+		{"a purge that deletes saved queries of a project left out", withDefault, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/bots", Purge: true}, refused},
+		{"a purge of an empty project", allowed, v1connect.ProjectServiceDeleteProjectProcedure, &v1pb.DeleteProjectRequest{Name: "projects/empty", Purge: true}, 0},
+		{"a batch purge that moves saved queries to a default project left out", allowed, v1connect.ProjectServiceBatchDeleteProjectsProcedure,
+			&v1pb.BatchDeleteProjectsRequest{Names: []string{"projects/empty", "projects/gives"}, Purge: true}, refused},
+		{"a batch purge of an empty project", allowed, v1connect.ProjectServiceBatchDeleteProjectsProcedure, &v1pb.BatchDeleteProjectsRequest{Names: []string{"projects/empty"}, Purge: true}, 0},
+		{"restoring a project whose waiting task run is on a shared instance", withDefault, v1connect.ProjectServiceUndeleteProjectProcedure, &v1pb.UndeleteProjectRequest{Name: "projects/waits-shared"}, refused},
+		{"restoring a project whose waiting task run is on an instance that is not shared", withDefault, v1connect.ProjectServiceUndeleteProjectProcedure, &v1pb.UndeleteProjectRequest{Name: "projects/waits-solo"}, 0},
+
+		{"creating a project", allowed, v1connect.ProjectServiceCreateProjectProcedure, &v1pb.CreateProjectRequest{ProjectId: "new", Project: &v1pb.Project{Title: "New"}}, 0},
+		{"a webhook of a project left out", withDefault, v1connect.ProjectServiceAddWebhookProcedure, &v1pb.AddWebhookRequest{Project: "projects/excluded"}, refused},
+		{"a webhook of an allowed project", allowed, v1connect.ProjectServiceAddWebhookProcedure, &v1pb.AddWebhookRequest{Project: "projects/allowed"}, 0},
+		{"changing a webhook of a project left out", withDefault, v1connect.ProjectServiceUpdateWebhookProcedure, &v1pb.UpdateWebhookRequest{Webhook: &v1pb.Webhook{Name: "projects/excluded/webhooks/1"}}, refused},
+		{"removing a webhook of a project left out", withDefault, v1connect.ProjectServiceRemoveWebhookProcedure, &v1pb.RemoveWebhookRequest{Webhook: &v1pb.Webhook{Name: "projects/excluded/webhooks/1"}}, refused},
+		{"testing a webhook of a project left out", withDefault, v1connect.ProjectServiceTestWebhookProcedure, &v1pb.TestWebhookRequest{Project: "projects/excluded", Webhook: &v1pb.Webhook{}}, refused},
+
+		{"the audit log of an allowed project", allowed, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "projects/allowed"}, 0},
+		{"the audit log of a project left out", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "projects/excluded"}, refused},
+		{"the workspace's audit log", withDefault, v1connect.AuditLogServiceSearchAuditLogsProcedure, &v1pb.SearchAuditLogsRequest{Parent: "workspaces/default"}, refused},
+		{"everyone's queries in an allowed project", allowed, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/allowed"}, 0},
+		{"everyone's queries in a project left out", withDefault, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/excluded"}, refused},
+		{"everyone's queries in every project", withDefault, v1connect.QueryHistoryServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
+		{"everyone's queries in every project by the old method", withDefault, v1connect.SQLServiceListQueryHistoriesProcedure, &v1pb.ListQueryHistoriesRequest{Parent: "projects/-"}, refused},
+		{"exporting the workspace's audit log", withDefault, v1connect.AuditLogServiceExportAuditLogsProcedure, &v1pb.ExportAuditLogsRequest{Parent: "workspaces/default"}, refused},
+
+		{"a service account of a project left out", withDefault, v1connect.ServiceAccountServiceGetServiceAccountProcedure, &v1pb.GetServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},
+		{"a workspace service account", allowed, v1connect.ServiceAccountServiceDeleteServiceAccountProcedure, &v1pb.DeleteServiceAccountRequest{Name: "serviceAccounts/ci@service.bytebase.com"}, 0},
+		{"deleting a service account of a project left out", withDefault, v1connect.ServiceAccountServiceDeleteServiceAccountProcedure, &v1pb.DeleteServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},
+		{"restoring a service account of a project left out", withDefault, v1connect.ServiceAccountServiceUndeleteServiceAccountProcedure, &v1pb.UndeleteServiceAccountRequest{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}, refused},
+		{"changing a service account of a project left out", withDefault, v1connect.ServiceAccountServiceUpdateServiceAccountProcedure,
+			&v1pb.UpdateServiceAccountRequest{ServiceAccount: &v1pb.ServiceAccount{Name: "serviceAccounts/ci@excluded.service.bytebase.com"}}, refused},
+		{"creating a service account in a project left out", withDefault, v1connect.ServiceAccountServiceCreateServiceAccountProcedure, &v1pb.CreateServiceAccountRequest{Parent: "projects/excluded"}, refused},
+		{"changing a workload identity of a project left out", withDefault, v1connect.WorkloadIdentityServiceUpdateWorkloadIdentityProcedure,
+			&v1pb.UpdateWorkloadIdentityRequest{WorkloadIdentity: &v1pb.WorkloadIdentity{Name: "workloadIdentities/ci@excluded.workload.bytebase.com"}}, refused},
+		{"deleting a workload identity of a project left out", withDefault, v1connect.WorkloadIdentityServiceDeleteWorkloadIdentityProcedure, &v1pb.DeleteWorkloadIdentityRequest{Name: "workloadIdentities/ci@excluded.workload.bytebase.com"}, refused},
+		{"restoring a workspace workload identity", allowed, v1connect.WorkloadIdentityServiceUndeleteWorkloadIdentityProcedure, &v1pb.UndeleteWorkloadIdentityRequest{Name: "workloadIdentities/ci@workload.bytebase.com"}, 0},
+
+		{"a policy of a project left out", withDefault, v1connect.OrgPolicyServiceDeletePolicyProcedure, &v1pb.DeletePolicyRequest{Name: "projects/excluded/policies/data_query"}, refused},
+		{"a workspace policy", allowed, v1connect.OrgPolicyServiceDeletePolicyProcedure, &v1pb.DeletePolicyRequest{Name: "policies/data_query"}, 0},
+		{"a new policy of a project left out", withDefault, v1connect.OrgPolicyServiceCreatePolicyProcedure, &v1pb.CreatePolicyRequest{Parent: "projects/excluded"}, refused},
+
+		{"removing an environment that holds a database of a project left out", withDefault, v1connect.SettingServiceUpdateSettingProcedure, environments("qa", "dev"), refused},
+		{"removing an environment that holds allowed databases only", withDefault, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "dev"), 0},
+		{"removing an environment of an instance with the default project left out", allowed, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "qa"), refused},
+		{"removing an environment of an instance with the default project allowed", withDefault, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "qa"), 0},
+		{"adding an environment", allowed, v1connect.SettingServiceUpdateSettingProcedure, environments("prod", "qa", "dev", "new"), 0},
+
+		{"activity on a shared server", withDefault, v1connect.RolloutServiceGetTaskRunSessionProcedure, &v1pb.GetTaskRunSessionRequest{Parent: soloPlan + "/rollout/stages/prod/tasks/1/taskRuns/1"}, refused},
+		{"activity on a server that is not shared", withDefault, v1connect.RolloutServiceGetTaskRunSessionProcedure, &v1pb.GetTaskRunSessionRequest{Parent: soloPlan + "/rollout/stages/prod/tasks/2/taskRuns/1"}, 0},
+		{"activity of a task the plan does not hold", withDefault, v1connect.RolloutServiceGetTaskRunSessionProcedure, &v1pb.GetTaskRunSessionRequest{Parent: soloPlan + "/rollout/stages/prod/tasks/77/taskRuns/1"}, connect.CodeNotFound},
+		{"retrying the approval of a change on a shared instance", allowed, v1connect.IssueServiceRetryIssueApprovalProcedure, &v1pb.RetryIssueApprovalRequest{Name: issueOf("instances/shared/databases/orders")}, refused},
+		{"retrying the approval of a change on an instance that is not shared", allowed, v1connect.IssueServiceRetryIssueApprovalProcedure, &v1pb.RetryIssueApprovalRequest{Name: issueOf("instances/solo/databases/orders")}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := in.check(ctx, tc.limit, tc.procedure, tc.request)
+			if tc.want == 0 {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Equal(t, tc.want, connect.CodeOf(err), err.Error())
+			if tc.want == refused {
+				require.ErrorContains(t, err, "keeps out of MCP")
+			}
+			require.NotContains(t, err.Error(), "projects/excluded", "a refusal does not name the project")
 		})
 	}
 }

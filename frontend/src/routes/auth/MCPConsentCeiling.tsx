@@ -1,20 +1,14 @@
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ChoiceCard } from "@/components/instance/ChoiceCard";
 import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
-import type { MCPCapabilityCategory } from "@/components/mcp/mcpCapabilityRows";
 import {
-  isRowServed,
   MCP_CAPABILITY_ROWS,
   servedRows,
 } from "@/components/mcp/mcpCapabilityRows";
 import type { MCPServingMode } from "@/components/mcp/mcpPolicy";
 import { RadioGroup } from "@/components/ui/radio-group";
-import { cn } from "@/lib/utils";
 import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
 import {
-  MCP_CONSENT_FACT_CLASS,
-  MCP_CONSENT_FACT_COLUMN_CLASS,
   MCP_CONSENT_FOOTER_LINE_CLASS,
   MCPConsentFold,
 } from "./MCPConsentCard";
@@ -29,11 +23,6 @@ export const consentPermissionMode = (
   scope === "mcp:read-write"
     ? MCPSetting_Capability.READ_WRITE
     : MCPSetting_Capability.READ_ONLY;
-
-const permissionTitle = (t: TFunction, mode: MCPServingMode) =>
-  mode === MCPSetting_Capability.READ_WRITE
-    ? t("oauth2.consent.mcp.permission.read-write.title")
-    : t("oauth2.consent.mcp.permission.read-only.title");
 
 const SECTION_HEADING_CLASS = "text-base font-semibold text-main";
 const PERMISSION_HEADING_ID = "oauth2-consent-permission";
@@ -88,77 +77,6 @@ export function MCPConsentPermission({
   );
 }
 
-/** The summary's rows, by the plan's plain names (D12). */
-const summaryGroups = (
-  t: TFunction
-): readonly {
-  readonly label: string;
-  readonly categories: readonly MCPCapabilityCategory[];
-}[] => [
-  {
-    label: t("oauth2.consent.mcp.summary.databases"),
-    categories: ["databases"],
-  },
-  { label: t("oauth2.consent.mcp.summary.changes"), categories: ["changes"] },
-  {
-    label: t("oauth2.consent.mcp.summary.workspace"),
-    categories: ["workspace", "policies"],
-  },
-];
-
-const servesWritesIn = (
-  mode: MCPServingMode,
-  categories: readonly MCPCapabilityCategory[]
-) =>
-  MCP_CAPABILITY_ROWS.some(
-    (row) =>
-      row.tier === "write" &&
-      categories.includes(row.category) &&
-      isRowServed(mode, row)
-  );
-
-/** What the chosen permission allows, one row per category. */
-export function MCPConsentSummary({ mode }: { readonly mode: MCPServingMode }) {
-  const { t } = useTranslation();
-  return (
-    <section
-      data-testid="oauth2-consent-summary"
-      className="flex flex-col gap-2"
-    >
-      <h2 className={SECTION_HEADING_CLASS}>
-        {t("oauth2.consent.mcp.summary.title")}
-      </h2>
-      <dl className="flex flex-col gap-1.5 text-sm">
-        {summaryGroups(t).map((group) => (
-          <div
-            key={group.label}
-            className={cn("flex flex-col sm:flex-row", MCP_CONSENT_FACT_CLASS)}
-          >
-            <dt
-              className={cn(
-                "font-medium text-main",
-                MCP_CONSENT_FACT_COLUMN_CLASS
-              )}
-            >
-              {group.label}
-            </dt>
-            <dd className="text-control">
-              <MCPConsentWords>
-                {permissionTitle(
-                  t,
-                  servesWritesIn(mode, group.categories)
-                    ? MCPSetting_Capability.READ_WRITE
-                    : MCPSetting_Capability.READ_ONLY
-                )}
-              </MCPConsentWords>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
 /** Every capability row, folded behind its count (D12). */
 export function MCPConsentFullList({
   mode,
@@ -179,13 +97,7 @@ export function MCPConsentFullList({
         </MCPConsentWords>
       }
     >
-      <MCPCapabilityList
-        mode={mode}
-        allowedHeading={t("oauth2.consent.mcp.title")}
-        refusedHeading={t("oauth2.consent.mcp.title-refused")}
-        headingLevel={3}
-        compact
-      />
+      <MCPCapabilityList mode={mode} headingLevel={3} compact />
     </MCPConsentFold>
   );
 }

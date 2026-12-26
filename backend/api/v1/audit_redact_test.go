@@ -182,6 +182,15 @@ func TestAuditRowKeepsItsSubstance(t *testing.T) {
 			want:     []string{"next-page-token"},
 		},
 		{
+			name: "query history list retains page token and drops the statements",
+			value: &v1pb.ListQueryHistoriesResponse{
+				QueryHistories: []*v1pb.QueryHistory{{Name: secretSentinel, Statement: secretSentinel}},
+				NextPageToken:  "next-page-token",
+			},
+			response: true,
+			want:     []string{"next-page-token"},
+		},
+		{
 			// INPUT_ONLY on the password, OUTPUT_ONLY only on its container, so
 			// clients are meant to send it. Which role was written is the point
 			// of the row; redactInstance used to pass the password with it.

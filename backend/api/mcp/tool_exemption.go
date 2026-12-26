@@ -87,7 +87,11 @@ func (s *Server) registerMaskingExemptionTools() {
 	}, s.handleRevokeMaskingExemption)
 }
 
-type exemptionWrite struct{ policy string }
+type exemptionWrite struct {
+	policy string
+	// body is the whole update, once the tool has built it.
+	body map[string]any
+}
 
 func (*exemptionWrite) confirmedProcedure() string {
 	return v1connect.OrgPolicyServiceUpdatePolicyProcedure
@@ -96,6 +100,9 @@ func (w *exemptionWrite) confirmedResource() string { return w.policy }
 func (w *exemptionWrite) confirmedRequest() proto.Message {
 	return &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: w.policy}}
 }
+
+func (w *exemptionWrite) requestToCheck() any { return w.body }
+
 func (*exemptionWrite) requiredFeature() v1pb.PlanFeature {
 	return v1pb.PlanFeature_FEATURE_DATA_MASKING
 }
@@ -362,12 +369,12 @@ func removeExemptionMember(exemptions []rawExemption, member, condition string) 
 }
 
 func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolRequest, write *exemptionWrite, read, written []rawExemption, message string, choice confirmChoice, unasked unaskedWrite, output *MaskingExemptionOutput, notDone, done, toChange string) (*mcp.CallToolResult, any, error) {
-	body := map[string]any{
+	write.body = map[string]any{
 		"policy":       map[string]any{"name": write.policy, "type": "MASKING_EXEMPTION", "maskingExemptionPolicy": map[string]any{"exemptions": written}},
 		"updateMask":   "maskingExemptionPolicy",
 		"allowMissing": true,
 	}
-	encoded, err := json.Marshal(map[string]any{"read": read, "write": body})
+	encoded, err := json.Marshal(map[string]any{"read": read, "write": write.body})
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil
 	}
@@ -390,8 +397,8 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolReq
 			Suggestion: "call the tool again to ask the user about the exemptions as they are now",
 		}), nil, nil
 	}
-	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy})
-	resp, err := s.apiRequest(confirmedCtx, write.confirmedProcedure(), body)
+	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy, Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}})
+	resp, err := s.apiRequest(confirmedCtx, write.confirmedProcedure(), write.body)
 	if err != nil {
 		return formatToolError(errors.Wrapf(err, "failed to update %s", write.policy)), nil, nil
 	}

@@ -61,15 +61,15 @@ func permissionDeniedError(ctx context.Context, err error) *connect.Error {
 
 // withSetHandlerReached registers a callback the ACL interceptor uses to report
 // that it admitted the request to its handler.
-func withSetHandlerReached(ctx context.Context, setHandlerReached func()) context.Context {
+func withSetHandlerReached(ctx context.Context, setHandlerReached func(bool)) context.Context {
 	return context.WithValue(ctx, handlerReachedKey, setHandlerReached)
 }
 
-// setHandlerReached reports that the current request passed every interceptor
+// setHandlerReached reports whether the current request passed every interceptor
 // check and is about to run its handler. The audit interceptor stores a row
 // only for such a call.
-func setHandlerReached(ctx context.Context) {
-	if setter, ok := ctx.Value(handlerReachedKey).(func()); ok {
-		setter()
+func setHandlerReached(ctx context.Context, reached bool) {
+	if setter, ok := ctx.Value(handlerReachedKey).(func(bool)); ok {
+		setter(reached)
 	}
 }

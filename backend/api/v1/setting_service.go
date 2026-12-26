@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"regexp"
@@ -73,9 +72,12 @@ func (s *SettingService) ListSettings(ctx context.Context, _ *v1pb.ListSettingsR
 		if s.isSettingDisallowed(setting.Name) {
 			continue
 		}
-		settingMessage, err := convertToSettingMessage(setting)
+		if mcpSession(ctx) && !auth.MCPCanReadSetting(convertStoreSettingNameToV1(setting.Name)) {
+			continue
+		}
+		settingMessage, err := settingForCaller(ctx, setting)
 		if err != nil {
-			return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
+			return nil, err
 		}
 		response.Settings = append(response.Settings, settingMessage)
 	}
@@ -120,22 +122,114 @@ func (s *SettingService) GetSetting(ctx context.Context, request *v1pb.GetSettin
 	if setting == nil {
 		return nil, connect.Errorf(connect.CodeNotFound, "setting %s not found", settingName)
 	}
-	// Only return whitelisted setting.
-	settingMessage, err := convertToSettingMessage(setting)
+	settingMessage, err := settingForCaller(ctx, setting)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
-	}
-	if mcpSession(ctx) {
-		stripMaskingSalts(settingMessage)
+		return nil, err
 	}
 	return settingMessage, nil
 }
 
+// settingForCaller returns setting as the API shows it to the caller.
+func settingForCaller(ctx context.Context, setting *store.SettingMessage) (*v1pb.Setting, error) {
+	message, err := convertToSettingMessage(setting)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err).WithCause(err)
+	}
+	if mcpSession(ctx) {
+		stripMaskingSalts(message)
+	}
+	return message, nil
+}
+
+// mergeSemanticTypes returns the semantic types sent as they are saved over
+// stored. An algorithm that is stored as sent is not checked, so types from
+// before v1.1 do not block an unrelated edit or a Terraform round trip.
+func mergeSemanticTypes(stored *storepb.SemanticTypeSetting, sent *v1pb.SemanticTypeSetting, keepSalts bool) (*storepb.SemanticTypeSetting, error) {
+	next := masker.SemanticTypeSettingFromV1(sent)
+	if next == nil {
+		next = &storepb.SemanticTypeSetting{}
+	}
+	if keepSalts {
+		keepMaskingSalts(stored.GetTypes(), next.GetTypes())
+	}
+	storedAlgorithms := map[string]*storepb.Algorithm{}
+	for _, tp := range stored.GetTypes() {
+		storedAlgorithms[tp.GetId()] = tp.GetAlgorithm()
+	}
+	idMap := make(map[string]bool)
+	for _, tp := range next.Types {
+		// An empty id marks an untagged column, so no semantic type may claim it.
+		if tp.Id == "" {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id cannot be empty: %s", tp.Title)
+		}
+		if tp.Title == "" {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "category title cannot be empty: %s", tp.Id)
+		}
+		if masker.IsBuiltinSemanticTypeID(tp.Id) {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id %q is reserved for built-in semantic types", tp.Id)
+		}
+		if idMap[tp.Id] {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "duplicate semantic type id: %s", tp.Id)
+		}
+		if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
+			tp.Algorithm = nil
+		}
+		if tp.GetAlgorithm() != nil {
+			if prevAlg, existed := storedAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
+				if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
+					return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+				}
+			}
+		}
+		idMap[tp.Id] = true
+	}
+	return next, nil
+}
+
+// keepMaskingSalts gives each MD5 algorithm sent without a salt the stored one,
+// since an MCP session reads the setting without salts.
+func keepMaskingSalts(stored, sent []*storepb.SemanticTypeSetting_SemanticType) {
+	salts := map[string]string{}
+	for _, semanticType := range stored {
+		salts[semanticType.GetId()] = semanticType.GetAlgorithm().GetMd5Mask().GetSalt()
+	}
+	for _, semanticType := range sent {
+		if md5 := semanticType.GetAlgorithm().GetMd5Mask(); md5 != nil && md5.Salt == "" {
+			md5.Salt = salts[semanticType.GetId()]
+		}
+	}
+}
+
+// settingAsConfirmed refuses a confirmed change once current is no longer the
+// setting the user was shown, in the fields paths name, or whole without paths.
+// The approval rules have a tool of their own, which
+// identifies them without the setting around them.
+func settingAsConfirmed(ctx context.Context, name storepb.SettingName, current proto.Message, existed bool, paths []string) error {
+	shown := &v1pb.Setting{Name: common.SettingNamePrefix + convertStoreSettingNameToV1(name).String()}
+	if existed {
+		var err error
+		if shown, err = settingForCaller(ctx, &store.SettingMessage{Name: name, Value: current}); err != nil {
+			return err
+		}
+	}
+	var value proto.Message = onlySettingFields(shown, paths)
+	if name == storepb.SettingName_WORKSPACE_APPROVAL {
+		value = shown.GetValue().GetWorkspaceApproval()
+		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok && confirmed.Digest == nil {
+			return errStoredChangedSinceAsked()
+		}
+	}
+	if !storedAsConfirmed(ctx, value) {
+		return errStoredChangedSinceAsked()
+	}
+	return nil
+}
+
 // stripMaskingSalts blanks the MD5 salt of every semantic type in the setting.
 // The salt keeps MD5-masked values from being enumerated offline, so an MCP
-// session never receives it. The console still does: its semantic-type editor
-// writes the whole setting back, and the read stays as it is until updates carry
-// the stored salt forward (BOT-78).
+// session never receives it, and keepMaskingSalts restores it on a write. The
+// console still does: its semantic-type editor writes the whole setting back
+// (BOT-78).
 func stripMaskingSalts(setting *v1pb.Setting) {
 	for _, semanticType := range setting.GetValue().GetSemanticType().GetTypes() {
 		if md5 := semanticType.GetAlgorithm().GetMd5Mask(); md5 != nil {
@@ -169,16 +263,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "feature %s is unavailable in current mode", settingName)
 	}
 
-	var perm permission.Permission
-	switch storeSettingName {
-	case storepb.SettingName_ENVIRONMENT:
-		perm = permission.EnvironmentSettingsSet
-	case storepb.SettingName_WORKSPACE_PROFILE:
-		perm = permission.WorkspaceProfileSettingsSet
-	default:
-		perm = permission.SettingsSet
-	}
-	if err := s.checkSettingPermission(ctx, perm); err != nil {
+	if err := s.checkSettingPermission(ctx, settingUpdatePermission(storeSettingName)); err != nil {
 		return nil, err
 	}
 
@@ -192,19 +277,12 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 		return nil, connect.Errorf(connect.CodeNotFound, "setting %s not found", settingName)
 	}
 	// audit log.
-	if setServiceData, ok := getSetServiceDataFromContext(ctx); ok && existedSetting != nil {
-		v1pbSetting, err := convertToSettingMessage(existedSetting)
-		if err != nil {
-			slog.Warn("audit: failed to convert to v1.Setting", log.BBError(err))
-		}
-		p, err := anypb.New(v1pbSetting)
-		if err != nil {
-			slog.Warn("audit: failed to convert to anypb.Any", log.BBError(err))
-		}
-		setServiceData(p)
+	if existedSetting != nil {
+		auditSettingBefore(ctx, existedSetting)
 	}
 
 	var storeSettingValue proto.Message
+	var mergeStored func(current proto.Message) (proto.Message, error)
 	var resetClassification bool
 	var classificationConfigID string
 
@@ -242,10 +320,6 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 					Description: rule.Template.Description,
 				},
 			})
-		}
-		// The MCP gate has checked that the confirmation names this procedure and setting.
-		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok {
-			return s.replaceConfirmedApprovalRules(ctx, workspaceID, payload, confirmed.Digest)
 		}
 		storeSettingValue = payload
 	case storepb.SettingName_APP_IM:
@@ -291,48 +365,17 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 		resetClassification = true
 		storeSettingValue = payload
 	case storepb.SettingName_SEMANTIC_TYPES:
-		storeSemanticTypeSetting := masker.SemanticTypeSettingFromV1(request.Setting.Value.GetSemanticType())
-		if storeSemanticTypeSetting == nil {
-			storeSemanticTypeSetting = &storepb.SemanticTypeSetting{}
+		// A save merges again, onto the locked row.
+		mergeStored = func(current proto.Message) (proto.Message, error) {
+			return mergeSemanticTypes(messageAs[*storepb.SemanticTypeSetting](current), request.Setting.Value.GetSemanticType(), mcpSession(ctx))
 		}
-		existingAlgorithms := make(map[string]*storepb.Algorithm)
+		stored := &storepb.SemanticTypeSetting{}
 		if existedSetting != nil {
-			if existing, ok := existedSetting.Value.(*storepb.SemanticTypeSetting); ok {
-				for _, tp := range existing.GetTypes() {
-					existingAlgorithms[tp.GetId()] = tp.GetAlgorithm()
-				}
-			}
+			stored = messageAs[*storepb.SemanticTypeSetting](existedSetting.Value)
 		}
-		idMap := make(map[string]bool)
-		for _, tp := range storeSemanticTypeSetting.Types {
-			// An empty id marks an untagged column, so no semantic type may claim it.
-			if tp.Id == "" {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id cannot be empty: %s", tp.Title)
-			}
-			if tp.Title == "" {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "category title cannot be empty: %s", tp.Id)
-			}
-			if masker.IsBuiltinSemanticTypeID(tp.Id) {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "semantic type id %q is reserved for built-in semantic types", tp.Id)
-			}
-			if idMap[tp.Id] {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "duplicate semantic type id: %s", tp.Id)
-			}
-			if tp.Algorithm != nil && tp.Algorithm.GetMask() == nil {
-				tp.Algorithm = nil
-			}
-			if tp.GetAlgorithm() != nil {
-				// Skip strict validation when an existing stored algorithm is unchanged so
-				// pre-v1.1 types do not block unrelated edits or Terraform round-trips.
-				if prevAlg, existed := existingAlgorithms[tp.Id]; !existed || !proto.Equal(prevAlg, tp.Algorithm) {
-					if err := masker.ValidateAlgorithm(tp.GetAlgorithm()); err != nil {
-						return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-					}
-				}
-			}
-			idMap[tp.Id] = true
+		if storeSettingValue, err = mergeStored(stored); err != nil {
+			return nil, err
 		}
-		storeSettingValue = storeSemanticTypeSetting
 	case storepb.SettingName_AI:
 		return s.updateAISetting(ctx, request, workspaceID)
 	case storepb.SettingName_EXPORT:
@@ -342,37 +385,7 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 			return nil, serr
 		}
 
-		environmentSetting := convertEnvironmentSetting(request.Setting.Value.GetEnvironment())
-		oldEnvironmentSetting, err := s.store.GetEnvironment(ctx, workspaceID)
-		if err != nil {
-			return nil, connect.Errorf(connect.CodeInternal, "failed to get old environment setting with error: %v", err)
-		}
-		newEnvIDMap := map[string]bool{}
-		for _, env := range environmentSetting.Environments {
-			newEnvIDMap[env.Id] = true
-		}
-		for _, env := range oldEnvironmentSetting.Environments {
-			if !newEnvIDMap[env.Id] {
-				// deleted
-				emptyStr := ""
-				if _, err := s.store.UpdateInstance(ctx, &store.UpdateInstanceMessage{
-					EnvironmentID:       &emptyStr,
-					FindByEnvironmentID: &env.Id,
-					Workspace:           common.GetWorkspaceIDFromContext(ctx),
-				}); err != nil {
-					return nil, connect.Errorf(connect.CodeInternal, "failed to unset environment %v for instances: %v", env.Id, err).WithCause(err)
-				}
-				if err := s.store.BatchUpdateDatabases(ctx, nil, &store.BatchUpdateDatabases{
-					Workspace:           common.GetWorkspaceIDFromContext(ctx),
-					EnvironmentID:       &emptyStr,
-					FindByEnvironmentID: &env.Id,
-				}); err != nil {
-					return nil, connect.Errorf(connect.CodeInternal, "failed to unset environment %v for databases: %v", env.Id, err).WithCause(err)
-				}
-			}
-		}
-
-		storeSettingValue = environmentSetting
+		storeSettingValue = convertEnvironmentSetting(request.Setting.Value.GetEnvironment())
 	case storepb.SettingName_EMAIL:
 		if s.profile.SaaS {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "email setting cannot be changed in SaaS mode")
@@ -385,41 +398,19 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 			return nil, connect.NewError(connect.CodeInvalidArgument, "email setting is required")
 		}
 
-		oldEmailSetting := &storepb.EmailSetting{}
+		stored := &storepb.EmailSetting{}
 		if existing, err := s.store.GetSetting(ctx, workspaceID, storepb.SettingName_EMAIL); err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to get email setting: %v", err)
 		} else if existing != nil {
-			oldEmailSetting = proto.CloneOf(existing.Value.(*storepb.EmailSetting))
+			stored = messageAs[*storepb.EmailSetting](existing.Value)
 		}
-
-		for _, path := range request.UpdateMask.Paths {
-			switch path {
-			case "value.email.from":
-				oldEmailSetting.From = payload.From
-			case "value.email.from_name":
-				oldEmailSetting.FromName = payload.FromName
-			case "value.email.type":
-				oldEmailSetting.Type = payload.Type
-			case "value.email.smtp":
-				newSMTP := payload.GetSmtp()
-				if newSMTP == nil {
-					return nil, connect.NewError(connect.CodeInvalidArgument, "smtp config is required when updating smtp")
-				}
-				if err := fillStoredSMTPPassword(newSMTP, oldEmailSetting.GetSmtp()); err != nil {
-					return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-				}
-				oldEmailSetting.Config = &storepb.EmailSetting_Smtp{Smtp: newSMTP}
-			default:
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
-			}
+		// A save merges again, onto the locked row.
+		mergeStored = func(current proto.Message) (proto.Message, error) {
+			return mergeEmailSetting(messageAs[*storepb.EmailSetting](current), payload, request.UpdateMask.Paths)
 		}
-
-		// Validate the final state.
-		if err := validateEmailSetting(oldEmailSetting); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		if storeSettingValue, err = mergeStored(stored); err != nil {
+			return nil, err
 		}
-
-		storeSettingValue = oldEmailSetting
 	default:
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "unsupported setting %v", storeSettingName)
 	}
@@ -431,12 +422,34 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 		}, nil
 	}
 
-	setting, err := s.store.UpsertSetting(ctx, &store.SettingMessage{
-		Name:      storeSettingName,
-		Workspace: workspaceID,
-		Value:     storeSettingValue,
-	})
+	// The other settings here are replaced whole.
+	var confirmedPaths []string
+	if storeSettingName == storepb.SettingName_EMAIL {
+		confirmedPaths = request.GetUpdateMask().GetPaths()
+	}
+	next := func(current proto.Message, existed bool) (proto.Message, error) {
+		if err := settingAsConfirmed(ctx, storeSettingName, current, existed, confirmedPaths); err != nil {
+			return nil, err
+		}
+		if existed {
+			auditSettingBefore(ctx, &store.SettingMessage{Name: storeSettingName, Workspace: workspaceID, Value: current})
+		}
+		if mergeStored != nil {
+			return mergeStored(current)
+		}
+		return storeSettingValue, nil
+	}
+	var setting *store.SettingMessage
+	if storeSettingName == storepb.SettingName_ENVIRONMENT {
+		setting, err = s.store.UpsertEnvironmentSetting(ctx, workspaceID, next)
+	} else {
+		setting, err = s.store.UpsertSettingAtomic(ctx, workspaceID, storeSettingName, next, nil)
+	}
 	if err != nil {
+		var connectErr *connect.Error
+		if errors.As(err, &connectErr) {
+			return nil, connectErr
+		}
 		return nil, connect.Errorf(connect.CodeInternal, "failed to set setting: %v", err)
 	}
 
@@ -462,12 +475,61 @@ func (s *SettingService) UpdateSetting(ctx context.Context, request *v1pb.Update
 		}
 	}
 
-	settingMessage, err := convertToSettingMessage(setting)
+	settingMessage, err := settingForCaller(ctx, setting)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
+		return nil, err
 	}
 
 	return settingMessage, nil
+}
+
+// auditSettingBefore gives the audit log the value a save replaces. The save
+// calls it again with the row it locked.
+func auditSettingBefore(ctx context.Context, before *store.SettingMessage) {
+	setServiceData, ok := getSetServiceDataFromContext(ctx)
+	if !ok {
+		return
+	}
+	v1pbSetting, err := convertToSettingMessage(before)
+	if err != nil {
+		slog.Warn("audit: failed to convert to v1.Setting", log.BBError(err))
+	}
+	p, err := anypb.New(v1pbSetting)
+	if err != nil {
+		slog.Warn("audit: failed to convert to anypb.Any", log.BBError(err))
+	}
+	setServiceData(p)
+}
+
+// mergeEmailSetting applies the update mask to a copy of stored and validates
+// the result.
+func mergeEmailSetting(stored, payload *storepb.EmailSetting, paths []string) (*storepb.EmailSetting, error) {
+	merged := proto.CloneOf(stored)
+	for _, path := range paths {
+		switch path {
+		case "value.email.from":
+			merged.From = payload.From
+		case "value.email.from_name":
+			merged.FromName = payload.FromName
+		case "value.email.type":
+			merged.Type = payload.Type
+		case "value.email.smtp":
+			smtp := proto.CloneOf(payload.GetSmtp())
+			if smtp == nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, "smtp config is required when updating smtp")
+			}
+			if err := fillStoredSMTPPassword(smtp, stored.GetSmtp()); err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+			}
+			merged.Config = &storepb.EmailSetting_Smtp{Smtp: smtp}
+		default:
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %v", path)
+		}
+	}
+	if err := validateEmailSetting(merged); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	return merged, nil
 }
 
 // updateAISetting merges the update mask onto the locked AI setting row, so a
@@ -507,6 +569,9 @@ func (s *SettingService) updateAISetting(ctx context.Context, request *v1pb.Upda
 		// A setting that did not exist has no before-image.
 		if existed {
 			lockedBefore = stored
+		}
+		if err := settingAsConfirmed(ctx, storepb.SettingName_AI, stored, existed, paths); err != nil {
+			return nil, err
 		}
 		return mergeAISetting(stored, payload, paths)
 	}, nil)
@@ -634,6 +699,9 @@ func (s *SettingService) updateExportSetting(ctx context.Context, request *v1pb.
 		if existed {
 			lockedBefore = stored
 		}
+		if err := settingAsConfirmed(ctx, storepb.SettingName_EXPORT, stored, existed, paths); err != nil {
+			return nil, err
+		}
 		return mergeExportSetting(stored, payload, paths)
 	}, nil)
 
@@ -744,6 +812,9 @@ func (s *SettingService) updateAppIMSetting(ctx context.Context, request *v1pb.U
 		// The audit before-image is the row this merge actually ran against,
 		// not the possibly stale pre-lock snapshot captured by UpdateSetting.
 		lockedBefore = proto.CloneOf(stored)
+		if err := settingAsConfirmed(ctx, storepb.SettingName_APP_IM, stored, true, nil); err != nil {
+			return nil, err
+		}
 		return mergeAppIMSetting(stored, payload, request.UpdateMask.Paths)
 	}
 
@@ -825,6 +896,10 @@ func preflightAppIMPaths(ctx context.Context, payload *storepb.AppIMSetting, pat
 		incoming := findIMSetting(payload.GetSettings(), imType)
 		if incoming == nil || incoming.GetPayload() == nil {
 			// A masked provider the payload omits is a removal.
+			continue
+		}
+		if checkingOnly(ctx) {
+			// Validating the credentials contacts the provider.
 			continue
 		}
 		if err := validateIMSetting(ctx, incoming, user); err != nil {
@@ -923,6 +998,9 @@ func (s *SettingService) updateWorkspaceProfileSetting(ctx context.Context, requ
 		// The audit before-image is the row this merge actually ran against,
 		// not the possibly stale pre-lock snapshot captured by UpdateSetting.
 		lockedBefore = proto.CloneOf(oldSetting)
+		if err := settingAsConfirmed(ctx, storepb.SettingName_WORKSPACE_PROFILE, oldSetting, true, request.UpdateMask.Paths); err != nil {
+			return nil, err
+		}
 		if err := mergeWorkspaceProfilePaths(request, payload, oldSetting); err != nil {
 			return nil, err
 		}
@@ -1156,6 +1234,11 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.PasswordRestriction != nil && payload.PasswordRestriction.MinLength < 8 {
 				return connect.NewError(connect.CodeInvalidArgument, "invalid password minimum length: must be at least 8")
 			}
+		case "value.workspace_profile.sql_result_size":
+			// Results are held in the memory of a replica that workspaces share.
+			if s.profile.SaaS {
+				return connect.NewError(connect.CodeInvalidArgument, "the sql_result_size cannot be changed in SaaS mode")
+			}
 		case "value.workspace_profile.task_run_log_retention_days":
 			// Bytebase Cloud uses one period for every workspace.
 			if s.profile.SaaS {
@@ -1281,12 +1364,18 @@ func (s *SettingService) TestEmailSetting(ctx context.Context, req *v1pb.TestEma
 
 	sender, err := mailer.NewSender(emailSetting)
 	if err != nil {
+		if checkingOnly(ctx) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		}
 		return &v1pb.TestEmailSettingResponse{ //nolint:nilerr
 			Success: false,
 			Error:   err.Error(),
 		}, nil
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	err = sender.Send(ctx, &mailer.SendRequest{
 		To:       []string{req.To},
 		Subject:  "Bytebase email config test",
@@ -1318,6 +1407,17 @@ func fillStoredSMTPPassword(requested, stored *storepb.EmailSetting_SMTPConfig) 
 	}
 	requested.Password = stored.Password
 	return nil
+}
+
+func settingUpdatePermission(name storepb.SettingName) permission.Permission {
+	switch name {
+	case storepb.SettingName_ENVIRONMENT:
+		return permission.EnvironmentSettingsSet
+	case storepb.SettingName_WORKSPACE_PROFILE:
+		return permission.WorkspaceProfileSettingsSet
+	default:
+		return permission.SettingsSet
+	}
 }
 
 func (s *SettingService) checkSettingPermission(ctx context.Context, perm permission.Permission) error {
@@ -1501,32 +1601,4 @@ func validateEmailSetting(setting *storepb.EmailSetting) error {
 		return errors.Errorf("unsupported email type: %v", setting.Type)
 	}
 	return nil
-}
-
-// replaceConfirmedApprovalRules writes the approval rules an MCP user confirmed,
-// under the setting's row lock. The stored rules must still be the ones the form
-// showed, or another admin's edit made since would be lost.
-func (s *SettingService) replaceConfirmedApprovalRules(ctx context.Context, workspaceID string, rules *storepb.WorkspaceApprovalSetting, shownDigest []byte) (*v1pb.Setting, error) {
-	setting, err := s.store.UpdateSettingAtomic(ctx, workspaceID, storepb.SettingName_WORKSPACE_APPROVAL, func(current proto.Message) (proto.Message, error) {
-		shown, err := convertToSettingMessage(&store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: workspaceID, Value: current})
-		if err != nil {
-			return nil, err
-		}
-		if !bytes.Equal(auth.MCPValueDigest(shown.GetValue().GetWorkspaceApproval()), shownDigest) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, "the approval rules changed after the user was asked to confirm this change")
-		}
-		return rules, nil
-	}, nil)
-	if err != nil {
-		var connectErr *connect.Error
-		if errors.As(err, &connectErr) {
-			return nil, connectErr
-		}
-		return nil, connect.Errorf(connect.CodeInternal, "failed to set the approval rules: %v", err).WithCause(err)
-	}
-	settingMessage, err := convertToSettingMessage(setting)
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to convert setting message: %v", err)
-	}
-	return settingMessage, nil
 }

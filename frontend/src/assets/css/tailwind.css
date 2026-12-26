@@ -96,7 +96,7 @@
     border-color: rgb(var(--field-ink));
     box-shadow: 0 0 0 2px rgb(var(--field-ink) / 15%);
     outline: 1px solid transparent;
-    outline-offset: 2px;
+    outline-offset: 0;
   }
 
   [data-keyboard-navigation] .field-focus:focus-visible,

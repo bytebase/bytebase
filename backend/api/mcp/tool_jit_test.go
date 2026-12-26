@@ -18,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/review"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -29,6 +30,7 @@ type projectMock struct {
 	// refusal, when set, is the message the update is refused with.
 	refusal string
 	updates []decisionCall
+	serverCheck
 }
 
 func (m *projectMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,9 +49,12 @@ func (m *projectMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			call.confirmed = &confirmed
 		}
 		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.answer(w, r, call.body) {
+			return
+		}
 		m.updates = append(m.updates, call)
 		refusal := m.refusal
-		m.mu.Unlock()
 		if refusal != "" {
 			w.WriteHeader(http.StatusForbidden)
 			reply(map[string]any{"code": "permission_denied", "message": refusal})
@@ -78,6 +83,7 @@ func newProjectServer(t *testing.T, mock *projectMock) *Server {
 	profile := &config.Profile{Mode: common.ReleaseModeDev, ExternalURL: "https://bb.example.com"}
 	s, err := newServerWithStore(newTestServerStore(), profile, revalidationSecret, mock)
 	require.NoError(t, err)
+	s.accessGrantedAtOnce = func(context.Context, string) (string, error) { return "", nil }
 	return s
 }
 
@@ -135,6 +141,7 @@ func TestSetJustInTimeAccessTurnsItOnOnConfirmation(t *testing.T) {
 	require.Equal(t, &auth.MCPConfirmedDecision{
 		Procedure: v1connect.ProjectServiceUpdateProjectProcedure,
 		Resource:  "projects/hr",
+		Actions:   []auth.MCPAction{auth.MCPActionManageDataPolicies},
 	}, calls[0].confirmed, "the update must carry the confirmation the gate admits it on")
 	require.Contains(t, resultText(t, res), "Turned on just-in-time access in projects/hr.\nProject settings: https://bb.example.com/projects/hr/settings")
 	output, err := json.Marshal(res.StructuredContent)
@@ -320,7 +327,11 @@ func TestSetJustInTimeAccessFormShowsTheChangeInClaudeCodesDialog(t *testing.T) 
 		for _, columns := range []int{80, 120} {
 			t.Run(fmt.Sprintf("enabled %v at %d columns", enabled, columns), func(t *testing.T) {
 				change := &justInTimeChange{project: "projects/" + longestID, enabled: enabled}
-				message := describeJustInTimeChange(ctx, change)
+				warning := ""
+				if enabled {
+					warning = review.Coverage{Open: true, Approved: true}.GrantedAtOnce("Access requests")
+				}
+				message := justInTimeMessage(ctx, change, warning)
 				for _, line := range strings.Split(message, "\n")[1:] {
 					require.LessOrEqual(t, lineColumns(line), messageLineWidth, line)
 				}
@@ -330,10 +341,10 @@ func TestSetJustInTimeAccessFormShowsTheChangeInClaudeCodesDialog(t *testing.T) 
 					require.NotContains(t, line, "…", "no line is cut: %q", view)
 				}
 				require.True(t, strings.HasPrefix(view[0], fmt.Sprintf("Turn %s just-in-time access", change.state())), "%q", view)
-				require.Contains(t, unwrapMessage(message), fmt.Sprintf("Project %q", longestID), "the longest project ID shows whole")
+				require.Contains(t, unwrapMessage(message), fmt.Sprintf("%q", longestID), "the longest project ID shows whole")
 
-				west := claudeCodeView(describeJustInTimeChange(ctx, &justInTimeChange{project: "projects/production-analytics-platform-west", enabled: enabled}), columns)
-				east := claudeCodeView(describeJustInTimeChange(ctx, &justInTimeChange{project: "projects/production-analytics-platform-east", enabled: enabled}), columns)
+				west := claudeCodeView(justInTimeMessage(ctx, &justInTimeChange{project: "projects/production-analytics-platform-west", enabled: enabled}, ""), columns)
+				east := claudeCodeView(justInTimeMessage(ctx, &justInTimeChange{project: "projects/production-analytics-platform-east", enabled: enabled}, ""), columns)
 				require.NotEqual(t, west, east, "two projects that differ only at the end must not look the same")
 			})
 		}

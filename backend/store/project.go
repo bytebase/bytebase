@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -52,6 +53,10 @@ type UpdateProjectMessage struct {
 	Title   *string
 	Setting *storepb.Project
 	Delete  *bool
+
+	// ValidateReplaced, when set, sees the stored project, locked until this
+	// write commits. Its error aborts the write.
+	ValidateReplaced func(previous *ProjectMessage) error
 }
 
 // GetProject gets project by resource ID.
@@ -233,6 +238,33 @@ func (s *Store) CreateProject(ctx context.Context, create *ProjectMessage, creat
 	return project, nil
 }
 
+// lockProjects locks and returns a workspace's projects, in primary-key order so
+// that overlapping batches wait for each other instead of deadlocking.
+func lockProjects(ctx context.Context, tx *sql.Tx, workspace string, resourceIDs []string) (map[string]*ProjectMessage, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT resource_id, workspace, name, setting, deleted FROM project
+		WHERE resource_id = ANY($1) AND workspace = $2
+		ORDER BY resource_id
+		FOR NO KEY UPDATE`, resourceIDs, workspace)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to lock projects")
+	}
+	defer rows.Close()
+	projects := map[string]*ProjectMessage{}
+	for rows.Next() {
+		project := &ProjectMessage{Setting: &storepb.Project{}}
+		var setting []byte
+		if err := rows.Scan(&project.ResourceID, &project.Workspace, &project.Title, &setting, &project.Deleted); err != nil {
+			return nil, errors.Wrap(err, "failed to scan project")
+		}
+		if err := common.ProtojsonUnmarshaler.Unmarshal(setting, project.Setting); err != nil {
+			return nil, errors.Wrapf(err, "failed to parse the setting of project %q", project.ResourceID)
+		}
+		projects[project.ResourceID] = project
+	}
+	return projects, errors.Wrap(rows.Err(), "failed to lock projects")
+}
+
 // UpdateProjects updates projects in a single transaction.
 func (s *Store) UpdateProjects(ctx context.Context, patches ...*UpdateProjectMessage) error {
 	if len(patches) == 0 {
@@ -273,10 +305,31 @@ func (s *Store) UpdateProjects(ctx context.Context, patches ...*UpdateProjectMes
 		return err
 	}
 
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return errors.Wrap(err, "failed to begin transaction")
+	}
+	defer tx.Rollback()
+	stored, err := lockProjects(ctx, tx, patches[0].Workspace, resourceIDs)
+	if err != nil {
 		return err
 	}
-	return nil
+	for _, patch := range patches {
+		if patch.ValidateReplaced == nil {
+			continue
+		}
+		previous, ok := stored[patch.ResourceID]
+		if !ok {
+			return common.Errorf(common.NotFound, "project %q not found", patch.ResourceID)
+		}
+		if err := patch.ValidateReplaced(previous); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return err
+	}
+	return errors.Wrap(tx.Commit(), "failed to commit transaction")
 }
 
 // DeleteProjects permanently purges soft-deleted projects and all related

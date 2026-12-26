@@ -309,10 +309,16 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *v1pb.UpdatePol
 	if err != nil {
 		connectErr := connect.CodeOf(err)
 		if connectErr == connect.CodeNotFound && req.AllowMissing {
+			if err := createAsConfirmed(ctx); err != nil {
+				return nil, err
+			}
 			response, err := s.CreatePolicy(ctx, &v1pb.CreatePolicyRequest{
 				Parent: parent,
 				Policy: req.Policy,
 			})
+			if mcpSession(ctx) && connect.CodeOf(err) == connect.CodeAlreadyExists {
+				return nil, errStoredChangedSinceAsked()
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -334,6 +340,19 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *v1pb.UpdatePol
 		Type:         policy.Type,
 		Resource:     policy.Resource,
 		Workspace:    policy.Workspace,
+		ValidateReplaced: func(previous *store.PolicyMessage) error {
+			shown, err := convertToPolicy(previous)
+			if err != nil {
+				return err
+			}
+			if mcpSession(ctx) {
+				stripMaskingRuleSalts(shown)
+			}
+			if confirmedAsCreate(ctx) || !storedAsConfirmed(ctx, shown) {
+				return errStoredChangedSinceAsked()
+			}
+			return nil
+		},
 	}
 	for _, path := range req.UpdateMask.Paths {
 		switch path {
@@ -375,9 +394,19 @@ func (s *OrgPolicyService) UpdatePolicy(ctx context.Context, req *v1pb.UpdatePol
 		}
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	p, err := s.store.UpdatePolicy(ctx, patch)
 	if err != nil {
+		var connectErr *connect.Error
+		if errors.As(err, &connectErr) {
+			return nil, connectErr
+		}
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	if p == nil {
+		return nil, connect.Errorf(connect.CodeNotFound, "policy %q not found", req.Policy.Name)
 	}
 
 	response, err := convertToPolicy(p)
@@ -407,6 +436,9 @@ func (s *OrgPolicyService) DeletePolicy(ctx context.Context, req *v1pb.DeletePol
 		return nil, err
 	}
 
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.store.DeletePolicy(ctx, policy); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -577,9 +609,19 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *v1pb.Cr
 		return nil, err
 	}
 
-	p, err := s.store.CreatePolicy(ctx, create)
+	if err := endOfChecks(ctx); err != nil {
+		return nil, err
+	}
+	createPolicy := s.store.CreatePolicy
+	if mcpSession(ctx) {
+		createPolicy = s.store.CreateMissingPolicy
+	}
+	p, err := createPolicy(ctx, create)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	if p == nil {
+		return nil, errPolicyExists(parent, policy.Type)
 	}
 
 	response, err := convertToPolicy(p)
@@ -588,6 +630,12 @@ func (s *OrgPolicyService) createPolicyMessage(ctx context.Context, req *v1pb.Cr
 	}
 
 	return response, nil
+}
+
+// errPolicyExists refuses a create that would replace a stored policy, which
+// over MCP would hide from the user what it replaces.
+func errPolicyExists(parent string, policyType v1pb.PolicyType) error {
+	return connect.Errorf(connect.CodeAlreadyExists, "%s has a policy of type %s already. Change it with OrgPolicyService/UpdatePolicy", parent, policyType)
 }
 
 func (s *OrgPolicyService) checkPolicyPermission(ctx context.Context, perm permission.Permission, policy *store.PolicyMessage) error {
@@ -784,10 +832,19 @@ func validateReviewAIPolicyContent(content string) error {
 
 func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, policy *v1pb.Policy) (string, error) {
 	var payload proto.Message
-	switch policy.Type {
+	unset := func() (string, error) {
+		return "", connect.Errorf(connect.CodeInvalidArgument, "a policy of type %v must set the policy it names", policy.GetType())
+	}
+	switch policy.GetType() {
 	case v1pb.PolicyType_ROLLOUT_POLICY:
+		if policy.GetRolloutPolicy() == nil {
+			return unset()
+		}
 		payload = convertToStorePBRolloutPolicy(policy.GetRolloutPolicy())
 	case v1pb.PolicyType_TAG:
+		if policy.GetTagPolicy() == nil {
+			return unset()
+		}
 		payload = &storepb.TagPolicy{Tags: policy.GetTagPolicy().Tags}
 	case v1pb.PolicyType_DATA_QUERY:
 		var err error
@@ -811,10 +868,16 @@ func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, pol
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
 			return "", featureAccessError(err)
 		}
+		if policy.GetMaskingRulePolicy() == nil {
+			return unset()
+		}
 		payload = convertToStorePBMaskingRulePolicy(policy.GetMaskingRulePolicy())
 	case v1pb.PolicyType_MASKING_EXEMPTION:
 		if err := s.licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_DATA_MASKING); err != nil {
 			return "", featureAccessError(err)
+		}
+		if policy.GetMaskingExemptionPolicy() == nil {
+			return unset()
 		}
 		var err error
 		payload, err = convertToStorePBMaskingExemptionPolicyPayload(policy.GetMaskingExemptionPolicy())
@@ -822,7 +885,7 @@ func (s *OrgPolicyService) convertPolicyPayloadToString(ctx context.Context, pol
 			return "", connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	default:
-		return "", connect.Errorf(connect.CodeInvalidArgument, "invalid policy %v", policy.Type)
+		return "", connect.Errorf(connect.CodeInvalidArgument, "invalid policy %v", policy.GetType())
 	}
 
 	payloadBytes, err := protojson.Marshal(payload)

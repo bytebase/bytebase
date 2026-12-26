@@ -3,6 +3,7 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"log/slog"
@@ -48,8 +49,8 @@ type ConnectionContext struct {
 	// they open: postgres, cockroachdb, and redshift outside a datashare
 	// database. Every other driver ignores it.
 	ReadOnly bool
-	// TaskRunUID is set when executing a task run, used to set application_name for connection identification.
-	TaskRunUID *int64
+	// TaskRun is the task run the connection executes, or nil. It names the session.
+	TaskRun *TaskRun
 }
 
 // QueryContext is the context to query.
@@ -100,10 +101,18 @@ type Driver interface {
 	Dump(ctx context.Context, out io.Writer, dbMetadata *metadatapb.DatabaseSchemaMetadata) error
 }
 
-// TaskRunApplicationName is the application name a task run's session
-// carries, which its activity is looked up by.
-func TaskRunApplicationName(taskRunUID int64) string {
-	return fmt.Sprintf("bytebase-taskrun-%d", taskRunUID)
+// TaskRun identifies a task run. Its UID is unique only in its project.
+type TaskRun struct {
+	ProjectID string
+	UID       int64
+}
+
+// ApplicationName is the application name the task run's session carries, which
+// its activity is looked up by. It holds a hash of the project, since PostgreSQL
+// keeps only 63 bytes.
+func (r TaskRun) ApplicationName() string {
+	project := sha256.Sum256([]byte(r.ProjectID))
+	return fmt.Sprintf("bytebase-taskrun-%d-%x", r.UID, project[:8])
 }
 
 // ExecuteOptions is the options for execute.

@@ -34,6 +34,7 @@ type policyMock struct {
 	policyReadStatus int
 	refusal          string
 	updates          []decisionCall
+	serverCheck
 }
 
 func (m *policyMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -78,6 +79,9 @@ func (m *policyMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		call := decisionCall{path: r.URL.Path, body: request}
 		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(r.Context()); ok {
 			call.confirmed = &confirmed
+		}
+		if m.answer(w, r, request) {
+			return
 		}
 		m.updates = append(m.updates, call)
 		if m.refusal != "" {
@@ -192,7 +196,7 @@ func TestGrantMaskingExemptionCoreFlows(t *testing.T) {
 			},
 			"updateMask": "maskingExemptionPolicy", "allowMissing": true,
 		}, calls[0].body)
-		require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, Resource: exemptionPolicyName}, calls[0].confirmed)
+		require.Equal(t, &auth.MCPConfirmedDecision{Procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, Resource: exemptionPolicyName, Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}}, calls[0].confirmed)
 		require.Contains(t, resultText(t, res), "Exempted user:bob@example.com from masking in projects/hr.\nMasking exemptions: https://bb.example.com/projects/hr/masking-exemption")
 	})
 

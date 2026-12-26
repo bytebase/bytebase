@@ -43,6 +43,18 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
+	if mcpSession(ctx) && action != review.ActionRequest {
+		issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectIDs: []string{projectID}, UID: &issueUID})
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
+		}
+		// The workflow answers for a missing issue.
+		if issue != nil {
+			if err := refuseUnsupportedMCPIssueType(ctx, issue.Type); err != nil {
+				return nil, err
+			}
+		}
+	}
 	result, err := s.reviewWorkflow.ReviewIssue(ctx, review.IssueInput{
 		Workspace:           common.GetWorkspaceIDFromContext(ctx),
 		ProjectID:           projectID,
@@ -124,6 +136,21 @@ func confirmedUpdateTime(ctx context.Context) *time.Time {
 		return nil
 	}
 	return &confirmed.IssueUpdateTime
+}
+
+// refuseUnsupportedMCPIssueType is the allow-list of issue types an MCP session
+// decides. The gate has checked the confirmation, but it sees only the issue's
+// name and not its type.
+func refuseUnsupportedMCPIssueType(ctx context.Context, issueType storepb.Issue_Type) error {
+	if !mcpSession(ctx) {
+		return nil
+	}
+	switch issueType {
+	case storepb.Issue_DATABASE_CHANGE, storepb.Issue_ACCESS_GRANT, storepb.Issue_ROLE_GRANT:
+		return nil
+	default:
+		return permissionDeniedError(ctx, errors.New("an MCP session may not decide an issue of this type. "+mcpConsoleWayOut))
+	}
 }
 
 func mapReviewError(ctx context.Context, err error, action review.Action) error {

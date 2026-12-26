@@ -924,16 +924,9 @@ is worse than a bare refusal, because it is the thing the next reader trusts
 — so a method changing what it does changes its reason here.
 
 One enum covers both refused classes, and every value belongs to exactly one
-of them: values 1-8 name a mechanism that breaks the MCP boundary, which is
-what FORBIDDEN means, and values 9-14 name a scope decision this phase took,
-which is what EXCLUDED means. The distinction is real and lives on the class
-annotation — a FORBIDDEN mechanism is a durable never, an EXCLUDED scope
-decision is what a future admin-capable ceiling would argue with, one
-population at a time. Splitting it across two enums as well only made the
-nonsense states representable: a method could carry both, or carry the kind
-that contradicts its class. Neither is expressible now, and the one check
-left — the reason belongs to the class it is used on — is a table the gate
-already keeps for the wording.
+of them: values 1-6 name a mechanism that breaks the MCP boundary, which is
+what FORBIDDEN means, and the others name a scope decision, which is what
+EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |
@@ -943,19 +936,13 @@ already keeps for the wording.
 | TAKES_OVER_ACCOUNT | 3 | Rewrites an account&#39;s own credentials, which would let the session log in as that account. |
 | ENDS_SESSION | 4 | Destroys the human&#39;s own login session. |
 | ENDS_MEMBERSHIP | 5 | Destroys the caller&#39;s own workspace membership and mints a plain workspace token on the way out. |
-| MINTS_CREDENTIAL_FOR_OTHERS | 6 | Leaves someone holding a principal the caller is not — by issuing its credential, carrying an existing one out to a host the caller named, choosing what will later be trusted to mint one, or redirecting where one gets delivered. |
-| REWRITES_SESSION_BOUNDARY | 7 | Rewrites the workspace configuration that governs the session making the call — the MCP switch itself, the sign-in and SSO settings, the mail relay that carries credential resets, and the AI endpoint the stored API key is sent to. A session that can widen its own ceiling is not bounded by it.
+| MINTS_CREDENTIAL_FOR_OTHERS | 6 | Leaves someone holding a principal the caller is not — by issuing its credential, carrying an existing one out to a host the caller named, choosing what will later be trusted to mint one, or redirecting where one gets delivered.
 
-No method carries it. UpdateSetting, which writes all of these, is WRITE, and the gate serves it only for a setting the user confirmed, which the MCP server offers for the approval rules alone. |
-| DRIVES_THE_APPROVAL_DECISION | 8 | Can let a change or an access request pass its approval without an approver deciding it: re-running the finding that sets the approval, which can clear the issue outright, or activating an access grant directly. |
-| ADMINISTERS_THE_WORKSPACE | 9 | Administers the workspace rather than doing database work: identity, credentials, access control, governance policy, billing, workspace and instance configuration, project lifecycle, and the operator&#39;s own audit trail. |
-| READS_OTHER_USERS_SQL | 10 | Returns SQL that other people wrote. The permission gating it reads as an ordinary list permission, so the exclusion is per method rather than per permission: these methods span the workspace or ignore the per-object sharing that keeps a saved query private. |
-| OPENS_AN_ADMIN_CONNECTION | 11 | Opens an admin-credentialed connection to the customer&#39;s database and returns live session state from it — including other sessions&#39; in-flight, unmasked SQL. It shares a plain read permission with sibling methods that only read Bytebase&#39;s own store. |
+The others: EXCLUDED. |
+| READS_OTHER_USERS_SQL | 10 | Lists saved queries that other people did not share, which no console page does. |
+| OPENS_AN_ADMIN_CONNECTION | 11 | Runs any SQL on the instance&#39;s admin connection, without checking the statement or masking the result. |
 | SENDS_DATA_TO_A_THIRD_PARTY | 12 | Spends a stored workspace credential on an outbound call to a third party, which puts whatever the caller passes outside the product. |
-| RETURNS_A_STORED_SECRET | 13 | Returns a stored secret in its response body today. These are ordinary reads that belong in a serving class on their merits, and each is here because of a leak that a redaction on the read path would close — the product already redacts the same values elsewhere. This reason is therefore the one that is meant to go away: fixing the leak moves the method to READ, as a reviewed widening, rather than leaving a quiet exposure the moment the ceiling starts serving.
-
-No method carries it. The three leaks it was written for — project webhook URLs, the MySQL-family grant text, and the MFA enrollment secrets — are redacted on the read path, and their eight methods are READ. The value stays because the category is real and the next read found leaking should carry it rather than an invented one, and because retiring an enum value costs a reserved number for nothing. |
-| REDRAWS_GOVERNANCE_BOUNDARY | 14 | Changes which rules govern a database, or which databases a change that targets a database group runs on. Approval, SQL review and access rules key on a database&#39;s project and environment, and so do the masking rules that decide what a query returns. A database group selects databases by an expression that can read their environment and labels, and a change that targets a group runs on whichever databases the group selects when its rollout tasks are created. An agent that could redraw these would choose the checks on its own changes. |
+| MANAGES_BILLING | 15 | Buys, changes or reads the workspace&#39;s subscription and payment details. |
 
 
 
@@ -981,9 +968,7 @@ product promises as well as what it serves.
 | READ | 1 | Served to a read-only MCP session and above. |
 | WRITE | 2 | Served to a read-write MCP session only. This is a serving mode, not a verb: a method that only reads still belongs here when a read-only session has no business calling it — taking a copy of data out of the product, or generating migration DDL from a schema the caller supplied. |
 | FORBIDDEN | 3 | Never reachable by an MCP session, whatever the caller&#39;s own permissions are. These methods escape the MCP boundary rather than merely exercising a permission: a human with the permission uses the console; an agent acting for them does not get to. |
-| EXCLUDED | 4 | Served by no MCP capability ceiling this phase ships, and not a durable never. These are workspace administration, the writes that change which rules govern a database, and the handful of methods that do something materially worse than the plain read permission they share suggests.
-
-The line against FORBIDDEN is reversibility. An admin-capable ceiling, if one is ever built, could legitimately serve an EXCLUDED method — that is a product decision nobody has made. It could never serve a FORBIDDEN one, because FORBIDDEN names a mechanism that breaks the MCP boundary itself. Keeping them apart is what stops a future widening from having to re-litigate the credential-minting set alongside the ordinary admin API. |
+| EXCLUDED | 4 | Served by no MCP capability ceiling, which is a product decision and not a durable never: billing, a chat with the AI service, an admin connection to a database, and lists of other people&#39;s SQL. |
 
 
  
@@ -1209,7 +1194,7 @@ AccessGrantService manages temporary access grants within projects.
 | GetAccessGrant | [GetAccessGrantRequest](#bytebase-v1-GetAccessGrantRequest) | [AccessGrant](#bytebase-v1-AccessGrant) | Gets an access grant by name. |
 | ListAccessGrants | [ListAccessGrantsRequest](#bytebase-v1-ListAccessGrantsRequest) | [ListAccessGrantsResponse](#bytebase-v1-ListAccessGrantsResponse) | Lists access grants in a project. |
 | CreateAccessGrant | [CreateAccessGrantRequest](#bytebase-v1-CreateAccessGrantRequest) | [AccessGrant](#bytebase-v1-AccessGrant) | Creates an access grant. |
-| ActivateAccessGrant | [ActivateAccessGrantRequest](#bytebase-v1-ActivateAccessGrantRequest) | [AccessGrant](#bytebase-v1-AccessGrant) | Activates a pending access grant. |
+| ActivateAccessGrant | [ActivateAccessGrantRequest](#bytebase-v1-ActivateAccessGrantRequest) | [AccessGrant](#bytebase-v1-AccessGrant) | Activates a revoked access grant again. Its request must have been approved, and it must not have expired. An active grant is returned unchanged. |
 | RevokeAccessGrant | [RevokeAccessGrantRequest](#bytebase-v1-RevokeAccessGrantRequest) | [AccessGrant](#bytebase-v1-AccessGrant) | Revokes an active access grant. |
 | SearchMyAccessGrants | [SearchMyAccessGrantsRequest](#bytebase-v1-SearchMyAccessGrantsRequest) | [SearchMyAccessGrantsResponse](#bytebase-v1-SearchMyAccessGrantsResponse) | Searches access grants created by the caller. |
 
@@ -5073,7 +5058,7 @@ For examples: resource.environment_id == &#34;prod&#34; &amp;&amp; statement.aff
 | password_restriction | [WorkspaceProfileSetting.PasswordRestriction](#bytebase-v1-WorkspaceProfileSetting-PasswordRestriction) |  | Password restriction settings. |
 | access_token_duration | [google.protobuf.Duration](#google-protobuf-Duration) |  | **Deprecated.** Deprecated: access tokens always last 1 hour, and the server ignores this field. |
 | enable_debug | [bool](#bool) |  | Whether debug mode is enabled. |
-| sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. |
+| sql_result_size | [int64](#int64) |  | The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center. The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. It cannot be changed on Bytebase Cloud, which ignores it and always uses the default. |
 | query_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The query timeout duration for query and export, works for the SQL Editor and Export Center. |
 | allow_email_code_signin | [bool](#bool) |  | Allow signin/signup using email &#43; a 6-digit one-time verification code. Requires the EMAIL setting to be configured on the workspace. |
 | sql_editor_theme_id | [string](#string) |  | Enforced SQL Editor theme id: OPAQUE — a frontend-resolved built-in preset id OR a custom theme&#39;s uuid. Empty ⇒ default light. |
@@ -11647,7 +11632,7 @@ The url is what gets posted to. Reads do not return a saved webhook&#39;s url, s
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| error | [string](#string) |  | The result of the test, empty if the test is successful. |
+| error | [string](#string) |  | The result of the test, empty if the test is successful. It can quote the webhook&#39;s URL, which is a credential. |
 
 
 

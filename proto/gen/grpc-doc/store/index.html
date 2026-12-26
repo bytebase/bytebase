@@ -8790,7 +8790,8 @@ Requires ENTERPRISE license. </p></td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
                   <td><p>The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0. </p></td>
+The default value is 100MB, we will use the default value if the setting not exists, or the limit &lt;= 0.
+Bytebase Cloud ignores it and always uses the default. </p></td>
                 </tr>
               
                 <tr>
@@ -12259,7 +12260,7 @@ is deleted or transferred, degrading to &#34;no database&#34; in the UI. </p></t
                   <td></td>
                   <td><p> </p></td>
                 </tr>
-
+              
                 <tr>
                   <td>cloud_checkout_id</td>
                   <td><a href="#string">string</a></td>
@@ -12427,7 +12428,7 @@ count stays in seat until payment, or the end of the paid term for a reduction. 
                 <td>2</td>
                 <td><p></p></td>
               </tr>
-
+            
               <tr>
                 <td>CLOUD</td>
                 <td>3</td>
@@ -13973,7 +13974,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
               <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
             </thead>
             <tbody>
-
+              
                 <tr>
                   <td>title</td>
                   <td><a href="#string">string</a></td>
@@ -14003,7 +14004,7 @@ Used to auto-select workspace on next login instead of requiring a workspace pic
         
       
 
-
+      
         <h3 id="bytebase.store.WorkspacePayload.PricingVersion">WorkspacePayload.PricingVersion</h3>
         <p>CLOUD pins the Cloud model. Without a marker, SaaS honors an existing</p><p>signed paid or trial license until it expires.</p>
         <table class="enum-table">
