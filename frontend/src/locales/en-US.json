@@ -1131,6 +1131,8 @@
     "warning": "Warning",
     "webhooks": "Webhooks",
     "wecom": "WeCom",
+    "workspace": "Workspace",
+    "workspace-home": "Workspace home",
     "workspace-settings": "Workspace settings",
     "write-only": "write only",
     "yes": "Yes",
@@ -1599,7 +1601,6 @@
     }
   },
   "gitops": {
-    "back-to-releases": "Back to Releases",
     "setup": {
       "databases": {
         "create-group": "Create a database group",
@@ -1723,7 +1724,6 @@
         "summary_other": "{{count}} files from {{database}}"
       },
       "scope": "Setup writes workflow files for GitHub Actions and GitLab CI. For other CI/CD platforms, see the <docs>GitOps docs</docs>.",
-      "title": "GitOps",
       "workflow-type": {
         "label": "Workflow type",
         "limits-engines": "<b>PostgreSQL recommended.</b> MySQL 8.0 or later is also supported.",
@@ -3596,11 +3596,14 @@
       "revoke-role-from-member": "Revoke '{{role}}' from '{{member}}'?"
     },
     "picker": {
+      "editor-home": "SQL Editor home",
       "load-error": "Couldn't load projects.",
       "no-matches": "No projects match your search.",
       "no-projects": "No accessible projects yet.",
       "no-recent-projects": "No recent projects.",
-      "recent-error": "Couldn't load recent projects."
+      "recent-error": "Couldn't load recent projects.",
+      "search": "Find a project by name or ID",
+      "switch": "Switch"
     },
     "select": "Select project",
     "settings": {
@@ -3741,7 +3744,6 @@
       "direct-messages-warning": "You need to configure IM integration to make it work.",
       "enable-direct-messages": "Enable direct messages",
       "fail-tested-title": "Test webhook event failed.",
-      "self": "Webhook",
       "success-created-prompt": "Successfully created webhook {{name}}.",
       "success-deleted-prompt": "Successfully deleted webhook {{name}}.",
       "success-tested-prompt": "Test webhook event OK.",
@@ -4458,8 +4460,7 @@
           "description": "This workspace stores {{stored}}, which this build does not support. Every MCP connection is being refused. Pick a mode and save to correct it.",
           "title": "The stored access policy is not supported by this build"
         }
-      },
-      "title": "MCP Integration"
+      }
     },
     "members": {
       "action": {

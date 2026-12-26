@@ -98,9 +98,9 @@ export function MCPProjectScopeField({
   return (
     <div className="flex flex-col gap-y-3">
       <div className="flex flex-col gap-y-1">
-        <h4 className="text-base font-medium text-main">
+        <h3 className="text-base font-medium text-main">
           {t("settings.mcp.policy.projects.title")}
-        </h4>
+        </h3>
         <p className="textinfolabel">
           {t("settings.mcp.policy.projects.description")}
         </p>

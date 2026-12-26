@@ -20,22 +20,8 @@ import {
 } from "@/utils";
 import { extractReleaseUID } from "@/utils/v1/release";
 
-const extractDatabaseParts = (resource: string) => {
-  const matches = resource.match(
-    /(?:^|\/)instances\/(?<instanceName>[^/]+)\/databases\/(?<databaseName>[^/]+)(?:$|\/)/
-  );
-  return {
-    databaseName: matches?.groups?.databaseName ?? "",
-    instanceName: matches?.groups?.instanceName ?? "",
-  };
-};
-
 export function DatabaseDetailHeader({ database }: { database: Database }) {
   const { t } = useTranslation();
-  const { databaseName } = useMemo(
-    () => extractDatabaseParts(database.name),
-    [database.name]
-  );
 
   const instanceResource = getInstanceResource(database);
   const instanceId = extractInstanceResourceName(instanceResource.name);
@@ -83,22 +69,15 @@ export function DatabaseDetailHeader({ database }: { database: Database }) {
 
   return (
     <div className="flex min-w-0 flex-1 shrink-0 flex-col gap-y-2">
-      <div className="flex w-full min-w-0 flex-col">
-        <div className="flex min-w-0 items-center gap-x-2 text-2xl font-semibold text-main">
-          <span className="min-w-0 truncate" title={databaseName}>
-            {databaseName}
-          </span>
-        </div>
-        <div className="mt-1 flex w-fit max-w-full min-w-0 items-center gap-x-1 text-sm text-control-light">
-          <span className="min-w-0 truncate" title={database.name}>
-            {database.name}
-          </span>
-          <CopyButton
-            content={database.name}
-            label={t("common.copy-resource-name")}
-            className="shrink-0 text-control-light hover:text-main"
-          />
-        </div>
+      <div className="flex w-fit max-w-full min-w-0 items-center gap-x-1 text-sm text-control-light">
+        <span className="min-w-0 truncate" title={database.name}>
+          {database.name}
+        </span>
+        <CopyButton
+          content={database.name}
+          label={t("common.copy-resource-name")}
+          className="shrink-0 text-control-light hover:text-main"
+        />
       </div>
 
       <div

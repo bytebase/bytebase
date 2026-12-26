@@ -233,7 +233,8 @@ describe("DashboardSidebar", () => {
       const rows = view.container.querySelectorAll(
         "nav > div:last-child > a, nav > div:last-child > div > button"
       );
-      expect(rows).toHaveLength(9);
+      expect(rows).toHaveLength(8);
+      expect(view.container.querySelector('nav a[target="_blank"]')).toBeNull();
       for (const row of rows) {
         expect(row.classList).toContain(
           row.hasAttribute("aria-current") ? "text-main" : "text-control"

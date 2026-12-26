@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { projectServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { ProjectPickerMenu } from "@/components/ProjectPickerMenu";
 import { ProjectTable } from "@/components/ProjectTable";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ import {
 import { celStringList } from "@/utils/v1/celLiteral";
 
 export interface ProjectPickerProps {
+  navigation?: boolean;
   onSelectProject: (
     project: Project,
     event: ReactMouseEvent<HTMLElement>
@@ -118,6 +120,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
 
 function ProjectPickerContent({
   identity,
+  navigation,
   onSelectProject,
   currentProjectName,
   excludeDefaultProject = true,
@@ -129,7 +132,9 @@ function ProjectPickerContent({
   const mounted = useRef(true);
   const interacted = useRef(false);
   const [searchText, setSearchText] = useState("");
-  const [selectedTab, setSelectedTab] = useState<PickerTab>("all");
+  const [selectedTab, setSelectedTab] = useState<PickerTab>(
+    navigation ? "recent" : "all"
+  );
   const [recent, setRecent] = useState<RecentState>({
     status: "loading",
     projects: [],
@@ -221,24 +226,28 @@ function ProjectPickerContent({
 
   useEffect(() => {
     if (
+      !navigation &&
       recent.status === "ready" &&
       recent.projects.length > 0 &&
       !interacted.current
     ) {
       setSelectedTab("recent");
     }
-  }, [recent]);
+  }, [navigation, recent]);
 
   const filteredRecentProjects = useMemo(() => {
+    if (navigation) return recent.projects.slice(0, 3);
     const keyword = query.toLowerCase();
     return recent.projects.filter(
       (project) =>
         project.title.toLowerCase().includes(keyword) ||
         project.name.toLowerCase().includes(keyword)
     );
-  }, [query, recent.projects]);
-  const actualSelectedTab: PickerTab =
-    query && filteredRecentProjects.length === 0 ? "all" : selectedTab;
+  }, [navigation, query, recent.projects]);
+  const showAll = navigation
+    ? Boolean(query) || !recent.projects.length
+    : Boolean(query) && !filteredRecentProjects.length;
+  const actualSelectedTab = showAll ? "all" : selectedTab;
 
   const fetchList = useCallback(
     async ({
@@ -317,7 +326,11 @@ function ProjectPickerContent({
     [allowedProject, paged.dataList]
   );
   const visibleProjects =
-    actualSelectedTab === "recent" ? filteredRecentProjects : allProjects;
+    actualSelectedTab === "recent"
+      ? filteredRecentProjects
+      : navigation && failed && !failure.pageToken
+        ? []
+        : allProjects;
   const currentProject = currentProjectName
     ? create(ProjectSchema, { name: currentProjectName })
     : undefined;
@@ -344,6 +357,43 @@ function ProjectPickerContent({
     setSelectedTab(tab);
   };
 
+  if (navigation) {
+    return (
+      <ProjectPickerMenu
+        tab={actualSelectedTab}
+        onSelectTab={selectTab}
+        hasRecent={recent.projects.length > 0}
+        toolbarActions={toolbarActions}
+        search={searchText}
+        onSearch={setSearchText}
+        retryRecent={
+          recent.status === "error"
+            ? () => setRecentAttempt((n) => n + 1)
+            : undefined
+        }
+        projects={visibleProjects}
+        total={
+          !paged.isLoading && !failed && !paged.hasMore
+            ? allProjects.length
+            : undefined
+        }
+        currentProjectName={currentProjectName}
+        onSelectProject={handleSelect}
+        loading={
+          !actorReady ||
+          (!query && recent.status === "loading") ||
+          (actualSelectedTab === "all" && paged.isLoading)
+        }
+        fetchingMore={actualSelectedTab === "all" && paged.isFetchingMore}
+        loadMore={
+          actualSelectedTab === "all" && paged.hasMore
+            ? paged.loadMore
+            : undefined
+        }
+        retry={actualSelectedTab === "all" && failed ? retryAll : undefined}
+      />
+    );
+  }
   return (
     <Tabs
       className={cn("flex min-h-0 min-w-0 flex-col", className)}

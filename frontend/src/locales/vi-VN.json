@@ -1131,6 +1131,8 @@
     "warning": "Cảnh báo",
     "webhooks": "Webhook",
     "wecom": "WeCom",
+    "workspace": "Không gian làm việc",
+    "workspace-home": "Trang chủ không gian làm việc",
     "workspace-settings": "Cài đặt không gian làm việc",
     "write-only": "chỉ ghi",
     "yes": "Có",
@@ -1599,7 +1601,6 @@
     }
   },
   "gitops": {
-    "back-to-releases": "Quay lại Bản phát hành",
     "setup": {
       "databases": {
         "create-group": "Tạo nhóm cơ sở dữ liệu",
@@ -1723,7 +1724,6 @@
         "summary_other": "{{count}} tệp từ {{database}}"
       },
       "scope": "Phần thiết lập tạo tệp workflow cho GitHub Actions và GitLab CI. Với các nền tảng CI/CD khác, hãy xem <docs>tài liệu GitOps</docs>.",
-      "title": "GitOps",
       "workflow-type": {
         "label": "Loại workflow",
         "limits-engines": "<b>Khuyến nghị PostgreSQL.</b> MySQL 8.0 trở lên cũng được hỗ trợ.",
@@ -3596,11 +3596,14 @@
       "revoke-role-from-member": "Thu hồi '{{role}}' từ '{{member}}'?"
     },
     "picker": {
+      "editor-home": "Trang chủ trình soạn thảo SQL",
       "load-error": "Không thể tải dự án.",
       "no-matches": "Không có dự án khớp với tìm kiếm.",
       "no-projects": "Chưa có dự án nào bạn có thể truy cập.",
       "no-recent-projects": "Không có dự án gần đây.",
-      "recent-error": "Không thể tải các dự án gần đây."
+      "recent-error": "Không thể tải các dự án gần đây.",
+      "search": "Tìm dự án theo tên hoặc ID",
+      "switch": "Chuyển"
     },
     "select": "Chọn dự án",
     "settings": {
@@ -3741,7 +3744,6 @@
       "direct-messages-warning": "Bạn cần định cấu hình tích hợp IM để làm cho nó hoạt động.",
       "enable-direct-messages": "Bật tin nhắn trực tiếp",
       "fail-tested-title": "Kiểm tra sự kiện webhook không thành công.",
-      "self": "Webhook",
       "success-created-prompt": "Đã tạo thành công webhook {{name}}.",
       "success-deleted-prompt": "Đã xóa thành công webhook {{name}}.",
       "success-tested-prompt": "Kiểm tra sự kiện webhook OK.",
@@ -4458,8 +4460,7 @@
           "description": "Không gian làm việc này lưu {{stored}}, nhưng bản dựng này không hỗ trợ giá trị đó. Mọi kết nối MCP đều bị từ chối. Hãy chọn một chế độ và lưu để sửa lại.",
           "title": "Bản dựng này không hỗ trợ chính sách truy cập đã lưu"
         }
-      },
-      "title": "Tích hợp MCP"
+      }
     },
     "members": {
       "action": {

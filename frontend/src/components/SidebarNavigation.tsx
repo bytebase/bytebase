@@ -20,7 +20,6 @@ import {
   storageKeySidebarGroup,
 } from "@/utils/storage-keys";
 import { RouterLink } from "./RouterLink";
-import { SQLEditorButton } from "./SQLEditorButton";
 
 type Destination = {
   title: string;
@@ -39,7 +38,7 @@ type Group = {
   children: Destination[];
 };
 
-export type SidebarItem = Destination | Group | { editor: true };
+export type SidebarItem = Destination | Group;
 
 function matches(item: Destination, name: string) {
   const match = (route: string) =>
@@ -55,7 +54,7 @@ export function currentDestination(items: SidebarItem[], name: string) {
     if ("children" in item) {
       const active = item.children.find((child) => matches(child, name));
       if (active) return active;
-    } else if ("name" in item && matches(item, name)) return item;
+    } else if (matches(item, name)) return item;
   }
 }
 
@@ -256,21 +255,6 @@ export function SidebarNavigation({
     <nav ref={nav} aria-label={t("common.navigation")}>
       <div className="py-2">
         {items.map((item) => {
-          if ("editor" in item)
-            return (
-              <SQLEditorButton
-                key="editor"
-                openInNewTab
-                appearance="secondary"
-                title={t("sql-editor.self")}
-                label={
-                  <span className="flex-1 truncate">
-                    {t("sql-editor.self")}
-                  </span>
-                }
-                className={cn(styles.row, "h-auto justify-start")}
-              />
-            );
           if (item.hide) return null;
           if ("children" in item)
             return (

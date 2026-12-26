@@ -109,6 +109,16 @@
     box-shadow: none;
     outline: none;
   }
+
+  /* A flush search row has only a bottom edge. Thicken it for keyboard focus. */
+  .field-group.project-picker-search:has(input:focus) {
+    box-shadow: none;
+    outline: none;
+  }
+
+  [data-keyboard-navigation] .project-picker-search:has(input:focus-visible) {
+    box-shadow: inset 0 -1px rgb(var(--field-ink));
+  }
 }
 
 /*

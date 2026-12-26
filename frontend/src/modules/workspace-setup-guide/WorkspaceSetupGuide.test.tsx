@@ -239,6 +239,7 @@ describe("WorkspaceSetupGuide", () => {
     ]);
     const step = screen.getByTestId("setup-step-query-data");
     expect(step).toHaveAttribute("aria-description", "sql-editor.open-in-new-tab");
+    expect(step.querySelector(".lucide-arrow-up-right")).toBeInTheDocument();
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     fireEvent.click(step);
     expect(mocks.resolve).toHaveBeenCalledWith({

@@ -1,8 +1,8 @@
 import {
+  ArrowUpRight,
   CheckCircle,
   Circle,
   CircleHelp,
-  ExternalLink,
   ListChecks,
   X,
 } from "lucide-react";
@@ -212,7 +212,7 @@ export function WorkspaceSetupGuide() {
     opensEditorTab(step) ? t("sql-editor.open-in-new-tab") : undefined;
   const stepIndicator = (step: ResolvedGuideStep) =>
     opensEditorTab(step) && (
-      <ExternalLink aria-hidden="true" className="size-3.5 shrink-0" />
+      <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
     );
   const onSelectStep = (step: ResolvedGuideStep) => {
     setSelectedStepId(step.definition.id);

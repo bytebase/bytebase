@@ -150,7 +150,7 @@ describe("MCPCapabilityLadder", () => {
 
   test("expanded, the two groups are headed allowed and not allowed", () => {
     const { container, unmount } = renderIntoContainer(ladder({}));
-    const headings = [...container.querySelectorAll("h4")].map(
+    const headings = [...container.querySelectorAll("h3")].map(
       (node) => node.textContent
     );
     expect(headings).toEqual([
@@ -160,7 +160,7 @@ describe("MCPCapabilityLadder", () => {
     expect(
       container
         .querySelector('[data-testid="mcp-ladder-trigger"]')
-        ?.closest("h4")
+        ?.closest("h3")
     ).not.toBeNull();
     expect(container.textContent).not.toContain(
       "settings.mcp.ladder.summary.read-only"

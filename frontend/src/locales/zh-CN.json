@@ -1131,6 +1131,8 @@
     "warning": "警告",
     "webhooks": "Webhook",
     "wecom": "企业微信",
+    "workspace": "工作空间",
+    "workspace-home": "工作空间首页",
     "workspace-settings": "工作区设置",
     "write-only": "仅写入",
     "yes": "是",
@@ -1599,7 +1601,6 @@
     }
   },
   "gitops": {
-    "back-to-releases": "返回发布包",
     "setup": {
       "databases": {
         "create-group": "创建数据库组",
@@ -1723,7 +1724,6 @@
         "summary_other": "来自 {{database}} 的 {{count}} 个文件"
       },
       "scope": "设置会为 GitHub Actions 和 GitLab CI 生成工作流文件。其他 CI/CD 平台请参阅 <docs>GitOps 文档</docs>。",
-      "title": "GitOps",
       "workflow-type": {
         "label": "工作流类型",
         "limits-engines": "<b>推荐 PostgreSQL。</b>也支持 MySQL 8.0 及以上版本。",
@@ -3596,11 +3596,14 @@
       "revoke-role-from-member": "从 '{{member}}' 撤销 '{{role}}' 角色？"
     },
     "picker": {
+      "editor-home": "SQL 编辑器首页",
       "load-error": "无法加载项目。",
       "no-matches": "没有匹配搜索条件的项目。",
       "no-projects": "暂无可访问的项目。",
       "no-recent-projects": "暂无最近访问的项目。",
-      "recent-error": "无法加载最近访问的项目。"
+      "recent-error": "无法加载最近访问的项目。",
+      "search": "按名称或 ID 查找项目",
+      "switch": "切换"
     },
     "select": "选择项目",
     "settings": {
@@ -3741,7 +3744,6 @@
       "direct-messages-warning": "您需要配置 IM 集成才能使其正常工作。",
       "enable-direct-messages": "启用私信通知",
       "fail-tested-title": "测试 webhook 事件失败.",
-      "self": "Webhook",
       "success-created-prompt": "成功创建 {{name}} webhook.",
       "success-deleted-prompt": "成功删除 {{name}} webhook.",
       "success-tested-prompt": "测试 webhook 事件成功.",
@@ -4458,8 +4460,7 @@
           "description": "本工作空间存储了 {{stored}}，当前构建不支持该值。所有 MCP 连接都会被拒绝。请选择一种模式并保存以修正。",
           "title": "当前构建不支持已存储的访问策略"
         }
-      },
-      "title": "MCP 集成"
+      }
     },
     "members": {
       "action": {

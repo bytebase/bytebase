@@ -68,7 +68,6 @@ export function useProjectNavigation(): SidebarItem[] {
         icon: CircleDot,
         hide: isDefault,
       },
-      { editor: true },
       {
         title: "CI/CD",
         id: "cicd",

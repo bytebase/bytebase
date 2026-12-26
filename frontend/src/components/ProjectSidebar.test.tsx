@@ -173,7 +173,7 @@ beforeEach(async () => {
 });
 
 describe("ProjectSidebar", () => {
-  test("renders compact groups, 14px destinations and a project SQL Editor link", () => {
+  test("renders compact groups and 14px destinations without duplicating the header SQL Editor link", () => {
     const { container, render, unmount } = renderIntoContainer(
       <ProjectSidebar />
     );
@@ -187,14 +187,7 @@ describe("ProjectSidebar", () => {
       );
       expect(row).toHaveClass("text-sm");
     }
-    expect(container.querySelector('a[target="_blank"]')).toHaveAttribute(
-      "rel",
-      "noopener noreferrer"
-    );
-    expect(mocks.resolve).toHaveBeenCalledWith({
-      name: "sql-editor.project",
-      params: { project: "sample" },
-    });
+    expect(container.querySelector('a[target="_blank"]')).toBeNull();
     unmount();
   });
 

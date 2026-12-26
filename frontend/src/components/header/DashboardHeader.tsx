@@ -6,9 +6,12 @@ import {
   ACCOUNT_ROUTE,
   ACCOUNT_ROUTE_TWO_FACTOR,
   INSTANCE_ROUTE_CREATE,
+  PROJECT_V1_ROUTE_DATABASE_DETAIL,
   PROJECT_V1_ROUTE_DETAIL,
   PROJECT_V1_ROUTE_GITOPS,
   PROJECT_V1_ROUTE_INSTANCE_CREATE,
+  PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE,
+  PROJECT_V1_ROUTE_WEBHOOK_CREATE,
   SETTING_ROUTE_WORKSPACE_GENERAL,
   WORKSPACE_ROUTE_LANDING,
 } from "@/app/router/handles";
@@ -22,8 +25,10 @@ import {
 import { SQLEditorButton } from "@/components/SQLEditorButton";
 import { IconButton } from "@/components/ui/icon-button";
 import { navigationStyles } from "@/components/ui/styles.stylex";
+import { projectNamePrefix } from "@/lib/resourceName";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
+import { useAppStore } from "@/stores/app";
 import { HeaderBreadcrumb } from "./HeaderBreadcrumb";
 
 export interface DashboardHeaderProps {
@@ -32,6 +37,40 @@ export interface DashboardHeaderProps {
   showRef?: Ref<HTMLButtonElement>;
   mobileSidebarOpen?: boolean;
   onOpenMobileSidebar?: (trigger: HTMLButtonElement) => void;
+}
+
+function HomeLocation({
+  inline,
+  projectId,
+}: {
+  inline: boolean;
+  projectId?: string;
+}) {
+  const { t } = useTranslation();
+  const projectName = projectId ? projectNamePrefix + projectId : undefined;
+  const title =
+    useAppStore((state) =>
+      projectName
+        ? state.projectsByName[projectName]?.title
+        : state.workspace?.title
+    ) ||
+    projectId ||
+    t("common.workspace-home");
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 wrap-anywhere">
+      <h1
+        className="min-w-0 text-sm font-semibold leading-5 text-main"
+        aria-label={inline ? title : undefined}
+      >
+        {inline ? <HeaderBreadcrumb inline /> : title}
+      </h1>
+      {projectName && (
+        <span className="min-w-0 font-mono text-xs text-control-light">
+          {projectName}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function PageLocation({
@@ -43,12 +82,18 @@ function PageLocation({
 }) {
   const { t } = useTranslation();
   const { name = "", params } = useCurrentRoute();
+  if (name === PROJECT_V1_ROUTE_DETAIL || name === WORKSPACE_ROUTE_LANDING) {
+    return (
+      <HomeLocation
+        inline={inline}
+        projectId={params.projectId as string | undefined}
+      />
+    );
+  }
   const destination =
     name === ACCOUNT_ROUTE_TWO_FACTOR
       ? { name: ACCOUNT_ROUTE, title: t("settings.account.self") }
       : currentDestination(items, name);
-  const home =
-    name === PROJECT_V1_ROUTE_DETAIL || name === WORKSPACE_ROUTE_LANDING;
   function detailLabel() {
     if (
       name === INSTANCE_ROUTE_CREATE ||
@@ -59,6 +104,9 @@ function PageLocation({
     if (name === ACCOUNT_ROUTE_TWO_FACTOR) return t("two-factor.self");
     if (params.planId === "create") return t("plan.create-plan");
     if (name === PROJECT_V1_ROUTE_GITOPS) return t("release.gitops-setup");
+    if (name === PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE) {
+      return t("project.masking-exemption.grant-exemption");
+    }
     if (name.endsWith(".create")) return t("common.create");
     const id = params.planId ?? params.issueId ?? params.releaseId;
     if (id) return "#" + id;
@@ -81,40 +129,50 @@ function PageLocation({
       : name === ACCOUNT_ROUTE
         ? t("settings.account.self")
         : destination?.title;
-  const showScope = inline && (params.projectId || home);
+  const showScope = inline && params.projectId;
+  const nested = destination && detail && destination.name !== name;
+  const LocationTag =
+    !nested ||
+    name === PROJECT_V1_ROUTE_DATABASE_DETAIL ||
+    name === PROJECT_V1_ROUTE_GITOPS ||
+    name === PROJECT_V1_ROUTE_MASKING_EXEMPTION_CREATE ||
+    name === PROJECT_V1_ROUTE_WEBHOOK_CREATE ||
+    name === ACCOUNT_ROUTE_TWO_FACTOR
+      ? "h1"
+      : "div";
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm leading-5 wrap-anywhere text-main">
       {showScope && <HeaderBreadcrumb inline />}
-      <div className="flex min-w-0 max-w-full items-center gap-2">
-        {showScope && !home && title && (
-          <span aria-hidden="true" className="text-control-light">
-            /
-          </span>
-        )}
-        {home ? (
-          <h1 className="sr-only">{t("common.home")}</h1>
-        ) : destination && detail && destination.name !== name ? (
-          <>
-            <RouterLink
-              className="flex items-center text-control hover:underline max-md:min-h-11 max-md:min-w-11"
-              to={{
-                name: destination.name,
-                params: params.projectId
-                  ? { projectId: params.projectId }
-                  : undefined,
-              }}
-            >
-              {title}
-            </RouterLink>
+      {title && (
+        <LocationTag className="flex min-w-0 max-w-full items-center gap-2">
+          {showScope && (
             <span aria-hidden="true" className="text-control-light">
               /
             </span>
-            <span className="min-w-0 font-semibold">{detail}</span>
-          </>
-        ) : (
-          <span className="font-semibold">{title}</span>
-        )}
-      </div>
+          )}
+          {nested ? (
+            <>
+              <RouterLink
+                className="flex items-center text-control hover:underline max-md:min-h-11 max-md:min-w-11"
+                to={{
+                  name: destination.name,
+                  params: params.projectId
+                    ? { projectId: params.projectId }
+                    : undefined,
+                }}
+              >
+                {title}
+              </RouterLink>
+              <span aria-hidden="true" className="text-control-light">
+                /
+              </span>
+              <span className="min-w-0 font-semibold">{detail}</span>
+            </>
+          ) : (
+            <span className="font-semibold">{title}</span>
+          )}
+        </LocationTag>
+      )}
     </div>
   );
 }
@@ -148,6 +206,7 @@ export function DashboardHeader({
     () => 1024
   );
   const mobile = width < 768;
+  const compact = width < 1024;
   const inline = mobile || sidebarHidden;
   const Location = useCurrentRoute().params.projectId
     ? ProjectLocation
@@ -183,21 +242,20 @@ export function DashboardHeader({
       )}
       <Location inline={inline} />
       <div className="flex shrink-0 items-center gap-2">
-        {inline && (
-          <SQLEditorButton
-            size="sm"
-            className="max-md:min-h-11 max-md:min-w-11"
-            appearance="outline"
-            title={t("sql-editor.self")}
-            openInNewTab
-            label={width >= 1024 ? t("sql-editor.self") : null}
-          />
-        )}
+        <SQLEditorButton
+          size="sm"
+          className={
+            compact ? "w-7 px-0 max-md:min-h-11 max-md:min-w-11" : undefined
+          }
+          appearance={compact ? "outline" : "secondary"}
+          openInNewTab
+          label={compact ? null : t("sql-editor.self")}
+        />
         <AgentHelpButton
           size="sm"
           className="max-md:min-h-11 max-md:min-w-11"
           appearance="outline"
-          iconOnly={width < 1024}
+          iconOnly={compact}
           aria-label={t("agent.self")}
           title={t("agent.self")}
           onClick={() => {

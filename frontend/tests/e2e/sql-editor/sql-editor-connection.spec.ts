@@ -162,36 +162,13 @@ test.describe("Project switcher updates the editor's project context", () => {
     // secondary project briefly becomes the default-landing target.
     const projectId = env.project.split("/").pop()!;
     await sqlEditor.gotoWithDb(projectId, env.instanceId, env.databaseId);
-    await page.waitForTimeout(800);
-
-    // Project switching moved to the header breadcrumb (ProjectSegment). Open
-    // its "Select project" switcher; the popover shows Recent/All tabs, a
-    // filter, and a project table whose rows select on click.
-    const projectSwitcher = page
-      .getByRole("button", { name: "Select project" })
-      .first();
-    await expect(projectSwitcher).toBeVisible({ timeout: 10_000 });
-    await projectSwitcher.click();
-
-    // Filter by the secondary project's name so it surfaces regardless of
-    // recency, then click its row.
-    const filter = page.getByPlaceholder("Filter by name");
-    await expect(filter).toBeVisible({ timeout: 5000 });
-    await filter.fill(SECONDARY_PROJECT_TITLE);
-    const option = page
-      .getByText(SECONDARY_PROJECT_TITLE, { exact: true })
-      .first();
-    await expect(option).toBeVisible({ timeout: 5000 });
-    await option.click();
-
-    // The editor's project context switches — the header breadcrumb's project
-    // segment now displays the picked project. (The SQL-editor route is
-    // database-centric: the URL's project segment only changes once a database
-    // in the new project is opened, so an empty project like the secondary one
-    // keeps the prior DB URL while the context switches.)
-    await expect(
-      page.getByRole("banner").getByRole("button", { name: SECONDARY_PROJECT_TITLE, exact: true }),
-    ).toBeVisible({ timeout: 10_000 });
+    const trigger = page.getByRole("banner").getByRole("button", { name: "Select project" });
+    await trigger.click();
+    const picker = page.getByRole("dialog", { name: "Select project" });
+    await picker.getByRole("textbox", { name: "Search" }).fill(SECONDARY_PROJECT_TITLE);
+    await picker.getByRole("button", { name: SECONDARY_PROJECT_TITLE, exact: true }).click();
+    await expect(picker).toBeHidden();
+    await expect(trigger).toContainText(SECONDARY_PROJECT_TITLE);
   });
 });
 

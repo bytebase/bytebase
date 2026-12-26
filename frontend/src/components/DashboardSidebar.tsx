@@ -56,7 +56,6 @@ export function useWorkspaceNavigation(): SidebarItem[] {
         name: WORKSPACE_ROUTE_MY_ISSUES,
         icon: Inbox,
       },
-      { editor: true },
       {
         id: "resources",
         title: t("common.resources"),

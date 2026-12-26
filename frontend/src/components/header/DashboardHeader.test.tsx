@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { SQL_EDITOR_DATABASE_MODULE } from "@/app/router";
+import { PROJECT_V1_ROUTE_DETAIL, WORKSPACE_ROUTE_LANDING } from "@/app/router/handles";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -43,16 +44,26 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+vi.mock("@/stores/app", () => ({
+  useAppStore: (select: (state: unknown) => unknown) => select({
+    workspace: { title: "Sample Workspace" },
+    projectsByName: { "projects/sample-project": { title: "Sample Project" } },
+  }),
+}));
+
 vi.mock("@/components/header/HeaderBreadcrumb", () => ({
   HeaderBreadcrumb: () => <button type="button">Sample Project</button>,
 }));
 vi.mock("@/components/DashboardSidebar", () => ({
-  useWorkspaceNavigation: () => [],
+  useWorkspaceNavigation: () => [{ name: "workspace.integration.mcp", title: "MCP" }],
 }));
 vi.mock("@/components/ProjectSidebar", () => ({
   useProjectNavigation: () => [
     { title: "Databases", name: "workspace.project.database" },
     { title: "Plans", name: "workspace.project.plan" },
+    { title: "Masking Exemptions", name: "workspace.project.masking-exemption" },
+    { title: "Webhooks", name: "workspace.project.webhook" },
+    { title: "Releases", name: "workspace.project.release", activeRoutes: ["workspace.project.gitops"] },
   ],
 }));
 vi.mock("@/app/router", () => ({
@@ -133,6 +144,21 @@ describe("DashboardHeader", () => {
     expect(view.container.querySelector("a")).toHaveAttribute("href", "/workspace.project.plan");
     view.unmount();
   });
+  test.each([
+    ["workspace.integration.mcp", "MCP"],
+    ["workspace.project.database.detail", "Databases/db"],
+    ["workspace.project.masking-exemption.create", "Masking Exemptions/project.masking-exemption.grant-exemption"],
+    ["workspace.project.webhook.create", "Webhooks/common.create"],
+    ["workspace.project.gitops", "Releases/release.gitops-setup"],
+  ])("owns the page heading for %s", (name, heading) => {
+    mocks.currentRoute.name = name;
+    if (!name.startsWith("workspace.project.")) mocks.currentRoute.params = {};
+    const view = renderIntoContainer(<DashboardHeader />);
+    view.render();
+    expect(view.container.querySelector("h1")).toHaveTextContent(heading);
+    view.unmount();
+  });
+
   test("links two-factor settings back to the account", () => {
     mocks.currentRoute.name = "account.two-factor";
     mocks.currentRoute.params = {};
@@ -169,8 +195,8 @@ describe("DashboardHeader", () => {
     }
   });
 
-  test.each([390, 768])(
-    "keeps the Agent button square and labeled at %ipx",
+  test.each([390, 768, 1023])(
+    "keeps both tools square with one icon each at %ipx",
     (width) => {
       window.innerWidth = width;
       const { container, render, unmount } = renderIntoContainer(
@@ -179,6 +205,11 @@ describe("DashboardHeader", () => {
       try {
         render();
         const agent = container.querySelector('button[aria-label="Agent"]');
+        const sql = container.querySelector('a[aria-label="SQL Editor"]');
+        expect(sql).toHaveClass("w-7", "px-0");
+        expect(sql?.textContent).toBe("");
+        expect(sql?.querySelectorAll("svg")).toHaveLength(1);
+        expect(sql?.querySelector("svg")).toHaveClass("lucide-square-terminal");
         expect(agent).toHaveClass(
           "h-7",
           "w-7",
@@ -238,7 +269,28 @@ describe("DashboardHeader", () => {
       "href",
       "/workspace.project.database"
     );
-    expect(view.container.querySelector("a[target=_blank]")).toBeNull();
+    const sql = view.container.querySelector("a[target=_blank]");
+    expect(sql).toHaveAttribute("href", "/sql-editor.database");
+    expect(sql).toHaveTextContent("SQL Editor");
+    expect(sql?.querySelectorAll("svg")).toHaveLength(1);
+    expect(sql?.lastElementChild).toHaveClass("lucide-arrow-up-right");
+    expect(sql?.nextElementSibling).toHaveAccessibleName("Agent");
+    view.unmount();
+  });
+
+  test.each([
+    [WORKSPACE_ROUTE_LANDING, "Sample Workspace", "sql-editor.home"],
+    [PROJECT_V1_ROUTE_DETAIL, "Sample Project", "sql-editor.project"],
+  ])("shows scope-specific Home context and tools on %s", (name, title, target) => {
+    mocks.currentRoute.name = name;
+    mocks.currentRoute.params = name === WORKSPACE_ROUTE_LANDING ? {} : { projectId: "sample-project" };
+    const view = renderIntoContainer(<DashboardHeader />);
+    view.render();
+    expect(view.container.querySelector('h1')).toHaveAccessibleName(title);
+    if (name === PROJECT_V1_ROUTE_DETAIL) {
+      expect(view.container).toHaveTextContent("projects/sample-project");
+    }
+    expect(view.container.querySelector('a[target=_blank]')).toHaveAttribute("href", "/" + target);
     view.unmount();
   });
 });

@@ -7,8 +7,7 @@ import {
   useNavigate,
 } from "@/app/router";
 import { ProjectPicker } from "@/components/ProjectPicker";
-import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
+import { IconButton } from "@/components/ui/icon-button";
 import { useRecentVisit, useWorkspacePermission } from "@/hooks/useAppState";
 import { getProjectName, projectNamePrefix } from "@/lib/resourceName";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
@@ -67,24 +66,19 @@ export function ProjectSwitchPanel({
   return (
     <div className="flex min-h-0 w-full flex-col">
       <ProjectPicker
-        className="max-md:[&_[role=tab]]:min-h-11 max-md:[&_[role=tab]]:min-w-11 max-md:[&_input]:min-h-11 max-md:[&_[role=combobox]]:min-h-11"
+        navigation
         currentProjectName={currentProjectName}
         excludeDefaultProject={excludeDefaultProject}
         onSelectProject={handleProjectSelect}
-        scrollAreaClassName="-mx-3 min-h-24 max-h-[26rem] overflow-y-auto overflow-x-hidden"
         toolbarActions={
           allowToCreateProject ? (
-            <Tooltip content={t("quick-action.new-project")}>
-              <Button
-                size="sm"
-                appearance="outline"
-                className="max-md:min-h-11 max-md:min-w-11"
-                aria-label={t("quick-action.new-project")}
-                onClick={onRequestCreate}
-              >
-                <Plus size={16} />
-              </Button>
-            </Tooltip>
+            <IconButton
+              icon={Plus}
+              tooltip
+              className="max-md:min-h-11 max-md:min-w-11"
+              aria-label={t("quick-action.new-project")}
+              onClick={onRequestCreate}
+            />
           ) : undefined
         }
       />

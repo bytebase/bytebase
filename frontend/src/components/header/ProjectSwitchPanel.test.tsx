@@ -9,7 +9,7 @@ type PickerProps = {
   excludeDefaultProject?: boolean;
   onSelectProject: (project: Project, event: MouseEvent<HTMLElement>) => void;
   toolbarActions?: ReactNode;
-  scrollAreaClassName?: string;
+  navigation?: boolean;
 };
 
 const project = create(ProjectSchema, {
@@ -83,12 +83,12 @@ const view = (props: Partial<Parameters<typeof ProjectSwitchPanel>[0]> = {}) => 
 );
 
 describe("ProjectSwitchPanel", () => {
-  test("passes its route context and overlay scrolling constraint to the shared picker", () => {
+  test("requests the navigation view of the shared picker", () => {
     render(view());
     expect(mocks.pickerProps).toEqual(expect.objectContaining({
       currentProjectName: "projects/current",
       excludeDefaultProject: true,
-      scrollAreaClassName: expect.stringContaining("overflow-y-auto"),
+      navigation:true,
     }));
   });
 

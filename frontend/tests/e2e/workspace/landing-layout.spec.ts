@@ -1,9 +1,10 @@
-import { fromBinary, fromJsonString, toBinary, toJsonString } from "@bufbuild/protobuf";
-import { expect, test, type Locator } from "@playwright/test";
+import { create, fromBinary, fromJsonString, toBinary, toJsonString } from "@bufbuild/protobuf";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ListProjectsResponseSchema, SearchProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
-import { WorkspaceSchema } from "../../../src/types/proto-es/v1/workspace_service_pb";
+import { ListWorkspacesResponseSchema, WorkspaceSchema } from "../../../src/types/proto-es/v1/workspace_service_pb";
 import {
   storageKeyIntroState,
+  storageKeyRecentProjects,
   storageKeyWorkspaceSetupGuideScenario,
   storageKeyWorkspaceSetupGuideWorkspaceUsage,
 } from "../../../src/utils/storage-keys";
@@ -66,12 +67,15 @@ for (const width of [320, 390, 768, 1280]) {
     await page.goto(`${env.baseURL}/${projectName}`);
     const heading = page.getByRole("heading", { name: projectTitle, exact: true });
     await expect(heading).toBeVisible();
-    const header = page.locator("header").filter({ has: heading });
-    const query = header.getByRole("link", { name: "Query a database", exact: true });
-    const change = header.getByRole("link", { name: "Change a database", exact: true });
+    const actions = page.getByRole("main").getByRole("group", { name: "Actions", exact: true });
+    const bar = page.locator('[data-label="bb-dashboard-header"]');
+    await expect(bar.getByText(projectName, { exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByText(projectName, { exact: true })).toHaveCount(0);
+    const query = actions.getByRole("link", { name: "Query a database", exact: true });
+    const change = actions.getByRole("link", { name: "Change a database", exact: true });
     await expect(query).toHaveAttribute("href", `/sql-editor/${projectName}`);
     await expect(change).toHaveAttribute("href", `/${projectName}/plans/create`);
-    await expectHeaderToFit(header, width);
+    await expectHeaderToFit(actions, width);
 
     const work = page.getByRole("region", { name: "Your active issues", exact: true });
     const databases = page.getByRole("region", { name: "Databases", exact: true });
@@ -114,11 +118,11 @@ for (const width of [390, 1280]) {
       await page.goto(`${env.baseURL}/${projectName}`);
       const heading = page.getByRole("heading", { name: projectTitle, exact: true });
       await expect(heading).toBeVisible();
-      const header = page.locator("header").filter({ has: heading });
-      await expect(header.getByRole("link", { name: "Query a database", exact: true })).toHaveCount(reader.query ? 1 : 0);
-      await expect(header.getByRole("link", { name: "Change a database", exact: true })).toHaveCount(reader.change ? 1 : 0);
+      const actions = page.getByRole("main").getByRole("group", { name: "Actions", exact: true });
+      await expect(actions.getByRole("link", { name: "Query a database", exact: true })).toHaveCount(reader.query ? 1 : 0);
+      await expect(actions.getByRole("link", { name: "Change a database", exact: true })).toHaveCount(reader.change ? 1 : 0);
       await page.getByRole("button", { name: "Select project", exact: true }).click();
-      await expect(page.getByRole("link", { name: "All projects" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "Select project" }).getByRole("textbox", { name: "Search" })).toBeFocused();
       await expect(page.getByRole("button", { name: "New Project" })).toHaveCount(0);
     });
   }
@@ -162,7 +166,8 @@ for (const width of [390, 1280]) {
     expect(reference.height).toBe(width < 768 ? 44 : 30);
     expect(reference.iconX).toBeDefined();
     expect(reference.iconWidth).toBeGreaterThan(0);
-    for (const name of ["Home", "Issues", "SQL Editor"]) {
+    await expect(navigation.getByRole("link", { name: "SQL Editor" })).toHaveCount(0);
+    for (const name of ["Home", "Issues"]) {
       const row = navigation.getByRole("link", { name, exact: true });
       await expect(row).toBeVisible();
       const geometry = await sidebarRowGeometry(row);
@@ -192,7 +197,7 @@ for (const width of [390, 1280]) {
   });
 }
 
-async function expectHeaderToFit(header: Locator, width: number, minimum = 2) {
+async function expectHeaderToFit(header: Locator, width: number) {
   await expect(header).toBeVisible();
   const controls = await header.locator("a,button").evaluateAll((elements) =>
     elements
@@ -211,7 +216,7 @@ async function expectHeaderToFit(header: Locator, width: number, minimum = 2) {
       })
       .filter((rect) => rect.width > 0 && rect.height > 0)
   );
-  expect(controls.length).toBeGreaterThanOrEqual(minimum);
+  expect(controls.length).toBeGreaterThanOrEqual(2);
   for (const [index, control] of controls.entries()) {
     expect(control.left, `${control.name} left edge`).toBeGreaterThanOrEqual(0);
     expect(control.right, `${control.name} right edge`).toBeLessThanOrEqual(width);
@@ -251,9 +256,47 @@ for (const width of [320, 390, 768, 1280]) {
         await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
         await expect(page.locator("[data-tab-id]")).toHaveCount(0);
         await expect(page.getByRole("button", { name: "Open mobile sidebar", exact: true })).toHaveCount(0);
+      } else {
+        const editor = header.getByRole("link", { name: "SQL Editor", exact: true });
+        await expect(editor).toHaveAttribute("target", "_blank");
+        await expect(editor.locator("svg")).toHaveCount(1);
+        await expect(editor).toHaveText(width < 1024 ? "" : "SQL Editor");
+        await expect(header.getByRole("button", { name: "Agent", exact: true })).toBeVisible();
+        if (width < 1024) {
+          await header.getByRole("button", { name: "Agent", exact: true }).press("Shift+Tab");
+          await expect(editor).toBeFocused();
+          await expect(page.getByRole("tooltip")).toContainText("Open in new tab");
+          await page.keyboard.press("Escape");
+        }
+        if (surface === "project" || surface === "workspace") {
+          await expect(header.getByRole("heading", { level: 1 })).toHaveAccessibleName(
+            surface === "project" ? projectTitle : "Default workspace"
+          );
+          await expect(page.getByRole("main").getByRole("heading", {level: 1})).toHaveCount(0);
+        }
       }
-      await expectHeaderToFit(header, width, width >= 768 && surface !== "sql-editor" ? 1 : 2);
+      await expectHeaderToFit(header, width);
     }
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`dashboard titles appear once above the page content at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width, height: 844});
+    const bar = page.locator('[data-label="bb-dashboard-header"]');
+    const main = page.getByRole("main");
+    await page.goto(`${env.baseURL}/integration/mcp`);
+    await expect(bar.getByRole("heading", { level: 1 })).toHaveText("MCP");
+    await expect(main.getByRole("heading", { name: "Access policy", level: 2 })).toBeVisible();
+    await expect(main.getByText(/Connect AI tools to Bytebase/)).toBeVisible();
+    await expect(main.getByText("MCP Integration", { exact: true })).toHaveCount(0);
+
+    await page.goto(`${env.baseURL}/${projectName}/gitops`);
+    await expect(bar.getByRole("link", {name: "Releases"})).toHaveAttribute("href", `/${projectName}/releases`);
+    await expect(bar.getByRole("heading", {level: 1})).toContainText("GitOps setup");
+    await expect(main.getByRole("heading", {level: 1})).toHaveCount(0);
+    await expect(main.getByRole("link", {name: "Back to Releases"})).toHaveCount(0);
+    await expectHeaderToFit(bar, width);
   });
 }
 
@@ -319,7 +362,7 @@ test("closing mobile navigation on desktop resize also closes its project picker
   await page.getByRole("button", { name: "Open mobile sidebar", exact: true }).click();
   const navigation = page.getByRole("dialog", { name: "Navigation", exact: true });
   await navigation.getByRole("button", { name: "Select project", exact: true }).click();
-  const allProjects = page.getByRole("tab", { name: "All", exact: true });
+  const allProjects = page.getByRole("dialog", { name: "Select project", exact: true });
   await expect(allProjects).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 844 });
   await expect(navigation).not.toBeVisible();
@@ -370,8 +413,11 @@ test("project and workspace Issues share the desktop preference without changing
     sidebar.getByRole("link", { name: "Issues", exact: true })
   ).toHaveAttribute("aria-current", "page");
   await expect(sidebar.getByRole("link", { name: "My Issues" })).toBeVisible();
+  const editor = page.locator('[data-label="bb-dashboard-header"]').getByRole("link", { name: "SQL Editor" });
+  await expect(editor).toHaveAttribute("href", `/sql-editor/${projectName}`);
   await hide.press("Enter");
   await expect(show).toBeFocused();
+  await expect(editor).toHaveAttribute("href", `/sql-editor/${projectName}`);
   await expect(sidebar).not.toBeVisible();
   await page.reload();
   await expect(show).toBeVisible();
@@ -382,7 +428,7 @@ test("project and workspace Issues share the desktop preference without changing
   const switcher = drawer.getByRole("button", { name: "Select project" });
   await switcher.click();
   await expect(
-    page.getByRole("tab", { name: "All", exact: true })
+    page.getByRole("dialog", { name: "Select project", exact: true })
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(switcher).toBeFocused();
@@ -457,22 +503,62 @@ for (const width of [390, 1440]) {
       await page.goto(env.baseURL + (editor ? "/sql-editor/" : "/") + env.project);
       const picker = page.getByRole("button", { name: "Select project", exact: true });
       await expect(picker).toHaveCount(1);
+      const lines = picker.locator("span[title]");
+      await expect(lines).toHaveText(editor || width >= 768
+        ? ["Default workspace", "Sample Project"] : ["Sample Project"]);
+      const projectHeight = (await picker.boundingBox())!.height;
       await picker.press("Enter");
-      const dialog = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) });
-      await expect(dialog.getByRole("textbox", { name: "Search" })).toBeVisible();
+      const dialog = page.getByRole("dialog", { name: "Select project", exact: true });
+      const search = dialog.getByRole("textbox", { name: "Search" });
+      await expect(search).toBeFocused();
+      const focusStyle = () => search.evaluate((input) => {
+        const row = getComputedStyle(input.closest(".field-group")!);
+        return [row.outlineStyle, row.borderBottomWidth, row.boxShadow.includes("inset")];
+      });
+      await expect.poll(focusStyle).toEqual(["none", "1px", true]);
+      await search.click();
+      await expect.poll(focusStyle).toEqual(["none", "1px", false]);
       await expect(dialog.getByRole("button", { name: "Switch workspace" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(picker).toBeFocused();
       await picker.press("Space");
-      await dialog.getByRole(editor ? "button" : "link", { name: "All projects", exact: true }).click();
-      await expect(page).toHaveURL(env.baseURL + (editor ? "/sql-editor" : "/projects"));
+      await expect(search).toBeFocused();
+      await expect.poll(focusStyle).toEqual(["none", "1px", true]);
+      await expect(dialog.getByRole("link")).toHaveCount(0);
+      if (editor) {
+        await dialog.getByRole("button", { name: "SQL Editor home", exact: true }).click();
+        await expect(page).toHaveURL(env.baseURL + "/sql-editor");
+      } else {
+        await expect(dialog.getByRole("button", { name: "SQL Editor home" })).toHaveCount(0);
+        await page.goto(env.baseURL + "/landing");
+        if (width < 768) {
+          await expect(picker).toHaveText("Default workspace");
+          await page.getByRole("button", { name: "Open mobile sidebar" }).click();
+        }
+      }
+      await expect(lines).toHaveText(["Workspace", "Default workspace"]);
+      if (editor || width >= 768) {
+        expect((await picker.boundingBox())!.height).toBe(projectHeight);
+      }
     }
   });
 }
 
+async function addWorkspaceChoice(page: Page) {
+  await page.route("**/bytebase.v1.WorkspaceService/ListWorkspaces*", async (route) => {
+    const response = await route.fetch();
+    const binary = response.headers()["content-type"]?.includes("application/proto");
+    const schema = ListWorkspacesResponseSchema;
+    const list = binary ? fromBinary(schema, await response.body()) : fromJsonString(schema, await response.text());
+    list.workspaces.push(create(WorkspaceSchema, { name: "workspaces/second", title: "Second workspace" }));
+    await route.fulfill({ response, body: binary ? Buffer.from(toBinary(schema, list)) : toJsonString(schema, list) });
+  });
+}
+
 for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [768, 600], [1440, 900]]) {
-  test(`scope picker keeps the plan and paging visible at ${width}x${height}`, async ({ page }) => {
+  test(`scope picker keeps search and actions pinned while loading more at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
+    await addWorkspaceChoice(page);
     const title = "Development environments and database administration workspace";
     await page.route("**/bytebase.v1.WorkspaceService/GetWorkspace*", async (route) => {
       const response = await route.fetch();
@@ -486,11 +572,15 @@ for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [
         body: binary ? Buffer.from(toBinary(WorkspaceSchema, workspace)) : toJsonString(WorkspaceSchema, workspace),
       });
     });
-    const projects = JSON.stringify({
+    let nextPage = false;
+    const firstPage = JSON.stringify({
       projects: Array.from({ length: 50 }, (_, i) => ({ name: `projects/team-${i}`, title: `Team ${i}`, state: "ACTIVE" })),
       nextPageToken: "more",
     });
     await page.route("**/bytebase.v1.ProjectService/SearchProjects*", (route) => {
+      const projects = nextPage
+        ? JSON.stringify({ projects: [{ name: "projects/team-50", title: "Team 50", state: "ACTIVE" }] })
+        : firstPage;
       const binary = route.request().headers()["content-type"]?.includes("application/proto");
       return route.fulfill({
         contentType: binary ? "application/proto" : "application/json",
@@ -498,12 +588,13 @@ for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [
       });
     });
     for (const editor of [false, true]) {
+      nextPage = false;
       await page.goto(env.baseURL + (editor ? "/sql-editor/" : "/") + env.project);
       if (!editor && width < 768) await page.getByRole("button", { name: "Open mobile sidebar" }).click();
       await page.getByRole("button", { name: "Select project", exact: true }).click();
-      const picker = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) }).last();
-      await picker.getByRole("tab", { name: "All", exact: true }).click();
-      const results = picker.getByRole("tabpanel", { name: "All", exact: true });
+      const picker = page.getByRole("dialog", { name: "Select project", exact: true });
+
+      const results = picker.getByRole("group", { name: "All projects", exact: true });
       const more = results.getByRole("button", { name: "Load more" });
       await expect(more).toBeVisible();
       await expect(picker.getByText(title, { exact: true })).toBeVisible();
@@ -515,10 +606,63 @@ for (const [width, height] of [[320, 568], [390, 410], [667, 375], [767, 600], [
         range.selectNodeContents(node);
         return range.getClientRects().length;
       })).toBe(1);
-      await expect.soft(results.getByRole("columnheader", { name: "ID", exact: true })).toHaveCount(width < 768 ? 0 : 1);
-      await expect.soft(results.getByText("team-0", { exact: true }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
-      await expect.soft(more).toBeInViewport({ ratio: 1 });
+      const action = picker.getByRole("button", { name: editor ? "SQL Editor home" : "Switch workspace" });
+      const search = picker.getByRole("textbox", { name: "Search" });
+      await expect(action).toBeInViewport({ ratio: 1 });
+      await expect(results.getByText("team-0", { exact: true })).toBeInViewport({ ratio: 1 });
+      nextPage = true;
+      await more.scrollIntoViewIfNeeded();
+      await expect(results.getByRole("button", { name: "Team 50", exact: true })).toBeVisible();
+      await expect(more).toHaveCount(0);
+      const last = results.getByRole("button", { name: "Team 50", exact: true });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      const change = picker.getByRole("button", { name: "Switch workspace" });
+      await change.click();
+      await page.keyboard.press("Escape");
+      await expect(change).toBeFocused();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await expect(results.getByText("team-0", { exact: true })).not.toBeInViewport();
+      await expect(search).toBeInViewport({ ratio: 1 });
+      await expect(action).toBeInViewport({ ratio: 1 });
       expect.soft(await picker.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`workspace view returns to the filtered picker at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await addWorkspaceChoice(page);
+    for (const editor of [false, true]) {
+      await page.goto(env.baseURL + (editor ? "/sql-editor/" : "/") + env.project);
+      if (!editor && width < 768) await page.getByRole("button", { name: "Open mobile sidebar" }).click();
+      const trigger = page.getByRole("button", { name: "Select project", exact: true });
+      await trigger.press("Enter");
+      const picker = page.getByRole("dialog", { name: "Select project", exact: true });
+      const search = picker.getByRole("textbox", { name: "Search" });
+      await expect(search).toBeFocused();
+      const change = picker.getByRole("button", {name:"Switch workspace"});
+      expect((await change.boundingBox())!.y).toBeLessThan((await search.boundingBox())!.y);
+      await search.fill("landing-navigation");
+      await expect(picker.getByRole("button", { name: projectTitle })).toBeVisible();
+      await expect(picker.getByRole("radiogroup")).toHaveCount(0);
+      for (const escape of [false, true]) {
+        await change.click();
+        const choices = page.getByRole("dialog", { name: "Switch workspace" });
+        const back = choices.getByRole("button", { name: "Back", exact: true });
+        await expect(back).toBeFocused();
+        await expect(choices.getByRole("button", { name: /Second workspace/ })).toBeInViewport({ ratio: 1 });
+        await expect(choices.getByRole("button", { name: /Enterprise/ })).toHaveCount(1);
+        await expect(choices.getByRole("button", { name: /Second workspace/ })).not.toContainText("Enterprise");
+        await expect(picker).toBeHidden();
+        if (escape) await page.keyboard.press("Escape");
+        else await back.click();
+        await expect(change).toBeFocused();
+        await expect(search).toHaveValue("landing-navigation");
+      }
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
     }
   });
 }
@@ -530,14 +674,46 @@ async function expectPhoneTarget(target: Locator) {
   expect(box!.width).toBeGreaterThanOrEqual(44);
 }
 
+test.describe("project picker segments", () => {
+  test.use({ hasTouch: true });
+
+  for (const surface of ["dashboard", "sql-editor"]) {
+    test(`${surface} uses touch targets on phones and compact segments on desktop`, async ({ page }) => {
+      await page.addInitScript(({ key, project }) => {
+        localStorage.setItem(key, JSON.stringify([project]));
+      }, { key: storageKeyRecentProjects("", env.adminEmail), project: projectName });
+
+      const path = surface === "dashboard" ? `/${projectName}` : `/sql-editor/${projectName}`;
+      for (const width of [390, 767, 768]) {
+        await page.setViewportSize({ width, height: 600 });
+        await page.goto(env.baseURL + path);
+        await page.getByRole("button", { name: "Select project", exact: true }).tap();
+        const picker = page.getByRole("dialog", { name: "Select project", exact: true });
+        const segments = picker.getByRole("radiogroup");
+        if (width >= 768) await expect(segments).toHaveCSS("height", "32px");
+
+        // The visible label is the hit area; the radio itself is visually hidden.
+        for (const name of [/^All projects/, /^Recent$/]) {
+          const radio = segments.getByRole("radio", { name });
+          const target = segments.locator("label").filter({ hasText: name });
+          if (width < 768) await expectPhoneTarget(target);
+          await target.tap();
+          await expect(radio).toBeChecked();
+          await expect(picker.getByRole("group", { name })).toBeVisible();
+        }
+      }
+    });
+  }
+});
+
 test("phone project search preserves the filter on retry and sizes both recovery actions", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${env.baseURL}/${projectName}/issues`);
   await page.getByRole("button", { name: "Select project", exact: true }).click();
-  const picker = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "All", exact: true }) });
-  await picker.getByRole("tab", { name: "All", exact: true }).click();
-  const results = picker.getByRole("tabpanel", { name: "All", exact: true });
-  const project = results.getByRole("button", { name: projectTitle, exact: true });
+  const picker = page.getByRole("dialog", { name: "Select project", exact: true });
+
+  const results = picker.getByRole("group", { name: "All projects", exact: true });
+  const project = picker.getByRole("button", { name: projectTitle, exact: true });
   await expect(project).toBeVisible();
   const search = picker.getByRole("textbox", { name: "Search" });
   let fail = true;

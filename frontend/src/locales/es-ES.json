@@ -1131,6 +1131,8 @@
     "warning": "Advertencia",
     "webhooks": "Webhooks",
     "wecom": "WeCom",
+    "workspace": "Espacio de trabajo",
+    "workspace-home": "Inicio del espacio de trabajo",
     "workspace-settings": "Configuración del espacio de trabajo",
     "write-only": "solo escritura",
     "yes": "Sí",
@@ -1599,7 +1601,6 @@
     }
   },
   "gitops": {
-    "back-to-releases": "Volver a Lanzamientos",
     "setup": {
       "databases": {
         "create-group": "Crear un grupo de bases de datos",
@@ -1723,7 +1724,6 @@
         "summary_other": "{{count}} archivos de {{database}}"
       },
       "scope": "La configuración genera archivos de flujo de trabajo para GitHub Actions y GitLab CI. Para otras plataformas de CI/CD, consulta la <docs>documentación de GitOps</docs>.",
-      "title": "GitOps",
       "workflow-type": {
         "label": "Tipo de flujo de trabajo",
         "limits-engines": "<b>PostgreSQL recomendado.</b> También se admite MySQL 8.0 o posterior.",
@@ -3596,11 +3596,14 @@
       "revoke-role-from-member": "¿Revocar '{{role}}' de '{{member}}'?"
     },
     "picker": {
+      "editor-home": "Inicio del editor SQL",
       "load-error": "No se pudieron cargar los proyectos.",
       "no-matches": "Ningún proyecto coincide con tu búsqueda.",
       "no-projects": "Aún no hay proyectos accesibles.",
       "no-recent-projects": "No hay proyectos recientes.",
-      "recent-error": "No se pudieron cargar los proyectos recientes."
+      "recent-error": "No se pudieron cargar los proyectos recientes.",
+      "search": "Buscar proyecto por nombre o ID",
+      "switch": "Cambiar"
     },
     "select": "Seleccionar proyecto",
     "settings": {
@@ -3741,7 +3744,6 @@
       "direct-messages-warning": "Debes configurar la integración IM para que funcione.",
       "enable-direct-messages": "Habilitar mensajes directos",
       "fail-tested-title": "La prueba de evento de webhook falló.",
-      "self": "Webhook",
       "success-created-prompt": "Webhook {{name}} creado exitosamente.",
       "success-deleted-prompt": "Webhook {{name}} eliminado exitosamente.",
       "success-tested-prompt": "Prueba de evento de webhook OK.",
@@ -4458,8 +4460,7 @@
           "description": "Este espacio de trabajo almacena {{stored}}, que esta versión no admite. Se rechaza toda conexión MCP. Elija un modo y guarde para corregirlo.",
           "title": "La política de acceso almacenada no es compatible con esta versión"
         }
-      },
-      "title": "Integración MCP"
+      }
     },
     "members": {
       "action": {

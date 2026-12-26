@@ -1,7 +1,9 @@
 import {
+  ArrowLeft,
   Building2,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   LayoutGrid,
 } from "lucide-react";
@@ -10,9 +12,10 @@ import {
   createContext,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
-  useCallback,
+  type Ref,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -25,10 +28,9 @@ import {
   useNavigate,
   WORKSPACE_ROUTE_LANDING,
 } from "@/app/router";
-import { PROJECT_V1_ROUTE_DASHBOARD } from "@/app/router/handles";
-import { RouterLink } from "@/components/RouterLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
   PopoverContent,
@@ -78,123 +80,140 @@ function planVariant(
   }
 }
 
-function WorkspaceSegment({
-  onBeforeSwitchWorkspace,
-  onSelectWorkspace,
-  onClose,
-}: Pick<
-  HeaderBreadcrumbProps,
-  "onBeforeSwitchWorkspace" | "onSelectWorkspace"
-> & { onClose: () => void }) {
+function CurrentPlan() {
+  const { t } = useTranslation();
+  const { subscription, isSaaSMode } = useSubscription();
+  const plan = subscription?.plan ?? PlanType.PLAN_TYPE_UNSPECIFIED;
+  const label = planTitleKey(plan, isSaaSMode);
+  return label ? (
+    <Badge variant={planVariant(plan)} className="shrink-0 whitespace-nowrap">
+      {t(label)}
+    </Badge>
+  ) : null;
+}
+
+function WorkspaceSummary({
+  switchRef,
+  onSwitch,
+}: {
+  switchRef: Ref<HTMLButtonElement>;
+  onSwitch?: () => void;
+}) {
   const { t } = useTranslation();
   const workspace = useWorkspace();
-  const workspaceList = useWorkspaceList();
-  const currentWorkspaceName = workspace?.name ?? "";
-  const { subscription, isSaaSMode } = useSubscription();
-  const currentPlan = subscription?.plan ?? PlanType.PLAN_TYPE_UNSPECIFIED;
-  const labelKey = planTitleKey(currentPlan, isSaaSMode);
-  const label = labelKey && t(labelKey);
-  const hasMultiple = workspaceList.length > 1;
-  const dashboard = useContext(DashboardSwitchContext);
-  const [open, setOpen] = useState(false);
-  const sidebarVisible = useContext(SidebarVisibilityContext);
-
-  useEffect(() => {
-    if (!sidebarVisible) setOpen(false);
-  }, [sidebarVisible]);
-
-  const onSwitch = useCallback(
-    (workspaceName: string, event: ReactMouseEvent<HTMLElement>) => {
-      if (workspaceName === currentWorkspaceName) return;
-      if (onBeforeSwitchWorkspace && !onBeforeSwitchWorkspace()) return;
-      setOpen(false);
-      onClose();
-      if (onSelectWorkspace) {
-        onSelectWorkspace(workspaceName, event);
-        return;
-      }
-      dashboard?.requestSwitch(workspaceName);
-    },
-    [
-      currentWorkspaceName,
-      onBeforeSwitchWorkspace,
-      onSelectWorkspace,
-      onClose,
-      dashboard,
-    ]
-  );
-
-  const summary = (
+  const row =
+    "flex min-h-11 w-full shrink-0 items-center gap-2 border-b border-block-border px-3.5 py-2 text-left text-sm";
+  const content = (
     <>
       <Building2
         aria-hidden="true"
         className="size-4 shrink-0 text-control-light"
       />
-      <span className="min-w-0 truncate font-medium" title={workspace?.title}>
+      <span
+        className="min-w-0 line-clamp-2 whitespace-normal wrap-anywhere font-medium text-main"
+        title={workspace?.title}
+      >
         {workspace?.title}
       </span>
-      {label && (
-        <Badge
-          variant={planVariant(currentPlan)}
-          className="shrink-0 whitespace-nowrap"
-        >
-          {label}
-        </Badge>
-      )}
+      <CurrentPlan />
     </>
   );
-  const row =
-    "flex w-full min-w-0 items-center gap-2 rounded-xs px-2 py-1.5 text-sm max-md:min-h-11";
-  if (!hasMultiple) return <div className={row}>{summary}</div>;
+  if (!onSwitch) return <div className={row}>{content}</div>;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        aria-label={t("common.switch-workspace")}
-        aria-description={workspace?.title}
-        className={cn(row, "cursor-pointer hover:bg-link-hover")}
-      >
-        {summary}
-        <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0" />
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={6}
-        className="min-w-56 max-w-[calc(100vw-2rem)] overflow-y-auto p-1!"
-      >
-        {workspaceList.map((ws) => {
-          const workspaceId = ws.name.startsWith(workspaceNamePrefix)
+    <Button
+      ref={switchRef}
+      type="button"
+      appearance="secondary"
+      className={cn(
+        row,
+        "h-auto justify-start rounded-none hover:bg-link-hover focus-visible:-outline-offset-2"
+      )}
+      aria-label={t("common.switch-workspace")}
+      aria-description={workspace?.title}
+      onClick={onSwitch}
+    >
+      {content}
+      <span className="ml-auto flex shrink-0 items-center gap-1 text-compact font-medium text-accent">
+        {t("project.picker.switch")}
+        <ChevronRight aria-hidden="true" className="size-4" />
+      </span>
+    </Button>
+  );
+}
+
+function WorkspaceChoices({
+  onBack,
+  onSelect,
+}: {
+  onBack: () => void;
+  onSelect: NonNullable<HeaderBreadcrumbProps["onSelectWorkspace"]>;
+}) {
+  const { t } = useTranslation();
+  const workspace = useWorkspace();
+  const list = useWorkspaceList();
+  const back = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    back.current?.focus();
+  }, []);
+  return (
+    <>
+      <div className="flex shrink-0 items-center gap-1 border-b border-block-border p-1">
+        <IconButton
+          ref={back}
+          icon={ArrowLeft}
+          aria-label={t("common.back")}
+          className="max-md:min-h-11 max-md:min-w-11"
+          onClick={onBack}
+        />
+        <span className="font-semibold text-main">
+          {t("common.switch-workspace")}
+        </span>
+      </div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
+        {list.map((ws) => {
+          const id = ws.name.startsWith(workspaceNamePrefix)
             ? ws.name.slice(workspaceNamePrefix.length)
             : ws.name;
+          const current = ws.name === workspace?.name;
           return (
             <Button
               key={ws.name}
               type="button"
               appearance="secondary"
               className={cn(
-                "h-auto max-md:min-h-11 w-full flex items-center justify-between rounded-xs px-3 py-1.5 text-sm gap-x-2",
-                ws.name === currentWorkspaceName
-                  ? "bg-control-bg font-medium text-accent"
-                  : "text-control hover:bg-control-bg"
+                "h-auto w-full justify-start gap-2 rounded-xs px-2.5 py-2 text-left",
+                current
+                  ? "bg-control-bg text-accent"
+                  : "text-control hover:bg-link-hover"
               )}
-              onClick={(event) => onSwitch(ws.name, event)}
+              aria-current={current || undefined}
+              onClick={(event) =>
+                current ? onBack() : onSelect(ws.name, event)
+              }
             >
-              <span className="flex flex-col items-start min-w-0">
-                <span className="truncate w-full text-left">{ws.title}</span>
+              <Building2 aria-hidden="true" className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="block whitespace-normal wrap-anywhere font-medium">
+                  {ws.title || id}
+                </span>
                 <span
-                  className="truncate w-full text-left text-xs font-normal text-control-light"
-                  title={workspaceId}
+                  className="block truncate font-mono text-xs font-normal text-control-light"
+                  title={id}
                 >
-                  {workspaceId}
+                  {id}
                 </span>
               </span>
-              {ws.name === currentWorkspaceName && (
-                <Check className="size-4 shrink-0" />
+              {current && (
+                <>
+                  <CurrentPlan />
+                  <Check aria-hidden="true" className="size-4 shrink-0" />
+                </>
               )}
             </Button>
           );
         })}
-      </PopoverContent>
-    </Popover>
+      </div>
+    </>
   );
 }
 
@@ -216,33 +235,46 @@ export function HeaderBreadcrumb({
     currentProjectName ?? (projectId ? projectNamePrefix + projectId : "");
   const project = useProject(projectName);
   const title = projectName ? project?.title || projectId : workspace?.title;
+  const contextLabel = projectName ? workspace?.title : t("common.workspace");
   const [createOpen, setCreateOpen] = useState(false);
-  const allProjects = t("common.all-projects");
-  const allClass = cn(
-    "flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-sm text-control hover:bg-link-hover max-md:min-h-11",
-    !projectName && "bg-link-hover font-medium text-main"
-  );
-  const allLabel = (
-    <>
-      <LayoutGrid aria-hidden="true" className="size-4 shrink-0" />
-      {allProjects}
-      {!projectName && (
-        <Check aria-hidden="true" className="ml-auto size-4 text-accent" />
-      )}
-    </>
-  );
-  const [open, setOpen] = useState(false);
+  const workspaces = useWorkspaceList();
+  const [panel, setPanel] = useState<"projects" | "workspaces" | null>(null);
   const visible = useContext(SidebarVisibilityContext);
   const dashboard = useContext(DashboardSwitchContext);
+  const popup = useRef<HTMLDivElement>(null);
+  const switchButton = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  const close = () => setPanel(null);
+  const back = () => {
+    returning.current = true;
+    setPanel("projects");
+  };
+  useLayoutEffect(() => {
+    if (panel === "projects" && returning.current)
+      switchButton.current?.focus();
+    returning.current = false;
+  }, [panel]);
   useEffect(() => {
-    setOpen(false);
-  }, [route.fullPath]);
-  useEffect(() => {
-    if (!visible) setOpen(false);
-  }, [visible]);
+    setPanel(null);
+  }, [route.fullPath, visible]);
+
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={panel !== null}
+        onOpenChange={(open, details) => {
+          if (
+            !open &&
+            panel === "workspaces" &&
+            details.reason === "escape-key"
+          ) {
+            details.cancel();
+            back();
+            return;
+          }
+          setPanel(open ? "projects" : null);
+        }}
+      >
         <PopoverTrigger
           aria-label={t("project.select")}
           aria-description={
@@ -261,6 +293,14 @@ export function HeaderBreadcrumb({
           )}
         >
           <span className="min-w-0 flex-1">
+            {!inline && (
+              <span
+                className="block truncate text-xs text-control-light"
+                title={contextLabel}
+              >
+                {contextLabel}
+              </span>
+            )}
             <span
               title={title}
               className={cn(
@@ -270,14 +310,6 @@ export function HeaderBreadcrumb({
             >
               {title}
             </span>
-            {!inline && (
-              <span
-                className="block truncate text-xs text-control-light"
-                title={workspace?.title}
-              >
-                {projectId ? workspace?.title : t("common.all-projects")}
-              </span>
-            )}
           </span>
           {inline ? (
             <ChevronDown
@@ -292,52 +324,80 @@ export function HeaderBreadcrumb({
           )}
         </PopoverTrigger>
         <PopoverContent
+          ref={popup}
+          initialFocus={() => popup.current?.querySelector("input") ?? true}
           align="start"
           collisionAvoidance={{ side: "shift", align: "shift" }}
-          className="flex max-h-[calc(100dvh-1rem)] w-96 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto"
+          aria-label={
+            panel === "workspaces"
+              ? t("common.switch-workspace")
+              : t("project.select")
+          }
+          className="flex max-h-[calc(100dvh-1rem)] w-96 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto p-0"
         >
-          <div className="mb-2 flex shrink-0 flex-col gap-1">
-            <WorkspaceSegment
-              onClose={() => setOpen(false)}
-              onBeforeSwitchWorkspace={onBeforeSwitchWorkspace}
-              onSelectWorkspace={onSelectWorkspace}
+          {/* Keep the project search and scroll position intact while switching workspaces. */}
+          <div
+            className={
+              panel === "workspaces" ? "hidden" : "flex min-h-0 flex-col"
+            }
+          >
+            <WorkspaceSummary
+              switchRef={switchButton}
+              onSwitch={
+                workspaces.length > 1 ? () => setPanel("workspaces") : undefined
+              }
             />
-            {onSelectWorkspace ? (
-              <Button
-                appearance="secondary"
-                className={cn(allClass, "h-auto justify-start")}
-                aria-current={!projectName || undefined}
-                onClick={(event) => {
-                  if (workspace?.name) {
-                    onSelectWorkspace(workspace.name, event);
-                    setOpen(false);
-                  }
-                }}
-              >
-                {allLabel}
-              </Button>
-            ) : (
-              <RouterLink
-                to={{ name: PROJECT_V1_ROUTE_DASHBOARD }}
-                className={allClass}
-                aria-current={!projectName || undefined}
-                onClick={() => setOpen(false)}
-              >
-                {allLabel}
-              </RouterLink>
+            <ProjectSwitchPanel
+              currentProjectName={projectName}
+              excludeDefaultProject={projectSwitchExcludeDefaultProject}
+              onSelectProject={onSelectProject}
+              onClose={close}
+              onRequestCreate={() => {
+                close();
+                if (dashboard) dashboard.requestCreate();
+                else setCreateOpen(true);
+              }}
+            />
+            {onSelectWorkspace && (
+              <div className="shrink-0 border-t border-block-border p-1">
+                <Button
+                  appearance="secondary"
+                  className="h-auto w-full justify-start gap-2 rounded-xs px-2.5 py-2 text-sm font-medium text-main hover:bg-link-hover max-md:min-h-11"
+                  aria-current={!projectName || undefined}
+                  onClick={(event) => {
+                    if (workspace?.name) {
+                      onSelectWorkspace(workspace.name, event);
+                      close();
+                    }
+                  }}
+                >
+                  <LayoutGrid
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-control-light"
+                  />
+                  {t("project.picker.editor-home")}
+                  {!projectName && (
+                    <Check
+                      aria-hidden="true"
+                      className="ml-auto size-4 shrink-0 text-accent"
+                    />
+                  )}
+                </Button>
+              </div>
             )}
           </div>
-          <ProjectSwitchPanel
-            currentProjectName={projectName}
-            excludeDefaultProject={projectSwitchExcludeDefaultProject}
-            onSelectProject={onSelectProject}
-            onClose={() => setOpen(false)}
-            onRequestCreate={() => {
-              setOpen(false);
-              if (dashboard) dashboard.requestCreate();
-              else setCreateOpen(true);
-            }}
-          />
+          {panel === "workspaces" && (
+            <WorkspaceChoices
+              onBack={back}
+              onSelect={(name, event) => {
+                if (onBeforeSwitchWorkspace && !onBeforeSwitchWorkspace())
+                  return;
+                close();
+                if (onSelectWorkspace) onSelectWorkspace(name, event);
+                else dashboard?.requestSwitch(name);
+              }}
+            />
+          )}
         </PopoverContent>
       </Popover>
       {!dashboard && (

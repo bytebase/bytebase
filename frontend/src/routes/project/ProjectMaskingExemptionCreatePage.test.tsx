@@ -398,16 +398,16 @@ describe("ProjectMaskingExemptionCreatePage builder (BYT-9788)", () => {
     unmount();
   });
 
-  test("opens Agent beside the title without submitting or changing the exemption form", async () => {
+  test("opens Agent beside Resources without submitting or changing the exemption form", async () => {
     const context = { workspaceName: "workspaces/default", userName: "users/member@example.com", chatId: "chat" };
     const { container } = render();
     await click(container.querySelector<HTMLElement>('[data-testid="account-multi-select"]')!);
     await click(container.querySelector<HTMLElement>('[data-testid="set-expiration"]')!);
     const before = await getMaskingExemptionEditorSnapshot(context);
-    const title = container.querySelector("h2")!;
-    const help = Array.from(title.parentElement!.querySelectorAll("button")).find(button => button.textContent === "agent.masking.ask-agent-short");
+    expect(container).not.toHaveTextContent("project.masking-exemption.grant-exemption");
+    const help = Array.from(container.querySelectorAll("button")).find(button => button.textContent === "agent.masking.ask-agent-short");
 
-    expect(help).toBeDefined();
+    expect(help?.parentElement).toHaveTextContent("common.resources");
     expect(help).toHaveAttribute("type", "button");
     await click(help!);
 
