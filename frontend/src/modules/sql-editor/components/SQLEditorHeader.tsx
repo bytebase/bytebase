@@ -89,13 +89,10 @@ export function SQLEditorHeader() {
           project: getProjectName(project.name),
         },
       });
+      if (openInNewTab && !window.open(route.fullPath, "_blank")) return;
       record(route.fullPath);
       setRecentProject(project.name);
-      if (openInNewTab) {
-        window.open(route.fullPath, "_blank");
-      } else {
-        void navigate.push(route);
-      }
+      if (!openInNewTab) void navigate.push(route);
     },
     [navigate, record, setRecentProject, t]
   );
@@ -122,12 +119,10 @@ export function SQLEditorHeader() {
       });
 
       if (workspaceName === workspace?.name) {
+        const openInNewTab = event.ctrlKey || event.metaKey;
+        if (openInNewTab && !window.open(route.fullPath, "_blank")) return;
         record(route.fullPath);
-        if (event.ctrlKey || event.metaKey) {
-          window.open(route.fullPath, "_blank");
-        } else {
-          void navigate.push(route);
-        }
+        if (!openInNewTab) void navigate.push(route);
         return;
       }
 

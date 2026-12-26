@@ -52,12 +52,10 @@ export function ProjectSwitchPanel({
         name: PROJECT_V1_ROUTE_DETAIL,
         params: { projectId: getProjectName(project.name) },
       });
+      const openInNewTab = event.ctrlKey || event.metaKey;
+      if (openInNewTab && !window.open(route.fullPath, "_blank")) return;
       record(route.fullPath);
-      if (event.ctrlKey || event.metaKey) {
-        window.open(route.fullPath, "_blank");
-      } else {
-        void navigate.push(route);
-      }
+      if (!openInNewTab) void navigate.push(route);
       onClose();
     },
     [navigate, onClose, onSelectProject, record]

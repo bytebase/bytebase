@@ -80,7 +80,6 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("@/app/router", () => ({
   router: { push: mocks.routerPush, resolve: mocks.resolve },
-  isSqlEditorRouteName: (name: string) => name.startsWith("sql-editor"),
   useCurrentRoute: () => mocks.currentRoute,
 }));
 
@@ -97,12 +96,14 @@ vi.mock("@/components/HowBytebaseWorksSheet", () => ({
 vi.mock("@/components/SQLEditorButton", () => ({
   SQLEditorButton: ({
     label,
+    openInNewTab,
     query,
     size,
     className,
     "data-testid": testId,
   }: {
     label?: ReactNode;
+    openInNewTab?: boolean;
     query?: Record<string, string>;
     size?: string;
     className?: string;
@@ -111,6 +112,7 @@ vi.mock("@/components/SQLEditorButton", () => ({
     <button
       className={className}
       data-testid={testId ?? "sql-editor-action"}
+      data-new-tab={openInNewTab}
       data-query={query ? JSON.stringify(query) : undefined}
       data-size={size}
     >
@@ -266,6 +268,38 @@ describe("WorkspaceSetupGuide", () => {
       })
     );
     expect(screen.getByTestId("open-product-model")).toBeVisible();
+  });
+
+  test.each([
+    ["projects/other", true],
+    ["", true],
+    ["projects/app", false],
+  ] as const)("routes both query actions safely with retained project '%s'", (editorProjectName, newTab) => {
+    mocks.currentRoute.name = "sql-editor.home";
+    mocks.scenarioId = "query-data";
+    mocks.guideContext = guideContext({
+      hasProject: true,
+      hasInstance: true,
+      hasExploredDatabase: true,
+      projectName: "projects/other",
+      databaseProjectName: "projects/app",
+      databaseName: "instances/sample/databases/employee",
+      route: mocks.currentRoute,
+    });
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<WorkspaceSetupGuide editorProjectName={editorProjectName} />);
+    const step = screen.getByTestId("setup-step-query-data");
+    expect(screen.getByTestId("active-action")).toHaveAttribute("data-new-tab", String(newTab));
+    fireEvent.click(step);
+    if (newTab) {
+      expect(step).toHaveAttribute("aria-description", "sql-editor.open-in-new-tab");
+      expect(open).toHaveBeenCalledWith("/sql-editor/resolved", "_blank", "noopener,noreferrer");
+      expect(mocks.routerPush).not.toHaveBeenCalled();
+    } else {
+      expect(step).not.toHaveAttribute("aria-description");
+      expect(open).not.toHaveBeenCalled();
+      expect(mocks.routerPush).toHaveBeenCalledOnce();
+    }
   });
 
   test("hides the SQL Editor action while the Query step is on its route", () => {
@@ -864,7 +898,7 @@ describe("WorkspaceSetupGuide", () => {
       databaseName: "instances/sample/databases/employee",
     });
 
-    render(<WorkspaceSetupGuide />);
+    render(<WorkspaceSetupGuide editorProjectName="projects/app" />);
 
     const steps = screen.getAllByTestId(/^setup-step-/);
     expect(steps).toHaveLength(scenarioId === "mark-sensitive-data" ? 5 : 4);

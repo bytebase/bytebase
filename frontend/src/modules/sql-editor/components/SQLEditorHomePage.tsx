@@ -371,7 +371,7 @@ export function SQLEditorHomePage() {
         </PanelGroup>
 
         <GuideContextProvider>
-          <WorkspaceSetupGuide />
+          <WorkspaceSetupGuide editorProjectName={retainedProjectName} />
         </GuideContextProvider>
         {projectContextReady && project && (
           <IAMRemindDialog project={project} />

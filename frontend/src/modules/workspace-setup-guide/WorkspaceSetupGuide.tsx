@@ -13,7 +13,7 @@ import {
   createBehaviorMetric,
 } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
-import { isSqlEditorRouteName, router, useCurrentRoute } from "@/app/router";
+import { router, useCurrentRoute } from "@/app/router";
 import {
   getHowBytebaseWorksGuideContent,
   HowBytebaseWorksSheet,
@@ -48,7 +48,11 @@ import {
 import { GUIDE_STEP_DEFINITIONS } from "./steps";
 import type { GuideAction, GuideStepId, ResolvedGuideStep } from "./types";
 
-export function WorkspaceSetupGuide() {
+export function WorkspaceSetupGuide({
+  editorProjectName,
+}: {
+  editorProjectName?: string;
+}) {
   const { i18n, t } = useTranslation();
   const currentRoute = useCurrentRoute();
   const scenarioId = readSelectedGuideScenarioId();
@@ -205,9 +209,11 @@ export function WorkspaceSetupGuide() {
       action_type: action.type,
     });
   };
-  const outsideEditor = !isSqlEditorRouteName(currentRoute.name);
+  // Editor Home can retain worksheets for a different project than the guide's database.
+  const openQueryInNewTab =
+    !editorProjectName || editorProjectName !== context.databaseProjectName;
   const opensEditorTab = (step: ResolvedGuideStep) =>
-    outsideEditor && !step.blocked && step.definition.id === "query-data";
+    openQueryInNewTab && !step.blocked && step.definition.id === "query-data";
   const stepDescription = (step: ResolvedGuideStep) =>
     opensEditorTab(step) ? t("sql-editor.open-in-new-tab") : undefined;
   const stepIndicator = (step: ResolvedGuideStep) =>
@@ -481,7 +487,7 @@ export function WorkspaceSetupGuide() {
                   data-testid="active-action"
                   database={primaryAction.database}
                   query={primaryAction.query}
-                  openInNewTab={outsideEditor}
+                  openInNewTab={openQueryInNewTab}
                   size="sm"
                   className="max-md:min-h-11 2xl:h-8 2xl:gap-1.5 2xl:px-3"
                   label={t("workspace-setup-guide.actions.query")}

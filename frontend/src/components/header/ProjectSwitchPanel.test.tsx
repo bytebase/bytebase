@@ -71,7 +71,7 @@ beforeEach(() => {
   mocks.route.params.projectId = "current";
   mocks.canCreate = true;
   mocks.pickerProps = undefined;
-  window.open = vi.fn();
+  window.open = vi.fn(() => window);
 });
 
 const view = (props: Partial<Parameters<typeof ProjectSwitchPanel>[0]> = {}) => (
@@ -119,6 +119,15 @@ describe("ProjectSwitchPanel", () => {
     expect(mocks.record).toHaveBeenCalledWith("/projects/selected");
     expect(mocks.push).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  test("does not record a project visit when the browser blocks a new tab", () => {
+    window.open = vi.fn(() => null);
+    render(view());
+    fireEvent.click(screen.getByRole("button", { name: "Choose project" }), { metaKey: true });
+    expect(window.open).toHaveBeenCalledWith("/projects/selected", "_blank");
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   test("delegates modified selection without generic navigation or recording", () => {

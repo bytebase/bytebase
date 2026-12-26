@@ -301,16 +301,19 @@ describe("Welcome", () => {
     unmount();
   });
 
-  test.each(["DIRTY", "CLEAN"])("canceling a different Project selection retains parked unsaved SQL with status %s", async (status) => {
+  test.each(["DIRTY", "CLEAN"])("blocks switching projects without offering to discard parked SQL with status %s", async (status) => {
+    const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
     mocks.projectName = "projects/retained";
     mocks.currentTabId = "draft";
     mocks.tabsById.set("draft", { statement: "SELECT 42;", status });
     const { container, render, unmount } = renderIntoContainer(<Welcome workspaceLanding onChangeConnection={() => {}} />);
     render();
     await act(async () => within(container).getByRole("button", { name: "Choose project" }).click());
-    const dialog = within(document.body).getByRole("dialog");
-    expect(dialog).toBeVisible();
-    await act(async () => within(dialog).getByRole("button", { name: "common.cancel" }).click());
+    expect(alert).toHaveBeenCalledWith("sql-editor.tab.unsaved-changes");
+    alert.mockRestore();
+    expect(within(document.body).queryByRole("dialog")).toBeNull();
+    expect(mocks.initProject).not.toHaveBeenCalled();
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
     expect(mocks.navigatePush).not.toHaveBeenCalled();
     expect(mocks.onChangeProject).not.toHaveBeenCalled();
     expect(mocks.currentTabId).toBe("draft");

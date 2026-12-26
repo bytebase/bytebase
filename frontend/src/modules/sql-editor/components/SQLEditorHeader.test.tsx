@@ -380,7 +380,7 @@ beforeEach(async () => {
   mocks.loadWorkspacePermissionState.mockResolvedValue(undefined);
   mocks.themeDark = true;
   window.alert = vi.fn();
-  window.open = vi.fn();
+  window.open = vi.fn(() => window);
   Object.defineProperty(globalThis, "location", {
     writable: true,
     value: { ...globalThis.location, assign: mocks.assignLocation },
@@ -644,6 +644,21 @@ describe("SQLEditorHeader", () => {
       unmount();
     }
   );
+
+  test("does not record a visit or switch projects when the browser blocks new tabs", () => {
+    window.open = vi.fn(() => null);
+    const { render, unmount } = renderIntoContainer(<SQLEditorHeader />);
+    render();
+    act(() => {
+      mocks.breadcrumbProps?.onSelectWorkspace?.("workspaces/default", { metaKey: true });
+      mocks.breadcrumbProps?.onSelectProject?.({ name: "projects/other-project" }, { ctrlKey: true });
+    });
+    expect(window.open).toHaveBeenCalledTimes(2);
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+    unmount();
+  });
 
   test("displays no selected project on workspace Home while retaining the editor project", () => {
     mocks.route = { name: "sql-editor.home", query: {} };
