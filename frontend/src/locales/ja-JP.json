@@ -4159,6 +4159,7 @@
         "external-url": {
           "cannot-edit-flag": "外部URLは --external-url コマンドラインフラグで設定されているため変更できません",
           "description": "ユーザーまたはコールバックがアクセスできる Bytebase URL は、http:// または https:// で始まる必要があります。",
+          "invalid": "外部 URL は http:// または https:// で始まり、ホストを含む必要があります。認証情報、クエリ文字列、フラグメントは削除してください。",
           "self": "外部URL"
         },
         "extra-link": {

@@ -96,6 +96,45 @@ test("plan metadata and phase rail follow the sticky title on wide and narrow sc
   }
 });
 
+test("a failed instance refresh clears bulk actions for rows no longer shown", async ({
+  page,
+}) => {
+  const env = loadTestEnv();
+  await page.goto(`${env.baseURL}/${env.project}/instances`);
+  const area = page.locator('[data-slot="project-page-content"]');
+  await area.locator("tbody").getByRole("checkbox").first().click();
+  const selected = page.getByText("1 selected", { exact: true });
+  await expect(selected).toBeVisible();
+  await page.route("**/bytebase.v1.InstanceService/ListInstances*", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { code: "unavailable", message: "Unavailable" },
+    })
+  );
+  await area.getByRole("columnheader", { name: "Name" }).click();
+  await expect(area.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(selected).toHaveCount(0);
+});
+
+test("an invalid external URL shows a single actionable error until the draft is restored", async ({
+  page,
+}) => {
+  await page.goto(loadTestEnv().baseURL + "/setting/general");
+  const main = page.locator("#bb-layout-main");
+  const field = main.locator("#external-url").getByRole("textbox");
+  const original = await field.inputValue();
+  await field.fill("console.example.com");
+  const update = main.getByRole("button", { name: "Update", exact: true });
+  await update.click();
+  const alert = main.getByRole("alert").filter({ hasText: "Failed to update" });
+  await expect(alert).toContainText("must start with http:// or https://");
+  await expect(alert).not.toContainText("console.example.com");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await field.fill(original);
+  await expect(update).toHaveCount(0);
+  await expect(alert).toHaveCount(0);
+});
+
 for (const width of [390, 1440]) {
   test.describe(`Dashboard layouts at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 } });

@@ -149,24 +149,56 @@ describe("GeneralPage", () => {
   test("one inline alert names the unsaved sections and retry only saves those sections", async () => {
     mocks.ha = true;
     for (const name of ["general", "branding", "log"]) mocks.dirty.add(name);
-    mocks.failures.set("general", new ConnectError("invalid", Code.InvalidArgument));
+    mocks.failures.set("general", new ConnectError("invalid external url: console.example.com must start with http:// or https://", Code.InvalidArgument));
     mocks.failures.set("branding", new ConnectError("timeout", Code.DeadlineExceeded));
     const view = render(<GeneralPage />);
     fireEvent.click(view.getByText("common.update"));
     const alert = await view.findByRole("alert");
     expect(alert).toHaveTextContent("config-partly-updated");
     expect(alert).toHaveTextContent("failed-to-update-setting:common.general");
+    expect(alert).toHaveTextContent("external-url.invalid");
+    expect(alert).not.toHaveTextContent("console.example.com");
+    expect(alert).not.toHaveTextContent("timeout");
     expect(alert).toHaveTextContent("save-unconfirmed:settings.general.workspace.branding");
     expect(alert).toHaveTextContent("log-replica-restart");
     expect(mocks.pushNotification).not.toHaveBeenCalled();
     expect(mocks.dirty).toEqual(new Set(["general", "branding"]));
+    mocks.failures.delete("branding");
+    fireEvent.click(view.getByText("common.update"));
+    await vi.waitFor(() => expect(view.getByText("common.update")).toBeEnabled());
+    expect(view.getByRole("alert")).toHaveTextContent("log-replica-restart");
+    expect(view.getByRole("alert")).not.toHaveTextContent("save-unconfirmed");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
     mocks.failures.clear();
     mocks.attempts.mockClear();
     fireEvent.click(view.getByText("common.update"));
     await vi.waitFor(() => expect(mocks.pushNotification).toHaveBeenCalledOnce());
-    expect(mocks.attempts.mock.calls).toEqual([["general"], ["branding"]]);
+    expect(mocks.attempts.mock.calls).toEqual([["general"]]);
+    expect(mocks.pushNotification).toHaveBeenCalledWith(expect.objectContaining({
+      description: "settings.general.workspace.log-replica-restart",
+      manualHide: true,
+    }));
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.queryByText("common.update")).toBeNull();
+    view.unmount();
+  });
+
+  test("Cancel discards only the unsaved draft, not the restart reminder", async () => {
+    mocks.ha = true;
+    mocks.dirty.add("account");
+    mocks.dirty.add("log");
+    mocks.failures.set("account", new ConnectError("cannot disallow password signin when no identity provider is set", Code.InvalidArgument));
+    const view = render(<GeneralPage />);
+    fireEvent.click(view.getByText("common.update"));
+    const alert = await view.findByRole("alert");
+    expect(alert).toHaveTextContent("cannot disallow password signin");
+    expect(alert).not.toHaveTextContent("[invalid_argument]");
+    fireEvent.click(view.getByText("common.cancel"));
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(mocks.pushNotification).toHaveBeenCalledWith(expect.objectContaining({
+      title: "settings.general.workspace.log-replica-restart",
+      manualHide: true,
+    }));
     view.unmount();
   });
 

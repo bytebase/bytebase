@@ -37,7 +37,7 @@ interface SavedSection {
 }
 
 interface SaveFeedback {
-  failed: string[];
+  failed: { name: string; detail?: string }[];
   uncertain: string[];
   partial: boolean;
   restart: boolean;
@@ -132,13 +132,32 @@ export function GeneralPage() {
     };
   }, [isDirty, feedback]);
 
-  const handleRevert = useCallback(() => {
+  const clearFeedback = useCallback(() => {
+    if (feedback?.restart) {
+      pushNotification({
+        module: "bytebase",
+        style: "INFO",
+        title: t("settings.general.workspace.log-replica-restart"),
+        manualHide: true,
+      });
+    }
     setFeedback(undefined);
+  }, [feedback, t]);
+
+  useEffect(() => {
+    // The user can also restore the original field values without clicking Cancel.
+    if (!saving && !isDirty && feedback && !feedback.uncertain.length) {
+      clearFeedback();
+    }
+  }, [saving, isDirty, feedback, clearFeedback]);
+
+  const handleRevert = useCallback(() => {
+    clearFeedback();
     for (const ref of allRefs) {
       ref.current?.revert();
     }
     setDirtyKey((k) => k + 1);
-  }, []);
+  }, [clearFeedback]);
 
   const handleUpdate = useCallback(async () => {
     if (saving) return;
@@ -188,7 +207,7 @@ export function GeneralPage() {
       });
     }
 
-    const failed: string[] = [];
+    const failed: SaveFeedback["failed"] = [];
     const uncertain: string[] = [];
     let totalCount = 0;
     let logSaved = false;
@@ -199,12 +218,27 @@ export function GeneralPage() {
           await handle.update();
           logSaved ||= !!isLog;
         } catch (error) {
-          (isUnconfirmed(error) ? uncertain : failed).push(name);
+          if (isUnconfirmed(error)) {
+            uncertain.push(name);
+          } else {
+            const validation =
+              error instanceof ConnectError &&
+              error.code === Code.InvalidArgument
+                ? error.rawMessage.trim()
+                : undefined;
+            // NormalizeExternalURL echoes the full rejected URL, including any credentials.
+            const detail = validation?.startsWith("invalid external url:")
+              ? t("settings.general.workspace.external-url.invalid")
+              : validation;
+            failed.push({ name, detail });
+          }
         }
       }
     }
     // Log settings apply only on the replica that served the update.
-    const needRestart = logSaved && !!useAppStore.getState().subscription?.ha;
+    const needRestart =
+      feedback?.restart ||
+      (logSaved && !!useAppStore.getState().subscription?.ha);
     const failures = failed.length + uncertain.length;
     if (failures) {
       setFeedback({
@@ -226,7 +260,7 @@ export function GeneralPage() {
     }
     setSaving(false);
     setDirtyKey((k) => k + 1);
-  }, [t, saving]);
+  }, [t, saving, feedback?.restart]);
 
   // Route change guard — both browser close and in-app navigation
   useUnsavedChangesGuard(isDirty);
@@ -323,13 +357,14 @@ export function GeneralPage() {
             {feedback.partial && (
               <p>{t("settings.general.workspace.config-partly-updated")}</p>
             )}
-            {feedback.failed.length > 0 && (
-              <p>
+            {feedback.failed.map(({ name, detail }) => (
+              <p key={name} className="wrap-anywhere">
                 {t("settings.general.workspace.failed-to-update-setting", {
-                  title: feedback.failed.join(", "),
+                  title: name,
                 })}
+                {detail && `: ${detail}`}
               </p>
-            )}
+            ))}
             {feedback.uncertain.length > 0 && (
               <p>
                 {t("settings.general.workspace.save-unconfirmed", {

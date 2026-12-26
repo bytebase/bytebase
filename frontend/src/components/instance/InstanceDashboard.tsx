@@ -397,6 +397,7 @@ export function InstanceDashboard({
 
   // Data fetching
   const [instances, setInstances] = useState<Instance[]>([]);
+  const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [failedRequest, setFailedRequest] = useState<"refresh" | "more">();
   const nextPageTokenRef = useRef("");
@@ -475,6 +476,11 @@ export function InstanceDashboard({
 
         if (isRefresh) {
           setInstances(result.instances);
+          setSelectedNames((selected) => {
+            if (!selected.size) return selected;
+            const visible = new Set(result.instances.map((item) => item.name));
+            return new Set([...selected].filter((name) => visible.has(name)));
+          });
         } else {
           setInstances((prev) => [...prev, ...result.instances]);
         }
@@ -488,6 +494,7 @@ export function InstanceDashboard({
           return;
         if (isRefresh) {
           setInstances([]);
+          setSelectedNames(new Set());
           nextPageTokenRef.current = "";
           setHasMore(false);
         }
@@ -504,8 +511,16 @@ export function InstanceDashboard({
 
   // Fetch on mount + re-fetch on filter/sort/pageSize changes
   useEffect(() => {
+    if (previousParentRef.current !== parent) {
+      previousParentRef.current = parent;
+      setInstances([]);
+      nextPageTokenRef.current = "";
+      setHasMore(false);
+      setIsFetchingMore(false);
+      setSelectedNames(new Set());
+    }
     fetchInstances(true);
-  }, [fetchInstances]);
+  }, [fetchInstances, parent]);
 
   const loadMore = useCallback(() => {
     if (
@@ -524,21 +539,6 @@ export function InstanceDashboard({
     isLoading: loading,
     loadMore,
   });
-
-  // Selection state
-  const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (previousParentRef.current === parent) return;
-    previousParentRef.current = parent;
-    fetchIdRef.current += 1;
-    setInstances([]);
-    nextPageTokenRef.current = "";
-    setHasMore(false);
-    setIsFetchingMore(false);
-    setLoading(true);
-    setSelectedNames(new Set());
-  }, [parent]);
 
   const selectedInstanceList = useMemo(() => {
     if (selectedNames.size === 0) return [];

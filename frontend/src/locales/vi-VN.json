@@ -4159,6 +4159,7 @@
         "external-url": {
           "cannot-edit-flag": "Không thể thay đổi URL bên ngoài vì nó được đặt thông qua tham số dòng lệnh --external-url",
           "description": "URL bên ngoài mà người dùng truy cập Bytebase, phải bắt đầu bằng http:// hoặc https://.",
+          "invalid": "URL bên ngoài phải bắt đầu bằng http:// hoặc https:// và có tên máy chủ. Hãy xóa thông tin đăng nhập, chuỗi truy vấn và phân đoạn.",
           "self": "URL bên ngoài"
         },
         "extra-link": {
