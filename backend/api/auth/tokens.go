@@ -71,12 +71,6 @@ func (c *claimsMessage) federatedIdentity() *common.FederatedIdentity {
 	return &common.FederatedIdentity{Issuer: c.Actor.Issuer, Subject: c.Actor.Subject}
 }
 
-// GenerateAPIToken generates an API token.
-func GenerateAPIToken(userEmail string, workspaceID, secret string) (string, error) {
-	expirationTime := time.Now().Add(apiTokenDuration)
-	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
-}
-
 // GenerateWorkloadIdentityToken generates an API token for a workload identity
 // that carries the external identity it was exchanged for.
 func GenerateWorkloadIdentityToken(email, workspaceID string, federated common.FederatedIdentity, secret string) (string, error) {
@@ -99,7 +93,7 @@ func GenerateWorkloadIdentityToken(email, workspaceID string, federated common.F
 	return token.SignedString([]byte(secret))
 }
 
-// GenerateAccessToken generates an access token for web.
+// GenerateAccessToken generates an access token for a user or service account.
 func GenerateAccessToken(userEmail string, workspaceID string, secret string, tokenDuration time.Duration) (string, error) {
 	expirationTime := time.Now().Add(tokenDuration)
 	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
@@ -126,6 +120,22 @@ func AccessTokenExpiry(claims jwt.Claims) (time.Time, error) {
 		return time.Time{}, errors.New("access token expired")
 	}
 	return expiry, nil
+}
+
+// RequestTokenExpiry returns when the access token authenticating a request stops
+// being accepted, or an error if it carries no valid one.
+func RequestTokenExpiry(header common.HeaderReader, secret string) (time.Time, error) {
+	tokenString, err := GetTokenFromHeaders(header)
+	if err != nil {
+		return time.Time{}, err
+	}
+	claims := &claimsMessage{}
+	if _, err := jwt.ParseWithClaims(tokenString, claims, func(*jwt.Token) (any, error) {
+		return []byte(secret), nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Name})); err != nil {
+		return time.Time{}, errors.Wrap(err, "failed to parse access token")
+	}
+	return AccessTokenExpiry(claims)
 }
 
 // GenerateMFATempTokenWithLoginMethod generates a temporary token for MFA with the original login method.

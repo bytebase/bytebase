@@ -194,7 +194,7 @@ func TestAuthenticationPricingPolicy(t *testing.T) {
 		temp := "second-step"
 		_, err = s.validateLoginPermissions(ctx, user, "future", &v1pb.LoginRequest{MfaTempToken: &temp})
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
-		_, err = s.generateLoginToken(ctx, &store.UserMessage{Email: user.Email, Type: storepb.PrincipalType_END_USER}, "future")
+		_, err = s.generateLoginToken(ctx, &store.UserMessage{Email: user.Email, Type: storepb.PrincipalType_END_USER}, "future", time.Hour)
 		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 	})
 	t.Run("a paused billing record cannot disable the Cloud MFA policy", func(t *testing.T) {
@@ -337,7 +337,10 @@ func TestDeleteWorkspaceWithUnavailableNextPolicy(t *testing.T) {
 	workspaces := NewWorkspaceService(stores, nil, profile, licenses, s)
 	client := newWorkspaceClient(workspaces)
 	req := &v1pb.DeleteWorkspaceRequest{Name: "workspaces/current"}
+	token, err := auth.GenerateAccessToken(user.Email, "current", s.secret, time.Hour)
+	require.NoError(t, err)
 	ctx, info := connect.NewClientContext(ctx)
+	info.RequestHeader().Set("Authorization", "Bearer "+token)
 	resp, err := client.DeleteWorkspace(ctx, req)
 	require.NoError(t, err)
 	require.Nil(t, resp.GetUser())

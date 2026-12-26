@@ -273,7 +273,7 @@ func (s *AuthService) Login(ctx context.Context, req *v1pb.LoginRequest) (*v1pb.
 	}
 
 	// 6. Generate token (workspace already resolved)
-	token, err := s.generateLoginToken(ctx, loginUser, workspaceID)
+	token, err := s.generateLoginToken(ctx, loginUser, workspaceID, auth.AccessTokenDuration)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +423,7 @@ func (s *AuthService) Signup(ctx context.Context, req *v1pb.SignupRequest) (*v1p
 
 	// Step 3: Generate token and finalize login. Signup is always web-based —
 	// finalizeLogin sets the tokens as HTTP-only cookies.
-	token, err := s.generateLoginToken(ctx, user, workspaceID)
+	token, err := s.generateLoginToken(ctx, user, workspaceID, auth.AccessTokenDuration)
 	if err != nil {
 		return nil, err
 	}
@@ -816,10 +816,8 @@ func (s *AuthService) checkMFARequired(ctx context.Context, user *store.UserMess
 	}, nil
 }
 
-// generateLoginToken generates the appropriate token based on user type.
-func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMessage, workspaceID string) (string, error) {
-	var token string
-	var err error
+// generateLoginToken generates an access token for a principal that can log in.
+func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMessage, workspaceID string, lifetime time.Duration) (string, error) {
 	switch user.Type {
 	case storepb.PrincipalType_END_USER:
 		// The plan decides how long the new session lasts. GetRefreshTokenDuration
@@ -828,12 +826,11 @@ func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMe
 		if _, policyErr := s.licenseService.FeaturePolicy(ctx, workspaceID); policyErr != nil {
 			return "", connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 		}
-		token, err = auth.GenerateAccessToken(user.Email, workspaceID, s.secret, auth.AccessTokenDuration)
 	case storepb.PrincipalType_SERVICE_ACCOUNT:
-		token, err = auth.GenerateAPIToken(user.Email, workspaceID, s.secret)
 	default:
 		return "", connect.Errorf(connect.CodeUnauthenticated, "user type %s cannot login", user.Type)
 	}
+	token, err := auth.GenerateAccessToken(user.Email, workspaceID, s.secret, lifetime)
 	if err != nil {
 		return "", connect.Errorf(connect.CodeInternal, "failed to generate access token: %v", err).WithCause(err)
 	}
@@ -1045,7 +1042,17 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 		return nil, err
 	}
 
-	token, err := s.generateLoginToken(ctx, user, workspaceID)
+	lifetime := auth.AccessTokenDuration
+	if !web {
+		// Without a refresh token, the presented access token is the whole session.
+		// Its replacement must not outlive it, or one token could be renewed forever.
+		expiry, err := auth.RequestTokenExpiry(info.RequestHeader(), s.secret)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
+		}
+		lifetime = time.Until(expiry)
+	}
+	token, err := s.generateLoginToken(ctx, user, workspaceID, lifetime)
 	if err != nil {
 		return nil, err
 	}
@@ -1074,18 +1081,13 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to consume refresh token: %v", err).WithCause(err)
 		}
-		if oldStored == nil {
+		if oldStored == nil || !oldStored.ExpiresAt.After(time.Now()) {
 			return nil, connect.NewError(connect.CodeUnauthenticated, "invalid or expired refresh token")
 		}
 		if oldStored.UserEmail != user.Email {
 			return nil, connect.NewError(connect.CodeUnauthenticated, "refresh token does not belong to current user")
 		}
-		sessionExpiresAt := oldStored.ExpiresAt
-		if sessionExpiresAt.IsZero() {
-			sessionExpiresAt = time.Now().Add(auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID))
-		}
-
-		if err := s.issueSessionCookies(ctx, info.ResponseHeader(), info.RequestHeader().Get("Origin"), user.Email, workspaceID, token, sessionExpiresAt); err != nil {
+		if err := s.issueSessionCookies(ctx, info.ResponseHeader(), info.RequestHeader().Get("Origin"), user.Email, workspaceID, token, oldStored.ExpiresAt); err != nil {
 			return nil, err
 		}
 	} else {

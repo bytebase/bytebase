@@ -13,6 +13,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -327,4 +328,66 @@ func TestSignupOnSaaSDeniesBeforeAnyLookup(t *testing.T) {
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(takenErr))
 	require.Equal(t, connect.CodeOf(unknownErr), connect.CodeOf(takenErr))
 	require.Equal(t, unknownErr.Error(), takenErr.Error())
+}
+
+// Switching workspace must not extend how long the caller stays signed in.
+func TestSwitchWorkspaceKeepsSessionEnd(t *testing.T) {
+	stores := newAuthTestStore(t)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
+	user, err := stores.CreateUser(t.Context(), &store.UserMessage{Email: "member@example.com"})
+	require.NoError(t, err)
+	const workspaceID = "current"
+	_, err = stores.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: workspaceID}, user.Email)
+	require.NoError(t, err)
+
+	userCtx := context.WithValue(t.Context(), common.UserContextKey, user)
+	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, s.secret, 5*time.Minute)
+	require.NoError(t, err)
+	expiry := func(token string) time.Time {
+		claims := &jwt.RegisteredClaims{}
+		_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return []byte(s.secret), nil })
+		require.NoError(t, err)
+		return claims.ExpiresAt.Time
+	}
+
+	t.Run("a bearer token keeps its expiry", func(t *testing.T) {
+		ctx, info := connect.NewClientContext(userCtx)
+		info.RequestHeader().Set("Authorization", "Bearer "+accessToken)
+		resp, err := newAuthClient(s).SwitchWorkspace(ctx, &v1pb.SwitchWorkspaceRequest{Workspace: common.FormatWorkspace(workspaceID)})
+		require.NoError(t, err)
+		require.Equal(t, expiry(accessToken), expiry(resp.Token))
+	})
+
+	switchWeb := func(t *testing.T, sessionEnd time.Time) (*connect.CallInfo, error) {
+		refreshToken, err := auth.GenerateOpaqueToken()
+		require.NoError(t, err)
+		require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+			TokenHash: auth.HashToken(refreshToken), UserEmail: user.Email, ExpiresAt: sessionEnd,
+		}))
+		ctx, info := connect.NewClientContext(userCtx)
+		info.RequestHeader().Set("Cookie", auth.RefreshTokenCookieName+"="+refreshToken+"; "+auth.AccessTokenCookieName+"="+accessToken)
+		_, err = newAuthClient(s).SwitchWorkspace(ctx, &v1pb.SwitchWorkspaceRequest{Workspace: common.FormatWorkspace(workspaceID), Web: true})
+		return info, err
+	}
+	t.Run("a browser session keeps its end", func(t *testing.T) {
+		sessionEnd := time.Now().Add(2 * time.Hour).Truncate(time.Second)
+		info, err := switchWeb(t, sessionEnd)
+		require.NoError(t, err)
+		for _, cookie := range responseCookies(info) {
+			if cookie.Name == auth.RefreshTokenCookieName {
+				session, err := stores.GetWebRefreshToken(t.Context(), auth.HashToken(cookie.Value))
+				require.NoError(t, err)
+				require.True(t, sessionEnd.Equal(session.ExpiresAt))
+				return
+			}
+		}
+		t.Fatal("no refresh token cookie")
+	})
+	t.Run("an ended browser session is refused", func(t *testing.T) {
+		info, err := switchWeb(t, time.Now().Add(-time.Minute))
+		require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+		require.Empty(t, responseCookies(info))
+	})
 }
