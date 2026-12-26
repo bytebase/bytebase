@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"slices"
 	"strings"
 
 	celast "github.com/google/cel-go/common/ast"
@@ -61,18 +60,6 @@ type UpdateDatabaseMessage struct {
 	// the stored database, locked until this write commits. Its error aborts the
 	// write.
 	ValidateReplaced func(previous *DatabaseMessage) error
-}
-
-// BatchUpdateDatabases is the message for batch updating databases.
-type BatchUpdateDatabases struct {
-	// Workspace scopes the update to databases whose instance belongs to this workspace.
-	// Empty string skips filtering (cross-workspace).
-	Workspace           string
-	ProjectID           *string
-	FindByEnvironmentID *string
-	// Empty string will unset the environment.
-	EnvironmentID *string
-	Deleted       *bool
 }
 
 // DatabaseKey is the primary key of a database.
@@ -285,16 +272,30 @@ func (s *Store) CreateDefaultDatabases(ctx context.Context, instanceID, projectI
 		return nil, nil
 	}
 	if _, err := s.GetDB().ExecContext(ctx, `
-		INSERT INTO db (instance, project, name, deleted)
-		SELECT DISTINCT instance.resource_id, COALESCE(instance.project, $2), discovered.name, FALSE
+		INSERT INTO db (instance, project, name)
+		SELECT DISTINCT instance.resource_id, COALESCE(instance.project, $2), discovered.name
 		FROM instance, unnest($3::TEXT[]) AS discovered(name)
 		WHERE instance.resource_id = $1 AND NOT instance.deleted
 		ORDER BY discovered.name
-		ON CONFLICT (instance, name) DO UPDATE SET deleted = EXCLUDED.deleted
+		ON CONFLICT (instance, name) DO UPDATE SET deleted = FALSE
 	`, instanceID, projectID, names); err != nil {
 		return nil, errors.Wrapf(err, "failed to create databases on instance %s", instanceID)
 	}
 	return s.ListDatabases(ctx, &FindDatabaseMessage{InstanceID: &instanceID, DatabaseNames: names})
+}
+
+// DeleteDatabases marks databases that schema sync no longer finds on an instance as deleted.
+func (s *Store) DeleteDatabases(ctx context.Context, instanceID string, names []string) error {
+	_, err := s.GetDB().ExecContext(ctx, `
+		WITH locked AS (
+			SELECT instance, name FROM db
+			WHERE instance = $1 AND name = ANY($2)
+			ORDER BY instance, name FOR UPDATE
+		)
+		UPDATE db SET deleted = TRUE FROM locked
+		WHERE db.instance = locked.instance AND db.name = locked.name
+	`, instanceID, names)
+	return errors.Wrapf(err, "failed to delete databases on instance %s", instanceID)
 }
 
 // UpsertDatabase upserts a database.
@@ -411,204 +412,38 @@ func (s *Store) UpdateDatabase(ctx context.Context, patch *UpdateDatabaseMessage
 	return s.GetDatabase(ctx, &FindDatabaseMessage{InstanceID: &patch.InstanceID, DatabaseName: &patch.DatabaseName, ShowDeleted: true})
 }
 
-// BatchUpdateDatabases updates databases in batch.
-func (s *Store) BatchUpdateDatabases(ctx context.Context, databases []*DatabaseMessage, update *BatchUpdateDatabases) error {
-	set := qb.Q()
-	if update.ProjectID != nil {
-		if *update.ProjectID == "" {
-			return common.Errorf(common.Invalid, "database project cannot be empty")
-		}
-		set.Comma("project = ?", *update.ProjectID)
+// TransferDatabases moves all of the databases to the project, or none of them.
+func (s *Store) TransferDatabases(ctx context.Context, databases []*DatabaseMessage, projectID string) error {
+	var instanceIDs, names []string
+	for _, database := range databases {
+		instanceIDs, names = append(instanceIDs, database.InstanceID), append(names, database.DatabaseName)
 	}
-	if v := update.EnvironmentID; v != nil {
-		if *v == "" {
-			set.Comma("environment = NULL")
-		} else {
-			set.Comma("environment = ?", *v)
-		}
-	}
-	if v := update.Deleted; v != nil {
-		set.Comma("deleted = ?", *v)
-	}
-	if set.Len() == 0 {
-		return errors.New("no update field specified")
-	}
-	where := qb.Q()
-	if v := update.FindByEnvironmentID; v != nil {
-		where.Or("db.environment = ?", *v)
-	}
-	if len(databases) > 0 {
-		instances, names := make([]string, 0, len(databases)), make([]string, 0, len(databases))
-		for _, database := range databases {
-			instances, names = append(instances, database.InstanceID), append(names, database.DatabaseName)
-		}
-		where.Or(`(db.instance, db.name) IN (SELECT * FROM unnest(?::TEXT[], ?::TEXT[]))`, instances, names)
-	}
-	if where.Len() == 0 {
-		return errors.New("empty where")
-	}
-	if update.Workspace != "" {
-		where.And("db.instance IN (SELECT resource_id FROM instance WHERE workspace = ?)", update.Workspace)
-	}
-
-	return s.withDatabaseBatchWrite(ctx, func(tx *sql.Tx) error {
-		locked, err := lockDatabaseBatchTargets(ctx, tx, where)
-		if err != nil {
-			return err
-		}
-		instances, err := lockDatabaseBatchInstances(ctx, tx, locked)
-		if err != nil {
-			return err
-		}
-		if update.ProjectID != nil {
-			for instanceID, instance := range instances {
-				if instance.deleted {
-					return common.Errorf(common.Conflict, "instance %s is archived", instanceID)
-				}
-			}
-		}
-		// Atomic validation: any invalid target rejects the whole batch before
-		// any row is updated.
-		if update.ProjectID != nil {
-			for _, target := range locked {
-				if instanceProject := instances[target.instanceID].projectID; instanceProject != "" {
-					if target.projectID != instanceProject || instanceProject != *update.ProjectID {
-						return common.Errorf(common.Invalid, "cannot move a project instance database to another project")
-					}
-				}
-			}
-		}
-		if len(locked) == 0 {
-			return nil
-		}
-		updateInstances, updateNames := make([]string, 0, len(locked)), make([]string, 0, len(locked))
-		for _, target := range locked {
-			updateInstances = append(updateInstances, target.instanceID)
-			updateNames = append(updateNames, target.databaseName)
-		}
-		q := qb.Q().Space(`
-			UPDATE db SET ?
-			FROM unnest(?::TEXT[], ?::TEXT[]) AS u(instance, name)
-			WHERE db.instance = u.instance AND db.name = u.name
-		`, set, updateInstances, updateNames)
-		query, args, err := q.ToSQL()
-		if err != nil {
-			return errors.Wrap(err, "failed to build batch database update sql")
-		}
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return errors.Wrap(err, "failed to update databases")
-		}
-		return nil
-	})
-}
-
-type databaseBatchTarget struct {
-	instanceID   string
-	databaseName string
-	projectID    string
-}
-
-func (s *Store) withDatabaseBatchWrite(ctx context.Context, write func(*sql.Tx) error) error {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
-		return errors.Wrap(err, "failed to begin batch database transaction")
+		return errors.Wrap(err, "failed to begin transaction")
 	}
 	defer tx.Rollback()
-	if err := write(tx); err != nil {
-		return err
+	if _, err := tx.ExecContext(ctx, `
+		WITH locked AS (
+			SELECT instance, name FROM db
+			WHERE (instance, name) IN (SELECT * FROM unnest($1::TEXT[], $2::TEXT[]))
+			ORDER BY instance, name FOR UPDATE
+		)
+		UPDATE db SET project = $3 FROM locked
+		WHERE db.instance = locked.instance AND db.name = locked.name
+	`, instanceIDs, names, projectID); err != nil {
+		return errors.Wrap(err, "failed to transfer databases")
 	}
-	return errors.Wrap(tx.Commit(), "failed to commit batch database transaction")
-}
-
-// lockDatabaseBatchTargets locks the batch targets in full primary-key order.
-// Only db rows are locked.
-func lockDatabaseBatchTargets(ctx context.Context, tx *sql.Tx, where *qb.Query) ([]databaseBatchTarget, error) {
-	q := qb.Q().Space(`
-		SELECT db.instance, db.name, db.project
-		FROM db
-		JOIN instance ON instance.resource_id = db.instance
-		WHERE ?
-	`, where)
-	q.Space("ORDER BY db.instance, db.name FOR UPDATE OF db")
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to build batch database lock query")
+	var refused bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM instance WHERE resource_id = ANY($1) AND (deleted OR project <> $2))
+	`, instanceIDs, projectID).Scan(&refused); err != nil {
+		return errors.Wrap(err, "failed to check the instances of the databases")
 	}
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to lock batch database targets")
+	if refused {
+		return common.Errorf(common.Conflict, "cannot transfer databases of an archived instance or of another project's instance")
 	}
-	defer rows.Close()
-	var locked []databaseBatchTarget
-	for rows.Next() {
-		var target databaseBatchTarget
-		if err := rows.Scan(&target.instanceID, &target.databaseName, &target.projectID); err != nil {
-			return nil, errors.Wrap(err, "failed to scan locked batch database target")
-		}
-		locked = append(locked, target)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "failed to read locked batch database targets")
-	}
-	return locked, nil
-}
-
-type databaseBatchInstance struct {
-	projectID string
-	deleted   bool
-}
-
-// lockDatabaseBatchInstances locks the instances of the locked targets in
-// sorted order and returns their current lifecycle and owning project.
-func lockDatabaseBatchInstances(ctx context.Context, tx *sql.Tx, targets []databaseBatchTarget) (map[string]databaseBatchInstance, error) {
-	instanceIDs := make([]string, 0, len(targets))
-	for _, target := range targets {
-		instanceIDs = append(instanceIDs, target.instanceID)
-	}
-	slices.Sort(instanceIDs)
-	instanceIDs = slices.Compact(instanceIDs)
-	instances := make(map[string]databaseBatchInstance, len(instanceIDs))
-	if len(instanceIDs) == 0 {
-		return instances, nil
-	}
-	q := qb.Q().Space(`
-		SELECT resource_id, project, deleted
-		FROM instance
-		WHERE resource_id IN (SELECT * FROM unnest(?::TEXT[]))
-		ORDER BY resource_id
-		FOR NO KEY UPDATE
-	`, instanceIDs)
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to build batch database instance lock query")
-	}
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to lock batch database instances")
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var instanceID string
-		var project sql.NullString
-		var deleted bool
-		if err := rows.Scan(&instanceID, &project, &deleted); err != nil {
-			return nil, errors.Wrap(err, "failed to scan locked batch database instance")
-		}
-		instance := databaseBatchInstance{deleted: deleted}
-		if project.Valid {
-			instance.projectID = project.String
-		}
-		instances[instanceID] = instance
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "failed to read locked batch database instances")
-	}
-	for _, instanceID := range instanceIDs {
-		if _, ok := instances[instanceID]; !ok {
-			return nil, common.Errorf(common.NotFound, "instance %s not found", instanceID)
-		}
-	}
-	return instances, nil
+	return errors.Wrap(tx.Commit(), "failed to commit transaction")
 }
 
 type databaseOwnership struct {

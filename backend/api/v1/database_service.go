@@ -503,16 +503,25 @@ func (s *DatabaseService) listDatabasePage(ctx context.Context, find *store.Find
 		}
 	}
 
+	databases, err := s.convertToDatabases(ctx, databaseMessages)
+	if err != nil {
+		return nil, "", err
+	}
+	return databases, nextPageToken, nil
+}
+
+// convertToDatabases converts the databases, loading their instances in one query.
+func (s *DatabaseService) convertToDatabases(ctx context.Context, databaseMessages []*store.DatabaseMessage) ([]*v1pb.Database, error) {
 	instances, err := listDatabaseInstances(ctx, s.store, databaseMessages)
 	if err != nil {
-		return nil, "", connect.Errorf(connect.CodeInternal, "failed to convert database: %v", err).WithCause(err)
+		return nil, connect.Errorf(connect.CodeInternal, "failed to convert database: %v", err).WithCause(err)
 	}
 	var databases []*v1pb.Database
-	activated := s.licenseService.InstanceActivation(ctx, find.Workspace)
+	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, databaseMessage := range databaseMessages {
 		databases = append(databases, convertToDatabase(databaseMessage, instances[databaseMessage.InstanceID], activated))
 	}
-	return databases, nextPageToken, nil
+	return databases, nil
 }
 
 // UpdateDatabase updates a database.
@@ -642,32 +651,9 @@ func (s *DatabaseService) SyncDatabase(ctx context.Context, req *v1pb.SyncDataba
 
 // BatchSyncDatabases sync multiply database asynchronously.
 func (s *DatabaseService) BatchSyncDatabases(ctx context.Context, req *v1pb.BatchSyncDatabasesRequest) (*v1pb.BatchSyncDatabasesResponse, error) {
-	parent, err := s.parseDatabaseParent(ctx, req.Parent, false)
+	databases, err := s.findBatchDatabases(ctx, req.Parent, req.Names)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	found, err := listDatabasesByName(ctx, s.store, req.Names, false)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	activeProjects := map[string]bool{}
-	databases := make([]*store.DatabaseMessage, 0, len(req.Names))
-	for _, name := range req.Names {
-		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
-		if err != nil {
-			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", name, err).WithCause(err)
-		}
-		databaseMessage := found[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseID}]
-		if databaseMessage == nil {
-			continue
-		}
-		if err := s.validateDatabaseOwner(ctx, projectID, databaseMessage, activeProjects); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-		}
-		if err := validateDatabaseParent(projectID, instanceID, databaseID, databaseMessage, parent); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-		}
-		databases = append(databases, databaseMessage)
+		return nil, err
 	}
 	for _, database := range databases {
 		s.schemaSyncer.SyncDatabaseAsync(database)
@@ -677,13 +663,40 @@ func (s *DatabaseService) BatchSyncDatabases(ctx context.Context, req *v1pb.Batc
 
 // BatchUpdateDatabases updates databases in batch.
 func (s *DatabaseService) BatchUpdateDatabases(ctx context.Context, req *v1pb.BatchUpdateDatabasesRequest) (*v1pb.BatchUpdateDatabasesResponse, error) {
-	parent, err := s.parseDatabaseParent(ctx, req.Parent, false)
+	var names []string
+	for _, updateReq := range req.Requests {
+		if updateReq.Database == nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "database must be set")
+		}
+		names = append(names, updateReq.Database.Name)
+	}
+	databases, err := s.findBatchDatabases(ctx, req.Parent, names)
+	if err != nil {
+		return nil, err
+	}
+
+	// An MCP client confirms each item, so its transfers are saved one by one.
+	if project := transferTarget(req.Requests); project != "" && len(databases) == len(names) && !mcpSession(ctx) {
+		return s.transferDatabases(ctx, databases, project)
+	}
+
+	response := &v1pb.BatchUpdateDatabasesResponse{}
+	for i, updateReq := range req.Requests {
+		updated, err := s.UpdateDatabase(withConfirmedItem(ctx, i), updateReq)
+		if err != nil {
+			return nil, savedItems(ctx, err, i, len(req.Requests))
+		}
+		response.Databases = append(response.Databases, updated)
+	}
+	return response, nil
+}
+
+// findBatchDatabases returns the named databases in order, leaving out those that
+// do not exist. Each must belong to the parent.
+func (s *DatabaseService) findBatchDatabases(ctx context.Context, parentName string, names []string) ([]*store.DatabaseMessage, error) {
+	parent, err := s.parseDatabaseParent(ctx, parentName, false)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-	}
-	var names []string
-	for _, updateReq := range req.GetRequests() {
-		names = append(names, updateReq.GetDatabase().GetName())
 	}
 	found, err := listDatabasesByName(ctx, s.store, names, false)
 	if err != nil {
@@ -691,20 +704,13 @@ func (s *DatabaseService) BatchUpdateDatabases(ctx context.Context, req *v1pb.Ba
 	}
 	activeProjects := map[string]bool{}
 	var databases []*store.DatabaseMessage
-	// Moving databases to one project is a single write. An MCP client confirms each
-	// item, and a project instance has rules of its own, so both save one by one.
-	sameTransfer := len(req.GetRequests()) > 0 && !mcpSession(ctx)
-	for _, updateReq := range req.GetRequests() {
-		if updateReq.Database == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "database must be set")
-		}
-		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(updateReq.Database.Name)
+	for _, name := range names {
+		projectID, instanceID, databaseID, err := common.GetDatabaseResourceName(name)
 		if err != nil {
-			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", updateReq.Database.Name, err).WithCause(err)
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "failed to parse %q: %v", name, err).WithCause(err)
 		}
 		database := found[store.DatabaseKey{InstanceID: instanceID, DatabaseName: databaseID}]
 		if database == nil {
-			sameTransfer = false
 			continue
 		}
 		if err := s.validateDatabaseOwner(ctx, projectID, database, activeProjects); err != nil {
@@ -714,22 +720,23 @@ func (s *DatabaseService) BatchUpdateDatabases(ctx context.Context, req *v1pb.Ba
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 		databases = append(databases, database)
-		sameTransfer = sameTransfer && database.InstanceProjectID == nil &&
-			slices.Equal(updateReq.GetUpdateMask().GetPaths(), []string{"project"}) &&
-			updateReq.Database.Project == req.Requests[0].Database.Project
 	}
-	if sameTransfer {
-		return s.transferDatabases(ctx, databases, req.Requests[0].Database.Project)
+	return databases, nil
+}
+
+// transferTarget returns the project that every update moves its database to, or
+// "" if the updates do anything else.
+func transferTarget(requests []*v1pb.UpdateDatabaseRequest) string {
+	if len(requests) == 0 {
+		return ""
 	}
-	response := &v1pb.BatchUpdateDatabasesResponse{}
-	for i, updateReq := range req.GetRequests() {
-		updated, err := s.UpdateDatabase(withConfirmedItem(ctx, i), updateReq)
-		if err != nil {
-			return nil, savedItems(ctx, err, i, len(req.GetRequests()))
+	project := requests[0].Database.Project
+	for _, request := range requests {
+		if request.Database.Project != project || !slices.Equal(request.GetUpdateMask().GetPaths(), []string{"project"}) {
+			return ""
 		}
-		response.Databases = append(response.Databases, updated)
 	}
-	return response, nil
+	return project
 }
 
 func (s *DatabaseService) transferDatabases(ctx context.Context, databases []*store.DatabaseMessage, projectName string) (*v1pb.BatchUpdateDatabasesResponse, error) {
@@ -737,20 +744,20 @@ func (s *DatabaseService) transferDatabases(ctx context.Context, databases []*st
 	if err != nil {
 		return nil, err
 	}
-	instances, err := listDatabaseInstances(ctx, s.store, databases)
-	if err != nil {
+	if err := s.store.TransferDatabases(ctx, databases, project.ResourceID); err != nil {
+		if common.ErrorCode(err) == common.Conflict {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
+		}
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	if err := s.store.BatchUpdateDatabases(ctx, databases, &store.BatchUpdateDatabases{ProjectID: &project.ResourceID}); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
-	}
-	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
-	response := &v1pb.BatchUpdateDatabasesResponse{}
 	for _, database := range databases {
 		database.ProjectID = project.ResourceID
-		response.Databases = append(response.Databases, convertToDatabase(database, instances[database.InstanceID], activated))
 	}
-	return response, nil
+	converted, err := s.convertToDatabases(ctx, databases)
+	if err != nil {
+		return nil, err
+	}
+	return &v1pb.BatchUpdateDatabasesResponse{Databases: converted}, nil
 }
 
 func getDatabaseMetadataFilter(filter string) (*metadataFilter, error) {
