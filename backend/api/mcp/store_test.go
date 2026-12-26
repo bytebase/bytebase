@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"slices"
 
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
@@ -26,6 +27,9 @@ type testServerStore struct {
 	// tool asked to revoke.
 	deletedRefreshGrants [][2]string
 	deleteRefreshErr     error
+	// activeSessions are the browser sessions that have not ended.
+	activeSessions []string
+	sessionErr     error
 }
 
 func newTestServerStore() *testServerStore {
@@ -62,6 +66,10 @@ func (s *testServerStore) DeleteOAuth2RefreshTokensByUserAndClient(_ context.Con
 		return s.deleteRefreshErr
 	}
 	return nil
+}
+
+func (s *testServerStore) WebSessionActive(_ context.Context, sessionID string) (bool, error) {
+	return slices.Contains(s.activeSessions, sessionID), s.sessionErr
 }
 
 func (s *testServerStore) CreateAuditLog(ctx context.Context, _ string, payload *storepb.AuditLog) error {

@@ -133,7 +133,8 @@ func (in *APIAuthInterceptor) Intercept(next connect.ServerFunc) connect.ServerF
 		}
 		return next(ctx, spec, &common.HookedStream{ServerStream: stream, OnReceive: func(any) error {
 			return checkStreamAccess(tokenExpiry, func() error {
-				return in.CheckUser(ctx, claims.Subject, claims.WorkspaceID)
+				_, err := in.resolveClaims(ctx, claims)
+				return err
 			})
 		}})
 	}
@@ -149,9 +150,9 @@ func requestHeader(ctx context.Context) *connect.Header {
 	return info.RequestHeader()
 }
 
-// checkStreamAccess checks the token expiry and the user for one received
-// message. Receive can wait for hours, so only a check made after it returns
-// covers the message.
+// checkStreamAccess checks the token expiry, the user and the session for one
+// received message. Receive can wait for hours, so only a check made after it
+// returns covers the message.
 func checkStreamAccess(tokenExpiry time.Time, checkUser func() error) error {
 	if !tokenExpiry.IsZero() && time.Now().After(tokenExpiry) {
 		return connect.NewError(connect.CodeUnauthenticated, "access token expired, please retry")
@@ -241,18 +242,32 @@ func (in *APIAuthInterceptor) authenticate(ctx context.Context, accessTokenStr s
 	// Open streams end at claims.ExpiresAt.
 	claims.ExpiresAt = jwt.NewNumericDate(expiry)
 
-	user, err := resolvePrincipal(ctx, in.store, in.profile, claims.Subject, claims.WorkspaceID)
+	user, err := in.resolveClaims(ctx, claims)
 	if err != nil {
 		return nil, nil, err
 	}
 	return user, claims, nil
 }
 
-// CheckUser reports an error when the user behind an open connection has been
-// deactivated or is no longer a member of the workspace.
-func (in *APIAuthInterceptor) CheckUser(ctx context.Context, email, workspaceID string) error {
-	_, err := resolvePrincipal(ctx, in.store, in.profile, email, workspaceID)
-	return err
+// resolveClaims returns the user of a verified access token. It reports an error when
+// the user has been deactivated or has left the workspace, or when the browser session
+// the token belongs to has ended. It reads the database every time: another replica may
+// have ended the session.
+func (in *APIAuthInterceptor) resolveClaims(ctx context.Context, claims *claimsMessage) (*store.UserMessage, error) {
+	user, err := resolvePrincipal(ctx, in.store, in.profile, claims.Subject, claims.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if claims.SessionID != "" {
+		active, err := in.store.WebSessionActive(ctx, claims.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if !active {
+			return nil, errs.New("session has ended")
+		}
+	}
+	return user, nil
 }
 
 // resolvePrincipal turns a verified token's identity claims into a live user:
@@ -356,21 +371,33 @@ func GetUserEmailAndLoginMethodFromMFATempToken(token, secret string) (string, s
 	return claims.Subject, claims.LoginMethod, nil
 }
 
-// AuthenticateToken validates a JWT access token and returns the user and token expiry.
+// AuthenticatedToken is a verified access token behind a long-lived connection.
+type AuthenticatedToken struct {
+	User        *store.UserMessage
+	WorkspaceID string
+	Expiry      time.Time
+	// CheckUser reports an error once the user has lost access or the browser session
+	// has ended.
+	CheckUser func(context.Context) error
+}
+
+// AuthenticateToken validates a JWT access token.
 // This is a non-ConnectRPC version that returns regular errors instead of ConnectRPC errors.
 // Its only caller is the LSP websocket handshake.
-func (in *APIAuthInterceptor) AuthenticateToken(ctx context.Context, accessTokenStr string) (*store.UserMessage, string, time.Time, error) {
+func (in *APIAuthInterceptor) AuthenticateToken(ctx context.Context, accessTokenStr string) (*AuthenticatedToken, error) {
 	user, claims, err := in.authenticate(ctx, accessTokenStr)
 	if err != nil {
-		return nil, "", time.Time{}, err
+		return nil, err
 	}
-
-	var tokenExpiry time.Time
-	if claims.ExpiresAt != nil {
-		tokenExpiry = claims.ExpiresAt.Time
-	}
-
-	return user, claims.WorkspaceID, tokenExpiry, nil
+	return &AuthenticatedToken{
+		User:        user,
+		WorkspaceID: claims.WorkspaceID,
+		Expiry:      claims.ExpiresAt.Time,
+		CheckUser: func(ctx context.Context) error {
+			_, err := in.resolveClaims(ctx, claims)
+			return err
+		},
+	}, nil
 }
 
 // GetTokenFromHeaders extracts the access token from the request headers.

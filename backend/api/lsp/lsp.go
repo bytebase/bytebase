@@ -18,6 +18,7 @@ import (
 	"github.com/bytebase/bytebase/backend/common/stacktrace"
 )
 
+// The route's middleware has already checked the origin.
 var upgrader = websocket.Upgrader{CheckOrigin: func(_ *http.Request) bool { return true }}
 
 func (s *Server) Router(c *echo.Context) error {
@@ -28,7 +29,7 @@ func (s *Server) Router(c *echo.Context) error {
 	}
 
 	// Authenticate user using server's auth interceptor
-	user, workspaceID, tokenExpiry, err := s.authInterceptor.AuthenticateToken(c.Request().Context(), accessTokenStr)
+	token, err := s.authInterceptor.AuthenticateToken(c.Request().Context(), accessTokenStr)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, err.Error())
 	}
@@ -40,12 +41,10 @@ func (s *Server) Router(c *echo.Context) error {
 	}
 	defer connection.Close()
 
-	handler := newHandler(s.store, s.iamManager, tokenExpiry, func(ctx context.Context) error {
-		return s.authInterceptor.CheckUser(ctx, user.Email, workspaceID)
-	})
+	handler := newHandler(s.store, s.iamManager, token.Expiry, token.CheckUser)
 	ctx := c.Request().Context()
-	ctx = context.WithValue(ctx, common.UserContextKey, user)
-	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, workspaceID)
+	ctx = context.WithValue(ctx, common.UserContextKey, token.User)
+	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, token.WorkspaceID)
 	<-jsonrpc2.NewConn(ctx, wsjsonrpc2.NewObjectStream(connection), handler, nil /* connOpt */).DisconnectNotify()
 	return nil
 }

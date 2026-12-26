@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/bcrypt"
@@ -273,14 +274,18 @@ func (s *AuthService) Login(ctx context.Context, req *v1pb.LoginRequest) (*v1pb.
 	}
 
 	// 6. Generate token (workspace already resolved)
-	token, err := s.generateLoginToken(ctx, loginUser, workspaceID)
+	var sessionID string
+	if request.Web {
+		sessionID = uuid.NewString()
+	}
+	token, err := s.generateLoginToken(ctx, loginUser, workspaceID, sessionID, auth.AccessTokenDuration)
 	if err != nil {
 		return nil, err
 	}
 
 	// 7. Build response and finalize
 	requireResetPassword := loginMethod.requiresPasswordReset() && s.needResetPassword(ctx, loginUser, workspaceID, restriction)
-	return s.finalizeLogin(ctx, info, request.Web, loginUser, token, workspaceID, requireResetPassword)
+	return s.finalizeLogin(ctx, info, sessionID, loginUser, token, workspaceID, requireResetPassword)
 }
 
 func rejectWebLoginForNonEndUser(web bool, principalType storepb.PrincipalType) error {
@@ -423,11 +428,12 @@ func (s *AuthService) Signup(ctx context.Context, req *v1pb.SignupRequest) (*v1p
 
 	// Step 3: Generate token and finalize login. Signup is always web-based —
 	// finalizeLogin sets the tokens as HTTP-only cookies.
-	token, err := s.generateLoginToken(ctx, user, workspaceID)
+	sessionID := uuid.NewString()
+	token, err := s.generateLoginToken(ctx, user, workspaceID, sessionID, auth.AccessTokenDuration)
 	if err != nil {
 		return nil, err
 	}
-	return s.finalizeLogin(ctx, info, true, user, token, workspaceID, false)
+	return s.finalizeLogin(ctx, info, sessionID, user, token, workspaceID, false)
 }
 
 // resolveWorkspaceIDByEmail determines which workspace a signing-up email would
@@ -527,17 +533,50 @@ func (s *AuthService) Logout(ctx context.Context, _ *v1pb.LogoutRequest) (*empty
 	return resp, nil
 }
 
-// clearSessionAndSetCookies deletes the refresh token and sets expired cookies on the response headers.
+// clearSessionAndSetCookies ends the browser session and sets expired cookies on the response headers.
 func (s *AuthService) clearSessionAndSetCookies(ctx context.Context, info *connect.CallInfo, workspaceID string) {
 	if refreshToken := auth.GetRefreshTokenFromCookie(info.RequestHeader()); refreshToken != "" {
-		if err := s.store.DeleteWebRefreshToken(ctx, auth.HashToken(refreshToken)); err != nil {
-			slog.Error("failed to delete refresh token", log.BBError(err))
+		session, err := s.store.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(refreshToken), auth.HashToken(refreshToken))
+		if err == nil && session != nil {
+			err = s.store.DeleteWebSession(ctx, session.SessionID)
+		}
+		if err != nil {
+			slog.Error("failed to end the session", log.BBError(err))
 		}
 	}
 	origin := info.RequestHeader().Get("Origin")
 	respHeaders := info.ResponseHeader()
 	respHeaders.Add(setCookieHeader, auth.GetTokenCookie(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID, origin, "").String())
 	respHeaders.Add(setCookieHeader, auth.GetRefreshTokenCookie(origin, "", 0).String())
+}
+
+// getWebSession returns the session of a presented refresh token. A token that was
+// already replaced ends the session: either its holder or whoever renewed the session
+// has a stolen copy, and the server cannot tell which.
+func (s *AuthService) getWebSession(ctx context.Context, refreshToken string) (*store.WebRefreshTokenMessage, error) {
+	session, err := s.store.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(refreshToken), auth.HashToken(refreshToken))
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to get refresh token: %v", err).WithCause(err)
+	}
+	if session == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "invalid refresh token")
+	}
+	if session.Superseded {
+		slog.Warn("ended a session because a replaced refresh token was used again", slog.String("user", session.UserEmail))
+		return nil, s.rejectWebSession(ctx, session, errors.New("refresh token was already used"))
+	}
+	if time.Now().After(session.ExpiresAt) {
+		return nil, s.rejectWebSession(ctx, session, errors.New("refresh token expired"))
+	}
+	return session, nil
+}
+
+// rejectWebSession ends the session and returns the error to refuse the request with.
+func (s *AuthService) rejectWebSession(ctx context.Context, session *store.WebRefreshTokenMessage, cause error) error {
+	if err := s.store.DeleteWebSession(ctx, session.SessionID); err != nil {
+		slog.Error("failed to end the session", log.BBError(err))
+	}
+	return connect.NewError(connect.CodeUnauthenticated, cause.Error()).WithCause(cause)
 }
 
 // Refresh exchanges a refresh token for new access and refresh tokens.
@@ -549,26 +588,13 @@ func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1p
 	}
 
 	// Keep the session retryable on policy read failure, not on invalid credentials.
-	tokenHash := auth.HashToken(refreshToken)
-	stored, err := s.store.GetWebRefreshToken(ctx, tokenHash)
+	session, err := s.getWebSession(ctx, refreshToken)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to get refresh token: %v", err).WithCause(err)
+		return nil, err
 	}
-	if stored == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, "invalid refresh token")
-	}
-	reject := func(cause error) error {
-		if err := s.store.DeleteWebRefreshToken(ctx, tokenHash); err != nil {
-			slog.Error("failed to revoke invalid refresh token", log.BBError(err))
-		}
-		return connect.NewError(connect.CodeUnauthenticated, cause.Error()).WithCause(cause)
-	}
+	reject := func(cause error) error { return s.rejectWebSession(ctx, session, cause) }
 
-	if time.Now().After(stored.ExpiresAt) {
-		return nil, reject(errors.New("refresh token expired"))
-	}
-
-	user, err := s.store.GetUserByEmail(ctx, stored.UserEmail)
+	user, err := s.store.GetUserByEmail(ctx, session.UserEmail)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to get user: %v", err).WithCause(err)
 	}
@@ -588,7 +614,7 @@ func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1p
 	if err != nil || tokenClaims.WorkspaceID == "" {
 		return nil, reject(errors.New("failed to extract workspace from access token"))
 	}
-	if tokenClaims.Subject != stored.UserEmail {
+	if tokenClaims.Subject != session.UserEmail {
 		return nil, reject(errors.New("access token does not match refresh token"))
 	}
 	workspaceID := tokenClaims.WorkspaceID
@@ -606,25 +632,32 @@ func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1p
 		return nil, reject(errors.Errorf("user %q is no longer a member of workspace %q", user.Email, workspaceID))
 	}
 
-	// Only one concurrent refresh can consume this session.
-	stored, err = s.store.GetAndDeleteWebRefreshToken(ctx, tokenHash)
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to consume refresh token: %v", err).WithCause(err)
-	}
-	if stored == nil || stored.UserEmail != user.Email || !stored.ExpiresAt.After(time.Now()) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, "invalid or expired refresh token")
-	}
-	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, s.secret, auth.AccessTokenDuration)
+	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, session.SessionID, s.secret, auth.AccessTokenDuration)
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to generate access token: %v", err).WithCause(err)
 	}
-
-	// Rotation preserves the absolute session lifetime.
-	resp := &v1pb.RefreshResponse{}
-	if err := s.issueSessionCookies(ctx, info.ResponseHeader(), info.RequestHeader().Get("Origin"), user.Email, workspaceID, accessToken, stored.ExpiresAt); err != nil {
+	if err := s.renewWebSession(ctx, info, session, refreshToken, workspaceID, accessToken); err != nil {
 		return nil, err
 	}
-	return resp, nil
+	return &v1pb.RefreshResponse{}, nil
+}
+
+// renewWebSession replaces the session's refresh token and sets both cookies. The
+// session keeps its ID and its end.
+func (s *AuthService) renewWebSession(ctx context.Context, info *connect.CallInfo, session *store.WebRefreshTokenMessage, refreshToken, workspaceID, accessToken string) error {
+	newRefreshToken, err := auth.GenerateRefreshToken(session.SessionID)
+	if err != nil {
+		return connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
+	}
+	renewed, err := s.store.RenewWebSession(ctx, session.SessionID, auth.HashToken(refreshToken), auth.HashToken(newRefreshToken))
+	if err != nil {
+		return connect.Errorf(connect.CodeInternal, "failed to renew the session: %v", err).WithCause(err)
+	}
+	if !renewed {
+		return connect.NewError(connect.CodeUnauthenticated, "invalid or expired refresh token")
+	}
+	setSessionCookies(ctx, s.store, s.licenseService, s.profile, info, workspaceID, accessToken, newRefreshToken, session.ExpiresAt)
+	return nil
 }
 
 func (s *AuthService) getAndVerifyUser(ctx context.Context, request *v1pb.LoginRequest) (*store.UserMessage, error) {
@@ -816,10 +849,8 @@ func (s *AuthService) checkMFARequired(ctx context.Context, user *store.UserMess
 	}, nil
 }
 
-// generateLoginToken generates the appropriate token based on user type.
-func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMessage, workspaceID string) (string, error) {
-	var token string
-	var err error
+// generateLoginToken generates an access token for a principal that can log in.
+func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMessage, workspaceID, sessionID string, lifetime time.Duration) (string, error) {
 	switch user.Type {
 	case storepb.PrincipalType_END_USER:
 		// The plan decides how long the new session lasts. GetRefreshTokenDuration
@@ -828,12 +859,11 @@ func (s *AuthService) generateLoginToken(ctx context.Context, user *store.UserMe
 		if _, policyErr := s.licenseService.FeaturePolicy(ctx, workspaceID); policyErr != nil {
 			return "", connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 		}
-		token, err = auth.GenerateAccessToken(user.Email, workspaceID, s.secret, auth.AccessTokenDuration)
 	case storepb.PrincipalType_SERVICE_ACCOUNT:
-		token, err = auth.GenerateAPIToken(user.Email, workspaceID, s.secret)
 	default:
 		return "", connect.Errorf(connect.CodeUnauthenticated, "user type %s cannot login", user.Type)
 	}
+	token, err := auth.GenerateAccessToken(user.Email, workspaceID, sessionID, s.secret, lifetime)
 	if err != nil {
 		return "", connect.Errorf(connect.CodeInternal, "failed to generate access token: %v", err).WithCause(err)
 	}
@@ -1045,7 +1075,35 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 		return nil, err
 	}
 
-	token, err := s.generateLoginToken(ctx, user, workspaceID)
+	var refreshToken, sessionID string
+	var session *store.WebRefreshTokenMessage
+	lifetime := auth.AccessTokenDuration
+	if web {
+		refreshToken = auth.GetRefreshTokenFromCookie(info.RequestHeader())
+		if refreshToken == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "refresh token cookie required for web workspace switch")
+		}
+		var err error
+		session, err = s.getWebSession(ctx, refreshToken)
+		if err != nil {
+			return nil, err
+		}
+		if session.UserEmail != user.Email {
+			return nil, connect.NewError(connect.CodeUnauthenticated, "refresh token does not belong to current user")
+		}
+		sessionID = session.SessionID
+	} else {
+		// Without a refresh token, the new access token must not outlive the presented
+		// one or leave its session, or a stolen token could outlast both.
+		var expiry time.Time
+		var err error
+		expiry, sessionID, err = auth.RequestSession(info.RequestHeader(), s.secret)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
+		}
+		lifetime = time.Until(expiry)
+	}
+	token, err := s.generateLoginToken(ctx, user, workspaceID, sessionID, lifetime)
 	if err != nil {
 		return nil, err
 	}
@@ -1066,26 +1124,7 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 	resp := response
 
 	if web {
-		oldRefreshToken := auth.GetRefreshTokenFromCookie(info.RequestHeader())
-		if oldRefreshToken == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "refresh token cookie required for web workspace switch")
-		}
-		oldStored, err := s.store.GetAndDeleteWebRefreshToken(ctx, auth.HashToken(oldRefreshToken))
-		if err != nil {
-			return nil, connect.Errorf(connect.CodeInternal, "failed to consume refresh token: %v", err).WithCause(err)
-		}
-		if oldStored == nil {
-			return nil, connect.NewError(connect.CodeUnauthenticated, "invalid or expired refresh token")
-		}
-		if oldStored.UserEmail != user.Email {
-			return nil, connect.NewError(connect.CodeUnauthenticated, "refresh token does not belong to current user")
-		}
-		sessionExpiresAt := oldStored.ExpiresAt
-		if sessionExpiresAt.IsZero() {
-			sessionExpiresAt = time.Now().Add(auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID))
-		}
-
-		if err := s.issueSessionCookies(ctx, info.ResponseHeader(), info.RequestHeader().Get("Origin"), user.Email, workspaceID, token, sessionExpiresAt); err != nil {
+		if err := s.renewWebSession(ctx, info, session, refreshToken, workspaceID, token); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1103,17 +1142,18 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 }
 
 // finalizeLogin builds the response, sets cookies if needed, and updates the
-// user profile. Shared by Login and Signup.
-func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo, web bool, user *store.UserMessage, token string, workspaceID string, requireResetPassword bool) (*v1pb.LoginResponse, error) {
+// user profile. Shared by Login and Signup. sessionID is the browser session to
+// create, empty for a client that takes the token in the response body.
+func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo, sessionID string, user *store.UserMessage, token string, workspaceID string, requireResetPassword bool) (*v1pb.LoginResponse, error) {
 	response := &v1pb.LoginResponse{
 		RequireResetPassword: requireResetPassword,
 	}
 	resp := response
 
-	if web {
+	if sessionID != "" {
 		// A fresh session: the refresh token gets the full refresh duration.
 		d := auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
-		if err := s.issueSessionCookies(ctx, info.ResponseHeader(), info.RequestHeader().Get("Origin"), user.Email, workspaceID, token, time.Now().Add(d)); err != nil {
+		if err := createWebSession(ctx, s.store, s.licenseService, s.profile, info, sessionID, user.Email, workspaceID, token, time.Now().Add(d)); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1144,25 +1184,31 @@ func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo,
 	return resp, nil
 }
 
-// issueSessionCookies mints one web session: it stores a refresh token
-// expiring at refreshExpiresAt and sets both HTTP-only cookies on respHeader.
-// The refresh cookie lives until that same expiry (its max age truncates to
-// whole seconds).
-func (s *AuthService) issueSessionCookies(ctx context.Context, respHeader *connect.Header, origin, userEmail, workspaceID, accessToken string, refreshExpiresAt time.Time) error {
-	respHeader.Add(setCookieHeader, auth.GetTokenCookie(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID, origin, accessToken).String())
-	refreshToken, err := auth.GenerateOpaqueToken()
+// createWebSession stores a browser session that ends at expiresAt and sets both cookies.
+func createWebSession(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, profile *config.Profile, info *connect.CallInfo, sessionID, userEmail, workspaceID, accessToken string, expiresAt time.Time) error {
+	refreshToken, err := auth.GenerateRefreshToken(sessionID)
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
 	}
-	if err := s.store.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+	if err := stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+		SessionID: sessionID,
 		TokenHash: auth.HashToken(refreshToken),
 		UserEmail: userEmail,
-		ExpiresAt: refreshExpiresAt,
+		ExpiresAt: expiresAt,
 	}); err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to create refresh token: %v", err).WithCause(err)
 	}
-	respHeader.Add(setCookieHeader, auth.GetRefreshTokenCookie(origin, refreshToken, time.Until(refreshExpiresAt)).String())
+	setSessionCookies(ctx, stores, licenseService, profile, info, workspaceID, accessToken, refreshToken, expiresAt)
 	return nil
+}
+
+// setSessionCookies sets both HTTP-only session cookies. The refresh cookie lives until
+// expiresAt (its max age truncates to whole seconds).
+func setSessionCookies(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, profile *config.Profile, info *connect.CallInfo, workspaceID, accessToken, refreshToken string, expiresAt time.Time) {
+	origin := info.RequestHeader().Get("Origin")
+	respHeader := info.ResponseHeader()
+	respHeader.Add(setCookieHeader, auth.GetTokenCookie(ctx, stores, licenseService, profile.SaaS, workspaceID, origin, accessToken).String())
+	respHeader.Add(setCookieHeader, auth.GetRefreshTokenCookie(origin, refreshToken, time.Until(expiresAt)).String())
 }
 
 // ExchangeToken exchanges an external OIDC token for a Bytebase access token.

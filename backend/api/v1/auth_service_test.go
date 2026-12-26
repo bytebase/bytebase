@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -12,7 +13,9 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -85,7 +88,7 @@ func TestSwitchWorkspaceMCPRecognition(t *testing.T) {
 	// Pre-3.23 external token: recognized by the fixed legacy audience.
 	require.True(t, auth.IsMCPOriginatedToken(mustLegacyOAuth2Token(t, secret), secret))
 
-	webToken, err := auth.GenerateAccessToken("demo@example.com", "ws-test", secret, time.Hour)
+	webToken, err := auth.GenerateAccessToken("demo@example.com", "ws-test", "", secret, time.Hour)
 	require.NoError(t, err)
 	require.False(t, auth.IsMCPOriginatedToken(webToken, secret),
 		"a web session token must stay eligible to switch workspaces")
@@ -297,7 +300,7 @@ func TestSwitchWorkspaceInternalRefusesMCPCaller(t *testing.T) {
 
 	// Control: a plain web session on the public chain carries no grant and is
 	// not MCP-originated, so the guard lets it through to the mint.
-	webToken, err := auth.GenerateAccessToken("demo@example.com", "ws-test", secret, time.Hour)
+	webToken, err := auth.GenerateAccessToken("demo@example.com", "ws-test", "", secret, time.Hour)
 	require.NoError(t, err)
 	webHeaders := &connect.Header{}
 	webHeaders.Set("Authorization", "Bearer "+webToken)
@@ -327,4 +330,131 @@ func TestSignupOnSaaSDeniesBeforeAnyLookup(t *testing.T) {
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(takenErr))
 	require.Equal(t, connect.CodeOf(unknownErr), connect.CodeOf(takenErr))
 	require.Equal(t, unknownErr.Error(), takenErr.Error())
+}
+
+// Switching workspace must not extend how long the caller stays signed in.
+func TestSwitchWorkspaceKeepsSessionEnd(t *testing.T) {
+	stores := newAuthTestStore(t)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
+	user, err := stores.CreateUser(t.Context(), &store.UserMessage{Email: "member@example.com"})
+	require.NoError(t, err)
+	const workspaceID = "current"
+	_, err = stores.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: workspaceID}, user.Email)
+	require.NoError(t, err)
+
+	userCtx := context.WithValue(t.Context(), common.UserContextKey, user)
+	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, "browser", s.secret, 5*time.Minute)
+	require.NoError(t, err)
+	parse := func(token string) (time.Time, string) {
+		header := http.Header{"Authorization": {"Bearer " + token}}
+		expiry, sessionID, err := auth.RequestSession(header, s.secret)
+		require.NoError(t, err)
+		return expiry, sessionID
+	}
+
+	t.Run("a bearer token keeps its expiry and session", func(t *testing.T) {
+		ctx, info := connect.NewClientContext(userCtx)
+		info.RequestHeader().Set("Authorization", "Bearer "+accessToken)
+		resp, err := newAuthClient(s).SwitchWorkspace(ctx, &v1pb.SwitchWorkspaceRequest{Workspace: common.FormatWorkspace(workspaceID)})
+		require.NoError(t, err)
+		wantExpiry, _ := parse(accessToken)
+		expiry, sessionID := parse(resp.Token)
+		require.Equal(t, wantExpiry, expiry)
+		require.Equal(t, "browser", sessionID, "logging out must still stop it")
+	})
+
+	switchWeb := func(t *testing.T, sessionID string, sessionEnd time.Time) (*connect.CallInfo, error) {
+		refreshToken, err := auth.GenerateRefreshToken(sessionID)
+		require.NoError(t, err)
+		require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+			SessionID: sessionID, TokenHash: auth.HashToken(refreshToken), UserEmail: user.Email, ExpiresAt: sessionEnd,
+		}))
+		ctx, info := connect.NewClientContext(userCtx)
+		info.RequestHeader().Set("Cookie", auth.RefreshTokenCookieName+"="+refreshToken+"; "+auth.AccessTokenCookieName+"="+accessToken)
+		_, err = newAuthClient(s).SwitchWorkspace(ctx, &v1pb.SwitchWorkspaceRequest{Workspace: common.FormatWorkspace(workspaceID), Web: true})
+		return info, err
+	}
+	t.Run("a browser session keeps its end", func(t *testing.T) {
+		sessionEnd := time.Now().Add(2 * time.Hour).Truncate(time.Second)
+		info, err := switchWeb(t, "active", sessionEnd)
+		require.NoError(t, err)
+		access, refresh := sessionCookies(t, info)
+		_, sessionID := parse(access)
+		require.Equal(t, "active", sessionID)
+		session, err := stores.GetWebRefreshToken(t.Context(), auth.RefreshTokenSessionID(refresh), auth.HashToken(refresh))
+		require.NoError(t, err)
+		require.False(t, session.Superseded)
+		require.True(t, sessionEnd.Equal(session.ExpiresAt))
+	})
+	t.Run("an ended browser session is refused", func(t *testing.T) {
+		info, err := switchWeb(t, "ended", time.Now().Add(-time.Minute))
+		require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+		require.Empty(t, responseCookies(info))
+	})
+}
+
+// sessionCookies returns the access and refresh tokens a response set.
+func sessionCookies(t *testing.T, info *connect.CallInfo) (access, refresh string) {
+	t.Helper()
+	for _, cookie := range responseCookies(info) {
+		switch cookie.Name {
+		case auth.AccessTokenCookieName:
+			access = cookie.Value
+		case auth.RefreshTokenCookieName:
+			refresh = cookie.Value
+		default:
+		}
+	}
+	require.NotEmpty(t, access)
+	require.NotEmpty(t, refresh)
+	return access, refresh
+}
+
+// The thief renews the session, more than once, before the victim comes back.
+func TestReusedRefreshTokenEndsSession(t *testing.T) {
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
+	user, err := stores.CreateUser(t.Context(), &store.UserMessage{Email: "member@example.com"})
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: "current"}, user.Email)
+	require.NoError(t, err)
+
+	const sessionID = "browser"
+	access, err := auth.GenerateAccessToken(user.Email, "current", sessionID, s.secret, time.Hour)
+	require.NoError(t, err)
+	stolen, err := auth.GenerateRefreshToken(sessionID)
+	require.NoError(t, err)
+	require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+		SessionID: sessionID, TokenHash: auth.HashToken(stolen), UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	refresh := func(token string) (string, error) {
+		ctx, info := connect.NewClientContext(t.Context())
+		info.RequestHeader().Set("Cookie", auth.RefreshTokenCookieName+"="+token+"; "+auth.AccessTokenCookieName+"="+access)
+		if _, err := newAuthClient(s).Refresh(ctx, &v1pb.RefreshRequest{}); err != nil {
+			return "", err
+		}
+		_, renewed := sessionCookies(t, info)
+		require.Equal(t, sessionID, auth.RefreshTokenSessionID(renewed))
+		return renewed, nil
+	}
+
+	current := stolen
+	for range 2 {
+		current, err = refresh(current)
+		require.NoError(t, err)
+		_, err := db.ExecContext(t.Context(), `UPDATE web_refresh_token SET renewed_at = renewed_at - INTERVAL '1 hour'`)
+		require.NoError(t, err)
+	}
+
+	_, err = refresh(stolen)
+	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	active, err := stores.WebSessionActive(t.Context(), sessionID)
+	require.NoError(t, err)
+	require.False(t, active)
+	_, err = refresh(current)
+	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err), "the thief is out too")
 }

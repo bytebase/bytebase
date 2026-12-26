@@ -192,6 +192,24 @@ func TestMCPAuthMiddlewareLogging(t *testing.T) {
 		require.NotContains(t, raw, sessionID)
 	})
 
+	t.Run("a browser token stops working with its session", func(t *testing.T) {
+		st := newTestServerStore()
+		st.activeSessions = []string{"browser"}
+		s, err := newServerWithStore(st, profile, secret, nil)
+		require.NoError(t, err)
+		token, err := auth.GenerateAccessToken("member@example.com", "ws-test", "browser", secret, time.Hour)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, runAuthReq(t, s, "Bearer "+token, "").Code)
+
+		st.activeSessions = nil
+		rec := runAuthReq(t, s, "Bearer "+token, "")
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+		require.Contains(t, rec.Header().Get("WWW-Authenticate"), "session has ended")
+
+		st.sessionErr = errors.New("database unavailable")
+		require.Equal(t, http.StatusServiceUnavailable, runAuthReq(t, s, "Bearer "+token, "").Code)
+	})
+
 	t.Run("forged expired token with wrong signing secret logs invalid_token without spoofed claims", func(t *testing.T) {
 		s, err := newServerWithStore(newTestServerStore(), profile, secret, nil)
 		require.NoError(t, err)

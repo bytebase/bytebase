@@ -785,17 +785,23 @@ CREATE INDEX idx_oauth2_refresh_token_client_id ON oauth2_refresh_token(client_i
 CREATE INDEX idx_oauth2_client_last_active_at ON oauth2_client(last_active_at);
 CREATE INDEX idx_oauth2_client_workspace ON oauth2_client(workspace);
 
--- Web refresh tokens for session management
+-- Browser sessions, one row each.
 CREATE TABLE web_refresh_token (
     token_hash  TEXT PRIMARY KEY,
     user_email  TEXT NOT NULL REFERENCES principal(email) ON UPDATE CASCADE,
     expires_at  TIMESTAMPTZ NOT NULL,
     -- When the row was issued.
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Stays the same when the refresh token is replaced. Access tokens carry it.
+    session_id  TEXT NOT NULL DEFAULT gen_random_uuid()::text,
+    -- The refresh token that token_hash replaced, and when.
+    previous_token_hash TEXT,
+    renewed_at  TIMESTAMPTZ
 );
 
 CREATE INDEX idx_web_refresh_token_user_email ON web_refresh_token(user_email);
 CREATE INDEX idx_web_refresh_token_expires_at ON web_refresh_token(expires_at);
+CREATE UNIQUE INDEX idx_web_refresh_token_unique_session_id ON web_refresh_token(session_id);
 
 CREATE TABLE email_verification_code (
     email         text NOT NULL,

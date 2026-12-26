@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 
@@ -42,8 +43,7 @@ func TestDeactivatedUserGetsNoGrant(t *testing.T) {
 		RedirectUris: []string{redirectURI}, GrantTypes: []string{"authorization_code", "refresh_token"}, TokenEndpointAuthMethod: "none",
 	}})
 	require.NoError(t, err)
-	session, err := auth.GenerateAccessToken(user.Email, workspaceID, secret, time.Hour)
-	require.NoError(t, err)
+	session := newBrowserToken(t, stores, user.Email, workspaceID, secret)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
@@ -106,4 +106,41 @@ func TestDeactivatedUserGetsNoGrant(t *testing.T) {
 	status, body = refresh("refresh-deactivated")
 	require.Equal(t, http.StatusBadRequest, status, body)
 	require.Contains(t, body, "invalid_grant")
+}
+
+// newBrowserToken returns the access token of a new browser session.
+func newBrowserToken(t *testing.T, stores *store.Store, email, workspaceID, secret string) string {
+	t.Helper()
+	sessionID := uuid.NewString()
+	require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+		SessionID: sessionID, TokenHash: sessionID, UserEmail: email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	token, err := auth.GenerateAccessToken(email, workspaceID, sessionID, secret, time.Hour)
+	require.NoError(t, err)
+	return token
+}
+
+func TestConsentNeedsActiveSession(t *testing.T) {
+	f := newTokenLoggingFixture(t, false)
+	const secret = "test-signing-secret"
+	browser := newBrowserToken(t, f.stores, f.user.Email, f.workspaceID, secret)
+	script, err := auth.GenerateAccessToken(f.user.Email, f.workspaceID, "", secret, time.Hour)
+	require.NoError(t, err)
+	consent := func(token string) string {
+		req := httptest.NewRequest(http.MethodPost, "/api/oauth2/authorize", strings.NewReader(url.Values{
+			"client_id": {f.clientID}, "redirect_uri": {f.redirectURI}, "state": {"s"}, "action": {"allow"},
+			"code_challenge": {"challenge"}, "code_challenge_method": {"S256"},
+		}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		f.echo.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	require.Contains(t, consent(browser), "code=")
+	require.Contains(t, consent(script), "access_denied")
+
+	_, err = f.stores.UpdateUser(t.Context(), f.user, &store.UpdateUserMessage{PasswordHash: new("changed")})
+	require.NoError(t, err)
+	require.Contains(t, consent(browser), "access_denied")
 }

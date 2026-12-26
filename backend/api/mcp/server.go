@@ -95,6 +95,7 @@ type serverStore interface {
 	GetWorkspaceProfileSetting(context.Context, string) (*storepb.WorkspaceProfileSetting, error)
 	GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error)
 	DeleteOAuth2RefreshTokensByUserAndClient(context.Context, string, string) error
+	WebSessionActive(context.Context, string) (bool, error)
 	// CreateAuditLog records the connection denials this package emits itself.
 	// They happen in echo middleware, outside both connect chains, so the audit
 	// interceptor never sees them.
@@ -622,6 +623,16 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		if audienceMatches(aud, auth.AccessTokenAudience) {
 			if _, err := auth.AccessTokenExpiry(claims); err != nil {
 				return s.unauthorized(c, slog.LevelInfo, "token_expired", "token expired", verifiedAuthIdentity(claims))
+			}
+			if sessionID := auth.SessionIDFromClaims(claims); sessionID != "" {
+				active, err := s.store.WebSessionActive(c.Request().Context(), sessionID)
+				if err != nil {
+					slog.Error("failed to check the browser session of a token at /mcp", log.BBError(err))
+					return echo.NewHTTPError(http.StatusServiceUnavailable, "cannot verify session; retry shortly")
+				}
+				if !active {
+					return s.unauthorized(c, slog.LevelInfo, "session_ended", "session has ended", verifiedAuthIdentity(claims))
+				}
 			}
 		}
 		allowed, err := s.audienceAllowed(c.Request().Context(), aud, workspaceID)

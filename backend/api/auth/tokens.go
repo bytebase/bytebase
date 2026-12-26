@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -22,6 +23,27 @@ func GenerateOpaqueToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(bytes), nil
 }
 
+// GenerateRefreshToken creates a refresh token for a browser session. It carries the
+// session ID, so a copy that was replaced any number of renewals ago still names the
+// session it came from.
+func GenerateRefreshToken(sessionID string) (string, error) {
+	secret, err := GenerateOpaqueToken()
+	if err != nil {
+		return "", err
+	}
+	return sessionID + "." + secret, nil
+}
+
+// RefreshTokenSessionID returns the session ID in a refresh token. It is empty for
+// tokens issued before they carried one, and proves nothing on its own.
+func RefreshTokenSessionID(token string) string {
+	sessionID, _, ok := strings.Cut(token, ".")
+	if !ok {
+		return ""
+	}
+	return sessionID
+}
+
 // HashToken returns the SHA256 hash of a token, encoded as base64url.
 // Used for secure storage of opaque tokens in the database.
 func HashToken(token string) string {
@@ -34,6 +56,9 @@ type claimsMessage struct {
 	jwt.RegisteredClaims
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	LoginMethod string `json:"login_method,omitempty"`
+	// SessionID is the browser session the token belongs to. The token stops working
+	// when the session ends. Absent on tokens issued outside a browser login.
+	SessionID string `json:"sid,omitempty"`
 	// TokenUse is set to TokenUseMCP on OAuth2 MCP tokens and absent on web
 	// session tokens. Declared here rather than on oauth2ClaimsMessage because
 	// this is the type every verifier parses into.
@@ -71,12 +96,6 @@ func (c *claimsMessage) federatedIdentity() *common.FederatedIdentity {
 	return &common.FederatedIdentity{Issuer: c.Actor.Issuer, Subject: c.Actor.Subject}
 }
 
-// GenerateAPIToken generates an API token.
-func GenerateAPIToken(userEmail string, workspaceID, secret string) (string, error) {
-	expirationTime := time.Now().Add(apiTokenDuration)
-	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
-}
-
 // GenerateWorkloadIdentityToken generates an API token for a workload identity
 // that carries the external identity it was exchanged for.
 func GenerateWorkloadIdentityToken(email, workspaceID string, federated common.FederatedIdentity, secret string) (string, error) {
@@ -99,10 +118,13 @@ func GenerateWorkloadIdentityToken(email, workspaceID string, federated common.F
 	return token.SignedString([]byte(secret))
 }
 
-// GenerateAccessToken generates an access token for web.
-func GenerateAccessToken(userEmail string, workspaceID string, secret string, tokenDuration time.Duration) (string, error) {
-	expirationTime := time.Now().Add(tokenDuration)
-	return generateToken(userEmail, workspaceID, AccessTokenAudience, expirationTime, []byte(secret))
+// GenerateAccessToken generates an access token for a user or service account.
+// sessionID is the browser session it belongs to, empty outside a browser login.
+func GenerateAccessToken(userEmail, workspaceID, sessionID, secret string, tokenDuration time.Duration) (string, error) {
+	return generateToken(userEmail, AccessTokenAudience, tokenDuration, secret, &claimsMessage{
+		WorkspaceID: workspaceID,
+		SessionID:   sessionID,
+	})
 }
 
 // AccessTokenExpiry returns when a parsed access token stops being accepted, or an
@@ -128,34 +150,53 @@ func AccessTokenExpiry(claims jwt.Claims) (time.Time, error) {
 	return expiry, nil
 }
 
+// RequestSession returns when the access token authenticating a request stops being
+// accepted and the browser session it belongs to, or an error if there is no valid
+// token. It does not check that the session is active.
+func RequestSession(header common.HeaderReader, secret string) (expiry time.Time, sessionID string, err error) {
+	tokenString, err := GetTokenFromHeaders(header)
+	if err != nil {
+		return time.Time{}, "", err
+	}
+	claims := &claimsMessage{}
+	if _, err := jwt.ParseWithClaims(tokenString, claims, func(*jwt.Token) (any, error) {
+		return []byte(secret), nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Name})); err != nil {
+		return time.Time{}, "", errors.Wrap(err, "failed to parse access token")
+	}
+	expiry, err = AccessTokenExpiry(claims)
+	return expiry, claims.SessionID, err
+}
+
+// SessionIDFromClaims returns the browser session a verified token belongs to, or empty
+// if it belongs to none.
+func SessionIDFromClaims(claims jwt.MapClaims) string {
+	if sessionID, ok := claims["sid"].(string); ok {
+		return sessionID
+	}
+	return ""
+}
+
 // GenerateMFATempTokenWithLoginMethod generates a temporary token for MFA with the original login method.
 func GenerateMFATempTokenWithLoginMethod(userEmail string, loginMethod string, secret string, tokenDuration time.Duration) (string, error) {
-	expirationTime := time.Now().Add(tokenDuration)
-	return generateTokenWithLoginMethod(userEmail, "", MFATempTokenAudience, expirationTime, []byte(secret), loginMethod)
+	return generateToken(userEmail, MFATempTokenAudience, tokenDuration, secret, &claimsMessage{LoginMethod: loginMethod})
 }
 
-// generateToken creates a JWT token for web authentication.
-func generateToken(userEmail string, workspaceID string, aud string, expirationTime time.Time, secret []byte) (string, error) {
-	return generateTokenWithLoginMethod(userEmail, workspaceID, aud, expirationTime, secret, "")
-}
-
-func generateTokenWithLoginMethod(userEmail string, workspaceID string, aud string, expirationTime time.Time, secret []byte, loginMethod string) (string, error) {
-	claims := &claimsMessage{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Audience:  jwt.ClaimStrings{aud},
-			ExpiresAt: jwt.NewNumericDate(expirationTime),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			Issuer:    issuer,
-			Subject:   userEmail,
-		},
-		WorkspaceID: workspaceID,
-		LoginMethod: loginMethod,
+// generateToken signs claims after filling in the registered ones.
+func generateToken(userEmail, aud string, duration time.Duration, secret string, claims *claimsMessage) (string, error) {
+	now := time.Now()
+	claims.RegisteredClaims = jwt.RegisteredClaims{
+		Audience:  jwt.ClaimStrings{aud},
+		ExpiresAt: jwt.NewNumericDate(now.Add(duration)),
+		IssuedAt:  jwt.NewNumericDate(now),
+		Issuer:    issuer,
+		Subject:   userEmail,
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token.Header["kid"] = keyID
 
-	return token.SignedString(secret)
+	return token.SignedString([]byte(secret))
 }
 
 // GenerateOAuth2AccessToken generates an access token for OAuth2 clients.
