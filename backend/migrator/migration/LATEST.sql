@@ -790,7 +790,7 @@ CREATE TABLE web_refresh_token (
     token_hash  TEXT PRIMARY KEY,
     user_email  TEXT NOT NULL REFERENCES principal(email) ON UPDATE CASCADE,
     expires_at  TIMESTAMPTZ NOT NULL,
-    -- When the row was issued.
+    -- When the session started.
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- Stays the same when the refresh token is replaced. Access tokens carry it.
     session_id  TEXT NOT NULL DEFAULT gen_random_uuid()::text

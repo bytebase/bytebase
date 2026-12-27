@@ -23,11 +23,7 @@ func checkWebSocketOrigin(stores *store.Store, profile *config.Profile) echo.Mid
 			r := c.Request()
 			origin := r.Header.Get("Origin")
 			// The dev frontend is served from another port, as in the CORS setup.
-			if origin == "" || profile.Mode == common.ReleaseModeDev || isRequestHost(r, origin) {
-				return next(c)
-			}
-			externalURL, err := utils.GetDiscoveryExternalURL(r.Context(), stores, profile)
-			if err == nil && sameHost(externalURL, origin) {
+			if origin == "" || profile.Mode == common.ReleaseModeDev || isOwnOrigin(r, origin, stores, profile) {
 				return next(c)
 			}
 			slog.Warn("refused a WebSocket from another origin; if this is the address users open, set it as the external URL",
@@ -37,31 +33,22 @@ func checkWebSocketOrigin(stores *store.Store, profile *config.Profile) echo.Mid
 	}
 }
 
-// isRequestHost reports whether origin is the host the browser connected to. A proxy may
-// replace Host and keep the original in X-Forwarded-Host. A page cannot set either one
-// on a WebSocket.
-func isRequestHost(r *http.Request, origin string) bool {
+// isOwnOrigin reports whether origin is the host the browser connected to or the
+// external URL. A proxy may replace Host and keep the original in X-Forwarded-Host. A
+// page cannot set either one on a WebSocket.
+func isOwnOrigin(r *http.Request, origin string, stores *store.Store, profile *config.Profile) bool {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" {
 		return false
 	}
 	forwarded, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
-	return strings.EqualFold(u.Host, r.Host) || strings.EqualFold(u.Host, strings.TrimSpace(forwarded))
-}
-
-func sameHost(a, b string) bool {
-	ua, errA := url.Parse(a)
-	ub, errB := url.Parse(b)
-	return errA == nil && errB == nil && ua.Hostname() != "" &&
-		strings.EqualFold(ua.Hostname(), ub.Hostname()) && portOf(ua) == portOf(ub)
-}
-
-func portOf(u *url.URL) string {
-	if port := u.Port(); port != "" {
-		return port
+	if strings.EqualFold(u.Host, r.Host) || strings.EqualFold(u.Host, strings.TrimSpace(forwarded)) {
+		return true
 	}
-	if u.Scheme == "https" {
-		return "443"
+	externalURL, err := utils.GetDiscoveryExternalURL(r.Context(), stores, profile)
+	if err != nil {
+		return false
 	}
-	return "80"
+	external, err := url.Parse(externalURL)
+	return err == nil && strings.EqualFold(u.Host, external.Host)
 }

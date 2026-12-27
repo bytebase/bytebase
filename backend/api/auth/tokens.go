@@ -146,15 +146,6 @@ func RequestSession(header common.HeaderReader, secret string) (expiry time.Time
 	return expiry, claims.SessionID, err
 }
 
-// SessionIDFromClaims returns the browser session a verified token belongs to, or empty
-// if it belongs to none.
-func SessionIDFromClaims(claims jwt.MapClaims) string {
-	if sessionID, ok := claims["sid"].(string); ok {
-		return sessionID
-	}
-	return ""
-}
-
 // GenerateMFATempTokenWithLoginMethod generates a temporary token for MFA with the original login method.
 func GenerateMFATempTokenWithLoginMethod(userEmail string, loginMethod string, secret string, tokenDuration time.Duration) (string, error) {
 	return generateToken(userEmail, MFATempTokenAudience, tokenDuration, secret, &claimsMessage{LoginMethod: loginMethod})

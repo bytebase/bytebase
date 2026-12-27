@@ -178,10 +178,9 @@ The generated column default keeps a rolling upgrade safe: an old replica can st
 tokens work until they expire.
 
 Tests cover a token used after logout, a password change and an idle timeout; the session that made the
-password change; background requests leaving
-the timer alone; a report on an idle session; a reused refresh token; a
-WebSocket from another origin; and stored values of `-1`, `0`, 30 minutes and 90 minutes. Measure the cost
-of the session read before merging the second PR.
+password change; background requests leaving the timer alone; a report on an idle session; a reused refresh
+token; a WebSocket from another origin; and stored values of `-1`, `0`, 30 minutes and 90 minutes. Measure
+the cost of the session read before merging the second PR.
 
 ## Alternatives considered
 

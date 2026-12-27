@@ -24,7 +24,7 @@ func TestWebSession(t *testing.T) {
 		}))
 	}
 	renew := func(t *testing.T, from, to string) bool {
-		renewed, err := stores.RenewWebSession(ctx, from, to)
+		renewed, err := stores.ReplaceWebRefreshToken(ctx, from, to)
 		require.NoError(t, err)
 		return renewed
 	}
@@ -71,8 +71,6 @@ func TestWebSession(t *testing.T) {
 		require.True(t, active)
 	})
 
-	// Rotation used to delete the row and insert another, so a password change on one
-	// replica could miss a session that another replica was renewing.
 	t.Run("a password change ends a session being renewed on another replica", func(t *testing.T) {
 		create(t, "racing", time.Hour)
 		otherReplica, err := store.New(ctx, dsn)

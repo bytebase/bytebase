@@ -639,14 +639,14 @@ func (s *AuthService) renewWebSession(ctx context.Context, info *connect.CallInf
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
 	}
-	renewed, err := s.store.RenewWebSession(ctx, session.TokenHash, auth.HashToken(newRefreshToken))
+	renewed, err := s.store.ReplaceWebRefreshToken(ctx, session.TokenHash, auth.HashToken(newRefreshToken))
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to renew the session: %v", err).WithCause(err)
 	}
 	if !renewed {
 		return connect.NewError(connect.CodeUnauthenticated, "invalid or expired refresh token")
 	}
-	setSessionCookies(ctx, s.store, s.licenseService, s.profile, info, workspaceID, accessToken, newRefreshToken, session.ExpiresAt)
+	s.setSessionCookies(ctx, info, workspaceID, accessToken, newRefreshToken, session.ExpiresAt)
 	return nil
 }
 
@@ -1143,7 +1143,7 @@ func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo,
 	if sessionID != "" {
 		// A fresh session: the refresh token gets the full refresh duration.
 		d := auth.GetRefreshTokenDuration(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID)
-		if err := createWebSession(ctx, s.store, s.licenseService, s.profile, info, sessionID, user.Email, workspaceID, token, time.Now().Add(d)); err != nil {
+		if err := s.createWebSession(ctx, info, sessionID, user.Email, workspaceID, token, time.Now().Add(d)); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1175,12 +1175,12 @@ func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo,
 }
 
 // createWebSession stores a browser session that ends at expiresAt and sets both cookies.
-func createWebSession(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, profile *config.Profile, info *connect.CallInfo, sessionID, userEmail, workspaceID, accessToken string, expiresAt time.Time) error {
+func (s *AuthService) createWebSession(ctx context.Context, info *connect.CallInfo, sessionID, userEmail, workspaceID, accessToken string, expiresAt time.Time) error {
 	refreshToken, err := auth.GenerateOpaqueToken()
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
 	}
-	if err := stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+	if err := s.store.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
 		SessionID: sessionID,
 		TokenHash: auth.HashToken(refreshToken),
 		UserEmail: userEmail,
@@ -1188,16 +1188,16 @@ func createWebSession(ctx context.Context, stores *store.Store, licenseService *
 	}); err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to create refresh token: %v", err).WithCause(err)
 	}
-	setSessionCookies(ctx, stores, licenseService, profile, info, workspaceID, accessToken, refreshToken, expiresAt)
+	s.setSessionCookies(ctx, info, workspaceID, accessToken, refreshToken, expiresAt)
 	return nil
 }
 
 // setSessionCookies sets both HTTP-only session cookies. The refresh cookie lives until
 // expiresAt (its max age truncates to whole seconds).
-func setSessionCookies(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, profile *config.Profile, info *connect.CallInfo, workspaceID, accessToken, refreshToken string, expiresAt time.Time) {
+func (s *AuthService) setSessionCookies(ctx context.Context, info *connect.CallInfo, workspaceID, accessToken, refreshToken string, expiresAt time.Time) {
 	origin := info.RequestHeader().Get("Origin")
 	respHeader := info.ResponseHeader()
-	respHeader.Add(setCookieHeader, auth.GetTokenCookie(ctx, stores, licenseService, profile.SaaS, workspaceID, origin, accessToken).String())
+	respHeader.Add(setCookieHeader, auth.GetTokenCookie(ctx, s.store, s.licenseService, s.profile.SaaS, workspaceID, origin, accessToken).String())
 	respHeader.Add(setCookieHeader, auth.GetRefreshTokenCookie(origin, refreshToken, time.Until(expiresAt)).String())
 }
 

@@ -62,9 +62,9 @@ func (s *Store) GetWebRefreshToken(ctx context.Context, tokenHash string) (*WebR
 	return msg, nil
 }
 
-// RenewWebSession replaces a session's refresh token in place and keeps when the session
-// ends. It reports false if the session ended or its token was replaced meanwhile.
-func (s *Store) RenewWebSession(ctx context.Context, tokenHash, newTokenHash string) (bool, error) {
+// ReplaceWebRefreshToken renews a session: it replaces the refresh token in place and
+// keeps when the session ends. It reports false if the session ended or its token was replaced meanwhile.
+func (s *Store) ReplaceWebRefreshToken(ctx context.Context, tokenHash, newTokenHash string) (bool, error) {
 	q := qb.Q().Space(`
 		UPDATE web_refresh_token
 		SET token_hash = ?

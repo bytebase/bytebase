@@ -118,7 +118,7 @@ func configureGrpcRouters(
 	sheetService := apiv1.NewSheetService(stores)
 	sqlService := apiv1.NewSQLService(stores, schemaSyncer, dbFactory, licenseService, iamManager, queryHistoryService, profile)
 	subscriptionService := apiv1.NewSubscriptionService(profile, stores, licenseService)
-	userService := apiv1.NewUserService(stores, secret, licenseService, profile, iamManager)
+	userService := apiv1.NewUserService(stores, secret, licenseService, profile, iamManager, authService)
 	serviceAccountService := apiv1.NewServiceAccountService(stores, profile)
 	workloadIdentityService := apiv1.NewWorkloadIdentityService(stores, profile)
 	savedQueryService := apiv1.NewSavedQueryService(stores, iamManager)

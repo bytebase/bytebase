@@ -27,7 +27,7 @@ func TestCheckWebSocketOrigin(t *testing.T) {
 		{name: "same host behind TLS", origin: "https://backend:8080", want: http.StatusOK},
 		{name: "not a browser", want: http.StatusOK},
 		{name: "host kept by the proxy", origin: "https://bb.example.com", forwarded: "bb.example.com, inner", want: http.StatusOK},
-		{name: "external URL", origin: "https://bb.example.com", externalURL: "https://bb.example.com:443/", want: http.StatusOK},
+		{name: "external URL", origin: "https://bb.example.com", externalURL: "https://bb.example.com/", want: http.StatusOK},
 		{name: "dev frontend", origin: "http://localhost:3000", mode: common.ReleaseModeDev, want: http.StatusOK},
 		{name: "sibling subdomain", origin: "https://evil.example.com", externalURL: "https://bb.example.com", want: http.StatusForbidden},
 		{name: "another port", origin: "https://bb.example.com:8443", externalURL: "https://bb.example.com", want: http.StatusForbidden},

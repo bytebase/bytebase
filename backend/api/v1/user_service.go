@@ -40,16 +40,18 @@ type UserService struct {
 	licenseService *enterprise.LicenseService
 	profile        *config.Profile
 	iamManager     *iam.Manager
+	authService    *AuthService
 }
 
 // NewUserService creates a new UserService.
-func NewUserService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile, iamManager *iam.Manager) *UserService {
+func NewUserService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile, iamManager *iam.Manager, authService *AuthService) *UserService {
 	return &UserService{
 		store:          store,
 		secret:         secret,
 		licenseService: licenseService,
 		profile:        profile,
 		iamManager:     iamManager,
+		authService:    authService,
 	}
 }
 
@@ -701,8 +703,8 @@ func (s *UserService) RequestReauthCode(ctx context.Context, request *v1pb.Reque
 
 // ChangePassword changes the caller's own password after verifying a
 // CredentialProof, and ends the account's browser sessions. A browser that made
-// the change gets a new session. OAuth grants deliberately survive: widening revocation to MCP
-// grants is a separate change with its own blast radius.
+// the change gets a new session. OAuth grants deliberately survive: widening
+// revocation to MCP grants is a separate change with its own blast radius.
 func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePasswordRequest) (*v1pb.User, error) {
 	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
@@ -803,7 +805,7 @@ func (s *UserService) replaceCallerSession(ctx context.Context, info *connect.Ca
 	if err != nil {
 		return err
 	}
-	return createWebSession(ctx, s.store, s.licenseService, s.profile, info, sessionID, user.Email, workspaceID, accessToken, old.ExpiresAt)
+	return s.authService.createWebSession(ctx, info, sessionID, user.Email, workspaceID, accessToken, old.ExpiresAt)
 }
 
 // StartMFAEnrollment mints a pending TOTP secret and recovery codes. Nothing
