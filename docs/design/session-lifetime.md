@@ -83,11 +83,13 @@ unique, has a generated default, and stays the same when the refresh token is re
   minute, as it does for the user today, because it gets a request on nearly every keystroke.
 - Renewing updates the row in place. The session keeps its ID, and a password change on one replica cannot
   miss a session that another replica is renewing.
-- Logout deletes the row, so it now takes effect on the next request.
+- Logout deletes the row, so it now takes effect on the next request. It finds the row by session ID, so it
+  also works when another tab has just renewed. If the row cannot be deleted, logout returns an error and
+  keeps the cookies.
 - A password change ends every other session and gives the browser that made it a new one with the same end.
   Today it deletes the caller's session too, which goes unnoticed while the access token lasts. With session
   checks, a user forced to change a password at login would have to log in twice.
-- The password and the sessions change in one transaction. Today a failed deletion is only logged, so old
+- The password and the sessions, the new one included, change in one transaction. Today a failed deletion is only logged, so old
   sessions could outlive the change. `bytebase recovery reset-password` ends sessions too.
 - `/mcp` accepts browser access tokens and checks their session as well.
 - Approving an MCP connection needs a live session. Otherwise a stolen access token could be turned into a
@@ -116,7 +118,7 @@ is refused, including a renewal, which also deletes it.
 - When a tab opens or the computer wakes, check the last activity time before recording anything new. If
   the session is past its limit, go to the sign-in page at once.
 - Keep the warning 3 minutes before the end. Activity in any tab clears it in all of them.
-- If logout cannot reach the server, say so, instead of showing the sign-in page as if it had worked. An
+- If logout fails or cannot reach the server, say so, instead of showing the sign-in page as if it had worked. An
   idle logout always shows the sign-in page, because the server ends that session by itself.
 
 ### 5. The settings page
@@ -132,8 +134,8 @@ configurations keep working.
 
 ### 6. WebSocket checks
 
-Accept a WebSocket only from the server's own origin or the configured external URL. The server's own
-origin includes `X-Forwarded-Host`, which a page cannot set on a WebSocket.
+Accept a WebSocket only from the server's own host or the configured external URL. The server's own
+host includes `X-Forwarded-Host`, which a page cannot set on a WebSocket.
 
 ## What users see with the inactivity timeout
 

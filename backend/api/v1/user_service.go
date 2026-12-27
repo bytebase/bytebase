@@ -3,7 +3,6 @@ package v1
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -19,7 +18,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -40,18 +38,16 @@ type UserService struct {
 	licenseService *enterprise.LicenseService
 	profile        *config.Profile
 	iamManager     *iam.Manager
-	authService    *AuthService
 }
 
 // NewUserService creates a new UserService.
-func NewUserService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile, iamManager *iam.Manager, authService *AuthService) *UserService {
+func NewUserService(store *store.Store, secret string, licenseService *enterprise.LicenseService, profile *config.Profile, iamManager *iam.Manager) *UserService {
 	return &UserService{
 		store:          store,
 		secret:         secret,
 		licenseService: licenseService,
 		profile:        profile,
 		iamManager:     iamManager,
-		authService:    authService,
 	}
 }
 
@@ -755,7 +751,7 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 	}
 
 	info := serverCallInfo(ctx)
-	callerSession, err := s.getCallerSession(ctx, info, caller)
+	newSession, accessToken, refreshToken, err := s.prepareCallerSession(ctx, info, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -765,47 +761,45 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 	user, err := s.store.UpdateUser(ctx, caller, &store.UpdateUserMessage{
 		PasswordHash: new(string(newPasswordHash)),
 		Profile:      profile,
+		NewSession:   newSession,
 	})
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
-	if callerSession != nil {
-		// The password has changed already, so at worst this browser has to log in.
-		if err := s.replaceCallerSession(ctx, info, user, callerSession); err != nil {
-			slog.Error("failed to start a new session after a password change", log.BBError(err), slog.String("user", user.Email))
-		}
+	if newSession != nil {
+		setSessionCookies(ctx, s.store, s.licenseService, s.profile, info, common.GetWorkspaceIDFromContext(ctx), accessToken, refreshToken, newSession.ExpiresAt)
 	}
 	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 	return s.convertUserResponse(ctx, user)
 }
 
-// getCallerSession returns the browser session the request came from, or nil if it does
-// not carry the caller's own refresh token.
-func (s *UserService) getCallerSession(ctx context.Context, info *connect.CallInfo, caller *store.UserMessage) (*store.WebRefreshTokenMessage, error) {
-	refreshToken := auth.GetRefreshTokenFromCookie(info.RequestHeader())
-	if refreshToken == "" {
-		return nil, nil
-	}
-	session, err := s.store.GetWebRefreshToken(ctx, auth.HashToken(refreshToken))
+// prepareCallerSession returns a session to replace the one the request came from, and
+// its tokens. The session is nil if the request does not carry the caller's own refresh
+// token. It ends when the old one would have, and its new ID keeps out anyone holding a
+// copy of the old tokens.
+func (s *UserService) prepareCallerSession(ctx context.Context, info *connect.CallInfo, caller *store.UserMessage) (session *store.WebRefreshTokenMessage, accessToken, refreshToken string, err error) {
+	old, err := s.store.GetWebRefreshToken(ctx, auth.HashToken(auth.GetRefreshTokenFromCookie(info.RequestHeader())))
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to get the session: %v", err).WithCause(err)
+		return nil, "", "", connect.Errorf(connect.CodeInternal, "failed to get the session: %v", err).WithCause(err)
 	}
-	if session == nil || session.UserEmail != caller.Email {
-		return nil, nil
+	if old == nil || old.UserEmail != caller.Email {
+		return nil, "", "", nil
 	}
-	return session, nil
-}
-
-// replaceCallerSession starts a new session with the same end as old. The new ID keeps
-// out anyone holding a copy of the old session's tokens.
-func (s *UserService) replaceCallerSession(ctx context.Context, info *connect.CallInfo, user *store.UserMessage, old *store.WebRefreshTokenMessage) error {
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	sessionID := uuid.NewString()
-	accessToken, err := auth.GenerateAccessToken(user.Email, workspaceID, sessionID, s.secret, auth.AccessTokenDuration)
+	accessToken, err = auth.GenerateAccessToken(caller.Email, common.GetWorkspaceIDFromContext(ctx), sessionID, s.secret, auth.AccessTokenDuration)
 	if err != nil {
-		return err
+		return nil, "", "", connect.Errorf(connect.CodeInternal, "failed to generate access token: %v", err).WithCause(err)
 	}
-	return s.authService.createWebSession(ctx, info, sessionID, user.Email, workspaceID, accessToken, old.ExpiresAt)
+	refreshToken, err = auth.GenerateOpaqueToken()
+	if err != nil {
+		return nil, "", "", connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
+	}
+	return &store.WebRefreshTokenMessage{
+		SessionID: sessionID,
+		TokenHash: auth.HashToken(refreshToken),
+		UserEmail: caller.Email,
+		ExpiresAt: old.ExpiresAt,
+	}, accessToken, refreshToken, nil
 }
 
 // StartMFAEnrollment mints a pending TOTP secret and recovery codes. Nothing

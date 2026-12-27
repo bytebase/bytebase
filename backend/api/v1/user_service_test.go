@@ -60,7 +60,7 @@ func TestUserReadsLoadGroupsOncePerRequest(t *testing.T) {
 	}
 
 	iamManager := iam.NewManager(stores, false)
-	service := NewUserService(stores, "", nil, &config.Profile{}, iamManager, nil)
+	service := NewUserService(stores, "", nil, &config.Profile{}, iamManager)
 	wantGroups := map[string][]string{
 		"users/alice@example.com": {"groups/dev@example.com"},
 		"users/bob@example.com":   {"groups/dev@example.com", "groups/ops@example.com"},
@@ -138,7 +138,7 @@ func TestListUsersByEmail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			iamManager := iam.NewManager(stores, tc.saas)
-			service := NewUserService(stores, "", nil, &config.Profile{SaaS: tc.saas}, iamManager, nil)
+			service := NewUserService(stores, "", nil, &config.Profile{SaaS: tc.saas}, iamManager)
 
 			listed, err := service.ListUsers(ctx, &v1pb.ListUsersRequest{
 				Filter: filter, PageSize: int32(len(asked)), ShowDeleted: true,
@@ -197,9 +197,7 @@ func TestChangePasswordReplacesCallerSession(t *testing.T) {
 	}
 
 	server := connect.NewServer()
-	profile := &config.Profile{}
-	authService := NewAuthService(stores, secret, licenses, profile)
-	v1connect.RegisterUserServiceHandler(server, NewUserService(stores, secret, licenses, profile, iam.NewManager(stores, false), authService))
+	v1connect.RegisterUserServiceHandler(server, NewUserService(stores, secret, licenses, &config.Profile{}, iam.NewManager(stores, false)))
 	client := v1connect.NewUserServiceClient(connect.NewClient(connectinprocess.New(server)))
 	ctx = context.WithValue(ctx, common.UserContextKey, user)
 	ctx = context.WithValue(ctx, common.WorkspaceIDContextKey, workspaceID)

@@ -117,7 +117,7 @@ func newAdministration(t *testing.T) *administration {
 	v1connect.RegisterGroupServiceHandler(server, apiv1.NewGroupService(stores, iamManager, licenses))
 	v1connect.RegisterDatabaseCatalogServiceHandler(server, apiv1.NewDatabaseCatalogService(stores))
 	v1connect.RegisterRoleServiceHandler(server, apiv1.NewRoleService(stores, licenses))
-	v1connect.RegisterUserServiceHandler(server, apiv1.NewUserService(stores, revalidationSecret, licenses, profile, iamManager, nil))
+	v1connect.RegisterUserServiceHandler(server, apiv1.NewUserService(stores, revalidationSecret, licenses, profile, iamManager))
 	v1connect.RegisterWorkloadIdentityServiceHandler(server, apiv1.NewWorkloadIdentityService(stores, profile))
 	v1connect.RegisterIdentityProviderServiceHandler(server, apiv1.NewIdentityProviderService(stores, licenses, profile))
 	v1connect.RegisterReviewConfigServiceHandler(server, apiv1.NewReviewConfigService(stores))

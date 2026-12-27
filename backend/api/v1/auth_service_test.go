@@ -410,3 +410,70 @@ func sessionCookies(t *testing.T, info *connect.CallInfo) (access, refresh strin
 	require.NotEmpty(t, refresh)
 	return access, refresh
 }
+
+func TestLogoutEndsSession(t *testing.T) {
+	stores := newAuthTestStore(t)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
+	user, err := stores.CreateUser(t.Context(), &store.UserMessage{Email: "member@example.com"})
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: "current"}, user.Email)
+	require.NoError(t, err)
+	client := newAuthClient(s)
+
+	create := func(t *testing.T, sessionID string) {
+		require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+			SessionID: sessionID, TokenHash: auth.HashToken(sessionID), UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+		}))
+	}
+	browser := func(t *testing.T, accessSession, refreshToken string) (context.Context, *connect.CallInfo) {
+		// Expired, as it is when the browser renews.
+		access, err := auth.GenerateAccessToken(user.Email, "current", accessSession, s.secret, -time.Minute)
+		require.NoError(t, err)
+		ctx, info := connect.NewClientContext(t.Context())
+		info.RequestHeader().Set("Cookie", auth.AccessTokenCookieName+"="+access+"; "+auth.RefreshTokenCookieName+"="+refreshToken)
+		return ctx, info
+	}
+	active := func(t *testing.T, sessionID string) bool {
+		active, err := stores.WebSessionActive(t.Context(), sessionID)
+		require.NoError(t, err)
+		return active
+	}
+
+	create(t, "bystander")
+	for _, tc := range []struct{ name, accessSession, refreshToken string }{
+		{name: "another tab has replaced the refresh token", accessSession: "session", refreshToken: "replaced"},
+		{name: "no refresh token", accessSession: "session"},
+		{name: "access token from before the upgrade", refreshToken: "session"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			create(t, "session")
+			ctx, info := browser(t, tc.accessSession, tc.refreshToken)
+			_, err := client.Logout(ctx, &v1pb.LogoutRequest{})
+			require.NoError(t, err)
+			require.Len(t, responseCookies(info), 2)
+			require.False(t, active(t, "session"))
+			require.True(t, active(t, "bystander"))
+		})
+	}
+
+	t.Run("renewal needs both tokens of one session", func(t *testing.T) {
+		create(t, "mixed")
+		ctx, _ := browser(t, "bystander", "mixed")
+		_, err := client.Refresh(ctx, &v1pb.RefreshRequest{})
+		require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+		ctx, info := browser(t, "bystander", "bystander")
+		_, err = client.Refresh(ctx, &v1pb.RefreshRequest{})
+		require.NoError(t, err)
+		sessionCookies(t, info)
+	})
+
+	t.Run("a failure is reported and keeps the cookies", func(t *testing.T) {
+		require.NoError(t, stores.Close())
+		ctx, info := browser(t, "bystander", "")
+		_, err := client.Logout(ctx, &v1pb.LogoutRequest{})
+		require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+		require.Empty(t, responseCookies(info))
+	})
+}

@@ -35,10 +35,11 @@ func checkWebSocketOrigin(stores *store.Store, profile *config.Profile) echo.Mid
 
 // isOwnOrigin reports whether origin is the host the browser connected to or the
 // external URL. A proxy may replace Host and keep the original in X-Forwarded-Host. A
-// page cannot set either one on a WebSocket.
+// page cannot set either one on a WebSocket. Their scheme is unknown behind a proxy that
+// handles TLS.
 func isOwnOrigin(r *http.Request, origin string, stores *store.Store, profile *config.Profile) bool {
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
 	forwarded, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
@@ -50,5 +51,5 @@ func isOwnOrigin(r *http.Request, origin string, stores *store.Store, profile *c
 		return false
 	}
 	external, err := url.Parse(externalURL)
-	return err == nil && strings.EqualFold(u.Host, external.Host)
+	return err == nil && u.Scheme == external.Scheme && strings.EqualFold(u.Host, external.Host)
 }

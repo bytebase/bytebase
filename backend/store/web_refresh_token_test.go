@@ -49,9 +49,14 @@ func TestWebSession(t *testing.T) {
 		create(t, "expired", -time.Second)
 		require.False(t, renew(t, "expired-1", "expired-2"))
 		create(t, "deleted", time.Hour)
-		require.NoError(t, stores.DeleteWebRefreshToken(ctx, "deleted-1"))
+		require.NoError(t, stores.DeleteWebSession(ctx, "deleted", ""))
 		require.False(t, renew(t, "deleted-1", "deleted-2"))
-		for _, id := range []string{"expired", "deleted", ""} {
+		create(t, "logged-out", time.Hour)
+		require.NoError(t, stores.DeleteWebSession(ctx, "", "logged-out-1"))
+		session, err := stores.GetWebRefreshToken(ctx, "expired-1")
+		require.NoError(t, err)
+		require.Nil(t, session)
+		for _, id := range []string{"expired", "deleted", "logged-out", ""} {
 			active, err := stores.WebSessionActive(ctx, id)
 			require.NoError(t, err)
 			require.False(t, active, id)
@@ -94,5 +99,28 @@ func TestWebSession(t *testing.T) {
 		active, err := stores.WebSessionActive(ctx, "racing")
 		require.NoError(t, err)
 		require.False(t, active)
+	})
+
+	t.Run("a password change starts the new session in one step", func(t *testing.T) {
+		create(t, "before", time.Hour)
+		change := func(id string) {
+			_, err := stores.UpdateUser(ctx, user, &store.UpdateUserMessage{PasswordHash: new(id), NewSession: &store.WebRefreshTokenMessage{
+				SessionID: id, TokenHash: id, UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+			}})
+			require.NoError(t, err)
+		}
+		active := func(id string) bool {
+			active, err := stores.WebSessionActive(ctx, id)
+			require.NoError(t, err)
+			return active
+		}
+		change("after")
+		require.False(t, active("before"))
+		require.True(t, active("after"))
+
+		_, err := stores.DeactivateUser(ctx, user, &store.UpdateUserMessage{}, false /* saas */)
+		require.NoError(t, err)
+		change("deactivated")
+		require.False(t, active("deactivated"), "a deactivated user gets no session")
 	})
 }

@@ -188,6 +188,7 @@ func GenerateOAuth2AccessToken(userEmail, clientID, workspaceID, audience, scope
 type ExpiredTokenClaims struct {
 	Subject     string
 	WorkspaceID string
+	SessionID   string
 	Audience    []string
 	TokenUse    string
 }
@@ -212,6 +213,7 @@ func ExtractClaimsFromExpiredToken(tokenString, secret string) (*ExpiredTokenCla
 	return &ExpiredTokenClaims{
 		Subject:     claims.Subject,
 		WorkspaceID: claims.WorkspaceID,
+		SessionID:   claims.SessionID,
 		Audience:    claims.Audience,
 		TokenUse:    claims.TokenUse,
 	}, nil

@@ -494,7 +494,10 @@ func (s *WorkspaceService) switchAfterWorkspaceExit(ctx context.Context, user *s
 	// Leaving or deleting already succeeded. If no next workspace can issue
 	// a verified session, send the user back to sign-in.
 	resp := &v1pb.LoginResponse{}
-	s.authService.clearSessionAndSetCookies(ctx, info, workspaceID)
+	if err := s.authService.endWebSession(ctx, info); err != nil {
+		slog.Error("failed to end the session", log.BBError(err))
+	}
+	s.authService.clearSessionCookies(ctx, info, workspaceID)
 	return resp, nil
 }
 

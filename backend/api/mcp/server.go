@@ -624,7 +624,7 @@ func (s *Server) authMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			if _, err := auth.AccessTokenExpiry(claims); err != nil {
 				return s.unauthorized(c, slog.LevelInfo, "token_expired", "token expired", verifiedAuthIdentity(claims))
 			}
-			if sessionID, ok := claims["sid"].(string); ok {
+			if sessionID, ok := claims["sid"].(string); ok && sessionID != "" {
 				active, err := s.store.WebSessionActive(c.Request().Context(), sessionID)
 				if err != nil {
 					slog.Error("failed to check the browser session of a token at /mcp", log.BBError(err))
