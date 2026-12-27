@@ -770,7 +770,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                     </span>
                     {canOpen && (
                       <ChevronRight
-                        className="size-4 shrink-0 text-control-light"
+                        className="size-4 shrink-0 self-center text-control-light"
                         aria-hidden="true"
                       />
                     )}
@@ -781,7 +781,7 @@ export function ProjectHomePage({ projectId }: { projectId: string }) {
                     {canOpen ? (
                       <RouterLink
                         to={getIssueRoute(item.issue)}
-                        className="flex min-w-0 items-start gap-2 rounded-xs px-1 py-3 text-main no-underline outline-item hover:bg-control-bg/60"
+                        className="flex min-w-0 items-start gap-2 rounded-xs px-1 py-3 text-main no-underline hover:bg-control-bg/60 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                       >
                         {content}
                       </RouterLink>

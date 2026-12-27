@@ -1,0 +1,40 @@
+import { create, toBinary, toJsonString } from "@bufbuild/protobuf";
+import { expect, test } from "@playwright/test";
+import { IssueStatus } from "../../../src/types/proto-es/v1/common_pb";
+import { SearchIssuesResponseSchema } from "../../../src/types/proto-es/v1/issue_service_pb";
+import { loadTestEnv } from "../framework/env";
+
+test("Project Home aligns issue status with the title on desktop and mobile", async ({ page }) => {
+  const env = loadTestEnv();
+  const title = "Review pending migration";
+  const response = create(SearchIssuesResponseSchema, {
+    issues: [{
+      name: `${env.project}/issues/42`,
+      creator: env.adminEmail,
+      status: IssueStatus.OPEN,
+      title,
+    }],
+  });
+  await page.route("**/bytebase.v1.IssueService/SearchIssues*", (route) => {
+    const binary = route.request().headers()["content-type"]?.includes("application/proto");
+    return route.fulfill({
+      contentType: binary ? "application/proto" : "application/json",
+      body: binary ? Buffer.from(toBinary(SearchIssuesResponseSchema, response)) : toJsonString(SearchIssuesResponseSchema, response),
+    });
+  });
+  await page.goto(`${env.baseURL}/${env.project}`);
+  const row = page.getByRole("link").filter({ hasText: title });
+  await expect(row).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const icon = await row.locator('[data-slot="issue-status-icon"]').boundingBox();
+    const label = await row.getByText(title, { exact: true }).boundingBox();
+    expect(icon!.y + icon!.height / 2).toBeCloseTo(label!.y + label!.height / 2, 0);
+    const chevron = await row.locator(".lucide-chevron-right").boundingBox();
+    const bounds = await row.boundingBox();
+    expect(chevron!.y + chevron!.height / 2).toBeCloseTo(
+      bounds!.y + bounds!.height / 2,
+      0
+    );
+  }
+});
