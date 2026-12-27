@@ -353,12 +353,14 @@ func TestBatchSyncDatabases(t *testing.T) {
 	service := &DatabaseService{store: stores, schemaSyncer: &schemasync.Syncer{}}
 
 	for _, tc := range []struct {
-		name    string
-		parent  string
-		names   []string
-		wantErr string
+		name     string
+		parent   string
+		names    []string
+		wantCode connect.Code
+		wantErr  string
 	}{
-		{name: "skips databases it cannot find", parent: "-", names: []string{prodMissing, prodDropped, archivedApp, foreignApp, teamApp, prodApp}},
+		{name: "in request order", parent: "-", names: []string{teamApp, prodApp}},
+		{name: "dropped database", parent: "-", names: []string{prodApp, prodDropped}, wantCode: connect.CodeNotFound, wantErr: `database "` + prodDropped + `" not found`},
 		{name: "project instance without its project", parent: "-", names: []string{prodApp, teamAppBare, "malformed"}, wantErr: `instance "team" must be addressed through its project`},
 		{name: "malformed", parent: "-", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `failed to parse "malformed"`},
 		{name: "archived project", parent: "-", names: []string{orphanApp}, wantErr: `project "project-archived" not found`},
@@ -369,7 +371,7 @@ func TestBatchSyncDatabases(t *testing.T) {
 			require.NoError(t, err, tc.name)
 			continue
 		}
-		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), tc.name)
+		require.Equal(t, cmp.Or(tc.wantCode, connect.CodeInvalidArgument), connect.CodeOf(err), tc.name)
 		require.ErrorContains(t, err, tc.wantErr, tc.name)
 	}
 }
@@ -384,11 +386,9 @@ func TestBatchUpdateDatabases(t *testing.T) {
 		parent  string
 		names   []string
 		wantErr string
-		// wantWritten is set when the batch fails after updating its first database.
-		wantWritten bool
 	}{
-		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}, wantWritten: true},
-		{name: "missing database keeps the updates before it", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`, wantWritten: true},
+		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}},
+		{name: "missing database", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`},
 		{name: "archived instance", names: []string{archivedApp}, wantErr: `not_found: database "` + archivedApp + `" not found`},
 		{name: "another workspace", names: []string{foreignApp}, wantErr: `not_found: database "` + foreignApp + `" not found`},
 		{name: "malformed", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `invalid_argument: failed to parse "malformed": invalid request "malformed"`},
@@ -420,7 +420,7 @@ func TestBatchUpdateDatabases(t *testing.T) {
 		found, err := listDatabasesByName(ctx, stores, tc.names[:1], false)
 		require.NoError(t, err, tc.name)
 		for _, database := range found {
-			require.Equal(t, tc.wantWritten, database.Metadata.Labels["case"] == label, tc.name)
+			require.Equal(t, tc.wantErr == "", database.Metadata.Labels["case"] == label, tc.name)
 		}
 	}
 }
