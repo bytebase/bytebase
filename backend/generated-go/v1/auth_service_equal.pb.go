@@ -283,6 +283,16 @@ func (x *RefreshRequest) Equal(y *RefreshRequest) bool {
 	return true
 }
 
+func (x *ReportActivityRequest) Equal(y *ReportActivityRequest) bool {
+	if x == y {
+		return true
+	}
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	return true
+}
+
 func (x *RefreshResponse) Equal(y *RefreshResponse) bool {
 	if x == y {
 		return true

@@ -1154,8 +1154,11 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if payload.InactiveSessionTimeout.AsDuration() < 0 {
 				return connect.NewError(connect.CodeInvalidArgument, "inactive session timeout cannot be negative")
 			}
-			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
-				return featureAccessError(err)
+			// Turning the timeout off never needs the plan.
+			if payload.InactiveSessionTimeout.AsDuration() > 0 {
+				if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
+					return featureAccessError(err)
+				}
 			}
 		case "value.workspace_profile.announcement":
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DASHBOARD_ANNOUNCEMENT); err != nil {

@@ -691,6 +691,10 @@
       "content": "Chúng tôi sẽ chuyển hướng bạn đến trang chủ.",
       "title": "Bạn đã đăng nhập với tư cách người dùng khác"
     },
+    "logout-failed": {
+      "description": "Bạn vẫn đang đăng nhập. Hãy kiểm tra kết nối rồi thử lại.",
+      "title": "Không thể đăng xuất"
+    },
     "oauth-callback": {
       "idp-error": "Nhà cung cấp danh tính đã trả về lỗi.",
       "invalid-state": "Xác thực thất bại: Trạng thái gọi lại không hợp lệ. Vui lòng thử lại.",
@@ -4169,9 +4173,12 @@
         "failed-to-update-setting": "Không cập nhật được cài đặt \"{{title}}\"",
         "id": "ID không gian làm việc",
         "inactive-session-timeout": {
-          "description": "Thời gian hết hạn phiên nếu không phát hiện hoạt động từ người dùng. Người dùng sẽ bị buộc phải đăng xuất khi đạt đến giới hạn.",
+          "description": "Người dùng bị đăng xuất sau khoảng thời gian này nếu không nhấp chuột hoặc gõ phím. Tối thiểu là 15 phút.",
           "hours": "Giờ",
-          "self": "Thời gian chờ phiên không hoạt động"
+          "minutes": "Phút",
+          "self": "Đăng xuất người dùng không hoạt động",
+          "timeout": "Thời gian chờ khi không hoạt động",
+          "unit": "Đơn vị"
         },
         "log": "Nhật ký",
         "log-replica-restart": "Hãy khởi động lại Bytebase để mọi bản sao đều áp dụng cài đặt nhật ký mới.",

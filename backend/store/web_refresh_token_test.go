@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -57,7 +58,7 @@ func TestWebSession(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, session)
 		for _, id := range []string{"expired", "deleted", "logged-out", ""} {
-			active, err := stores.WebSessionActive(ctx, id)
+			active, err := stores.WebSessionActive(ctx, id, "")
 			require.NoError(t, err)
 			require.False(t, active, id)
 		}
@@ -71,7 +72,7 @@ func TestWebSession(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, session.SessionID)
 		require.True(t, renew(t, "old-1", "old-2"))
-		active, err := stores.WebSessionActive(ctx, session.SessionID)
+		active, err := stores.WebSessionActive(ctx, session.SessionID, "")
 		require.NoError(t, err)
 		require.True(t, active)
 	})
@@ -96,7 +97,7 @@ func TestWebSession(t *testing.T) {
 		waitForBackendBlockedByPID(ctx, t, db, pid)
 		require.NoError(t, tx.Commit())
 		requireMaintenanceResult(t, done)
-		active, err := stores.WebSessionActive(ctx, "racing")
+		active, err := stores.WebSessionActive(ctx, "racing", "")
 		require.NoError(t, err)
 		require.False(t, active)
 	})
@@ -110,7 +111,7 @@ func TestWebSession(t *testing.T) {
 			require.NoError(t, err)
 		}
 		active := func(id string) bool {
-			active, err := stores.WebSessionActive(ctx, id)
+			active, err := stores.WebSessionActive(ctx, id, "")
 			require.NoError(t, err)
 			return active
 		}
@@ -122,5 +123,50 @@ func TestWebSession(t *testing.T) {
 		require.NoError(t, err)
 		change("deactivated")
 		require.False(t, active("deactivated"), "a deactivated user gets no session")
+	})
+
+	t.Run("an idle session", func(t *testing.T) {
+		create(t, "idle", time.Hour)
+		idleFor := func(d time.Duration) {
+			_, err := db.ExecContext(ctx, `UPDATE web_refresh_token SET last_active_at = now() - make_interval(secs => $1) WHERE session_id = 'idle'`, d.Seconds())
+			require.NoError(t, err)
+		}
+		active := func(workspace string) bool {
+			active, err := stores.WebSessionActive(ctx, "idle", workspace)
+			require.NoError(t, err)
+			return active
+		}
+		for _, workspace := range []string{"strict", "other"} {
+			_, err := stores.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: workspace, Payload: &storepb.WorkspacePayload{}}, user.Email)
+			require.NoError(t, err)
+		}
+		for _, tc := range []struct {
+			timeout *durationpb.Duration
+			idle    time.Duration
+			want    bool
+		}{
+			{timeout: nil, idle: 100 * time.Hour, want: true},
+			{timeout: durationpb.New(0), idle: 100 * time.Hour, want: true},
+			{timeout: durationpb.New(-time.Second), idle: 100 * time.Hour, want: true},
+			{timeout: durationpb.New(30 * time.Minute), idle: 29 * time.Minute, want: true},
+			{timeout: durationpb.New(30 * time.Minute), idle: 31 * time.Minute, want: false},
+			{timeout: durationpb.New(90 * time.Minute), idle: 89 * time.Minute, want: true},
+			{timeout: durationpb.New(90 * time.Minute), idle: 91 * time.Minute, want: false},
+			{timeout: durationpb.New(1500 * time.Millisecond), idle: 2 * time.Second, want: false},
+		} {
+			_, err := stores.UpsertSetting(ctx, &store.SettingMessage{
+				Workspace: "strict", Name: storepb.SettingName_WORKSPACE_PROFILE, Value: &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: tc.timeout},
+			})
+			require.NoError(t, err)
+			idleFor(tc.idle)
+			require.Equal(t, tc.want, active("strict"), "%v idle for %v", tc.timeout, tc.idle)
+			require.True(t, active("other"), "another workspace keeps its own timeout")
+
+			require.NoError(t, stores.RecordWebSessionActivity(ctx, "idle", "strict"))
+			require.Equal(t, tc.want, active("strict"), "a report cannot revive an idle session")
+			var fresh bool
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT last_active_at > now() - INTERVAL '1 second' FROM web_refresh_token WHERE session_id = 'idle'`).Scan(&fresh))
+			require.Equal(t, tc.want, fresh)
+		}
 	})
 }

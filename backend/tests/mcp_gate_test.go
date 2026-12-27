@@ -78,7 +78,7 @@ func TestMCPGateServesAndRefusesByClass(t *testing.T) {
 	// do not collapse into one sentence an operator cannot tell apart.
 	forbidden := callAPIOnSession(ctx, t, session, "AuthService/Logout", map[string]any{})
 	a.Equal(http.StatusForbidden, forbidden.Status)
-	a.Contains(forbidden.Error, "ends the human's own login session")
+	a.Contains(forbidden.Error, "ends or extends the human's own login session")
 
 	// A gate refusal is streamed, never stored; the served CreateSheet is stored.
 	a.Empty(mcpAuditRows(ctx, t, ctl, workspaceName, "/bytebase.v1.SubscriptionService/CancelPurchase"),

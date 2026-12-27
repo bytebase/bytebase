@@ -217,7 +217,7 @@ export type AuthSlice = {
     silent?: boolean;
   }) => Promise<void>;
   signup: (request: Partial<User>) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { idle?: boolean }) => Promise<void>;
   sendEmailLoginCode: (email: string, workspace?: string) => Promise<void>;
 };
 

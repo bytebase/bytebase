@@ -691,6 +691,10 @@
       "content": "We will redirect you to the home page.",
       "title": "You have logged in as another user"
     },
+    "logout-failed": {
+      "description": "You're still signed in. Check your connection and try again.",
+      "title": "Couldn't sign you out"
+    },
     "oauth-callback": {
       "idp-error": "The identity provider returned an error.",
       "invalid-state": "Authentication failed: Invalid callback state. Please try again.",
@@ -4169,9 +4173,12 @@
         "failed-to-update-setting": "Failed to update setting \"{{title}}\"",
         "id": "Workspace ID",
         "inactive-session-timeout": {
-          "description": "How long a session can stay inactive before it expires. Users are signed out when they reach this limit.",
+          "description": "Users are signed out after this long without clicking or typing. The minimum is 15 minutes.",
           "hours": "Hour(s)",
-          "self": "Inactive session timeout"
+          "minutes": "Minute(s)",
+          "self": "Sign out inactive users",
+          "timeout": "Inactivity timeout",
+          "unit": "Unit"
         },
         "log": "Log",
         "log-replica-restart": "Restart Bytebase so that every replica applies the new log settings.",

@@ -103,20 +103,22 @@ workload identities, scripts that log in as a person, and browser tokens issued 
 Add a `last_active_at` column in the PR that starts reporting activity. Added earlier, it would hold only
 the login time, and turning the timeout on would log out people who are working.
 
-A session is idle when `now - last_active_at` is greater than the timeout. Any request on an idle session
-is refused, including a renewal, which also deletes it.
+A session is idle when `now - last_active_at` is greater than the timeout of the workspace the access token
+is for. Any request on an idle session is refused, including a renewal, which also deletes it. The timeout
+is read in the same query as the session, so it costs no extra round trip.
 
 - **The browser reports activity.** While someone is clicking, typing or changing pages, it sends one small
-  request at most once a minute. A report cannot revive a session that is already idle.
+  request, `AuthService.ReportActivity`, at most once a minute. A report cannot revive a session that is
+  already idle.
 - **Other requests do not count.** The server cannot tell a person from a background request.
 - **It reports even when the timeout is off,** so turning it on does not log out people who are working.
 - **The plan is checked only when an admin sets the timeout.** Turning it off never needs the plan.
 
 ### 4. The browser logs out on time
 
-- Count clicks, typing, page changes and login. Stop counting API requests.
-- When a tab opens or the computer wakes, check the last activity time before recording anything new. If
-  the session is past its limit, go to the sign-in page at once.
+- Count clicks, typing, going back or forward, opening a page and login. Stop counting API requests.
+- When the computer wakes, check the last activity time before recording anything new. If the session is past
+  its limit, go to the sign-in page at once. When a page opens, the server has already made that check.
 - Keep the warning 3 minutes before the end. Activity in any tab clears it in all of them.
 - If logout fails or cannot reach the server, say so, instead of showing the sign-in page as if it had worked. An
   idle logout always shows the sign-in page, because the server ends that session by itself.
@@ -166,7 +168,7 @@ would stay visible behind it on an unattended screen, which is what the timeout 
 | Approving an MCP connection with an API token | Refused, because it needs a browser session | Approve it in the browser |
 | Browsers logged in before the upgrade | Approving an MCP connection is refused for up to 1 hour | Sign out and in again |
 | A proxy that changes `Host`, with no external URL set | The SQL editor's WebSockets are refused | Set the external URL |
-| Workspaces with an inactivity timeout set | Idle users are really logged out | Mention it in the release notes |
+| Workspaces with an inactivity timeout set | Idle users are really logged out. Someone logged in before the upgrade may have to log in once more, because older pages and tokens cannot report activity | Mention it in the release notes |
 | Browser users in every workspace | Logout and password changes end the affected sessions at once | None |
 
 Three PRs:
@@ -221,7 +223,8 @@ the cost of the session read before merging the second PR.
   thief's session continues until it ends or the password changes.
 - Someone using a stolen session can look active until the login length ends, 7 days by default.
   Security-conscious customers should set it to 24 hours or less.
-- A session can end up to 1 minute late, because activity is reported at most once a minute. An open SQL
+- A session can end up to 1 minute late, because activity is reported at most once a minute, or up to 1 minute
+  early if the browser closes before its last report. An open SQL
   editor's language server can take another minute to notice.
 - A script holding a person's non-browser access token can use it for up to 1 hour. Only deactivating the
   user stops it sooner.

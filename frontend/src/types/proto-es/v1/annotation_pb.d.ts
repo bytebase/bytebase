@@ -198,7 +198,7 @@ export enum MCPDenialReason {
   TAKES_OVER_ACCOUNT = 3,
 
   /**
-   * Destroys the human's own login session.
+   * Destroys the human's own login session, or keeps it from timing out.
    *
    * @generated from enum value: ENDS_SESSION = 4;
    */

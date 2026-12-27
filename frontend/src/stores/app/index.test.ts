@@ -591,6 +591,23 @@ describe("useAppStore", () => {
     );
   });
 
+  test("a failed logout stays on the page unless the session is idle", async () => {
+    const fakeLocation = { pathname: "/", search: "", hash: "", href: "" };
+    vi.stubGlobal("location", fakeLocation);
+    mocks.logout.mockRejectedValue(new Error("offline"));
+    const store = createAppStore();
+    const notify = vi.fn();
+    store.setState({ notify });
+
+    await store.getState().logout();
+    expect(fakeLocation.href).toBe("");
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    await store.getState().logout({ idle: true });
+    expect(fakeLocation.href).toContain("/auth");
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
   test("login keeps an explicit redirect URL in SQL Editor mode", async () => {
     const redirectUrl =
       "/sql-editor/projects/prod/instances/pg/databases/app?schema=public#result";

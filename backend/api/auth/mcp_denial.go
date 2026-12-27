@@ -56,8 +56,9 @@ var mcpDenialReasons = map[v1pb.MCPDenialReason]MCPDenialWording{
 
 	// Logout deletes the web refresh token and expires the session cookies. It
 	// mints nothing; it destroys the human's own login session, which an agent
-	// acting on their behalf has no business doing.
-	v1pb.MCPDenialReason_ENDS_SESSION: {v1pb.MCPMethodClass_FORBIDDEN, "it ends the human's own login session"},
+	// acting on their behalf has no business doing. ReportActivity is the reverse: an
+	// agent must not keep an unattended session alive.
+	v1pb.MCPDenialReason_ENDS_SESSION: {v1pb.MCPMethodClass_FORBIDDEN, "it ends or extends the human's own login session"},
 
 	// The workspace-lifecycle pair. Both end in
 	// AuthService.switchWorkspaceInternal, which mints a plain workspace token

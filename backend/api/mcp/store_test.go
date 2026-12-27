@@ -68,7 +68,7 @@ func (s *testServerStore) DeleteOAuth2RefreshTokensByUserAndClient(_ context.Con
 	return nil
 }
 
-func (s *testServerStore) WebSessionActive(_ context.Context, sessionID string) (bool, error) {
+func (s *testServerStore) WebSessionActive(_ context.Context, sessionID, _ string) (bool, error) {
 	return slices.Contains(s.activeSessions, sessionID), s.sessionErr
 }
 

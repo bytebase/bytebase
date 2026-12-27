@@ -211,7 +211,7 @@ func TestChangePasswordReplacesCallerSession(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, sessionID := range []string{"caller", "other-device"} {
-		active, err := stores.WebSessionActive(ctx, sessionID)
+		active, err := stores.WebSessionActive(ctx, sessionID, "")
 		require.NoError(t, err)
 		require.False(t, active, sessionID)
 	}

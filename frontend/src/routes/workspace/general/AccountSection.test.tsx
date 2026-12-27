@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   isSaaSMode: false,
+  hasPlanFeature: true,
   profile: {} as { inactiveSessionTimeout?: { seconds: bigint } },
   updateWorkspaceProfile: vi.fn(),
   state: {
@@ -30,7 +31,7 @@ vi.mock("@/components/PermissionGuard", () => ({
   usePermissionCheck: () => [true],
 }));
 vi.mock("@/hooks/useAppState", () => ({
-  usePlanFeature: () => true,
+  usePlanFeature: () => mocks.hasPlanFeature,
   useServerState: () => ({ isSaaSMode: mocks.isSaaSMode }),
 }));
 vi.mock("@/stores/app", () => ({
@@ -51,47 +52,92 @@ const require2FA = "settings.general.workspace.require-2fa.enable";
 describe("AccountSection", () => {
   beforeEach(() => {
     mocks.isSaaSMode = false;
+    mocks.hasPlanFeature = true;
     mocks.profile = {};
     mocks.updateWorkspaceProfile.mockReset();
   });
 
-  // The inactive session timeout is the last number field in the section.
-  const inactiveTimeoutInput = () =>
-    screen.getAllByRole("textbox").at(-1) as HTMLInputElement;
-
-  test.each([
-    ["unset", undefined, "0"],
-    ["0", 0n, "0"],
-    ["8 hours", 28800n, "8"],
-  ])("shows the inactive session timeout for %s", (_, seconds, expected) => {
+  const key = "settings.general.workspace.inactive-session-timeout";
+  const timeoutSwitch = () => screen.getByRole("switch", { name: `${key}.self` });
+  const timeoutInput = () => screen.queryByLabelText(`${key}.timeout`);
+  const setup = (seconds?: bigint) => {
     if (seconds !== undefined) {
       mocks.profile = { inactiveSessionTimeout: { seconds } };
     }
     const ref = createRef<SectionHandle>();
     render(<AccountSection ref={ref} title="Account" onDirtyChange={vi.fn()} />);
-
-    expect(inactiveTimeoutInput()).toHaveValue(expected);
-    expect(ref.current?.isDirty()).toBe(false);
-  });
-
-  test.each(["0", ""])("saves %j as no inactive session timeout", async (value) => {
-    mocks.profile = { inactiveSessionTimeout: { seconds: 28800n } };
-    const ref = createRef<SectionHandle>();
-    render(<AccountSection ref={ref} title="Account" onDirtyChange={vi.fn()} />);
-
-    const input = inactiveTimeoutInput();
+    return ref;
+  };
+  const type = (value: string) => {
+    const input = timeoutInput() as HTMLInputElement;
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value } });
     fireEvent.blur(input);
+  };
+  const saved = async (ref: ReturnType<typeof setup>) => {
     await act(async () => ref.current?.update());
-
     expect(mocks.updateWorkspaceProfile).toHaveBeenCalledTimes(1);
-    expect(mocks.updateWorkspaceProfile.mock.calls[0][0]).toMatchObject({
-      payload: { inactiveSessionTimeout: { seconds: 0n } },
-      updateMask: {
-        paths: ["value.workspace_profile.inactive_session_timeout"],
-      },
-    });
+    const request = mocks.updateWorkspaceProfile.mock.calls[0][0];
+    expect(request.updateMask.paths).toEqual([
+      "value.workspace_profile.inactive_session_timeout",
+    ]);
+    return request.payload.inactiveSessionTimeout.seconds;
+  };
+
+  test.each([undefined, 0n, -1n, -3600n])(
+    "shows the inactivity timeout as off for %s",
+    (seconds) => {
+      const ref = setup(seconds);
+      expect(timeoutSwitch()).not.toBeChecked();
+      expect(timeoutInput()).not.toBeInTheDocument();
+      expect(ref.current?.isDirty()).toBe(false);
+    }
+  );
+
+  test.each([
+    [600n, "10", "minutes"],
+    [1800n, "30", "minutes"],
+    [5400n, "90", "minutes"],
+    [28800n, "8", "hours"],
+  ])("shows a stored timeout of %s seconds exactly", (seconds, value, unit) => {
+    const ref = setup(seconds);
+    expect(timeoutSwitch()).toBeChecked();
+    expect(timeoutInput()).toHaveValue(value);
+    expect(screen.getByRole("radio", { name: `${key}.${unit}` })).toBeChecked();
+    expect(ref.current?.isDirty()).toBe(false);
+  });
+
+  test("turns on at 15 minutes, which is the minimum", async () => {
+    const ref = setup();
+    fireEvent.click(timeoutSwitch());
+    expect(timeoutInput()).toHaveValue("15");
+    type("5");
+    expect(timeoutInput()).toHaveValue("15");
+    expect(await saved(ref)).toBe(900n);
+  });
+
+  test("keeps the length when the unit changes", async () => {
+    const ref = setup(7200n);
+    fireEvent.click(screen.getByRole("radio", { name: `${key}.minutes` }));
+    expect(timeoutInput()).toHaveValue("120");
+    expect(ref.current?.isDirty()).toBe(false);
+    type("45");
+    expect(await saved(ref)).toBe(2700n);
+  });
+
+  test("turns off without the plan and saves 0", async () => {
+    mocks.hasPlanFeature = false;
+    const ref = setup(28800n);
+    expect(timeoutInput()).toBeDisabled();
+    fireEvent.click(timeoutSwitch());
+    expect(await saved(ref)).toBe(0n);
+    expect(timeoutSwitch()).toBeEnabled();
+  });
+
+  test("cannot be turned on without the plan", () => {
+    mocks.hasPlanFeature = false;
+    setup();
+    expect(timeoutSwitch()).toHaveAttribute("aria-disabled", "true");
   });
 
   test("shows password restrictions when self-hosted", () => {

@@ -6,6 +6,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -48,34 +49,39 @@ interface ToggleState {
 }
 
 interface TokenState {
-  // `null` represents an empty input while the user is typing; coerced to
-  // sensible defaults (1 for durations, 0 for inactiveTimeout = "no limit")
-  // on save and dirty comparison.
+  // `null` represents an empty input while the user is typing; coerced to the
+  // minimum on save and dirty comparison.
   refreshTokenDuration: number | null;
   refreshTokenTimeFormat: "HOURS" | "DAYS";
+  inactiveTimeoutEnabled: boolean;
   inactiveTimeout: number | null;
+  inactiveTimeoutUnit: InactiveTimeoutUnit;
 }
 
-// Defaults used when the user leaves a duration field empty.
-const EMPTY_TOKEN_DURATION_DEFAULT = 1;
-const EMPTY_INACTIVE_TIMEOUT_DEFAULT = 0;
+type InactiveTimeoutUnit = "MINUTES" | "HOURS";
+const INACTIVE_TIMEOUT_UNIT_SECONDS = { MINUTES: 60, HOURS: 60 * 60 };
+const INACTIVE_TIMEOUT_MIN = { MINUTES: 15, HOURS: 1 };
 
-// Canonicalizes TokenState for both isDirty comparison and save: coerces
-// transient `null` inputs to defaults and floors any fractional values (paste
-// of "1.5" etc.) so the two paths always agree on what counts as a change.
-function normalizeTokenState(state: TokenState): TokenState {
-  const floorOr = (v: number | null, fallback: number): number =>
-    Math.floor(v ?? fallback);
+// Default used when the user leaves the refresh token duration empty.
+const EMPTY_TOKEN_DURATION_DEFAULT = 1;
+
+// What the token fields save, for both isDirty comparison and save: transient
+// `null` inputs become defaults and a fractional refresh token duration (paste
+// of "1.5" etc.) is floored, so the two paths agree on what counts as a change.
+function normalizeTokenState(state: TokenState) {
+  const unit = state.inactiveTimeoutUnit;
   return {
-    ...state,
-    refreshTokenDuration: floorOr(
-      state.refreshTokenDuration,
-      EMPTY_TOKEN_DURATION_DEFAULT
+    refreshTokenDuration: Math.floor(
+      state.refreshTokenDuration ?? EMPTY_TOKEN_DURATION_DEFAULT
     ),
-    inactiveTimeout: floorOr(
-      state.inactiveTimeout,
-      EMPTY_INACTIVE_TIMEOUT_DEFAULT
-    ),
+    refreshTokenTimeFormat: state.refreshTokenTimeFormat,
+    // 0 means off.
+    inactiveTimeoutSeconds: state.inactiveTimeoutEnabled
+      ? Math.round(
+          (state.inactiveTimeout ?? INACTIVE_TIMEOUT_MIN[unit]) *
+            INACTIVE_TIMEOUT_UNIT_SECONDS[unit]
+        )
+      : 0,
   };
 }
 
@@ -87,6 +93,7 @@ interface AccountSectionProps {
 export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
   function AccountSection({ title, onDirtyChange }, ref) {
     const { t } = useTranslation();
+    const inactiveTimeoutId = useId();
 
     const { isSaaSMode } = useServerState();
     const hasDisallowSignupFeature = usePlanFeature(
@@ -166,7 +173,9 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
       const state: TokenState = {
         refreshTokenDuration: defaultRefreshTokenDurationInHours / 24,
         refreshTokenTimeFormat: "DAYS",
-        inactiveTimeout: 0,
+        inactiveTimeoutEnabled: false,
+        inactiveTimeout: INACTIVE_TIMEOUT_MIN.MINUTES,
+        inactiveTimeoutUnit: "MINUTES",
       };
 
       const refreshTokenSeconds = profile.refreshTokenDuration?.seconds
@@ -188,7 +197,14 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
         profile.inactiveSessionTimeout?.seconds ?? 0
       );
       if (inactiveTimeoutSeconds > 0) {
-        state.inactiveTimeout = Math.floor(inactiveTimeoutSeconds / (60 * 60));
+        const unit =
+          inactiveTimeoutSeconds % INACTIVE_TIMEOUT_UNIT_SECONDS.HOURS === 0
+            ? "HOURS"
+            : "MINUTES";
+        state.inactiveTimeoutEnabled = true;
+        state.inactiveTimeout =
+          inactiveTimeoutSeconds / INACTIVE_TIMEOUT_UNIT_SECONDS[unit];
+        state.inactiveTimeoutUnit = unit;
       }
 
       return state;
@@ -221,7 +237,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
     // cleared-then-saved field doesn't leave the section permanently dirty.
     const isTokenDirty = !isEqual(
       normalizeTokenState(tokenState),
-      getInitialTokenState()
+      normalizeTokenState(getInitialTokenState())
     );
     const isDirty = isToggleDirty || isPasswordDirty || isTokenDirty;
 
@@ -242,10 +258,9 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
       // Token durations — `normalizeTokenState` coerces transient `null`
       // inputs to defaults and floors fractional values, so the resolved
       // shape matches what isDirty compared against.
-      const initToken = getInitialTokenState();
-      const resolvedToken = normalizeTokenState(tokenState);
-      const refreshTokenDuration = resolvedToken.refreshTokenDuration as number;
-      const inactiveTimeout = resolvedToken.inactiveTimeout as number;
+      const initToken = normalizeTokenState(getInitialTokenState());
+      const { refreshTokenDuration, inactiveTimeoutSeconds } =
+        normalizeTokenState(tokenState);
 
       if (
         initToken.refreshTokenDuration !== refreshTokenDuration ||
@@ -262,9 +277,9 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
         updateMaskPaths.push("value.workspace_profile.refresh_token_duration");
       }
 
-      if (initToken.inactiveTimeout !== inactiveTimeout) {
+      if (initToken.inactiveTimeoutSeconds !== inactiveTimeoutSeconds) {
         payload.inactiveSessionTimeout = create(DurationSchema, {
-          seconds: BigInt(inactiveTimeout * 60 * 60),
+          seconds: BigInt(inactiveTimeoutSeconds),
           nanos: 0,
         });
         updateMaskPaths.push(
@@ -733,46 +748,94 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
             </FormField>
 
             {/* Inactive Session Timeout */}
-            <FormField
-              title={
-                <span className="flex flex-row justify-start items-center gap-x-2">
-                  {t(
-                    "settings.general.workspace.inactive-session-timeout.self"
-                  )}
+            <div className="flex flex-col gap-y-2">
+              <SwitchField
+                label={t(
+                  "settings.general.workspace.inactive-session-timeout.self"
+                )}
+                checked={tokenState.inactiveTimeoutEnabled}
+                // Turning the timeout off never needs the plan.
+                disabled={
+                  disabled ||
+                  (!hasSecureTokenFeature && !tokenState.inactiveTimeoutEnabled)
+                }
+                onCheckedChange={(checked) =>
+                  setTokenState((s) => ({
+                    ...s,
+                    inactiveTimeoutEnabled: checked,
+                  }))
+                }
+                description={t(
+                  "settings.general.workspace.inactive-session-timeout.description"
+                )}
+                extra={
                   <FeatureBadge
                     feature={PlanFeature.FEATURE_TOKEN_DURATION_CONTROL}
                   />
-                </span>
-              }
-              description={
-                <>
-                  {t(
-                    "settings.general.workspace.inactive-session-timeout.description"
-                  )}{" "}
-                  <span className="font-semibold">
-                    {t("settings.general.workspace.no-limit")}
-                  </span>
-                </>
-              }
-            >
-              <div className="flex flex-row justify-start items-center gap-x-4">
-                <NumberInput
-                  className="w-24"
-                  value={tokenState.inactiveTimeout}
-                  min={0}
-                  step={1}
-                  disabled={disabled || !hasSecureTokenFeature}
-                  onValueChange={(v) =>
-                    setTokenState((s) => ({ ...s, inactiveTimeout: v }))
-                  }
-                />
-                <span className="text-sm text-control-light">
-                  {t(
-                    "settings.general.workspace.inactive-session-timeout.hours"
-                  )}
-                </span>
-              </div>
-            </FormField>
+                }
+              />
+              {tokenState.inactiveTimeoutEnabled && (
+                <div className="ml-11 flex flex-row flex-wrap justify-start items-center gap-x-4 gap-y-2">
+                  <label htmlFor={inactiveTimeoutId} className="sr-only">
+                    {t(
+                      "settings.general.workspace.inactive-session-timeout.timeout"
+                    )}
+                  </label>
+                  <NumberInput
+                    id={inactiveTimeoutId}
+                    className="w-24"
+                    value={tokenState.inactiveTimeout}
+                    min={INACTIVE_TIMEOUT_MIN[tokenState.inactiveTimeoutUnit]}
+                    step={1}
+                    disabled={disabled || !hasSecureTokenFeature}
+                    onValueChange={(v) =>
+                      setTokenState((s) => ({ ...s, inactiveTimeout: v }))
+                    }
+                  />
+                  <RadioGroup
+                    aria-label={t(
+                      "settings.general.workspace.inactive-session-timeout.unit"
+                    )}
+                    className="gap-x-4"
+                    value={tokenState.inactiveTimeoutUnit}
+                    onValueChange={(value) => {
+                      const unit = value as InactiveTimeoutUnit;
+                      setTokenState((s) => ({
+                        ...s,
+                        inactiveTimeout: Math.max(
+                          Math.round(
+                            ((s.inactiveTimeout ?? 0) *
+                              INACTIVE_TIMEOUT_UNIT_SECONDS[
+                                s.inactiveTimeoutUnit
+                              ]) /
+                              INACTIVE_TIMEOUT_UNIT_SECONDS[unit]
+                          ),
+                          INACTIVE_TIMEOUT_MIN[unit]
+                        ),
+                        inactiveTimeoutUnit: unit,
+                      }));
+                    }}
+                  >
+                    <RadioGroupItem
+                      value="MINUTES"
+                      disabled={disabled || !hasSecureTokenFeature}
+                    >
+                      {t(
+                        "settings.general.workspace.inactive-session-timeout.minutes"
+                      )}
+                    </RadioGroupItem>
+                    <RadioGroupItem
+                      value="HOURS"
+                      disabled={disabled || !hasSecureTokenFeature}
+                    >
+                      {t(
+                        "settings.general.workspace.inactive-session-timeout.hours"
+                      )}
+                    </RadioGroupItem>
+                  </RadioGroup>
+                </div>
+              )}
+            </div>
           </FormFieldGroup>
         </PermissionGuard>
       </FormSection>

@@ -251,15 +251,15 @@ func (in *APIAuthInterceptor) authenticate(ctx context.Context, accessTokenStr s
 
 // resolveClaims returns the user of a verified access token. It reports an error when
 // the user has been deactivated or has left the workspace, or when the browser session
-// the token belongs to has ended. It reads the database every time: another replica may
-// have ended the session.
+// the token belongs to has ended or is idle. It reads the database every time: another
+// replica may have ended the session.
 func (in *APIAuthInterceptor) resolveClaims(ctx context.Context, claims *claimsMessage) (*store.UserMessage, error) {
 	user, err := resolvePrincipal(ctx, in.store, in.profile, claims.Subject, claims.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
 	if claims.SessionID != "" {
-		active, err := in.store.WebSessionActive(ctx, claims.SessionID)
+		active, err := in.store.WebSessionActive(ctx, claims.SessionID, claims.WorkspaceID)
 		if err != nil {
 			return nil, err
 		}

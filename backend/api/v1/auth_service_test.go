@@ -10,9 +10,11 @@ import (
 	"connectrpc.com/connect/v2/connectinprocess"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	"github.com/bytebase/bytebase/backend/common/testcontainer"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
@@ -436,7 +438,7 @@ func TestLogoutEndsSession(t *testing.T) {
 		return ctx, info
 	}
 	active := func(t *testing.T, sessionID string) bool {
-		active, err := stores.WebSessionActive(t.Context(), sessionID)
+		active, err := stores.WebSessionActive(t.Context(), sessionID, "current")
 		require.NoError(t, err)
 		return active
 	}
@@ -476,4 +478,65 @@ func TestLogoutEndsSession(t *testing.T) {
 		require.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 		require.Empty(t, responseCookies(info))
 	})
+}
+
+func TestSessionActivity(t *testing.T) {
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	licenses, err := enterprise.NewLicenseService(common.ReleaseModeProd, stores, true, "")
+	require.NoError(t, err)
+	s := NewAuthService(stores, "test-secret", licenses, &config.Profile{SaaS: true})
+	user, err := stores.CreateUser(t.Context(), &store.UserMessage{Email: "member@example.com"})
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(t.Context(), &store.WorkspaceMessage{ResourceID: "current"}, user.Email)
+	require.NoError(t, err)
+	_, err = stores.UpsertSetting(t.Context(), &store.SettingMessage{
+		Workspace: "current", Name: storepb.SettingName_WORKSPACE_PROFILE,
+		Value: &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(15 * time.Minute)},
+	})
+	require.NoError(t, err)
+	client := newAuthClient(s)
+
+	refreshToken := "refresh"
+	require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+		SessionID: "session", TokenHash: auth.HashToken(refreshToken), UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	access, err := auth.GenerateAccessToken(user.Email, "current", "session", s.secret, time.Hour)
+	require.NoError(t, err)
+	browser := func() (context.Context, *connect.CallInfo) {
+		ctx, info := connect.NewClientContext(t.Context())
+		info.RequestHeader().Set("Cookie", auth.AccessTokenCookieName+"="+access+"; "+auth.RefreshTokenCookieName+"="+refreshToken)
+		return ctx, info
+	}
+	idleFor := func(interval string) {
+		_, err := db.ExecContext(t.Context(), `UPDATE web_refresh_token SET last_active_at = now() - $1::interval`, interval)
+		require.NoError(t, err)
+	}
+	idleMinutes := func() (minutes float64) {
+		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT extract(epoch FROM now() - last_active_at) / 60 FROM web_refresh_token`).Scan(&minutes))
+		return minutes
+	}
+
+	idleFor("14 minutes")
+	ctx, info := browser()
+	_, err = client.Refresh(ctx, &v1pb.RefreshRequest{})
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, idleMinutes(), 14.0, "a renewal is not activity")
+	for _, cookie := range responseCookies(info) {
+		if cookie.Name == auth.RefreshTokenCookieName {
+			refreshToken = cookie.Value
+		}
+	}
+
+	ctx, _ = browser()
+	_, err = client.ReportActivity(ctx, &v1pb.ReportActivityRequest{})
+	require.NoError(t, err)
+	require.Less(t, idleMinutes(), 1.0)
+
+	idleFor("16 minutes")
+	ctx, _ = browser()
+	_, err = client.Refresh(ctx, &v1pb.RefreshRequest{})
+	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	session, err := stores.GetWebRefreshToken(t.Context(), auth.HashToken(refreshToken))
+	require.NoError(t, err)
+	require.Nil(t, session, "renewing an idle session deletes it")
 }

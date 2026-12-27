@@ -987,6 +987,42 @@ func (*RefreshRequest) Descriptor() ([]byte, []int) {
 	return file_v1_auth_service_proto_rawDescGZIP(), []int{14}
 }
 
+type ReportActivityRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportActivityRequest) Reset() {
+	*x = ReportActivityRequest{}
+	mi := &file_v1_auth_service_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportActivityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportActivityRequest) ProtoMessage() {}
+
+func (x *ReportActivityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportActivityRequest.ProtoReflect.Descriptor instead.
+func (*ReportActivityRequest) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{15}
+}
+
 // Response from refreshing the access token.
 type RefreshResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -996,7 +1032,7 @@ type RefreshResponse struct {
 
 func (x *RefreshResponse) Reset() {
 	*x = RefreshResponse{}
-	mi := &file_v1_auth_service_proto_msgTypes[15]
+	mi := &file_v1_auth_service_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1008,7 +1044,7 @@ func (x *RefreshResponse) String() string {
 func (*RefreshResponse) ProtoMessage() {}
 
 func (x *RefreshResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[15]
+	mi := &file_v1_auth_service_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1021,7 +1057,7 @@ func (x *RefreshResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshResponse.ProtoReflect.Descriptor instead.
 func (*RefreshResponse) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{15}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{16}
 }
 
 type RequestPasswordResetRequest struct {
@@ -1041,7 +1077,7 @@ type RequestPasswordResetRequest struct {
 
 func (x *RequestPasswordResetRequest) Reset() {
 	*x = RequestPasswordResetRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[16]
+	mi := &file_v1_auth_service_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1089,7 @@ func (x *RequestPasswordResetRequest) String() string {
 func (*RequestPasswordResetRequest) ProtoMessage() {}
 
 func (x *RequestPasswordResetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[16]
+	mi := &file_v1_auth_service_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1102,7 @@ func (x *RequestPasswordResetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestPasswordResetRequest.ProtoReflect.Descriptor instead.
 func (*RequestPasswordResetRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{16}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RequestPasswordResetRequest) GetEmail() string {
@@ -1099,7 +1135,7 @@ type ResetPasswordRequest struct {
 
 func (x *ResetPasswordRequest) Reset() {
 	*x = ResetPasswordRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[17]
+	mi := &file_v1_auth_service_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1111,7 +1147,7 @@ func (x *ResetPasswordRequest) String() string {
 func (*ResetPasswordRequest) ProtoMessage() {}
 
 func (x *ResetPasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[17]
+	mi := &file_v1_auth_service_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1124,7 +1160,7 @@ func (x *ResetPasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetPasswordRequest.ProtoReflect.Descriptor instead.
 func (*ResetPasswordRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{17}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ResetPasswordRequest) GetEmail() string {
@@ -1165,7 +1201,7 @@ type SendEmailLoginCodeRequest struct {
 
 func (x *SendEmailLoginCodeRequest) Reset() {
 	*x = SendEmailLoginCodeRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[18]
+	mi := &file_v1_auth_service_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1177,7 +1213,7 @@ func (x *SendEmailLoginCodeRequest) String() string {
 func (*SendEmailLoginCodeRequest) ProtoMessage() {}
 
 func (x *SendEmailLoginCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[18]
+	mi := &file_v1_auth_service_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1190,7 +1226,7 @@ func (x *SendEmailLoginCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendEmailLoginCodeRequest.ProtoReflect.Descriptor instead.
 func (*SendEmailLoginCodeRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{18}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SendEmailLoginCodeRequest) GetEmail() string {
@@ -1226,7 +1262,7 @@ type SwitchWorkspaceRequest struct {
 
 func (x *SwitchWorkspaceRequest) Reset() {
 	*x = SwitchWorkspaceRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[19]
+	mi := &file_v1_auth_service_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1238,7 +1274,7 @@ func (x *SwitchWorkspaceRequest) String() string {
 func (*SwitchWorkspaceRequest) ProtoMessage() {}
 
 func (x *SwitchWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[19]
+	mi := &file_v1_auth_service_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1251,7 +1287,7 @@ func (x *SwitchWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*SwitchWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{19}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SwitchWorkspaceRequest) GetWorkspace() string {
@@ -1360,7 +1396,8 @@ const file_v1_auth_service_proto_rawDesc = "" +
 	"\x05email\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\xfe\x01R\x05email\x12'\n" +
 	"\bpassword\x18\x02 \x01(\tB\v\xbaH\x04r\x02(H\xd0\xea0\x01R\bpassword\x12\x1e\n" +
 	"\x05title\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xc8\x01R\x05title\"\x10\n" +
-	"\x0eRefreshRequest\"\x11\n" +
+	"\x0eRefreshRequest\"\x17\n" +
+	"\x15ReportActivityRequest\"\x11\n" +
 	"\x0fRefreshResponse\"x\n" +
 	"\x1bRequestPasswordResetRequest\x12\x1e\n" +
 	"\x05email\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\xfe\x01R\x05email\x12+\n" +
@@ -1384,15 +1421,15 @@ const file_v1_auth_service_proto_rawDesc = "" +
 	"\x0emfa_temp_token\x18\x05 \x01(\tB\f\xbaH\x05r\x03\x18\x80 \xd0\xea0\x01H\x02R\fmfaTempToken\x88\x01\x01B\v\n" +
 	"\t_otp_codeB\x10\n" +
 	"\x0e_recovery_codeB\x11\n" +
-	"\x0f_mfa_temp_token2\xa6\n" +
-	"\n" +
+	"\x0f_mfa_temp_token2\xa4\v\n" +
 	"\vAuthService\x12\xaf\x01\n" +
 	"\x15GetAuthenticationInfo\x12).bytebase.v1.GetAuthenticationInfoRequest\x1a\x1f.bytebase.v1.AuthenticationInfo\"J\xdaA\x00\x80\xea0\x01\xa0\xea0\x01\x82\xd3\xe4\x93\x029Z(\x12&/v1/{workspace=workspaces/*}/auth/info\x12\r/v1/auth/info\x12i\n" +
 	"\x05Login\x12\x19.bytebase.v1.LoginRequest\x1a\x1a.bytebase.v1.LoginResponse\")\x80\xea0\x01\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\x01\x82\xd3\xe4\x93\x02\x13:\x01*\"\x0e/v1/auth/login\x12h\n" +
 	"\x06Logout\x12\x1a.bytebase.v1.LogoutRequest\x1a\x16.google.protobuf.Empty\"*\x80\xea0\x01\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\x04\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/auth/logout\x12\x89\x01\n" +
 	"\rExchangeToken\x12!.bytebase.v1.ExchangeTokenRequest\x1a\".bytebase.v1.ExchangeTokenResponse\"1\x80\xea0\x01\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\x01\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/auth:exchangeToken\x12l\n" +
 	"\x06Signup\x12\x1a.bytebase.v1.SignupRequest\x1a\x1a.bytebase.v1.LoginResponse\"*\x80\xea0\x01\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\x01\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/auth/signup\x12m\n" +
-	"\aRefresh\x12\x1b.bytebase.v1.RefreshRequest\x1a\x1c.bytebase.v1.RefreshResponse\"'\x80\xea0\x01\xa0\xea0\x03\xa8\xea0\x01\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/auth/refresh\x12\x83\x01\n" +
+	"\aRefresh\x12\x1b.bytebase.v1.RefreshRequest\x1a\x1c.bytebase.v1.RefreshResponse\"'\x80\xea0\x01\xa0\xea0\x03\xa8\xea0\x01\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/auth/refresh\x12|\n" +
+	"\x0eReportActivity\x12\".bytebase.v1.ReportActivityRequest\x1a\x16.google.protobuf.Empty\".\x90\xea0\x02\xa0\xea0\x03\xa8\xea0\x04\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/auth:reportActivity\x12\x83\x01\n" +
 	"\x0fSwitchWorkspace\x12#.bytebase.v1.SwitchWorkspaceRequest\x1a\x1a.bytebase.v1.LoginResponse\"/\x90\xea0\x02\xa0\xea0\x03\xa8\xea0\x01\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/auth:switchWorkspace\x12\x92\x01\n" +
 	"\x14RequestPasswordReset\x12(.bytebase.v1.RequestPasswordResetRequest\x1a\x16.google.protobuf.Empty\"8\x80\xea0\x01\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\x02\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/auth:requestPasswordReset\x12}\n" +
 	"\rResetPassword\x12!.bytebase.v1.ResetPasswordRequest\x1a\x16.google.protobuf.Empty\"1\x80\xea0\x01\x98\xea0\x01\xa0\xea0\x03\xa8\xea0\x02\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/auth:resetPassword\x12\x8c\x01\n" +
@@ -1411,7 +1448,7 @@ func file_v1_auth_service_proto_rawDescGZIP() []byte {
 	return file_v1_auth_service_proto_rawDescData
 }
 
-var file_v1_auth_service_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_v1_auth_service_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_v1_auth_service_proto_goTypes = []any{
 	(*GetAuthenticationInfoRequest)(nil),                // 0: bytebase.v1.GetAuthenticationInfoRequest
 	(*AuthenticationInfo)(nil),                          // 1: bytebase.v1.AuthenticationInfo
@@ -1428,48 +1465,51 @@ var file_v1_auth_service_proto_goTypes = []any{
 	(*ExchangeTokenResponse)(nil),                       // 12: bytebase.v1.ExchangeTokenResponse
 	(*SignupRequest)(nil),                               // 13: bytebase.v1.SignupRequest
 	(*RefreshRequest)(nil),                              // 14: bytebase.v1.RefreshRequest
-	(*RefreshResponse)(nil),                             // 15: bytebase.v1.RefreshResponse
-	(*RequestPasswordResetRequest)(nil),                 // 16: bytebase.v1.RequestPasswordResetRequest
-	(*ResetPasswordRequest)(nil),                        // 17: bytebase.v1.ResetPasswordRequest
-	(*SendEmailLoginCodeRequest)(nil),                   // 18: bytebase.v1.SendEmailLoginCodeRequest
-	(*SwitchWorkspaceRequest)(nil),                      // 19: bytebase.v1.SwitchWorkspaceRequest
-	(*WorkspaceProfileSetting_PasswordRestriction)(nil), // 20: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
-	(IdentityProviderType)(0),                           // 21: bytebase.v1.IdentityProviderType
-	(*User)(nil),                                        // 22: bytebase.v1.User
-	(*emptypb.Empty)(nil),                               // 23: google.protobuf.Empty
+	(*ReportActivityRequest)(nil),                       // 15: bytebase.v1.ReportActivityRequest
+	(*RefreshResponse)(nil),                             // 16: bytebase.v1.RefreshResponse
+	(*RequestPasswordResetRequest)(nil),                 // 17: bytebase.v1.RequestPasswordResetRequest
+	(*ResetPasswordRequest)(nil),                        // 18: bytebase.v1.ResetPasswordRequest
+	(*SendEmailLoginCodeRequest)(nil),                   // 19: bytebase.v1.SendEmailLoginCodeRequest
+	(*SwitchWorkspaceRequest)(nil),                      // 20: bytebase.v1.SwitchWorkspaceRequest
+	(*WorkspaceProfileSetting_PasswordRestriction)(nil), // 21: bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
+	(IdentityProviderType)(0),                           // 22: bytebase.v1.IdentityProviderType
+	(*User)(nil),                                        // 23: bytebase.v1.User
+	(*emptypb.Empty)(nil),                               // 24: google.protobuf.Empty
 }
 var file_v1_auth_service_proto_depIdxs = []int32{
 	2,  // 0: bytebase.v1.AuthenticationInfo.restriction:type_name -> bytebase.v1.Restriction
 	3,  // 1: bytebase.v1.AuthenticationInfo.identity_providers:type_name -> bytebase.v1.LoginIdentityProvider
-	20, // 2: bytebase.v1.Restriction.password_restriction:type_name -> bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
-	21, // 3: bytebase.v1.LoginIdentityProvider.type:type_name -> bytebase.v1.IdentityProviderType
+	21, // 2: bytebase.v1.Restriction.password_restriction:type_name -> bytebase.v1.WorkspaceProfileSetting.PasswordRestriction
+	22, // 3: bytebase.v1.LoginIdentityProvider.type:type_name -> bytebase.v1.IdentityProviderType
 	4,  // 4: bytebase.v1.LoginIdentityProvider.authorization_request:type_name -> bytebase.v1.AuthorizationRequest
 	6,  // 5: bytebase.v1.LoginRequest.idp_context:type_name -> bytebase.v1.IdentityProviderContext
 	7,  // 6: bytebase.v1.IdentityProviderContext.oauth2_context:type_name -> bytebase.v1.OAuth2IdentityProviderContext
 	8,  // 7: bytebase.v1.IdentityProviderContext.oidc_context:type_name -> bytebase.v1.OIDCIdentityProviderContext
-	22, // 8: bytebase.v1.LoginResponse.user:type_name -> bytebase.v1.User
+	23, // 8: bytebase.v1.LoginResponse.user:type_name -> bytebase.v1.User
 	0,  // 9: bytebase.v1.AuthService.GetAuthenticationInfo:input_type -> bytebase.v1.GetAuthenticationInfoRequest
 	5,  // 10: bytebase.v1.AuthService.Login:input_type -> bytebase.v1.LoginRequest
 	10, // 11: bytebase.v1.AuthService.Logout:input_type -> bytebase.v1.LogoutRequest
 	11, // 12: bytebase.v1.AuthService.ExchangeToken:input_type -> bytebase.v1.ExchangeTokenRequest
 	13, // 13: bytebase.v1.AuthService.Signup:input_type -> bytebase.v1.SignupRequest
 	14, // 14: bytebase.v1.AuthService.Refresh:input_type -> bytebase.v1.RefreshRequest
-	19, // 15: bytebase.v1.AuthService.SwitchWorkspace:input_type -> bytebase.v1.SwitchWorkspaceRequest
-	16, // 16: bytebase.v1.AuthService.RequestPasswordReset:input_type -> bytebase.v1.RequestPasswordResetRequest
-	17, // 17: bytebase.v1.AuthService.ResetPassword:input_type -> bytebase.v1.ResetPasswordRequest
-	18, // 18: bytebase.v1.AuthService.SendEmailLoginCode:input_type -> bytebase.v1.SendEmailLoginCodeRequest
-	1,  // 19: bytebase.v1.AuthService.GetAuthenticationInfo:output_type -> bytebase.v1.AuthenticationInfo
-	9,  // 20: bytebase.v1.AuthService.Login:output_type -> bytebase.v1.LoginResponse
-	23, // 21: bytebase.v1.AuthService.Logout:output_type -> google.protobuf.Empty
-	12, // 22: bytebase.v1.AuthService.ExchangeToken:output_type -> bytebase.v1.ExchangeTokenResponse
-	9,  // 23: bytebase.v1.AuthService.Signup:output_type -> bytebase.v1.LoginResponse
-	15, // 24: bytebase.v1.AuthService.Refresh:output_type -> bytebase.v1.RefreshResponse
-	9,  // 25: bytebase.v1.AuthService.SwitchWorkspace:output_type -> bytebase.v1.LoginResponse
-	23, // 26: bytebase.v1.AuthService.RequestPasswordReset:output_type -> google.protobuf.Empty
-	23, // 27: bytebase.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
-	23, // 28: bytebase.v1.AuthService.SendEmailLoginCode:output_type -> google.protobuf.Empty
-	19, // [19:29] is the sub-list for method output_type
-	9,  // [9:19] is the sub-list for method input_type
+	15, // 15: bytebase.v1.AuthService.ReportActivity:input_type -> bytebase.v1.ReportActivityRequest
+	20, // 16: bytebase.v1.AuthService.SwitchWorkspace:input_type -> bytebase.v1.SwitchWorkspaceRequest
+	17, // 17: bytebase.v1.AuthService.RequestPasswordReset:input_type -> bytebase.v1.RequestPasswordResetRequest
+	18, // 18: bytebase.v1.AuthService.ResetPassword:input_type -> bytebase.v1.ResetPasswordRequest
+	19, // 19: bytebase.v1.AuthService.SendEmailLoginCode:input_type -> bytebase.v1.SendEmailLoginCodeRequest
+	1,  // 20: bytebase.v1.AuthService.GetAuthenticationInfo:output_type -> bytebase.v1.AuthenticationInfo
+	9,  // 21: bytebase.v1.AuthService.Login:output_type -> bytebase.v1.LoginResponse
+	24, // 22: bytebase.v1.AuthService.Logout:output_type -> google.protobuf.Empty
+	12, // 23: bytebase.v1.AuthService.ExchangeToken:output_type -> bytebase.v1.ExchangeTokenResponse
+	9,  // 24: bytebase.v1.AuthService.Signup:output_type -> bytebase.v1.LoginResponse
+	16, // 25: bytebase.v1.AuthService.Refresh:output_type -> bytebase.v1.RefreshResponse
+	24, // 26: bytebase.v1.AuthService.ReportActivity:output_type -> google.protobuf.Empty
+	9,  // 27: bytebase.v1.AuthService.SwitchWorkspace:output_type -> bytebase.v1.LoginResponse
+	24, // 28: bytebase.v1.AuthService.RequestPasswordReset:output_type -> google.protobuf.Empty
+	24, // 29: bytebase.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
+	24, // 30: bytebase.v1.AuthService.SendEmailLoginCode:output_type -> google.protobuf.Empty
+	20, // [20:31] is the sub-list for method output_type
+	9,  // [9:20] is the sub-list for method input_type
 	9,  // [9:9] is the sub-list for extension type_name
 	9,  // [9:9] is the sub-list for extension extendee
 	0,  // [0:9] is the sub-list for field type_name
@@ -1490,16 +1530,16 @@ func file_v1_auth_service_proto_init() {
 		(*IdentityProviderContext_OidcContext)(nil),
 	}
 	file_v1_auth_service_proto_msgTypes[9].OneofWrappers = []any{}
-	file_v1_auth_service_proto_msgTypes[16].OneofWrappers = []any{}
-	file_v1_auth_service_proto_msgTypes[18].OneofWrappers = []any{}
+	file_v1_auth_service_proto_msgTypes[17].OneofWrappers = []any{}
 	file_v1_auth_service_proto_msgTypes[19].OneofWrappers = []any{}
+	file_v1_auth_service_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_auth_service_proto_rawDesc), len(file_v1_auth_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

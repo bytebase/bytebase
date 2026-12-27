@@ -10,6 +10,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
@@ -107,6 +108,53 @@ func TestSessionEndedByAnotherReplica(t *testing.T) {
 	require.ErrorContains(t, open.CheckUser(ctx), "session has ended", "open connections are refused too")
 	_, err = in.AuthenticateToken(ctx, scriptToken)
 	require.NoError(t, err, "a token without a session is unaffected")
+}
+
+// Requests, unlike activity reports, leave the inactivity timeout running.
+func TestIdleSessionRefused(t *testing.T) {
+	const (
+		secret      = "test-secret"
+		workspaceID = "default"
+		sessionID   = "browser"
+	)
+	ctx := t.Context()
+	db, stores, _ := testcontainer.NewMetadataDB(t)
+	user, err := stores.CreateUser(ctx, &store.UserMessage{
+		Name: "Member", Email: "member@example.com", PasswordHash: "unused", Profile: &storepb.UserProfile{},
+	})
+	require.NoError(t, err)
+	_, err = stores.CreateWorkspace(ctx, &store.WorkspaceMessage{
+		ResourceID: workspaceID, Payload: &storepb.WorkspacePayload{},
+	}, user.Email)
+	require.NoError(t, err)
+	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{
+		Workspace: workspaceID, Name: storepb.SettingName_WORKSPACE_PROFILE,
+		Value: &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(15 * time.Minute)},
+	})
+	require.NoError(t, err)
+	require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
+		SessionID: sessionID, TokenHash: "hash", UserEmail: user.Email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	browserToken, err := GenerateAccessToken(user.Email, workspaceID, sessionID, secret, time.Hour)
+	require.NoError(t, err)
+	idleFor := func(interval string) {
+		_, err := db.ExecContext(ctx, `UPDATE web_refresh_token SET last_active_at = now() - $1::interval`, interval)
+		require.NoError(t, err)
+	}
+
+	in := New(stores, secret, nil, nil, &config.Profile{})
+	idleFor("14 minutes")
+	open, err := in.AuthenticateToken(ctx, browserToken)
+	require.NoError(t, err)
+	require.NoError(t, open.CheckUser(ctx))
+	var untouched bool
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT last_active_at < now() - INTERVAL '14 minutes' FROM web_refresh_token`).Scan(&untouched))
+	require.True(t, untouched)
+
+	idleFor("16 minutes")
+	_, err = in.AuthenticateToken(ctx, browserToken)
+	require.ErrorContains(t, err, "session has ended")
+	require.ErrorContains(t, open.CheckUser(ctx), "session has ended", "open connections are refused too")
 }
 
 // Tokens issued before the lifetime was fixed can carry an expiry days away.
