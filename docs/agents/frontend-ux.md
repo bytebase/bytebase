@@ -1461,6 +1461,9 @@ A resource table is composed in this order:
   filtered result. Do not imply selection beyond what the API can act on.
 - For load-more lists, name both select-all controls with the number of
   eligible loaded rows. Loading the next page never selects its rows.
+- Keep the dashboard selection bar visible below the scrolling results.
+  Reserve its actual height so the last row and pagination controls remain
+  reachable, including when labels wrap. Release the space when selection clears.
 - The shared selection action bar shows the selected total. If selection
   survives filtering, show how many selected rows are outside the results;
   otherwise show the eligible loaded count. Hidden rows must not check the

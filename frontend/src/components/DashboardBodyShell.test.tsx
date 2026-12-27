@@ -112,7 +112,9 @@ describe("DashboardBodyShell", () => {
     expect(targets.mobileSidebar).toBeInstanceOf(HTMLDivElement);
     expect(targets.content).toBeInstanceOf(HTMLDivElement);
     expect(targets.quickstart).toBeInstanceOf(HTMLDivElement);
-    expect(targets.mainContainer?.nextElementSibling).toBe(targets.quickstart);
+    const selectionSlot = targets.mainContainer?.nextElementSibling;
+    expect(selectionSlot?.id).toBe("bb-layout-selection");
+    expect(selectionSlot?.nextElementSibling).toBe(targets.quickstart);
     expect(targets.quickstart?.parentElement).toHaveClass("flex-col");
     expect(targets.mainContainer?.id).toBe("bb-layout-main");
     expect(targets.mainContainer?.className).toContain("overscroll-y-contain");

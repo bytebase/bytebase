@@ -136,7 +136,30 @@ describe("SelectionActionBar", () => {
     expect(document.body.textContent).toContain("Delete");
   });
 
-  test("pins to the viewport above the visible main content", async () => {
+  test("reserves space outside the scrolling dashboard until selection clears", async () => {
+    const slot = document.createElement("div");
+    slot.id = "bb-layout-selection";
+    document.body.appendChild(slot);
+    const render = async (count: number) => {
+      await act(async () => {
+        root.render(
+          <SelectionActionBar
+            count={count}
+            label={`${count} selected`}
+            allSelected={false}
+            onToggleSelectAll={() => {}}
+          />
+        );
+      });
+    };
+    await render(1);
+    expect(slot.firstElementChild).toHaveAccessibleName("1 selected");
+    expect(slot.firstElementChild).not.toHaveClass("fixed");
+    await render(0);
+    expect(slot).toBeEmptyDOMElement();
+  });
+
+  test("falls back to a viewport overlay outside the dashboard", async () => {
     await act(async () => {
       root.render(
         <SelectionActionBar

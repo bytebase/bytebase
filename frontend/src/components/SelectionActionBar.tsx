@@ -1,10 +1,5 @@
 import { type LucideIcon, MoreHorizontal } from "lucide-react";
-import {
-  type CSSProperties,
-  useLayoutEffect,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { LoadedSelection } from "@/components/loadedSelection";
@@ -69,7 +64,7 @@ export type SelectionActionBarProps = (
   maxVisibleActions?: number;
   /** Renders the bar even when `count` is 0. */
   forceVisible?: boolean;
-  /** `viewport` centers over the main content; `container` anchors to parent. */
+  /** `viewport` stays below the dashboard scroller; `container` anchors to its parent. */
   placement?: "viewport" | "container";
   /** Hide the selected-count label for narrow containers. */
   hideLabel?: boolean;
@@ -113,42 +108,6 @@ function useSelectionMaxVisible(): number {
 const DESTRUCTIVE_TONE_CLASS =
   "border-error text-error hover:bg-error/10 hover:text-error focus-visible:ring-error";
 
-function useFixedPositionStyle(enabled: boolean): CSSProperties | undefined {
-  const [style, setStyle] = useState<CSSProperties>();
-
-  useLayoutEffect(() => {
-    if (!enabled) return;
-
-    const main = document.getElementById("bb-layout-main");
-    if (!main) {
-      setStyle({ left: "50%", maxWidth: "calc(100vw - 2rem)" });
-      return;
-    }
-
-    const update = () => {
-      const rect = main.getBoundingClientRect();
-      setStyle({
-        left: rect.left + rect.width / 2,
-        maxWidth: Math.max(0, rect.width - 32),
-      });
-    };
-
-    update();
-    // Observing the main pane tracks sidebar collapse/expand as well as
-    // window resizes; the extra resize listener covers pure horizontal
-    // shifts where the pane's size stays the same.
-    const observer = new ResizeObserver(update);
-    observer.observe(main);
-    window.addEventListener("resize", update);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", update);
-    };
-  }, [enabled]);
-
-  return enabled ? style : undefined;
-}
-
 export function SelectionActionBar({
   count,
   label,
@@ -167,8 +126,6 @@ export function SelectionActionBar({
   const defaultMaxVisible = useSelectionMaxVisible();
   const maxVisible = maxVisibleActions ?? defaultMaxVisible;
   const visible = count > 0 || forceVisible;
-  const fixedStyle = useFixedPositionStyle(visible && placement === "viewport");
-
   if (!visible) return null;
 
   const visibleActions = (actions ?? []).filter((a) => !a.hidden);
@@ -210,13 +167,19 @@ export function SelectionActionBar({
     />
   );
 
-  const placementClass =
+  const slot =
     placement === "viewport"
-      ? cn(
-          "fixed bottom-6 w-max max-w-full -translate-x-1/2",
-          LAYER_SURFACE_CLASS
-        )
-      : "absolute right-2 bottom-3 left-2 z-10 max-w-none";
+      ? document.getElementById("bb-layout-selection")
+      : null;
+  const placementClass =
+    placement === "container"
+      ? "absolute right-2 bottom-3 left-2 z-10 max-w-none"
+      : slot
+        ? "mx-auto w-max max-w-full"
+        : cn(
+            "fixed bottom-6 left-1/2 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2",
+            LAYER_SURFACE_CLASS
+          );
   const bar = (
     <div
       role="group"
@@ -228,7 +191,6 @@ export function SelectionActionBar({
         compact ? "gap-x-1.5 gap-y-1 px-2 py-1.5" : "gap-x-3 px-4 py-2",
         pageSelection && "max-sm:gap-x-2 max-sm:px-3"
       )}
-      style={fixedStyle}
     >
       {hideLabel ? <Tooltip content={label}>{checkbox}</Tooltip> : checkbox}
       {showLabel && pageSelection ? (
@@ -367,9 +329,7 @@ export function SelectionActionBar({
     </div>
   );
 
-  // The container bar floats over its host's rows only; the viewport bar
-  // floats over the page and so mounts into the overlay layer.
   return placement === "viewport"
-    ? createPortal(bar, getLayerRoot("overlay"))
+    ? createPortal(bar, slot ?? getLayerRoot("overlay"))
     : bar;
 }

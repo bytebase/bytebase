@@ -23,6 +23,22 @@ async function showIssues(page: Page, primary: string, other?: string) {
   });
 }
 
+async function expectSelectionClearance(page: Page) {
+  const main = page.locator("#bb-layout-main");
+  const bar = page.getByRole("group", { name: /selected$/ });
+  const pager = main.getByLabel("Rows per page", { exact: true });
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  await main.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(pager).toBeInViewport({ ratio: 1 });
+  const barTop = await bar.evaluate((el) => el.getBoundingClientRect().top);
+  for (const element of [main, pager]) {
+    expect(await element.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(barTop);
+  }
+}
+
 for (const width of [1440, 390]) {
   test(`Projects: keyboard sorting and filtered selection at ${width}px`, async ({
     page,
@@ -58,14 +74,17 @@ for (const width of [1440, 390]) {
       await expect(page).toHaveURL(/order=title\+desc/);
       await expect(header).toHaveAttribute("aria-sort", "descending");
       await expect(first).toHaveAccessibleName(/Catalog/);
+      const fullHeight = await main.evaluate((el) => el.clientHeight);
       await billing.press("Space");
       const bar = page.getByRole("group", { name: /selected$/ });
       const toggle = bar.getByRole("checkbox");
+      await expectSelectionClearance(page);
       await toggle.press("Space");
       await expect(all).toBeChecked();
       await toggle.press("Space");
       await expect(bar).toHaveCount(0);
       await expect(all).toBeFocused();
+      expect(await main.evaluate((el) => el.clientHeight)).toBe(fullHeight);
       await billing.press("Space");
       await expect(bar).toContainText("2 loaded");
       for (const control of [all, toggle]) {
@@ -136,6 +155,7 @@ for (const width of [1440, 390]) {
       await expect(completed).not.toBeChecked();
       await expect(bar).toHaveAccessibleName("2 selected");
       await expect(bar).toContainText("Select issues from one project.");
+      await expectSelectionClearance(page);
       const close = bar.getByRole("button", { name: "Close" });
       await expect(close).toBeDisabled();
       await page.getByRole("checkbox", { name: /Other project/ }).press("Space");
@@ -167,6 +187,7 @@ for (const [route, label] of [
     await all.press("Space");
     const bar = page.getByRole("group", { name: /selected$/ });
     const text = bar.getByText(label, { exact: true });
+    await expectSelectionClearance(page);
     await expect(text).toBeInViewport({ ratio: 1 });
     expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(bar.getByRole("button", { name: "More" })).toBeInViewport({ ratio: 1 });
