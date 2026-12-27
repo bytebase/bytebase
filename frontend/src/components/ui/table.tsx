@@ -17,19 +17,25 @@ function TableHeader({
   className,
   ...props
 }: ComponentPropsWithoutRef<"thead">) {
-  return <thead className={cn("[&_tr]:border-b", className)} {...props} />;
+  return (
+    <thead
+      className={cn("bg-control-bg [&_tr]:border-b", className)}
+      {...props}
+    />
+  );
 }
 
 interface TableBodyProps extends ComponentPropsWithoutRef<"tbody"> {
   striped?: boolean;
 }
 
-function TableBody({ className, striped = true, ...props }: TableBodyProps) {
+function TableBody({ className, striped = false, ...props }: TableBodyProps) {
   return (
     <tbody
       className={cn(
         "[&_tr:last-child]:border-0",
-        striped && "[&_tr:nth-child(even)]:bg-control-bg/50",
+        striped &&
+          "[&>tr:nth-child(even):not(:hover):not([data-striped=false])]:bg-control-bg/50",
         className
       )}
       {...props}
@@ -49,7 +55,6 @@ function TableRow({ className, striped = true, ...props }: TableRowProps) {
         "border-b border-block-border transition-colors hover:bg-control-bg/60",
         "data-[state=selected]:!bg-selected data-[state=selected]:hover:!bg-selected-hover",
         "data-[state=selected]:[&>td:first-child]:inset-shadow-[3px_0_0] data-[state=selected]:[&>td:first-child]:inset-shadow-selected-text",
-        !striped && "!bg-transparent",
         className
       )}
       {...props}

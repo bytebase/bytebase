@@ -977,7 +977,7 @@ export function AuditLogTable({
                   {columns.map((col, colIdx) => (
                     <TableHead
                       key={col.key}
-                      className="text-sm text-main whitespace-nowrap"
+                      className="text-main whitespace-nowrap"
                       sortable={col.sortable}
                       sortActive={col.sortable && sortKey === col.key}
                       sortDir={sortOrder}

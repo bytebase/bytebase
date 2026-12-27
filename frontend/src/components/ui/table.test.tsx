@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { TableBody, TableCell, TableEmptyView, TableHead, TableRow } from "./table";
+import { TableBody, TableCell, TableEmptyView, TableHead, TableHeader, TableRow } from "./table";
 
 describe("table primitives", () => {
   test("uses caption labels above body-sized values", () => {
@@ -11,27 +11,24 @@ describe("table primitives", () => {
     expect(cell.props.className.split(" ")).toContain("text-sm");
   });
 
-  test("TableBody stripes rows by default", () => {
-    const element = TableBody({ children: null });
-
-    expect(element.props.className).toContain(
-      "[&_tr:nth-child(even)]:bg-control-bg/50"
-    );
+  test("tints the header and separates plain body rows with dividers", () => {
+    expect(TableHeader({}).props.className).toContain("bg-control-bg");
+    expect(TableBody({}).props.className).not.toContain("nth-child");
+    expect(TableRow({}).props.className).toContain("border-b");
   });
 
-  test("TableBody can disable striping", () => {
-    const element = TableBody({ children: null, striped: false });
-
-    expect(element.props.className).not.toContain(
-      "[&_tr:nth-child(even)]:bg-control-bg/50"
-    );
+  test("optional stripes leave hovered rows to the row interaction styles", () => {
+    const element = TableBody({ striped: true });
+    expect(element.props.className).toContain("nth-child(even):not(:hover)");
+    expect(TableBody({ striped: false }).props.className).not.toContain("nth-child");
   });
 
   test("TableRow can opt out of striping", () => {
     const element = TableRow({ children: null, striped: false });
 
     expect(element.props["data-striped"]).toBe("false");
-    expect(element.props.className).toContain("!bg-transparent");
+    expect(element.props.className).not.toContain("!bg-transparent");
+    expect(TableBody({ striped: true }).props.className).toContain(":not([data-striped=false])");
   });
 
   test("TableEmptyView renders a full-span centered placeholder", () => {

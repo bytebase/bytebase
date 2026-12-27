@@ -118,7 +118,7 @@ describe("DatabaseChangelogTable", () => {
     unmount();
   });
 
-  test("inherits default zebra striping from shared table primitives", () => {
+  test("separates changelog entries with dividers without alternating fills", () => {
     const { container, render, unmount } = renderIntoContainer(
       <DatabaseChangelogTable
         loading={false}
@@ -133,9 +133,9 @@ describe("DatabaseChangelogTable", () => {
 
     const tbody = container.querySelector("tbody");
 
-    expect(tbody?.className).toContain(
-      "[&_tr:nth-child(even)]:bg-control-bg/50"
-    );
+    expect(tbody?.rows).toHaveLength(2);
+    expect(tbody?.rows[0].className).toContain("border-b");
+    expect(tbody?.className).not.toContain("nth-child");
 
     unmount();
   });
