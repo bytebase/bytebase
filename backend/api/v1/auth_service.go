@@ -652,7 +652,7 @@ func (s *AuthService) ReportActivity(ctx context.Context, _ *v1pb.ReportActivity
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
 	}
-	if err := s.store.RecordWebSessionActivity(ctx, sessionID, common.GetWorkspaceIDFromContext(ctx)); err != nil {
+	if err := s.store.RecordWebSessionActivity(ctx, sessionID); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	return &emptypb.Empty{}, nil

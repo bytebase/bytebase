@@ -4174,11 +4174,7 @@
         "id": "ID không gian làm việc",
         "inactive-session-timeout": {
           "description": "Người dùng bị đăng xuất sau khoảng thời gian này nếu không nhấp chuột hoặc gõ phím. Tối thiểu là 15 phút.",
-          "hours": "Giờ",
-          "minutes": "Phút",
-          "self": "Đăng xuất người dùng không hoạt động",
-          "timeout": "Thời gian chờ khi không hoạt động",
-          "unit": "Đơn vị"
+          "self": "Đăng xuất người dùng không hoạt động"
         },
         "log": "Nhật ký",
         "log-replica-restart": "Hãy khởi động lại Bytebase để mọi bản sao đều áp dụng cài đặt nhật ký mới.",

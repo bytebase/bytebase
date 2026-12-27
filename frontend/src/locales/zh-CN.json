@@ -4174,11 +4174,7 @@
         "id": "工作空间 ID",
         "inactive-session-timeout": {
           "description": "用户在这段时间内没有点击或输入时，将自动退出登录。最短为 15 分钟。",
-          "hours": "小时",
-          "minutes": "分钟",
-          "self": "自动退出非活动用户",
-          "timeout": "非活动超时时间",
-          "unit": "单位"
+          "self": "自动退出非活动用户"
         },
         "log": "日志",
         "log-replica-restart": "请重启 Bytebase，使新的日志设置在所有副本上生效。",

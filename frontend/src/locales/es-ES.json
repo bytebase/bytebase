@@ -4174,11 +4174,7 @@
         "id": "ID del espacio de trabajo",
         "inactive-session-timeout": {
           "description": "La sesión se cierra cuando el usuario pasa este tiempo sin hacer clic ni escribir. El mínimo es de 15 minutos.",
-          "hours": "Horas",
-          "minutes": "Minutos",
-          "self": "Cerrar la sesión de usuarios inactivos",
-          "timeout": "Tiempo de inactividad",
-          "unit": "Unidad"
+          "self": "Cerrar la sesión de usuarios inactivos"
         },
         "log": "Registro",
         "log-replica-restart": "Reinicie Bytebase para que todas las réplicas apliquen los nuevos ajustes de registro.",

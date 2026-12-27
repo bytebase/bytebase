@@ -89,8 +89,8 @@ unique, has a generated default, and stays the same when the refresh token is re
 - A password change ends every other session and gives the browser that made it a new one with the same end.
   Today it deletes the caller's session too, which goes unnoticed while the access token lasts. With session
   checks, a user forced to change a password at login would have to log in twice.
-- The password and the sessions, the new one included, change in one transaction. Today a failed deletion is only logged, so old
-  sessions could outlive the change. `bytebase recovery reset-password` ends sessions too.
+- The password and the sessions, the new one included, change in one transaction. Today a failed deletion is
+  only logged, so old sessions could outlive the change. `bytebase recovery reset-password` ends sessions too.
 - `/mcp` accepts browser access tokens and checks their session as well.
 - Approving an MCP connection needs a live session. Otherwise a stolen access token could be turned into a
   grant that renews itself.
@@ -108,8 +108,8 @@ is for. Any request on an idle session is refused, including a renewal, which al
 is read in the same query as the session, so it costs no extra round trip.
 
 - **The browser reports activity.** While someone is clicking, typing or changing pages, it sends one small
-  request, `AuthService.ReportActivity`, at most once a minute. A report cannot revive a session that is
-  already idle.
+  request, `AuthService.ReportActivity`, at most once a minute. Like any request, it is refused on an
+  idle session, so it cannot revive one.
 - **Other requests do not count.** The server cannot tell a person from a background request.
 - **It reports even when the timeout is off,** so turning it on does not log out people who are working.
 - **The plan is checked only when an admin sets the timeout.** Turning it off never needs the plan.
@@ -120,13 +120,13 @@ is read in the same query as the session, so it costs no extra round trip.
 - When the computer wakes, check the last activity time before recording anything new. If the session is past
   its limit, go to the sign-in page at once. When a page opens, the server has already made that check.
 - Keep the warning 3 minutes before the end. Activity in any tab clears it in all of them.
-- If logout fails or cannot reach the server, say so, instead of showing the sign-in page as if it had worked. An
-  idle logout always shows the sign-in page, because the server ends that session by itself.
+- If logout fails or cannot reach the server, say so, instead of showing the sign-in page as if it had
+  worked. An idle logout always shows the sign-in page, because the server ends that session by itself.
 
 ### 5. The settings page
 
 - A switch, **Sign out inactive users**, off by default.
-- When on, a number with Minutes or Hours. It starts at 15 minutes, which is also the minimum.
+- When on, a number of minutes. It starts at 15, which is also the minimum.
 - Off is saved as `0`. The page never shows or saves `-1`; an existing `-1` reads as off.
 - The page shows any stored value exactly, such as 90 minutes. Today it rounds down to whole hours, so
   30 minutes shows as `0`.
@@ -224,7 +224,7 @@ the cost of the session read before merging the second PR.
 - Someone using a stolen session can look active until the login length ends, 7 days by default.
   Security-conscious customers should set it to 24 hours or less.
 - A session can end up to 1 minute late, because activity is reported at most once a minute, or up to 1 minute
-  early if the browser closes before its last report. An open SQL
-  editor's language server can take another minute to notice.
+  early if the browser closes before its last report. An open SQL editor's language server can take another
+  minute to notice.
 - A script holding a person's non-browser access token can use it for up to 1 hour. Only deactivating the
   user stops it sooner.

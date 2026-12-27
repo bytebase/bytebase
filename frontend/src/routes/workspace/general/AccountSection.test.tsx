@@ -59,7 +59,7 @@ describe("AccountSection", () => {
 
   const key = "settings.general.workspace.inactive-session-timeout";
   const timeoutSwitch = () => screen.getByRole("switch", { name: `${key}.self` });
-  const timeoutInput = () => screen.queryByLabelText(`${key}.timeout`);
+  const timeoutInput = () => screen.queryByLabelText("common.minutes");
   const setup = (seconds?: bigint) => {
     if (seconds !== undefined) {
       mocks.profile = { inactiveSessionTimeout: { seconds } };
@@ -95,15 +95,13 @@ describe("AccountSection", () => {
   );
 
   test.each([
-    [600n, "10", "minutes"],
-    [1800n, "30", "minutes"],
-    [5400n, "90", "minutes"],
-    [28800n, "8", "hours"],
-  ])("shows a stored timeout of %s seconds exactly", (seconds, value, unit) => {
+    [600n, "10"],
+    [5400n, "90"],
+    [28800n, "480"],
+  ])("shows a stored timeout of %s seconds exactly", (seconds, value) => {
     const ref = setup(seconds);
     expect(timeoutSwitch()).toBeChecked();
     expect(timeoutInput()).toHaveValue(value);
-    expect(screen.getByRole("radio", { name: `${key}.${unit}` })).toBeChecked();
     expect(ref.current?.isDirty()).toBe(false);
   });
 
@@ -114,15 +112,6 @@ describe("AccountSection", () => {
     type("5");
     expect(timeoutInput()).toHaveValue("15");
     expect(await saved(ref)).toBe(900n);
-  });
-
-  test("keeps the length when the unit changes", async () => {
-    const ref = setup(7200n);
-    fireEvent.click(screen.getByRole("radio", { name: `${key}.minutes` }));
-    expect(timeoutInput()).toHaveValue("120");
-    expect(ref.current?.isDirty()).toBe(false);
-    type("45");
-    expect(await saved(ref)).toBe(2700n);
   });
 
   test("turns off without the plan and saves 0", async () => {

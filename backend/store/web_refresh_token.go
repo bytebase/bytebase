@@ -91,33 +91,29 @@ func (s *Store) ReplaceWebRefreshToken(ctx context.Context, tokenHash, newTokenH
 	return rows > 0, err
 }
 
-// webSessionActiveCondition matches session $1 unless it has reached its end or has been
-// idle for longer than workspace $2 allows. A timeout of zero or less is off.
-const webSessionActiveCondition = `
-	session_id = $1 AND expires_at > now() AND NOT EXISTS (
-		SELECT 1 FROM setting
-		WHERE setting.workspace = $2 AND setting.name = 'WORKSPACE_PROFILE'
-		AND (setting.value->>'inactiveSessionTimeout')::interval > '0'
-		AND last_active_at + (setting.value->>'inactiveSessionTimeout')::interval < now()
-	)`
-
 // WebSessionActive reports whether the session exists and has neither ended nor been idle
-// for too long in the workspace.
+// for longer than the workspace allows. A timeout of zero or less is off.
 func (s *Store) WebSessionActive(ctx context.Context, sessionID, workspaceID string) (bool, error) {
 	var active bool
-	if err := s.GetDB().QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM web_refresh_token WHERE `+webSessionActiveCondition+`)`,
-		sessionID, workspaceID).Scan(&active); err != nil {
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM web_refresh_token
+			WHERE session_id = $1 AND expires_at > now() AND NOT EXISTS (
+				SELECT 1 FROM setting
+				WHERE setting.workspace = $2 AND setting.name = 'WORKSPACE_PROFILE'
+				AND (setting.value->>'inactiveSessionTimeout')::interval > '0'
+				AND last_active_at + (setting.value->>'inactiveSessionTimeout')::interval < now()
+			)
+		)
+	`, sessionID, workspaceID).Scan(&active); err != nil {
 		return false, errors.Wrap(err, "failed to check web session")
 	}
 	return active, nil
 }
 
-// RecordWebSessionActivity restarts the idle time of a session that is still active.
-func (s *Store) RecordWebSessionActivity(ctx context.Context, sessionID, workspaceID string) error {
-	if _, err := s.GetDB().ExecContext(ctx,
-		`UPDATE web_refresh_token SET last_active_at = now() WHERE `+webSessionActiveCondition,
-		sessionID, workspaceID); err != nil {
+// RecordWebSessionActivity restarts the idle time of the session.
+func (s *Store) RecordWebSessionActivity(ctx context.Context, sessionID string) error {
+	if _, err := s.GetDB().ExecContext(ctx, `UPDATE web_refresh_token SET last_active_at = now() WHERE session_id = $1`, sessionID); err != nil {
 		return errors.Wrap(err, "failed to record web session activity")
 	}
 	return nil

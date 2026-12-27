@@ -161,12 +161,6 @@ func TestWebSession(t *testing.T) {
 			idleFor(tc.idle)
 			require.Equal(t, tc.want, active("strict"), "%v idle for %v", tc.timeout, tc.idle)
 			require.True(t, active("other"), "another workspace keeps its own timeout")
-
-			require.NoError(t, stores.RecordWebSessionActivity(ctx, "idle", "strict"))
-			require.Equal(t, tc.want, active("strict"), "a report cannot revive an idle session")
-			var fresh bool
-			require.NoError(t, db.QueryRowContext(ctx, `SELECT last_active_at > now() - INTERVAL '1 second' FROM web_refresh_token WHERE session_id = 'idle'`).Scan(&fresh))
-			require.Equal(t, tc.want, fresh)
 		}
 	})
 }
