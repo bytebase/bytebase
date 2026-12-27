@@ -255,7 +255,7 @@ message WorkspaceProfileSetting {
   // The setting of custom announcement
   Announcement announcement = 5;
 
-  // The max expiration duration for data access requests.
+  // The max expiration duration for data access requests. 0 means no limit. Negative values are rejected.
   google.protobuf.Duration maximum_request_expiration = 6;
 
   // The workspace domain, e.g., bytebase.com.
@@ -273,7 +273,7 @@ message WorkspaceProfileSetting {
   // Whether to enable metric collection for the workspace.
   bool enable_metric_collection = 11;
 
-  // The session expiration time if not activity detected for the user. Value <= 0 means no limit.
+  // The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected.
   google.protobuf.Duration inactive_session_timeout = 12;
 
   // Whether to enable audit logging to stdout in structured JSON format.
@@ -313,7 +313,7 @@ message WorkspaceProfileSetting {
   bool enable_debug = 19;
 
   // The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-  // The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+  // The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected.
   // It cannot be changed on Bytebase Cloud, which ignores it and always uses the default.
   int64 sql_result_size = 20;
 
@@ -331,7 +331,7 @@ message WorkspaceProfileSetting {
   // sql_editor_theme_id is a custom uuid. tokens is always complete.
   SQLEditorThemeSetting sql_editor_custom_theme = 24;
 
-  // The max expiration duration for request role.
+  // The max expiration duration for request role. 0 means no limit. Negative values are rejected.
   // Deprecated: use just-in-time access request flows instead.
   google.protobuf.Duration maximum_role_expiration = 25;
 

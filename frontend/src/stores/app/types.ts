@@ -293,7 +293,8 @@ export type WorkspaceSlice = {
   isFreePlan: () => boolean;
   isTrialing: () => boolean;
   isExpired: () => boolean;
-  daysBeforeExpire: () => number;
+  // Undefined when the plan has no expiry date.
+  daysBeforeExpire: () => number | undefined;
   expireAt: () => string;
   instanceCountLimit: () => number;
   userCountLimit: () => number;

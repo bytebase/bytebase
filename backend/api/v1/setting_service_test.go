@@ -3,11 +3,13 @@ package v1
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	colorpb "google.golang.org/genproto/googleapis/type/color"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
@@ -408,6 +410,50 @@ func TestPasswordRestrictionRejectedInSaaS(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.password_restriction"}},
 	}, &storepb.WorkspaceProfileSetting{})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestWorkspaceProfileRejectsNegativeLimits(t *testing.T) {
+	t.Parallel()
+	negative := durationpb.New(-time.Second)
+	service := &SettingService{profile: &config.Profile{}}
+	for path, payload := range map[string]*storepb.WorkspaceProfileSetting{
+		"refresh_token_duration":     {RefreshTokenDuration: negative},
+		"inactive_session_timeout":   {InactiveSessionTimeout: negative},
+		"maximum_request_expiration": {MaximumRequestExpiration: negative},
+		"maximum_role_expiration":    {MaximumRoleExpiration: negative},
+		"query_timeout":              {QueryTimeout: negative},
+		"sql_result_size":            {SqlResultSize: -1},
+	} {
+		request := &v1pb.UpdateSettingRequest{
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile." + path}},
+		}
+		err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, payload)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), path)
+	}
+}
+
+func TestMaximumExpirationZeroMeansNoLimit(t *testing.T) {
+	t.Parallel()
+	request := &v1pb.UpdateSettingRequest{
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{
+			"value.workspace_profile.maximum_request_expiration",
+			"value.workspace_profile.maximum_role_expiration",
+		}},
+	}
+	service := &SettingService{profile: &config.Profile{}}
+	stored := &storepb.WorkspaceProfileSetting{}
+	for _, tc := range []struct {
+		limit, want *durationpb.Duration
+	}{
+		{limit: durationpb.New(24 * time.Hour), want: durationpb.New(24 * time.Hour)},
+		{limit: durationpb.New(0)},
+	} {
+		payload := &storepb.WorkspaceProfileSetting{MaximumRequestExpiration: tc.limit, MaximumRoleExpiration: tc.limit}
+		require.NoError(t, service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, payload))
+		require.NoError(t, mergeWorkspaceProfilePaths(request, payload, stored))
+		require.Equal(t, tc.want, stored.MaximumRequestExpiration)
+		require.Equal(t, tc.want, stored.MaximumRoleExpiration)
+	}
 }
 
 func TestTaskRunLogRetentionDays(t *testing.T) {

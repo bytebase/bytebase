@@ -4202,7 +4202,7 @@
             "self": "Tamaño máximo del resultado de SQL"
           }
         },
-        "no-limit": "No hay límite cuando el valor <= 0",
+        "no-limit": "0 significa sin límite.",
         "password-restriction": {
           "min-length": "La longitud mínima de la contraseña no debe ser inferior a {{min}} caracteres",
           "password-rotation": "Requerir que los usuarios restablezcan su contraseña cada {{day}} días",

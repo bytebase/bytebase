@@ -1141,6 +1141,9 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 				return featureAccessError(err)
 			}
 		case "value.workspace_profile.refresh_token_duration":
+			if payload.RefreshTokenDuration.AsDuration() < 0 {
+				return connect.NewError(connect.CodeInvalidArgument, "refresh token duration cannot be negative")
+			}
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
 				return featureAccessError(err)
 			}
@@ -1148,6 +1151,9 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 				return connect.NewError(connect.CodeInvalidArgument, "refresh token duration should be at least one hour")
 			}
 		case "value.workspace_profile.inactive_session_timeout":
+			if payload.InactiveSessionTimeout.AsDuration() < 0 {
+				return connect.NewError(connect.CodeInvalidArgument, "inactive session timeout cannot be negative")
+			}
 			if err := s.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_TOKEN_DURATION_CONTROL); err != nil {
 				return featureAccessError(err)
 			}
@@ -1239,6 +1245,21 @@ func (s *SettingService) preflightWorkspaceProfilePaths(ctx context.Context, wor
 			if s.profile.SaaS {
 				return connect.NewError(connect.CodeInvalidArgument, "the sql_result_size cannot be changed in SaaS mode")
 			}
+			if payload.SqlResultSize < 0 {
+				return connect.NewError(connect.CodeInvalidArgument, "SQL result size cannot be negative")
+			}
+		case "value.workspace_profile.query_timeout":
+			if payload.QueryTimeout.AsDuration() < 0 {
+				return connect.NewError(connect.CodeInvalidArgument, "query timeout cannot be negative")
+			}
+		case "value.workspace_profile.maximum_request_expiration":
+			if payload.MaximumRequestExpiration.AsDuration() < 0 {
+				return connect.NewError(connect.CodeInvalidArgument, "maximum request expiration cannot be negative")
+			}
+		case "value.workspace_profile.maximum_role_expiration":
+			if payload.MaximumRoleExpiration.AsDuration() < 0 {
+				return connect.NewError(connect.CodeInvalidArgument, "maximum role expiration cannot be negative")
+			}
 		case "value.workspace_profile.task_run_log_retention_days":
 			// Bytebase Cloud uses one period for every workspace.
 			if s.profile.SaaS {
@@ -1280,19 +1301,15 @@ func mergeWorkspaceProfilePaths(request *v1pb.UpdateSettingRequest, payload *sto
 		case "value.workspace_profile.announcement":
 			oldSetting.Announcement = payload.Announcement
 		case "value.workspace_profile.maximum_request_expiration":
-			if payload.MaximumRequestExpiration != nil {
-				// If the value is less than or equal to 0, we will remove the setting. AKA no limit.
-				if payload.MaximumRequestExpiration.Seconds <= 0 {
-					payload.MaximumRequestExpiration = nil
-				}
+			// 0 means no limit, which is stored as unset.
+			if payload.MaximumRequestExpiration.AsDuration() == 0 {
+				payload.MaximumRequestExpiration = nil
 			}
 			oldSetting.MaximumRequestExpiration = payload.MaximumRequestExpiration
 		case "value.workspace_profile.maximum_role_expiration":
-			if payload.MaximumRoleExpiration != nil {
-				// If the value is less than or equal to 0, we will remove the setting. AKA no limit.
-				if payload.MaximumRoleExpiration.Seconds <= 0 {
-					payload.MaximumRoleExpiration = nil
-				}
+			// 0 means no limit, which is stored as unset.
+			if payload.MaximumRoleExpiration.AsDuration() == 0 {
+				payload.MaximumRoleExpiration = nil
 			}
 			oldSetting.MaximumRoleExpiration = payload.MaximumRoleExpiration
 		case "value.workspace_profile.domains":

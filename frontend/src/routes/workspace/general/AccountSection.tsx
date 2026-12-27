@@ -49,7 +49,7 @@ interface ToggleState {
 
 interface TokenState {
   // `null` represents an empty input while the user is typing; coerced to
-  // sensible defaults (1 for durations, -1 for inactiveTimeout = "no limit")
+  // sensible defaults (1 for durations, 0 for inactiveTimeout = "no limit")
   // on save and dirty comparison.
   refreshTokenDuration: number | null;
   refreshTokenTimeFormat: "HOURS" | "DAYS";
@@ -58,7 +58,7 @@ interface TokenState {
 
 // Defaults used when the user leaves a duration field empty.
 const EMPTY_TOKEN_DURATION_DEFAULT = 1;
-const EMPTY_INACTIVE_TIMEOUT_DEFAULT = -1;
+const EMPTY_INACTIVE_TIMEOUT_DEFAULT = 0;
 
 // Canonicalizes TokenState for both isDirty comparison and save: coerces
 // transient `null` inputs to defaults and floors any fractional values (paste
@@ -166,7 +166,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
       const state: TokenState = {
         refreshTokenDuration: defaultRefreshTokenDurationInHours / 24,
         refreshTokenTimeFormat: "DAYS",
-        inactiveTimeout: -1,
+        inactiveTimeout: 0,
       };
 
       const refreshTokenSeconds = profile.refreshTokenDuration?.seconds
@@ -187,9 +187,8 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
       const inactiveTimeoutSeconds = Number(
         profile.inactiveSessionTimeout?.seconds ?? 0
       );
-      if (inactiveTimeoutSeconds) {
-        state.inactiveTimeout =
-          Math.floor(inactiveTimeoutSeconds / (60 * 60)) || 0;
+      if (inactiveTimeoutSeconds > 0) {
+        state.inactiveTimeout = Math.floor(inactiveTimeoutSeconds / (60 * 60));
       }
 
       return state;
@@ -760,7 +759,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                 <NumberInput
                   className="w-24"
                   value={tokenState.inactiveTimeout}
-                  min={-1}
+                  min={0}
                   step={1}
                   disabled={disabled || !hasSecureTokenFeature}
                   onValueChange={(v) =>

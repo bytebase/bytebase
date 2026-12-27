@@ -4202,7 +4202,7 @@
             "self": "Kích thước kết quả SQL tối đa"
           }
         },
-        "no-limit": "Không giới hạn khi giá trị <= 0",
+        "no-limit": "0 nghĩa là không giới hạn",
         "password-restriction": {
           "min-length": "Độ dài tối thiểu cho mật khẩu không được ít hơn {{min}} ký tự",
           "password-rotation": "Yêu cầu người dùng đặt lại mật khẩu của họ sau mỗi {{day}} ngày",

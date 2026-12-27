@@ -27081,7 +27081,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: maximum_request_expiration
-          description: The max expiration duration for data access requests.
+          description: The max expiration duration for data access requests. 0 means no limit. Negative values are rejected.
         domains:
           type: array
           items:
@@ -27109,7 +27109,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: inactive_session_timeout
-          description: The session expiration time if not activity detected for the user. Value <= 0 means no limit.
+          description: The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected.
         enableAuditLogStdout:
           type: boolean
           title: enable_audit_log_stdout
@@ -27143,7 +27143,7 @@ components:
           format: int64
           description: |-
             The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-             The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+             The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected.
              It cannot be changed on Bytebase Cloud, which ignores it and always uses the default.
         queryTimeout:
           allOf:
@@ -27174,7 +27174,7 @@ components:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: maximum_role_expiration
           description: |-
-            The max expiration duration for request role.
+            The max expiration duration for request role. 0 means no limit. Negative values are rejected.
              Deprecated: use just-in-time access request flows instead.
         directorySyncTokenConfigured:
           type: boolean

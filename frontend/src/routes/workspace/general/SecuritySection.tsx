@@ -68,7 +68,7 @@ const getExpirationState = (
 
 const getExpirationDuration = (expiration: ExpirationState) => {
   const seconds = expiration.neverExpire
-    ? -1
+    ? 0
     : expiration.inputValue * 24 * 60 * 60;
   return create(DurationSchema, {
     seconds: BigInt(seconds),

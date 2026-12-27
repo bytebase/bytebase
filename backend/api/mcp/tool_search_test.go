@@ -490,7 +490,7 @@ func TestSearchAPIDescribesAFieldAndItsType(t *testing.T) {
 			require.Contains(t, text, want, operation)
 		}
 	}
-	require.Contains(t, searchText(t, s, SearchInput{Schema: "WorkspaceProfileSetting"}), "Value <= 0 means no limit")
+	require.Contains(t, searchText(t, s, SearchInput{Schema: "WorkspaceProfileSetting"}), "detected for the user. 0 means no limit.")
 }
 
 func TestSearchAPIDurationExamplesAreAccepted(t *testing.T) {
