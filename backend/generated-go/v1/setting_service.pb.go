@@ -1267,7 +1267,7 @@ type WorkspaceProfileSetting struct {
 	RefreshTokenDuration *durationpb.Duration `protobuf:"bytes,4,opt,name=refresh_token_duration,json=refreshTokenDuration,proto3" json:"refresh_token_duration,omitempty"`
 	// The setting of custom announcement
 	Announcement *Announcement `protobuf:"bytes,5,opt,name=announcement,proto3" json:"announcement,omitempty"`
-	// The max expiration duration for data access requests.
+	// The max expiration duration for data access requests. 0 means no limit. Negative values are rejected.
 	MaximumRequestExpiration *durationpb.Duration `protobuf:"bytes,6,opt,name=maximum_request_expiration,json=maximumRequestExpiration,proto3" json:"maximum_request_expiration,omitempty"`
 	// The workspace domain, e.g., bytebase.com.
 	Domains []string `protobuf:"bytes,7,rep,name=domains,proto3" json:"domains,omitempty"`
@@ -1279,7 +1279,7 @@ type WorkspaceProfileSetting struct {
 	DisallowPasswordSignin bool `protobuf:"varint,10,opt,name=disallow_password_signin,json=disallowPasswordSignin,proto3" json:"disallow_password_signin,omitempty"`
 	// Whether to enable metric collection for the workspace.
 	EnableMetricCollection bool `protobuf:"varint,11,opt,name=enable_metric_collection,json=enableMetricCollection,proto3" json:"enable_metric_collection,omitempty"`
-	// The session expiration time if not activity detected for the user. Value <= 0 means no limit.
+	// The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected.
 	InactiveSessionTimeout *durationpb.Duration `protobuf:"bytes,12,opt,name=inactive_session_timeout,json=inactiveSessionTimeout,proto3" json:"inactive_session_timeout,omitempty"`
 	// Whether to enable audit logging to stdout in structured JSON format.
 	// Requires TEAM or ENTERPRISE license.
@@ -1296,7 +1296,7 @@ type WorkspaceProfileSetting struct {
 	// Whether debug mode is enabled.
 	EnableDebug bool `protobuf:"varint,19,opt,name=enable_debug,json=enableDebug,proto3" json:"enable_debug,omitempty"`
 	// The maximum result size limit in bytes for query and export, works for the SQL Editor and Export Center.
-	// The default value is 100MB, we will use the default value if the setting not exists, or the limit <= 0.
+	// The default value is 100MB, we will use the default value if the setting not exists, or the limit is 0. Negative values are rejected.
 	// It cannot be changed on Bytebase Cloud, which ignores it and always uses the default.
 	SqlResultSize int64 `protobuf:"varint,20,opt,name=sql_result_size,json=sqlResultSize,proto3" json:"sql_result_size,omitempty"`
 	// The query timeout duration for query and export, works for the SQL Editor and Export Center.
@@ -1310,7 +1310,7 @@ type WorkspaceProfileSetting struct {
 	// The enforced CUSTOM theme's full definition — present ONLY when
 	// sql_editor_theme_id is a custom uuid. tokens is always complete.
 	SqlEditorCustomTheme *SQLEditorThemeSetting `protobuf:"bytes,24,opt,name=sql_editor_custom_theme,json=sqlEditorCustomTheme,proto3" json:"sql_editor_custom_theme,omitempty"`
-	// The max expiration duration for request role.
+	// The max expiration duration for request role. 0 means no limit. Negative values are rejected.
 	// Deprecated: use just-in-time access request flows instead.
 	MaximumRoleExpiration *durationpb.Duration `protobuf:"bytes,25,opt,name=maximum_role_expiration,json=maximumRoleExpiration,proto3" json:"maximum_role_expiration,omitempty"`
 	// Whether a directory sync token has been generated for this workspace.

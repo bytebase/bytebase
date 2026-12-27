@@ -4202,7 +4202,7 @@
             "self": "最大SQL結果サイズ"
           }
         },
-        "no-limit": "値が0以下の場合、制限なし",
+        "no-limit": "0 の場合は制限なし",
         "password-restriction": {
           "min-length": "パスワードの最小文字数は {{min}} 文字以上である必要があります",
           "password-rotation": "ユーザーに{{day}}日ごとにパスワードのリセットを要求する",

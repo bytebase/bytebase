@@ -61,7 +61,7 @@ describe("AccountSection", () => {
 
   test.each([
     ["unset", undefined, "0"],
-    ["a stored -1 hour", -3600n, "0"],
+    ["0", 0n, "0"],
     ["8 hours", 28800n, "8"],
   ])("shows the inactive session timeout for %s", (_, seconds, expected) => {
     if (seconds !== undefined) {

@@ -4202,7 +4202,7 @@
             "self": "Maximum SQL result size"
           }
         },
-        "no-limit": "A value of 0 or less means no limit.",
+        "no-limit": "0 means no limit.",
         "password-restriction": {
           "min-length": "Password must be at least {{min}} characters long",
           "password-rotation": "Require users to change their password every {{day}} days",

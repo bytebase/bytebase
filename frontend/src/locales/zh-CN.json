@@ -4202,7 +4202,7 @@
             "self": "最大 SQL 结果大小"
           }
         },
-        "no-limit": "当值 <= 0 时无限制",
+        "no-limit": "0 表示无限制",
         "password-restriction": {
           "min-length": "密码最小长度不得少于 {{min}} 个字符",
           "password-rotation": "要求用户每 {{day}} 天重置一次密码",

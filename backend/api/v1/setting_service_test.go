@@ -412,24 +412,47 @@ func TestPasswordRestrictionRejectedInSaaS(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
-func TestInactiveSessionTimeoutWithoutLimitIsUnset(t *testing.T) {
+func TestWorkspaceProfileRejectsNegativeLimits(t *testing.T) {
+	t.Parallel()
+	negative := durationpb.New(-time.Second)
+	service := &SettingService{profile: &config.Profile{}}
+	for path, payload := range map[string]*storepb.WorkspaceProfileSetting{
+		"refresh_token_duration":     {RefreshTokenDuration: negative},
+		"inactive_session_timeout":   {InactiveSessionTimeout: negative},
+		"maximum_request_expiration": {MaximumRequestExpiration: negative},
+		"maximum_role_expiration":    {MaximumRoleExpiration: negative},
+		"query_timeout":              {QueryTimeout: negative},
+		"sql_result_size":            {SqlResultSize: -1},
+	} {
+		request := &v1pb.UpdateSettingRequest{
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile." + path}},
+		}
+		err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, payload)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), path)
+	}
+}
+
+func TestMaximumExpirationZeroMeansNoLimit(t *testing.T) {
 	t.Parallel()
 	request := &v1pb.UpdateSettingRequest{
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.inactive_session_timeout"}},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{
+			"value.workspace_profile.maximum_request_expiration",
+			"value.workspace_profile.maximum_role_expiration",
+		}},
 	}
+	service := &SettingService{profile: &config.Profile{}}
+	stored := &storepb.WorkspaceProfileSetting{}
 	for _, tc := range []struct {
-		timeout, want *durationpb.Duration
+		limit, want *durationpb.Duration
 	}{
-		{timeout: durationpb.New(30 * time.Minute), want: durationpb.New(30 * time.Minute)},
-		{timeout: durationpb.New(0)},
-		{timeout: durationpb.New(-time.Hour)},
-		{timeout: nil},
+		{limit: durationpb.New(24 * time.Hour), want: durationpb.New(24 * time.Hour)},
+		{limit: durationpb.New(0)},
 	} {
-		stored := &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(8 * time.Hour), EnableDebug: true}
-		payload := convertWorkspaceProfileSetting(&v1pb.WorkspaceProfileSetting{InactiveSessionTimeout: tc.timeout})
+		payload := &storepb.WorkspaceProfileSetting{MaximumRequestExpiration: tc.limit, MaximumRoleExpiration: tc.limit}
+		require.NoError(t, service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, payload))
 		require.NoError(t, mergeWorkspaceProfilePaths(request, payload, stored))
-		require.Equal(t, tc.want, stored.InactiveSessionTimeout, tc.timeout)
-		require.True(t, stored.EnableDebug)
+		require.Equal(t, tc.want, stored.MaximumRequestExpiration)
+		require.Equal(t, tc.want, stored.MaximumRoleExpiration)
 	}
 }
 
