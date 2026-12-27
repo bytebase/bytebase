@@ -503,25 +503,16 @@ func (s *DatabaseService) listDatabasePage(ctx context.Context, find *store.Find
 		}
 	}
 
-	databases, err := s.convertToDatabases(ctx, databaseMessages)
-	if err != nil {
-		return nil, "", err
-	}
-	return databases, nextPageToken, nil
-}
-
-// convertToDatabases converts the databases, loading their instances in one query.
-func (s *DatabaseService) convertToDatabases(ctx context.Context, databaseMessages []*store.DatabaseMessage) ([]*v1pb.Database, error) {
 	instances, err := listDatabaseInstances(ctx, s.store, databaseMessages)
 	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to convert database: %v", err).WithCause(err)
+		return nil, "", connect.Errorf(connect.CodeInternal, "failed to convert database: %v", err).WithCause(err)
 	}
 	var databases []*v1pb.Database
-	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
+	activated := s.licenseService.InstanceActivation(ctx, find.Workspace)
 	for _, databaseMessage := range databaseMessages {
 		databases = append(databases, convertToDatabase(databaseMessage, instances[databaseMessage.InstanceID], activated))
 	}
-	return databases, nil
+	return databases, nextPageToken, nil
 }
 
 // UpdateDatabase updates a database.
@@ -749,20 +740,23 @@ func (s *DatabaseService) transferDatabases(ctx context.Context, databases []*st
 			return nil, connect.Errorf(connect.CodeFailedPrecondition, "database on project instance %q cannot move from project %q", database.InstanceID, *owner)
 		}
 	}
+	instances, err := listDatabaseInstances(ctx, s.store, databases)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
 	if err := s.store.TransferDatabases(ctx, databases, project.ResourceID); err != nil {
 		if common.ErrorCode(err) == common.Conflict {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 		}
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
+	response := &v1pb.BatchUpdateDatabasesResponse{}
+	activated := s.licenseService.InstanceActivation(ctx, common.GetWorkspaceIDFromContext(ctx))
 	for _, database := range databases {
 		database.ProjectID = project.ResourceID
+		response.Databases = append(response.Databases, convertToDatabase(database, instances[database.InstanceID], activated))
 	}
-	converted, err := s.convertToDatabases(ctx, databases)
-	if err != nil {
-		return nil, err
-	}
-	return &v1pb.BatchUpdateDatabasesResponse{Databases: converted}, nil
+	return response, nil
 }
 
 func getDatabaseMetadataFilter(filter string) (*metadataFilter, error) {
