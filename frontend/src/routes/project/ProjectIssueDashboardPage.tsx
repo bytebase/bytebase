@@ -138,6 +138,7 @@ export function ProjectIssueDashboardPage({
 
   const paged = usePagedData<Issue>({
     sessionKey: "bb.issue-table.project-issues",
+    loadMoreErrorMessage: t("list.issues-append-failed"),
     cacheKey: viewCacheKey,
     cacheScope: projectIssuesPagedDataCacheScope(projectId),
     cacheRestoreToken: listScrollRestorationKey,
@@ -238,7 +239,7 @@ export function ProjectIssueDashboardPage({
               pageSize={paged.pageSize}
               pageSizeOptions={paged.pageSizeOptions}
               onPageSizeChange={paged.onPageSizeChange}
-              hasMore={paged.hasMore && !paged.failure}
+              hasMore={paged.hasMore && paged.failure !== "refresh"}
               isFetchingMore={paged.isFetchingMore}
               onLoadMore={paged.loadMore}
             />

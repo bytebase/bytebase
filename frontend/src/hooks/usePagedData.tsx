@@ -21,6 +21,7 @@ import {
   getPageSizeOptions,
   useSessionPageSize,
 } from "@/hooks/useSessionPageSize";
+import { pushNotification } from "@/lib/toast";
 import {
   deletePagedDataCache,
   invalidatePagedDataCacheScope,
@@ -183,12 +184,14 @@ export function usePagedData<T extends { name: string }>({
   cacheScope,
   cacheRestoreToken,
   fetchList,
+  loadMoreErrorMessage,
   enabled = true,
 }: {
   sessionKey: string;
   cacheKey?: string;
   cacheScope?: string;
   cacheRestoreToken?: string;
+  loadMoreErrorMessage?: string;
   fetchList: (
     params: PageRequest
   ) => Promise<{ list: T[]; nextPageToken?: string }>;
@@ -275,11 +278,17 @@ export function usePagedData<T extends { name: string }>({
           nextPageTokenRef.current = "";
           deletePagedDataCache(activeCacheKey);
           if (cacheScope) invalidatePagedDataCacheScope(cacheScope);
+        } else if (mode === "append" && loadMoreErrorMessage) {
+          pushNotification({
+            module: "bytebase",
+            style: "CRITICAL",
+            title: loadMoreErrorMessage,
+          });
         }
         dispatch({ type: "fetch-error", mode, denied });
       }
     },
-    [enabled, fetchList, pageSize, cacheScope]
+    [enabled, fetchList, pageSize, cacheScope, loadMoreErrorMessage]
   );
 
   const loadMore = useCallback(() => {

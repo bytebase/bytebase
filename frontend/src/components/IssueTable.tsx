@@ -15,7 +15,7 @@ import {
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { IssueRisk } from "@/components/IssueRisk";
 import { IssueSummary } from "@/components/IssueSummary";
-import { ListEmpty, ListReadError } from "@/components/ListFeedback";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { RouterLink } from "@/components/RouterLink";
 import { SelectionActionBar } from "@/components/SelectionActionBar";
 import { TimeRangePicker } from "@/components/TimeRangePicker";
@@ -345,54 +345,53 @@ export function IssueListPanel({
   showProject?: boolean;
 }) {
   const { t } = useTranslation();
-  const error = failure && (
-    <div className="p-4">
-      <ListReadError
-        failure={failure}
-        initialMessage={t("list.issues-failed")}
-        onRetry={onRetry}
-      />
-    </div>
+  const presets = (
+    <PresetButtons params={params} onParamsChange={onParamsChange} />
   );
 
   return (
-    <div className="overflow-hidden rounded-sm border border-block-border">
-      <PresetButtons params={params} onParamsChange={onParamsChange} />
-      {failure === "refresh" && error}
-      {isLoading && !issues.length ? (
-        <div className="flex justify-center py-8 text-control-light">
-          <Loader2
-            aria-label={t("common.loading")}
-            className="size-5 animate-spin"
-          />
+    <div className="flex flex-col gap-4">
+      <ListResults
+        resource="issues"
+        failure={failure}
+        onRetry={onRetry}
+        fallback={presets}
+      >
+        <div className="overflow-hidden rounded-sm border border-block-border">
+          {presets}
+          {isLoading && !issues.length ? (
+            <div className="flex justify-center py-8 text-control-light">
+              <Loader2
+                aria-label={t("common.loading")}
+                className="size-5 animate-spin"
+              />
+            </div>
+          ) : issues.length === 0 ? (
+            <div className="px-4 py-8">
+              <ListEmpty
+                message={
+                  params.scopes.some((s) => s.id === "approval")
+                    ? t("list.no-approvals")
+                    : t("list.no-issues")
+                }
+                onClear={onClear}
+              />
+            </div>
+          ) : (
+            issues.map((issue) => (
+              <IssueListItem
+                key={issue.name}
+                issue={issue}
+                selected={selectedNames.has(issue.name)}
+                onToggleSelection={onToggleSelection}
+                onOpenIssue={onOpenIssue}
+                highlightText={params.query}
+                showProject={showProject}
+              />
+            ))
+          )}
         </div>
-      ) : issues.length === 0 ? (
-        (error ?? (
-          <div className="px-4 py-8">
-            <ListEmpty
-              message={
-                params.scopes.some((s) => s.id === "approval")
-                  ? t("list.no-approvals")
-                  : t("list.no-issues")
-              }
-              onClear={onClear}
-            />
-          </div>
-        ))
-      ) : (
-        issues.map((issue) => (
-          <IssueListItem
-            key={issue.name}
-            issue={issue}
-            selected={selectedNames.has(issue.name)}
-            onToggleSelection={onToggleSelection}
-            onOpenIssue={onOpenIssue}
-            highlightText={params.query}
-            showProject={showProject}
-          />
-        ))
-      )}
-      {issues.length > 0 && failure === "append" && error}
+      </ListResults>
     </div>
   );
 }

@@ -1,40 +1,63 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ListFailure } from "@/hooks/usePagedData";
 
-export function ListReadError({
+export function ListResults({
   failure,
-  initialMessage,
+  resource,
   onRetry,
+  children,
+  fallback,
 }: {
-  failure: ListFailure;
-  initialMessage: string;
+  failure?: ListFailure;
+  resource: "issues" | "projects" | "instances";
   onRetry: () => void;
+  children: ReactNode;
+  fallback?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const messages = {
-    initial: initialMessage,
-    refresh: t("list.refresh-failed"),
-    append: t("list.append-failed"),
-    denied: t("common.access-denied"),
+  const message = () => {
+    if (failure === "denied") return t("common.access-denied");
+    const refresh = failure === "refresh";
+    switch (resource) {
+      case "projects":
+        return refresh
+          ? t("list.projects-refresh-failed")
+          : t("list.projects-failed");
+      case "instances":
+        return refresh
+          ? t("list.instances-refresh-failed")
+          : t("instance.load-failed");
+      case "issues":
+        return refresh
+          ? t("list.issues-refresh-failed")
+          : t("list.issues-failed");
+    }
   };
   return (
-    <Alert
-      variant="error"
-      className="text-left"
-      actions={
-        failure !== "denied" && (
-          <AlertActions>
-            <AlertRetryButton onClick={onRetry}>
-              {t("common.retry")}
-            </AlertRetryButton>
-          </AlertActions>
-        )
-      }
-    >
-      {messages[failure]}
-    </Alert>
+    <>
+      {failure && failure !== "append" && (
+        <Alert
+          variant="error"
+          appearance="compact"
+          className="text-left"
+          actions={
+            failure !== "denied" && (
+              <AlertActions>
+                <AlertRetryButton onClick={onRetry}>
+                  {t("common.retry")}
+                </AlertRetryButton>
+              </AlertActions>
+            )
+          }
+        >
+          {message()}
+        </Alert>
+      )}
+      {failure === "initial" || failure === "denied" ? fallback : children}
+    </>
   );
 }
 

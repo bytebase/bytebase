@@ -96,7 +96,7 @@ test("plan metadata and phase rail follow the sticky title on wide and narrow sc
   }
 });
 
-test("a failed instance refresh clears bulk actions for rows no longer shown", async ({
+test("a failed instance sort clears bulk actions for rows no longer shown", async ({
   page,
 }) => {
   const env = loadTestEnv();
@@ -112,7 +112,8 @@ test("a failed instance refresh clears bulk actions for rows no longer shown", a
     })
   );
   await area.getByRole("columnheader", { name: "Name" }).click();
-  await expect(area.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByRole("alert").getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(area).toHaveCount(0);
   await expect(selected).toHaveCount(0);
 });
 
@@ -164,7 +165,7 @@ for (const width of [390, 1440]) {
       }
     });
 
-    test("instance table keeps failure, retry and empty results inside the visible columns", async ({
+    test("instance recovery aligns with the toolbar and empty results stay centered in the viewport", async ({
       page,
     }) => {
       let failed = true;
@@ -188,14 +189,19 @@ for (const width of [390, 1440]) {
       );
       await page.goto(loadTestEnv().baseURL + "/instances");
       const area = page.locator('[data-slot="workspace-page-content"]');
-      const retry = area.getByRole("button", { name: "Retry" });
+      const alert = page.locator("#bb-layout-main").getByRole("alert");
+      const retry = alert.getByRole("button", { name: "Retry" });
       await expect(retry).toBeInViewport({ ratio: 1 });
+      const toolbar = await page.locator('[data-slot="workspace-page-toolbar"]').boundingBox();
+      expect(await alert.boundingBox()).toMatchObject({ x: toolbar!.x, width: toolbar!.width });
+      await expect(area).toHaveCount(0);
+      await expect(page.locator('[data-slot="workspace-page-footer"]')).toHaveCount(0);
+      failed = false;
+      await retry.click();
+      await expect(area.getByText("No instances found.", { exact: true })).toBeVisible();
       await area.evaluate((element) => {
         element.scrollLeft = element.scrollWidth;
       });
-      await expect(retry).toBeInViewport({ ratio: 1 });
-      failed = false;
-      await retry.click();
       const empty = await edges(area.getByText("No instances found.", { exact: true }));
       const frame = await edges(area);
       expect(

@@ -20,7 +20,7 @@ import {
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
 import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
-import { ListEmpty, ListReadError } from "@/components/ListFeedback";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageContent,
@@ -433,6 +433,7 @@ export function InstanceDashboard({
   );
   const paged = usePagedData<Instance>({
     sessionKey: "bb.instance-table",
+    loadMoreErrorMessage: t("list.instances-append-failed"),
     ...cache,
     fetchList: fetchInstances,
   });
@@ -783,13 +784,6 @@ export function InstanceDashboard({
     layout === "project" ? ProjectPageContent : WorkspacePageContent;
   const PageFooter =
     layout === "project" ? ProjectPageFooter : WorkspacePageFooter;
-  const error = failure && (
-    <ListReadError
-      failure={failure}
-      initialMessage={t("instance.load-failed")}
-      onRetry={paged.retry}
-    />
-  );
 
   return (
     <>
@@ -830,106 +824,109 @@ export function InstanceDashboard({
         </PermissionGuard>
       </PageToolbar>
 
-      {failure === "refresh" && error}
-      <PageContent className="@container overflow-x-auto border rounded-sm">
-        <Table className="table-fixed" style={{ minWidth: `${totalWidth}px` }}>
-          <colgroup>
-            {widths.map((w, i) => (
-              <col key={columns[i].key} style={{ width: `${w}px` }} />
-            ))}
-          </colgroup>
-          <TableHeader>
-            <TableRow className="bg-control-bg">
-              {columns.map((col, colIdx) => (
-                <TableHead
-                  key={col.key}
-                  sortable={col.sortable}
-                  sortActive={
-                    col.sortable && sortKey === (col.sortKey ?? col.key)
-                  }
-                  sortDir={sortOrder}
-                  onSort={
-                    col.sortable
-                      ? () => toggleSort(col.sortKey ?? col.key)
-                      : undefined
-                  }
-                  resizable={col.resizable}
-                  onResizeStart={
-                    col.resizable ? (e) => onResizeStart(colIdx, e) : undefined
-                  }
-                  className={cn(col.onHeaderClick && "cursor-pointer")}
-                  onClick={col.onHeaderClick}
-                >
-                  {col.title}
-                </TableHead>
+      <ListResults resource="instances" failure={failure} onRetry={paged.retry}>
+        <PageContent className="@container overflow-x-auto border rounded-sm">
+          <Table
+            className="table-fixed"
+            style={{ minWidth: `${totalWidth}px` }}
+          >
+            <colgroup>
+              {widths.map((w, i) => (
+                <col key={columns[i].key} style={{ width: `${w}px` }} />
               ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {instances.length === 0 ? (
-              <TableEmptyView
-                colSpan={columns.length}
-                className="px-0 py-8"
-                contentClassName="sticky left-0 min-h-0 max-w-[100cqi] gap-2 px-4"
-              >
-                {paged.isLoading ? (
-                  <span role="status" className="flex items-center gap-2">
-                    <span className="animate-spin size-4 rounded-full border-2 border-accent border-t-transparent" />
-                    {t("common.loading")}
-                  </span>
-                ) : (
-                  (error ?? (
+            </colgroup>
+            <TableHeader>
+              <TableRow className="bg-control-bg">
+                {columns.map((col, colIdx) => (
+                  <TableHead
+                    key={col.key}
+                    sortable={col.sortable}
+                    sortActive={
+                      col.sortable && sortKey === (col.sortKey ?? col.key)
+                    }
+                    sortDir={sortOrder}
+                    onSort={
+                      col.sortable
+                        ? () => toggleSort(col.sortKey ?? col.key)
+                        : undefined
+                    }
+                    resizable={col.resizable}
+                    onResizeStart={
+                      col.resizable
+                        ? (e) => onResizeStart(colIdx, e)
+                        : undefined
+                    }
+                    className={cn(col.onHeaderClick && "cursor-pointer")}
+                    onClick={col.onHeaderClick}
+                  >
+                    {col.title}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {instances.length === 0 ? (
+                <TableEmptyView
+                  colSpan={columns.length}
+                  className="px-0 py-8"
+                  contentClassName="sticky left-0 min-h-0 max-w-[100cqi] gap-2 px-4"
+                >
+                  {paged.isLoading ? (
+                    <span role="status" className="flex items-center gap-2">
+                      <span className="animate-spin size-4 rounded-full border-2 border-accent border-t-transparent" />
+                      {t("common.loading")}
+                    </span>
+                  ) : (
                     <ListEmpty
                       message={t("list.no-instances")}
                       onClear={onClear}
                     />
-                  ))
-                )}
-              </TableEmptyView>
-            ) : (
-              instances.map((instance) => (
-                <TableRow
-                  key={instance.name}
-                  className="cursor-pointer"
-                  onClick={(e) => handleRowClick(instance, e)}
-                >
-                  {columns.map((col) => (
-                    <TableCell
-                      key={col.key}
-                      className={cn(
-                        "overflow-hidden",
-                        col.cellClassName,
-                        col.onCellClick && "cursor-pointer"
-                      )}
-                      onClick={
-                        col.onCellClick
-                          ? (e) => col.onCellClick!(instance, e)
-                          : undefined
-                      }
-                    >
-                      <TableCellContent>
-                        {col.render(instance)}
-                      </TableCellContent>
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </PageContent>
+                  )}
+                </TableEmptyView>
+              ) : (
+                instances.map((instance) => (
+                  <TableRow
+                    key={instance.name}
+                    className="cursor-pointer"
+                    onClick={(e) => handleRowClick(instance, e)}
+                  >
+                    {columns.map((col) => (
+                      <TableCell
+                        key={col.key}
+                        className={cn(
+                          "overflow-hidden",
+                          col.cellClassName,
+                          col.onCellClick && "cursor-pointer"
+                        )}
+                        onClick={
+                          col.onCellClick
+                            ? (e) => col.onCellClick!(instance, e)
+                            : undefined
+                        }
+                      >
+                        <TableCellContent>
+                          {col.render(instance)}
+                        </TableCellContent>
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </PageContent>
 
-      {failure === "append" && instances.length > 0 && error}
-      <PageFooter nested={false}>
-        <PagedTableFooter
-          pageSize={paged.pageSize}
-          pageSizeOptions={paged.pageSizeOptions}
-          onPageSizeChange={paged.onPageSizeChange}
-          hasMore={paged.hasMore && !failure}
-          isFetchingMore={paged.isFetchingMore}
-          onLoadMore={paged.loadMore}
-        />
-      </PageFooter>
+        <PageFooter nested={false}>
+          <PagedTableFooter
+            pageSize={paged.pageSize}
+            pageSizeOptions={paged.pageSizeOptions}
+            onPageSizeChange={paged.onPageSizeChange}
+            hasMore={paged.hasMore && failure !== "refresh"}
+            isFetchingMore={paged.isFetchingMore}
+            onLoadMore={paged.loadMore}
+          />
+        </PageFooter>
+      </ListResults>
 
       {/* Batch operations bar is fixed within the visible main content. */}
       {(() => {

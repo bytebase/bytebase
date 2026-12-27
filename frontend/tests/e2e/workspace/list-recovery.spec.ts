@@ -1,4 +1,7 @@
+import { create, toBinary, toJsonString } from "@bufbuild/protobuf";
 import { expect, type Route, test } from "@playwright/test";
+import { IssueStatus } from "../../../src/types/proto-es/v1/common_pb";
+import { SearchIssuesResponseSchema } from "../../../src/types/proto-es/v1/issue_service_pb";
 import { loadTestEnv } from "../framework/env";
 
 const unavailable = (route: Route) =>
@@ -102,17 +105,67 @@ for (const width of [390, 1440]) {
       const sheet = page.getByRole("dialog");
       await sheet.getByRole("radio").first().click();
       await sheet.getByRole("button", { name: "Update" }).click();
-      await expect(main.getByText(/Could not refresh results/)).toBeVisible();
+      const alert = main.getByRole("alert").filter({ hasText: "Could not refresh instances. Showing previous results." });
+      await expect(alert).toBeVisible();
+      await expect(main.locator('[data-slot="project-page-content"]').getByRole("alert")).toHaveCount(0);
+      const table = main.getByRole("table");
+      const box = (await alert.boundingBox())!;
+      expect(box.y + box.height).toBeLessThan((await table.boundingBox())!.y);
       await expect(checkbox).toBeChecked();
       await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
       await page.unroute(list, unavailable);
       await main.getByRole("button", { name: "Retry" }).click();
-      await expect(main.getByText(/Could not refresh results/)).toHaveCount(0);
+      await expect(alert).toHaveCount(0);
       await expect(checkbox).toBeChecked();
       expect(writes).toBe(1);
     });
 
     for (const scope of ["workspace", "project"]) {
+      test(`${scope} Issues keeps Load more and the current rows after a failed continuation`, async ({ page }) => {
+        const env = loadTestEnv();
+        const path = scope === "workspace" ? "/issues" : `/${env.project}/issues`;
+        let reads = 0;
+        await page.route("**/bytebase.v1.IssueService/SearchIssues*", (route) => {
+          reads++;
+          if (reads === 2) return unavailable(route);
+          const first = reads === 1;
+          const response = create(SearchIssuesResponseSchema, {
+            issues: [{
+              name: `${env.project}/issues/${first ? 101 : 102}`,
+              title: first ? "First issue" : "Next issue",
+              creator: env.adminEmail,
+              status: IssueStatus.OPEN,
+            }],
+            nextPageToken: first ? "second" : "",
+          });
+          const binary = route.request().headers()["content-type"]?.includes("application/proto");
+          return route.fulfill({
+            contentType: binary ? "application/proto" : "application/json",
+            body: binary ? Buffer.from(toBinary(SearchIssuesResponseSchema, response)) : toJsonString(SearchIssuesResponseSchema, response),
+          });
+        });
+        await page.goto(env.baseURL + path + "?q=");
+        const main = page.locator("#bb-layout-main");
+        const more = main.getByRole("button", {name: "Load more"});
+        const first = main.getByText("First issue", {exact:true});
+        await expect(first).toBeVisible();
+        const box = await more.boundingBox();
+        await more.click();
+        const notification = page.getByRole("region", { name: "Notifications" }).getByRole("alertdialog", { includeHidden: true });
+        await expect(notification).toHaveCount(1);
+        await expect(notification).toBeVisible();
+        await expect(notification).toContainText("Could not load more issues.");
+        await expect(main.getByRole("alert")).toHaveCount(0);
+        await expect(first).toBeVisible();
+        await expect(more).toBeEnabled();
+        expect(await more.boundingBox()).toEqual(box);
+        await more.click();
+        await expect(main.getByText("Next issue", {exact:true})).toBeVisible();
+        await expect(first).toHaveCount(1);
+        await expect(more).toHaveCount(0);
+        expect(reads).toBe(3);
+      });
+
       test(`${scope} Issues retries the same search without showing an empty state or a toast`, async ({
         page,
       }) => {
@@ -128,7 +181,7 @@ for (const width of [390, 1440]) {
         const retry = main.getByRole("button", { name: "Retry" });
         await expect(retry).toBeInViewport({ ratio: 1 });
         await expect(main.getByRole("alert")).toHaveCount(1);
-        await expect(page.getByRole("alertdialog")).toHaveCount(0);
+        await expect(page.getByRole("alertdialog", { includeHidden: true })).toHaveCount(0);
         await expect(main.getByText("No data", { exact: true })).toHaveCount(0);
         await expect(
           main.getByText("No results match your filters.")
@@ -168,11 +221,9 @@ for (const width of [390, 1440]) {
       await expect(main.getByRole("button", { name: "Load more" })).toHaveCount(
         0
       );
-      const area = main.locator('[data-slot="workspace-page-content"]');
-      await area.evaluate((node) => {
-        node.scrollLeft = node.scrollWidth;
-      });
-      await expect(retry).toBeInViewport({ ratio: 1 });
+      await expect(main.getByRole("table")).toHaveCount(0);
+      await expect(main.locator('[data-slot="workspace-page-footer"]')).toHaveCount(0);
+      await expect(page.getByRole("alertdialog", { includeHidden: true })).toHaveCount(0);
       await page.unroute(list, unavailable);
       await retry.click();
       await expect(
@@ -202,6 +253,8 @@ test("Projects clears unavailable targets and does not offer Retry after access 
   );
   await main.getByRole("columnheader", { name: "Name" }).click();
   await expect(main.getByRole("alert")).toContainText("Access denied");
+  await expect(main.getByRole("table")).toHaveCount(0);
+  await expect(main.locator('[data-slot="workspace-page-footer"]')).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Retry" })).toHaveCount(0);
   await expect(selection).toHaveCount(0);
 });

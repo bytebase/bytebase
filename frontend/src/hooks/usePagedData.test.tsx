@@ -3,6 +3,7 @@ import { fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { pushNotification } from "@/lib/toast";
 import {
   clearPagedDataCache,
   invalidatePagedDataCacheScope,
@@ -12,6 +13,7 @@ import {
 import { PagedTableFooter, usePagedData } from "./usePagedData";
 
 const pageSizeState = vi.hoisted(() => ({ value: 50 }));
+vi.mock("@/lib/toast", () => ({ pushNotification: vi.fn() }));
 
 vi.mock("@/hooks/useSessionPageSize", () => ({
   getPageSizeOptions: () => [50, 100],
@@ -82,6 +84,7 @@ describe("usePagedData", () => {
   let container: HTMLDivElement | undefined;
 
   afterEach(() => {
+    vi.mocked(pushNotification).mockClear();
     pageSizeState.value = 50;
     vi.useRealTimers();
     sessionStorage.clear();
@@ -94,24 +97,43 @@ describe("usePagedData", () => {
     document.body.innerHTML = "";
   });
 
-  test("retry appends only the failed page, deduplicating overlap without losing the next token", async () => {
+  test("one notification leaves Load more ready to request the failed page and deduplicate overlap", async () => {
     const a = { name: "a" };
     const b = { name: "b" };
     const fetchList = vi.fn<FetchList>()
       .mockResolvedValueOnce({ list: [a], nextPageToken: "second" })
       .mockRejectedValueOnce(new Error("unavailable"))
       .mockResolvedValueOnce({ list: [a, b], nextPageToken: "third" });
-    const view = renderHook(() => usePagedData({ sessionKey: "test", cacheKey: "issues", fetchList }));
+    const view = renderHook(() => usePagedData({ sessionKey: "test", cacheKey: "issues", fetchList, loadMoreErrorMessage: "Could not load more issues." }));
     await waitFor(() => expect(view.result.current.hasMore).toBe(true));
     act(() => view.result.current.loadMore());
     await waitFor(() => expect(view.result.current.failure).toBe("append"));
+    expect(pushNotification).toHaveBeenCalledTimes(1);
+    expect(pushNotification).toHaveBeenCalledWith({module:"bytebase", style:"CRITICAL", title:"Could not load more issues."});
+    expect(view.result.current.hasMore).toBe(true);
+    expect(view.result.current.isFetchingMore).toBe(false);
     expect(view.result.current.dataList).toEqual([a]);
     expect(readPagedDataCache("issues:page-size=50")?.nextPageToken).toBe("second");
-    act(() => view.result.current.retry());
+    act(() => view.result.current.loadMore());
     await waitFor(() => expect(view.result.current.dataList).toEqual([a, b]));
     expect(view.result.current.failure).toBeUndefined();
     expect(fetchList.mock.calls.map(([p]) => p.pageToken)).toEqual(["", "second", "second"]);
     expect(readPagedDataCache("issues:page-size=50")?.nextPageToken).toBe("third");
+    expect(pushNotification).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test("denied continuation clears results instead of reporting a transient load failure", async () => {
+    const fetchList = vi.fn<FetchList>()
+      .mockResolvedValueOnce({ list: [{name:"a"}], nextPageToken: "second" })
+      .mockRejectedValueOnce(new ConnectError("denied", Code.PermissionDenied));
+    const view = renderHook(() => usePagedData({ sessionKey: "test", fetchList, loadMoreErrorMessage: "Could not load more issues." }));
+    await waitFor(() => expect(view.result.current.hasMore).toBe(true));
+    act(() => view.result.current.loadMore());
+    await waitFor(() => expect(view.result.current.failure).toBe("denied"));
+    expect(view.result.current.dataList).toEqual([]);
+    expect(view.result.current.hasMore).toBe(false);
+    expect(pushNotification).not.toHaveBeenCalled();
     view.unmount();
   });
 

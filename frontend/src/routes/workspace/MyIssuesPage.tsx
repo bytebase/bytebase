@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   markListScrollRestorationEntry,
   useListScrollRestorationKey,
@@ -36,6 +37,7 @@ const serializeSearchParams = (params: SearchParams): string =>
   buildSearchTextBySearchParams(params);
 
 export function MyIssuesPage() {
+  const { t } = useTranslation();
   const listScrollRestorationKey = useListScrollRestorationKey();
   const batchGetOrFetchUsers = useAppStore(
     (state) => state.batchGetOrFetchUsers
@@ -102,6 +104,7 @@ export function MyIssuesPage() {
 
   const paged = usePagedData<Issue>({
     sessionKey: "bb.issue-table.my-issues",
+    loadMoreErrorMessage: t("list.issues-append-failed"),
     cacheKey: viewCacheKey,
     cacheRestoreToken: listScrollRestorationKey,
     fetchList: fetchIssueList,
@@ -199,7 +202,7 @@ export function MyIssuesPage() {
               pageSize={paged.pageSize}
               pageSizeOptions={paged.pageSizeOptions}
               onPageSizeChange={paged.onPageSizeChange}
-              hasMore={paged.hasMore && !paged.failure}
+              hasMore={paged.hasMore && paged.failure !== "refresh"}
               isFetchingMore={paged.isFetchingMore}
               onLoadMore={paged.loadMore}
             />

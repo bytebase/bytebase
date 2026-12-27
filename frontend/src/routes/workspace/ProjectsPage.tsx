@@ -22,7 +22,7 @@ import {
   type ScopeOption,
 } from "@/components/AdvancedSearch";
 import { ProjectCreateDialog } from "@/components/header/ProjectCreateDialog";
-import { ListEmpty, ListReadError } from "@/components/ListFeedback";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ProjectTable } from "@/components/ProjectTable";
 import { projectSelection } from "@/components/projectSelection";
@@ -421,6 +421,7 @@ export function ProjectsPage() {
   );
   const paged = usePagedData<Project>({
     sessionKey: "bb.project-table",
+    loadMoreErrorMessage: t("list.projects-append-failed"),
     ...cache,
     fetchList: fetchProjects,
     enabled: isLoggedIn,
@@ -669,14 +670,6 @@ export function ProjectsPage() {
     []
   );
 
-  const error = failure && (
-    <ListReadError
-      failure={failure}
-      initialMessage={t("project.picker.load-error")}
-      onRetry={paged.retry}
-    />
-  );
-
   return (
     <WorkspacePageLayout>
       {/* Header: Search + Create */}
@@ -700,62 +693,62 @@ export function ProjectsPage() {
         </PermissionGuard>
       </WorkspacePageToolbar>
 
-      {failure === "refresh" && error}
-      <WorkspacePageContent className="@container overflow-x-auto border rounded-sm">
-        <ProjectTable
-          className="min-w-[700px]"
-          projectList={projects}
-          keyword={searchText}
-          loading={paged.isLoading}
-          emptyContent={
-            error ?? (
+      <ListResults resource="projects" failure={failure} onRetry={paged.retry}>
+        <WorkspacePageContent className="@container overflow-x-auto border rounded-sm">
+          <ProjectTable
+            className="min-w-[700px]"
+            projectList={projects}
+            keyword={searchText}
+            loading={paged.isLoading}
+            emptyContent={
               <ListEmpty
                 message={t("project.picker.no-projects")}
                 onClear={onClear}
               />
-            )
-          }
-          showSelection={canDelete}
-          showLabels
-          showState
-          showActions
-          renderActions={(project) => (
-            <ProjectActionDropdown
-              project={project}
-              onAction={() => {
-                setSelectedNames((current) => {
-                  if (!current.has(project.name)) return current;
-                  const next = new Set(current);
-                  next.delete(project.name);
-                  return next;
-                });
-                void refreshAfterChange(
-                  [project.name],
-                  project.state === State.ACTIVE ? State.DELETED : State.ACTIVE
-                );
-              }}
-            />
-          )}
-          selectedProjectNames={Array.from(selectedNames)}
-          onSelectedChange={(names) => setSelectedNames(new Set(names))}
-          sortKey={sortKey}
-          sortOrder={sortOrder}
-          onSortChange={(key) => toggleSort(key)}
-          onRowClick={(project, e) => handleRowClick(project, e)}
-        />
-      </WorkspacePageContent>
+            }
+            showSelection={canDelete}
+            showLabels
+            showState
+            showActions
+            renderActions={(project) => (
+              <ProjectActionDropdown
+                project={project}
+                onAction={() => {
+                  setSelectedNames((current) => {
+                    if (!current.has(project.name)) return current;
+                    const next = new Set(current);
+                    next.delete(project.name);
+                    return next;
+                  });
+                  void refreshAfterChange(
+                    [project.name],
+                    project.state === State.ACTIVE
+                      ? State.DELETED
+                      : State.ACTIVE
+                  );
+                }}
+              />
+            )}
+            selectedProjectNames={Array.from(selectedNames)}
+            onSelectedChange={(names) => setSelectedNames(new Set(names))}
+            sortKey={sortKey}
+            sortOrder={sortOrder}
+            onSortChange={(key) => toggleSort(key)}
+            onRowClick={(project, e) => handleRowClick(project, e)}
+          />
+        </WorkspacePageContent>
 
-      {projects.length > 0 && failure === "append" && error}
-      <WorkspacePageFooter nested={false}>
-        <PagedTableFooter
-          pageSize={paged.pageSize}
-          pageSizeOptions={paged.pageSizeOptions}
-          onPageSizeChange={paged.onPageSizeChange}
-          hasMore={paged.hasMore && !failure}
-          isFetchingMore={paged.isFetchingMore}
-          onLoadMore={paged.loadMore}
-        />
-      </WorkspacePageFooter>
+        <WorkspacePageFooter nested={false}>
+          <PagedTableFooter
+            pageSize={paged.pageSize}
+            pageSizeOptions={paged.pageSizeOptions}
+            onPageSizeChange={paged.onPageSizeChange}
+            hasMore={paged.hasMore && failure !== "refresh"}
+            isFetchingMore={paged.isFetchingMore}
+            onLoadMore={paged.loadMore}
+          />
+        </WorkspacePageFooter>
+      </ListResults>
 
       {/* Batch operations bar is fixed within the visible main content. */}
       {canDelete && failure !== "denied" && (

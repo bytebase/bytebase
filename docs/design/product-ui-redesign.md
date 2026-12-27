@@ -454,8 +454,8 @@ Changing the announcement shouldn't move the message or its actions.
 ![Global masking guidance as a note and database sync as a status, with actions inside both alerts at 390px](product-ui-redesign/alerts.webp)
 
 **Keep recovery with the message.** Use a frame for standalone notices and any
-message with commands. Put Refresh or Retry below the copy, not beside the
-icon or in the surrounding form footer. Let the actions wrap on a phone. A
+message with commands. Put Refresh or Retry below the copy. For list recovery
+only, a single Retry can sit beside the message and wrap below it on a phone. A
 caption is for short, local feedback without a command. Offer Dismiss only
 when the notice can safely go away; closing it doesn't retry the operation.
 
@@ -862,7 +862,7 @@ Issues has 1184px with the 208px sidebar and 1392px without it. At 390px it has 
 | Workspace and Project Home | Keep both fluid and retain the current quick links, section spacing and responsive overview. Review changes to Home content in F5. |
 | My Issues and project Issues | Let long titles and status information use the pane. Align filters, rows and pagination without a second inset. |
 | Plan and deployment details | Keep the full width for SQL, tasks and file comparisons. Align the sticky title, metadata and phase area. Narrow the marker gutter on phones. |
-| Operational tables | Scroll wide columns locally. Center loading, empty and retry feedback in the visible area, even after horizontal scrolling. Leave one 16px gap above the pager. |
+| Operational tables | Scroll wide columns locally. Center loading and empty states in the visible area. Align recovery alerts with the toolbar. Leave one 16px gap above the pager. |
 | Add instance | Center the form and actions in the same 1024px maximum width, including insets. At 1440px, 976px of content leaves room for three engine choices per row without wrapping longer names such as OceanBase (MySQL). |
 
 Add instance keeps its own form scroller. Let the grid use fewer columns as the

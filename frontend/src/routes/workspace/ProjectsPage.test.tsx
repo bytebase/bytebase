@@ -166,7 +166,10 @@ describe("ProjectsPage", () => {
       await view.findByRole(role);
       await act(async () => pending.reject(new ConnectError("Denied", Code.PermissionDenied)));
       await waitFor(() => expect(view.queryByRole(role)).toBeNull());
-      expect(view.getByLabelText("Selected projects")).toBeEmptyDOMElement();
+      expect(view.queryByLabelText("Selected projects")).toBeNull();
+      expect(view.getByRole("alert")).toHaveTextContent("common.access-denied");
+      expect(view.queryByRole("button", { name: "common.load-more" })).toBeNull();
+      expect(view.queryByRole("button", { name: "common.retry" })).toBeNull();
       expect(save).not.toHaveBeenCalled();
     } finally {
       view.unmount();
