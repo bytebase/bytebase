@@ -784,11 +784,11 @@ func (s *UserService) getCallerSession(ctx context.Context, info *connect.CallIn
 	if refreshToken == "" {
 		return nil, nil
 	}
-	session, err := s.store.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(refreshToken), auth.HashToken(refreshToken))
+	session, err := s.store.GetWebRefreshToken(ctx, auth.HashToken(refreshToken))
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to get the session: %v", err).WithCause(err)
 	}
-	if session == nil || session.Superseded || session.UserEmail != caller.Email {
+	if session == nil || session.UserEmail != caller.Email {
 		return nil, nil
 	}
 	return session, nil

@@ -189,7 +189,7 @@ func TestChangePasswordReplacesCallerSession(t *testing.T) {
 	sessionEnd := time.Now().Add(2 * time.Hour).Truncate(time.Second)
 	refreshTokens := map[string]string{}
 	for _, sessionID := range []string{"caller", "other-device"} {
-		refreshTokens[sessionID], err = auth.GenerateRefreshToken(sessionID)
+		refreshTokens[sessionID], err = auth.GenerateOpaqueToken()
 		require.NoError(t, err)
 		require.NoError(t, stores.CreateWebRefreshToken(ctx, &store.WebRefreshTokenMessage{
 			SessionID: sessionID, TokenHash: auth.HashToken(refreshTokens[sessionID]), UserEmail: user.Email, ExpiresAt: sessionEnd,
@@ -216,7 +216,7 @@ func TestChangePasswordReplacesCallerSession(t *testing.T) {
 		require.False(t, active, sessionID)
 	}
 	access, refresh := sessionCookies(t, info)
-	session, err := stores.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(refresh), auth.HashToken(refresh))
+	session, err := stores.GetWebRefreshToken(ctx, auth.HashToken(refresh))
 	require.NoError(t, err)
 	require.NotNil(t, session)
 	require.True(t, sessionEnd.Equal(session.ExpiresAt), "the new session ends when the old one would have")

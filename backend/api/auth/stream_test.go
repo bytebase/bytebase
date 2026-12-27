@@ -100,7 +100,7 @@ func TestSessionEndedByAnotherReplica(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, open.CheckUser(ctx))
 
-	require.NoError(t, otherReplica.DeleteWebSession(ctx, sessionID))
+	require.NoError(t, otherReplica.DeleteWebRefreshToken(ctx, "hash"))
 
 	_, err = in.AuthenticateToken(ctx, browserToken)
 	require.ErrorContains(t, err, "session has ended")

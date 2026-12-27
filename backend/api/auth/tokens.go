@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -21,27 +20,6 @@ func GenerateOpaqueToken() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(bytes), nil
-}
-
-// GenerateRefreshToken creates a refresh token for a browser session. It carries the
-// session ID, so a copy that was replaced any number of renewals ago still names the
-// session it came from.
-func GenerateRefreshToken(sessionID string) (string, error) {
-	secret, err := GenerateOpaqueToken()
-	if err != nil {
-		return "", err
-	}
-	return sessionID + "." + secret, nil
-}
-
-// RefreshTokenSessionID returns the session ID in a refresh token. It is empty for
-// tokens issued before they carried one, and proves nothing on its own.
-func RefreshTokenSessionID(token string) string {
-	sessionID, _, ok := strings.Cut(token, ".")
-	if !ok {
-		return ""
-	}
-	return sessionID
 }
 
 // HashToken returns the SHA256 hash of a token, encoded as base64url.

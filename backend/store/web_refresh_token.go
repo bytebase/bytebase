@@ -17,9 +17,6 @@ type WebRefreshTokenMessage struct {
 	TokenHash string
 	UserEmail string
 	ExpiresAt time.Time
-	// Superseded is whether the refresh token looked up names this session but is no
-	// longer accepted, so it may be a stolen copy. Filled in by GetWebRefreshToken.
-	Superseded bool
 }
 
 func (s *Store) CreateWebRefreshToken(ctx context.Context, create *WebRefreshTokenMessage) error {
@@ -39,21 +36,14 @@ func (s *Store) CreateWebRefreshToken(ctx context.Context, create *WebRefreshTok
 	return nil
 }
 
-// acceptsRefreshToken matches a session whose refresh token is tokenHash. The one it
-// replaced also counts for a minute, because the browser may never have received the
-// new one. The database clock decides, so every replica agrees.
-func acceptsRefreshToken(tokenHash string) *qb.Query {
-	return qb.Q().Space(`(token_hash = ? OR COALESCE(previous_token_hash = ? AND renewed_at > now() - INTERVAL '1 minute', FALSE))`, tokenHash, tokenHash)
-}
-
 // GetWebRefreshToken returns the session a refresh token belongs to, or nil if there is
-// none. sessionID is the one inside the token, empty for tokens that carry none.
-func (s *Store) GetWebRefreshToken(ctx context.Context, sessionID, tokenHash string) (*WebRefreshTokenMessage, error) {
+// none.
+func (s *Store) GetWebRefreshToken(ctx context.Context, tokenHash string) (*WebRefreshTokenMessage, error) {
 	q := qb.Q().Space(`
-		SELECT session_id, token_hash, user_email, expires_at, NOT ?
+		SELECT session_id, token_hash, user_email, expires_at
 		FROM web_refresh_token
-		WHERE session_id = ? OR token_hash = ?
-	`, acceptsRefreshToken(tokenHash), sessionID, tokenHash)
+		WHERE token_hash = ?
+	`, tokenHash)
 
 	query, args, err := q.ToSQL()
 	if err != nil {
@@ -62,7 +52,7 @@ func (s *Store) GetWebRefreshToken(ctx context.Context, sessionID, tokenHash str
 
 	msg := &WebRefreshTokenMessage{}
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
-		&msg.SessionID, &msg.TokenHash, &msg.UserEmail, &msg.ExpiresAt, &msg.Superseded,
+		&msg.SessionID, &msg.TokenHash, &msg.UserEmail, &msg.ExpiresAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -73,13 +63,13 @@ func (s *Store) GetWebRefreshToken(ctx context.Context, sessionID, tokenHash str
 }
 
 // RenewWebSession replaces a session's refresh token in place and keeps when the session
-// ends. It reports false if the session ended or tokenHash was superseded meanwhile.
-func (s *Store) RenewWebSession(ctx context.Context, sessionID, tokenHash, newTokenHash string) (bool, error) {
+// ends. It reports false if the session ended or its token was replaced meanwhile.
+func (s *Store) RenewWebSession(ctx context.Context, tokenHash, newTokenHash string) (bool, error) {
 	q := qb.Q().Space(`
 		UPDATE web_refresh_token
-		SET token_hash = ?, previous_token_hash = token_hash, renewed_at = now()
-		WHERE session_id = ? AND expires_at > now() AND ?
-	`, newTokenHash, sessionID, acceptsRefreshToken(tokenHash))
+		SET token_hash = ?
+		WHERE token_hash = ? AND expires_at > now()
+	`, newTokenHash, tokenHash)
 
 	query, args, err := q.ToSQL()
 	if err != nil {
@@ -105,10 +95,10 @@ func (s *Store) WebSessionActive(ctx context.Context, sessionID string) (bool, e
 	return active, nil
 }
 
-// DeleteWebSession ends a session.
-func (s *Store) DeleteWebSession(ctx context.Context, sessionID string) error {
-	if _, err := s.GetDB().ExecContext(ctx, `DELETE FROM web_refresh_token WHERE session_id = $1`, sessionID); err != nil {
-		return errors.Wrap(err, "failed to delete web session")
+// DeleteWebRefreshToken ends the session a refresh token belongs to.
+func (s *Store) DeleteWebRefreshToken(ctx context.Context, tokenHash string) error {
+	if _, err := s.GetDB().ExecContext(ctx, `DELETE FROM web_refresh_token WHERE token_hash = $1`, tokenHash); err != nil {
+		return errors.Wrap(err, "failed to delete web refresh token")
 	}
 	return nil
 }

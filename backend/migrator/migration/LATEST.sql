@@ -793,10 +793,7 @@ CREATE TABLE web_refresh_token (
     -- When the row was issued.
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- Stays the same when the refresh token is replaced. Access tokens carry it.
-    session_id  TEXT NOT NULL DEFAULT gen_random_uuid()::text,
-    -- The refresh token that token_hash replaced, and when.
-    previous_token_hash TEXT,
-    renewed_at  TIMESTAMPTZ
+    session_id  TEXT NOT NULL DEFAULT gen_random_uuid()::text
 );
 
 CREATE INDEX idx_web_refresh_token_user_email ON web_refresh_token(user_email);

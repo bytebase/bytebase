@@ -22,11 +22,9 @@ too loose for a 15-minute timeout.
    logged in, and opening a page resets the timer before it can act.
 4. **Logout can fail silently.** If the request fails, for example when a laptop wakes without a network,
    the page shows sign-in but the session is still valid.
-5. **A stolen refresh token goes unnoticed.** Using an already replaced refresh token is refused, but the
-   session it came from continues.
-6. **A session can grow.** Switching workspace replaced any access token with a fresh 1-hour one, without
+5. **A session can grow.** Switching workspace replaced any access token with a fresh 1-hour one, without
    a refresh token, so one stolen token could be renewed forever.
-7. **WebSockets accept any origin.** Session cookies are `SameSite=Strict`, which stops other sites but
+6. **WebSockets accept any origin.** Session cookies are `SameSite=Strict`, which stops other sites but
    not another subdomain of the same site.
 
 ## Goals
@@ -63,6 +61,7 @@ The standards point the same way:
   [enforced on the server](https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/06-Session_Management_Testing/07-Testing_Session_Timeout).
 - Refresh tokens should
   [expire when unused, and reuse should be detected](https://www.rfc-editor.org/rfc/rfc9700#section-4.14).
+  This design refuses a reused token but does not [detect theft](#detect-a-stolen-refresh-token).
 
 ## Design
 
@@ -73,12 +72,8 @@ The standards point the same way:
 
 ### 2. Every web access token belongs to a session
 
-One `web_refresh_token` row is one session. Add three columns:
-
-| Column | Meaning |
-| --- | --- |
-| `session_id` | Stays the same when the refresh token is replaced. Unique, with a generated default |
-| `previous_token_hash`, `renewed_at` | The refresh token this one replaced, and when. Used to [detect theft](#6-theft-and-websocket-checks) |
+One row in the existing `web_refresh_token` table is one session. Add one column, `session_id`. It is
+unique, has a generated default, and stays the same when the refresh token is replaced.
 
 - All of this state is in PostgreSQL, with no cache in the server. A deployment can have one replica or
   many, and a session ended on one replica is refused by every other on its next request.
@@ -135,14 +130,10 @@ is refused, including a renewal, which also deletes it.
 MCP uses the same 15-minute minimum. The API and Terraform still accept shorter values, so existing
 configurations keep working.
 
-### 6. Theft and WebSocket checks
+### 6. WebSocket checks
 
-- A refresh token contains its session ID, so any replaced one is recognized, however old. Using it ends the
-  session. Remembering only the previous token would miss a thief who renews twice before the user returns.
-- The token that was just replaced still works for 1 minute, by the database clock. This covers a renewal
-  whose response was lost, which today forces a login.
-- Accept a WebSocket only from the server's own origin or the configured external URL. The server's own
-  origin includes `X-Forwarded-Host`, which a page cannot set on a WebSocket.
+Accept a WebSocket only from the server's own origin or the configured external URL. The server's own
+origin includes `X-Forwarded-Host`, which a page cannot set on a WebSocket.
 
 ## What users see with the inactivity timeout
 
@@ -183,12 +174,12 @@ Three PRs:
 3. **Inactivity timeout** (sections 3 to 5), with one migration, and the server, browser and settings page
    together.
 
-The generated column defaults keep a rolling upgrade safe: an old replica can still insert a row, and its
+The generated column default keeps a rolling upgrade safe: an old replica can still insert a row, and its
 tokens work until they expire.
 
 Tests cover a token used after logout, a password change and an idle timeout; the session that made the
 password change; background requests leaving
-the timer alone; a report on an idle session; a reused refresh token inside and outside the grace period; a
+the timer alone; a report on an idle session; a reused refresh token; a
 WebSocket from another origin; and stored values of `-1`, `0`, 30 minutes and 90 minutes. Measure the cost
 of the session read before merging the second PR.
 
@@ -216,12 +207,20 @@ of the session read before merging the second PR.
 - **Better:** requests without a session need no lookup.
 - **Worse:** it also costs a check per request, needs cleaning up, and does not help with idle time.
 
+### Detect a stolen refresh token
+
+- **Better:** using a replaced refresh token would end the session, so a thief who renewed first is logged
+  out when the user comes back.
+- **Worse:** two more columns, a session ID inside the refresh token, and a grace period so that a renewal
+  whose response was lost does not look like theft. It can be added later without changing this design.
+
 ## Accepted limits
 
+- A refresh token works once. If a thief uses a stolen one first, the user has to log in again, but the
+  thief's session continues until it ends or the password changes.
 - Someone using a stolen session can look active until the login length ends, 7 days by default.
   Security-conscious customers should set it to 24 hours or less.
 - A session can end up to 1 minute late, because activity is reported at most once a minute. An open SQL
   editor's language server can take another minute to notice.
-- Anyone holding a session's access token can end that session, because it reveals the session ID.
 - A script holding a person's non-browser access token can use it for up to 1 hour. Only deactivating the
   user stops it sooner.

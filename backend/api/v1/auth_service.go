@@ -536,11 +536,7 @@ func (s *AuthService) Logout(ctx context.Context, _ *v1pb.LogoutRequest) (*empty
 // clearSessionAndSetCookies ends the browser session and sets expired cookies on the response headers.
 func (s *AuthService) clearSessionAndSetCookies(ctx context.Context, info *connect.CallInfo, workspaceID string) {
 	if refreshToken := auth.GetRefreshTokenFromCookie(info.RequestHeader()); refreshToken != "" {
-		session, err := s.store.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(refreshToken), auth.HashToken(refreshToken))
-		if err == nil && session != nil {
-			err = s.store.DeleteWebSession(ctx, session.SessionID)
-		}
-		if err != nil {
+		if err := s.store.DeleteWebRefreshToken(ctx, auth.HashToken(refreshToken)); err != nil {
 			slog.Error("failed to end the session", log.BBError(err))
 		}
 	}
@@ -550,20 +546,14 @@ func (s *AuthService) clearSessionAndSetCookies(ctx context.Context, info *conne
 	respHeaders.Add(setCookieHeader, auth.GetRefreshTokenCookie(origin, "", 0).String())
 }
 
-// getWebSession returns the session of a presented refresh token. A token that was
-// already replaced ends the session: either its holder or whoever renewed the session
-// has a stolen copy, and the server cannot tell which.
+// getWebSession returns the session of a presented refresh token.
 func (s *AuthService) getWebSession(ctx context.Context, refreshToken string) (*store.WebRefreshTokenMessage, error) {
-	session, err := s.store.GetWebRefreshToken(ctx, auth.RefreshTokenSessionID(refreshToken), auth.HashToken(refreshToken))
+	session, err := s.store.GetWebRefreshToken(ctx, auth.HashToken(refreshToken))
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to get refresh token: %v", err).WithCause(err)
 	}
 	if session == nil {
 		return nil, connect.NewError(connect.CodeUnauthenticated, "invalid refresh token")
-	}
-	if session.Superseded {
-		slog.Warn("ended a session because a replaced refresh token was used again", slog.String("user", session.UserEmail))
-		return nil, s.rejectWebSession(ctx, session, errors.New("refresh token was already used"))
 	}
 	if time.Now().After(session.ExpiresAt) {
 		return nil, s.rejectWebSession(ctx, session, errors.New("refresh token expired"))
@@ -573,7 +563,7 @@ func (s *AuthService) getWebSession(ctx context.Context, refreshToken string) (*
 
 // rejectWebSession ends the session and returns the error to refuse the request with.
 func (s *AuthService) rejectWebSession(ctx context.Context, session *store.WebRefreshTokenMessage, cause error) error {
-	if err := s.store.DeleteWebSession(ctx, session.SessionID); err != nil {
+	if err := s.store.DeleteWebRefreshToken(ctx, session.TokenHash); err != nil {
 		slog.Error("failed to end the session", log.BBError(err))
 	}
 	return connect.NewError(connect.CodeUnauthenticated, cause.Error()).WithCause(cause)
@@ -636,7 +626,7 @@ func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1p
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to generate access token: %v", err).WithCause(err)
 	}
-	if err := s.renewWebSession(ctx, info, session, refreshToken, workspaceID, accessToken); err != nil {
+	if err := s.renewWebSession(ctx, info, session, workspaceID, accessToken); err != nil {
 		return nil, err
 	}
 	return &v1pb.RefreshResponse{}, nil
@@ -644,12 +634,12 @@ func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1p
 
 // renewWebSession replaces the session's refresh token and sets both cookies. The
 // session keeps its ID and its end.
-func (s *AuthService) renewWebSession(ctx context.Context, info *connect.CallInfo, session *store.WebRefreshTokenMessage, refreshToken, workspaceID, accessToken string) error {
-	newRefreshToken, err := auth.GenerateRefreshToken(session.SessionID)
+func (s *AuthService) renewWebSession(ctx context.Context, info *connect.CallInfo, session *store.WebRefreshTokenMessage, workspaceID, accessToken string) error {
+	newRefreshToken, err := auth.GenerateOpaqueToken()
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
 	}
-	renewed, err := s.store.RenewWebSession(ctx, session.SessionID, auth.HashToken(refreshToken), auth.HashToken(newRefreshToken))
+	renewed, err := s.store.RenewWebSession(ctx, session.TokenHash, auth.HashToken(newRefreshToken))
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to renew the session: %v", err).WithCause(err)
 	}
@@ -1075,11 +1065,11 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 		return nil, err
 	}
 
-	var refreshToken, sessionID string
+	var sessionID string
 	var session *store.WebRefreshTokenMessage
 	lifetime := auth.AccessTokenDuration
 	if web {
-		refreshToken = auth.GetRefreshTokenFromCookie(info.RequestHeader())
+		refreshToken := auth.GetRefreshTokenFromCookie(info.RequestHeader())
 		if refreshToken == "" {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "refresh token cookie required for web workspace switch")
 		}
@@ -1124,7 +1114,7 @@ func (s *AuthService) switchWorkspaceInternal(ctx context.Context, user *store.U
 	resp := response
 
 	if web {
-		if err := s.renewWebSession(ctx, info, session, refreshToken, workspaceID, token); err != nil {
+		if err := s.renewWebSession(ctx, info, session, workspaceID, token); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1186,7 +1176,7 @@ func (s *AuthService) finalizeLogin(ctx context.Context, info *connect.CallInfo,
 
 // createWebSession stores a browser session that ends at expiresAt and sets both cookies.
 func createWebSession(ctx context.Context, stores *store.Store, licenseService *enterprise.LicenseService, profile *config.Profile, info *connect.CallInfo, sessionID, userEmail, workspaceID, accessToken string, expiresAt time.Time) error {
-	refreshToken, err := auth.GenerateRefreshToken(sessionID)
+	refreshToken, err := auth.GenerateOpaqueToken()
 	if err != nil {
 		return connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
 	}
