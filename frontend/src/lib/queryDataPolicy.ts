@@ -10,7 +10,7 @@ export type EffectiveQueryDataPolicy = {
 const formatQueryDataPolicy = (
   policy: QueryDataPolicy | undefined
 ): EffectiveQueryDataPolicy => {
-  const max = policy?.maximumResultRows ?? -1;
+  const max = policy?.maximumResultRows ?? 0;
   return {
     disableCopyData: policy?.disableCopyData ?? false,
     disableDownload: policy?.disableDownload ?? false,

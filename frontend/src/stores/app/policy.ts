@@ -62,8 +62,7 @@ const replacePolicyTypeNameToLowerCase = (name: string): string => {
 // Stable empty singleton — subscribers compare by reference, so we MUST NOT
 // build a fresh object on every call.
 const EMPTY_QUERY_DATA_POLICY: QueryDataPolicy = createProto(
-  QueryDataPolicySchema,
-  { maximumResultRows: -1 }
+  QueryDataPolicySchema
 );
 
 export const getEmptyRolloutPolicy = (

@@ -3086,6 +3086,29 @@ describe("useAppStore", () => {
     expect(store.getState().hasFeature(PlanFeature.FEATURE_IAM)).toBe(false);
   });
 
+  test("counts the days before expiry only when the license expires", () => {
+    const store = createAppStore();
+    const daysBeforeExpire = (secondsFromNow?: number) => {
+      store.setState({
+        subscription: createProto(SubscriptionSchema, {
+          plan: PlanType.ENTERPRISE,
+          expiresTime:
+            secondsFromNow === undefined
+              ? undefined
+              : timestampSeconds(
+                  Math.floor(Date.now() / 1000) + secondsFromNow
+                ),
+        }),
+      });
+      return store.getState().daysBeforeExpire();
+    };
+
+    expect(daysBeforeExpire()).toBeUndefined();
+    expect(store.getState().isExpired()).toBe(false);
+    expect(daysBeforeExpire(60 * 60)).toBe(0);
+    expect(daysBeforeExpire(60 * 60 * 24 * 3 + 60)).toBe(3);
+  });
+
   test("treats expired subscriptions as feature unavailable", () => {
     const store = createAppStore();
     store.setState({

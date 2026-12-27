@@ -429,3 +429,40 @@ func runMigration3_25_0SQL(ctx context.Context, db *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+func TestMigration3_27_2_ClearNegativeInactiveSessionTimeout(t *testing.T) {
+	ctx := context.Background()
+	_, db := testcontainer.NewPgDatabase(t)
+	_, err := db.ExecContext(ctx, `
+		CREATE TABLE setting (
+			name text NOT NULL,
+			workspace text NOT NULL,
+			value jsonb NOT NULL,
+			PRIMARY KEY (workspace, name)
+		);
+		INSERT INTO setting (workspace, name, value) VALUES
+			('negative', 'WORKSPACE_PROFILE', '{"inactiveSessionTimeout":"-3600s","enableDebug":true}'),
+			('negative', 'SYSTEM', '{"inactiveSessionTimeout":"-3600s"}'),
+			('limited', 'WORKSPACE_PROFILE', '{"inactiveSessionTimeout":"28800s"}'),
+			('zero', 'WORKSPACE_PROFILE', '{"inactiveSessionTimeout":"0s"}'),
+			('unset', 'WORKSPACE_PROFILE', '{"enableDebug":true}');
+	`)
+	require.NoError(t, err)
+
+	statement, err := migrator.MigrationFS.ReadFile("migration/3.27/0002##clear_negative_inactive_session_timeout.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(statement))
+	require.NoError(t, err)
+
+	for key, want := range map[[2]string]string{
+		{"negative", "WORKSPACE_PROFILE"}: `{"enableDebug":true}`,
+		{"negative", "SYSTEM"}:            `{"inactiveSessionTimeout":"-3600s"}`,
+		{"limited", "WORKSPACE_PROFILE"}:  `{"inactiveSessionTimeout":"28800s"}`,
+		{"zero", "WORKSPACE_PROFILE"}:     `{"inactiveSessionTimeout":"0s"}`,
+		{"unset", "WORKSPACE_PROFILE"}:    `{"enableDebug":true}`,
+	} {
+		var got string
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT value::text FROM setting WHERE workspace = $1 AND name = $2`, key[0], key[1]).Scan(&got))
+		require.JSONEq(t, want, got, key)
+	}
+}

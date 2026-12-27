@@ -3,11 +3,13 @@ package v1
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	colorpb "google.golang.org/genproto/googleapis/type/color"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
@@ -408,6 +410,27 @@ func TestPasswordRestrictionRejectedInSaaS(t *testing.T) {
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.password_restriction"}},
 	}, &storepb.WorkspaceProfileSetting{})
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestInactiveSessionTimeoutWithoutLimitIsUnset(t *testing.T) {
+	t.Parallel()
+	request := &v1pb.UpdateSettingRequest{
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.inactive_session_timeout"}},
+	}
+	for _, tc := range []struct {
+		timeout, want *durationpb.Duration
+	}{
+		{timeout: durationpb.New(30 * time.Minute), want: durationpb.New(30 * time.Minute)},
+		{timeout: durationpb.New(0)},
+		{timeout: durationpb.New(-time.Hour)},
+		{timeout: nil},
+	} {
+		stored := &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(8 * time.Hour), EnableDebug: true}
+		payload := convertWorkspaceProfileSetting(&v1pb.WorkspaceProfileSetting{InactiveSessionTimeout: tc.timeout})
+		require.NoError(t, mergeWorkspaceProfilePaths(request, payload, stored))
+		require.Equal(t, tc.want, stored.InactiveSessionTimeout, tc.timeout)
+		require.True(t, stored.EnableDebug)
+	}
 }
 
 func TestTaskRunLogRetentionDays(t *testing.T) {

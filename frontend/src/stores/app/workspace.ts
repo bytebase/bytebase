@@ -679,7 +679,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     daysBeforeExpire: () => {
       const subscription = get().subscription;
       if (!subscription?.expiresTime || get().isFreePlan()) {
-        return -1;
+        return undefined;
       }
       return Math.max(
         dayjs(getDateForPbTimestampProtoEs(subscription.expiresTime)).diff(

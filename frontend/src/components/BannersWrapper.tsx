@@ -31,6 +31,10 @@ import { isDev, urlfy } from "@/utils";
 
 const LICENSE_EXPIRATION_THRESHOLD = 7;
 
+const isExpiringSoon = (daysBeforeExpire: number | undefined) =>
+  daysBeforeExpire !== undefined &&
+  daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD;
+
 function planFeatureFromKey(key: string): PlanFeature {
   const feature = PlanFeature[key as keyof typeof PlanFeature];
   return typeof feature === "number"
@@ -127,7 +131,7 @@ function BannerSubscription({ isSaaSMode }: { isSaaSMode: boolean }) {
     if (isExpired) {
       return t("banner.license-expired", { expireAt, plan });
     }
-    if (daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD) {
+    if (isExpiringSoon(daysBeforeExpire)) {
       return t("banner.license-expires", {
         days: daysBeforeExpire,
         expireAt,
@@ -315,7 +319,7 @@ export function BannersWrapper() {
   const shouldShowSubscriptionBanner =
     !isTrialing &&
     currentPlan !== PlanType.FREE &&
-    (isExpired || daysBeforeExpire <= LICENSE_EXPIRATION_THRESHOLD);
+    (isExpired || isExpiringSoon(daysBeforeExpire));
   const shouldShowExternalUrlBanner = !isDev() && needConfigureExternalUrl;
 
   return (

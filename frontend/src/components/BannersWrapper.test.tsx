@@ -109,7 +109,7 @@ let BannersWrapper: typeof import("./BannersWrapper").BannersWrapper;
 
 const defaultSubscriptionState = {
   currentPlan: PlanType.FREE,
-  daysBeforeExpire: -1,
+  daysBeforeExpire: undefined,
   expireAt: "",
   isExpired: false,
   isTrialing: false,
@@ -196,6 +196,17 @@ describe("BannersWrapper", () => {
     expect(container).toHaveTextContent("Team (legacy) expires in 5 days on 2030-01-01");
     expect(container).toHaveTextContent("Enterprise Features on Team (legacy)");
     expect(container).not.toHaveTextContent("Pro");
+    unmount();
+  });
+
+  test("does not treat a self-hosted license without an expiry date as expiring", () => {
+    mocks.useServerState.mockReturnValue({ isSaaSMode: false });
+    mocks.useSubscriptionState.mockReturnValue({
+      ...defaultSubscriptionState,
+      currentPlan: PlanType.ENTERPRISE,
+    });
+    const { container, unmount } = renderIntoContainer(<BannersWrapper />);
+    expect(container.textContent).toBe("");
     unmount();
   });
 

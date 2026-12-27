@@ -1276,6 +1276,10 @@ func mergeWorkspaceProfilePaths(request *v1pb.UpdateSettingRequest, payload *sto
 		case "value.workspace_profile.refresh_token_duration":
 			oldSetting.RefreshTokenDuration = payload.RefreshTokenDuration
 		case "value.workspace_profile.inactive_session_timeout":
+			// A value less than or equal to 0 means no limit, which is stored as unset.
+			if payload.GetInactiveSessionTimeout().GetSeconds() <= 0 {
+				payload.InactiveSessionTimeout = nil
+			}
 			oldSetting.InactiveSessionTimeout = payload.InactiveSessionTimeout
 		case "value.workspace_profile.announcement":
 			oldSetting.Announcement = payload.Announcement
