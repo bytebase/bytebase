@@ -286,6 +286,9 @@ func (s *Store) CreateDefaultDatabases(ctx context.Context, instanceID, projectI
 
 // DeleteDatabases marks databases that schema sync no longer finds on an instance as deleted.
 func (s *Store) DeleteDatabases(ctx context.Context, instanceID string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
 	_, err := s.GetDB().ExecContext(ctx, `
 		WITH locked AS (
 			SELECT instance, name FROM db
@@ -414,6 +417,9 @@ func (s *Store) UpdateDatabase(ctx context.Context, patch *UpdateDatabaseMessage
 
 // TransferDatabases moves all of the databases to the project, or none of them.
 func (s *Store) TransferDatabases(ctx context.Context, databases []*DatabaseMessage, projectID string) error {
+	if len(databases) == 0 {
+		return nil
+	}
 	var instanceIDs, names []string
 	for _, database := range databases {
 		instanceIDs, names = append(instanceIDs, database.InstanceID), append(names, database.DatabaseName)
@@ -434,6 +440,8 @@ func (s *Store) TransferDatabases(ctx context.Context, databases []*DatabaseMess
 	`, instanceIDs, names, projectID); err != nil {
 		return errors.Wrap(err, "failed to transfer databases")
 	}
+	// Check the instances in a statement of their own, after the UPDATE holds the
+	// database locks: it then sees an instance archived while the UPDATE waited.
 	var refused bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM instance WHERE resource_id = ANY($1) AND (deleted OR project <> $2))

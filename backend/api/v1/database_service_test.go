@@ -445,8 +445,13 @@ func TestBatchTransferDatabases(t *testing.T) {
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	_, err = transfer("projects/project-other", prodApp, stagingApp)
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
-	_, err = transfer("projects/project-b", teamApp)
-	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = transfer("projects/project-b", prodApp, teamApp)
+	require.EqualError(t, err, `failed_precondition: database on project instance "team" cannot move from project "project-a"`)
+	_, err = transfer("projects/project-b", prodApp, prodMissing)
+	require.EqualError(t, err, `not_found: database "`+prodMissing+`" not found`)
+	found, err := listDatabasesByName(ctx, stores, []string{prodApp}, false)
+	require.NoError(t, err)
+	require.Equal(t, "project-a", found[store.DatabaseKey{InstanceID: "prod", DatabaseName: "app"}].ProjectID, "a refused transfer moves nothing")
 
 	databases, err := transfer("projects/project-b", stagingApp, prodApp)
 	require.NoError(t, err)
@@ -454,7 +459,7 @@ func TestBatchTransferDatabases(t *testing.T) {
 	require.Equal(t, stagingApp, databases[0].Name)
 	require.Equal(t, prodApp, databases[1].Name)
 
-	found, err := listDatabasesByName(ctx, stores, []string{prodApp, stagingApp, prodOrders, teamApp}, false)
+	found, err = listDatabasesByName(ctx, stores, []string{prodApp, stagingApp, prodOrders, teamApp}, false)
 	require.NoError(t, err)
 	projects := map[string]string{}
 	for _, database := range found {

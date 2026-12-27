@@ -991,6 +991,37 @@ func TestProjectPermissionLookupsDoNotGrowWithProjects(t *testing.T) {
 	require.Equal(t, one, loads(projectIDs))
 }
 
+func TestBatchGetProjects(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &ProjectService{store: stores}
+
+	for _, tc := range []struct {
+		name    string
+		names   []string
+		wantErr string
+	}{
+		{name: "none"},
+		{name: "in request order with duplicates", names: []string{"projects/project-b", "projects/project-a", "projects/project-b"}},
+		{name: "archived", names: []string{"projects/project-archived", "projects/project-a"}},
+		{name: "missing", names: []string{"projects/project-a", "projects/nope"}, wantErr: `not_found: project "projects/nope" not found`},
+		{name: "another workspace", names: []string{"projects/project-a", "projects/project-other"}, wantErr: `not_found: project "projects/project-other" not found`},
+		{name: "malformed", names: []string{"projects/project-a", "malformed"}, wantErr: `invalid_argument: invalid request "malformed"`},
+	} {
+		resp, err := service.BatchGetProjects(ctx, &v1pb.BatchGetProjectsRequest{Names: tc.names})
+		if tc.wantErr != "" {
+			require.EqualError(t, err, tc.wantErr, tc.name)
+			continue
+		}
+		require.NoError(t, err, tc.name)
+		var names []string
+		for _, project := range resp.Projects {
+			names = append(names, project.Name)
+		}
+		require.Equal(t, tc.names, names, tc.name)
+	}
+}
+
 func TestProjectResponsesCarryTheirOwnWebhooks(t *testing.T) {
 	t.Parallel()
 	ctx := context.WithValue(context.Background(), common.WorkspaceIDContextKey, "default")

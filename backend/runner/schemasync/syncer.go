@@ -503,11 +503,6 @@ func (s *Syncer) SyncInstance(ctx context.Context, instance *store.InstanceMessa
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "failed to sync database for instance: %s. Failed to find database list", instance.ResourceID)
 	}
-	defaultProjectID, err := s.store.GetDefaultProjectID(ctx, instance.Workspace)
-	if err != nil {
-		return nil, nil, nil, errors.Wrapf(err, "failed to get default project ID for instance %q", instance.ResourceID)
-	}
-
 	stored := map[string]bool{}
 	for _, database := range databases {
 		stored[database.DatabaseName] = true
@@ -529,6 +524,14 @@ func (s *Syncer) SyncInstance(ctx context.Context, instance *store.InstanceMessa
 		}
 	}
 
+	// The databases of a project instance belong to its project.
+	var defaultProjectID string
+	if len(newNames) > 0 && instance.ProjectID == nil {
+		defaultProjectID, err = s.store.GetDefaultProjectID(ctx, instance.Workspace)
+		if err != nil {
+			return nil, nil, nil, errors.Wrapf(err, "failed to get default project ID for instance %q", instance.ResourceID)
+		}
+	}
 	newDatabases, err = s.store.CreateDefaultDatabases(ctx, instance.ResourceID, defaultProjectID, newNames)
 	if err != nil {
 		return nil, nil, nil, err

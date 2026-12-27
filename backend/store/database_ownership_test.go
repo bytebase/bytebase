@@ -172,6 +172,33 @@ func TestTransferDatabasesMovesAllOrNone(t *testing.T) {
 	require.Equal(t, "default", getDatabaseProject(ctx, t, s, "active", "db"))
 }
 
+func TestTransferDatabasesSeesInstanceArchivedWhileWaiting(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, `
+		INSERT INTO instance (resource_id, workspace) VALUES ('a', 'default');
+		INSERT INTO db (instance, name, project) VALUES ('a', 'db', 'default');
+	`)
+	ctx, s := fixture.ctx, fixture.store
+
+	archive, err := fixture.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer archive.Rollback()
+	var archivePID int
+	require.NoError(t, archive.QueryRowContext(ctx, `SELECT pg_backend_pid() FROM db WHERE instance = 'a' FOR UPDATE`).Scan(&archivePID))
+
+	transferred := make(chan error, 1)
+	go func() {
+		transferred <- s.TransferDatabases(ctx, []*store.DatabaseMessage{{InstanceID: "a", DatabaseName: "db"}}, "project-a")
+	}()
+	waitForBackendBlockedByPID(ctx, t, fixture.db, archivePID)
+	_, err = archive.ExecContext(ctx, `UPDATE instance SET deleted = TRUE WHERE resource_id = 'a'`)
+	require.NoError(t, err)
+	require.NoError(t, archive.Commit())
+
+	require.Equal(t, common.Conflict, common.ErrorCode(<-transferred))
+	require.Equal(t, "default", getDatabaseProject(ctx, t, s, "a", "db"))
+}
+
 func TestDeleteDatabases(t *testing.T) {
 	t.Parallel()
 	fixture := newStorePostgresFixture(t, `

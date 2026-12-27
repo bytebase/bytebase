@@ -509,7 +509,7 @@ func populateRawResources(ctx context.Context, stores *store.Store, request any,
 	// repeated name once. Every name those do not settle goes through its own resolver.
 	resolved := map[string]*common.Resource{}
 	if len(rawNames) > 1 {
-		projects, err := listProjectsByName(ctx, stores, rawNames, false)
+		projects, err := listProjectsByName(ctx, stores, rawNames)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}

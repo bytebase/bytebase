@@ -74,7 +74,7 @@ func (s *ProjectService) GetProject(ctx context.Context, req *v1pb.GetProjectReq
 
 // BatchGetProjects gets projects in batch.
 func (s *ProjectService) BatchGetProjects(ctx context.Context, req *v1pb.BatchGetProjectsRequest) (*v1pb.BatchGetProjectsResponse, error) {
-	found, err := listProjectsByName(ctx, s.store, req.Names, true)
+	found, err := listProjectsByName(ctx, s.store, req.Names)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
@@ -1283,9 +1283,9 @@ func (s *ProjectService) getProjectMessage(ctx context.Context, name string) (*s
 	return project, nil
 }
 
-// listProjectsByName reads the named projects in one query. Malformed names and
-// missing projects have no entry.
-func listProjectsByName(ctx context.Context, stores *store.Store, names []string, showDeleted bool) (map[string]*store.ProjectMessage, error) {
+// listProjectsByName reads the named projects in one query, archived ones too.
+// Malformed names and missing projects have no entry.
+func listProjectsByName(ctx context.Context, stores *store.Store, names []string) (map[string]*store.ProjectMessage, error) {
 	var projectIDs []string
 	for _, name := range names {
 		if projectID, err := common.GetProjectID(name); err == nil {
@@ -1299,7 +1299,7 @@ func listProjectsByName(ctx context.Context, stores *store.Store, names []string
 	projects, err := stores.ListProjects(ctx, &store.FindProjectMessage{
 		Workspace:   common.GetWorkspaceIDFromContext(ctx),
 		ResourceIDs: projectIDs,
-		ShowDeleted: showDeleted,
+		ShowDeleted: true,
 	})
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get projects")
