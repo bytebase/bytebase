@@ -93,6 +93,13 @@ function TableHead({
 }: TableHeadProps) {
   return (
     <th
+      aria-sort={
+        sortable && sortActive
+          ? sortDir === "asc"
+            ? "ascending"
+            : "descending"
+          : undefined
+      }
       className={cn(
         "h-10 px-4 py-2 text-left align-middle text-control-light",
         typography.groupLabel,
@@ -107,10 +114,13 @@ function TableHead({
       {...props}
     >
       {sortable ? (
-        <span className="inline-flex items-center gap-x-1">
+        <button
+          type="button"
+          className="inline-flex min-h-6 items-center gap-x-1 rounded-sm cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
           {children}
           <SortIndicator active={!!sortActive} dir={sortDir} />
-        </span>
+        </button>
       ) : (
         children
       )}
@@ -131,6 +141,7 @@ function SortIndicator({
   const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
   return (
     <Icon
+      aria-hidden
       className={cn(
         "w-3.5 h-3.5",
         active ? "text-accent" : "text-control-placeholder"

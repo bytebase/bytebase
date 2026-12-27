@@ -2778,7 +2778,8 @@
       "closed": "cerrado",
       "not-allowed-tips": "Algunos de las incidencias seleccionadas no se pueden {{operation}}",
       "reopen": "Reabrir",
-      "reopened": "reabierto"
+      "reopened": "reabierto",
+      "single-project": "Selecciona incidencias de un solo proyecto."
     },
     "checks-manual-rollout-hint": "La aprobación ya se completó, pero el rollout no se creó automáticamente porque este plan todavía tiene verificaciones fallidas. Ve a Plan para continuar.",
     "checks-warning-hint": "Algunas verificaciones no pasaron. Continúa solo si es esperado.",
@@ -2908,18 +2909,22 @@
     }
   },
   "list": {
+    "eligible-loaded": "{{n}} de {{total}} disponibles",
     "instances-append-failed": "No se pudieron cargar más instancias.",
     "instances-refresh-failed": "No se pudieron actualizar las instancias. Se muestran los resultados anteriores.",
     "issues-append-failed": "No se pudieron cargar más incidencias.",
     "issues-failed": "No se pudieron cargar las incidencias.",
     "issues-refresh-failed": "No se pudieron actualizar las incidencias. Se muestran los resultados anteriores.",
+    "loaded": "{{n}} filas cargadas",
     "no-approvals": "No hay incidencias pendientes de tu aprobación.",
     "no-instances": "No se encontraron instancias.",
     "no-issues": "No se encontraron incidencias.",
     "no-matches": "Ningún resultado coincide con tus filtros.",
+    "outside-results": "{{n}} fuera de estos resultados",
     "projects-append-failed": "No se pudieron cargar más proyectos.",
     "projects-failed": "No se pudieron cargar los proyectos.",
-    "projects-refresh-failed": "No se pudieron actualizar los proyectos. Se muestran los resultados anteriores."
+    "projects-refresh-failed": "No se pudieron actualizar los proyectos. Se muestran los resultados anteriores.",
+    "select-loaded": "Seleccionar todas las filas disponibles cargadas ({{n}})"
   },
   "masking": {
     "algorithms": {

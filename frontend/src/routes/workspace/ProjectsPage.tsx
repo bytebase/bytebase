@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/react/shallow";
 import { projectServiceClientConnect } from "@/api";
 import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
@@ -101,12 +102,17 @@ function projectHomeRoute(project: Project) {
 const isPurgeableProject = (project: Project) =>
   project.state === State.DELETED && !isDefaultProject(project.name);
 
-function getPurgeableProjects(names: Iterable<string>) {
+function getBatchTargets(names: Iterable<string>, requiredState: State) {
   const store = useAppStore.getState();
   const projects: Project[] = [];
   for (const name of names) {
     const project = store.getProjectByName(name);
-    if (project?.name !== name || !isPurgeableProject(project)) return;
+    if (
+      project?.name !== name ||
+      project.state !== requiredState ||
+      isDefaultProject(name)
+    )
+      return;
     projects.push(project);
   }
   return projects.length ? projects : undefined;
@@ -443,15 +449,16 @@ export function ProjectsPage() {
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
 
   const pageSelection = projectSelection(projects, selectedNames);
-  const selectedProjectList = useMemo(() => {
-    if (selectedNames.size === 0) return [];
-    return Array.from(selectedNames)
-      .map((name) => useAppStore.getState().getProjectByName(name))
-      .filter((p): p is Project => !!p && selectedNames.has(p.name));
-  }, [selectedNames]);
+  const selectedProjectList = useAppStore(
+    useShallow((state) =>
+      Array.from(selectedNames, (name) => state.getProjectByName(name)).filter(
+        (p) => p && selectedNames.has(p.name) && !isDefaultProject(p.name)
+      )
+    )
+  );
 
   // Batch confirm dialog state + handlers (lifted from old BatchOperationsBar)
-  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
+  const [archiveTargets, setArchiveTargets] = useState<Project[]>();
   const [deleteTargets, setDeleteTargets] = useState<Project[]>();
   const [restoring, setRestoring] = useState(false);
   const restoringRef = useRef(false);
@@ -459,11 +466,11 @@ export function ProjectsPage() {
   useEffect(() => {
     if (failure !== "denied") return;
     setSelectedNames(new Set());
-    setShowArchiveConfirm(false);
+    setArchiveTargets(undefined);
     setDeleteTargets(undefined);
   }, [failure]);
 
-  const hasActiveProjects = selectedProjectList.some(
+  const activeProjects = selectedProjectList.filter(
     (p) => p.state === State.ACTIVE
   );
   const hasArchivedProjects = selectedProjectList.some(
@@ -475,22 +482,24 @@ export function ProjectsPage() {
     selectedProjectList.every(isPurgeableProject);
 
   const handleBatchArchive = useCallback(async () => {
-    if (failure === "denied") return false;
+    if (
+      failure === "denied" ||
+      !archiveTargets?.length ||
+      !hasWorkspacePermissionV2("bb.projects.delete")
+    )
+      return false;
+    const names = archiveTargets.map((p) => p.name);
+    if (!getBatchTargets(names, State.ACTIVE)) return false;
     try {
-      const activeProjects = selectedProjectList.filter(
-        (p) => p.state === State.ACTIVE
-      );
-      const names = activeProjects.map((p) => p.name);
-      if (!names.length) return false;
       await useAppStore.getState().batchDeleteProjects(names);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("project.batch.archive.success", {
-          count: activeProjects.length,
+          count: names.length,
         }),
       });
-      setShowArchiveConfirm(false);
+      setArchiveTargets(undefined);
       setSelectedNames(new Set());
       void refreshAfterChange(names, State.DELETED);
     } catch (error: unknown) {
@@ -503,7 +512,7 @@ export function ProjectsPage() {
       });
       throw error;
     }
-  }, [selectedProjectList, t, refreshAfterChange, failure]);
+  }, [archiveTargets, t, refreshAfterChange, failure]);
 
   const handleBatchRestore = useCallback(async () => {
     if (restoringRef.current) return;
@@ -558,7 +567,7 @@ export function ProjectsPage() {
           module: "bytebase",
           style: "CRITICAL",
           title: t("common.restore"),
-          description: String(failure.reason),
+          description: `${Array.from(failedNames).join(", ")}: ${String(failure.reason)}`,
         });
       } else {
         pushNotification({
@@ -581,7 +590,7 @@ export function ProjectsPage() {
     )
       return false;
     const names = deleteTargets.map(({ name }) => name);
-    if (!getPurgeableProjects(names)) return false;
+    if (!getBatchTargets(names, State.DELETED)) return false;
     try {
       await useAppStore.getState().batchPurgeProjects(names);
       pushNotification({
@@ -611,8 +620,8 @@ export function ProjectsPage() {
       key: "archive",
       label: t("common.archive"),
       icon: Archive,
-      onClick: () => setShowArchiveConfirm(true),
-      hidden: !hasActiveProjects,
+      onClick: () => setArchiveTargets(activeProjects),
+      hidden: activeProjects.length === 0,
       disabled: restoring,
     },
     {
@@ -628,7 +637,7 @@ export function ProjectsPage() {
       icon: Trash2,
       onClick: () => {
         if (canPurgeSelection)
-          setDeleteTargets(getPurgeableProjects(selectedNames));
+          setDeleteTargets(getBatchTargets(selectedNames, State.DELETED));
       },
       disabled: restoring || !canPurgeSelection,
       disabledReason: !canPurgeSelection
@@ -755,7 +764,6 @@ export function ProjectsPage() {
         <SelectionActionBar
           count={selectedProjectList.length}
           label={t("common.n-selected", { n: selectedProjectList.length })}
-          allSelected={pageSelection.checked === true}
           pageSelection={pageSelection}
           onToggleSelectAll={() => setSelectedNames(pageSelection.toggle())}
           actions={batchActions}
@@ -770,19 +778,19 @@ export function ProjectsPage() {
       />
 
       <ConfirmDialog
-        open={showArchiveConfirm && failure !== "denied"}
+        open={!!archiveTargets && failure !== "denied"}
         variant="warning"
         title={t("project.batch.archive.title", {
-          count: selectedProjectList.length,
+          count: archiveTargets?.length ?? 0,
         })}
         description={t("project.batch.archive.description")}
         okText={t("common.archive")}
         failureTitle={t("project.batch.archive.error")}
         onOk={handleBatchArchive}
-        onCancel={() => setShowArchiveConfirm(false)}
+        onCancel={() => setArchiveTargets(undefined)}
       >
         <ProjectListPreview
-          projects={selectedProjectList}
+          projects={archiveTargets ?? []}
           iconColor="text-success"
         />
       </ConfirmDialog>

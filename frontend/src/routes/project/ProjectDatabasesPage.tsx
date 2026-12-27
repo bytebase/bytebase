@@ -28,6 +28,7 @@ import {
 import { transferDatabasesToProject } from "@/components/database/transferDatabases";
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { InstanceLabel } from "@/components/InstanceLabel";
+import { loadedSelection } from "@/components/loadedSelection";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageLayout,
@@ -293,6 +294,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
   // Selection state
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [visibleDatabases, setVisibleDatabases] = useState<Database[]>([]);
+  const pageSelection = loadedSelection(visibleDatabases, selectedNames);
   const syncingInstanceId = useMemo(() => {
     const { syncingInstance } = currentRoute.query;
     return typeof syncingInstance === "string" && syncingInstance
@@ -886,17 +888,8 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               }
         }
         onChangeDatabase={isDefault ? undefined : handleChangeDatabase}
-        allSelected={
-          visibleDatabases.length > 0 &&
-          visibleDatabases.every((d) => selectedNames.has(d.name))
-        }
-        onToggleSelectAll={() => {
-          const allOnPage =
-            visibleDatabases.length > 0 &&
-            visibleDatabases.every((d) => selectedNames.has(d.name));
-          if (allOnPage) setSelectedNames(new Set());
-          else setSelectedNames(new Set(visibleDatabases.map((d) => d.name)));
-        }}
+        pageSelection={pageSelection}
+        onToggleSelectAll={() => setSelectedNames(pageSelection.toggle())}
       />
 
       {/* Modals (portaled, position-independent) */}

@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentBadge } from "@/components/EnvironmentLabel";
 import { LabelsDisplay } from "@/components/LabelsDisplay";
+import { loadedSelection } from "@/components/loadedSelection";
 import { ProjectLabel } from "@/components/ProjectLabel";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
@@ -67,9 +68,6 @@ interface DatabaseTableViewProps {
   selectOnRowClick?: boolean;
   selectionColumnIntroTarget?: string;
 }
-
-const isAllSelected = (databases: Database[], selected?: Set<string>) =>
-  databases.length > 0 && databases.every((db) => selected?.has(db.name));
 
 interface DatabaseColumn {
   key: string;
@@ -172,8 +170,6 @@ export function DatabaseTableView({
   selectedNamesRef.current = selectedNames;
   const onSelectedNamesChangeRef = useRef(onSelectedNamesChange);
   onSelectedNamesChangeRef.current = onSelectedNamesChange;
-  const databasesRef = useRef(databases);
-  databasesRef.current = databases;
 
   const toggleSelection = useCallback((name: string) => {
     const current = selectedNamesRef.current;
@@ -185,21 +181,14 @@ export function DatabaseTableView({
     cb(next);
   }, []);
 
-  const toggleSelectAll = useCallback(() => {
-    const current = selectedNamesRef.current;
-    const cb = onSelectedNamesChangeRef.current;
-    const dbs = databasesRef.current;
-    if (!current || !cb) return;
-    if (isAllSelected(dbs, current)) {
-      cb(new Set());
-    } else {
-      cb(new Set(dbs.map((db) => db.name)));
-    }
-  }, []);
-
-  const allSelected = isAllSelected(databases, selectedNames);
-  const someSelected =
-    !allSelected && databases.some((db) => selectedNames?.has(db.name));
+  const selection =
+    selectedNames && onSelectedNamesChange
+      ? loadedSelection(databases, selectedNames)
+      : undefined;
+  const toggleSelectAll = () => {
+    if (selection && !selection.disabled)
+      onSelectedNamesChange?.(selection.toggle());
+  };
 
   const selectRowClick = useCallback(
     (db: Database) => toggleSelection(db.name),
@@ -373,16 +362,21 @@ export function DatabaseTableView({
         </colgroup>
         <TableHeader>
           <TableRow className="bg-control-bg">
-            {showSelection && (
+            {selection && (
               <TableHead
-                className="cursor-pointer"
+                className={cn(!selection.disabled && "cursor-pointer")}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleSelectAll();
                 }}
               >
                 <Checkbox
-                  checked={someSelected ? "indeterminate" : allSelected}
+                  data-list-selection=""
+                  aria-label={t("list.select-loaded", {
+                    n: selection.eligibleCount,
+                  })}
+                  disabled={selection.disabled}
+                  checked={selection.checked}
                   onCheckedChange={toggleSelectAll}
                   onClick={(e) => e.stopPropagation()}
                 />
@@ -504,6 +498,7 @@ const DatabaseRowView = memo(function DatabaseRowView({
         >
           <TableCellContent>
             <Checkbox
+              aria-label={database.name}
               checked={selected}
               onCheckedChange={() => onToggleSelection(database.name)}
               onClick={(e) => e.stopPropagation()}

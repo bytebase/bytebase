@@ -1450,16 +1450,27 @@ A resource table is composed in this order:
 
 ### Selection And Row Actions
 
+- Sortable headers use a native button inside the column header. Tab reaches
+  the button; Enter, Space, and click change the same query. Set `aria-sort`
+  on the active header only. Keep resize handles outside the button.
 - Use the shared `Checkbox` for row and select-all controls. Name each row
   checkbox with its target. Keep checkbox clicks separate from row navigation.
   The header and bulk action bar MUST reflect the same [mixed selection
   state](#choice-controls) when they control the same set of rows.
 - Select-all semantics MUST be explicit: visible page, loaded rows, or entire
   filtered result. Do not imply selection beyond what the API can act on.
-- Use the shared selection action bar for bulk operations.
+- For load-more lists, name both select-all controls with the number of
+  eligible loaded rows. Loading the next page never selects its rows.
+- The shared selection action bar shows the selected total. If selection
+  survives filtering, show how many selected rows are outside the results;
+  otherwise show the eligible loaded count. Hidden rows must not check the
+  header. Preserve the list's existing selection retention policy.
 - Keep the most frequent safe row action visible when space permits. Put
   secondary and destructive actions in the shared dropdown menu.
-- Destructive bulk actions require confirmation and state the affected count.
+- Destructive bulk actions require confirmation. Use the same eligible targets
+  for the count, preview, and request, including hidden selections. Cancel
+  preserves the query and selection. Identify partial failures and retry only
+  the failed targets.
 - On narrow screens, actions MAY move into overflow, but selection state and the
   primary action must remain discoverable.
 

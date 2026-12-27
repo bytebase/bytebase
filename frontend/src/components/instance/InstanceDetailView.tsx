@@ -33,6 +33,7 @@ import {
   InstanceSyncButton,
   useInstanceFormContext,
 } from "@/components/instance";
+import { loadedSelection } from "@/components/loadedSelection";
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -123,6 +124,7 @@ export function InstanceDetailView({
   // Selection / batch operations
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
   const [visibleDatabases, setVisibleDatabases] = useState<Database[]>([]);
+  const pageSelection = loadedSelection(visibleDatabases, selectedNames);
   const [refreshToken, setRefreshToken] = useState(0);
   const autoRefreshCountRef = useRef(0);
   const [syncing, setSyncing] = useState(false);
@@ -772,20 +774,8 @@ export function InstanceDetailView({
               onTransferProject={
                 isProjectOwned ? undefined : () => setShowTransferDrawer(true)
               }
-              allSelected={
-                visibleDatabases.length > 0 &&
-                visibleDatabases.every((d) => selectedNames.has(d.name))
-              }
-              onToggleSelectAll={() => {
-                const allOnPage =
-                  visibleDatabases.length > 0 &&
-                  visibleDatabases.every((d) => selectedNames.has(d.name));
-                if (allOnPage) setSelectedNames(new Set());
-                else
-                  setSelectedNames(
-                    new Set(visibleDatabases.map((d) => d.name))
-                  );
-              }}
+              pageSelection={pageSelection}
+              onToggleSelectAll={() => setSelectedNames(pageSelection.toggle())}
             />
           </div>
         </TabsPanel>

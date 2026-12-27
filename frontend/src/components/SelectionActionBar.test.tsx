@@ -2,6 +2,7 @@ import { Archive, Trash2 } from "lucide-react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { loadedSelection } from "./loadedSelection";
 import { SelectionActionBar } from "./SelectionActionBar";
 
 (
@@ -58,6 +59,27 @@ describe("SelectionActionBar", () => {
     });
     expect(document.body.textContent ?? "").not.toContain("0 selected");
     expect(document.body.querySelector("[role='toolbar']")).toBeNull();
+  });
+
+  test("announces hidden targets even when no loaded row can be selected", async () => {
+    const onToggleSelectAll = vi.fn();
+    await act(async () => {
+      root.render(
+        <SelectionActionBar
+          count={1}
+          label="1 selected"
+          pageSelection={loadedSelection([], new Set(["outside"]))}
+          onToggleSelectAll={onToggleSelectAll}
+        />
+      );
+    });
+    const checkbox = document.body.querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(checkbox).toHaveAccessibleName("list.select-loaded");
+    expect(checkbox).toHaveAttribute("aria-checked", "false");
+    expect(checkbox).toHaveAttribute("aria-disabled", "true");
+    expect(document.body.querySelector('[role="status"]')).toHaveTextContent("list.outside-results");
+    checkbox.click();
+    expect(onToggleSelectAll).not.toHaveBeenCalled();
   });
 
   test("can render at 0 selected when forced visible", async () => {
