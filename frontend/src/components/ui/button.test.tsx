@@ -3,6 +3,18 @@ import { buttonVariants } from "./button";
 
 describe("buttonVariants", () => {
   test.each([
+    ["xs", 14, "gap-1.5"],
+    ["sm", 16, "gap-1.5"],
+    ["default", 16, "gap-1.5"],
+    ["md", 16, "gap-1.5"],
+    ["lg", 20, "gap-2"],
+  ] as const)("sets the %s command icon size and gap", (size, pixels, gap) => {
+    expect(buttonVariants({ size }).split(" ")).toEqual(
+      expect.arrayContaining(["bb-button", `[--button-icon-size:${pixels}px]`, gap])
+    );
+  });
+
+  test.each([
     ["default", "ghost", "bg-transparent"],
     ["default", "secondary", "bg-transparent"],
     ["default", "outline", "bg-transparent"],

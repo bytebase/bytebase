@@ -767,7 +767,7 @@ export function ProjectsPage() {
             disabled={!canCreate}
             onClick={() => setShowCreateDrawer(true)}
           >
-            <Plus className="h-4 w-4 mr-1" />
+            <Plus />
             {t("common.create")}
           </Button>
         </PermissionGuard>

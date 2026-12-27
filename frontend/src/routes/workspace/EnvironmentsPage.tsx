@@ -1620,7 +1620,7 @@ export function EnvironmentsPage() {
                 disabled={!canEdit || deleteBusy || reloadRequired}
                 onClick={() => setShowCreate(true)}
               >
-                <Plus className="h-4 w-4 mr-1" />
+                <Plus />
                 {t("common.create")}
               </Button>
             </div>

@@ -1214,7 +1214,7 @@ function SelectTargetDatabasesView({
                     className="mt-2"
                     onClick={() => setShowSelectPanel(true)}
                   >
-                    <Plus className="w-4 h-auto mr-1" />
+                    <Plus />
                     {t("common.select")}
                   </Button>
                 </div>

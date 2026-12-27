@@ -732,7 +732,7 @@ export function ProjectDatabasesPage({ projectId }: { projectId: string }) {
               }
               onClick={handleCreateDatabaseAction}
             >
-              <Plus className="size-4 mr-1" />
+              <Plus />
               {hasVisibleDatabase
                 ? t("common.create")
                 : emptyProjectHasInstance

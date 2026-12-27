@@ -113,7 +113,7 @@ export function ProjectWebhooksPage({ projectId }: { projectId: string }) {
       <ProjectPageToolbar align="end">
         <PermissionGuard permissions={["bb.projects.update"]} project={project}>
           <Button disabled={!allowEdit} onClick={handleAdd}>
-            <Plus className="size-4 mr-1" />
+            <Plus />
             {t("common.create")}
           </Button>
         </PermissionGuard>

@@ -458,7 +458,7 @@ export function ReviewCreation({
               <div className="py-12 border rounded-sm flex flex-col items-center gap-y-4 text-control-light">
                 <p>{t("common.no-data")}</p>
                 <Button onClick={openRuleSelectPanel}>
-                  <Plus className="size-4 mr-1" />
+                  <Plus />
                   {t("sql-review.add-rules")}
                 </Button>
               </div>

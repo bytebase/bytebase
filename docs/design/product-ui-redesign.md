@@ -345,6 +345,13 @@ draft. Update saves the draft. Use an outlined [IconButton](../../frontend/src/c
 beside the fields and a solid [Button](../../frontend/src/components/ui/button.tsx) for Update.
 The plus matches the fields' height without competing with Update. Keep Cancel quiet.
 
+**An icon identifies the action, not its priority.** Reuse the same leading icon for
+the same page command across workspace and project views. For example, use Plus for
+creation and granting access, Download for Export and Pencil for Edit. Setup,
+navigation steps and confirmations stay text-only. Follow the
+[page command mapping](../agents/frontend-ux.md#buttons-and-icon-buttons).
+The button sets the icon size and label gap; a feature badge takes the icon's place.
+
 While saving, show progress in the space reserved for Update. Keep the footer in place and
 prevent a second submission. On failure, keep the draft and make it possible to try again.
 

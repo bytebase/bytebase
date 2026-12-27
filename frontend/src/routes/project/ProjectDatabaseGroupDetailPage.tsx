@@ -1,4 +1,4 @@
-import { Edit, EllipsisVertical } from "lucide-react";
+import { EllipsisVertical, Pencil } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
@@ -170,7 +170,7 @@ export function ProjectDatabaseGroupDetailPage({
             project={project}
           >
             <Button disabled={!canUpdate} onClick={() => setEditing(true)}>
-              <Edit className="size-4 mr-1" />
+              <Pencil />
               {t("common.configure")}
             </Button>
           </PermissionGuard>
