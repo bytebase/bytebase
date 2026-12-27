@@ -996,6 +996,7 @@ export type PolicySlice = {
 // pre-fetches the owning project into the app store so downstream code can
 // read it synchronously.
 export type ListIssueParams = {
+  report?: ErrorReport;
   find: IssueFilter;
   pageSize?: number;
   pageToken?: string;

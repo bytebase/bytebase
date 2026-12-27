@@ -8,7 +8,7 @@ import {
   RefreshCw,
   SquareStack,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router, useCurrentRoute } from "@/app/router";
 import { useListScrollRestorationLoadMore } from "@/app/router/NavigationScrollRestoration";
@@ -16,11 +16,11 @@ import {
   AdvancedSearch,
   getValueFromScopes,
   type ScopeOption,
-  type SearchParams,
 } from "@/components/AdvancedSearch";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
 import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
+import { ListEmpty, ListReadError } from "@/components/ListFeedback";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageContent,
@@ -32,7 +32,7 @@ import {
   SelectionActionBar,
 } from "@/components/SelectionActionBar";
 import { SubscriptionLoadError } from "@/components/SubscriptionLoadError";
-import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,23 +62,20 @@ import {
   WorkspacePageToolbar,
 } from "@/components/WorkspacePageLayout";
 import { useColumnWidths } from "@/hooks/useColumnWidths";
-import { PagedTableFooter } from "@/hooks/usePagedData";
 import {
-  getPageSizeOptions,
-  useSessionPageSize,
-} from "@/hooks/useSessionPageSize";
-import {
-  createAdvancedSearchParser,
-  serializeAdvancedSearch,
-  useURLSearchParam,
-} from "@/hooks/useURLSearchParam";
+  PagedTableFooter,
+  type PageRequest,
+  usePagedData,
+} from "@/hooks/usePagedData";
+import { useResourceListQuery } from "@/hooks/useResourceListQuery";
+import { createAdvancedSearchParser } from "@/hooks/useURLSearchParam";
 import {
   CREATE_INSTANCE_PRODUCT_INTRO,
   useProductIntro,
 } from "@/lib/productIntro";
 import {
-  defaultActiveStateSearchParams,
   getResourceStateFilter,
+  reconcileResourceState,
 } from "@/lib/resourceStateFilter";
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
@@ -256,16 +253,16 @@ export function InstanceDashboard({
   const { t } = useTranslation();
   const route = useCurrentRoute();
 
-  const defaultSearchParams = useMemo<SearchParams>(
-    () => defaultActiveStateSearchParams(route.query.state),
-    [route.query.state]
-  );
-  const [searchParams, setSearchParams] = useURLSearchParam<SearchParams>({
-    param: "q",
-    parse: parseInstanceSearch,
-    serialize: serializeAdvancedSearch,
-    defaultValue: defaultSearchParams,
-  });
+  const {
+    searchParams,
+    setSearchParams,
+    sortKey,
+    sortOrder,
+    orderBy,
+    toggleSort,
+    onClear,
+    ...cache
+  } = useResourceListQuery("instances", parseInstanceSearch, parent);
 
   // Scope options
   const canUndelete = hasInstancePermission(project, "bb.instances.undelete");
@@ -395,39 +392,7 @@ export function InstanceDashboard({
   const quotaExhausted =
     !subscriptionUnavailable && totalInstanceCount >= instanceCountLimit;
 
-  // Data fetching
-  const [instances, setInstances] = useState<Instance[]>([]);
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
-  const [failedRequest, setFailedRequest] = useState<"refresh" | "more">();
-  const nextPageTokenRef = useRef("");
-  const [hasMore, setHasMore] = useState(false);
-  const [isFetchingMore, setIsFetchingMore] = useState(false);
-  const [pageSize, setPageSize] = useSessionPageSize("bb.instance-table");
-  const fetchIdRef = useRef(0);
-  const previousParentRef = useRef(parent);
-
-  // Sort state
-  const [sortKey, setSortKey] = useState<string | null>(null);
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
-
-  const orderBy = sortKey ? `${sortKey} ${sortOrder}` : "";
-
-  const toggleSort = useCallback(
-    (key: string) => {
-      if (sortKey === key) {
-        if (sortOrder === "asc") setSortOrder("desc");
-        else {
-          setSortKey(null);
-          setSortOrder("asc");
-        }
-      } else {
-        setSortKey(key);
-        setSortOrder("asc");
-      }
-    },
-    [sortKey, sortOrder]
-  );
 
   const filter: InstanceFilter = useMemo(
     () => ({
@@ -451,101 +416,45 @@ export function InstanceDashboard({
   );
 
   const fetchInstances = useCallback(
-    async (isRefresh: boolean) => {
-      const currentFetchId = ++fetchIdRef.current;
-      setFailedRequest(undefined);
-
-      if (isRefresh) {
-        setLoading(true);
-      } else {
-        setIsFetchingMore(true);
-      }
-
-      try {
-        const token = isRefresh ? "" : nextPageTokenRef.current;
-        const result = await useAppStore.getState().fetchInstanceList({
+    async ({ pageSize, pageToken }: PageRequest) => {
+      const { instances, nextPageToken } = await useAppStore
+        .getState()
+        .fetchInstanceList({
           report: { byCaller: true },
           parent,
-          pageToken: token,
+          pageToken,
           pageSize,
           filter,
           orderBy,
         });
-
-        if (currentFetchId !== fetchIdRef.current) return;
-
-        if (isRefresh) {
-          setInstances(result.instances);
-          setSelectedNames((selected) => {
-            if (!selected.size) return selected;
-            const visible = new Set(result.instances.map((item) => item.name));
-            return new Set([...selected].filter((name) => visible.has(name)));
-          });
-        } else {
-          setInstances((prev) => [...prev, ...result.instances]);
-        }
-        nextPageTokenRef.current = result.nextPageToken ?? "";
-        setHasMore(Boolean(result.nextPageToken));
-      } catch (e) {
-        if (
-          currentFetchId !== fetchIdRef.current ||
-          (e instanceof Error && e.name === "AbortError")
-        )
-          return;
-        if (isRefresh) {
-          setInstances([]);
-          setSelectedNames(new Set());
-          nextPageTokenRef.current = "";
-          setHasMore(false);
-        }
-        setFailedRequest(isRefresh ? "refresh" : "more");
-      } finally {
-        if (currentFetchId === fetchIdRef.current) {
-          setLoading(false);
-          setIsFetchingMore(false);
-        }
-      }
+      return { list: instances, nextPageToken };
     },
-    [parent, pageSize, filter, orderBy]
+    [parent, filter, orderBy]
   );
-
-  // Fetch on mount + re-fetch on filter/sort/pageSize changes
-  useEffect(() => {
-    if (previousParentRef.current !== parent) {
-      previousParentRef.current = parent;
-      setInstances([]);
-      nextPageTokenRef.current = "";
-      setHasMore(false);
-      setIsFetchingMore(false);
-      setSelectedNames(new Set());
-    }
-    fetchInstances(true);
-  }, [fetchInstances, parent]);
-
-  const loadMore = useCallback(() => {
-    if (
-      nextPageTokenRef.current &&
-      !loading &&
-      !isFetchingMore &&
-      !failedRequest
-    ) {
-      fetchInstances(false);
-    }
-  }, [loading, isFetchingMore, failedRequest, fetchInstances]);
-  useListScrollRestorationLoadMore({
-    dataList: instances,
-    hasMore: hasMore && !failedRequest,
-    isFetchingMore,
-    isLoading: loading,
-    loadMore,
+  const paged = usePagedData<Instance>({
+    sessionKey: "bb.instance-table",
+    ...cache,
+    fetchList: fetchInstances,
   });
+  useListScrollRestorationLoadMore(paged);
+  const { dataList: instances, refresh, failure } = paged;
+
+  useEffect(() => {
+    if (paged.isLoading) return;
+    setSelectedNames((selected) => {
+      if (!selected.size) return selected;
+      const visible = new Set(instances.map((item) => item.name));
+      const next = new Set([...selected].filter((name) => visible.has(name)));
+      return next.size === selected.size ? selected : next;
+    });
+  }, [instances, paged.isLoading]);
 
   const selectedInstanceList = useMemo(() => {
     if (selectedNames.size === 0) return [];
-    return Array.from(selectedNames)
-      .filter((name) => isValidInstanceName(name))
-      .map((name) => useAppStore.getState().getInstanceByName(name));
-  }, [selectedNames]);
+    return instances.filter(
+      ({ name }) => selectedNames.has(name) && isValidInstanceName(name)
+    );
+  }, [instances, selectedNames]);
 
   const toggleSelection = useCallback((name: string) => {
     setSelectedNames((prev) => {
@@ -569,17 +478,22 @@ export function InstanceDashboard({
   const [showAssignLicenseSheet, setShowAssignLicenseSheet] = useState(false);
   const [assignLicenseNames, setAssignLicenseNames] = useState<string[]>([]);
 
+  useEffect(() => {
+    if (failure !== "denied") return;
+    setShowEditEnvDrawer(false);
+    setShowAssignLicenseSheet(false);
+    setAssignLicenseNames([]);
+  }, [failure]);
+
   const handleSync = useCallback(
     async (enableFullSync: boolean) => {
       setSyncing(true);
       try {
-        await useAppStore
-          .getState()
-          .batchSyncInstances(
-            Array.from(selectedNames),
-            enableFullSync,
-            parent
-          );
+        await useAppStore.getState().batchSyncInstances(
+          selectedInstanceList.map((item) => item.name),
+          enableFullSync,
+          parent
+        );
         pushNotification({
           module: "bytebase",
           style: "INFO",
@@ -589,13 +503,13 @@ export function InstanceDashboard({
         setSyncing(false);
       }
     },
-    [parent, selectedNames, t]
+    [parent, selectedInstanceList, t]
   );
 
   const handleEnvironmentUpdate = useCallback(
     async (environment: string) => {
       try {
-        await useAppStore.getState().batchUpdateInstances(
+        const updated = await useAppStore.getState().batchUpdateInstances(
           selectedInstanceList.map((instance) =>
             create(UpdateInstanceRequestSchema, {
               instance: { ...instance, environment },
@@ -604,8 +518,17 @@ export function InstanceDashboard({
           ),
           parent
         );
-        // Re-fetch the full list to get fresh data
-        fetchInstances(true);
+        const changed = new Map(updated.map((item) => [item.name, item]));
+        void refresh({
+          reconcile: (rows) =>
+            rows
+              .map((row) => changed.get(row.name) ?? row)
+              .filter(
+                (row) =>
+                  !selectedEnvironment ||
+                  row.environment === selectedEnvironment
+              ),
+        });
         pushNotification({
           module: "bytebase",
           style: "SUCCESS",
@@ -620,13 +543,20 @@ export function InstanceDashboard({
         });
       }
     },
-    [parent, selectedInstanceList, t, fetchInstances]
+    [parent, selectedInstanceList, t, refresh, selectedEnvironment]
   );
 
-  const handleRowAction = useCallback(() => {
-    fetchInstances(true);
-    setSelectedNames(new Set());
-  }, [fetchInstances]);
+  const handleRowAction = (instance: Instance, state?: State) => {
+    void refresh({
+      reconcile: (rows) =>
+        reconcileResourceState(
+          rows,
+          new Set([instance.name]),
+          selectedState,
+          state
+        ),
+    });
+  };
 
   const handleAssignLicense = useCallback(
     (names: string[]) => {
@@ -697,7 +627,6 @@ export function InstanceDashboard({
     instances.length > 0 && selectedNames.size === instances.length;
   const someSelected =
     selectedNames.size > 0 && selectedNames.size < instances.length;
-  const pageSizeOptions = getPageSizeOptions();
 
   const columns: InstanceColumn[] = [
     {
@@ -838,9 +767,9 @@ export function InstanceDashboard({
             instance={instance}
             project={project}
             compact
-            onArchived={handleRowAction}
-            onDeleted={handleRowAction}
-            onRestored={handleRowAction}
+            onArchived={() => handleRowAction(instance, State.DELETED)}
+            onDeleted={() => handleRowAction(instance)}
+            onRestored={() => handleRowAction(instance, State.ACTIVE)}
           />
         </div>
       ),
@@ -854,22 +783,12 @@ export function InstanceDashboard({
     layout === "project" ? ProjectPageContent : WorkspacePageContent;
   const PageFooter =
     layout === "project" ? ProjectPageFooter : WorkspacePageFooter;
-  const retry = failedRequest && (
-    <Alert
-      variant="error"
-      className="text-left"
-      actions={
-        <AlertActions>
-          <AlertRetryButton
-            onClick={() => void fetchInstances(failedRequest === "refresh")}
-          >
-            {t("common.retry")}
-          </AlertRetryButton>
-        </AlertActions>
-      }
-    >
-      {t("instance.load-failed")}
-    </Alert>
+  const error = failure && (
+    <ListReadError
+      failure={failure}
+      initialMessage={t("instance.load-failed")}
+      onRetry={paged.retry}
+    />
   );
 
   return (
@@ -911,6 +830,7 @@ export function InstanceDashboard({
         </PermissionGuard>
       </PageToolbar>
 
+      {failure === "refresh" && error}
       <PageContent className="@container overflow-x-auto border rounded-sm">
         <Table className="table-fixed" style={{ minWidth: `${totalWidth}px` }}>
           <colgroup>
@@ -952,13 +872,18 @@ export function InstanceDashboard({
                 className="px-0 py-8"
                 contentClassName="sticky left-0 min-h-0 max-w-[100cqi] gap-2 px-4"
               >
-                {retry ?? (
+                {paged.isLoading ? (
                   <span role="status" className="flex items-center gap-2">
-                    {loading && (
-                      <span className="animate-spin size-4 rounded-full border-2 border-accent border-t-transparent" />
-                    )}
-                    {loading ? t("common.loading") : t("common.no-data")}
+                    <span className="animate-spin size-4 rounded-full border-2 border-accent border-t-transparent" />
+                    {t("common.loading")}
                   </span>
+                ) : (
+                  (error ?? (
+                    <ListEmpty
+                      message={t("list.no-instances")}
+                      onClear={onClear}
+                    />
+                  ))
                 )}
               </TableEmptyView>
             ) : (
@@ -994,15 +919,15 @@ export function InstanceDashboard({
         </Table>
       </PageContent>
 
-      {failedRequest === "more" && instances.length > 0 && retry}
+      {failure === "append" && instances.length > 0 && error}
       <PageFooter nested={false}>
         <PagedTableFooter
-          pageSize={pageSize}
-          pageSizeOptions={pageSizeOptions}
-          onPageSizeChange={setPageSize}
-          hasMore={hasMore && !failedRequest}
-          isFetchingMore={isFetchingMore}
-          onLoadMore={loadMore}
+          pageSize={paged.pageSize}
+          pageSizeOptions={paged.pageSizeOptions}
+          onPageSizeChange={paged.onPageSizeChange}
+          hasMore={paged.hasMore && !failure}
+          isFetchingMore={paged.isFetchingMore}
+          onLoadMore={paged.loadMore}
         />
       </PageFooter>
 
@@ -1066,16 +991,16 @@ export function InstanceDashboard({
 
       {/* Modals (portaled, position-independent) */}
       <EditEnvironmentSheet
-        open={showEditEnvDrawer}
+        open={showEditEnvDrawer && failure !== "denied"}
         onClose={() => setShowEditEnvDrawer(false)}
         onUpdate={handleEnvironmentUpdate}
       />
       {layout === "workspace" && hasSplitInstanceLicense && (
         <InstanceAssignmentSheet
-          open={showAssignLicenseSheet}
+          open={showAssignLicenseSheet && failure !== "denied"}
           selectedInstanceList={assignLicenseNames}
           onOpenChange={setShowAssignLicenseSheet}
-          onUpdated={handleRowAction}
+          onUpdated={() => void refresh()}
         />
       )}
     </>

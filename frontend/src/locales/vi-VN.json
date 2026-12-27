@@ -2907,6 +2907,15 @@
       "yours": "Liên kết nhanh của bạn"
     }
   },
+  "list": {
+    "append-failed": "Không thể tải thêm kết quả.",
+    "issues-failed": "Không thể tải danh sách issue.",
+    "no-approvals": "Không có yêu cầu nào đang chờ bạn phê duyệt.",
+    "no-instances": "Không tìm thấy instance nào.",
+    "no-issues": "Không tìm thấy issue nào.",
+    "no-matches": "Không có kết quả phù hợp với bộ lọc.",
+    "refresh-failed": "Không thể làm mới kết quả. Đang hiển thị kết quả đã tải trước đó."
+  },
   "masking": {
     "algorithms": {
       "full-mask": "Che giấu toàn bộ",

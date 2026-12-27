@@ -15,6 +15,7 @@ import {
 import { HighlightLabelText } from "@/components/HighlightLabelText";
 import { IssueRisk } from "@/components/IssueRisk";
 import { IssueSummary } from "@/components/IssueSummary";
+import { ListEmpty, ListReadError } from "@/components/ListFeedback";
 import { RouterLink } from "@/components/RouterLink";
 import { SelectionActionBar } from "@/components/SelectionActionBar";
 import { TimeRangePicker } from "@/components/TimeRangePicker";
@@ -42,6 +43,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentUser } from "@/hooks/useAppState";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import type { ListFailure } from "@/hooks/usePagedData";
 import { invalidateProjectPlansPagedDataCacheForIssues } from "@/lib/projectPagedDataCache";
 import { displayRoleTitleFromList } from "@/lib/role";
 import { cn } from "@/lib/utils";
@@ -320,6 +322,9 @@ export function PresetButtons({
 export function IssueListPanel({
   params,
   onParamsChange,
+  onClear,
+  failure,
+  onRetry,
   isLoading,
   issues,
   selectedNames,
@@ -329,6 +334,9 @@ export function IssueListPanel({
 }: {
   params: SearchParams;
   onParamsChange: (params: SearchParams) => void;
+  onClear?: () => void;
+  failure?: ListFailure;
+  onRetry: () => void;
   isLoading: boolean;
   issues: Issue[];
   selectedNames: Set<string>;
@@ -337,18 +345,40 @@ export function IssueListPanel({
   showProject?: boolean;
 }) {
   const { t } = useTranslation();
+  const error = failure && (
+    <div className="p-4">
+      <ListReadError
+        failure={failure}
+        initialMessage={t("list.issues-failed")}
+        onRetry={onRetry}
+      />
+    </div>
+  );
 
   return (
     <div className="overflow-hidden rounded-sm border border-block-border">
       <PresetButtons params={params} onParamsChange={onParamsChange} />
-      {isLoading ? (
+      {failure === "refresh" && error}
+      {isLoading && !issues.length ? (
         <div className="flex justify-center py-8 text-control-light">
-          <Loader2 className="size-5 animate-spin" />
+          <Loader2
+            aria-label={t("common.loading")}
+            className="size-5 animate-spin"
+          />
         </div>
       ) : issues.length === 0 ? (
-        <div className="flex justify-center py-8 text-control-light">
-          {t("common.no-data")}
-        </div>
+        (error ?? (
+          <div className="px-4 py-8">
+            <ListEmpty
+              message={
+                params.scopes.some((s) => s.id === "approval")
+                  ? t("list.no-approvals")
+                  : t("list.no-issues")
+              }
+              onClear={onClear}
+            />
+          </div>
+        ))
       ) : (
         issues.map((issue) => (
           <IssueListItem
@@ -362,6 +392,7 @@ export function IssueListPanel({
           />
         ))
       )}
+      {issues.length > 0 && failure === "append" && error}
     </div>
   );
 }

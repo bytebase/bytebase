@@ -2907,6 +2907,15 @@
       "yours": "Tus enlaces rápidos"
     }
   },
+  "list": {
+    "append-failed": "No se pudieron cargar más resultados.",
+    "issues-failed": "No se pudieron cargar las incidencias.",
+    "no-approvals": "No hay incidencias pendientes de tu aprobación.",
+    "no-instances": "No se encontraron instancias.",
+    "no-issues": "No se encontraron incidencias.",
+    "no-matches": "Ningún resultado coincide con tus filtros.",
+    "refresh-failed": "No se pudieron actualizar los resultados. Se muestran los resultados anteriores."
+  },
   "masking": {
     "algorithms": {
       "full-mask": "Enmascaramiento completo",

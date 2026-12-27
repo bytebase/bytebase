@@ -67,15 +67,16 @@ export function MyIssuesPage() {
     param: "order",
     defaultValue: "",
   });
-  const viewCacheKey = useMemo(
-    () =>
-      JSON.stringify([
-        "my-issues",
-        serializeSearchParams(searchParams),
-        orderBy,
-      ]),
-    [orderBy, searchParams]
-  );
+  const search = serializeSearchParams(searchParams);
+  const viewCacheKey = JSON.stringify([
+    "my-issues",
+    me?.workspace,
+    me?.email,
+    search,
+    orderBy,
+  ]);
+  const filtered =
+    search !== "" && search !== serializeSearchParams(defaultSearchParams);
 
   // Issue filter
   const issueFilter = useMemo(() => {
@@ -89,6 +90,7 @@ export function MyIssuesPage() {
       const { nextPageToken, issues } = await useAppStore
         .getState()
         .listIssues({
+          report: { byCaller: true },
           find: issueFilter,
           pageSize: params.pageSize,
           pageToken: params.pageToken,
@@ -179,6 +181,11 @@ export function MyIssuesPage() {
         <IssueListPanel
           params={searchParams}
           onParamsChange={setSearchParams}
+          onClear={
+            filtered ? () => setSearchParams(defaultSearchParams) : undefined
+          }
+          failure={paged.failure}
+          onRetry={paged.retry}
           isLoading={paged.isLoading}
           issues={paged.dataList}
           selectedNames={selectedNames}
@@ -192,7 +199,7 @@ export function MyIssuesPage() {
               pageSize={paged.pageSize}
               pageSizeOptions={paged.pageSizeOptions}
               onPageSizeChange={paged.onPageSizeChange}
-              hasMore={paged.hasMore}
+              hasMore={paged.hasMore && !paged.failure}
               isFetchingMore={paged.isFetchingMore}
               onLoadMore={paged.loadMore}
             />

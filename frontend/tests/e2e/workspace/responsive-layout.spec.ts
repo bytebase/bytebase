@@ -32,7 +32,7 @@ for (const width of [390, 1440]) {
       await page.goto(`${env.baseURL}/projects`);
       await page.getByRole("textbox").fill("unmatched-layout-filter");
       await page.keyboard.press("Escape");
-      const empty = page.getByText("No data", { exact: true });
+      const empty = page.getByText("No results match your filters.", { exact: true });
       await expect(empty).toBeVisible();
       const area = page.locator('[data-slot="workspace-page-content"]');
       const bounds = await area.boundingBox();
@@ -44,6 +44,9 @@ for (const width of [390, 1440]) {
         return left + width / 2;
       });
       expect(Math.abs(center - bounds.x - bounds.width / 2)).toBeLessThan(2);
+      await area.getByRole("button", { name: "Clear filters" }).click();
+      await expect(page.getByRole("textbox")).toHaveValue("");
+      await expect(area.getByText("Layout verification", { exact: true })).toBeVisible();
     });
 
     test("member toolbar keeps all actions in view", async ({ page }) => {

@@ -196,7 +196,7 @@ for (const width of [390, 1440]) {
       await expect(retry).toBeInViewport({ ratio: 1 });
       failed = false;
       await retry.click();
-      const empty = await edges(area.getByText("No data", { exact: true }));
+      const empty = await edges(area.getByText("No instances found.", { exact: true }));
       const frame = await edges(area);
       expect(
         Math.abs(empty.left + empty.right - frame.left - frame.right)

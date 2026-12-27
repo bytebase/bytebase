@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { StrictMode, type MouseEvent, type ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -24,6 +25,7 @@ vi.mock("@/stores/app", () => {
     isLoggedIn: () => true,
     fetchProjectList: mocks.fetchProjectList,
     getProjectByName: mocks.getProjectByName,
+    updateProjectCache: vi.fn(),
     restoreProject: mocks.restoreProject,
     archiveProject: mocks.archiveProject,
     batchDeleteProjects: mocks.batchDeleteProjects,
@@ -54,6 +56,7 @@ vi.mock("@/app/router", () => ({
   useCurrentRoute: () => ({ query: {} }),
 }));
 vi.mock("@/app/router/NavigationScrollRestoration", () => ({
+  useListScrollRestorationKey: () => undefined,
   useListScrollRestorationLoadMore: () => {},
   markListScrollRestorationEntry: () => {},
 }));
@@ -117,7 +120,6 @@ vi.mock("@/components/WorkspacePageLayout", () => {
     WorkspacePageToolbar: Container,
   };
 });
-vi.mock("@/hooks/usePagedData", () => ({ PagedTableFooter: () => null }));
 vi.mock("@/hooks/useSessionPageSize", () => ({
   useSessionPageSize: () => [50, () => {}],
   getPageSizeOptions: () => [50],
@@ -128,7 +130,7 @@ vi.mock("@/hooks/useURLSearchParam", () => {
     legacyStateSearchParams: () => params,
     createAdvancedSearchParser: () => () => params,
     serializeAdvancedSearch: () => "",
-    useURLSearchParam: () => [params, () => {}],
+    useURLSearchParam: ({param}: {param: string}) => [param === "order" ? "" : params, () => {}],
   };
 });
 vi.mock("@/lib/productIntro", () => ({
@@ -144,6 +146,62 @@ vi.mock("@/utils", async (original) => ({
 }));
 
 describe("ProjectsPage", () => {
+  test.each([
+    ["archive", State.ACTIVE, "dialog", mocks.batchDeleteProjects],
+    ["delete", State.DELETED, "alertdialog", mocks.batchPurgeProjects],
+  ] as const)("denied continuation closes pending %s without submitting it", async (action, state, role, save) => {
+    vi.clearAllMocks();
+    mocks.canManage.mockReturnValue(true);
+    const project = { name: "projects/sample", title: "Sample", state };
+    const pending = Promise.withResolvers<never>();
+    mocks.fetchProjectList
+      .mockResolvedValueOnce({ projects: [project], nextPageToken: "next" })
+      .mockReturnValueOnce(pending.promise);
+    mocks.getProjectByName.mockReturnValue(project);
+    const view = render(<ProjectsPage />);
+    try {
+      fireEvent.click(await view.findByRole("button", { name: "common.load-more" }));
+      fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+      fireEvent.click(view.getByRole("button", { name: `common.${action}` }));
+      await view.findByRole(role);
+      await act(async () => pending.reject(new ConnectError("Denied", Code.PermissionDenied)));
+      await waitFor(() => expect(view.queryByRole(role)).toBeNull());
+      expect(view.getByLabelText("Selected projects")).toBeEmptyDOMElement();
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      mocks.canManage.mockReturnValue(false);
+    }
+  });
+
+  test("a failed refresh cannot resurrect an archived project or repeat the write", async () => {
+    vi.clearAllMocks();
+    mocks.canManage.mockReturnValue(true);
+    const archived = { name: "projects/one", title: "One", state: State.ACTIVE };
+    const other = { name: "projects/two", title: "Two", state: State.ACTIVE };
+    mocks.fetchProjectList
+      .mockResolvedValueOnce({ projects: [archived, other] })
+      .mockRejectedValueOnce(new ConnectError("Offline", Code.Unavailable))
+      .mockResolvedValueOnce({ projects: [other] });
+    mocks.archiveProject.mockResolvedValueOnce(undefined);
+    const view = render(<ProjectsPage />);
+    try {
+      const actions = await view.findByRole("group", { name: `Actions for ${archived.name}` });
+      fireEvent.click(within(actions).getByRole("button"));
+      fireEvent.click(await view.findByRole("menuitem", { name: "common.archive" }));
+      fireEvent.click(within(await view.findByRole("dialog")).getByRole("button", {name:"common.archive"}));
+      const retry = await view.findByRole("button", {name:"common.retry"});
+      expect(view.queryByText(archived.name)).toBeNull();
+      expect(view.getByText(other.name)).toBeVisible();
+      fireEvent.click(retry);
+      await waitFor(() => expect(mocks.fetchProjectList).toHaveBeenCalledTimes(3));
+      expect(mocks.archiveProject).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      mocks.canManage.mockReturnValue(false);
+    }
+  });
+
   test("shows the physical sample exception without sample metadata or extra requests", async () => {
     mocks.canManage.mockReturnValue(true);
     const projects = [

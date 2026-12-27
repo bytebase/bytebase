@@ -1,4 +1,5 @@
-import { fireEvent, render } from "@testing-library/react";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -93,6 +94,79 @@ describe("usePagedData", () => {
     document.body.innerHTML = "";
   });
 
+  test("retry appends only the failed page, deduplicating overlap without losing the next token", async () => {
+    const a = { name: "a" };
+    const b = { name: "b" };
+    const fetchList = vi.fn<FetchList>()
+      .mockResolvedValueOnce({ list: [a], nextPageToken: "second" })
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({ list: [a, b], nextPageToken: "third" });
+    const view = renderHook(() => usePagedData({ sessionKey: "test", cacheKey: "issues", fetchList }));
+    await waitFor(() => expect(view.result.current.hasMore).toBe(true));
+    act(() => view.result.current.loadMore());
+    await waitFor(() => expect(view.result.current.failure).toBe("append"));
+    expect(view.result.current.dataList).toEqual([a]);
+    expect(readPagedDataCache("issues:page-size=50")?.nextPageToken).toBe("second");
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(view.result.current.dataList).toEqual([a, b]));
+    expect(view.result.current.failure).toBeUndefined();
+    expect(fetchList.mock.calls.map(([p]) => p.pageToken)).toEqual(["", "second", "second"]);
+    expect(readPagedDataCache("issues:page-size=50")?.nextPageToken).toBe("third");
+    view.unmount();
+  });
+
+  test("refresh preserves rows on a transient failure but drops them and the cached continuation on denial", async () => {
+    const page = { list: [{ name: "a" }], nextPageToken: "next" };
+    const fetchList = vi.fn<FetchList>()
+      .mockResolvedValueOnce(page)
+      .mockRejectedValueOnce(new ConnectError("offline", Code.Unavailable))
+      .mockResolvedValueOnce(page)
+      .mockRejectedValueOnce(new ConnectError("denied", Code.PermissionDenied));
+    const view = renderHook(() => usePagedData({sessionKey: "test", cacheKey: "issues", fetchList}));
+    await waitFor(() => expect(view.result.current.hasMore).toBe(true));
+    await act(() => view.result.current.refresh());
+    expect(view.result.current.failure).toBe("refresh");
+    expect(view.result.current.dataList).toEqual(page.list);
+    await act(async () => { await view.result.current.retry(); });
+    expect(fetchList.mock.calls[2][0].pageToken).toBe("");
+    expect(readPagedDataCache("issues:page-size=50")).toBeDefined();
+    act(() => view.result.current.loadMore());
+    await waitFor(() => expect(view.result.current.failure).toBe("denied"));
+    expect(view.result.current.dataList).toEqual([]);
+    expect(view.result.current.hasMore).toBe(false);
+    expect(readPagedDataCache("issues:page-size=50")).toBeUndefined();
+    view.unmount();
+  });
+
+  test("an uncached query discards old rows, continuation and late results even when its first page fails", async () => {
+    const delayed = Promise.withResolvers<{list: Item[]}>();
+    const previous = vi.fn<FetchList>()
+      .mockResolvedValueOnce({list:[{name:"old"}], nextPageToken:"more"})
+      .mockReturnValueOnce(delayed.promise);
+    const current = vi.fn<FetchList>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({list:[{name:"current"}], nextPageToken:"next"})
+      .mockRejectedValueOnce(new Error("offline"));
+    const view = renderHook((fetchList: FetchList) => usePagedData({sessionKey:"test",fetchList}), { initialProps: previous });
+    await waitFor(() => expect(view.result.current.hasMore).toBe(true));
+    act(() => view.result.current.loadMore());
+    view.rerender(current);
+    expect(view.result.current.dataList).toEqual([]);
+    expect(view.result.current.hasMore).toBe(false);
+    await waitFor(() => expect(view.result.current.failure).toBe("initial"));
+    await act(async () => delayed.resolve({list:[{name:"late"}]}));
+    expect(view.result.current.failure).toBe("initial");
+    expect(view.result.current.dataList).toEqual([]);
+    await act(async () => {await view.result.current.retry();});
+    expect(view.result.current.dataList).toEqual([{name:"current"}]);
+    pageSizeState.value = 100;
+    view.rerender(current);
+    await waitFor(() => expect(view.result.current.failure).toBe("initial"));
+    expect(view.result.current.dataList).toEqual([]);
+    expect(current.mock.calls.map(([p])=>[p.pageSize,p.pageToken])).toEqual([[50,""],[50,""],[100,""]]);
+    view.unmount();
+  });
+
   test("refreshes immediately when the fetch function changes", async () => {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -179,6 +253,7 @@ describe("usePagedData", () => {
       await Promise.resolve();
     });
     expect(resumedFetch).toHaveBeenCalledWith({
+      signal: expect.any(AbortSignal),
       pageSize: 50,
       pageToken: "page-3",
     });
@@ -373,7 +448,7 @@ describe("usePagedData", () => {
       "items/cached-100"
     );
 
-    expect(fetchList).toHaveBeenCalledWith({ pageSize: 100, pageToken: "" });
+    expect(fetchList).toHaveBeenCalledWith({ pageSize: 100, pageToken: "", signal: expect.any(AbortSignal) });
     expect(container.querySelector("[data-state]")?.textContent).toBe(
       "items/current-100"
     );

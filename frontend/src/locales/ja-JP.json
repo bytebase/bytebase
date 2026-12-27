@@ -2907,6 +2907,15 @@
       "yours": "クイックリンク"
     }
   },
+  "list": {
+    "append-failed": "追加の結果を読み込めませんでした。",
+    "issues-failed": "課題を読み込めませんでした。",
+    "no-approvals": "あなたの承認待ちの課題はありません。",
+    "no-instances": "インスタンスが見つかりません。",
+    "no-issues": "課題が見つかりません。",
+    "no-matches": "フィルターに一致する結果はありません。",
+    "refresh-failed": "結果を更新できませんでした。前回の結果を表示しています。"
+  },
   "masking": {
     "algorithms": {
       "full-mask": "完全マスク",

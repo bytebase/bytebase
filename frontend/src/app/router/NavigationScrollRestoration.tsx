@@ -98,7 +98,15 @@ export function markListScrollRestorationEntry(
   listScrollRestorationKeys.add(locationStorageKey(location));
 }
 
+// A route can mount after the layout consumes the mark. Keep the key for
+// that navigation even after scroll restoration has settled.
+const ListRestorationKeyContext = createContext<string | undefined>(undefined);
+
 export function useListScrollRestorationKey(): string | undefined {
+  return useContext(ListRestorationKeyContext);
+}
+
+function useMarkedListKey(): string | undefined {
   const location = useLocation();
   const navigationType = useNavigationType();
   return useMemo(() => {
@@ -436,12 +444,18 @@ type NavigationScrollRestorationProps = {
 export function useListScrollRestorationLoadMore(
   paged: Pick<
     PagedDataResult<unknown>,
-    "hasMore" | "isFetchingMore" | "isLoading" | "dataList" | "loadMore"
+    | "hasMore"
+    | "isFetchingMore"
+    | "isLoading"
+    | "dataList"
+    | "loadMore"
+    | "failure"
   >,
   /** The value of `data-scroll-restoration-id`; omit for the main layout pane. */
   restorationId: string = MAIN_SCROLL_RESTORATION_ID
 ): void {
-  const { hasMore, isFetchingMore, isLoading, dataList, loadMore } = paged;
+  const { isFetchingMore, isLoading, dataList, loadMore } = paged;
+  const hasMore = paged.hasMore && !paged.failure;
   const restoration = useContext(ScrollRestorationContext);
   const id = customTargetId(restorationId);
   // Depend on the primitive: the saved-position record is replaced on every
@@ -494,7 +508,7 @@ export function NavigationScrollRestoration({
   children,
 }: NavigationScrollRestorationProps) {
   const location = useLocation();
-  const listRestorationKey = useListScrollRestorationKey();
+  const listRestorationKey = useMarkedListKey();
   // Lazy state, not `useRef(loadSavedPositions())`: a ref initializer argument
   // is evaluated (storage read + JSON parse) on every render.
   const [savedPositions] = useState(loadSavedPositions);
@@ -702,8 +716,10 @@ export function NavigationScrollRestoration({
   );
 
   return (
-    <ScrollRestorationContext value={requestedRestoration}>
-      {children}
-    </ScrollRestorationContext>
+    <ListRestorationKeyContext value={listRestorationKey}>
+      <ScrollRestorationContext value={requestedRestoration}>
+        {children}
+      </ScrollRestorationContext>
+    </ListRestorationKeyContext>
   );
 }
