@@ -4546,7 +4546,6 @@
             "title": "Gestionar los ajustes del workspace"
           }
         },
-        "show-floor": "Mostrar lo que ninguna política permite",
         "show-refused": "Mostrar {{refused}} no permitidas",
         "tier": {
           "read": "lectura",

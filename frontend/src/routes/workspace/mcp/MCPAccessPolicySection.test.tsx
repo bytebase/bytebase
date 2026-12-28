@@ -193,10 +193,8 @@ const projects = [
 ];
 
 const projectSwitch = (container: HTMLElement) =>
-  [...container.querySelectorAll<HTMLElement>('[role="switch"]')].find(
-    (control) =>
-      container.querySelector(`[id="${control.getAttribute("aria-labelledby")}"]`)
-        ?.textContent === "settings.mcp.policy.projects.allow-all"
+  container.querySelector<HTMLElement>(
+    '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
   );
 
 const saveButton = (container: HTMLElement) =>
@@ -1472,7 +1470,7 @@ describe("MCPAccessPolicySection", () => {
 
       selectCapability(container, MCPSetting_Capability.DISABLED);
       await flush();
-      expect(projectSwitch(container)).toBeUndefined();
+      expect(projectSwitch(container)).toBeNull();
       clickText(container, "settings.mcp.policy.save");
       await flush();
 

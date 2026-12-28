@@ -381,8 +381,9 @@ without an arrow, which read as part of the capabilities.
 
 **D2 — Content: row titles only; what each row covers is in the docs.** Unfolded, the list shows the
 allowed rows. A switch above them, "Show 19 not allowed", adds the rest under each group's allowed
-rows, and what no mode serves at the end; above, it stays put when they appear (Peter Zhu,
-2026-12-28). It keeps its state from view to edit. Each row shows
+rows, and what no mode serves at the end; above, it stays put when they appear, and they fade in (Peter
+Zhu, 2026-12-28). Where every capability is allowed there is no switch, because there is nothing not
+allowed to show (Peter Zhu, 2026-12-28). It keeps its state from view to edit. Each row shows
 its title, and an allowed row its tier tag, nothing else. Under the groups, one link, "What each
 capability covers", opens the MCP docs page at its "What each mode allows" heading
 (`https://docs.bytebase.com/integrations/mcp#what-each-mode-allows`), whose table lists each row's
@@ -692,7 +693,7 @@ under
   beyond what is stored, and why it was chosen anyway, is in D4.
 - Fold lines: "What this policy allows", "{n} of {total} capabilities"; "Projects", "{n} projects",
   "All projects", "No project", or "Only listed projects" for a reader who may not see the list.
-  Switch: "Show {n} not allowed", or "Show what no policy allows" where nothing else is refused.
+  Switch: "Show {n} not allowed", and none where every capability is allowed.
   Group headings: "Database access", "Changes and approvals", "Workspace administration", each followed
   by "{n} of {total}", then "Never allowed over MCP". Docs link: "What each capability covers".
 - Disabled — view sentence: "No MCP session can connect to this workspace." Edit static line:

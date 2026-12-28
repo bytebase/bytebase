@@ -887,10 +887,8 @@ describe("OAuth2ConsentPage", () => {
     expect(groups()).toEqual([...readGroups, "settings.mcp.ladder.floor.title"]);
 
     pick(container, READ_WRITE);
-    expect([marks("allowed"), marks("refused")]).toEqual([25, 1]);
-    expect(
-      within(container).getByRole("switch", { name: "settings.mcp.ladder.show-floor" })
-    ).toHaveAttribute("aria-checked", "true");
+    expect([marks("allowed"), marks("refused")]).toEqual([25, 0]);
+    expect(within(container).queryByRole("switch", { name: /show-/ })).toBeNull();
     unmount();
   });
 

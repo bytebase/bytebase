@@ -99,9 +99,7 @@ const foldLine = (page: Page, title: string) =>
 
 const refusedSwitch = (page: Page, refused: number) =>
   page.getByRole("switch", {
-    name: refused
-      ? COPY.ladder["show-refused"].replace("{{refused}}", String(refused))
-      : COPY.ladder["show-floor"],
+    name: COPY.ladder["show-refused"].replace("{{refused}}", String(refused)),
   });
 
 async function openLadder(page: Page): Promise<void> {
@@ -381,10 +379,7 @@ test.describe("MCP access policy capability ladder", () => {
     await expect.poll(readCapability, { timeout: 10_000 }).toBe("READ_WRITE");
     await expect(chip(page, "Read-write")).toBeVisible();
     // Opened above, the list stays open across the save.
-    await refusedSwitch(page, 0).click();
-    await expect(markedRows(page, "refused")).toHaveText(
-      containing([COPY.ladder.floor.text])
-    );
+    await expect(page.getByRole("switch")).toHaveCount(0);
     for (const title of WRITE_ROWS) {
       await expect(
         row(page, title).getByText(COPY.ladder.tier.write, { exact: true })

@@ -10,11 +10,19 @@ interface Props {
   readonly count?: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly className?: string;
   readonly children: ReactNode;
 }
 
 /** One part of the policy: a title that never changes, and what it folds. */
-export function MCPFold({ title, count, open, onOpenChange, children }: Props) {
+export function MCPFold({
+  title,
+  count,
+  open,
+  onOpenChange,
+  className,
+  children,
+}: Props) {
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <h3>
@@ -37,7 +45,9 @@ export function MCPFold({ title, count, open, onOpenChange, children }: Props) {
         </CollapsibleTrigger>
       </h3>
       <MCPPanel open={open}>
-        <div className="flex flex-col gap-y-3 pt-1 pb-2 pl-6">{children}</div>
+        <div className={cn("flex flex-col gap-y-3 pb-1 pl-6", className)}>
+          {children}
+        </div>
       </MCPPanel>
     </Collapsible>
   );

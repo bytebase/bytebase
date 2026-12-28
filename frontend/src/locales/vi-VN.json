@@ -4546,7 +4546,6 @@
             "title": "Quản lý cài đặt workspace"
           }
         },
-        "show-floor": "Hiển thị những gì không chính sách nào cho phép",
         "show-refused": "Hiển thị {{refused}} khả năng không được phép",
         "tier": {
           "read": "đọc",

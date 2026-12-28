@@ -1,7 +1,7 @@
 import { Check, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MCPReveal } from "@/components/mcp/MCPMotion";
+import { MCP_FADE_IN_CLASS, MCPReveal } from "@/components/mcp/MCPMotion";
 import type {
   MCPCapabilityRow,
   MCPCapabilityTier,
@@ -30,7 +30,7 @@ export interface MCPCapabilityListProps {
 }
 
 const HEADING_CLASS =
-  "flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-main";
+  "flex flex-wrap items-baseline gap-x-2 pb-0.5 text-sm font-medium text-main";
 
 /** The allowed rows in their groups; a switch adds the rest under each group's. */
 export function MCPCapabilityList({
@@ -60,18 +60,16 @@ export function MCPCapabilityList({
   return (
     <div className="flex flex-col gap-y-3">
       {/* Above the rows, so it stays under the pointer when they appear. */}
-      <div className="text-sm text-control">
-        <Switch
-          size="sm"
-          checked={showRefused}
-          onCheckedChange={onShowRefusedChange}
-          label={
-            refused > 0
-              ? t("settings.mcp.ladder.show-refused", { refused })
-              : t("settings.mcp.ladder.show-floor")
-          }
-        />
-      </div>
+      {refused > 0 && (
+        <div className="flex min-h-9 items-center text-sm text-control">
+          <Switch
+            size="sm"
+            checked={showRefused}
+            onCheckedChange={onShowRefusedChange}
+            label={t("settings.mcp.ladder.show-refused", { refused })}
+          />
+        </div>
+      )}
       <div className="flex flex-col">
         <div className="flex flex-col gap-y-3">
           {MCP_CAPABILITY_GROUPS.map((group) => {
@@ -90,19 +88,20 @@ export function MCPCapabilityList({
                 </ul>
                 {/* Keyed by its rows: they ease in for the switch, but when the
                     policy changes they swap places, and only the fold moves. */}
-                <MCPReveal
+                <AddedRows
                   key={rest.map(({ id }) => id).join()}
                   shown={showRefused && rest.length > 0}
                 >
                   <ul role="list" className="-ml-1">
                     {items(rest, false)}
                   </ul>
-                </MCPReveal>
+                </AddedRows>
               </section>
             );
           })}
         </div>
-        <MCPReveal shown={showRefused}>
+        {/* Keyed like the groups: only the switch eases it in. */}
+        <AddedRows key={String(refused > 0)} shown={showRefused && refused > 0}>
           <section className="flex flex-col pt-3">
             <Heading className={HEADING_CLASS}>
               {t("settings.mcp.ladder.floor.title")}
@@ -113,9 +112,26 @@ export function MCPCapabilityList({
               </MCPCapabilityItem>
             </ul>
           </section>
-        </MCPReveal>
+        </AddedRows>
       </div>
     </div>
+  );
+}
+
+/** What the switch adds: it fades in for the switch, not where it is there at once. */
+function AddedRows({
+  shown,
+  children,
+}: {
+  readonly shown: boolean;
+  readonly children: ReactNode;
+}) {
+  const [fades, setFades] = useState(!shown);
+  if (!shown && !fades) setFades(true);
+  return (
+    <MCPReveal shown={shown}>
+      <div className={cn(fades && MCP_FADE_IN_CLASS)}>{children}</div>
+    </MCPReveal>
   );
 }
 

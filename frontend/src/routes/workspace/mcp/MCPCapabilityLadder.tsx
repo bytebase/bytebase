@@ -6,6 +6,7 @@ import {
   type MCPCapabilityListProps,
 } from "@/components/mcp/MCPCapabilityList";
 import { MCP_CAPABILITY_ROWS } from "@/components/mcp/mcpCapabilityRows";
+import { cn } from "@/lib/utils";
 import { MCPFold } from "./MCPFold";
 
 /** The docs table that lists what each capability row covers. */
@@ -36,6 +37,7 @@ export function MCPCapabilityLadder({
       })}
       open={expanded}
       onOpenChange={onExpandedChange}
+      className={cn("pb-2", children && "pt-1")}
     >
       {children || <MCPCapabilityList heading="h4" {...list} />}
       <a

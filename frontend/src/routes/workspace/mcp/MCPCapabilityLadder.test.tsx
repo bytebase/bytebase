@@ -182,15 +182,13 @@ describe("MCPCapabilityLadder", () => {
     unmount();
   });
 
-  test("with every row allowed, the switch names what no policy allows", () => {
+  test("with every row allowed, there is no switch and nothing not allowed", () => {
     const { container, unmount } = renderIntoContainer(
       ladder({ mode: MCPSetting_Capability.READ_WRITE, showRefused: true })
     );
     expect(marked(container, "allowed")).toHaveLength(25);
-    expect(marked(container, "refused").map(idOf)).toEqual(["floor"]);
-    within(container).getByRole("switch", {
-      name: "settings.mcp.ladder.show-floor",
-    });
+    expect(marked(container, "refused")).toEqual([]);
+    expect(within(container).queryByRole("switch")).toBeNull();
     unmount();
   });
 

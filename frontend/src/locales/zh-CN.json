@@ -4546,7 +4546,6 @@
             "title": "管理工作空间设置"
           }
         },
-        "show-floor": "显示任何策略都不允许的操作",
         "show-refused": "显示不允许的 {{refused}} 项",
         "tier": {
           "read": "读取",

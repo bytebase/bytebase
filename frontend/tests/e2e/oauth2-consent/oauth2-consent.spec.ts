@@ -335,13 +335,19 @@ const fullListToggle = (page: Page, messages: Messages) =>
     name: new RegExp(messages.oauth2.consent.mcp["full-list"]),
   });
 
+// The end of the list with every row on screen. Read and write allows them all.
+const lastRow = (page: Page, state: State, { settings }: Messages) => {
+  const { floor, row } = settings.mcp.ladder;
+  return bodyOf(page).getByText(
+    state.writes ? row["data-policies"].title : floor.text
+  );
+};
+
 // Every row on screen, which is the longest the list gets.
-async function openFullList(page: Page, messages: Messages) {
+async function openFullList(page: Page, state: State, messages: Messages) {
   await fullListToggle(page, messages).click();
-  await cardOf(page).getByRole("switch").click();
-  await expect(
-    bodyOf(page).getByText(messages.settings.mcp.ladder.floor.text)
-  ).toBeAttached();
+  if (!state.writes) await cardOf(page).getByRole("switch").click();
+  await expect(lastRow(page, state, messages)).toBeAttached();
 }
 
 const projectsToggle = (page: Page, messages: Messages) =>
@@ -487,7 +493,7 @@ for (const state of STATES) {
       );
 
     for (const { locale, messages } of LOCALES) {
-      const { common, oauth2, settings } = messages;
+      const { common, oauth2 } = messages;
       for (const width of [320, 375, 1280]) {
         test(`I4: a long workspace name in the switcher stays in the card at ${width}px, ${locale}`, async ({
           page,
@@ -523,7 +529,7 @@ for (const state of STATES) {
           const card = cardOf(page);
           const body = bodyOf(page);
           const toggle = fullListToggle(page, messages);
-          await openFullList(page, messages);
+          await openFullList(page, state, messages);
           await expect(toggle).toHaveAttribute("aria-expanded", "true");
           await expect(body).toHaveRole("region");
           expect(await pageScroll(page)).toBe(0);
@@ -540,12 +546,12 @@ for (const state of STATES) {
             Math.abs(widths.card - Math.min(CARD_WIDTH, widths.viewport - 2 * GUTTER))
           ).toBeLessThanOrEqual(1);
 
-          // The keyboard order, walked back from the switch and then forward.
+          // The keyboard order, walked back from what was clicked, then forward.
           const radio = card.getByRole("radio", {
             checked: true,
           });
           const projects = projectsToggle(page, messages);
-          await page.keyboard.press("Shift+Tab");
+          if (!state.writes) await page.keyboard.press("Shift+Tab");
           await expect(toggle).toBeFocused();
           await page.keyboard.press("Shift+Tab");
           await expect(projects).toBeFocused();
@@ -563,7 +569,7 @@ for (const state of STATES) {
             ...(choiceOf(state) ? [radio] : []),
             projects,
             toggle,
-            card.getByRole("switch"),
+            ...(state.writes ? [] : [card.getByRole("switch")]),
             card.getByRole("button", { name: common.cancel, exact: true }),
             card.getByRole("button", {
               name: oauth2.consent["allow-access"],
@@ -577,7 +583,7 @@ for (const state of STATES) {
 
           await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
           // On a phone the last row can be taller than the body's window.
-          const last = body.getByText(settings.mcp.ladder.floor.text);
+          const last = lastRow(page, state, messages);
           await expect(last).toBeInViewport();
           expect(
             await last.evaluate((el) => el.getBoundingClientRect().bottom)
@@ -620,11 +626,9 @@ for (const state of STATES) {
             await pick(page, state, messages);
             const toggle = fullListToggle(page, messages);
             if (open) {
-              await openFullList(page, messages);
+              await openFullList(page, state, messages);
             }
-            const last = open
-              ? bodyOf(page).getByText(settings.mcp.ladder.floor.text)
-              : toggle;
+            const last = open ? lastRow(page, state, messages) : toggle;
             await bodyOf(page).evaluate((el) =>
               el.scrollTo(0, el.scrollHeight)
             );
@@ -665,7 +669,7 @@ for (const state of STATES) {
         await pick(page, state, strings);
         const card = cardOf(page);
         const body = bodyOf(page);
-        await openFullList(page, strings);
+        await openFullList(page, state, strings);
         // I4, I5 at the narrowest window, with every row Read and write serves.
         expect(await sidewaysScroll(page)).toBe(0);
         expect(
@@ -689,7 +693,7 @@ for (const state of STATES) {
         await page.evaluate(() =>
           scrollTo(0, document.documentElement.scrollHeight)
         );
-        const last = body.getByText(strings.settings.mcp.ladder.floor.text);
+        const last = lastRow(page, state, strings);
         await expect(last).toBeInViewport();
         const form = (await card.locator("form").boundingBox())!;
         const cardBox = (await card.boundingBox())!;
@@ -1066,9 +1070,7 @@ test.describe("OAuth2 consent, motion", () => {
         const list = fullListToggle(page, messages);
         const { ladder } = messages.settings.mcp;
         const showRest = card.getByRole("switch", {
-          name: new RegExp(
-            [ladder["show-floor"], ladder["show-refused"].replace("{{refused}}", "\\d+")].join("|")
-          ),
+          name: new RegExp(ladder["show-refused"].replace("{{refused}}", "\\d+")),
         });
         const allProjects = card.getByRole("switch", {
           name: messages.oauth2.consent.mcp.projects.switch,
@@ -1077,11 +1079,12 @@ test.describe("OAuth2 consent, motion", () => {
           ["Full list, open", list, list],
           ["Read only, full list open", readOnly[1]],
           ["Read and write, full list open", readWrite[1]],
+          ["Read only again, full list open", readOnly[1]],
           ["Not allowed, on", showRest, list],
+          ["Read and write, not allowed shown", readWrite[1]],
           ["Read only, not allowed shown", readOnly[1]],
           ["Not allowed, off", showRest, list],
           ["Not allowed, on again", showRest, list],
-          ["Read and write, not allowed shown", readWrite[1]],
           ["Projects, open", projects, projects],
           ["Projects, switch off", allProjects, projects]
         );
@@ -1117,6 +1120,11 @@ test.describe("OAuth2 consent, motion", () => {
             expect.soft([move.moves, move.fades], seen).toEqual([[], []]);
           } else {
             if (visible) expect.soft(move.pace, seen).toBeLessThan(0.022);
+            if (visible && name.startsWith("Not allowed, on")) {
+              expect
+                .soft(move.fades.join(), seen)
+                .toContain(ladder.row["run-statements"].title);
+            }
             expect.soft(move.moves, seen).not.toEqual([]);
             expect.soft(Math.min(...move.moves), seen).toBeGreaterThanOrEqual(120);
             expect.soft(Math.max(...move.moves), seen).toBeLessThanOrEqual(300);

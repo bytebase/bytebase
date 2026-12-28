@@ -330,30 +330,33 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
-  test("the switch trails a stable label with state-specific help", async () => {
+  test("the switch precedes a stable label with state-specific help", async () => {
     const field = () => {
-      const control = container.querySelector('[role="switch"]') as HTMLElement;
-      const textOf = (attribute: string) =>
-        document.getElementById(control.getAttribute(attribute) ?? "");
-      const label = textOf("aria-labelledby") as HTMLElement;
+      const control = container.querySelector(
+        '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
+      ) as HTMLElement;
+      const label = control.closest("label") as HTMLElement;
+      const help = document.getElementById(
+        control.getAttribute("aria-describedby") ?? ""
+      );
       return {
-        label: label.textContent,
-        trails: control.closest('[data-slot="switch-list"]') !== null,
-        help: textOf("aria-describedby")?.textContent,
+        label: label.lastElementChild?.firstElementChild?.textContent,
+        switchFirst: label.firstElementChild === control,
+        help: help?.textContent,
       };
     };
 
     await renderField({ allProjects: true, projects: [] });
     expect(field()).toEqual({
       label: "settings.mcp.policy.projects.allow-all",
-      trails: true,
+      switchFirst: true,
       help: "settings.mcp.policy.projects.allow-all-on",
     });
 
     await renderField({ allProjects: false, projects: ["projects/catalog"] });
     expect(field()).toEqual({
       label: "settings.mcp.policy.projects.allow-all",
-      trails: true,
+      switchFirst: true,
       help: "settings.mcp.policy.projects.allow-all-off",
     });
   });

@@ -194,7 +194,8 @@ modes, and the saved policy in every mode, show the rows as a list, the allowed 
   whether it is on.
 - **Where a list has no switches, the icon for "not allowed" is gray, not red** (Peter Zhu), since it
   is not an error. That covers the other modes and the consent page.
-- **"Allow all projects" is a row of the same kind,** so every switch on the page is in one column.
+- **"Allow all projects" is one setting, not a list,** so its switch comes before its label, with no
+  frame, in every mode (Peter Zhu, 2026-12-28).
 - **Save policy stays in view** while the list is longer than the window. Cancel and Save policy sit at
   the right edge of their bar at every width (Peter Zhu, 2026-12-27).
 - **The first time, the switches start from the mode the workspace is on,** so nothing changes until the
