@@ -117,6 +117,7 @@ export const BrandingSection = forwardRef<SectionHandle, BrandingSectionProps>(
       revert,
       update,
       isInvalid: () => invalid,
+      revealErrors: () => setTouched(true),
     }));
 
     // Notify parent of dirty changes

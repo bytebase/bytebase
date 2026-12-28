@@ -1155,12 +1155,15 @@ third column for section titles.
   Cancel on the left. Show one result in the scrollable form above the
   actions. Keep the diagnosis short, with redacted technical details on
   demand. Keep the actions reachable without dismissing the result.
-- Test only valid connection inputs, independently of creation metadata.
-  Reveal invalid fields before focusing the first one. Preserve inactive
-  drafts locally and send only the active credentials. Changing connection
-  inputs clears the result and invalidates any pending check. Test Connection
-  never creates an instance. A failed Create check requires explicit
-  confirmation for that same draft; Cancel preserves the form.
+- Keep Create and Test Connection enabled when they can guide the user to
+  correctable errors. Reveal those errors and focus the first invalid field
+  without sending a request. Test Connection checks only connection fields;
+  Create also checks the name, ID, and labels. Disable actions for genuine
+  blockers such as missing permission or an in-flight request.
+- Preserve inactive drafts locally and send only the active credentials.
+  Changing connection inputs clears the result and invalidates any pending
+  check. Test Connection never creates an instance. A failed Create check
+  requires explicit confirmation for that same draft; Cancel preserves the form.
 
 ### Page Forms
 
@@ -1187,8 +1190,15 @@ part of a broader detail page.
   space on an unchanged settings page.
 - Revert or cancel belongs on the left. The single primary save/update action
   belongs on the right.
-- The primary action is disabled while invalid or saving. Update is also
-  disabled while unchanged.
+- On a dirty settings page, keep Update enabled for correctable field errors.
+  When activated by pointer or keyboard, validate all editable sections before
+  sending any request. Reveal every error inline and scroll to and focus the
+  first invalid control in page order, keeping its message clear of the sticky
+  footer. Repeat on each attempt. Do not move focus on blur or while typing,
+  duplicate field errors in the footer, or add a validation toast.
+- Hide or disable Update while unchanged, saving, or waiting for required
+  data. Respect permissions and explain external prerequisites near the
+  blocked action. Do not mark an actionable control as disabled with ARIA.
 - Compare the normalized draft to the last confirmed values. Treat whitespace-only
   required names as empty. Show corrections on blur or submit, clear them as soon
   as valid, and associate the message with its input. Keep IDs and copy actions

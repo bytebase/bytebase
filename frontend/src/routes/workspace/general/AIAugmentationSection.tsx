@@ -219,8 +219,11 @@ export const AIAugmentationSection = forwardRef<
     isDirty,
     revert,
     update,
+    isPending: () => loading && isDirty(),
     isInvalid: () =>
-      invalidKey || (isDirty() && (loading || missingModel || missingEndpoint)),
+      invalidKey || (isDirty() && (missingModel || missingEndpoint)),
+    revealErrors: () =>
+      setTouched({ model: missingModel, endpoint: missingEndpoint }),
   }));
 
   useLayoutEffect(() => {

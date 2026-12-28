@@ -177,6 +177,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
       () => ({
         isDirty,
         isInvalid: () => invalid,
+        revealErrors: () => setTouched(true),
         revert,
         update,
       }),

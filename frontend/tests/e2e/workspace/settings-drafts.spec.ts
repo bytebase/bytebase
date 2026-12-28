@@ -19,6 +19,45 @@ for (const width of [390, 1440]) {
     test.use({ viewport: { width, height: 844 } });
 
     for (const scope of ["workspace", "project"]) {
+      test(`Update returns to an offscreen ${scope} error without saving`, async ({ page }) => {
+        const env = loadTestEnv();
+        const project = scope === "project";
+        const path = project ? "/" + env.project + "/settings" : "/setting/general";
+        const main = page.locator("#bb-layout-main");
+        const field = main.locator(project ? "#project-name" : "#workspace-external-url");
+        const error = main.locator(project ? "#project-name-error" : "#external-url-error");
+        const update = main.getByRole("button", { name: "Update", exact: true });
+        const writes: string[] = [];
+        await page.route("**/bytebase.v1.*/Update*", (route) => {
+          writes.push(route.request().url());
+          return route.abort();
+        });
+        await page.goto(env.baseURL + path);
+        await expect(field).toBeVisible();
+        const original = await field.inputValue();
+        const draft = project ? "   " : "console.example.com";
+        await field.fill(draft);
+        await field.press("Tab");
+        await expect(field).not.toBeFocused();
+        await expect(field).toHaveAttribute("aria-invalid", "true");
+        await expect(update).toBeEnabled();
+        for (const action of ["keyboard", "pointer"]) {
+          await main.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+          await expect(field).not.toBeInViewport();
+          await expect(update).toBeInViewport({ ratio: 1 });
+          if (action === "keyboard") await update.press("Enter");
+          else await update.click();
+          await expect(field).toBeFocused();
+          await expect(field).toBeInViewport({ ratio: 1 });
+          await expect(error).toBeInViewport({ ratio: 1 });
+          await expect(field).toHaveValue(draft);
+        }
+        expect(writes).toEqual([]);
+        await main.getByRole("button", { name: "Cancel", exact: true }).last().click();
+        await expect(field).toHaveValue(original);
+        await expect(error).toHaveCount(0);
+      });
+
       test(`Back preserves the ${scope} draft until leaving is confirmed`, async ({ page }) => {
         const env = loadTestEnv();
         const project = scope === "project";

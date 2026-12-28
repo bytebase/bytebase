@@ -1,5 +1,12 @@
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import {
+  type Ref,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +28,12 @@ export type LabelEditorControl =
   | { kind: "key" | "value" | "remove"; row: number }
   | { kind: "add" };
 
+export interface LabelListEditorHandle {
+  validate: () => boolean;
+}
+
 export interface LabelListEditorProps {
+  ref?: Ref<LabelListEditorHandle>;
   controlRef?: (
     control: LabelEditorControl,
     element: HTMLInputElement | HTMLButtonElement | null
@@ -35,6 +47,7 @@ export interface LabelListEditorProps {
 }
 
 export function LabelListEditor({
+  ref,
   controlRef,
   kvList,
   onChange,
@@ -137,6 +150,23 @@ export function LabelListEditor({
   useEffect(() => {
     onErrorsChange?.(flatErrors);
   }, [flatErrors, flattenedErrors, onErrorsChange]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      validate() {
+        if (readonly || !flatErrors.length) return true;
+        setTouched(
+          errorList.map(({ key, value }) => ({
+            key: key.length > 0,
+            value: value.length > 0,
+          }))
+        );
+        return false;
+      },
+    }),
+    [readonly, flatErrors, errorList]
+  );
 
   const allowAddLabel =
     flatErrors.length === 0 && (!validateProjectLabels || kvList.length < 64);

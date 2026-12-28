@@ -1,8 +1,7 @@
 // Workspace → Instances → Add instance: the connection form (3.23: #21396,
 // #21419, #21449, #21454).
 //
-// The form validates before it submits (the hostname starts empty and is
-// required; Test Connection and Create stay disabled until the form is valid),
+// The form validates the relevant fields before testing or creating,
 // offers an explicit Test Connection with inline recovery guidance on failure,
 // asks before creating an instance whose connection failed, and edits secrets
 // through SecretInput: "Unchanged" until touched, an explicit clear, and the
@@ -66,31 +65,68 @@ async function gotoNewPostgresInstance(): Promise<void> {
   await expect(hostname()).toHaveValue("");
 }
 
-test.describe("An empty hostname is refused before anything is sent (I1)", () => {
-  test("the required error shows on blur and both actions stay disabled", async () => {
-    await gotoNewPostgresInstance();
-    await expect(testConnection()).toBeDisabled();
-    await expect(create()).toBeDisabled();
-
+test("both actions focus the empty hostname without testing or creating", async () => {
+  await gotoNewPostgresInstance();
+  const requests: string[] = [];
+  const rpc = "**/bytebase.v1.InstanceService/CreateInstance*";
+  await page.route(rpc, (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  try {
+    await expect(testConnection()).toBeEnabled();
+    await expect(create()).toBeEnabled();
     await hostname().click();
     await page.keyboard.press("Tab");
     await expect(hostname()).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByRole("alert").filter({ hasText: INSTANCE.validation.required })).toBeVisible();
-    await expect(testConnection()).toBeDisabled();
-    await expect(create()).toBeDisabled();
-  });
+    await expect(hostname()).not.toBeFocused();
+    await testConnection().click();
+    await expect(hostname()).toBeFocused();
+    await expect(page.getByRole("alert").filter({ hasText: INSTANCE.validation.required }).first()).toBeInViewport();
+    await create().press("Enter");
+    await expect(hostname()).toBeFocused();
+    await expect(hostname()).toBeInViewport();
+    expect(requests).toEqual([]);
+  } finally {
+    await page.unroute(rpc);
+  }
 });
 
 test("connection validation is independent of the instance name and ID", async () => {
   await gotoNewPostgresInstance();
-  await page.getByRole("textbox", { name: "Instance Name *" }).fill("");
+  const name = page.getByRole("textbox", { name: "Instance Name *" });
+  await name.fill("");
   await hostname().fill(sample.host);
   await port().fill(sample.port);
   await username().fill(sample.username);
-  await expect(create()).toBeDisabled();
+  await expect(create()).toBeEnabled();
   await testConnection().press("Enter");
   await expect(page.getByText(INSTANCE["successfully-connected-instance"])).toBeVisible({ timeout: 20_000 });
-  await expect(create()).toBeDisabled();
+  await create().click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(page).toHaveURL(/\/instances\/new$/);
+});
+
+test("Create focuses invalid metadata in order even with valid connection fields", async () => {
+  await gotoNewPostgresInstance();
+  await hostname().fill(sample.host);
+  await port().fill(sample.port);
+  await username().fill(sample.username);
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const id = page.getByRole("textbox", { name: /Instance ID/ });
+  const original = await id.inputValue();
+  await id.fill("INVALID ID");
+  await expect(id).toHaveAttribute("aria-invalid", "true");
+  await create().click();
+  await expect(id).toBeFocused();
+  await id.fill(original);
+  await expect(id).not.toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Add label", exact: true }).click();
+  const key = page.getByPlaceholder("Label key...");
+  await create().press("Enter");
+  await expect(key).toBeFocused();
+  await expect(key).toHaveAttribute("aria-invalid", "true");
   await expect(page).toHaveURL(/\/instances\/new$/);
 });
 
@@ -159,7 +195,7 @@ test.describe("Test Connection explains an unreachable host (I2)", () => {
     await hostname().fill("127.0.0.1");
     const tunnel = page.getByRole("switch", { name: enUS["data-source"]["ssh-connection"] });
     await tunnel.click();
-    await expect(testConnection()).toBeDisabled();
+    await expect(testConnection()).toBeEnabled();
     await testConnection().press("Enter");
     await expect(page.locator("#sshHost")).toBeFocused();
     await expect(page.locator("#sshHost")).toHaveAttribute("aria-invalid", "true");

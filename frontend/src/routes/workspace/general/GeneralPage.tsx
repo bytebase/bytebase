@@ -2,7 +2,10 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PermissionGuard } from "@/components/PermissionGuard";
-import { SettingsSaveFooter } from "@/components/SettingsSaveFooter";
+import {
+  SettingsSaveFooter,
+  useSettingsValidation,
+} from "@/components/SettingsSaveFooter";
 import { Alert } from "@/components/ui/alert";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import { useServerState } from "@/hooks/useAppState";
@@ -83,7 +86,9 @@ export function GeneralPage() {
       failedInput.current = undefined;
     }
   }, [saving]);
-  const invalid = allRefs.some((ref) => ref.current?.isInvalid?.());
+  const { formRef, focusFirstError } = useSettingsValidation();
+  const updateDisabled =
+    !isDirty || allRefs.some((ref) => ref.current?.isPending?.());
   const clearFeedback = useCallback(() => {
     if (feedback?.restart) {
       pushNotification({
@@ -112,9 +117,7 @@ export function GeneralPage() {
   }, [clearFeedback]);
 
   const handleUpdate = useCallback(async () => {
-    if (saving || invalid) return;
-    setSaving(true);
-    setFeedback(undefined);
+    if (saving || updateDisabled) return;
     const sections: SavedSection[] = [
       { name: t("common.general"), handle: generalRef.current! },
       {
@@ -159,6 +162,16 @@ export function GeneralPage() {
       });
     }
 
+    const invalidSections = sections.filter(({ handle }) =>
+      handle.isInvalid?.()
+    );
+    if (invalidSections.length) {
+      for (const { handle } of invalidSections) handle.revealErrors?.();
+      focusFirstError();
+      return;
+    }
+    setSaving(true);
+    setFeedback(undefined);
     const failed: SaveFeedback["failed"] = [];
     const uncertain: string[] = [];
     const saved: string[] = [];
@@ -222,7 +235,7 @@ export function GeneralPage() {
     }
     setSaving(false);
     setDirtyKey((k) => k + 1);
-  }, [t, saving, invalid, feedback?.restart]);
+  }, [t, saving, updateDisabled, focusFirstError, feedback?.restart]);
 
   // Route change guard — both browser close and in-app navigation
   useUnsavedChangesGuard(isDirty || saving);
@@ -240,6 +253,7 @@ export function GeneralPage() {
       className="[&_[data-slot=form-section-content]]:pe-0! [&_section_:focus]:scroll-mb-(--settings-clearance)"
     >
       <fieldset
+        ref={formRef}
         inert={saving}
         disabled={saving}
         className="contents divide-y divide-block-border"
@@ -321,7 +335,7 @@ export function GeneralPage() {
       {(isDirty || saving || feedback) && (
         <SettingsSaveFooter
           saving={saving}
-          invalid={invalid || !isDirty}
+          updateDisabled={updateDisabled}
           onCancel={handleRevert}
           onUpdate={handleUpdate}
         >

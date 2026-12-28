@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   dirty: new Set<string>(),
   failures: new Map<string, Error>(),
   attempts: vi.fn(),
+  invalid: new Set<string>(),
+  pending: new Set<string>(),
   savedField:"",
   pushNotification: vi.fn(),
 }));
@@ -58,10 +60,14 @@ vi.mock("@/utils", () => ({
 }));
 
 const section = vi.hoisted(() => async (name: string) => {
-  const { forwardRef, useEffect, useImperativeHandle } = await import("react");
+  const { forwardRef, useEffect, useImperativeHandle, useState } = await import("react");
   return forwardRef<unknown, { onDirtyChange?: () => void }>(
     function Section({ onDirtyChange }, ref) {
+      const [revealed, setRevealed] = useState(false);
       useImperativeHandle(ref, () => ({
+        isPending: () => mocks.pending.has(name),
+        isInvalid: () => mocks.invalid.has(name),
+        revealErrors: () => setRevealed(true),
         isDirty: () => mocks.dirty.has(name),
         revert: () => mocks.dirty.delete(name),
         update: async (onSaved?:(name:string)=>void) => {
@@ -75,7 +81,9 @@ const section = vi.hoisted(() => async (name: string) => {
         },
       }));
       useEffect(() => onDirtyChange?.(), [onDirtyChange]);
-      return <div data-section={name} />;
+      return <div data-section={name}>
+        <input aria-label={name} aria-invalid={revealed && mocks.invalid.has(name)} />
+      </div>;
     }
   );
 });
@@ -143,12 +151,42 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.savedField="";
   mocks.dirty.clear();
+  mocks.pending.clear();
+  mocks.invalid.clear();
   mocks.failures.clear();
   mocks.isSaaSMode = false;
   ({ GeneralPage } = await import("./GeneralPage"));
 });
 
 describe("GeneralPage", () => {
+  test("validates every section before saving, including errors below a valid edit", () => {
+    for (const name of ["general", "branding", "ai"]) mocks.dirty.add(name);
+    mocks.invalid.add("branding");
+    mocks.invalid.add("ai");
+    const view = render(<GeneralPage />);
+    const update = view.getByText("common.update");
+    expect(update).toBeEnabled();
+    fireEvent.click(update);
+    expect(view.getByLabelText("branding")).toHaveFocus();
+    expect(view.getByLabelText("ai")).toHaveAttribute("aria-invalid", "true");
+    mocks.invalid.delete("branding");
+    view.rerender(<GeneralPage />);
+    fireEvent.click(update);
+    expect(view.getByLabelText("ai")).toHaveFocus();
+    expect(mocks.attempts).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test("waits for required AI data rather than submitting an incomplete draft", () => {
+    mocks.dirty.add("ai");
+    mocks.pending.add("ai");
+    const view = render(<GeneralPage />);
+    expect(view.getByText("common.update")).toBeDisabled();
+    expect(mocks.attempts).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   test("does not announce a late success after leaving Workspace General", async () => {
     const pending = Promise.withResolvers<void>();
     mocks.dirty.add("general");

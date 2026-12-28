@@ -100,7 +100,7 @@ describe("ProjectSettingsPage", () => {
     expect(input).toHaveAccessibleName(/^Name/);
     fireEvent.change(input,{target:{value:"  "}});
     expect(input).not.toHaveAttribute("aria-invalid","true");
-    expect(screen.getByRole("button",{name:"Update"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Update"})).toBeEnabled();
     fireEvent.blur(input);
     expect(input).toHaveAccessibleDescription("Enter a project name");
     fireEvent.change(input,{target:{value:" Sample project "}});
@@ -144,6 +144,33 @@ describe("ProjectSettingsPage", () => {
     expect(pushNotification).not.toHaveBeenCalled();
   });
 
+  test("Update reveals all errors and focuses the first remaining invalid field before any writes", () => {
+    const name = settings();
+    const rows = screen.getAllByDisplayValue("0").find(node => !(node as HTMLInputElement).disabled)!;
+    fireEvent.change(rows, { target: { value: "120" } });
+    fireEvent.change(name, { target: { value: " " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+    const key = screen.getByPlaceholderText("Label key...");
+    const value = screen.getByPlaceholderText("Label value...");
+    fireEvent.change(value, { target: { value: "bad value" } });
+    const update = screen.getByRole("button", { name: "Update" });
+    expect(update).toBeEnabled();
+    fireEvent.click(update);
+    expect(name).toHaveFocus();
+    expect(name).toHaveAccessibleDescription("Enter a project name");
+    expect(key).toHaveAccessibleDescription("Key is required");
+    expect(value).toHaveAccessibleDescription(/Use only letters/);
+    fireEvent.change(name, { target: { value: "Billing" } });
+    fireEvent.click(update);
+    expect(key).toHaveFocus();
+    fireEvent.change(key, { target: { value: "region" } });
+    fireEvent.click(update);
+    expect(value).toHaveFocus();
+    expect(mocks.updateProject).not.toHaveBeenCalled();
+    expect(mocks.upsertPolicy).not.toHaveBeenCalled();
+    expect(pushNotification).not.toHaveBeenCalled();
+  });
+
   test("validates project labels on blur and permits empty values", () => {
     settings();
     fireEvent.click(screen.getByRole("button", { name: "Add label" }));
@@ -154,14 +181,14 @@ describe("ProjectSettingsPage", () => {
     fireEvent.blur(key);
     expect(key).toHaveAccessibleDescription(/Start with a lowercase letter/);
     const update = screen.getByRole("button", { name: "Update" });
-    expect(update).toBeDisabled();
+    expect(update).toBeEnabled();
     fireEvent.change(value, { target: { value: "bad value" } });
     fireEvent.blur(value);
     expect(value).toHaveAccessibleDescription("Use only letters, digits, underscores or hyphens.");
     expect(key).toHaveAccessibleDescription(/^Start with a lowercase letter/);
     fireEvent.change(key, { target: { value: "valid_key" } });
     expect(key).not.toHaveAttribute("aria-describedby");
-    expect(update).toBeDisabled();
+    expect(update).toBeEnabled();
     fireEvent.change(value, { target: { value: "valid-value" } });
     expect(update).toBeEnabled();
     fireEvent.change(value, { target: { value: "" } });
@@ -218,6 +245,10 @@ describe("ProjectSettingsPage", () => {
     expect(alert).toHaveTextContent("Not saved: Export destinations");
     expect(url).toHaveAccessibleDescription("Invalid destination");
     expect(pushNotification).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    expect(url).toHaveFocus();
+    expect(mocks.updateProject).toHaveBeenCalledTimes(2);
+    fireEvent.change(url, { target: { value: "https://example.com/corrected" } });
     fireEvent.click(screen.getByRole("button",{name:"Update"}));
     await waitFor(()=>expect(screen.queryByRole("button",{name:"Update"})).toBeNull());
     expect(screen.queryByRole("alert")).toBeNull();

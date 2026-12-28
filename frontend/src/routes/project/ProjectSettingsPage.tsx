@@ -12,11 +12,17 @@ import {
   WORKSPACE_ROUTE_SQL_REVIEW_DETAIL,
 } from "@/app/router/handles";
 import { FeatureBadge } from "@/components/FeatureBadge";
-import { LabelListEditor } from "@/components/LabelListEditor";
+import {
+  LabelListEditor,
+  type LabelListEditorHandle,
+} from "@/components/LabelListEditor";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ResourceIdField } from "@/components/ResourceIdField";
 import { RouterLink } from "@/components/RouterLink";
-import { SettingsSaveFooter } from "@/components/SettingsSaveFooter";
+import {
+  SettingsSaveFooter,
+  useSettingsValidation,
+} from "@/components/SettingsSaveFooter";
 import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -234,6 +240,8 @@ export function ProjectSettingsPage() {
     uncertain: boolean;
   }>();
   const [title, setTitle] = useState(project?.title ?? "");
+  const { formRef, focusFirstError } = useSettingsValidation();
+  const labelsRef = useRef<LabelListEditorHandle>(null);
   const invalidName = canRename && !title.trim();
   const [labelKVList, setLabelKVList] = useState<
     { key: string; value: string }[]
@@ -369,7 +377,6 @@ export function ProjectSettingsPage() {
   // -----------------------------------------------------------------------
   // Fetch on mount and when projectName changes
   // -----------------------------------------------------------------------
-  const formRef = useRef<HTMLFieldSetElement>(null);
   const lastFetchedProject = useRef("");
   useEffect(() => {
     if (lastFetchedProject.current === projectName) return;
@@ -397,7 +404,10 @@ export function ProjectSettingsPage() {
   const isDirty = useMemo(() => {
     if (!project) return false;
     if (canRename && title.trim() !== project.title.trim()) return true;
-    if (!isEqual(convertKVListToLabels(labelKVList, false), project.labels))
+    if (
+      labelKVList.length !== Object.keys(project.labels).length ||
+      !isEqual(convertKVListToLabels(labelKVList, false), project.labels)
+    )
       return true;
     // SQL review
     if (pendingReviewPolicy?.id !== currentReviewPolicy?.id) return true;
@@ -501,7 +511,13 @@ export function ProjectSettingsPage() {
   // Save
   // -----------------------------------------------------------------------
   const handleSave = useCallback(async () => {
-    if (!project || saving || invalidName || !isDirty) return;
+    if (!project || saving || !isDirty) return;
+    const labelsValid = labelsRef.current?.validate() ?? true;
+    if (invalidName || !labelsValid || exportDestinationError) {
+      if (invalidName) setNameTouched(true);
+      focusFirstError();
+      return;
+    }
     setSaving(true);
     setFeedback(undefined);
     setExportDestinationError("");
@@ -789,6 +805,8 @@ export function ProjectSettingsPage() {
     reviewStore,
     saving,
     invalidName,
+    exportDestinationError,
+    focusFirstError,
     isDirty,
     canRename,
     canUpdateProject,
@@ -881,9 +899,6 @@ export function ProjectSettingsPage() {
     },
     [project, purgeTargetName, isDefault, hasPermission, dangerAction, t]
   );
-
-  // Label validation errors (set by LabelListEditor via onErrorsChange)
-  const [labelErrors, setLabelErrors] = useState<string[]>([]);
 
   // -----------------------------------------------------------------------
   // Issue label helpers
@@ -1004,11 +1019,11 @@ export function ProjectSettingsPage() {
                   description={t("project.settings.project-labels.description")}
                 >
                   <LabelListEditor
+                    ref={labelsRef}
                     validateProjectLabels
                     kvList={labelKVList}
                     onChange={setLabelKVList}
                     readonly={!canUpdateProject}
-                    onErrorsChange={setLabelErrors}
                   />
                 </FormField>
               </FormFieldGroup>
@@ -1485,7 +1500,6 @@ export function ProjectSettingsPage() {
         (isDirty || saving) && (
           <SettingsSaveFooter
             saving={saving}
-            invalid={labelErrors.length > 0 || invalidName}
             onCancel={revert}
             onUpdate={handleSave}
           >

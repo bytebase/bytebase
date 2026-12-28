@@ -43,6 +43,8 @@ export async function saveProfile(
 export interface SectionHandle {
   isDirty: () => boolean;
   revert: () => void;
+  isPending?: () => boolean;
   isInvalid?: () => boolean;
+  revealErrors?: () => void;
   update: (onSaved?: SavedField) => Promise<void>;
 }

@@ -1,17 +1,37 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useReducer, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 
+export function useSettingsValidation() {
+  const formRef = useRef<HTMLFieldSetElement>(null);
+  const [attempt, focusFirstError] = useReducer(
+    (count: number) => count + 1,
+    0
+  );
+
+  // Reveal all errors before locating the first editable control in page order.
+  useLayoutEffect(() => {
+    if (!attempt) return;
+    const field = formRef.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"]:enabled'
+    );
+    field?.scrollIntoView?.({ block: "center" });
+    field?.focus({ preventScroll: true });
+  }, [attempt]);
+
+  return { formRef, focusFirstError };
+}
+
 export function SettingsSaveFooter({
   saving,
-  invalid,
+  updateDisabled,
   onCancel,
   onUpdate,
   children,
 }: {
   saving: boolean;
-  invalid?: boolean;
+  updateDisabled?: boolean;
   onCancel: () => void;
   onUpdate: () => void;
   children?: ReactNode;
@@ -71,7 +91,7 @@ export function SettingsSaveFooter({
           </Button>
         }
         right={
-          <Button disabled={saving || invalid} onClick={onUpdate}>
+          <Button disabled={saving || updateDisabled} onClick={onUpdate}>
             {t("common.update")}
           </Button>
         }
