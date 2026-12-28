@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { GitCommitHorizontal, Loader2, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,6 +25,7 @@ import {
   type SearchParams,
 } from "@/components/AdvancedSearch";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import {
   PermissionGuard,
   usePermissionCheck,
@@ -50,6 +52,7 @@ import {
   buildPlanFilter,
   buildPlanFindBySearchParams,
 } from "@/stores/app/plan";
+import { listCallOptions } from "@/stores/app/utils";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import type { Permission } from "@/types";
 import { State, VCSType } from "@/types/proto-es/v1/common_pb";
@@ -144,6 +147,7 @@ export function ProjectReleaseDashboardPage({
   const fetchPlanList = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const { nextPageToken, plans } = await useAppStore.getState().listPlans({
+        report: { byCaller: true },
         find: planFind,
         pageSize: params.pageSize,
         pageToken: params.pageToken,
@@ -153,7 +157,9 @@ export function ProjectReleaseDashboardPage({
     [planFind]
   );
 
+  const label = t("release.releases");
   const paged = usePagedData<Plan>({
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
     sessionKey: `bb.${projectName}.release-plan-table`,
     cacheKey: JSON.stringify([
       "project-releases",
@@ -166,8 +172,13 @@ export function ProjectReleaseDashboardPage({
   });
   useListScrollRestorationLoadMore(paged);
 
-  const isEmpty = !paged.isLoading && paged.dataList.length === 0;
-  const projectHasGitOpsPlan = useProjectHasGitOpsPlan(projectName, isEmpty);
+  const isEmpty =
+    !paged.failure && !paged.isLoading && paged.dataList.length === 0;
+  const probe = useProjectHasGitOpsPlan(
+    projectName,
+    isEmpty && isDefaultSearch
+  );
+  const projectHasGitOpsPlan = probe.hasPlan;
   const hasGitOpsPlan = paged.dataList.length > 0 || projectHasGitOpsPlan;
 
   const columns = useReleaseColumns(isMobile);
@@ -186,13 +197,20 @@ export function ProjectReleaseDashboardPage({
   const openGitOpsSetup = () => router.push(gitOpsSetupUrl);
 
   let content;
-  if (paged.isLoading || (isEmpty && projectHasGitOpsPlan === undefined)) {
+  if (
+    (paged.isLoading && !paged.dataList.length) ||
+    (isEmpty && isDefaultSearch && projectHasGitOpsPlan === undefined)
+  ) {
     content = (
       <div className="flex justify-center py-8 text-control-light">
-        <Loader2 className="size-5 animate-spin" />
+        <Loader2
+          role="status"
+          aria-label={t("common.loading")}
+          className="size-5 animate-spin"
+        />
       </div>
     );
-  } else if (isEmpty && !projectHasGitOpsPlan) {
+  } else if (isEmpty && isDefaultSearch && !projectHasGitOpsPlan) {
     content = (
       <div
         data-testid="release-setup-empty-state"
@@ -227,16 +245,14 @@ export function ProjectReleaseDashboardPage({
   } else if (isEmpty) {
     content = (
       <div className="flex flex-col items-center gap-y-2 py-8 text-control-light">
-        <span>{t("common.no-data")}</span>
-        {!isDefaultSearch && (
-          <Button
-            appearance="secondary"
-            size="sm"
-            onClick={() => setSearchParams(defaultSearchParams)}
-          >
-            {t("common.clear-filters")}
-          </Button>
-        )}
+        <ListEmpty
+          message={t("list.no-releases")}
+          onClear={
+            !isDefaultSearch
+              ? () => setSearchParams(defaultSearchParams)
+              : undefined
+          }
+        />
       </div>
     );
   } else {
@@ -289,35 +305,39 @@ export function ProjectReleaseDashboardPage({
       </div>
 
       <ProjectPageContent>
-        {content}
-        {paged.dataList.length > 0 && (
-          <ProjectPageFooter>
-            <PagedTableFooter
-              pageSize={paged.pageSize}
-              pageSizeOptions={paged.pageSizeOptions}
-              onPageSizeChange={paged.onPageSizeChange}
-              hasMore={paged.hasMore}
-              isFetchingMore={paged.isFetchingMore}
-              onLoadMore={paged.loadMore}
-            />
-          </ProjectPageFooter>
-        )}
+        <ListResults
+          resource={{ label }}
+          failure={paged.failure ?? probe.failure}
+          onRetry={probe.failure ? probe.retry : paged.retry}
+        >
+          {content}
+          {paged.dataList.length > 0 && (
+            <ProjectPageFooter>
+              <PagedTableFooter
+                pageSize={paged.pageSize}
+                pageSizeOptions={paged.pageSizeOptions}
+                onPageSizeChange={paged.onPageSizeChange}
+                hasMore={paged.hasMore}
+                isFetchingMore={paged.isFetchingMore}
+                onLoadMore={paged.loadMore}
+              />
+            </ProjectPageFooter>
+          )}
+        </ListResults>
       </ProjectPageContent>
     </ProjectPageLayout>
   );
 }
 
-// Only asked when the filtered page is empty: it decides between the setup
-// empty state and the ordinary "No data" state.
-function useProjectHasGitOpsPlan(
-  projectName: string,
-  enabled: boolean
-): boolean | undefined {
+// Only the default view needs to distinguish initial setup from no active releases.
+function useProjectHasGitOpsPlan(projectName: string, enabled: boolean) {
   const [result, setResult] = useState<{
     projectName: string;
-    hasPlan: boolean;
+    hasPlan?: boolean;
+    failure?: "denied" | "initial";
   }>();
   useEffect(() => {
+    if (!enabled && result?.failure) setResult(undefined);
     if (!enabled || result?.projectName === projectName) {
       return;
     }
@@ -331,21 +351,35 @@ function useProjectHasGitOpsPlan(
             ...GITOPS_PLAN_FIND,
           }),
           pageSize: 1,
-        })
+        }),
+        listCallOptions({ byCaller: true })
       )
-      // On failure, fall back to "No data" rather than inviting a second setup.
       .then(
-        (resp) => resp.plans.length > 0,
-        () => true
-      )
-      .then((hasPlan) => {
-        if (!canceled) setResult({ projectName, hasPlan });
-      });
+        (resp) => {
+          if (!canceled)
+            setResult({ projectName, hasPlan: resp.plans.length > 0 });
+        },
+        (error) => {
+          if (!canceled)
+            setResult({
+              projectName,
+              failure:
+                error instanceof ConnectError &&
+                (error.code === Code.PermissionDenied ||
+                  error.code === Code.Unauthenticated)
+                  ? "denied"
+                  : "initial",
+            });
+        }
+      );
     return () => {
       canceled = true;
     };
-  }, [enabled, projectName, result?.projectName]);
-  return result?.projectName === projectName ? result.hasPlan : undefined;
+  }, [enabled, projectName, result]);
+  return {
+    ...(enabled && result?.projectName === projectName ? result : undefined),
+    retry: () => setResult(undefined),
+  };
 }
 
 const getPlanReleaseName = (plan: Plan): string => {

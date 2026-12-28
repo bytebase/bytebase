@@ -223,6 +223,40 @@ describe("ProjectPlanDashboardPage scroll restoration", () => {
     vi.clearAllMocks();
   });
 
+  test.each(["initial", "denied"])("a %s failure is not a filtered empty result", (failure) => {
+    const retry = vi.fn();
+    mocks.usePagedData.mockReturnValue({ ...pagedData([]), failure, retry });
+    act(() => root.render(
+      <MemoryRouter initialEntries={["/projects/foo/plans?q=missing"]}>
+        <ProjectPlanDashboardPage projectId="foo" />
+      </MemoryRouter>
+    ));
+    expect(container.textContent).not.toContain("list.no-matches");
+    expect(container.textContent).toContain(failure === "denied" ? "common.access-denied" : "list.load-failed");
+    const button = container.querySelector<HTMLButtonElement>('[role="alert"] button');
+    if (failure === "denied") expect(button).toBeNull();
+    else {
+      act(() => button?.click());
+      expect(retry).toHaveBeenCalledOnce();
+    }
+  });
+
+  test("clearing a search with no matches restores the default plan filters", () => {
+    mocks.usePagedData.mockReturnValue(pagedData([]));
+    act(() => root.render(
+      <MemoryRouter initialEntries={["/projects/foo/plans?q=missing"]}>
+        <ProjectPlanDashboardPage projectId="foo" />
+      </MemoryRouter>
+    ));
+    expect(container.textContent).toContain("list.no-matches");
+    const clear = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent === "common.clear-filters"
+    );
+    act(() => clear?.click());
+    expect(container.textContent).toContain("list.no-plans");
+    expect(mocks.usePagedData.mock.lastCall?.[0].cacheKey).toContain("state:ACTIVE");
+  });
+
   test("does not restore paged data for a generic POP navigation", () => {
     act(() => {
       root.render(

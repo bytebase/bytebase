@@ -352,8 +352,7 @@ export const usePlanDetailPage = ({
       current.projectId,
       current.planId,
       routeQueryRef.current,
-      // Background poll / post-action refresh: stay silent so a transient
-      // failure doesn't spam the global toast (the initial load is loud).
+      // Background polls must not repeat a notification on each tick.
       true
     );
     // The keyed page provider remounts for normal plan-to-plan navigation. Keep
@@ -368,7 +367,7 @@ export const usePlanDetailPage = ({
     patchState(patch);
   }, [patchState]);
 
-  useInitialFetch({
+  const retryInitialLoad = useInitialFetch({
     projectId,
     planId,
     routeQueryRef,
@@ -524,6 +523,7 @@ export const usePlanDetailPage = ({
   }, [fetchState, restartPolling]);
 
   return useDerivedPlanState({
+    retryInitialLoad,
     snapshot,
     creationIssueLabels,
     setCreationIssueLabels,

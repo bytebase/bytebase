@@ -23,6 +23,7 @@ import { SETTING_ROUTE_WORKSPACE_GENERAL } from "@/app/router/handles";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import { HighlightLabelText } from "@/components/HighlightLabelText";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { UserSelect } from "@/components/UserSelect";
@@ -121,11 +122,13 @@ function deduplicateMembers(members: GroupMember[]): GroupMember[] {
 // ============================================================
 
 function GroupTable({
+  onClear,
   groups,
   searchText,
   onGroupSelected,
   onGroupDeleted,
 }: {
+  onClear: () => void;
   groups: Group[];
   searchText: string;
   onGroupSelected: (group: Group) => void;
@@ -241,7 +244,10 @@ function GroupTable({
   if (groups.length === 0) {
     return (
       <div className="py-8 text-center text-control-light text-sm">
-        {t("common.no-data")}
+        <ListEmpty
+          message={t("list.no-groups")}
+          onClear={searchText.trim() ? onClear : undefined}
+        />
       </div>
     );
   }
@@ -1194,6 +1200,7 @@ export function GroupsPage() {
   const fetchGroups = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const { groups, nextPageToken } = await listGroups({
+        report: { byCaller: true },
         pageSize: params.pageSize,
         pageToken: params.pageToken,
         filter: { query: groupSearchText },
@@ -1207,6 +1214,9 @@ export function GroupsPage() {
   const groupPaged = usePagedData<Group>({
     sessionKey: "bb.paged-group-table",
     fetchList: fetchGroups,
+    loadMoreErrorMessage: t("list.append-failed", {
+      resource: t("common.groups"),
+    }),
     enabled: hasGroupListPermission,
   });
 
@@ -1315,30 +1325,37 @@ export function GroupsPage() {
 
       {/* Groups table */}
       <ComponentPermissionGuard permissions={["bb.groups.list"]}>
-        {groupPaged.isLoading && groupPaged.dataList.length === 0 ? (
-          <div className="flex items-center justify-center h-32">
-            <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
-          </div>
-        ) : (
-          <>
-            <GroupTable
-              groups={groupPaged.dataList}
-              searchText={groupSearchText}
-              onGroupSelected={openGroupSheet}
-              onGroupDeleted={handleGroupDeleted}
-            />
-            <WorkspacePageFooter>
-              <PagedTableFooter
-                pageSize={groupPaged.pageSize}
-                pageSizeOptions={groupPaged.pageSizeOptions}
-                onPageSizeChange={groupPaged.onPageSizeChange}
-                hasMore={groupPaged.hasMore}
-                isFetchingMore={groupPaged.isFetchingMore}
-                onLoadMore={groupPaged.loadMore}
+        <ListResults
+          resource={{ label: t("common.groups") }}
+          failure={groupPaged.failure}
+          onRetry={groupPaged.retry}
+        >
+          {groupPaged.isLoading && groupPaged.dataList.length === 0 ? (
+            <div className="flex items-center justify-center h-32">
+              <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+            </div>
+          ) : (
+            <>
+              <GroupTable
+                groups={groupPaged.dataList}
+                searchText={groupSearchText}
+                onClear={() => setGroupSearchText("")}
+                onGroupSelected={openGroupSheet}
+                onGroupDeleted={handleGroupDeleted}
               />
-            </WorkspacePageFooter>
-          </>
-        )}
+              <WorkspacePageFooter>
+                <PagedTableFooter
+                  pageSize={groupPaged.pageSize}
+                  pageSizeOptions={groupPaged.pageSizeOptions}
+                  onPageSizeChange={groupPaged.onPageSizeChange}
+                  hasMore={groupPaged.hasMore}
+                  isFetchingMore={groupPaged.isFetchingMore}
+                  onLoadMore={groupPaged.loadMore}
+                />
+              </WorkspacePageFooter>
+            </>
+          )}
+        </ListResults>
       </ComponentPermissionGuard>
 
       <CreateGroupSheet

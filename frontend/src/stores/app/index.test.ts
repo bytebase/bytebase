@@ -3,6 +3,7 @@ import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  ignoredCodesContextKey,
   silentContextKey,
   skipErrorNotificationContextKey,
 } from "@/api/context-key";
@@ -1170,8 +1171,18 @@ describe("useAppStore", () => {
         filter:
           '(name.contains("bo") || email.contains("bo")) && state == "DELETED"',
         showDeleted: true,
-      })
+      }),
+      undefined
     );
+    await store
+      .getState()
+      .listUsers({ pageSize: 50, report: { byCaller: true } });
+    const context = mocks.listUsers.mock.calls[1][1].contextValues;
+    expect(context.get(skipErrorNotificationContextKey)).toBe(true);
+    expect(context.get(ignoredCodesContextKey)).toEqual([
+      Code.PermissionDenied,
+    ]);
+    expect(context.get(silentContextKey)).toBe(false);
   });
 
   test("listUsers omits the project filter for unknown project sentinels", async () => {
@@ -1929,7 +1940,8 @@ describe("useAppStore", () => {
         view: ChangelogView.FULL,
         filter:
           'has_schema_snapshot == true && create_time < "2024-12-31T23:59:59.123456789Z"',
-      })
+      }),
+      undefined
     );
   });
 

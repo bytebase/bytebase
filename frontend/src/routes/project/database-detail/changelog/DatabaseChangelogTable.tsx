@@ -165,7 +165,7 @@ export function DatabaseChangelogTable({
                 className="py-6 text-center text-control-light"
                 colSpan={3}
               >
-                {t("common.no-data")}
+                <span role="status">{t("list.no-changelogs")}</span>
               </TableCell>
             </TableRow>
           )}

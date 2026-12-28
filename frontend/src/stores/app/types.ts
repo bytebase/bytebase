@@ -129,6 +129,7 @@ export type UserFilter = {
 };
 
 export type ListUsersParams = {
+  report?: ErrorReport;
   pageSize: number;
   pageToken?: string;
   filter?: UserFilter;
@@ -136,6 +137,7 @@ export type ListUsersParams = {
 };
 
 export type ListServiceAccountsParams = {
+  report?: ErrorReport;
   parent: string;
   pageSize: number;
   pageToken?: string;
@@ -146,6 +148,7 @@ export type ListServiceAccountsParams = {
 };
 
 export type ListWorkloadIdentitiesParams = {
+  report?: ErrorReport;
   parent: string;
   pageSize: number;
   pageToken?: string;
@@ -181,6 +184,7 @@ export type AccessGrantFilter = {
 };
 
 export type ListAccessGrantsParams = {
+  report?: ErrorReport;
   parent: string;
   filter?: AccessGrantFilter;
   pageSize?: number;
@@ -740,6 +744,7 @@ export type GroupSlice = {
   groupRequests: Record<string, Promise<Group | undefined>>;
   groupErrorsByName: Record<string, Error | undefined>;
   listGroups: (params: {
+    report?: ErrorReport;
     pageSize: number;
     pageToken?: string;
     filter?: GroupFilter;
@@ -892,7 +897,7 @@ export type RevisionSlice = {
   revisionsByName: Record<string, Revision>;
   listRevisionsByDatabase: (
     database: string,
-    pagination?: { pageSize?: number; pageToken?: string }
+    pagination?: { pageSize?: number; pageToken?: string; report?: ErrorReport }
   ) => Promise<{ revisions: Revision[]; nextPageToken: string }>;
   listAllRevisionsByDatabase: (
     database: string,
@@ -907,7 +912,7 @@ export type ChangelogSlice = {
   changelogsByCacheKey: Record<string, Changelog>;
   changelogRequests: Record<string, Promise<Changelog | undefined>>;
   listChangelogs: (
-    params: Partial<ListChangelogsRequest>
+    params: Partial<ListChangelogsRequest> & { report?: ErrorReport }
   ) => Promise<{ changelogs: Changelog[]; nextPageToken: string }>;
   fetchChangelog: (
     params: Partial<GetChangelogRequest>
@@ -1166,6 +1171,7 @@ export interface PlanFind {
 }
 
 export type ListPlanParams = {
+  report?: ErrorReport;
   find: PlanFind;
   pageSize?: number;
   pageToken?: string;

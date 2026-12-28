@@ -1,7 +1,9 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { Ban, CircleCheck, Ellipsis, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RouterLink } from "@/components/RouterLink";
+import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import {
@@ -12,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useTimeReading } from "@/hooks/useTimeReading";
+import { pushNotification } from "@/lib/toast";
 import {
   type AccessGrantDisplayStatus,
   accessGrantExpirationReading,
@@ -41,6 +44,7 @@ export function AccessGrantActions({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<GrantAction | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const skipMenuFinalFocusRef = useRef(false);
   const expired = useTimeReading(accessGrantExpirationReading, expireTimeMs);
@@ -60,15 +64,36 @@ export function AccessGrantActions({
   useEffect(() => {
     setMenuOpen(false);
     setConfirmAction(null);
+    setUnconfirmed(false);
   }, [action]);
 
   const handleConfirm = async () => {
-    if (!action || confirmAction !== action) return;
+    if (!action || confirmAction !== action || unconfirmed) return;
     if (expireTimeMs !== undefined && isAccessGrantExpired(expireTimeMs))
       return;
     setIsSubmitting(true);
     try {
       await (action === "activate" ? onActivate() : onRevoke());
+    } catch (error) {
+      if (error instanceof ConnectError) {
+        switch (error.code) {
+          case Code.InvalidArgument:
+          case Code.FailedPrecondition:
+            pushNotification({
+              module: "bytebase",
+              style: "CRITICAL",
+              title: t("common.failed"),
+              description: error.rawMessage,
+            });
+            throw error;
+          case Code.NotFound:
+          case Code.PermissionDenied:
+          case Code.Unauthenticated:
+            throw error;
+        }
+      }
+      setUnconfirmed(true);
+      return "keep-open" as const;
     } finally {
       setIsSubmitting(false);
     }
@@ -157,8 +182,15 @@ export function AccessGrantActions({
             confirmLabel={label}
             variant={action === "revoke" ? "destructive" : "default"}
             failureTitle={t("common.failed")}
+            disabled={unconfirmed}
             onConfirm={handleConfirm}
-          />
+          >
+            {unconfirmed && (
+              <Alert variant="warning">
+                {t("common.action-outcome-unknown")}
+              </Alert>
+            )}
+          </ConfirmationPopover>
         </>
       ) : (
         <span className="w-8 shrink-0" aria-hidden="true" />

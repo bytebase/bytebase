@@ -167,6 +167,63 @@ describe("ProjectAccessGrantsPage refresh", () => {
     expect(screen.getByRole("button", { name: "common.more" })).toBe(trigger);
   });
 
+  test("retry after a confirmed revoke only reloads the list", async () => {
+    const grant = create(AccessGrantSchema, {
+      name: "projects/p1/accessGrants/1",
+      creator: "users/alice@example.com",
+      status: AccessGrant_Status.ACTIVE,
+      query: "SELECT id FROM orders",
+    });
+    const revoked = { ...grant, status: AccessGrant_Status.REVOKED };
+    const listAccessGrants = vi.fn()
+      .mockResolvedValueOnce({ accessGrants: [grant], nextPageToken: "" })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ accessGrants: [revoked], nextPageToken: "" });
+    const revokeAccessGrant = vi.fn(async () => revoked);
+    useAppStore.setState({ listAccessGrants, revokeAccessGrant });
+    render(<ProjectAccessGrantsPage projectId="p1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "common.more" }));
+    const name = "sql-editor.revoke-access";
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+    const popup = await screen.findByRole("dialog", { name });
+    fireEvent.click(within(popup).getByRole("button", { name }));
+    expect(await screen.findByText("list.refresh-failed")).toBeVisible();
+    expect(screen.getByRole("table")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    await waitFor(() => expect(listAccessGrants).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText("list.refresh-failed")).not.toBeInTheDocument();
+    expect(revokeAccessGrant).toHaveBeenCalledTimes(1);
+  });
+
+  test("a confirmed revoke leaves the active filter even if the refresh fails", async () => {
+    const grant = create(AccessGrantSchema, {
+      name: "projects/p1/accessGrants/1",
+      creator: "users/alice@example.com",
+      status: AccessGrant_Status.ACTIVE,
+      query: "SELECT id FROM orders",
+    });
+    const listAccessGrants = vi.fn()
+      .mockResolvedValueOnce({ accessGrants: [grant], nextPageToken: "" })
+      .mockResolvedValueOnce({ accessGrants: [grant], nextPageToken: "" })
+      .mockRejectedValueOnce(new Error("offline"));
+    const revokeAccessGrant = vi.fn(async () => ({ ...grant, status: AccessGrant_Status.REVOKED }));
+    useAppStore.setState({ listAccessGrants, revokeAccessGrant });
+    render(<ProjectAccessGrantsPage projectId="p1" />);
+    await screen.findByRole("table");
+    fireEvent.change(screen.getByPlaceholderText("issue.advanced-search.filter"), { target: { value: "status:" } });
+    fireEvent.click(screen.getByText("common.active"));
+    await waitFor(() => expect(listAccessGrants).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: "common.more" }));
+    const name = "sql-editor.revoke-access";
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+    const popup = await screen.findByRole("dialog", { name });
+    fireEvent.click(within(popup).getByRole("button", { name }));
+    await waitFor(() => expect(listAccessGrants).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("list.load-failed")).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(revokeAccessGrant).toHaveBeenCalledTimes(1);
+  });
+
   test("preserves resized columns across a server-side sort", async () => {
     const grant = create(AccessGrantSchema, {
       name: "projects/p1/accessGrants/1",
@@ -298,7 +355,9 @@ describe("ProjectAccessGrantsPage refresh", () => {
       await act(async () =>
         resolveNext({ accessGrants: [], nextPageToken: "" })
       );
-      expect(await screen.findByText("common.no-data")).toBeVisible();
+      const filtered = changed === "search" || changed === "status";
+      expect(await screen.findByText(filtered ? "list.no-matches" : "sql-editor.no-access-grants")).toBeVisible();
+      if (filtered) expect(screen.getByText("common.clear-filters")).toBeVisible();
     }
   );
 
@@ -368,9 +427,9 @@ describe("ProjectAccessGrantsPage refresh", () => {
     });
     render(<ProjectAccessGrantsPage projectId="p1" />);
     expect(await screen.findByText("common.loading")).toBeVisible();
-    expect(screen.queryByText("common.no-data")).not.toBeInTheDocument();
+    expect(screen.queryByText("sql-editor.no-access-grants")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     await act(async () => resolveList({ accessGrants: [], nextPageToken: "" }));
-    expect(await screen.findByText("common.no-data")).toBeVisible();
+    expect(await screen.findByText("sql-editor.no-access-grants")).toBeVisible();
   });
 });

@@ -1,7 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { router } from "@/app/router";
 import {
   clearPagedDataCache,
   readPagedDataCache,
@@ -12,7 +14,7 @@ import {
   projectPlansPagedDataCacheScope,
 } from "@/lib/projectPagedDataCache";
 import { IssueStatus, State } from "@/types/proto-es/v1/common_pb";
-import { IssueSchema } from "@/types/proto-es/v1/issue_service_pb";
+import { Issue_Type, IssueSchema } from "@/types/proto-es/v1/issue_service_pb";
 import { PlanSchema } from "@/types/proto-es/v1/plan_service_pb";
 import { ProjectSchema } from "@/types/proto-es/v1/project_service_pb";
 import {
@@ -67,6 +69,7 @@ vi.mock("@/app/router", () => ({
     beforeEach: vi.fn(() => vi.fn()),
     currentRoute: { value: {} },
     push: vi.fn(),
+    replace: vi.fn(),
   },
 }));
 
@@ -131,6 +134,55 @@ describe("useIssueDetailPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  test("a failed issue read offers a retry instead of leaving the loader active", async () => {
+    mocks.getIssue.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() =>
+      useIssueDetailPage({ issueId: "1", pageHost: null, projectId: "foo" })
+    );
+    await waitFor(() => expect(result.current.retryInitialLoad).toBeDefined());
+    expect(result.current.ready).toBe(false);
+    expect(mocks.getIssue).toHaveBeenCalledTimes(1);
+    act(() => result.current.retryInitialLoad?.());
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.retryInitialLoad).toBeUndefined();
+    expect(result.current.issue?.name).toBe(issue.name);
+    expect(mocks.getIssue).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([true, false])("retry routes a change issue to its plan (draft: %s)", async (draft) => {
+    mocks.getIssue.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(
+      create(IssueSchema, { ...issue, type: Issue_Type.DATABASE_CHANGE, draft })
+    );
+    const { result } = renderHook(() =>
+      useIssueDetailPage({ issueId: "1", pageHost: null, projectId: "foo" })
+    );
+    await waitFor(() => expect(result.current.retryInitialLoad).toBeDefined());
+    act(() => result.current.retryInitialLoad?.());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/projects/foo/plans/1"));
+    expect(result.current.ready).toBe(false);
+    expect(mocks.getPlan).toHaveBeenCalledTimes(draft ? 0 : 1);
+    expect(mocks.getPlanCheckRun).not.toHaveBeenCalled();
+  });
+
+  test("a late not-found response cannot redirect away from a different issue", async () => {
+    let rejectFirst!: (error: Error) => void;
+    mocks.getIssue.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectFirst = reject;
+    }));
+    const { result, rerender } = renderHook(
+      (issueId) => useIssueDetailPage({ issueId, pageHost: null, projectId: "foo" }),
+      { initialProps: "2" }
+    );
+    rerender("1");
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => {
+      rejectFirst(new ConnectError("missing", Code.NotFound));
+    });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(result.current.retryInitialLoad).toBeUndefined();
+    expect(result.current.issue?.name).toBe(issue.name);
   });
 
   test("a stale in-flight refresh cannot overwrite a newer task status", async () => {

@@ -13,6 +13,7 @@ import {
 } from "@/utils";
 import { celString, celTimestampString } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, PlanFind, PlanSlice } from "./types";
+import { listCallOptions } from "./utils";
 
 export const buildPlanFilter = (find: PlanFind): string => {
   const filter: string[] = [];
@@ -113,14 +114,15 @@ export const createPlanSlice: AppSliceCreator<PlanSlice> = (set, get) => ({
     }
     set({ viewedPlan });
   },
-  listPlans: async ({ find, pageSize, pageToken }) => {
+  listPlans: async ({ find, pageSize, pageToken, report }) => {
     const { plans, nextPageToken } = await planServiceClientConnect.listPlans(
       createProto(ListPlansRequestSchema, {
         parent: find.project,
         filter: buildPlanFilter(find),
         pageSize,
         pageToken,
-      })
+      }),
+      listCallOptions(report)
     );
     // Prefetch the plan creators so consumers can resolve them synchronously.
     await get().batchGetOrFetchUsers(

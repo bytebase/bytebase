@@ -15,7 +15,7 @@ import {
 } from "@/types/proto-es/v1/group_service_pb";
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, GroupFilter, GroupSlice } from "./types";
-import { toError } from "./utils";
+import { listCallOptions, toError } from "./utils";
 
 const groupNamePrefix = "groups/";
 
@@ -51,7 +51,7 @@ export const createGroupSlice: AppSliceCreator<GroupSlice> = (set, get) => ({
   groupRequests: {},
   groupErrorsByName: {},
 
-  listGroups: async ({ pageSize, pageToken, filter }) => {
+  listGroups: async ({ pageSize, pageToken, filter, report }) => {
     if (!get().hasWorkspacePermission("bb.groups.list")) {
       return { groups: [], nextPageToken: "" };
     }
@@ -61,7 +61,9 @@ export const createGroupSlice: AppSliceCreator<GroupSlice> = (set, get) => ({
         pageToken,
         filter: buildGroupFilter(filter ?? {}),
       }),
-      { contextValues: createContextValues().set(silentContextKey, true) }
+      listCallOptions(report) ?? {
+        contextValues: createContextValues().set(silentContextKey, true),
+      }
     );
     set((state) => ({
       groupsByName: {

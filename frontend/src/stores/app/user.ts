@@ -27,7 +27,7 @@ import {
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 import { ensureUserFullName } from "@/utils/v1/user";
 import type { AppSliceCreator, UserFilter, UserSlice } from "./types";
-import { callOptions } from "./utils";
+import { callOptions, listCallOptions } from "./utils";
 
 const UNKNOWN_PROJECT_NAME_LEGACY = "projects/-";
 
@@ -75,7 +75,8 @@ export const createUserSlice: AppSliceCreator<UserSlice> = (set, get) => {
           filter: buildUserFilter(params.filter ?? {}),
           showDeleted:
             params.showDeleted ?? params.filter?.state === State.DELETED,
-        })
+        }),
+        listCallOptions(params.report)
       );
       set((state) => ({
         usersByName: {

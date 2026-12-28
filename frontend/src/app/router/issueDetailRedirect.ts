@@ -4,23 +4,37 @@ import { issueServiceClientConnect, planServiceClientConnect } from "@/api";
 import { canonicalRedirect } from "@/app/router/canonicalRedirect";
 import { buildPlanDetailLegacySearch } from "@/app/router/planDetailRouteQuery";
 import { shouldStayOnPlanDetailPage } from "@/lib/plan/workflow";
+import { listCallOptions } from "@/stores/app/utils";
 import { issueNamePrefix, projectNamePrefix } from "@/stores/modules/v1/common";
 import {
   GetIssueRequestSchema,
+  type Issue,
   Issue_Type,
 } from "@/types/proto-es/v1/issue_service_pb";
-import { GetPlanRequestSchema } from "@/types/proto-es/v1/plan_service_pb";
+import {
+  GetPlanRequestSchema,
+  type Plan,
+} from "@/types/proto-es/v1/plan_service_pb";
 import { extractPlanUID } from "@/utils/v1/issue/plan";
 
-const planDetailRedirect = (
+export const issuePlanDetailPath = (
   projectId: string,
-  planId: string,
+  issue: Issue,
+  plan: Plan | undefined,
   requestUrl: string
-): Response => {
+): string | undefined => {
+  if (!issue.plan) return;
+  if (
+    !issue.draft &&
+    (issue.type !== Issue_Type.DATABASE_CHANGE ||
+      !plan ||
+      !shouldStayOnPlanDetailPage(plan))
+  )
+    return;
+  const planId = extractPlanUID(issue.plan);
+  if (!planId) return;
   const query = buildPlanDetailLegacySearch(requestUrl);
-  return canonicalRedirect(
-    `/projects/${projectId}/plans/${planId}${query ? `?${query}` : ""}`
-  );
+  return `/projects/${projectId}/plans/${planId}${query ? `?${query}` : ""}`;
 };
 
 // Plan Detail is the canonical review surface for Draft Review Issues and
@@ -42,42 +56,23 @@ export async function issueDetailRedirectLoader({
   if (!projectId || !issueId || issueId.toLowerCase() === "create") {
     return null;
   }
+  const options = listCallOptions({ byCaller: true });
   try {
     const issue = await issueServiceClientConnect.getIssue(
       create(GetIssueRequestSchema, {
         name: `${projectNamePrefix}${projectId}/${issueNamePrefix}${issueId}`,
-      })
+      }),
+      options
     );
-    if (!issue.plan) {
-      return null;
-    }
-    // A Draft Review Issue is edited and submitted from Plan Detail regardless
-    // of plan spec type. Its plan name is already sufficient, so avoid an
-    // unnecessary GetPlan request.
-    if (issue.draft) {
-      const planId = extractPlanUID(issue.plan);
-      if (!planId) return null;
-      return planDetailRedirect(projectId, planId, request.url);
-    }
-    // Submitted export and grant issues stay on Issue Detail; skip the plan
-    // fetch for them. DATABASE_CHANGE remains ambiguous until the plan loads.
-    if (issue.type !== Issue_Type.DATABASE_CHANGE) {
-      return null;
-    }
-    // DATABASE_CHANGE is ambiguous (schema-change vs create-database); the plan's
-    // specs decide. Reuse Plan Detail's own predicate so they can't loop.
-    const plan = await planServiceClientConnect.getPlan(
-      create(GetPlanRequestSchema, { name: issue.plan })
-    );
-    if (!shouldStayOnPlanDetailPage(plan)) {
-      // create-database (and any non-change plan) → Issue Detail.
-      return null;
-    }
-    const planId = extractPlanUID(issue.plan);
-    if (!planId) {
-      return null;
-    }
-    return planDetailRedirect(projectId, planId, request.url);
+    const plan =
+      issue.plan && !issue.draft && issue.type === Issue_Type.DATABASE_CHANGE
+        ? await planServiceClientConnect.getPlan(
+            create(GetPlanRequestSchema, { name: issue.plan }),
+            options
+          )
+        : undefined;
+    const path = issuePlanDetailPath(projectId, issue, plan, request.url);
+    return path ? canonicalRedirect(path) : null;
   } catch {
     // 404/403/network → fall through to Issue Detail, which has its own
     // not-found / permission-denied handling. Avoids turning a transient error
