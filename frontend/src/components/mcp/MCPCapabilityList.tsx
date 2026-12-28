@@ -73,6 +73,7 @@ export function MCPCapabilityList({
       <div className="flex flex-col">
         <div className="flex flex-col gap-y-3">
           {MCP_CAPABILITY_GROUPS.map((group) => {
+            const listed = group.rows.filter((row) => allowed.includes(row));
             const rest = group.rows.filter((row) => !allowed.includes(row));
             return (
               <section key={group.id} className="flex flex-col">
@@ -80,12 +81,11 @@ export function MCPCapabilityList({
                   {t(mcpGroupKey(group))}{" "}
                   <MCPGroupCount rows={group.rows} allowed={allowed} />
                 </Heading>
-                <ul role="list" className="-mx-1">
-                  {items(
-                    group.rows.filter((row) => allowed.includes(row)),
-                    true
-                  )}
-                </ul>
+                {listed.length > 0 && (
+                  <ul role="list" className="-mx-1">
+                    {items(listed, true)}
+                  </ul>
+                )}
                 {/* Keyed by its rows: they ease in for the switch, but when the
                     policy changes they swap places, and only the fold moves. */}
                 <AddedRows

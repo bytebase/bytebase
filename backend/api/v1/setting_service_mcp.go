@@ -137,7 +137,7 @@ func parseMCPSettingChange(payload *v1pb.MCPSetting, paths []string) (mcpSetting
 				}
 			}
 		default:
-			return change, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %q", path)
+			return change, connect.Errorf(connect.CodeInvalidArgument, "invalid update mask path %q: the paths are value.mcp.capability, value.mcp.customized, value.mcp.project_scope and value.mcp.allowed_projects", path)
 		}
 	}
 	return change, nil
@@ -211,7 +211,7 @@ func mergeMCPRows(current *storepb.MCPSetting, change mcpSettingChange, mode sto
 	if !change.rowsSet {
 		rows := store.MCPCustomizedRows(current)
 		if mode == storepb.MCPSetting_CUSTOMIZED && len(rows) == 0 {
-			return nil, connect.NewError(connect.CodeInvalidArgument, "CUSTOMIZED needs customized.allowed_rows, since none are stored")
+			return nil, connect.NewError(connect.CodeInvalidArgument, "CUSTOMIZED needs a list of capability rows, and none is stored: send customized.allowed_rows, with value.mcp.customized in the update mask")
 		}
 		return rows, nil
 	}

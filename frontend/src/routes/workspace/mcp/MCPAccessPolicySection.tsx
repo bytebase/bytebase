@@ -241,6 +241,7 @@ export function MCPAccessPolicySection() {
     !sameScope(scope, storedScope);
   const modeDirty = pick !== openedMode;
   const pickedDirty =
+    !pickedUnread &&
     pick === MCPSetting_Capability.CUSTOMIZED &&
     (storedPicked === undefined || !sameMembers(picked, storedPicked));
   // Entering Customized sends the list too, so what is saved is what is shown.

@@ -206,6 +206,10 @@ describe("MCPCapabilityLadder", () => {
       "read-workspace",
     ]);
     expect(container.textContent).toContain("settings.mcp.ladder.total(2,25)");
+    // Database access allows none, and has no list to announce.
+    for (const list of container.querySelectorAll("ul")) {
+      expect(list.children.length).toBeGreaterThan(0);
+    }
     unmount();
   });
 

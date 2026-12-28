@@ -1053,6 +1053,8 @@ describe("MCPAccessPolicySection", () => {
       );
       expect(within(container).queryAllByRole("switch")).toHaveLength(0);
       expect(saveButton(container)).toHaveProperty("disabled", true);
+      // The alert asks for a reload, which the guard would stop.
+      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
       unmount();
     });
 

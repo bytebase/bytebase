@@ -821,17 +821,6 @@ func (s *IssueService) buildIssueMessage(ctx context.Context, project *store.Pro
 	return issue, nil
 }
 
-func (s *IssueService) getSubmittedIssueForApprovalAction(ctx context.Context, name string) (*store.IssueMessage, error) {
-	issue, err := s.getIssueMessage(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if issue.Payload.GetDraft() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "draft issue must be submitted before approval actions are allowed")
-	}
-	return issue, nil
-}
-
 // RetryIssueApproval re-runs approval-template finding for an issue stuck
 // in CHECKING. The synchronous workflow-start path in `startIssueWorkflow`
 // swallows errors (e.g. CEL evaluation failure against a malformed
@@ -848,9 +837,15 @@ func (s *IssueService) getSubmittedIssueForApprovalAction(ctx context.Context, n
 // Idempotent: returns the existing issue unchanged when approval-finding
 // has already completed.
 func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIssueApprovalRequest) (*v1pb.Issue, error) {
-	issue, err := s.getSubmittedIssueForApprovalAction(ctx, req.Name)
+	issue, err := s.getIssueMessage(ctx, req.Name)
 	if err != nil {
 		return nil, err
+	}
+	if err := refuseMCPIssueRow(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, issue); err != nil {
+		return nil, err
+	}
+	if issue.Payload.GetDraft() {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "draft issue must be submitted before approval actions are allowed")
 	}
 
 	user, ok := GetUserFromContext(ctx)
@@ -872,10 +867,6 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 			return nil, connect.NewError(connect.CodeNotFound, "plan not found")
 		}
 		approvalFindingCurrent = issue.Payload.GetApproval().GetApprovalInputVersion() == plan.Config.GetApprovalInputVersion()
-	}
-
-	if err := refuseMCPIssueRow(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, issue); err != nil {
-		return nil, err
 	}
 
 	// No-op fast path: nothing to retry if the previous attempt completed for the current approval input.

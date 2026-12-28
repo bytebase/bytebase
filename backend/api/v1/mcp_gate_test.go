@@ -888,6 +888,17 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 		})
 	}
 
+	t.Run("approval rules that stay the same need either row", func(t *testing.T) {
+		same := &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL", Value: &v1pb.SettingValue{
+			Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{}},
+		}}}
+		for row, action := range map[auth.MCPRow]auth.MCPAction{changeRules: auth.MCPActionManageChangePolicies, dataRules: auth.MCPActionManageDataPolicies} {
+			_, err := confirm.confirm(withRows(row), v1connect.SettingServiceUpdateSettingProcedure, same)
+			require.Equal(t, []auth.MCPAction{action}, changeToConfirm(t, err).Actions, auth.MCPRowLabel(row))
+			require.False(t, streamed, "nothing was refused")
+		}
+	})
+
 	issues := newIssueServiceForTest(t, stores)
 	issues.licenseService = service.licenseService
 	grant, err := stores.CreateAccessGrant(context.Background(), &store.AccessGrantMessage{
@@ -939,6 +950,20 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 			refusedFor(t, err, tc.uses)
 			_, err = issues.RetryIssueApproval(withRows(tc.uses), request)
 			require.NoError(t, err, "nothing is left to check again")
+
+			// The row comes before every other reason to refuse.
+			for name, change := range map[string]func(*store.IssueMessage){
+				"a draft":              func(issue *store.IssueMessage) { issue.Payload.Draft = true },
+				"another user's issue": func(issue *store.IssueMessage) { issue.CreatorEmail = "other@example.com" },
+			} {
+				unready := *tc.issue
+				unready.Payload = proto.CloneOf(tc.issue.Payload)
+				change(&unready)
+				created, err := stores.CreateIssue(context.Background(), &unready)
+				require.NoError(t, err, name)
+				_, err = issues.RetryIssueApproval(withRows(tc.other), &v1pb.RetryIssueApprovalRequest{Name: common.FormatIssue("hr", int64(created.UID))})
+				refusedFor(t, err, tc.uses)
+			}
 		})
 	}
 

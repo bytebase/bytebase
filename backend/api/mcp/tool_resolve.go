@@ -318,7 +318,7 @@ func (s *Server) resolveTarget(ctx context.Context, req *mcp.CallToolRequest, da
 		return resolved, nil
 	}
 	chosen, result := s.elicitDatabaseChoice(req, resolved, database)
-	if result != nil && len(result.InputRequests) > 0 {
+	if result != nil {
 		if err := s.checkRow(ctx, procedure, row); err != nil {
 			return nil, formatToolError(err)
 		}

@@ -658,6 +658,12 @@ func refuseMCPRows(ctx context.Context, procedure string, rows ...mcpRow) error 
 	return nil
 }
 
+// mcpRowAllowed reports whether the session may use row, and refuses nothing.
+func mcpRowAllowed(ctx context.Context, row mcpRow) bool {
+	settings, ok := mcpSettingsFromContext(ctx)
+	return ok && slices.Contains(auth.MCPAllowedRows(settings, mcpGrantScope(ctx)), row)
+}
+
 // refuseMCPIssueRow holds an MCP session's request to have issue approved to the
 // row of what the issue asks for, whatever the request calls it.
 func refuseMCPIssueRow(ctx context.Context, procedure string, issue *store.IssueMessage) error {

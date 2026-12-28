@@ -48,7 +48,7 @@ func describeSetting(ctx context.Context, b *mcpFormBuilder, request *v1pb.Updat
 	switch name {
 	case v1pb.Setting_WORKSPACE_APPROVAL:
 		b.stored = before.GetValue().GetWorkspaceApproval()
-		b.approvalRules(before.GetValue().GetWorkspaceApproval().GetRules(), request.GetSetting().GetValue().GetWorkspaceApproval().GetRules())
+		b.approvalRules(ctx, before.GetValue().GetWorkspaceApproval().GetRules(), request.GetSetting().GetValue().GetWorkspaceApproval().GetRules())
 		return nil
 	case v1pb.Setting_APP_IM:
 		b.stored = before
@@ -76,7 +76,7 @@ func describeSetting(ctx context.Context, b *mcpFormBuilder, request *v1pb.Updat
 
 // approvalRules lists the rules a new list adds, changes, moves and removes, and
 // settles the kinds by the requests those rules are for.
-func (b *mcpFormBuilder) approvalRules(before, after []*v1pb.WorkspaceApprovalSetting_Rule) {
+func (b *mcpFormBuilder) approvalRules(ctx context.Context, before, after []*v1pb.WorkspaceApprovalSetting_Rule) {
 	kinds := mcpRequestKinds{}
 	touch := func(rule *v1pb.WorkspaceApprovalSetting_Rule) {
 		switch rule.GetSource() {
@@ -143,7 +143,11 @@ func (b *mcpFormBuilder) approvalRules(before, after []*v1pb.WorkspaceApprovalSe
 	}
 	if len(kinds.all) == 0 {
 		b.fact("The rules stay as they are.")
+		// Either row is enough for a save that changes no rule.
 		kinds.all = []mcpRequestKind{manageChangePolicies}
+		if !mcpRowAllowed(ctx, manageChangePolicies.row) {
+			kinds.all = []mcpRequestKind{manageDataPolicies}
+		}
 	}
 	b.kinds = kinds
 }

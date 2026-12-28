@@ -19,6 +19,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 )
 
 // The ambiguous-database flow is a multi round-trip request (SEP-2322): the
@@ -177,6 +178,25 @@ func TestAmbiguousDatabaseFallsBackForURLOnlyElicitation(t *testing.T) {
 	require.NoError(t, err, "a client that cannot answer a form must still get a result")
 	require.True(t, res.IsError)
 	require.Contains(t, resultText(t, res), "AMBIGUOUS_TARGET")
+}
+
+// Without a form the agent asks in the chat, which is a question all the same.
+func TestAmbiguousDatabaseIsNotAskedAboutWhenTheRowIsOff(t *testing.T) {
+	s, endpoint, token := newAmbiguousServer(t, ambiguousDatabases())
+	s.store = newCustomizedStore(storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES)
+	for name, opts := range map[string]*mcp.ClientOptions{
+		"no form": nil,
+		"a form": {ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			t.Error("the user was asked about a call that is refused")
+			return &mcp.ElicitResult{Action: "decline"}, nil
+		}},
+	} {
+		res, err := queryAmbiguous(t, connectLegacy(t, endpoint, token, opts))
+		require.NoError(t, err, name)
+		require.True(t, res.IsError, name)
+		require.Contains(t, resultText(t, res), `Run read-only queries`, name)
+		require.NotContains(t, resultText(t, res), "AMBIGUOUS_TARGET", name)
+	}
 }
 
 // TestAmbiguousDatabaseElicitsWhenNeitherModeAdvertised pins the backward-compat
