@@ -1,6 +1,10 @@
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
+import {
+  MCP_CAPABILITY_ROWS,
+  type MCPCapabilityRow,
+} from "@/components/mcp/mcpCapabilityRows";
 import { type MCPServingMode, mcpSummaryKey } from "@/components/mcp/mcpPolicy";
 import {
   Collapsible,
@@ -15,6 +19,7 @@ export const MCP_CAPABILITY_DOCS_URL =
 
 interface Props {
   readonly mode: MCPServingMode;
+  readonly allowed: readonly MCPCapabilityRow[];
   readonly expanded: boolean;
   readonly onExpandedChange: (expanded: boolean) => void;
 }
@@ -22,13 +27,12 @@ interface Props {
 /**
  * What a mode allows and what it does not, as capability rows in groups.
  *
- * The served set comes from the mode's tier alone, so the edit state renders
- * exactly what the view will show after saving. A row keeps its place in every
- * mode and only its mark changes, which is what lets an admin compare two modes
- * without opening a second surface.
+ * A row keeps its place in every mode and only its mark changes, which is what
+ * lets an admin compare two modes without opening a second surface.
  */
 export function MCPCapabilityLadder({
   mode,
+  allowed,
   expanded,
   onExpandedChange,
 }: Props) {
@@ -61,23 +65,33 @@ export function MCPCapabilityLadder({
                 neither label repeats it. */}
             {expanded
               ? t("settings.mcp.ladder.heading")
-              : t(mcpSummaryKey(mode))}
+              : t(mcpSummaryKey(mode), {
+                  allowed: allowed.length,
+                  total: MCP_CAPABILITY_ROWS.length,
+                })}
           </span>
         </CollapsibleTrigger>
       </h3>
 
       <CollapsiblePanel className="flex flex-col gap-y-3">
-        <MCPCapabilityList mode={mode} headingLevel={4} />
-        <a
-          href={MCP_CAPABILITY_DOCS_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex w-fit items-center gap-x-1 text-sm text-accent hover:underline"
-        >
-          {t("settings.mcp.ladder.docs-link")}
-          <ExternalLink className="size-3" aria-hidden="true" />
-        </a>
+        <MCPCapabilityList allowed={allowed} headingLevel={4} />
+        <MCPCapabilityDocsLink />
       </CollapsiblePanel>
     </Collapsible>
+  );
+}
+
+export function MCPCapabilityDocsLink() {
+  const { t } = useTranslation();
+  return (
+    <a
+      href={MCP_CAPABILITY_DOCS_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex w-fit items-center gap-x-1 text-sm text-accent hover:underline"
+    >
+      {t("settings.mcp.ladder.docs-link")}
+      <ExternalLink className="size-3" aria-hidden="true" />
+    </a>
   );
 }

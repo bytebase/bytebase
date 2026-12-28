@@ -1,18 +1,15 @@
 import { Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
-  MCPCapabilityGroup,
   MCPCapabilityRow,
   MCPCapabilityTier,
 } from "@/components/mcp/mcpCapabilityRows";
 import {
-  isRowServed,
   MCP_CAPABILITY_GROUPS,
   mcpGroupKey,
   mcpRowKey,
   mcpTierKey,
 } from "@/components/mcp/mcpCapabilityRows";
-import type { MCPServingMode } from "@/components/mcp/mcpPolicy";
 import type { BadgeProps } from "@/components/ui/badge";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -24,7 +21,7 @@ const TIER_VARIANT: Record<MCPCapabilityTier, BadgeProps["variant"]> = {
 };
 
 interface Props {
-  readonly mode: MCPServingMode;
+  readonly allowed: readonly MCPCapabilityRow[];
   /** The level that nests the group headings under the caller's own. */
   readonly headingLevel: 3 | 4;
   /** Tighter rows, for a page that has to fit a phone. */
@@ -36,7 +33,7 @@ interface Props {
  * that keep their place in every mode, ending with what no mode serves.
  */
 export function MCPCapabilityList({
-  mode,
+  allowed,
   headingLevel,
   compact = false,
 }: Props) {
@@ -52,14 +49,14 @@ export function MCPCapabilityList({
         <section key={group.id} className="flex flex-col gap-y-1">
           <Heading className={GROUP_HEADING_CLASS}>
             {t(mcpGroupKey(group))}
-            <GroupCount group={group} mode={mode} />
+            <MCPCapabilityCount rows={group.rows} allowed={allowed} />
           </Heading>
           <ul role="list" className={rowsClass}>
             {group.rows.map((row) => (
               <CapabilityRow
                 key={row.id}
                 row={row}
-                served={isRowServed(mode, row)}
+                served={allowed.includes(row)}
               />
             ))}
           </ul>
@@ -81,21 +78,32 @@ export function MCPCapabilityList({
 const GROUP_HEADING_CLASS =
   "flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-main";
 
-function GroupCount({
-  group,
-  mode,
+/** How many of `rows` are allowed, beside the heading over them. */
+export function MCPCapabilityCount({
+  rows,
+  allowed,
 }: {
-  group: MCPCapabilityGroup;
-  mode: MCPServingMode;
+  readonly rows: readonly MCPCapabilityRow[];
+  readonly allowed: readonly MCPCapabilityRow[];
 }) {
   const { t } = useTranslation();
   return (
     <span className="text-xs font-normal text-control-light">
       {t("settings.mcp.ladder.count", {
-        allowed: group.rows.filter((row) => isRowServed(mode, row)).length,
-        total: group.rows.length,
+        allowed: rows.filter((row) => allowed.includes(row)).length,
+        total: rows.length,
       })}
     </span>
+  );
+}
+
+/** Says whether a capability reads or writes, the same wherever it is shown. */
+export function MCPTierBadge({ tier }: { readonly tier: MCPCapabilityTier }) {
+  const { t } = useTranslation();
+  return (
+    <Badge variant={TIER_VARIANT[tier]} className="px-2 py-0 text-xs">
+      {t(mcpTierKey(tier))}
+    </Badge>
   );
 }
 
@@ -117,12 +125,7 @@ function CapabilityRow({
         {served && (
           <>
             {" "}
-            <Badge
-              variant={TIER_VARIANT[row.tier]}
-              className="px-2 py-0 text-xs"
-            >
-              {t(mcpTierKey(row.tier))}
-            </Badge>
+            <MCPTierBadge tier={row.tier} />
           </>
         )}
       </span>
@@ -136,7 +139,9 @@ function Mark({ served }: { served: boolean }) {
     <span
       className={cn(
         "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full",
-        served ? "bg-success/10 text-success" : "bg-error/10 text-error"
+        served
+          ? "bg-success/10 text-success"
+          : "bg-control-bg text-control-light"
       )}
     >
       {served ? (

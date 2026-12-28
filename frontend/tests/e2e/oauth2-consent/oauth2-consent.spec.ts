@@ -309,6 +309,14 @@ const STATES = [
 type State = (typeof STATES)[number];
 type Messages = typeof enUS;
 
+// The caution where the policy allows every capability.
+const writeCaution = ({ oauth2 }: Messages) => {
+  const copy = oauth2.consent.mcp["write-caution"];
+  return copy.text
+    .replace("{{changes}}", copy["changes-identity"])
+    .replace("{{unasked}}", copy["unasked-both"]);
+};
+
 const choiceOf = (state: State) => state.mode === "READ_WRITE";
 
 // Picks the state's permission on a loaded page; Read and write is the default.
@@ -357,7 +365,7 @@ for (const state of STATES) {
           if (state.writes) {
             decision.splice(1, 0, card.getByRole("alert"));
             await expect(card.getByRole("alert")).toContainText(
-              oauth2.consent.mcp["write-caution"]
+              writeCaution(messages)
             );
           } else {
             await expect(card.getByRole("alert")).toHaveCount(0);
@@ -1077,7 +1085,7 @@ test.describe("OAuth2 consent, motion", () => {
               radio: [list.locator("span").nth(1)],
               switch: [
                 projects.locator("span").nth(1),
-                card.getByRole("switch").locator("xpath=../following-sibling::span"),
+                card.getByRole("switch").locator("xpath=following-sibling::span/span[2]"),
               ],
               button: [],
             }[(await target.getAttribute("role")) ?? "button"]!;

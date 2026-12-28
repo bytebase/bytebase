@@ -5,6 +5,7 @@
 // later suite's MCP session is allowed to do. This file runs before
 // workspace-seat-limit's license drop (directory order).
 
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
@@ -314,7 +315,7 @@ test.describe("MCP access policy capability ladder", () => {
 // an MCP session applies the caller's own masking provisioning exactly as the
 // console does, so the editor holds only the mode cards and the project limit.
 test.describe("The policy editor holds the mode cards and the project limit (X4)", () => {
-  test("Edit policy offers the three modes, the project switch and no masking control", async ({
+  test("Edit policy offers the four modes, the project switch and no masking control", async ({
     page,
   }) => {
     await setCapability("READ_ONLY");
@@ -324,7 +325,7 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     await expect(
       page.getByRole("radiogroup", { name: "Access policy" })
     ).toBeVisible();
-    for (const mode of ["disabled", "read-only", "read-write"] as const) {
+    for (const mode of ["disabled", "read-only", "read-write", "customized"] as const) {
       await expect(
         page.getByRole("radio", { name: new RegExp(`^${COPY.policy.mode[mode].title}`) })
       ).toBeVisible();
@@ -341,5 +342,123 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     ).toBeDisabled();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(chip(page, "Read-only")).toBeVisible();
+  });
+});
+
+// The journey docs/design/mcp-customized-mode.md exists for: an admin lets
+// agents propose changes and change no database directly.
+test.describe("Customized allows the capabilities the admin picks (X6)", () => {
+  const CONSENT = enUS.oauth2.consent;
+  let project: string | undefined;
+
+  for (const width of [375, 1280]) {
+    test(`the Save bar never covers a focused switch at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await setCapability("READ_ONLY");
+      await gotoMCPPage(page);
+      await page.getByRole("button", { name: COPY.policy.edit }).click();
+      await page.getByText(COPY.policy.mode.customized.caption).click();
+      const save = page.getByRole("button", { name: COPY.policy.save });
+      for (const { id } of MCP_CAPABILITY_ROWS) {
+        const toggle = page.getByRole("switch", { name: rowTitle(id) });
+        await toggle.focus();
+        const [box, bar] = [await toggle.boundingBox(), await save.boundingBox()];
+        expect(box!.y + box!.height, id).toBeLessThan(bar!.y);
+      }
+    });
+  }
+
+  test.afterAll(async () => {
+    if (project) await env.api.deleteProject(project);
+  });
+
+  // Connects as an AI tool does and returns the token the consent page issued.
+  async function connect(page: Page): Promise<string> {
+    const redirectUri = `${env.baseURL}/oauth-e2e-callback`;
+    const { client_id: clientId } = await env.api.registerOAuth2Client(
+      "E2E customized client",
+      [redirectUri],
+      ["authorization_code", "refresh_token"]
+    );
+    const verifier = randomBytes(32).toString("base64url");
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      state: "customized",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    await page.goto(`${env.baseURL}/api/oauth2/authorize?${query}`);
+
+    // The six read rows and the one the admin added.
+    await expect(
+      page.getByRole("button", { name: CONSENT.mcp["full-list"] })
+    ).toContainText(
+      CONSENT.mcp["full-list-some"]
+        .replace("{{count}}", "7")
+        .replace("{{total}}", String(MCP_CAPABILITY_ROWS.length)),
+      { timeout: 20_000 }
+    );
+    await expect(
+      page.getByText(CONSENT.mcp["write-caution"].changes)
+    ).toBeVisible();
+    const callback = page.waitForRequest((request) =>
+      request.url().startsWith(`${redirectUri}?`)
+    );
+    await page
+      .getByRole("button", { name: CONSENT["allow-access"], exact: true })
+      .click();
+    const code = new URL((await callback).url()).searchParams.get("code") ?? "";
+    const token = await env.api.exchangeOAuth2Code({
+      clientId,
+      code,
+      codeVerifier: verifier,
+      redirectUri,
+    });
+    expect(token.error, token.error_description).toBeUndefined();
+    return token.access_token!;
+  }
+
+  test("an agent files a change, and its direct write is refused", async ({
+    page,
+  }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page.getByText(COPY.policy.mode.customized.caption).click();
+    const propose = page.getByRole("switch", { name: rowTitle("propose") });
+    // A retry finds the list its first attempt stored.
+    if ((await propose.getAttribute("aria-checked")) === "false") {
+      await propose.click();
+    }
+    await expect(propose).toBeChecked();
+    await expect(
+      page.getByRole("switch", { name: rowTitle("run-statements") })
+    ).not.toBeChecked();
+    await page.getByRole("button", { name: COPY.policy.save }).click();
+    await expect.poll(readCapability, { timeout: 10_000 }).toBe("CUSTOMIZED");
+    await expect(chip(page, COPY.policy.mode.customized.title)).toBeVisible();
+
+    const token = await connect(page);
+    const stamp = Date.now();
+    project = (
+      await env.api.createProject(`mcp-customized-${stamp}`, "MCP customized")
+    ).name;
+    const filed = await env.api.mcpCallAPI(token, "SheetService/CreateSheet", {
+      parent: project,
+      sheet: { content: Buffer.from("SELECT 1;").toString("base64") },
+    });
+    expect(filed).toContain(`${project}/sheets/`);
+
+    const refused = await env.api.mcpCallAPI(token, "SQLService/Query", {
+      name: env.database,
+      statement: "CREATE TABLE mcp_customized_refused (id INT)",
+      limit: 1,
+    });
+    expect(refused).toContain(rowTitle("run-statements"));
+    expect(refused).toContain("does not allow");
   });
 });

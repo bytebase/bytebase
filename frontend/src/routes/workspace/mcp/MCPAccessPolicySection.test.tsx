@@ -1,10 +1,21 @@
 import type { ReactElement } from "react";
+import { within } from "@testing-library/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  MCP_CAPABILITY_ROWS,
+  type MCPCapabilityRowId,
+  servedRows,
+} from "@/components/mcp/mcpCapabilityRows";
+import {
+  MCP_CAPABILITY_CHOICES,
+  type MCPMode,
+} from "@/components/mcp/mcpPolicy";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   MCPSetting_Capability,
+  MCPSetting_Customized_Row,
   MCPSetting_ProjectScope,
 } from "@/types/proto-es/v1/setting_service_pb";
 
@@ -30,6 +41,7 @@ const mocks = vi.hoisted(() => ({
           mcpSetting?: {
             capability: MCPSetting_Capability;
             projectScope?: MCPSetting_ProjectScope;
+            customized?: { allowedRows: MCPSetting_Customized_Row[] };
           };
           defaultProject?: string;
         }
@@ -112,15 +124,32 @@ const flush = () =>
     await Promise.resolve();
   });
 
+const valueOf = (id: MCPCapabilityRowId) =>
+  MCP_CAPABILITY_ROWS.find((row) => row.id === id)!.value;
+
 const storePolicy = (
   capability: MCPSetting_Capability,
-  allowedProjects?: string[]
+  allowedProjects?: string[],
+  // The stored list, which stays in the setting under any mode.
+  picked?: MCPCapabilityRowId[]
 ) => {
+  const allowedRows = picked?.map(valueOf);
   const projectScope = allowedProjects
     ? MCPSetting_ProjectScope.SELECTED_PROJECTS
     : MCPSetting_ProjectScope.ALL_PROJECTS;
   mocks.serverInfo.value = {
-    mcpSetting: { capability, projectScope },
+    mcpSetting: {
+      capability,
+      projectScope,
+      // Server info names what is allowed now, whatever the mode.
+      customized: {
+        allowedRows: MCP_CAPABILITY_CHOICES.includes(capability as MCPMode)
+          ? servedRows(capability as MCPMode, allowedRows).map(
+              (row) => row.value
+            )
+          : [],
+      },
+    },
     defaultProject: "projects/default",
   };
   mocks.loadServerInfo.mockResolvedValue(mocks.serverInfo.value);
@@ -134,6 +163,7 @@ const storePolicy = (
           capability,
           projectScope,
           allowedProjects: allowedProjects ?? [],
+          customized: allowedRows ? { allowedRows } : undefined,
         },
       },
     },
@@ -149,8 +179,10 @@ const projects = [
 ];
 
 const projectSwitch = (container: HTMLElement) =>
-  container.querySelector<HTMLElement>(
-    '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
+  [...container.querySelectorAll<HTMLElement>('[role="switch"]')].find(
+    (control) =>
+      container.querySelector(`[id="${control.getAttribute("aria-labelledby")}"]`)
+        ?.textContent === "settings.mcp.policy.projects.allow-all"
   );
 
 const saveButton = (container: HTMLElement) =>
@@ -172,6 +204,7 @@ const selectCapability = (container: HTMLElement, value: number) => {
     MCPSetting_Capability.DISABLED,
     MCPSetting_Capability.READ_ONLY,
     MCPSetting_Capability.READ_WRITE,
+    MCPSetting_Capability.CUSTOMIZED,
   ];
   const radio = container.querySelectorAll<HTMLElement>('[role="radio"]')[
     capabilities.indexOf(value)
@@ -368,7 +401,7 @@ describe("MCPAccessPolicySection", () => {
     await flush();
 
     const radios = container.querySelectorAll('[role="radio"]');
-    expect(radios).toHaveLength(3);
+    expect(radios).toHaveLength(4);
     expect(radios[1]).toHaveAttribute("aria-checked", "true");
 
     const bestForLines = () =>
@@ -408,7 +441,7 @@ describe("MCPAccessPolicySection", () => {
       [
         ...container.querySelectorAll('input[type="radio"]'),
       ] as HTMLInputElement[];
-    expect(controls()).toHaveLength(3);
+    expect(controls()).toHaveLength(4);
     expect(controls().every((c) => !c.disabled)).toBe(true);
 
     clickText(container, "settings.mcp.policy.save");
@@ -638,26 +671,280 @@ describe("MCPAccessPolicySection", () => {
     unmount();
   });
 
-  describe("projects", () => {
-    // Attached, since the project picker's pop-up opens only from a trigger
-    // in the document.
-    const render = async () => {
-      const view = renderIntoContainer(<MCPAccessPolicySection />);
-      document.body.appendChild(view.container);
-      view.render();
+  // Attached, for the project picker's pop-up and for names that come from
+  // aria-labelledby.
+  const render = async () => {
+    const view = renderIntoContainer(<MCPAccessPolicySection />);
+    document.body.appendChild(view.container);
+    view.render();
+    await flush();
+    return {
+      ...view,
+      unmount: () => {
+        view.unmount();
+        document.body.innerHTML = "";
+      },
+    };
+  };
+  const openEditor = async (container: HTMLElement) => {
+    clickText(container, "settings.mcp.policy.edit");
+    await flush();
+  };
+
+  describe("Customized", () => {
+    const { CUSTOMIZED, DISABLED, READ_ONLY, READ_WRITE } =
+      MCPSetting_Capability;
+    const READ_IDS: MCPCapabilityRowId[] = [
+      "read-schemas",
+      "run-queries",
+      "read-changes",
+      "read-workspace",
+      "read-audit-log",
+      "read-policies",
+    ];
+    const title = (id: MCPCapabilityRowId) =>
+      `settings.mcp.ladder.row.${id}.title`;
+    const switchOf = (container: HTMLElement, id: MCPCapabilityRowId) =>
+      within(container).getByRole("switch", { name: title(id) });
+    const isOn = (control: HTMLElement) =>
+      control.getAttribute("aria-checked") === "true";
+    const switchesOn = (container: HTMLElement) =>
+      MCP_CAPABILITY_ROWS.map(({ id }) => id).filter((id) =>
+        isOn(switchOf(container, id))
+      );
+    const flip = async (container: HTMLElement, id: MCPCapabilityRowId) => {
+      act(() => switchOf(container, id).click());
       await flush();
+    };
+    const lineUnder = (container: HTMLElement, id: MCPCapabilityRowId) =>
+      switchOf(container, id).getAttribute("aria-describedby")
+        ?.split(" ")
+        .map((part) => document.getElementById(part)?.textContent)
+        .join("");
+    const save = async (container: HTMLElement) => {
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+      const { value, updateMask } =
+        mocks.upsertSetting.mock.calls.at(-1)?.[0] ?? {};
       return {
-        ...view,
-        unmount: () => {
-          view.unmount();
-          document.body.innerHTML = "";
-        },
+        paths: updateMask.paths as string[],
+        capability: value.value.value.capability,
+        rows: value.value.value.customized?.allowedRows as
+          | MCPSetting_Customized_Row[]
+          | undefined,
       };
     };
-    const openEditor = async (container: HTMLElement) => {
-      clickText(container, "settings.mcp.policy.edit");
+
+    test.each([
+      ["Read-only", READ_ONLY, READ_IDS],
+      ["Read-write", READ_WRITE, MCP_CAPABILITY_ROWS.map(({ id }) => id)],
+      ["Disabled", DISABLED, READ_IDS],
+      [
+        "a policy the server cannot read",
+        MCPSetting_Capability.CAPABILITY_UNSPECIFIED,
+        READ_IDS,
+      ],
+    ])("from %s, the switches start from what it allows and are saved with the mode", async (_name, stored, ids) => {
+      storePolicy(stored);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      selectCapability(container, CUSTOMIZED);
       await flush();
-    };
+
+      expect(switchesOn(container)).toEqual(ids);
+      const saved = await save(container);
+      expect(saved.paths).toEqual([
+        "value.mcp.capability",
+        "value.mcp.customized",
+      ]);
+      expect(saved.capability).toBe(CUSTOMIZED);
+      expect([...(saved.rows ?? [])].sort()).toEqual(ids.map(valueOf).sort());
+      unmount();
+    });
+
+    test("the rows are switches in three groups with a count, and the floor has none", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+
+      expect(
+        within(container)
+          .getAllByRole("heading", { level: 3 })
+          .map((node) => node.textContent)
+      ).toEqual([
+        "settings.mcp.ladder.headingsettings.mcp.ladder.count(2,25)",
+        "settings.mcp.policy.projects.title",
+      ]);
+      expect(
+        within(container)
+          .getAllByRole("heading", { level: 4 })
+          .map((node) => node.textContent)
+      ).toEqual([
+        "settings.mcp.ladder.group.databasessettings.mcp.ladder.count(0,5)",
+        "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,6)",
+        "settings.mcp.ladder.group.workspacesettings.mcp.ladder.count(1,14)",
+        "settings.mcp.ladder.floor.title",
+      ]);
+      expect(container.textContent).toContain("settings.mcp.ladder.floor.text");
+      expect(within(container).getAllByRole("switch")).toHaveLength(26);
+      expect(container.textContent).not.toContain(".best-for");
+      unmount();
+    });
+
+    test("a switch changes its own row only, and a line names what it needs", async () => {
+      storePolicy(CUSTOMIZED, undefined, [
+        "read-schemas",
+        "run-queries",
+        "read-workspace",
+        "export",
+      ]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      expect(lineUnder(container, "export")).toBeFalsy();
+
+      await flip(container, "run-queries");
+      expect(switchesOn(container)).toEqual([
+        "read-schemas",
+        "read-workspace",
+        "export",
+      ]);
+      expect(lineUnder(container, "export")).toBe(
+        `settings.mcp.policy.capabilities.needs(${title("run-queries")})`
+      );
+      // A row that is off needs nothing.
+      expect(lineUnder(container, "saved-queries")).toBeFalsy();
+      expect(saveButton(container)).toHaveProperty("disabled", false);
+
+      const saved = await save(container);
+      expect(saved.paths).toEqual(["value.mcp.customized"]);
+      expect([...(saved.rows ?? [])].sort()).toEqual(
+        (["read-schemas", "read-workspace", "export"] as const)
+          .map(valueOf)
+          .sort()
+      );
+      unmount();
+    });
+
+    test("queries without schemas say what a query can still read", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "run-queries"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      expect(lineUnder(container, "run-queries")).toBe(
+        "settings.mcp.policy.capabilities.names-readable"
+      );
+      unmount();
+    });
+
+    test("workspace basics stay on, and the reason is reachable by keyboard", async () => {
+      const { container, unmount } = await render();
+      await openEditor(container);
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+
+      await flip(container, "read-workspace");
+      const locked = switchOf(container, "read-workspace");
+      expect(isOn(locked)).toBe(true);
+      expect(locked).toHaveAttribute("aria-readonly", "true");
+      expect(locked).toHaveAttribute("tabindex", "0");
+      expect(lineUnder(container, "read-workspace")).toBe(
+        "settings.mcp.policy.capabilities.always-on"
+      );
+      act(() => locked.focus());
+      await flush();
+      expect(
+        await within(document.body).findByRole("tooltip")
+      ).toHaveTextContent("settings.mcp.policy.capabilities.always-on");
+      unmount();
+    });
+
+    test("proposing says what Bytebase may still do by itself", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      const info = within(container).getByRole("button", {
+        name: `settings.mcp.policy.capabilities.about(${title("propose")})`,
+      });
+      act(() => info.click());
+      await flush();
+      expect(document.body.textContent).toContain(
+        "settings.mcp.policy.capabilities.own-rollout"
+      );
+      unmount();
+    });
+
+    test("the stored list comes back with the mode, and is not sent again", async () => {
+      storePolicy(READ_ONLY, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+      expect(switchesOn(container)).toEqual(["read-workspace", "propose"]);
+
+      const saved = await save(container);
+      expect(saved.paths).toEqual(["value.mcp.capability"]);
+      unmount();
+    });
+
+    test("an edited list survives a look at another mode, which never sends it", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      await flip(container, "roll-out");
+      selectCapability(container, READ_ONLY);
+      await flush();
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+      expect(switchesOn(container)).toEqual([
+        "read-workspace",
+        "propose",
+        "roll-out",
+      ]);
+
+      selectCapability(container, DISABLED);
+      await flush();
+      const saved = await save(container);
+      expect(saved.paths).toEqual(["value.mcp.capability"]);
+      expect(saved.rows).toBeUndefined();
+      unmount();
+    });
+
+    test("a switch turned back leaves nothing to save", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      await flip(container, "propose");
+      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
+      await flip(container, "propose");
+      expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+      expect(saveButton(container)).toHaveProperty("disabled", true);
+      unmount();
+    });
+
+    test("the view lists the rows the policy allows, without switches", async () => {
+      mocks.permissionDisabled.value = true;
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.mode.customized.title"
+      );
+      clickText(container, "settings.mcp.ladder.summary.customized(2,25)");
+      await flush();
+      expect(
+        [...container.querySelectorAll("li")]
+          .filter((item) =>
+            item.textContent?.includes("settings.mcp.ladder.mark.allowed")
+          )
+          .map((item) => item.textContent)
+      ).toEqual([
+        expect.stringContaining(title("propose")),
+        expect.stringContaining(title("read-workspace")),
+      ]);
+      expect(within(container).queryAllByRole("switch")).toHaveLength(0);
+      unmount();
+    });
+  });
+
+  describe("projects", () => {
 
     test("the view names the scope, and the listed projects when readable", async () => {
       let view = await render();
@@ -860,7 +1147,7 @@ describe("MCPAccessPolicySection", () => {
 
       selectCapability(container, MCPSetting_Capability.DISABLED);
       await flush();
-      expect(projectSwitch(container)).toBeNull();
+      expect(projectSwitch(container)).toBeUndefined();
       clickText(container, "settings.mcp.policy.save");
       await flush();
 

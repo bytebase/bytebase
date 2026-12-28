@@ -1,7 +1,7 @@
 # MCP consent page: short, with a permission and a projects choice
 
 Status: implemented in this pull request · 2026-12-23 (layout accepted 2026-11-30, title 2026-12-18, short page and permission
-choice 2026-12-20, projects 2026-12-21)
+choice 2026-12-20, projects 2026-12-21, Customized 2026-12-27)
 
 The OAuth consent page for MCP sessions (`/oauth2/consent`) is the page a person sees when an AI tool
 asks to connect to Bytebase. **It becomes a short page: the title names the AI tool, the person picks
@@ -180,8 +180,8 @@ in as" with the account's email. A person with two accounts sees which one the A
 [mcp-wider-read-write.md](mcp-wider-read-write.md)). This changes D10 of
 [mcp-capability-ladder.md](mcp-capability-ladder.md).
 
-- **"Capabilities"** is folded on load. Its toggle shows "All 23" when every row is allowed, and "N of
-  23" otherwise. Opened, it has three groups by the plan's plain names: Database access (`databases`),
+- **"Capabilities"** is folded on load. Its toggle shows "All 25" when every row is allowed, and "N of
+  25" otherwise. Opened, it has three groups by the plan's plain names: Database access (`databases`),
   Changes and approvals (`changes`), Workspace administration (`workspace` and `policies`). Each says
   how many of its rows are allowed. A row keeps its place under either permission, and only its mark
   changes. "Never allowed over MCP" ends the list.
@@ -203,6 +203,8 @@ permission, the caption and the caution always show.
 | Read-write | Nothing, `mcp:read-write`, or both | "Permission" with Read only and Read and write, Read and write selected |
 | Read-write | `mcp:read-only` | "Permission: Read only", no control |
 | Read-only | Anything | "Permission: Read only", no control |
+| [Customized](mcp-customized-mode.md) with a write row | As for Read-write | As for Read-write. The list and the caution cover only what the policy allows, and the page does not name the mode |
+| Customized with read rows only | Anything | "Permission: Read only", no control |
 | Disabled | Anything | The card that says MCP is off, as today |
 
 Each option has one line under it: Read only "Reads what this workspace allows.", Read and write
@@ -228,6 +230,8 @@ way.
 | Read-write | `mcp:read-write`, or none | Read-write |
 | Read-write | `mcp:read-only`, or one this build does not know | Read-only |
 | Read-only | Any | Read-only |
+| Customized | `mcp:read-write`, or none | The rows the policy allows |
+| Customized | `mcp:read-only`, or one this build does not know | The read rows among them |
 | Disabled | Any | Refused, as today |
 
 - **The grant is a limit of its own, applied beside the workspace's setting and never written into
@@ -442,9 +446,9 @@ centered, so a height that changes in one frame moves the whole card in that fra
 
 | State | Header | Body | Footer |
 |---|---|---|---|
-| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, "All 23" | Caption, caution, name line (D10), Cancel, Allow access |
-| Read-write workspace, Read only selected | Same | Permission choice, "N of 23" | Caption, name line (D10), Cancel, Allow access |
-| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", "N of 23" | Caption, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read and write selected (as opened) | Title, workspace, account | Permission choice, "All 25" | Caption, caution, name line (D10), Cancel, Allow access |
+| Read-write workspace, Read only selected | Same | Permission choice, "N of 25" | Caption, name line (D10), Cancel, Allow access |
+| Read-only workspace, or the client asked for read-only | Same | "Permission: Read only", "N of 25" | Caption, name line (D10), Cancel, Allow access |
 | Projects opened, any of the above | Same | The switch, then the available projects or the picks (D18) | Same; Allow access disabled while none is picked |
 | MCP disabled | Title, description, workspace, account | Its two lines | Close, ask-an-admin line |
 | Policy unreadable | Title, description, workspace, account | The error line, with Check again inside it where there is one, then its one line | Close |

@@ -3,6 +3,11 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
+import {
+  MCP_CAPABILITY_ROWS,
+  type MCPCapabilityRow,
+  servedRows,
+} from "@/components/mcp/mcpCapabilityRows";
 import type { MCPMode } from "@/components/mcp/mcpPolicy";
 import {
   isMCPMode,
@@ -15,13 +20,15 @@ import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormSection } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Separator } from "@/components/ui/separator";
+import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { settingNamePrefix } from "@/lib/resourceName";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import {
   MCPSetting_Capability,
+  type MCPSetting_Customized_Row,
+  MCPSetting_CustomizedSchema,
   MCPSetting_ProjectScope,
   MCPSettingSchema,
   Setting_SettingName,
@@ -29,15 +36,23 @@ import {
 } from "@/types/proto-es/v1/setting_service_pb";
 import { extractProjectResourceName } from "@/utils";
 import { MCPCapabilityLadder } from "./MCPCapabilityLadder";
+import { MCPCapabilitySwitches } from "./MCPCapabilitySwitches";
 import {
   defaultProjectLast,
   type MCPProjectScope,
   MCPProjectScopeField,
 } from "./MCPProjectScopeField";
 
-// readStoredScope reads the project list, which actuator info leaves out.
-// Undefined means it could not be read.
-const readStoredScope = async (): Promise<MCPProjectScope | undefined> => {
+interface StoredPolicy {
+  scope: MCPProjectScope;
+  /** The Customized list, kept under every mode. Undefined before the first. */
+  picked?: MCPSetting_Customized_Row[];
+}
+
+// readStoredPolicy reads what actuator info leaves out: the project list, and
+// the Customized list while another mode is on. Undefined means it could not be
+// read.
+const readStoredPolicy = async (): Promise<StoredPolicy | undefined> => {
   const setting = await useAppStore
     .getState()
     .getOrFetchSettingByName(Setting_SettingName.MCP, true)
@@ -47,16 +62,20 @@ const readStoredScope = async (): Promise<MCPProjectScope | undefined> => {
   const selected =
     value.value.projectScope === MCPSetting_ProjectScope.SELECTED_PROJECTS;
   return {
-    allProjects: !selected,
-    projects: selected ? [...value.value.allowedProjects] : [],
+    scope: {
+      allProjects: !selected,
+      projects: selected ? [...value.value.allowedProjects] : [],
+    },
+    picked: value.value.customized && [...value.value.customized.allowedRows],
   };
 };
 
+const sameMembers = <T,>(a: readonly T[], b: readonly T[]) =>
+  a.length === b.length && a.every((item) => b.includes(item));
+
 const sameScope = (a: MCPProjectScope, b: MCPProjectScope) =>
   a.allProjects === b.allProjects &&
-  (a.allProjects ||
-    (a.projects.length === b.projects.length &&
-      a.projects.every((name) => b.projects.includes(name))));
+  (a.allProjects || sameMembers(a.projects, b.projects));
 
 export function MCPAccessPolicySection() {
   const { t } = useTranslation();
@@ -71,6 +90,11 @@ export function MCPAccessPolicySection() {
   // The scope as read when editing opened, and the admin's draft of it.
   const [storedScope, setStoredScope] = useState<MCPProjectScope>();
   const [scope, setScope] = useState<MCPProjectScope>();
+  // The Customized list, likewise. The draft is kept while the admin looks at
+  // another mode.
+  const [storedPicked, setStoredPicked] =
+    useState<MCPSetting_Customized_Row[]>();
+  const [picked, setPicked] = useState<MCPSetting_Customized_Row[]>([]);
   // Titles of the listed projects for the view; undefined until read, or when
   // the reader may not read settings.
   const [viewProjects, setViewProjects] = useState<string[]>();
@@ -87,6 +111,8 @@ export function MCPAccessPolicySection() {
     storedCapability !== undefined && isMCPMode(storedCapability)
       ? storedCapability
       : undefined;
+  const rowsOf = (mode: MCPMode) =>
+    servedRows(mode, serverInfo?.mcpSetting?.customized?.allowedRows);
   const unreadable =
     storedCapability === MCPSetting_Capability.CAPABILITY_UNSPECIFIED;
   const selectedProjects =
@@ -101,7 +127,7 @@ export function MCPAccessPolicySection() {
     if (!selectedProjects) return;
     let cancelled = false;
     void (async () => {
-      const stored = await readStoredScope();
+      const stored = (await readStoredPolicy())?.scope;
       if (!stored || stored.allProjects) return;
       await useAppStore
         .getState()
@@ -128,9 +154,17 @@ export function MCPAccessPolicySection() {
   // stored value only moves under an open form when someone else saved, and
   // replacing an admin's unsaved pick is worse than showing it stale.
   const startEditing = async () => {
-    const stored = await readStoredScope();
-    setStoredScope(stored);
-    setScope(stored);
+    const stored = await readStoredPolicy();
+    setStoredScope(stored?.scope);
+    setScope(stored?.scope);
+    const startRows = rowsOf(
+      isServingMode(storedMode) ? storedMode : MCPSetting_Capability.READ_ONLY
+    ).map((row) => row.value);
+    const kept =
+      stored?.picked ??
+      (storedMode === MCPSetting_Capability.CUSTOMIZED ? startRows : undefined);
+    setStoredPicked(kept);
+    setPicked(kept ?? startRows);
     setPick(storedMode);
     setEditing(true);
   };
@@ -144,7 +178,10 @@ export function MCPAccessPolicySection() {
     scope !== undefined &&
     !sameScope(scope, storedScope);
   const modeDirty = pick !== storedMode;
-  const isDirty = editing && (modeDirty || scopeDirty);
+  const pickedDirty =
+    pick === MCPSetting_Capability.CUSTOMIZED &&
+    (storedPicked === undefined || !sameMembers(picked, storedPicked));
+  const isDirty = editing && (modeDirty || scopeDirty || pickedDirty);
   useUnsavedChangesGuard(isDirty);
   // Blocks only a save that sends the list. The stored one can be empty, once
   // its projects are purged, and a save of the mode alone keeps it.
@@ -164,6 +201,7 @@ export function MCPAccessPolicySection() {
     setSaving(true);
     const paths: string[] = [];
     if (modeDirty) paths.push("value.mcp.capability");
+    if (pickedDirty) paths.push("value.mcp.customized");
     const allProjects = scope?.allProjects ?? true;
     if (scopeDirty) {
       paths.push("value.mcp.project_scope");
@@ -182,6 +220,10 @@ export function MCPAccessPolicySection() {
                 ? MCPSetting_ProjectScope.ALL_PROJECTS
                 : MCPSetting_ProjectScope.SELECTED_PROJECTS,
               allowedProjects: allProjects ? [] : scope?.projects,
+              // The server refuses a list sent under another mode.
+              customized: pickedDirty
+                ? create(MCPSetting_CustomizedSchema, { allowedRows: picked })
+                : undefined,
             }),
           },
         }),
@@ -206,6 +248,13 @@ export function MCPAccessPolicySection() {
     }
   };
 
+  const togglePicked = (row: MCPCapabilityRow, checked: boolean) =>
+    setPicked((prev) =>
+      checked
+        ? [...prev, row.value]
+        : prev.filter((value) => value !== row.value)
+    );
+
   // Disabled has no list, so it says its one sentence instead.
   const disclosure = (mode: MCPMode) => {
     if (!isServingMode(mode)) {
@@ -221,9 +270,21 @@ export function MCPAccessPolicySection() {
         </p>
       );
     }
+    if (editing && mode === MCPSetting_Capability.CUSTOMIZED) {
+      return (
+        <MCPCapabilitySwitches
+          allowed={MCP_CAPABILITY_ROWS.filter((row) =>
+            picked.includes(row.value)
+          )}
+          disabled={saving}
+          onToggle={togglePicked}
+        />
+      );
+    }
     return (
       <MCPCapabilityLadder
         mode={mode}
+        allowed={rowsOf(mode)}
         expanded={ladderOpen}
         onExpandedChange={setLadderOpen}
       />
@@ -340,78 +401,95 @@ export function MCPAccessPolicySection() {
     if (!editing && warning) return warning;
 
     return (
-      <div className="rounded-sm border border-control-border p-4 flex flex-col gap-y-4">
-        {!editing && storedMode !== undefined && (
-          <div className="flex items-start justify-between gap-x-2">
-            <MCPModeBadge
-              mode={storedMode}
-              describedAs={t("settings.mcp.policy.current", {
-                mode: modeLabel(storedMode),
-              })}
-            />
-            {editButton}
-          </div>
-        )}
-        {warning}
+      <div className="rounded-sm border border-control-border">
+        <div className="flex flex-col gap-y-4 p-4">
+          {!editing && storedMode !== undefined && (
+            <div className="flex items-start justify-between gap-x-2">
+              <MCPModeBadge
+                mode={storedMode}
+                describedAs={t("settings.mcp.policy.current", {
+                  mode: modeLabel(storedMode),
+                })}
+              />
+              {editButton}
+            </div>
+          )}
+          {warning}
 
-        {editing ? (
-          <>
-            {/* Locked while the save is out: the request already captured
+          {editing ? (
+            <>
+              {/* Locked while the save is out: the request already captured
                 this draft, so a later edit would change what is on screen and
                 nothing else, then vanish when the editor closes. */}
-            <RadioGroup
-              aria-label={t("settings.mcp.policy.title")}
-              className="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-3"
-              disabled={saving}
-              value={pick === undefined ? "" : String(pick)}
-              onValueChange={(value) => {
-                const capability = Number(value) as MCPSetting_Capability;
-                if (isMCPMode(capability)) {
-                  setPick(capability);
-                }
-              }}
-            >
-              {MCP_CAPABILITY_CHOICES.map((capability) => (
-                <RadioGroupItem
-                  key={capability}
-                  value={String(capability)}
-                  card
-                  description={t(mcpModeKey(capability, "caption"))}
-                >
-                  {modeLabel(capability)}
-                </RadioGroupItem>
-              ))}
-            </RadioGroup>
+              <RadioGroup
+                aria-label={t("settings.mcp.policy.title")}
+                className="grid grid-cols-1 items-stretch gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                disabled={saving}
+                value={pick === undefined ? "" : String(pick)}
+                onValueChange={(value) => {
+                  const capability = Number(value) as MCPSetting_Capability;
+                  if (isMCPMode(capability)) {
+                    setPick(capability);
+                  }
+                }}
+              >
+                {MCP_CAPABILITY_CHOICES.map((capability) => (
+                  <RadioGroupItem
+                    key={capability}
+                    value={String(capability)}
+                    card
+                    description={t(mcpModeKey(capability, "caption"))}
+                  >
+                    {modeLabel(capability)}
+                  </RadioGroupItem>
+                ))}
+              </RadioGroup>
 
-            {pick === undefined ? (
-              <p className="textinfolabel">
-                {t("settings.mcp.policy.unreadable.pick")}
-              </p>
-            ) : (
-              <>
+              {pick === undefined ? (
                 <p className="textinfolabel">
-                  {t(mcpModeKey(pick, "best-for"))}
+                  {t("settings.mcp.policy.unreadable.pick")}
                 </p>
-                {disclosure(pick)}
-                {scopeShown && (
-                  <MCPProjectScopeField
-                    allProjects={scope.allProjects}
-                    projects={scope.projects}
-                    disabled={saving}
-                    emptyStored={
-                      storedScope?.allProjects === false &&
-                      storedScope.projects.length === 0
-                    }
-                    onChange={setScope}
-                  />
-                )}
+              ) : (
+                <>
+                  {pick !== MCPSetting_Capability.CUSTOMIZED && (
+                    <p className="textinfolabel">
+                      {t(mcpModeKey(pick, "best-for"))}
+                    </p>
+                  )}
+                  {disclosure(pick)}
+                  {scopeShown && (
+                    <MCPProjectScopeField
+                      allProjects={scope.allProjects}
+                      projects={scope.projects}
+                      disabled={saving}
+                      emptyStored={
+                        storedScope?.allProjects === false &&
+                        storedScope.projects.length === 0
+                      }
+                      onChange={setScope}
+                    />
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            storedMode !== undefined && (
+              <>
+                {disclosure(storedMode)}
+                {scopeView}
               </>
-            )}
-
-            <Separator />
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <p className="textinfolabel">{footerSentence}</p>
-              <div className="flex shrink-0 gap-x-2">
+            )
+          )}
+        </div>
+        {editing && (
+          <StickyActionFooter
+            className="rounded-b-sm px-4"
+            contentPadding={false}
+            contentClassName="gap-4"
+            left={<p className="textinfolabel">{footerSentence}</p>}
+            leftClassName="flex-1 basis-full sm:basis-0"
+            right={
+              <>
                 <Button
                   appearance="outline"
                   disabled={saving}
@@ -422,16 +500,9 @@ export function MCPAccessPolicySection() {
                 <Button disabled={!canSave || saving} onClick={save}>
                   {t("settings.mcp.policy.save")}
                 </Button>
-              </div>
-            </div>
-          </>
-        ) : (
-          storedMode !== undefined && (
-            <>
-              {disclosure(storedMode)}
-              {scopeView}
-            </>
-          )
+              </>
+            }
+          />
         )}
       </div>
     );

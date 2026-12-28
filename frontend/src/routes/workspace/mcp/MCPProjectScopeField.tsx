@@ -1,11 +1,10 @@
 import { X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPProjectPicker } from "@/components/mcp/MCPProjectPicker";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { IconButton } from "@/components/ui/icon-button";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -18,6 +17,7 @@ import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectResourceName } from "@/utils";
+import { MCPSwitchRow } from "./MCPSwitchRow";
 
 export interface MCPProjectScope {
   allProjects: boolean;
@@ -53,7 +53,6 @@ export function MCPProjectScopeField({
   onChange,
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
-  const helpId = useId();
   // Projects already fetched, by name, so a row added from the picker shows
   // its title at once.
   const [known, setKnown] = useState<Record<string, Project>>({});
@@ -98,45 +97,37 @@ export function MCPProjectScopeField({
   return (
     <div className="flex flex-col gap-y-3">
       <div className="flex flex-col gap-y-1">
-        <h3 className="text-base font-medium text-main">
+        <h3 className="text-base font-semibold text-main">
           {t("settings.mcp.policy.projects.title")}
         </h3>
         <p className="textinfolabel">
           {t("settings.mcp.policy.projects.description")}
         </p>
       </div>
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-y-1">
-          <label className="flex w-fit min-w-0 items-start gap-2">
-            <Switch
-              checked={allProjects}
-              disabled={disabled}
-              aria-label={t("settings.mcp.policy.projects.allow-all")}
-              aria-describedby={helpId}
-              onCheckedChange={(checked) =>
-                onChange({ allProjects: checked, projects })
-              }
-            />
-            <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-              <span className="text-sm font-medium text-main">
-                {t("settings.mcp.policy.projects.allow-all")}
-              </span>
-              <span id={helpId} className="text-xs text-control-light">
-                {allProjects
-                  ? t("settings.mcp.policy.projects.allow-all-on")
-                  : t("settings.mcp.policy.projects.allow-all-off")}
-              </span>
-            </span>
-          </label>
-        </div>
-        {!allProjects && (
+      <div className="rounded-sm border border-block-border">
+        <MCPSwitchRow
+          label={t("settings.mcp.policy.projects.allow-all")}
+          note={
+            allProjects
+              ? t("settings.mcp.policy.projects.allow-all-on")
+              : t("settings.mcp.policy.projects.allow-all-off")
+          }
+          checked={allProjects}
+          disabled={disabled}
+          onCheckedChange={(checked) =>
+            onChange({ allProjects: checked, projects })
+          }
+        />
+      </div>
+      {!allProjects && (
+        <div className="flex justify-end">
           <MCPProjectPicker
             selected={projects}
             disabled={disabled}
             onToggle={toggle}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       {!allProjects &&
         (projects.length === 0 ? (

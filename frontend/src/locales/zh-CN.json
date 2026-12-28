@@ -3103,7 +3103,15 @@
           }
         },
         "unverified": "Bytebase 无法确认此请求来自 {{clientName}}。如果不是你发起的，请选择“取消”。",
-        "write-caution": "具有写权限的 AI 会话会造成真实变更，包括更改用户、角色和登录设置。在无法请求确认的客户端中，写入查询和部署会直接执行而不询问。请仅在你可控的机器上批准。"
+        "write-caution": {
+          "changes": "具有写权限的 AI 会话会造成真实变更。",
+          "changes-identity": "具有写权限的 AI 会话会造成真实变更，包括更改用户、角色和登录设置。",
+          "text": "{{changes}}{{unasked}}请仅在你可控的机器上批准。",
+          "text-asked": "{{changes}}请仅在你可控的机器上批准。",
+          "unasked-both": "在无法请求确认的客户端中，写入查询和部署会直接执行而不询问。",
+          "unasked-queries": "在无法请求确认的客户端中，写入查询会直接执行而不询问。",
+          "unasked-rollouts": "在无法请求确认的客户端中，部署会直接执行而不询问。"
+        }
       },
       "title": "将 {{clientName}} 连接到 Bytebase",
       "workspace-label": "工作空间"
@@ -4456,7 +4464,7 @@
           "databases": "数据库访问",
           "workspace": "工作空间管理"
         },
-        "heading": "此策略允许的内容",
+        "heading": "能力",
         "mark": {
           "allowed": "允许",
           "refused": "不允许"
@@ -4496,7 +4504,7 @@
             "title": "管理项目"
           },
           "propose": {
-            "title": "提议并部署数据库变更"
+            "title": "提议数据库变更"
           },
           "read-audit-log": {
             "title": "读取审计日志"
@@ -4504,17 +4512,23 @@
           "read-changes": {
             "title": "读取计划、部署、工单和访问授权"
           },
-          "read-databases": {
-            "title": "读取数据库模式和数据"
-          },
           "read-policies": {
             "title": "读取用户、账号、角色、策略和设置"
+          },
+          "read-schemas": {
+            "title": "读取数据库模式"
           },
           "read-workspace": {
             "title": "读取工作空间基本信息：项目、实例和数据库"
           },
           "request-access": {
             "title": "申请访问授权和项目角色"
+          },
+          "roll-out": {
+            "title": "部署数据库变更"
+          },
+          "run-queries": {
+            "title": "执行只读查询"
           },
           "run-statements": {
             "title": "执行 DML 和 DDL 语句"
@@ -4533,6 +4547,7 @@
           }
         },
         "summary": {
+          "customized": "允许 {{allowed}} 项能力，共 {{total}} 项",
           "read-only": "读取模式、数据、计划、部署、工单、访问授权、项目、实例、数据库、审计日志、用户、角色、策略和设置；只要请求中含有无法被确认为读取的内容就会被拒绝，也不能导出查询结果",
           "read-write": "读取只读模式可读取的所有内容；执行语句、导出、提议并部署变更、批准、申请访问权限和项目角色，以及管理数据访问、已保存的查询、实例、数据库、项目、用户、角色、登录、设置和策略"
         },
@@ -4544,11 +4559,22 @@
       "policy": {
         "audit": "通过 MCP 执行的所有操作都会记录在审计日志中。",
         "bound": "每个 MCP 会话都受连接用户的 Bytebase 权限限制。",
+        "capabilities": {
+          "about": "关于“{{row}}”",
+          "always-on": "始终开启。AI 工具需要它才能找到任何内容。",
+          "names-readable": "查询仍可读取表名和列名。",
+          "needs": "需要“{{row}}”，但它已关闭。",
+          "own-rollout": "如果环境设置为自动部署，Bytebase 仍会自行部署已批准的变更。"
+        },
         "current": "当前策略：{{mode}}",
         "description": "{{bound}}{{audit}}",
         "edit": "编辑策略",
         "loading": "正在读取访问策略…",
         "mode": {
+          "customized": {
+            "caption": "逐项选择能力",
+            "title": "自定义"
+          },
           "disabled": {
             "best-for": "适用于：在准备好开启之前先关闭 MCP。",
             "caption": "MCP 会话无法连接",

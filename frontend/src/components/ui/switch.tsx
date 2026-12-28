@@ -26,6 +26,8 @@ interface SwitchProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** Cannot be moved, but keeps its place in the tab order. */
+  readOnly?: boolean;
   className?: string;
   size?: SwitchSize;
   /** Visible label and accessible name for a standalone setting. */
@@ -41,6 +43,7 @@ function Switch({
   checked,
   onCheckedChange,
   disabled,
+  readOnly,
   className,
   size = "md",
   label,
@@ -56,6 +59,7 @@ function Switch({
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
+      readOnly={readOnly}
       id={id}
       aria-label={ariaLabel ?? label}
       aria-labelledby={ariaLabelledBy}
@@ -67,6 +71,7 @@ function Switch({
         "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         // Base UI exposes disabled state on a span, not a native button.
         "data-disabled:cursor-not-allowed data-disabled:data-[checked]:bg-choice/50 data-disabled:not-data-[checked]:opacity-50 data-disabled:[&>span]:bg-control-bg",
+        "data-readonly:cursor-not-allowed data-readonly:data-[checked]:bg-choice/50",
         className
       )}
     >

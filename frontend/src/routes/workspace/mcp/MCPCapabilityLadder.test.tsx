@@ -2,8 +2,15 @@ import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { MCP_CAPABILITY_ROWS } from "@/components/mcp/mcpCapabilityRows";
-import { MCPSetting_Capability } from "@/types/proto-es/v1/setting_service_pb";
+import {
+  MCP_CAPABILITY_ROWS,
+  servedRows,
+} from "@/components/mcp/mcpCapabilityRows";
+import type { MCPServingMode } from "@/components/mcp/mcpPolicy";
+import {
+  MCPSetting_Capability,
+  MCPSetting_Customized_Row,
+} from "@/types/proto-es/v1/setting_service_pb";
 import { MCPCapabilityLadder } from "./MCPCapabilityLadder";
 
 (
@@ -35,9 +42,13 @@ const renderIntoContainer = (element: ReactElement) => {
   };
 };
 
-const ladder = (props: Partial<Parameters<typeof MCPCapabilityLadder>[0]>) => (
+const ladder = ({
+  mode = MCPSetting_Capability.READ_ONLY as MCPServingMode,
+  ...props
+}: Partial<Parameters<typeof MCPCapabilityLadder>[0]>) => (
   <MCPCapabilityLadder
-    mode={MCPSetting_Capability.READ_ONLY}
+    mode={mode}
+    allowed={servedRows(mode)}
     expanded={true}
     onExpandedChange={() => undefined}
     {...props}
@@ -75,8 +86,21 @@ describe("MCPCapabilityLadder", () => {
         })
       );
     const inGroups = [
-      ["read-databases", "run-statements", "export", "saved-queries"],
-      ["read-changes", "propose", "approve", "request-access", "data-access"],
+      [
+        "read-schemas",
+        "run-queries",
+        "run-statements",
+        "export",
+        "saved-queries",
+      ],
+      [
+        "read-changes",
+        "propose",
+        "roll-out",
+        "approve",
+        "request-access",
+        "data-access",
+      ],
       [
         "read-workspace",
         "read-audit-log",
@@ -110,7 +134,8 @@ describe("MCPCapabilityLadder", () => {
       ladder({ mode: MCPSetting_Capability.READ_ONLY })
     );
     expect(servedIds(readOnly.container)).toEqual([
-      "read-databases",
+      "read-schemas",
+      "run-queries",
       "read-changes",
       "read-workspace",
       "read-audit-log",
@@ -128,11 +153,49 @@ describe("MCPCapabilityLadder", () => {
     const readWrite = renderIntoContainer(
       ladder({ mode: MCPSetting_Capability.READ_WRITE })
     );
-    expect(servedIds(readWrite.container)).toHaveLength(23);
+    expect(servedIds(readWrite.container)).toHaveLength(25);
     expect(readWrite.container.textContent).toContain(
       "settings.mcp.ladder.tier.write"
     );
     readWrite.unmount();
+  });
+
+  test("a Customized policy lists its own rows and says how many", () => {
+    const allowed = servedRows(MCPSetting_Capability.CUSTOMIZED, [
+      MCPSetting_Customized_Row.READ_WORKSPACE,
+      MCPSetting_Customized_Row.PROPOSE_CHANGES,
+    ]);
+    const open = renderIntoContainer(
+      ladder({ mode: MCPSetting_Capability.CUSTOMIZED, allowed })
+    );
+    expect(servedIds(open.container)).toEqual(["propose", "read-workspace"]);
+    open.unmount();
+
+    const closed = renderIntoContainer(
+      ladder({
+        mode: MCPSetting_Capability.CUSTOMIZED,
+        allowed,
+        expanded: false,
+      })
+    );
+    expect(closed.container.textContent).toContain(
+      "settings.mcp.ladder.summary.customized(2,25)"
+    );
+    closed.unmount();
+  });
+
+  test("a capability that is not allowed is gray, never an error", () => {
+    const { container, unmount } = renderIntoContainer(ladder({}));
+    const refused = rowItems(container).filter((item) =>
+      item.textContent?.includes("settings.mcp.ladder.mark.refused")
+    );
+    expect(refused).toHaveLength(20);
+    for (const item of refused) {
+      const mark = item.querySelector("svg")?.parentElement;
+      expect(mark).toHaveClass("text-control-light");
+      expect(mark?.className).not.toContain("error");
+    }
+    unmount();
   });
 
   test("collapsed, the trigger is the mode's description and nothing else shows", () => {
@@ -156,8 +219,8 @@ describe("MCPCapabilityLadder", () => {
     expect(
       [...container.querySelectorAll("h4")].map((node) => node.textContent)
     ).toEqual([
-      "settings.mcp.ladder.group.databasessettings.mcp.ladder.count(1,4)",
-      "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,5)",
+      "settings.mcp.ladder.group.databasessettings.mcp.ladder.count(2,5)",
+      "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,6)",
       "settings.mcp.ladder.group.workspacesettings.mcp.ladder.count(3,14)",
       "settings.mcp.ladder.floor.title",
     ]);
@@ -188,7 +251,7 @@ describe("MCPCapabilityLadder", () => {
   test("prioritizes granted capability titles over refused titles", () => {
     const { container, unmount } = renderIntoContainer(ladder({}));
     const allowed = [...container.querySelectorAll("span")].find((node) =>
-      node.textContent?.includes("settings.mcp.ladder.row.read-databases.title")
+      node.textContent?.includes("settings.mcp.ladder.row.read-schemas.title")
     );
     const refused = [...container.querySelectorAll("span")].find((node) =>
       node.textContent?.includes("settings.mcp.ladder.row.run-statements.title")
@@ -232,7 +295,7 @@ describe("MCPCapabilityLadder", () => {
         .map((node) => node.textContent)
         .join("");
     };
-    expect(markOf("read-databases")).toBe("settings.mcp.ladder.mark.allowed");
+    expect(markOf("read-schemas")).toBe("settings.mcp.ladder.mark.allowed");
     expect(markOf("propose")).toBe("settings.mcp.ladder.mark.refused");
 
     const floor = rowItems(container).find((node) =>
@@ -249,7 +312,7 @@ describe("MCPCapabilityLadder", () => {
         .find((node) => node.textContent?.includes(`row.${rowId}.title`))
         ?.querySelector("svg")
         ?.getAttribute("class");
-    expect(iconOf("read-databases")).toContain("lucide-check");
+    expect(iconOf("read-schemas")).toContain("lucide-check");
     expect(iconOf("propose")).toContain("lucide-x");
     expect(floor?.querySelector("svg")?.getAttribute("class")).toContain(
       "lucide-x"

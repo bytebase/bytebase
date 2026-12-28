@@ -3103,7 +3103,15 @@
           }
         },
         "unverified": "Bytebase không thể xác nhận yêu cầu này đến từ {{clientName}}. Nếu bạn không khởi tạo nó, hãy chọn Hủy.",
-        "write-caution": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật, kể cả với người dùng, vai trò và cách đăng nhập. Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi và triển khai sẽ chạy mà không hỏi. Chỉ phê duyệt trên máy bạn kiểm soát."
+        "write-caution": {
+          "changes": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật.",
+          "changes-identity": "Phiên AI có quyền ghi sẽ tạo ra thay đổi thật, kể cả với người dùng, vai trò và cách đăng nhập.",
+          "text": "{{changes}} {{unasked}} Chỉ phê duyệt trên máy bạn kiểm soát.",
+          "text-asked": "{{changes}} Chỉ phê duyệt trên máy bạn kiểm soát.",
+          "unasked-both": "Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi và triển khai sẽ chạy mà không hỏi.",
+          "unasked-queries": "Trong các ứng dụng không thể hỏi xác nhận, truy vấn ghi sẽ chạy mà không hỏi.",
+          "unasked-rollouts": "Trong các ứng dụng không thể hỏi xác nhận, triển khai sẽ chạy mà không hỏi."
+        }
       },
       "title": "Kết nối {{clientName}} với Bytebase",
       "workspace-label": "Workspace"
@@ -4456,7 +4464,7 @@
           "databases": "Truy cập cơ sở dữ liệu",
           "workspace": "Quản trị workspace"
         },
-        "heading": "Những gì chính sách này cho phép",
+        "heading": "Khả năng",
         "mark": {
           "allowed": "Được phép",
           "refused": "Không được phép"
@@ -4496,7 +4504,7 @@
             "title": "Quản lý dự án"
           },
           "propose": {
-            "title": "Đề xuất và triển khai thay đổi cơ sở dữ liệu"
+            "title": "Đề xuất thay đổi cơ sở dữ liệu"
           },
           "read-audit-log": {
             "title": "Đọc nhật ký kiểm toán"
@@ -4504,17 +4512,23 @@
           "read-changes": {
             "title": "Đọc kế hoạch, triển khai, Issue và các lượt cấp quyền truy cập"
           },
-          "read-databases": {
-            "title": "Đọc lược đồ và dữ liệu cơ sở dữ liệu"
-          },
           "read-policies": {
             "title": "Đọc người dùng, tài khoản, vai trò, chính sách và cài đặt"
+          },
+          "read-schemas": {
+            "title": "Đọc lược đồ cơ sở dữ liệu"
           },
           "read-workspace": {
             "title": "Đọc thông tin cơ bản của workspace: dự án, phiên bản và cơ sở dữ liệu"
           },
           "request-access": {
             "title": "Yêu cầu lượt cấp quyền truy cập và vai trò trong dự án"
+          },
+          "roll-out": {
+            "title": "Triển khai thay đổi cơ sở dữ liệu"
+          },
+          "run-queries": {
+            "title": "Chạy truy vấn chỉ đọc"
           },
           "run-statements": {
             "title": "Chạy câu lệnh DML và DDL"
@@ -4533,6 +4547,7 @@
           }
         },
         "summary": {
+          "customized": "Cho phép {{allowed}} trên {{total}} khả năng",
           "read-only": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, nhật ký kiểm toán, người dùng, vai trò, chính sách và cài đặt; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được kết quả truy vấn",
           "read-write": "Đọc mọi thứ chế độ chỉ đọc đọc được; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, yêu cầu quyền truy cập và vai trò trong dự án, và quản lý quyền truy cập dữ liệu, truy vấn đã lưu, phiên bản, cơ sở dữ liệu, dự án, người dùng, vai trò, đăng nhập, cài đặt và chính sách"
         },
@@ -4544,11 +4559,22 @@
       "policy": {
         "audit": "Mọi thao tác được thực hiện qua MCP sẽ được ghi lại trong nhật ký kiểm toán.",
         "bound": "Mỗi phiên MCP bị giới hạn bởi quyền Bytebase của người dùng đã kết nối.",
+        "capabilities": {
+          "about": "Về “{{row}}”",
+          "always-on": "Luôn bật. Công cụ AI cần khả năng này để tìm thấy mọi thứ.",
+          "names-readable": "Truy vấn vẫn có thể đọc tên bảng và tên cột.",
+          "needs": "Cần “{{row}}”, hiện đang tắt.",
+          "own-rollout": "Bytebase vẫn có thể tự triển khai một thay đổi đã được phê duyệt, ở môi trường được thiết lập như vậy."
+        },
         "current": "Chính sách hiện tại: {{mode}}",
         "description": "{{bound}} {{audit}}",
         "edit": "Sửa chính sách",
         "loading": "Đang đọc chính sách truy cập…",
         "mode": {
+          "customized": {
+            "caption": "Chọn từng khả năng",
+            "title": "Tùy chỉnh"
+          },
           "disabled": {
             "best-for": "Phù hợp khi: giữ MCP tắt cho tới khi bạn sẵn sàng bật.",
             "caption": "Không phiên MCP nào có thể kết nối",

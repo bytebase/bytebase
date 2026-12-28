@@ -1,6 +1,6 @@
 # MCP Customized mode
 
-Status: design approved 2026-12-25 (Peter Zhu), not built · [BYT-10829](https://linear.app/bytebase/issue/BYT-10829) · part of the
+Status: design approved 2026-12-25 (Peter Zhu), built in the same pull request · [BYT-10829](https://linear.app/bytebase/issue/BYT-10829) · part of the
 [MCP enhancement plan](https://github.com/bytebase/bytebase/pull/22430), pull request 9 · builds on
 [wider Read-write](https://github.com/bytebase/bytebase/pull/22534)
 
@@ -250,8 +250,7 @@ wider Read-write.
 
 ## What it touches
 
-One pull request holds the backend and the pages together (Peter Zhu). It is built after wider
-Read-write is on `main`.
+One pull request holds the backend and the pages together (Peter Zhu).
 
 - **Proto:** the setting messages in `proto/store/store/setting.proto` and
   `proto/v1/v1/setting_service.proto`.
