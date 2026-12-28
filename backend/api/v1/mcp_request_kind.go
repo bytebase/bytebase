@@ -7,46 +7,48 @@ import (
 	"slices"
 	"strings"
 
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
-// mcpRow is a capability row of the MCP settings and consent pages, by the ID
-// frontend/src/components/mcp/mcpCapabilityRows.ts gives it.
-type mcpRow string
+type mcpRow = auth.MCPRow
 
 const mcpAccessPolicyWayOut = "A workspace admin changes it in the Bytebase console, under Settings, MCP"
 
 const (
-	mcpRowReadDatabases     mcpRow = "read-databases"
-	mcpRowReadChanges       mcpRow = "read-changes"
-	mcpRowReadWorkspace     mcpRow = "read-workspace"
-	mcpRowReadAuditLog      mcpRow = "read-audit-log"
-	mcpRowReadPolicies      mcpRow = "read-policies"
-	mcpRowRunStatements     mcpRow = "run-statements"
-	mcpRowExport            mcpRow = "export"
-	mcpRowSavedQueries      mcpRow = "saved-queries"
-	mcpRowPropose           mcpRow = "propose"
-	mcpRowApprove           mcpRow = "approve"
-	mcpRowRequestAccess     mcpRow = "request-access"
-	mcpRowDataAccess        mcpRow = "data-access"
-	mcpRowInstances         mcpRow = "instances"
-	mcpRowDatabases         mcpRow = "databases"
-	mcpRowProjects          mcpRow = "projects"
-	mcpRowAccounts          mcpRow = "accounts"
-	mcpRowWorkspaceSettings mcpRow = "workspace-settings"
-	mcpRowConnectedServices mcpRow = "connected-services"
-	mcpRowUsers             mcpRow = "users"
-	mcpRowCustomRoles       mcpRow = "custom-roles"
-	mcpRowSignIn            mcpRow = "sign-in"
-	mcpRowChangePolicies    mcpRow = "change-policies"
-	mcpRowDataPolicies      mcpRow = "data-policies"
+	mcpRowReadSchemas       = storepb.MCPSetting_Customized_READ_SCHEMAS
+	mcpRowRunQueries        = storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES
+	mcpRowReadChanges       = storepb.MCPSetting_Customized_READ_CHANGES
+	mcpRowReadWorkspace     = storepb.MCPSetting_Customized_READ_WORKSPACE
+	mcpRowReadAuditLog      = storepb.MCPSetting_Customized_READ_AUDIT_LOG
+	mcpRowReadPolicies      = storepb.MCPSetting_Customized_READ_POLICIES
+	mcpRowRunStatements     = storepb.MCPSetting_Customized_RUN_DML_DDL
+	mcpRowExport            = storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS
+	mcpRowSavedQueries      = storepb.MCPSetting_Customized_MANAGE_SAVED_QUERIES
+	mcpRowPropose           = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+	mcpRowRollOut           = storepb.MCPSetting_Customized_ROLL_OUT_CHANGES
+	mcpRowApprove           = storepb.MCPSetting_Customized_DECIDE_ISSUES
+	mcpRowRequestAccess     = storepb.MCPSetting_Customized_REQUEST_ACCESS
+	mcpRowDataAccess        = storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS
+	mcpRowInstances         = storepb.MCPSetting_Customized_MANAGE_INSTANCES
+	mcpRowDatabases         = storepb.MCPSetting_Customized_MANAGE_DATABASES
+	mcpRowProjects          = storepb.MCPSetting_Customized_MANAGE_PROJECTS
+	mcpRowAccounts          = storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS
+	mcpRowWorkspaceSettings = storepb.MCPSetting_Customized_MANAGE_WORKSPACE_SETTINGS
+	mcpRowConnectedServices = storepb.MCPSetting_Customized_MANAGE_CONNECTED_SERVICES
+	mcpRowUsers             = storepb.MCPSetting_Customized_MANAGE_USERS
+	mcpRowCustomRoles       = storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES
+	mcpRowSignIn            = storepb.MCPSetting_Customized_MANAGE_SIGN_IN
+	mcpRowChangePolicies    = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES
+	mcpRowDataPolicies      = storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES
 )
 
 // mcpRequestKind is one thing a request does: the row that allows it, and the
@@ -100,25 +102,29 @@ func actionsOf(kinds []mcpRequestKind) []auth.MCPAction {
 	return actions
 }
 
-var (
-	quietKind = func(row mcpRow) mcpRequestKind { return mcpRequestKind{row: row} }
+func quietKind(row mcpRow) mcpRequestKind { return mcpRequestKind{row: row} }
 
-	manageDataAccess     = mcpRequestKind{mcpRowDataAccess, auth.MCPActionManageDataAccess}
-	manageInstances      = mcpRequestKind{mcpRowInstances, auth.MCPActionManageInstances}
-	manageDatabases      = mcpRequestKind{mcpRowDatabases, auth.MCPActionManageDatabases}
-	manageProjects       = mcpRequestKind{mcpRowProjects, auth.MCPActionManageProjects}
-	manageAccounts       = mcpRequestKind{mcpRowAccounts, auth.MCPActionManageServiceAccounts}
-	manageWorkspace      = mcpRequestKind{mcpRowWorkspaceSettings, auth.MCPActionManageWorkspaceSettings}
-	manageServices       = mcpRequestKind{mcpRowConnectedServices, auth.MCPActionManageConnectedServices}
-	manageUsers          = mcpRequestKind{mcpRowUsers, auth.MCPActionManageUsers}
-	manageCustomRoles    = mcpRequestKind{mcpRowCustomRoles, auth.MCPActionManageCustomRoles}
-	manageSignIn         = mcpRequestKind{mcpRowSignIn, auth.MCPActionManageSignIn}
-	manageChangePolicies = mcpRequestKind{mcpRowChangePolicies, auth.MCPActionManageChangePolicies}
-	manageDataPolicies   = mcpRequestKind{mcpRowDataPolicies, auth.MCPActionManageDataPolicies}
-	decideIssues         = mcpRequestKind{mcpRowApprove, auth.MCPActionDecideIssues}
-	rollOutChanges       = mcpRequestKind{mcpRowPropose, auth.MCPActionRollOutChanges}
-	runStatements        = mcpRequestKind{mcpRowRunStatements, auth.MCPActionRunDMLDDL}
-	grantWithoutRule     = mcpRequestKind{mcpRowRequestAccess, auth.MCPActionRequestAccess}
+func asksUnder(action auth.MCPAction) mcpRequestKind {
+	return mcpRequestKind{row: action.Row(), action: action}
+}
+
+var (
+	manageDataAccess     = asksUnder(auth.MCPActionManageDataAccess)
+	manageInstances      = asksUnder(auth.MCPActionManageInstances)
+	manageDatabases      = asksUnder(auth.MCPActionManageDatabases)
+	manageProjects       = asksUnder(auth.MCPActionManageProjects)
+	manageAccounts       = asksUnder(auth.MCPActionManageServiceAccounts)
+	manageWorkspace      = asksUnder(auth.MCPActionManageWorkspaceSettings)
+	manageServices       = asksUnder(auth.MCPActionManageConnectedServices)
+	manageUsers          = asksUnder(auth.MCPActionManageUsers)
+	manageCustomRoles    = asksUnder(auth.MCPActionManageCustomRoles)
+	manageSignIn         = asksUnder(auth.MCPActionManageSignIn)
+	manageChangePolicies = asksUnder(auth.MCPActionManageChangePolicies)
+	manageDataPolicies   = asksUnder(auth.MCPActionManageDataPolicies)
+	decideIssues         = asksUnder(auth.MCPActionDecideIssues)
+	rollOutChanges       = asksUnder(auth.MCPActionRollOutChanges)
+	runStatements        = asksUnder(auth.MCPActionRunDMLDDL)
+	grantWithoutRule     = asksUnder(auth.MCPActionRequestAccess)
 )
 
 type mcpKindsOf func(msg any) mcpRequestKinds
@@ -151,7 +157,8 @@ func updateIssueKinds(msg any) mcpRequestKinds {
 	return inRow(mcpRowPropose)(msg)
 }
 
-// oneOfKinds is for a method that always asks, under a name stored data settles.
+// oneOfKinds is for a method that uses one of kinds, and stored data settles
+// which.
 func oneOfKinds(kinds ...mcpRequestKind) mcpKindsOf {
 	return func(any) mcpRequestKinds { return mcpRequestKinds{oneOf: kinds} }
 }
@@ -194,20 +201,19 @@ var quietInstanceFields = []string{"title", "external_link", "sync_interval", "l
 // gate refuses a method with no entry, and TestMCPRequestKindTable holds it to
 // the proto annotations.
 var mcpRequestKindTable = map[string]mcpKindsOf{
-	v1connect.DatabaseServiceGetDatabaseMetadataProcedure:       inRow(mcpRowReadDatabases),
-	v1connect.DatabaseServiceGetDatabaseSchemaProcedure:         inRow(mcpRowReadDatabases),
-	v1connect.DatabaseServiceGetDatabaseSDLSchemaProcedure:      inRow(mcpRowReadDatabases),
-	v1connect.DatabaseServiceGetSchemaStringProcedure:           inRow(mcpRowReadDatabases),
-	v1connect.SQLServiceQueryProcedure:                          settledLater(mcpRowReadDatabases, runStatements),
-	v1connect.QueryHistoryServiceSearchQueryHistoriesProcedure:  inRow(mcpRowReadDatabases),
-	v1connect.QueryHistoryServiceGetQueryHistoryProcedure:       inRow(mcpRowReadDatabases),
-	v1connect.SQLServiceSearchQueryHistoriesProcedure:           inRow(mcpRowReadDatabases),
-	v1connect.SQLServiceGetQueryHistoryProcedure:                inRow(mcpRowReadDatabases),
-	v1connect.SavedQueryServiceGetSavedQueryProcedure:           inRow(mcpRowReadDatabases),
-	v1connect.SavedQueryServiceSearchSavedQueriesProcedure:      inRow(mcpRowReadDatabases),
-	v1connect.SavedQueryServiceSearchSavedQueryFoldersProcedure: inRow(mcpRowReadDatabases),
-	v1connect.SavedQueryServiceGetSavedQueryPolicyProcedure:     inRow(mcpRowReadDatabases),
-	v1connect.InstanceRoleServiceListInstanceRolesProcedure:     inRow(mcpRowReadDatabases),
+	v1connect.DatabaseServiceGetDatabaseMetadataProcedure:       inRow(mcpRowReadSchemas),
+	v1connect.DatabaseServiceGetDatabaseSchemaProcedure:         inRow(mcpRowReadSchemas),
+	v1connect.DatabaseServiceGetDatabaseSDLSchemaProcedure:      inRow(mcpRowReadSchemas),
+	v1connect.DatabaseServiceGetSchemaStringProcedure:           inRow(mcpRowReadSchemas),
+	v1connect.SQLServiceQueryProcedure:                          settledLater(mcpRowRunQueries, runStatements),
+	v1connect.QueryHistoryServiceSearchQueryHistoriesProcedure:  inRow(mcpRowRunQueries),
+	v1connect.QueryHistoryServiceGetQueryHistoryProcedure:       inRow(mcpRowRunQueries),
+	v1connect.SQLServiceSearchQueryHistoriesProcedure:           inRow(mcpRowRunQueries),
+	v1connect.SQLServiceGetQueryHistoryProcedure:                inRow(mcpRowRunQueries),
+	v1connect.SavedQueryServiceGetSavedQueryProcedure:           inRow(mcpRowRunQueries),
+	v1connect.SavedQueryServiceSearchSavedQueriesProcedure:      inRow(mcpRowRunQueries),
+	v1connect.SavedQueryServiceSearchSavedQueryFoldersProcedure: inRow(mcpRowRunQueries),
+	v1connect.SavedQueryServiceGetSavedQueryPolicyProcedure:     inRow(mcpRowRunQueries),
 
 	v1connect.IssueServiceGetIssueProcedure:                   inRow(mcpRowReadChanges),
 	v1connect.IssueServiceListIssuesProcedure:                 inRow(mcpRowReadChanges),
@@ -228,8 +234,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.ReleaseServiceGetReleaseProcedure:               inRow(mcpRowReadChanges),
 	v1connect.ReleaseServiceListReleasesProcedure:             inRow(mcpRowReadChanges),
 	v1connect.ReleaseServiceListReleaseCategoriesProcedure:    inRow(mcpRowReadChanges),
-	v1connect.ChangelogServiceListChangelogsProcedure:         inRow(mcpRowReadChanges),
-	v1connect.ChangelogServiceGetChangelogProcedure:           inRow(mcpRowReadChanges),
+	v1connect.ChangelogServiceListChangelogsProcedure:         changelogKinds,
+	v1connect.ChangelogServiceGetChangelogProcedure:           changelogKinds,
 	v1connect.RevisionServiceListRevisionsProcedure:           inRow(mcpRowReadChanges),
 	v1connect.RevisionServiceGetRevisionProcedure:             inRow(mcpRowReadChanges),
 	v1connect.SheetServiceGetSheetProcedure:                   inRow(mcpRowReadChanges),
@@ -237,6 +243,7 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.AccessGrantServiceListAccessGrantsProcedure:     inRow(mcpRowReadChanges),
 	v1connect.AccessGrantServiceSearchMyAccessGrantsProcedure: inRow(mcpRowReadChanges),
 
+	v1connect.InstanceRoleServiceListInstanceRolesProcedure:          inRow(mcpRowReadWorkspace),
 	v1connect.ProjectServiceGetProjectProcedure:                      inRow(mcpRowReadWorkspace),
 	v1connect.ProjectServiceBatchGetProjectsProcedure:                inRow(mcpRowReadWorkspace),
 	v1connect.ProjectServiceListProjectsProcedure:                    inRow(mcpRowReadWorkspace),
@@ -289,7 +296,7 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.IdentityProviderServiceGetIdentityProviderProcedure:   inRow(mcpRowReadPolicies),
 	v1connect.IdentityProviderServiceListIdentityProvidersProcedure: inRow(mcpRowReadPolicies),
 
-	v1connect.SQLServiceExportProcedure: inRow(mcpRowExport),
+	v1connect.SQLServiceExportProcedure: always(quietKind(mcpRowExport), quietKind(mcpRowRunQueries)),
 
 	v1connect.SavedQueryServiceCreateSavedQueryProcedure:     inRow(mcpRowSavedQueries),
 	v1connect.SavedQueryServiceUpdateSavedQueryProcedure:     inRow(mcpRowSavedQueries),
@@ -311,7 +318,7 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: inRow(mcpRowPropose),
 	v1connect.IssueServiceRequestIssueProcedure:            inRow(mcpRowPropose),
 	v1connect.IssueServiceRunReviewProcedure:               inRow(mcpRowPropose),
-	v1connect.IssueServiceRetryIssueApprovalProcedure:      settledLater(mcpRowPropose, grantWithoutRule),
+	v1connect.IssueServiceRetryIssueApprovalProcedure:      oneOfKinds(quietKind(mcpRowPropose), quietKind(mcpRowRequestAccess)),
 	v1connect.ReleaseServiceCreateReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceUpdateReleaseProcedure:         inRow(mcpRowPropose),
 	v1connect.ReleaseServiceDeleteReleaseProcedure:         inRow(mcpRowPropose),
@@ -319,12 +326,12 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.ReleaseServiceCheckReleaseProcedure:          inRow(mcpRowPropose),
 	v1connect.RevisionServiceBatchCreateRevisionsProcedure: inRow(mcpRowPropose),
 	v1connect.RevisionServiceDeleteRevisionProcedure:       inRow(mcpRowPropose),
-	v1connect.DatabaseServiceDiffSchemaProcedure:           inRow(mcpRowPropose),
-	v1connect.DatabaseServiceDiffMetadataProcedure:         inRow(mcpRowPropose),
-	v1connect.RolloutServiceCreateRolloutProcedure:         settledLater(mcpRowPropose, rollOutChanges),
-	v1connect.RolloutServiceBatchRunTasksProcedure:         settledLater(mcpRowPropose, rollOutChanges),
-	v1connect.RolloutServiceBatchSkipTasksProcedure:        inRow(mcpRowPropose),
-	v1connect.RolloutServiceBatchCancelTaskRunsProcedure:   inRow(mcpRowPropose),
+	v1connect.DatabaseServiceDiffSchemaProcedure:           always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas)),
+	v1connect.DatabaseServiceDiffMetadataProcedure:         always(quietKind(mcpRowPropose), quietKind(mcpRowReadSchemas)),
+	v1connect.RolloutServiceCreateRolloutProcedure:         settledLater(mcpRowRollOut, rollOutChanges),
+	v1connect.RolloutServiceBatchRunTasksProcedure:         settledLater(mcpRowRollOut, rollOutChanges),
+	v1connect.RolloutServiceBatchSkipTasksProcedure:        inRow(mcpRowRollOut),
+	v1connect.RolloutServiceBatchCancelTaskRunsProcedure:   inRow(mcpRowRollOut),
 
 	v1connect.IssueServiceApproveIssueProcedure: always(decideIssues),
 	v1connect.IssueServiceRejectIssueProcedure:  always(decideIssues),
@@ -406,6 +413,15 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.OrgPolicyServiceCreatePolicyProcedure:                createPolicyKinds,
 	v1connect.OrgPolicyServiceUpdatePolicyProcedure:                updatePolicyKinds,
 	v1connect.OrgPolicyServiceDeletePolicyProcedure:                deletePolicyKinds,
+}
+
+// changelogKinds adds the schemas row to a read that returns the schema.
+func changelogKinds(msg any) mcpRequestKinds {
+	kinds := inRow(mcpRowReadChanges)(msg)
+	if r, ok := msg.(interface{ GetView() v1pb.ChangelogView }); ok && r.GetView() == v1pb.ChangelogView_CHANGELOG_VIEW_FULL {
+		return kinds.and(inRow(mcpRowReadSchemas)(msg))
+	}
+	return kinds
 }
 
 func batchUpdateInstancesKinds(msg any) mcpRequestKinds {
@@ -591,6 +607,64 @@ func testIdentityProviderKinds(msg any) mcpRequestKinds {
 		return refusedKind("it carries a person's sign-in", "Test the provider's sign-in in the Bytebase console, or test only an LDAP provider's connection by leaving the sign-in out")
 	}
 	return mcpRequestKinds{all: []mcpRequestKind{manageSignIn}}
+}
+
+// refuseByRequestRow refuses a request that uses a row this connection may not,
+// before anything asks the user. When stored data settles which row a request
+// uses, one of them is enough here and what reads the data checks the right one.
+func refuseByRequestRow(ctx context.Context, procedure string, msg any) error {
+	kindsOf, ok := mcpRequestKindTable[procedure]
+	if !ok {
+		return nil
+	}
+	kinds := kindsOf(msg)
+	if kinds.refused != "" {
+		return nil
+	}
+	if err := refuseMCPRows(ctx, procedure, rowsOf(kinds.all)...); err != nil {
+		return err
+	}
+	if len(kinds.oneOf) == 0 {
+		return nil
+	}
+	settings, ok := mcpSettingsFromContext(ctx)
+	if !ok {
+		return errMCPSettingsMissing()
+	}
+	if refusal := auth.RefuseMCPRowChoice(settings, mcpGrantScope(ctx), procedure, rowsOf(kinds.oneOf)...); refusal != nil {
+		return connect.NewError(connect.CodePermissionDenied, refusal.Reason)
+	}
+	return nil
+}
+
+// refuseMCPRows returns the denial for the first row this connection may not
+// use, under the settings the gate resolved for the request.
+func refuseMCPRows(ctx context.Context, procedure string, rows ...mcpRow) error {
+	settings, ok := mcpSettingsFromContext(ctx)
+	if !ok {
+		return errMCPSettingsMissing()
+	}
+	if refusal := auth.RefuseMCPRows(settings, mcpGrantScope(ctx), procedure, rows...); refusal != nil {
+		return connect.NewError(connect.CodePermissionDenied, refusal.Reason)
+	}
+	return nil
+}
+
+// refuseMCPActions is refuseMCPRows for the rows actions belong to.
+func refuseMCPActions(ctx context.Context, procedure string, actions []auth.MCPAction) error {
+	rows := make([]mcpRow, 0, len(actions))
+	for _, action := range actions {
+		rows = append(rows, action.Row())
+	}
+	return refuseMCPRows(ctx, procedure, rows...)
+}
+
+func rowsOf(kinds []mcpRequestKind) []mcpRow {
+	rows := make([]mcpRow, 0, len(kinds))
+	for _, kind := range kinds {
+		rows = append(rows, kind.row)
+	}
+	return rows
 }
 
 // refuseByRequestKind applies the table: it refuses what no confirmation serves,

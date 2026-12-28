@@ -74,6 +74,10 @@ func (c *identityCreation) confirmedResource() string {
 
 func (c *identityCreation) confirmedRequest() proto.Message { return c.request }
 
+func (*identityCreation) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageServiceAccounts}
+}
+
 func (c *identityCreation) requestToCheck() any { return c.request }
 
 // checkSecondWrite checks the grant. A policy accepts an identity that does not
@@ -154,7 +158,7 @@ func (s *Server) administerIdentity(ctx context.Context, req *mcp.CallToolReques
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
-		Actions:   []auth.MCPAction{auth.MCPActionManageServiceAccounts},
+		Actions:   change.actions(),
 	})
 	body, err := protojson.Marshal(change.request)
 	if err != nil {
@@ -220,7 +224,7 @@ func (s *Server) grantIdentityRole(ctx context.Context, c *identityCreation) (st
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: v1connect.ProjectServiceSetIamPolicyProcedure,
 		Resource:  project,
-		Actions:   []auth.MCPAction{auth.MCPActionManageServiceAccounts},
+		Actions:   c.actions(),
 	})
 	resp, err := s.apiRequest(confirmedCtx, v1connect.ProjectServiceSetIamPolicyProcedure, json.RawMessage(body))
 	why = refusal(resp, err)

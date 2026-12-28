@@ -71,6 +71,9 @@ func (*maskingRulesChange) confirmedProcedure() string {
 }
 func (c *maskingRulesChange) confirmedResource() string       { return c.request.GetPolicy().GetName() }
 func (c *maskingRulesChange) confirmedRequest() proto.Message { return c.request }
+func (*maskingRulesChange) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageDataPolicies}
+}
 
 func (c *maskingRulesChange) requestToCheck() any { return c.request }
 
@@ -123,7 +126,7 @@ func (s *Server) administerMaskingRules(ctx context.Context, req *mcp.CallToolRe
 	if result := s.confirmAdminChange(ctx, req, change, digest, form, maskingRules, unasked, "the masking rules, the semantic types or this request"); result != nil {
 		return result, nil, nil
 	}
-	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: change.confirmedProcedure(), Resource: change.confirmedResource(), Actions: []auth.MCPAction{auth.MCPActionManageDataPolicies}})
+	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: change.confirmedProcedure(), Resource: change.confirmedResource(), Actions: change.actions()})
 	body, err := protojson.Marshal(change.request)
 	if err != nil {
 		return formatToolError(errors.Wrap(err, "failed to build the update")), nil, nil

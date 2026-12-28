@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -42,6 +43,8 @@ type ceilingStore struct {
 	*testServerStore
 	current atomic.Int32
 	reads   atomic.Int32
+	// rows is what Customized allows.
+	rows []auth.MCPRow
 }
 
 func newCeilingStore(capability storepb.MCPSetting_Capability) *ceilingStore {
@@ -56,7 +59,18 @@ func (s *ceilingStore) set(capability storepb.MCPSetting_Capability) {
 
 func (s *ceilingStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	s.reads.Add(1)
-	return &storepb.MCPSetting{Capability: storepb.MCPSetting_Capability(s.current.Load())}, nil
+	return &storepb.MCPSetting{
+		Capability: storepb.MCPSetting_Capability(s.current.Load()),
+		Customized: &storepb.MCPSetting_Customized{AllowedRows: s.rows},
+	}, nil
+}
+
+// newCustomizedStore is a workspace whose policy allows every row but off.
+func newCustomizedStore(off ...auth.MCPRow) *ceilingStore {
+	s := newCeilingStore(storepb.MCPSetting_CUSTOMIZED)
+	every := auth.MCPAllowedRows(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, "")
+	s.rows = slices.DeleteFunc(every, func(row auth.MCPRow) bool { return slices.Contains(off, row) })
+	return s
 }
 
 // gatedAPI puts the real ceiling gate in front of a mock of the internal API.
@@ -156,6 +170,9 @@ type confirmedTool struct {
 	console string
 	// feature is the plan feature the write's handler requires, if any.
 	feature v1pb.PlanFeature
+	// row is the capability the write belongs to, and rowTitle its name.
+	row      auth.MCPRow
+	rowTitle string
 }
 
 // confirmedTools lists a call of each tool that refuses a client without the
@@ -170,6 +187,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 	approvals.setStored(fallbackRule())
 	return []confirmedTool{
 		{
+			row: storepb.MCPSetting_Customized_DECIDE_ISSUES, rowTitle: "Approve or reject issues",
 			name: "decide_issue", api: changeIssueMock(),
 			call:      &mcp.CallToolParams{Name: "decide_issue", Arguments: map[string]any{"issue": decideIssueName, "decision": "approve"}},
 			procedure: v1connect.IssueServiceApproveIssueProcedure, resource: decideIssueName,
@@ -177,6 +195,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			console: "https://bb.example.com/projects/hr/issues/42",
 		},
 		{
+			row: storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, rowTitle: "Manage policies for data access",
 			name: "set_just_in_time_access", api: &projectMock{},
 			call:      &mcp.CallToolParams{Name: "set_just_in_time_access", Arguments: map[string]any{"project": "projects/hr", "enabled": true}},
 			procedure: v1connect.ProjectServiceUpdateProjectProcedure, resource: "projects/hr",
@@ -184,6 +203,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			console: "https://bb.example.com/projects/hr/settings",
 		},
 		{
+			row: storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS, rowTitle: "Manage data access",
 			name: "grant_masking_exemption", api: &policyMock{databaseProject: "projects/hr"},
 			call:      &mcp.CallToolParams{Name: "grant_masking_exemption", Arguments: salaryGrant()},
 			procedure: v1connect.OrgPolicyServiceUpdatePolicyProcedure, resource: exemptionPolicyName,
@@ -192,6 +212,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			feature: v1pb.PlanFeature_FEATURE_DATA_MASKING,
 		},
 		{
+			row: storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS, rowTitle: "Manage data access",
 			name: "revoke_masking_exemption", api: &policyMock{exemptions: []map[string]any{
 				{"members": []any{"user:bob@example.com"}, "condition": map[string]any{"expression": ""}},
 			}},
@@ -204,6 +225,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			feature: v1pb.PlanFeature_FEATURE_DATA_MASKING,
 		},
 		{
+			row: storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, rowTitle: "Manage policies for database changes",
 			name: "administer_workspace approval rules", api: approvals,
 			call: administer(administerParams(approvalBody(t, fallbackRule(),
 				changeRule("Prod", "resource.environment_id == 'prod'", "roles/workspaceDBA")))),
@@ -213,6 +235,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			feature: v1pb.PlanFeature_FEATURE_APPROVAL_WORKFLOW,
 		},
 		{
+			row: storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, rowTitle: "Manage policies for data access",
 			name: "administer_workspace masking rules", api: &maskingMock{},
 			call: administer(maskingParams(maskingBody(t, maskingRequest(true,
 				algMaskingRule("r1", "", `resource.environment_id == "prod"`, fullMaskAlg("")))))),
@@ -222,6 +245,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			feature: v1pb.PlanFeature_FEATURE_DATA_MASKING,
 		},
 		{
+			row: storepb.MCPSetting_Customized_MANAGE_INSTANCES, rowTitle: "Manage instances",
 			name: "administer_workspace instance", api: newInstanceMock(),
 			call:      administer(instanceParams(instanceBody(t, nil))),
 			procedure: v1connect.InstanceServiceCreateInstanceProcedure, resource: journeyOneInstance,
@@ -229,6 +253,7 @@ func confirmedTools(t *testing.T) []confirmedTool {
 			console: "https://bb.example.com/projects/hr/instances/new",
 		},
 		{
+			row: storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS, rowTitle: "Manage service accounts and workload identities",
 			name: "administer_workspace workload identity", api: newIdentityMock(),
 			call:      administer(identityParams(identityBody(t, nil))),
 			procedure: v1connect.WorkloadIdentityServiceCreateWorkloadIdentityProcedure, resource: "projects/hr",
@@ -421,6 +446,138 @@ func TestConfirmedToolsRefuseAReadOnlyGrantBeforeAsking(t *testing.T) {
 			require.Zero(t, gated.attempted.Load(), "no write is attempted")
 		})
 	}
+}
+
+// TestConfirmedToolsRefuseARowThatIsOffBeforeAsking holds each form to its
+// capability in a workspace that allows every other one.
+func TestConfirmedToolsRefuseARowThatIsOffBeforeAsking(t *testing.T) {
+	for _, canShow := range []bool{true, false} {
+		for _, tool := range confirmedTools(t) {
+			t.Run(fmt.Sprintf("%s/form %t", tool.name, canShow), func(t *testing.T) {
+				lines := auditLines(t)
+				user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+				client := user
+				if !canShow {
+					client = nil
+				}
+				s, gated, session := connectToGatedServer(t, tool.api, newCustomizedStore(tool.row), client)
+				s.profile.RuntimeEnableAuditLogStdout.Store(true)
+
+				res := callConfirmedTool(t, session, tool.call)
+				require.True(t, res.IsError)
+				refused := resultToolError(t, res)
+				require.Equal(t, "PERMISSION_DENIED", refused.Code)
+				require.Contains(t, refused.Message, tool.notDone+": ")
+				require.Contains(t, refused.Message, fmt.Sprintf("%q, which this workspace's MCP access policy does not allow", tool.rowTitle))
+				require.Contains(t, refused.Suggestion, tool.console)
+				require.Zero(t, user.asked.Load(), "no form is sent")
+				require.Zero(t, gated.attempted.Load(), "no write is attempted")
+				require.Len(t, lines(), 1, "the refusal is streamed as the gate's is")
+			})
+		}
+	}
+}
+
+// TestConfirmedToolsRunWithTheirRowsOnly allows each tool its own capability and
+// the ones the policy page says it works with, so a tool that fails over an
+// extra one shows here.
+func TestConfirmedToolsRunWithTheirRowsOnly(t *testing.T) {
+	const (
+		changes  = storepb.MCPSetting_Customized_READ_CHANGES
+		policies = storepb.MCPSetting_Customized_READ_POLICIES
+	)
+	worksWith := map[auth.MCPRow][]auth.MCPRow{
+		storepb.MCPSetting_Customized_DECIDE_ISSUES:           {changes},
+		storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS:      {changes, policies},
+		storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES:    {policies},
+		storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES:  {policies},
+		storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS: {policies},
+		storepb.MCPSetting_Customized_MANAGE_INSTANCES:        nil,
+	}
+	for _, tool := range confirmedTools(t) {
+		t.Run(tool.name, func(t *testing.T) {
+			stores := newCustomizedStore()
+			require.Contains(t, worksWith, tool.row)
+			stores.rows = append([]auth.MCPRow{storepb.MCPSetting_Customized_READ_WORKSPACE, tool.row}, worksWith[tool.row]...)
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, gated, session := connectToGatedServer(t, tool.api, stores, user)
+
+			res := callConfirmedTool(t, session, tool.call)
+			require.False(t, res.IsError, resultText(t, res))
+			require.Equal(t, int32(1), user.asked.Load())
+			require.Positive(t, gated.served.Load())
+		})
+	}
+}
+
+// TestApprovalRulesLeaveOutTheIssuesTheyCannotRead changes the rules in a
+// workspace that keeps issues from MCP: the note about them is an extra.
+func TestApprovalRulesLeaveOutTheIssuesTheyCannotRead(t *testing.T) {
+	approvals := &approvalMock{pendingIssues: []string{"projects/hr/issues/7"}}
+	approvals.setStored(fallbackRule())
+	call := administerParams(approvalBody(t, fallbackRule(), changeRule("Prod", "resource.environment_id == 'prod'", "roles/workspaceDBA")))
+	call.Name = "administer_workspace"
+	for _, tc := range []struct {
+		name   string
+		stores *ceilingStore
+		noted  bool
+	}{
+		{"issues are readable", newCustomizedStore(), true},
+		{"issues are off", newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			approvals.setStored(fallbackRule())
+			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+			_, _, session := connectToGatedServer(t, approvals, tc.stores, user)
+
+			res := callConfirmedTool(t, session, call)
+			require.False(t, res.IsError, resultText(t, res))
+			require.Equal(t, int32(1), user.asked.Load())
+			asked := fmt.Sprint(user.lastParams(t).Message, user.lastParams(t).RequestedSchema)
+			require.Equal(t, tc.noted, strings.Contains(asked, "Plan edits recheck your "), asked)
+		})
+	}
+}
+
+// TestQueryFormOffersAnIssueOnlyWhereOneCanBeFiled is the choice the form for a
+// possible write leaves out when changes cannot be proposed.
+func TestQueryFormOffersAnIssueOnlyWhereOneCanBeFiled(t *testing.T) {
+	const insert = "INSERT INTO employee VALUES (1)"
+	for _, tc := range []struct {
+		name    string
+		stores  *ceilingStore
+		offered bool
+	}{
+		{"changes can be proposed", newCustomizedStore(), true},
+		{"changes cannot be proposed", newCustomizedStore(storepb.MCPSetting_Customized_PROPOSE_CHANGES), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := &asker{answer: runAnswer(runChoiceRun)}
+			_, _, session := connectToGatedServer(t, newConfirmingQueryMock(employeeDatabase()), tc.stores, user)
+
+			res := callConfirmedTool(t, session, queryParams(insert))
+			require.False(t, res.IsError, resultText(t, res))
+			asked := fmt.Sprint(user.lastParams(t).RequestedSchema)
+			require.Equal(t, tc.offered, strings.Contains(asked, "Create an issue titled"), asked)
+		})
+	}
+}
+
+// TestAProposedChangeStaysFiledWhereItCannotBeRolledOut files the change and
+// says which capability keeps it from being rolled out.
+func TestAProposedChangeStaysFiledWhereItCannotBeRolledOut(t *testing.T) {
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	changes := newChangeMock(employeeDatabase())
+	_, _, session := connectToGatedServer(t, changes.handler(), newCustomizedStore(storepb.MCPSetting_Customized_ROLL_OUT_CHANGES), user)
+
+	res := callConfirmedTool(t, session, &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{
+		"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c", "createRollout": true,
+	}})
+	require.False(t, res.IsError, resultText(t, res))
+	require.NotNil(t, changes.capturedIssue, "the change is filed")
+	require.Nil(t, changes.capturedRollout)
+	require.Contains(t, resultText(t, res), `"Roll out database changes", which this workspace's MCP access policy does not allow`)
+	require.Zero(t, user.asked.Load())
 }
 
 func TestConfirmedToolsUnderAReadWriteCeiling(t *testing.T) {

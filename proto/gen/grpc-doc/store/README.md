@@ -185,6 +185,7 @@
     - [EnvironmentSetting.Environment.TagsEntry](#bytebase-store-EnvironmentSetting-Environment-TagsEntry)
     - [ExportSetting](#bytebase-store-ExportSetting)
     - [MCPSetting](#bytebase-store-MCPSetting)
+    - [MCPSetting.Customized](#bytebase-store-MCPSetting-Customized)
     - [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit)
     - [SQLEditorThemeSetting](#bytebase-store-SQLEditorThemeSetting)
     - [SQLEditorThemeSetting.TokensEntry](#bytebase-store-SQLEditorThemeSetting-TokensEntry)
@@ -205,6 +206,7 @@
     - [EmailSetting.SMTPConfig.Encryption](#bytebase-store-EmailSetting-SMTPConfig-Encryption)
     - [EmailSetting.Type](#bytebase-store-EmailSetting-Type)
     - [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability)
+    - [MCPSetting.Customized.Row](#bytebase-store-MCPSetting-Customized-Row)
     - [SettingName](#bytebase-store-SettingName)
     - [WorkspaceApprovalSetting.Rule.Source](#bytebase-store-WorkspaceApprovalSetting-Rule-Source)
     - [WorkspaceProfileSetting.DatabaseChangeMode](#bytebase-store-WorkspaceProfileSetting-DatabaseChangeMode)
@@ -3084,6 +3086,22 @@ sign-in configuration.
 | ----- | ---- | ----- | ----------- |
 | capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The maximum capability available to MCP sessions in this workspace, acting as an admin-set ceiling. Enforced server-side at three points: the /mcp endpoint decides whether a connection is admitted at all, the ceiling gate on the internal MCP chain decides, per request, which method classes are served, and under READ_ONLY the SQL clamp decides, per statement, whether it only reads. Read the mode through store.MCPMode, never directly. |
 | project_limit | [MCPSetting.ProjectLimit](#bytebase-store-MCPSetting-ProjectLimit) |  | Present exactly when capability is PROJECT_LIMITED: MCP may reach only the listed projects. |
+| customized | [MCPSetting.Customized](#bytebase-store-MCPSetting-Customized) |  | The rows an admin picked. It is kept while another mode is on, and only CUSTOMIZED reads it. |
+
+
+
+
+
+
+<a name="bytebase-store-MCPSetting-Customized"></a>
+
+### MCPSetting.Customized
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| allowed_rows | [MCPSetting.Customized.Row](#bytebase-store-MCPSetting-Customized-Row) | repeated | What is not listed is refused. A value this release does not know is ignored. |
 
 
 
@@ -3098,7 +3116,7 @@ sign-in configuration.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The mode: DISABLED, READ_ONLY or READ_WRITE. |
+| capability | [MCPSetting.Capability](#bytebase-store-MCPSetting-Capability) |  | The mode: DISABLED, READ_ONLY, READ_WRITE or CUSTOMIZED. |
 | projects | [string](#string) | repeated | Project resource IDs. |
 
 
@@ -3414,6 +3432,44 @@ Capability is the ceiling: a session runs at this level or lower.
 | READ_ONLY | 3 | MCP may inspect metadata and run read-only queries. (Enforced from P1b.) |
 | READ_WRITE | 4 | MCP may perform mutations, still bounded by the user&#39;s RBAC. |
 | PROJECT_LIMITED | 5 | Stored in place of the mode when project_limit is set, which then holds the mode. Releases before the limit do not know this value and refuse MCP instead of serving every project. Never a mode the API accepts. |
+| CUSTOMIZED | 6 | MCP may use the capability rows in customized, and never more than READ_WRITE allows. |
+
+
+
+<a name="bytebase-store-MCPSetting-Customized-Row"></a>
+
+### MCPSetting.Customized.Row
+Row is one capability row of the MCP access policy. A released value never
+changes what it allows.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| ROW_UNSPECIFIED | 0 |  |
+| READ_WORKSPACE | 1 | Read projects, instances and databases. Always in the list. |
+| READ_SCHEMAS | 2 | Read database schemas. |
+| RUN_READ_ONLY_QUERIES | 3 | Run read-only queries, and read the caller&#39;s own query history and the saved queries they can open. |
+| READ_CHANGES | 4 | Read plans, rollouts, issues and access grants. |
+| READ_AUDIT_LOG | 5 | Read the audit log, and the query history of other people. |
+| READ_POLICIES | 6 | Read users, accounts, roles, policies and settings. |
+| RUN_DML_DDL | 7 | Run DML and DDL statements. |
+| EXPORT_QUERY_RESULTS | 8 | Export query results. |
+| MANAGE_SAVED_QUERIES | 9 | Manage saved queries. |
+| PROPOSE_CHANGES | 10 | Propose database changes. |
+| ROLL_OUT_CHANGES | 11 | Create a rollout, and run, skip and cancel its tasks. |
+| DECIDE_ISSUES | 12 | Approve or reject issues. |
+| REQUEST_ACCESS | 13 | Request access grants and project roles. |
+| MANAGE_DATA_ACCESS | 14 | Manage data access. |
+| MANAGE_INSTANCES | 15 | Manage instances. |
+| MANAGE_DATABASES | 16 | Manage databases and database groups. |
+| MANAGE_PROJECTS | 17 | Manage projects. |
+| MANAGE_SERVICE_ACCOUNTS | 18 | Manage service accounts and workload identities. |
+| MANAGE_WORKSPACE_SETTINGS | 19 | Manage workspace settings. |
+| MANAGE_CONNECTED_SERVICES | 20 | Manage connected services. |
+| MANAGE_USERS | 21 | Manage users, groups and role assignments. |
+| MANAGE_CUSTOM_ROLES | 22 | Create, edit and delete custom roles. |
+| MANAGE_SIGN_IN | 23 | Manage sign-in. |
+| MANAGE_CHANGE_POLICIES | 24 | Manage policies for database changes. |
+| MANAGE_DATA_POLICIES | 25 | Manage policies for data access. |
 
 
 

@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -13,9 +14,11 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
@@ -245,8 +248,8 @@ var mcpDeniedClasses = []v1pb.MCPMethodClass{v1pb.MCPMethodClass_FORBIDDEN, v1pb
 // a check that cannot fail. What can drift is the vocabulary. So this reads the
 // two enums out of the compiled descriptors and holds the tables against them:
 // every class is served by some mode or denied, never both and never neither,
-// and every ceiling mode says what it serves. Add a fifth class to
-// MCPMethodClass, or a fourth mode to MCPCapability, and the build fails until
+// and every ceiling mode says what it serves. Add a class to
+// MCPMethodClass, or a mode to MCPCapability, and the build fails until
 // somebody decides who serves it — which is the decision that would otherwise
 // be made by whichever `switch` in the gate happened to have a default arm.
 //
@@ -385,7 +388,10 @@ func TestLintCeilingAdmissionMatchesTheServingTable(t *testing.T) {
 	values := storepb.MCPSetting_Capability(0).Descriptor().Values()
 	for i := range values.Len() {
 		capability := storepb.MCPSetting_Capability(values.Get(i).Number())
-		verdict := auth.ClassifyMCPCeiling(&storepb.MCPSetting{Capability: capability}, nil)
+		// The list is what CUSTOMIZED needs to serve; the other modes ignore it.
+		setting := customizedCeiling(storepb.MCPSetting_Customized_READ_WORKSPACE).setting
+		setting.Capability = capability
+		verdict := auth.ClassifyMCPCeiling(setting, nil)
 		require.Equal(t, len(auth.MCPServingClasses()[capability]) > 0, verdict == auth.MCPCeilingServes,
 			"%v: the serving table and auth.ClassifyMCPCeiling disagree about whether this ceiling serves anything", capability)
 	}
@@ -418,6 +424,7 @@ func TestMCPCapabilityEnumsAgree(t *testing.T) {
 		}
 		require.Equal(t, stored.String(), convertToV1MCPCapability(stored).String(), "stored mode %v has no API mode", stored)
 	}
+	require.Equal(t, storepb.MCPSetting_Customized_Row_name, v1pb.MCPSetting_Customized_Row_name, "rows convert by number")
 }
 
 // TestLintClausesFireWhenBroken is the RED half: one mutation per clause,
@@ -495,6 +502,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 			storepb.MCPSetting_READ_WRITE: {
 				v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE, v1pb.MCPMethodClass_EXCLUDED,
 			},
+			storepb.MCPSetting_CUSTOMIZED: {},
 		}
 		// The real rows are passed deliberately: dozens of them carry EXCLUDED,
 		// and the diagnosis worth reading is the one about the table, not one per
@@ -518,6 +526,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 			storepb.MCPSetting_DISABLED:   {},
 			storepb.MCPSetting_READ_ONLY:  {v1pb.MCPMethodClass_READ},
 			storepb.MCPSetting_READ_WRITE: {v1pb.MCPMethodClass_READ},
+			storepb.MCPSetting_CUSTOMIZED: {v1pb.MCPMethodClass_READ},
 		}, mcpDeniedClasses, classes, modes))
 	})
 
@@ -526,6 +535,7 @@ func TestLintClausesFireWhenBroken(t *testing.T) {
 			checkEveryClassHasAServingDecision(nil, map[storepb.MCPSetting_Capability][]v1pb.MCPMethodClass{
 				storepb.MCPSetting_READ_ONLY:  {v1pb.MCPMethodClass_READ},
 				storepb.MCPSetting_READ_WRITE: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
+				storepb.MCPSetting_CUSTOMIZED: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
 			}, mcpDeniedClasses, classes, modes))
 	})
 
@@ -602,7 +612,7 @@ func TestMCPGeneralFormsCoverWhatAsks(t *testing.T) {
 	}
 	for procedure, kindsOf := range mcpRequestKindTable {
 		kinds := kindsOf(newRequestOf(t, procedure))
-		if kinds.refused != "" || len(kinds.actions())+len(kinds.oneOf) == 0 {
+		if kinds.refused != "" || len(kinds.actions())+len(actionsOf(kinds.oneOf)) == 0 {
 			continue
 		}
 		if ownTool[procedure] == "" {
@@ -622,6 +632,329 @@ func newRequestOf(t *testing.T, procedure string) proto.Message {
 	message, err := protoregistry.GlobalTypes.FindMessageByName(descriptor.(protoreflect.MethodDescriptor).Input().FullName())
 	require.NoError(t, err)
 	return message.New().Interface()
+}
+
+// customizedCeiling is a workspace on Customized with rows on.
+func customizedCeiling(rows ...auth.MCPRow) mcpGateStore {
+	return mcpGateStore{setting: &storepb.MCPSetting{Capability: storepb.MCPSetting_CUSTOMIZED, Customized: &storepb.MCPSetting_Customized{AllowedRows: rows}}}
+}
+
+// everyMCPRow reads the rows off the proto, not off the server's own list.
+func everyMCPRow() []auth.MCPRow {
+	var rows []auth.MCPRow
+	for number := range storepb.MCPSetting_Customized_Row_name {
+		if number != 0 {
+			rows = append(rows, auth.MCPRow(number))
+		}
+	}
+	slices.Sort(rows)
+	return rows
+}
+
+func mcpRowsWithout(off ...auth.MCPRow) []auth.MCPRow {
+	return slices.DeleteFunc(everyMCPRow(), func(row auth.MCPRow) bool { return slices.Contains(off, row) })
+}
+
+// TestMCPGateServesOnlyAllowedRows has the rows each kind of request uses, as
+// docs/design/mcp-customized-mode.md gives them. Every request carries the user's
+// confirmation, so a refusal is the row's.
+func TestMCPGateServesOnlyAllowedRows(t *testing.T) {
+	t.Parallel()
+	const (
+		schemas     = storepb.MCPSetting_Customized_READ_SCHEMAS
+		queries     = storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES
+		readChanges = storepb.MCPSetting_Customized_READ_CHANGES
+		basics      = storepb.MCPSetting_Customized_READ_WORKSPACE
+		auditLog    = storepb.MCPSetting_Customized_READ_AUDIT_LOG
+		policies    = storepb.MCPSetting_Customized_READ_POLICIES
+		export      = storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS
+		saved       = storepb.MCPSetting_Customized_MANAGE_SAVED_QUERIES
+		propose     = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+		rollOut     = storepb.MCPSetting_Customized_ROLL_OUT_CHANGES
+		decide      = storepb.MCPSetting_Customized_DECIDE_ISSUES
+		request     = storepb.MCPSetting_Customized_REQUEST_ACCESS
+		dataAccess  = storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS
+		instances   = storepb.MCPSetting_Customized_MANAGE_INSTANCES
+		databases   = storepb.MCPSetting_Customized_MANAGE_DATABASES
+		projects    = storepb.MCPSetting_Customized_MANAGE_PROJECTS
+		accounts    = storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS
+		workspace   = storepb.MCPSetting_Customized_MANAGE_WORKSPACE_SETTINGS
+		services    = storepb.MCPSetting_Customized_MANAGE_CONNECTED_SERVICES
+		users       = storepb.MCPSetting_Customized_MANAGE_USERS
+		roles       = storepb.MCPSetting_Customized_MANAGE_CUSTOM_ROLES
+		signIn      = storepb.MCPSetting_Customized_MANAGE_SIGN_IN
+		changeRules = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES
+		dataRules   = storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES
+		full        = v1pb.ChangelogView_CHANGELOG_VIEW_FULL
+	)
+	rows := func(rows ...auth.MCPRow) []auth.MCPRow { return rows }
+	profile := func(paths ...string) *v1pb.UpdateSettingRequest {
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_PROFILE"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}}
+	}
+	covered := map[auth.MCPRow]bool{}
+	for _, tc := range []struct {
+		name      string
+		procedure string
+		request   proto.Message
+		// uses are the rows the request needs, all of them, and either the rows of
+		// which it needs one, when stored data settles which.
+		uses, either []auth.MCPRow
+	}{
+		{"a database's tables", v1connect.DatabaseServiceGetDatabaseMetadataProcedure, nil, rows(schemas), nil},
+		{"a database's schema", v1connect.DatabaseServiceGetDatabaseSchemaProcedure, nil, rows(schemas), nil},
+		{"a database's schema as files", v1connect.DatabaseServiceGetDatabaseSDLSchemaProcedure, nil, rows(schemas), nil},
+		{"one object's schema", v1connect.DatabaseServiceGetSchemaStringProcedure, nil, rows(schemas), nil},
+		{"a query", v1connect.SQLServiceQueryProcedure, nil, rows(queries), nil},
+		{"the user's own query history", v1connect.QueryHistoryServiceSearchQueryHistoriesProcedure, nil, rows(queries), nil},
+		{"one of the user's queries", v1connect.QueryHistoryServiceGetQueryHistoryProcedure, nil, rows(queries), nil},
+		{"the user's own query history, by its old name", v1connect.SQLServiceSearchQueryHistoriesProcedure, nil, rows(queries), nil},
+		{"one of the user's queries, by its old name", v1connect.SQLServiceGetQueryHistoryProcedure, nil, rows(queries), nil},
+		{"a saved query", v1connect.SavedQueryServiceGetSavedQueryProcedure, nil, rows(queries), nil},
+		{"finding saved queries", v1connect.SavedQueryServiceSearchSavedQueriesProcedure, nil, rows(queries), nil},
+		{"an instance's database roles", v1connect.InstanceRoleServiceListInstanceRolesProcedure, nil, rows(basics), nil},
+		{"a project", v1connect.ProjectServiceGetProjectProcedure, nil, rows(basics), nil},
+		{"an issue", v1connect.IssueServiceGetIssueProcedure, nil, rows(readChanges), nil},
+		{"a changelog", v1connect.ChangelogServiceGetChangelogProcedure, &v1pb.GetChangelogRequest{}, rows(readChanges), nil},
+		{"a changelog with its schema", v1connect.ChangelogServiceGetChangelogProcedure, &v1pb.GetChangelogRequest{View: full}, rows(readChanges, schemas), nil},
+		{"changelogs with their schemas", v1connect.ChangelogServiceListChangelogsProcedure, &v1pb.ListChangelogsRequest{View: full}, rows(readChanges, schemas), nil},
+		{"the audit log", v1connect.AuditLogServiceSearchAuditLogsProcedure, nil, rows(auditLog), nil},
+		{"other people's query history", v1connect.QueryHistoryServiceListQueryHistoriesProcedure, nil, rows(auditLog), nil},
+		{"other people's query history, by its old name", v1connect.SQLServiceListQueryHistoriesProcedure, nil, rows(auditLog), nil},
+		{"the workspace's roles", v1connect.RoleServiceListRolesProcedure, nil, rows(policies), nil},
+
+		{"an export", v1connect.SQLServiceExportProcedure, nil, rows(export, queries), nil},
+		{"a new saved query", v1connect.SavedQueryServiceCreateSavedQueryProcedure, nil, rows(saved), nil},
+		{"a new plan", v1connect.PlanServiceCreatePlanProcedure, nil, rows(propose), nil},
+		{"a new change issue", v1connect.IssueServiceCreateIssueProcedure, &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Type: v1pb.Issue_DATABASE_CHANGE}}, rows(propose), nil},
+		{"comparing two schemas", v1connect.DatabaseServiceDiffSchemaProcedure, nil, rows(propose, schemas), nil},
+		{"comparing two versions of the tables", v1connect.DatabaseServiceDiffMetadataProcedure, nil, rows(propose, schemas), nil},
+		{"a new rollout", v1connect.RolloutServiceCreateRolloutProcedure, nil, rows(rollOut), nil},
+		{"running tasks", v1connect.RolloutServiceBatchRunTasksProcedure, nil, rows(rollOut), nil},
+		{"skipping tasks", v1connect.RolloutServiceBatchSkipTasksProcedure, nil, rows(rollOut), nil},
+		{"canceling task runs", v1connect.RolloutServiceBatchCancelTaskRunsProcedure, nil, rows(rollOut), nil},
+		{"approving an issue", v1connect.IssueServiceApproveIssueProcedure, nil, rows(decide), nil},
+		{"a new role request", v1connect.IssueServiceCreateIssueProcedure, &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}}, rows(request), nil},
+		{"a new access request", v1connect.AccessGrantServiceCreateAccessGrantProcedure, nil, rows(request), nil},
+		{"a retried approval check", v1connect.IssueServiceRetryIssueApprovalProcedure, nil, nil, rows(propose, request)},
+		{"a reactivated access grant", v1connect.AccessGrantServiceActivateAccessGrantProcedure, nil, rows(dataAccess), nil},
+
+		{"a new instance", v1connect.InstanceServiceCreateInstanceProcedure, nil, rows(instances), nil},
+		{"a new database group", v1connect.DatabaseGroupServiceCreateDatabaseGroupProcedure, nil, rows(databases), nil},
+		{"an archived project", v1connect.ProjectServiceDeleteProjectProcedure, nil, rows(projects), nil},
+		{"a project's members", v1connect.ProjectServiceSetIamPolicyProcedure, nil, nil, rows(users, accounts)},
+		{"a new service account", v1connect.ServiceAccountServiceCreateServiceAccountProcedure, nil, rows(accounts), nil},
+		{"the mail server test", v1connect.SettingServiceTestEmailSettingProcedure, nil, rows(services), nil},
+		{"a new group", v1connect.GroupServiceCreateGroupProcedure, nil, rows(users), nil},
+		{"a new role", v1connect.RoleServiceCreateRoleProcedure, nil, rows(roles), nil},
+		{"the external URL", v1connect.SettingServiceUpdateSettingProcedure, profile("value.workspace_profile.external_url"), rows(workspace), nil},
+		{"the external URL and MFA", v1connect.SettingServiceUpdateSettingProcedure,
+			profile("value.workspace_profile.external_url", "value.workspace_profile.require_mfa"), rows(workspace, signIn), nil},
+		{"the approval rules", v1connect.SettingServiceUpdateSettingProcedure, &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL"}}, nil, rows(changeRules, dataRules)},
+		{"environments", v1connect.SettingServiceUpdateSettingProcedure, &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/ENVIRONMENT"}}, rows(changeRules), nil},
+		{"semantic types", v1connect.SettingServiceUpdateSettingProcedure, &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/SEMANTIC_TYPES"}}, rows(dataRules), nil},
+	} {
+		for _, row := range append(slices.Clone(tc.uses), tc.either...) {
+			covered[row] = true
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			message := tc.request
+			if message == nil {
+				message = newRequestOf(t, tc.procedure)
+			}
+			send := func(scope string, on ...auth.MCPRow) mcpGateResult {
+				ctx := auth.WithMCPConfirmedDecision(context.Background(), auth.MCPConfirmedDecision{
+					Procedure: tc.procedure, Request: auth.MCPRequestDigest(message), Actions: auth.MCPActions(),
+				})
+				return invokeMCPGateFrom(ctx, t, customizedCeiling(on...),
+					&common.AuthContext{MCPMethodClass: mcpClassOf(t, tc.procedure), DelegatedGrant: &common.DelegatedGrant{Scope: scope}}, tc.procedure, message)
+			}
+			refused := func(got mcpGateResult, off auth.MCPRow) {
+				t.Helper()
+				require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(got.err))
+				require.False(t, got.dispatched)
+				require.True(t, got.auditMarked)
+				require.Contains(t, got.err.Error(), `"`+auth.MCPRowLabel(off)+`"`)
+				require.Contains(t, got.err.Error(), auth.MCPCeilingLocation)
+			}
+
+			for _, off := range tc.uses {
+				refused(send("", mcpRowsWithout(off)...), off)
+				// The admin turned it off, so connecting again would not help.
+				refused(send(auth.MCPScopeReadOnly, mcpRowsWithout(off)...), off)
+			}
+			if len(tc.either) > 0 {
+				got := send("", mcpRowsWithout(tc.either...)...)
+				for _, row := range tc.either {
+					refused(got, row)
+				}
+			}
+			for _, one := range tc.either {
+				require.NoError(t, send("", append(slices.Clone(tc.uses), one)...).err, "%v is enough", one)
+			}
+			if len(tc.either) == 0 {
+				require.NoError(t, send("", tc.uses...).err, "no other row is needed")
+			}
+			if mcpClassOf(t, tc.procedure) == v1pb.MCPMethodClass_WRITE {
+				got := send(auth.MCPScopeReadOnly, everyMCPRow()...)
+				require.False(t, got.dispatched)
+				require.True(t, got.auditMarked)
+				require.ErrorContains(t, got.err, "approved as Read only")
+			}
+		})
+	}
+	// The statement check holds this row: every query is one method.
+	covered[storepb.MCPSetting_Customized_RUN_DML_DDL] = true
+	require.ElementsMatch(t, everyMCPRow(), slices.Collect(maps.Keys(covered)), "every row has a request here")
+}
+
+// TestMCPRowsThatStoredDataSettles covers the requests the gate serves because
+// one of two rows is on, and that turn out to use the other.
+func TestMCPRowsThatStoredDataSettles(t *testing.T) {
+	t.Parallel()
+	const (
+		changeRules = storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES
+		dataRules   = storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES
+		users       = storepb.MCPSetting_Customized_MANAGE_USERS
+		accounts    = storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS
+		propose     = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+		requests    = storepb.MCPSetting_Customized_REQUEST_ACCESS
+	)
+	service, stores := environmentSettingFixture(t)
+	_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: &storepb.WorkspaceApprovalSetting{}})
+	require.NoError(t, err)
+	_, err = stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
+	require.NoError(t, err)
+	confirm := &mcpConfirmInterceptor{forms: newMCPForms(stores, service.licenseService, service.iamManager, service.profile, nil)}
+	withRows := func(rows ...auth.MCPRow) context.Context {
+		return withMCPSettings(settingCallerContext("admin@example.com", true), customizedCeiling(rows...).setting)
+	}
+	refusedFor := func(t *testing.T, err error, off auth.MCPRow) {
+		t.Helper()
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), err)
+		require.ErrorContains(t, err, `"`+auth.MCPRowLabel(off)+`"`)
+		require.ErrorContains(t, err, auth.MCPCeilingLocation)
+	}
+
+	rule := func(source v1pb.WorkspaceApprovalSetting_Rule_Source) *v1pb.UpdateSettingRequest {
+		return &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL", Value: &v1pb.SettingValue{
+			Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{Rules: []*v1pb.WorkspaceApprovalSetting_Rule{{
+				Source: source, Condition: &expr.Expr{Expression: "true"},
+				Template: &v1pb.ApprovalTemplate{Title: "Owner", Flow: &v1pb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+			}}}},
+		}}}
+	}
+	members := &v1pb.SetIamPolicyRequest{Resource: "projects/hr", Policy: &v1pb.IamPolicy{Bindings: []*v1pb.Binding{{Role: "roles/projectOwner", Members: []string{"user:admin@example.com"}}}}}
+	for _, tc := range []struct {
+		name, procedure string
+		request         proto.Message
+		resource        string
+		action          auth.MCPAction
+		uses, other     auth.MCPRow
+	}{
+		{"an approval rule for changes", v1connect.SettingServiceUpdateSettingProcedure, rule(v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE), "settings/WORKSPACE_APPROVAL", auth.MCPActionManageChangePolicies, changeRules, dataRules},
+		{"an approval rule for access requests", v1connect.SettingServiceUpdateSettingProcedure, rule(v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS), "settings/WORKSPACE_APPROVAL", auth.MCPActionManageDataPolicies, dataRules, changeRules},
+		{"a project's members", v1connect.ProjectServiceSetIamPolicyProcedure, members, "projects/hr", auth.MCPActionManageUsers, users, accounts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := confirm.confirm(withRows(tc.other), tc.procedure, tc.request)
+			refusedFor(t, err, tc.uses)
+			_, err = confirm.confirm(withRows(tc.uses), tc.procedure, tc.request)
+			require.Equal(t, []auth.MCPAction{tc.action}, changeToConfirm(t, err).Actions, "the user is asked")
+
+			// A tool with a form of its own has asked already.
+			ownForm := func(ctx context.Context) context.Context {
+				return auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: tc.procedure, Resource: tc.resource, Actions: []auth.MCPAction{tc.action}})
+			}
+			_, err = confirm.confirm(ownForm(withRows(tc.other)), tc.procedure, tc.request)
+			refusedFor(t, err, tc.uses)
+			_, err = confirm.confirm(ownForm(withRows(tc.uses)), tc.procedure, tc.request)
+			require.NoError(t, err)
+		})
+	}
+
+	issues := newIssueServiceForTest(t, stores)
+	issues.licenseService = service.licenseService
+	grant, err := stores.CreateAccessGrant(context.Background(), &store.AccessGrantMessage{
+		ProjectID: "hr", Creator: "admin@example.com", Status: storepb.AccessGrant_PENDING,
+		Payload: &storepb.AccessGrantPayload{Targets: []string{"instances/test-pg/databases/app"}, Query: "SELECT 1", RequestedDuration: durationpb.New(time.Hour)},
+	})
+	require.NoError(t, err)
+	approver := &storepb.WorkspaceApprovalSetting{}
+	for _, source := range []storepb.WorkspaceApprovalSetting_Rule_Source{
+		storepb.WorkspaceApprovalSetting_Rule_REQUEST_ROLE, storepb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS,
+	} {
+		approver.Rules = append(approver.Rules, &storepb.WorkspaceApprovalSetting_Rule{
+			Source: source, Condition: &expr.Expr{Expression: "true"}, Template: &storepb.ApprovalTemplate{Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+		})
+	}
+	_, err = stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: approver})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name        string
+		issue       *store.IssueMessage
+		uses, other auth.MCPRow
+	}{
+		{"a retry for a change", &store.IssueMessage{Type: storepb.Issue_DATABASE_CHANGE, Payload: &storepb.Issue{}}, propose, requests},
+		// An approver decides these, so nobody is asked about the retry.
+		{"a retry for a role request", &store.IssueMessage{Type: storepb.Issue_ROLE_GRANT, Payload: &storepb.Issue{RoleGrant: &storepb.RoleGrant{Role: "roles/projectOwner", User: "users/admin@example.com"}}}, requests, propose},
+		{"a retry for an access request", &store.IssueMessage{Type: storepb.Issue_ACCESS_GRANT, Payload: &storepb.Issue{AccessGrantId: grant.ID}}, requests, propose},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.issue.ProjectID, tc.issue.CreatorEmail, tc.issue.Title = "hr", "admin@example.com", tc.name
+			tc.issue.Payload.Approval = &storepb.IssuePayloadApproval{}
+			issue, err := stores.CreateIssue(context.Background(), tc.issue)
+			require.NoError(t, err)
+			request := &v1pb.RetryIssueApprovalRequest{Name: common.FormatIssue("hr", int64(issue.UID))}
+			_, err = issues.RetryIssueApproval(withRows(tc.other), request)
+			refusedFor(t, err, tc.uses)
+			require.NoError(t, issues.checkMCPApprovalRetry(withRows(tc.uses), request, issue))
+		})
+	}
+}
+
+// TestMCPGateAnswersAlikeForTheSameRows holds the principle that the same rows
+// allow the same requests whichever mode they come from.
+func TestMCPGateAnswersAlikeForTheSameRows(t *testing.T) {
+	t.Parallel()
+	reads := auth.MCPAllowedRows(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY}, "")
+	for procedure := range mcpRequestKindTable {
+		message, class := newRequestOf(t, procedure), classContext(mcpClassOf(t, procedure))
+		readWrite, every := invokeMCPGate(t, readWriteCeiling(), class, procedure, message), invokeMCPGate(t, customizedCeiling(everyMCPRow()...), class, procedure, message)
+		require.Equal(t, readWrite.err, every.err, procedure)
+		readOnly, onlyReads := invokeMCPGate(t, readOnlyCeiling(), class, procedure, message), invokeMCPGate(t, customizedCeiling(reads...), class, procedure, message)
+		require.Equal(t, readOnly.dispatched, onlyReads.dispatched, procedure)
+		require.Equal(t, readOnly.auditMarked, onlyReads.auditMarked, procedure)
+		require.False(t, invokeMCPGate(t, customizedCeiling(999), class, procedure, message).dispatched, "%s uses no row", procedure)
+	}
+}
+
+// TestMCPRowsMatchThePages holds the server's name for a row to its title, since
+// a refusal sends an admin to look for it.
+func TestMCPRowsMatchThePages(t *testing.T) {
+	t.Parallel()
+	var locale struct {
+		Settings struct {
+			MCP struct {
+				Ladder struct {
+					Row map[string]struct{ Title string }
+				}
+			}
+		}
+	}
+	content, err := os.ReadFile("../../../frontend/src/locales/en-US.json")
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(content, &locale))
+	var titles []string
+	for _, row := range locale.Settings.MCP.Ladder.Row {
+		short, _, _ := strings.Cut(row.Title, ":")
+		titles = append(titles, short)
+	}
+	var labels []string
+	for _, row := range everyMCPRow() {
+		labels = append(labels, auth.MCPRowLabel(row))
+	}
+	require.ElementsMatch(t, titles, labels)
 }
 
 func TestMCPActionLabels(t *testing.T) {

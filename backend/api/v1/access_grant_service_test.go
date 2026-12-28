@@ -376,7 +376,7 @@ func TestActivateAccessGrant(t *testing.T) {
 	licenses := newEnterpriseLicenseService(ctx, t, stores)
 	service := NewAccessGrantService(stores, licenses, nil, nil)
 	forms := newMCPForms(stores, licenses, iam.NewManager(stores, false), &config.Profile{}, nil)
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 
 	waiting := &storepb.IssuePayloadApproval{
 		ApprovalFindingDone: true,
@@ -478,7 +478,7 @@ func TestMCPRetryOfAnAccessOrRoleRequest(t *testing.T) {
 		require.NoError(t, err)
 		return &v1pb.RetryIssueApprovalRequest{Name: common.FormatIssue("project-a", int64(issue.UID))}
 	}
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 	mcpCtx = context.WithValue(mcpCtx, common.UserContextKey, &store.UserMessage{Email: "alice@example.com"})
 
 	// The request is stored without the end its duration sets, as before the

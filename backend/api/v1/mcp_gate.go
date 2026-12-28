@@ -43,6 +43,15 @@ func mcpGrantIsReadOnly(ctx context.Context) bool {
 	return ok && authCtx.DelegatedGrant != nil && auth.MCPGrantIsReadOnly(authCtx.DelegatedGrant.Scope)
 }
 
+// mcpGrantScope returns the mode this request's MCP connection was approved with.
+func mcpGrantScope(ctx context.Context) string {
+	authCtx, ok := common.GetAuthContextFromContext(ctx)
+	if !ok || authCtx.DelegatedGrant == nil {
+		return ""
+	}
+	return authCtx.DelegatedGrant.Scope
+}
+
 // mcpGrantProjects returns the projects this request's MCP connection was
 // approved for, or nil for one that follows the workspace.
 func mcpGrantProjects(ctx context.Context) []string {
@@ -56,6 +65,12 @@ func mcpGrantProjects(ctx context.Context) []string {
 func mcpSettingsFromContext(ctx context.Context) (*storepb.MCPSetting, bool) {
 	settings, ok := ctx.Value(mcpSettingsContextKey{}).(*storepb.MCPSetting)
 	return settings, ok && settings != nil
+}
+
+// errMCPSettingsMissing refuses an MCP request the gate never resolved.
+func errMCPSettingsMissing() error {
+	return connect.NewError(connect.CodeInternal,
+		"this MCP request cannot be checked against the workspace MCP capability ceiling, so it fails closed")
 }
 
 func mcpSettingsForCurrentWorkspace(ctx context.Context, reader mcpSettingsReader, workspaceID string) (*storepb.MCPSetting, error) {
@@ -72,8 +87,9 @@ func mcpSettingsForCurrentWorkspace(ctx context.Context, reader mcpSettingsReade
 // whatever the ceiling lets through.
 //
 // The ceiling admits READ under a read-only workspace ceiling and above,
-// READ and WRITE under read-write, and neither EXCLUDED nor FORBIDDEN under any
-// ceiling. A method carrying no classification is refused too: CI rejects an
+// READ and WRITE under read-write and customized, and neither EXCLUDED nor
+// FORBIDDEN under any ceiling. The rows a request uses then hold it to what the
+// policy allows (refuseByRequestRow). A method carrying no classification is refused too: CI rejects an
 // unannotated RPC, so reaching that arm means the build was never linted, and
 // guessing on behalf of an unclassified method is how a new RPC ships
 // reachable.
@@ -179,11 +195,7 @@ func (in *internalMCPGateInterceptor) refuse(ctx context.Context, procedure stri
 			"%s carries no MCP classification, so no MCP session may call it", procedure)
 	}
 
-	grantScope := ""
-	if authCtx.DelegatedGrant != nil {
-		grantScope = authCtx.DelegatedGrant.Scope
-	}
-	settings, policyDenial, err := in.refuseByCeiling(ctx, procedure, grantScope, authCtx.MCPMethodClass)
+	settings, policyDenial, err := in.refuseByCeiling(ctx, procedure, mcpGrantScope(ctx), authCtx.MCPMethodClass)
 	if err != nil {
 		return ctx, policyDenial, err
 	}
@@ -258,13 +270,16 @@ func inTheConsole(refuse func(context.Context, any) string) func(context.Context
 	}
 }
 
-// refuseByRequestShape applies the table above, then the one that decides what
-// asks the user first.
+// refuseByRequestShape applies the table above, then the one that says which rows
+// a request uses and what asks the user first.
 func refuseByRequestShape(ctx context.Context, procedure string, msg any) error {
 	if refuse, ok := mcpRequestShapeRefusals[procedure]; ok {
 		if reason, wayOut := refuse(ctx, msg); reason != "" {
 			return requestRefused(procedure, reason, wayOut)
 		}
+	}
+	if err := refuseByRequestRow(ctx, procedure, msg); err != nil {
+		return err
 	}
 	if reason, wayOut := refuseByRequestKind(ctx, procedure, msg); reason != "" {
 		return requestRefused(procedure, reason, wayOut)

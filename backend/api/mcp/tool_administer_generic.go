@@ -41,6 +41,10 @@ func (c *administrationChange) confirmedResource() string { return c.resource }
 
 func (c *administrationChange) confirmedRequest() proto.Message { return c.request }
 
+// actions is empty: only the server knows what the request does, and it checks
+// those rows before it asks.
+func (*administrationChange) actions() []auth.MCPAction { return nil }
+
 var administrationSubject = creationSubject{nothing: "nothing changed"}
 
 // errGeneralForm is returned for a request that an operation's own form does not

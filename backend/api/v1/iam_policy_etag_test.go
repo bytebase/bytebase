@@ -120,7 +120,7 @@ func TestMCPConfirmationOfRoleAssignments(t *testing.T) {
 	_, err = stores.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
 	require.NoError(t, err)
 	forms := newMCPForms(stores, licenses, iamManager, profile, nil)
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 
 	for _, tc := range []struct {
 		resource, procedure, role string
@@ -163,7 +163,7 @@ func TestMCPConfirmationOfRoleAssignments(t *testing.T) {
 func TestMCPConfirmationOfUpdates(t *testing.T) {
 	t.Parallel()
 	ctx, forms := newConsoleParityFixture(t)
-	mcpCtx := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}})
+	mcpCtx := overMCP(ctx)
 	forms.profile.ExternalURL = "https://bb.example.com"
 	exec := func(statement string) {
 		_, err := forms.store.GetDB().ExecContext(ctx, statement)

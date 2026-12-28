@@ -168,6 +168,9 @@ const (
 	// the mode. Releases before the limit do not know this value and refuse
 	// MCP instead of serving every project. Never a mode the API accepts.
 	MCPSetting_PROJECT_LIMITED MCPSetting_Capability = 5
+	// MCP may use the capability rows in customized, and never more than
+	// READ_WRITE allows.
+	MCPSetting_CUSTOMIZED MCPSetting_Capability = 6
 )
 
 // Enum value maps for MCPSetting_Capability.
@@ -178,6 +181,7 @@ var (
 		3: "READ_ONLY",
 		4: "READ_WRITE",
 		5: "PROJECT_LIMITED",
+		6: "CUSTOMIZED",
 	}
 	MCPSetting_Capability_value = map[string]int32{
 		"CAPABILITY_UNSPECIFIED": 0,
@@ -185,6 +189,7 @@ var (
 		"READ_ONLY":              3,
 		"READ_WRITE":             4,
 		"PROJECT_LIMITED":        5,
+		"CUSTOMIZED":             6,
 	}
 )
 
@@ -213,6 +218,152 @@ func (x MCPSetting_Capability) Number() protoreflect.EnumNumber {
 // Deprecated: Use MCPSetting_Capability.Descriptor instead.
 func (MCPSetting_Capability) EnumDescriptor() ([]byte, []int) {
 	return file_store_setting_proto_rawDescGZIP(), []int{4, 0}
+}
+
+// Row is one capability row of the MCP access policy. A released value never
+// changes what it allows.
+type MCPSetting_Customized_Row int32
+
+const (
+	MCPSetting_Customized_ROW_UNSPECIFIED MCPSetting_Customized_Row = 0
+	// Read projects, instances and databases. Always in the list.
+	MCPSetting_Customized_READ_WORKSPACE MCPSetting_Customized_Row = 1
+	// Read database schemas.
+	MCPSetting_Customized_READ_SCHEMAS MCPSetting_Customized_Row = 2
+	// Run read-only queries, and read the caller's own query history and the
+	// saved queries they can open.
+	MCPSetting_Customized_RUN_READ_ONLY_QUERIES MCPSetting_Customized_Row = 3
+	// Read plans, rollouts, issues and access grants.
+	MCPSetting_Customized_READ_CHANGES MCPSetting_Customized_Row = 4
+	// Read the audit log, and the query history of other people.
+	MCPSetting_Customized_READ_AUDIT_LOG MCPSetting_Customized_Row = 5
+	// Read users, accounts, roles, policies and settings.
+	MCPSetting_Customized_READ_POLICIES MCPSetting_Customized_Row = 6
+	// Run DML and DDL statements.
+	MCPSetting_Customized_RUN_DML_DDL MCPSetting_Customized_Row = 7
+	// Export query results.
+	MCPSetting_Customized_EXPORT_QUERY_RESULTS MCPSetting_Customized_Row = 8
+	// Manage saved queries.
+	MCPSetting_Customized_MANAGE_SAVED_QUERIES MCPSetting_Customized_Row = 9
+	// Propose database changes.
+	MCPSetting_Customized_PROPOSE_CHANGES MCPSetting_Customized_Row = 10
+	// Create a rollout, and run, skip and cancel its tasks.
+	MCPSetting_Customized_ROLL_OUT_CHANGES MCPSetting_Customized_Row = 11
+	// Approve or reject issues.
+	MCPSetting_Customized_DECIDE_ISSUES MCPSetting_Customized_Row = 12
+	// Request access grants and project roles.
+	MCPSetting_Customized_REQUEST_ACCESS MCPSetting_Customized_Row = 13
+	// Manage data access.
+	MCPSetting_Customized_MANAGE_DATA_ACCESS MCPSetting_Customized_Row = 14
+	// Manage instances.
+	MCPSetting_Customized_MANAGE_INSTANCES MCPSetting_Customized_Row = 15
+	// Manage databases and database groups.
+	MCPSetting_Customized_MANAGE_DATABASES MCPSetting_Customized_Row = 16
+	// Manage projects.
+	MCPSetting_Customized_MANAGE_PROJECTS MCPSetting_Customized_Row = 17
+	// Manage service accounts and workload identities.
+	MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS MCPSetting_Customized_Row = 18
+	// Manage workspace settings.
+	MCPSetting_Customized_MANAGE_WORKSPACE_SETTINGS MCPSetting_Customized_Row = 19
+	// Manage connected services.
+	MCPSetting_Customized_MANAGE_CONNECTED_SERVICES MCPSetting_Customized_Row = 20
+	// Manage users, groups and role assignments.
+	MCPSetting_Customized_MANAGE_USERS MCPSetting_Customized_Row = 21
+	// Create, edit and delete custom roles.
+	MCPSetting_Customized_MANAGE_CUSTOM_ROLES MCPSetting_Customized_Row = 22
+	// Manage sign-in.
+	MCPSetting_Customized_MANAGE_SIGN_IN MCPSetting_Customized_Row = 23
+	// Manage policies for database changes.
+	MCPSetting_Customized_MANAGE_CHANGE_POLICIES MCPSetting_Customized_Row = 24
+	// Manage policies for data access.
+	MCPSetting_Customized_MANAGE_DATA_POLICIES MCPSetting_Customized_Row = 25
+)
+
+// Enum value maps for MCPSetting_Customized_Row.
+var (
+	MCPSetting_Customized_Row_name = map[int32]string{
+		0:  "ROW_UNSPECIFIED",
+		1:  "READ_WORKSPACE",
+		2:  "READ_SCHEMAS",
+		3:  "RUN_READ_ONLY_QUERIES",
+		4:  "READ_CHANGES",
+		5:  "READ_AUDIT_LOG",
+		6:  "READ_POLICIES",
+		7:  "RUN_DML_DDL",
+		8:  "EXPORT_QUERY_RESULTS",
+		9:  "MANAGE_SAVED_QUERIES",
+		10: "PROPOSE_CHANGES",
+		11: "ROLL_OUT_CHANGES",
+		12: "DECIDE_ISSUES",
+		13: "REQUEST_ACCESS",
+		14: "MANAGE_DATA_ACCESS",
+		15: "MANAGE_INSTANCES",
+		16: "MANAGE_DATABASES",
+		17: "MANAGE_PROJECTS",
+		18: "MANAGE_SERVICE_ACCOUNTS",
+		19: "MANAGE_WORKSPACE_SETTINGS",
+		20: "MANAGE_CONNECTED_SERVICES",
+		21: "MANAGE_USERS",
+		22: "MANAGE_CUSTOM_ROLES",
+		23: "MANAGE_SIGN_IN",
+		24: "MANAGE_CHANGE_POLICIES",
+		25: "MANAGE_DATA_POLICIES",
+	}
+	MCPSetting_Customized_Row_value = map[string]int32{
+		"ROW_UNSPECIFIED":           0,
+		"READ_WORKSPACE":            1,
+		"READ_SCHEMAS":              2,
+		"RUN_READ_ONLY_QUERIES":     3,
+		"READ_CHANGES":              4,
+		"READ_AUDIT_LOG":            5,
+		"READ_POLICIES":             6,
+		"RUN_DML_DDL":               7,
+		"EXPORT_QUERY_RESULTS":      8,
+		"MANAGE_SAVED_QUERIES":      9,
+		"PROPOSE_CHANGES":           10,
+		"ROLL_OUT_CHANGES":          11,
+		"DECIDE_ISSUES":             12,
+		"REQUEST_ACCESS":            13,
+		"MANAGE_DATA_ACCESS":        14,
+		"MANAGE_INSTANCES":          15,
+		"MANAGE_DATABASES":          16,
+		"MANAGE_PROJECTS":           17,
+		"MANAGE_SERVICE_ACCOUNTS":   18,
+		"MANAGE_WORKSPACE_SETTINGS": 19,
+		"MANAGE_CONNECTED_SERVICES": 20,
+		"MANAGE_USERS":              21,
+		"MANAGE_CUSTOM_ROLES":       22,
+		"MANAGE_SIGN_IN":            23,
+		"MANAGE_CHANGE_POLICIES":    24,
+		"MANAGE_DATA_POLICIES":      25,
+	}
+)
+
+func (x MCPSetting_Customized_Row) Enum() *MCPSetting_Customized_Row {
+	p := new(MCPSetting_Customized_Row)
+	*p = x
+	return p
+}
+
+func (x MCPSetting_Customized_Row) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MCPSetting_Customized_Row) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_setting_proto_enumTypes[3].Descriptor()
+}
+
+func (MCPSetting_Customized_Row) Type() protoreflect.EnumType {
+	return &file_store_setting_proto_enumTypes[3]
+}
+
+func (x MCPSetting_Customized_Row) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MCPSetting_Customized_Row.Descriptor instead.
+func (MCPSetting_Customized_Row) EnumDescriptor() ([]byte, []int) {
+	return file_store_setting_proto_rawDescGZIP(), []int{4, 1, 0}
 }
 
 type WorkspaceApprovalSetting_Rule_Source int32
@@ -258,11 +409,11 @@ func (x WorkspaceApprovalSetting_Rule_Source) String() string {
 }
 
 func (WorkspaceApprovalSetting_Rule_Source) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_setting_proto_enumTypes[3].Descriptor()
+	return file_store_setting_proto_enumTypes[4].Descriptor()
 }
 
 func (WorkspaceApprovalSetting_Rule_Source) Type() protoreflect.EnumType {
-	return &file_store_setting_proto_enumTypes[3]
+	return &file_store_setting_proto_enumTypes[4]
 }
 
 func (x WorkspaceApprovalSetting_Rule_Source) Number() protoreflect.EnumNumber {
@@ -307,11 +458,11 @@ func (x Algorithm_InnerOuterMask_MaskType) String() string {
 }
 
 func (Algorithm_InnerOuterMask_MaskType) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_setting_proto_enumTypes[4].Descriptor()
+	return file_store_setting_proto_enumTypes[5].Descriptor()
 }
 
 func (Algorithm_InnerOuterMask_MaskType) Type() protoreflect.EnumType {
-	return &file_store_setting_proto_enumTypes[4]
+	return &file_store_setting_proto_enumTypes[5]
 }
 
 func (x Algorithm_InnerOuterMask_MaskType) Number() protoreflect.EnumNumber {
@@ -362,11 +513,11 @@ func (x AISetting_Provider) String() string {
 }
 
 func (AISetting_Provider) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_setting_proto_enumTypes[5].Descriptor()
+	return file_store_setting_proto_enumTypes[6].Descriptor()
 }
 
 func (AISetting_Provider) Type() protoreflect.EnumType {
-	return &file_store_setting_proto_enumTypes[5]
+	return &file_store_setting_proto_enumTypes[6]
 }
 
 func (x AISetting_Provider) Number() protoreflect.EnumNumber {
@@ -408,11 +559,11 @@ func (x EmailSetting_Type) String() string {
 }
 
 func (EmailSetting_Type) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_setting_proto_enumTypes[6].Descriptor()
+	return file_store_setting_proto_enumTypes[7].Descriptor()
 }
 
 func (EmailSetting_Type) Type() protoreflect.EnumType {
-	return &file_store_setting_proto_enumTypes[6]
+	return &file_store_setting_proto_enumTypes[7]
 }
 
 func (x EmailSetting_Type) Number() protoreflect.EnumNumber {
@@ -460,11 +611,11 @@ func (x EmailSetting_SMTPConfig_Encryption) String() string {
 }
 
 func (EmailSetting_SMTPConfig_Encryption) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_setting_proto_enumTypes[7].Descriptor()
+	return file_store_setting_proto_enumTypes[8].Descriptor()
 }
 
 func (EmailSetting_SMTPConfig_Encryption) Type() protoreflect.EnumType {
-	return &file_store_setting_proto_enumTypes[7]
+	return &file_store_setting_proto_enumTypes[8]
 }
 
 func (x EmailSetting_SMTPConfig_Encryption) Number() protoreflect.EnumNumber {
@@ -515,11 +666,11 @@ func (x EmailSetting_SMTPConfig_Authentication) String() string {
 }
 
 func (EmailSetting_SMTPConfig_Authentication) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_setting_proto_enumTypes[8].Descriptor()
+	return file_store_setting_proto_enumTypes[9].Descriptor()
 }
 
 func (EmailSetting_SMTPConfig_Authentication) Type() protoreflect.EnumType {
-	return &file_store_setting_proto_enumTypes[8]
+	return &file_store_setting_proto_enumTypes[9]
 }
 
 func (x EmailSetting_SMTPConfig_Authentication) Number() protoreflect.EnumNumber {
@@ -963,7 +1114,10 @@ type MCPSetting struct {
 	Capability MCPSetting_Capability `protobuf:"varint,1,opt,name=capability,proto3,enum=bytebase.store.MCPSetting_Capability" json:"capability,omitempty"`
 	// Present exactly when capability is PROJECT_LIMITED: MCP may reach only
 	// the listed projects.
-	ProjectLimit  *MCPSetting_ProjectLimit `protobuf:"bytes,2,opt,name=project_limit,json=projectLimit,proto3" json:"project_limit,omitempty"`
+	ProjectLimit *MCPSetting_ProjectLimit `protobuf:"bytes,2,opt,name=project_limit,json=projectLimit,proto3" json:"project_limit,omitempty"`
+	// The rows an admin picked. It is kept while another mode is on, and only
+	// CUSTOMIZED reads it.
+	Customized    *MCPSetting_Customized `protobuf:"bytes,3,opt,name=customized,proto3" json:"customized,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1008,6 +1162,13 @@ func (x *MCPSetting) GetCapability() MCPSetting_Capability {
 func (x *MCPSetting) GetProjectLimit() *MCPSetting_ProjectLimit {
 	if x != nil {
 		return x.ProjectLimit
+	}
+	return nil
+}
+
+func (x *MCPSetting) GetCustomized() *MCPSetting_Customized {
+	if x != nil {
+		return x.Customized
 	}
 	return nil
 }
@@ -1833,7 +1994,7 @@ func (x *WorkspaceProfileSetting_Announcement_AnnouncementTheme) GetText() *colo
 
 type MCPSetting_ProjectLimit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The mode: DISABLED, READ_ONLY or READ_WRITE.
+	// The mode: DISABLED, READ_ONLY, READ_WRITE or CUSTOMIZED.
 	Capability MCPSetting_Capability `protobuf:"varint,1,opt,name=capability,proto3,enum=bytebase.store.MCPSetting_Capability" json:"capability,omitempty"`
 	// Project resource IDs.
 	Projects      []string `protobuf:"bytes,2,rep,name=projects,proto3" json:"projects,omitempty"`
@@ -1885,6 +2046,52 @@ func (x *MCPSetting_ProjectLimit) GetProjects() []string {
 	return nil
 }
 
+type MCPSetting_Customized struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What is not listed is refused. A value this release does not know is
+	// ignored.
+	AllowedRows   []MCPSetting_Customized_Row `protobuf:"varint,1,rep,packed,name=allowed_rows,json=allowedRows,proto3,enum=bytebase.store.MCPSetting_Customized_Row" json:"allowed_rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MCPSetting_Customized) Reset() {
+	*x = MCPSetting_Customized{}
+	mi := &file_store_setting_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MCPSetting_Customized) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MCPSetting_Customized) ProtoMessage() {}
+
+func (x *MCPSetting_Customized) ProtoReflect() protoreflect.Message {
+	mi := &file_store_setting_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MCPSetting_Customized.ProtoReflect.Descriptor instead.
+func (*MCPSetting_Customized) Descriptor() ([]byte, []int) {
+	return file_store_setting_proto_rawDescGZIP(), []int{4, 1}
+}
+
+func (x *MCPSetting_Customized) GetAllowedRows() []MCPSetting_Customized_Row {
+	if x != nil {
+		return x.AllowedRows
+	}
+	return nil
+}
+
 type WorkspaceApprovalSetting_Rule struct {
 	state         protoimpl.MessageState               `protogen:"open.v1"`
 	Template      *ApprovalTemplate                    `protobuf:"bytes,1,opt,name=template,proto3" json:"template,omitempty"`
@@ -1896,7 +2103,7 @@ type WorkspaceApprovalSetting_Rule struct {
 
 func (x *WorkspaceApprovalSetting_Rule) Reset() {
 	*x = WorkspaceApprovalSetting_Rule{}
-	mi := &file_store_setting_proto_msgTypes[19]
+	mi := &file_store_setting_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1908,7 +2115,7 @@ func (x *WorkspaceApprovalSetting_Rule) String() string {
 func (*WorkspaceApprovalSetting_Rule) ProtoMessage() {}
 
 func (x *WorkspaceApprovalSetting_Rule) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[19]
+	mi := &file_store_setting_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1962,7 +2169,7 @@ type DataClassificationSetting_DataClassificationConfig struct {
 
 func (x *DataClassificationSetting_DataClassificationConfig) Reset() {
 	*x = DataClassificationSetting_DataClassificationConfig{}
-	mi := &file_store_setting_proto_msgTypes[20]
+	mi := &file_store_setting_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1974,7 +2181,7 @@ func (x *DataClassificationSetting_DataClassificationConfig) String() string {
 func (*DataClassificationSetting_DataClassificationConfig) ProtoMessage() {}
 
 func (x *DataClassificationSetting_DataClassificationConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[20]
+	mi := &file_store_setting_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2029,7 +2236,7 @@ type DataClassificationSetting_DataClassificationConfig_Level struct {
 
 func (x *DataClassificationSetting_DataClassificationConfig_Level) Reset() {
 	*x = DataClassificationSetting_DataClassificationConfig_Level{}
-	mi := &file_store_setting_proto_msgTypes[21]
+	mi := &file_store_setting_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2041,7 +2248,7 @@ func (x *DataClassificationSetting_DataClassificationConfig_Level) String() stri
 func (*DataClassificationSetting_DataClassificationConfig_Level) ProtoMessage() {}
 
 func (x *DataClassificationSetting_DataClassificationConfig_Level) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[21]
+	mi := &file_store_setting_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2084,7 +2291,7 @@ type DataClassificationSetting_DataClassificationConfig_DataClassification struc
 
 func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) Reset() {
 	*x = DataClassificationSetting_DataClassificationConfig_DataClassification{}
-	mi := &file_store_setting_proto_msgTypes[22]
+	mi := &file_store_setting_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2096,7 +2303,7 @@ func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) 
 func (*DataClassificationSetting_DataClassificationConfig_DataClassification) ProtoMessage() {}
 
 func (x *DataClassificationSetting_DataClassificationConfig_DataClassification) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[22]
+	mi := &file_store_setting_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2144,7 +2351,7 @@ type Algorithm_FullMask struct {
 
 func (x *Algorithm_FullMask) Reset() {
 	*x = Algorithm_FullMask{}
-	mi := &file_store_setting_proto_msgTypes[24]
+	mi := &file_store_setting_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2156,7 +2363,7 @@ func (x *Algorithm_FullMask) String() string {
 func (*Algorithm_FullMask) ProtoMessage() {}
 
 func (x *Algorithm_FullMask) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[24]
+	mi := &file_store_setting_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2190,7 +2397,7 @@ type Algorithm_RangeMask struct {
 
 func (x *Algorithm_RangeMask) Reset() {
 	*x = Algorithm_RangeMask{}
-	mi := &file_store_setting_proto_msgTypes[25]
+	mi := &file_store_setting_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2202,7 +2409,7 @@ func (x *Algorithm_RangeMask) String() string {
 func (*Algorithm_RangeMask) ProtoMessage() {}
 
 func (x *Algorithm_RangeMask) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[25]
+	mi := &file_store_setting_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2236,7 +2443,7 @@ type Algorithm_MD5Mask struct {
 
 func (x *Algorithm_MD5Mask) Reset() {
 	*x = Algorithm_MD5Mask{}
-	mi := &file_store_setting_proto_msgTypes[26]
+	mi := &file_store_setting_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2248,7 +2455,7 @@ func (x *Algorithm_MD5Mask) String() string {
 func (*Algorithm_MD5Mask) ProtoMessage() {}
 
 func (x *Algorithm_MD5Mask) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[26]
+	mi := &file_store_setting_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2285,7 +2492,7 @@ type Algorithm_InnerOuterMask struct {
 
 func (x *Algorithm_InnerOuterMask) Reset() {
 	*x = Algorithm_InnerOuterMask{}
-	mi := &file_store_setting_proto_msgTypes[27]
+	mi := &file_store_setting_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2297,7 +2504,7 @@ func (x *Algorithm_InnerOuterMask) String() string {
 func (*Algorithm_InnerOuterMask) ProtoMessage() {}
 
 func (x *Algorithm_InnerOuterMask) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[27]
+	mi := &file_store_setting_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2351,7 +2558,7 @@ type Algorithm_SHA256Mask struct {
 
 func (x *Algorithm_SHA256Mask) Reset() {
 	*x = Algorithm_SHA256Mask{}
-	mi := &file_store_setting_proto_msgTypes[28]
+	mi := &file_store_setting_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2363,7 +2570,7 @@ func (x *Algorithm_SHA256Mask) String() string {
 func (*Algorithm_SHA256Mask) ProtoMessage() {}
 
 func (x *Algorithm_SHA256Mask) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[28]
+	mi := &file_store_setting_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2396,7 +2603,7 @@ type Algorithm_RangeMask_Slice struct {
 
 func (x *Algorithm_RangeMask_Slice) Reset() {
 	*x = Algorithm_RangeMask_Slice{}
-	mi := &file_store_setting_proto_msgTypes[29]
+	mi := &file_store_setting_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2408,7 +2615,7 @@ func (x *Algorithm_RangeMask_Slice) String() string {
 func (*Algorithm_RangeMask_Slice) ProtoMessage() {}
 
 func (x *Algorithm_RangeMask_Slice) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[29]
+	mi := &file_store_setting_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2464,7 +2671,7 @@ type SemanticTypeSetting_SemanticType struct {
 
 func (x *SemanticTypeSetting_SemanticType) Reset() {
 	*x = SemanticTypeSetting_SemanticType{}
-	mi := &file_store_setting_proto_msgTypes[30]
+	mi := &file_store_setting_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2476,7 +2683,7 @@ func (x *SemanticTypeSetting_SemanticType) String() string {
 func (*SemanticTypeSetting_SemanticType) ProtoMessage() {}
 
 func (x *SemanticTypeSetting_SemanticType) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[30]
+	mi := &file_store_setting_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2536,7 +2743,7 @@ type AppIMSetting_Slack struct {
 
 func (x *AppIMSetting_Slack) Reset() {
 	*x = AppIMSetting_Slack{}
-	mi := &file_store_setting_proto_msgTypes[31]
+	mi := &file_store_setting_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2548,7 +2755,7 @@ func (x *AppIMSetting_Slack) String() string {
 func (*AppIMSetting_Slack) ProtoMessage() {}
 
 func (x *AppIMSetting_Slack) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[31]
+	mi := &file_store_setting_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2581,7 +2788,7 @@ type AppIMSetting_Feishu struct {
 
 func (x *AppIMSetting_Feishu) Reset() {
 	*x = AppIMSetting_Feishu{}
-	mi := &file_store_setting_proto_msgTypes[32]
+	mi := &file_store_setting_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2593,7 +2800,7 @@ func (x *AppIMSetting_Feishu) String() string {
 func (*AppIMSetting_Feishu) ProtoMessage() {}
 
 func (x *AppIMSetting_Feishu) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[32]
+	mi := &file_store_setting_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2634,7 +2841,7 @@ type AppIMSetting_Wecom struct {
 
 func (x *AppIMSetting_Wecom) Reset() {
 	*x = AppIMSetting_Wecom{}
-	mi := &file_store_setting_proto_msgTypes[33]
+	mi := &file_store_setting_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2646,7 +2853,7 @@ func (x *AppIMSetting_Wecom) String() string {
 func (*AppIMSetting_Wecom) ProtoMessage() {}
 
 func (x *AppIMSetting_Wecom) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[33]
+	mi := &file_store_setting_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2693,7 +2900,7 @@ type AppIMSetting_Lark struct {
 
 func (x *AppIMSetting_Lark) Reset() {
 	*x = AppIMSetting_Lark{}
-	mi := &file_store_setting_proto_msgTypes[34]
+	mi := &file_store_setting_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2705,7 +2912,7 @@ func (x *AppIMSetting_Lark) String() string {
 func (*AppIMSetting_Lark) ProtoMessage() {}
 
 func (x *AppIMSetting_Lark) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[34]
+	mi := &file_store_setting_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2746,7 +2953,7 @@ type AppIMSetting_DingTalk struct {
 
 func (x *AppIMSetting_DingTalk) Reset() {
 	*x = AppIMSetting_DingTalk{}
-	mi := &file_store_setting_proto_msgTypes[35]
+	mi := &file_store_setting_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2758,7 +2965,7 @@ func (x *AppIMSetting_DingTalk) String() string {
 func (*AppIMSetting_DingTalk) ProtoMessage() {}
 
 func (x *AppIMSetting_DingTalk) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[35]
+	mi := &file_store_setting_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2809,7 +3016,7 @@ type AppIMSetting_Teams struct {
 
 func (x *AppIMSetting_Teams) Reset() {
 	*x = AppIMSetting_Teams{}
-	mi := &file_store_setting_proto_msgTypes[36]
+	mi := &file_store_setting_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2821,7 +3028,7 @@ func (x *AppIMSetting_Teams) String() string {
 func (*AppIMSetting_Teams) ProtoMessage() {}
 
 func (x *AppIMSetting_Teams) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[36]
+	mi := &file_store_setting_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2876,7 +3083,7 @@ type AppIMSetting_IMSetting struct {
 
 func (x *AppIMSetting_IMSetting) Reset() {
 	*x = AppIMSetting_IMSetting{}
-	mi := &file_store_setting_proto_msgTypes[37]
+	mi := &file_store_setting_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2888,7 +3095,7 @@ func (x *AppIMSetting_IMSetting) String() string {
 func (*AppIMSetting_IMSetting) ProtoMessage() {}
 
 func (x *AppIMSetting_IMSetting) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[37]
+	mi := &file_store_setting_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3029,7 +3236,7 @@ type EnvironmentSetting_Environment struct {
 
 func (x *EnvironmentSetting_Environment) Reset() {
 	*x = EnvironmentSetting_Environment{}
-	mi := &file_store_setting_proto_msgTypes[38]
+	mi := &file_store_setting_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3041,7 +3248,7 @@ func (x *EnvironmentSetting_Environment) String() string {
 func (*EnvironmentSetting_Environment) ProtoMessage() {}
 
 func (x *EnvironmentSetting_Environment) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[38]
+	mi := &file_store_setting_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3106,7 +3313,7 @@ type EmailSetting_SMTPConfig struct {
 
 func (x *EmailSetting_SMTPConfig) Reset() {
 	*x = EmailSetting_SMTPConfig{}
-	mi := &file_store_setting_proto_msgTypes[40]
+	mi := &file_store_setting_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3118,7 +3325,7 @@ func (x *EmailSetting_SMTPConfig) String() string {
 func (*EmailSetting_SMTPConfig) ProtoMessage() {}
 
 func (x *EmailSetting_SMTPConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_store_setting_proto_msgTypes[40]
+	mi := &file_store_setting_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3240,18 +3447,52 @@ const file_store_setting_proto_rawDesc = "" +
 	" DATABASE_CHANGE_MODE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bPIPELINE\x10\x01\x12\n" +
 	"\n" +
-	"\x06EDITOR\x10\x02J\x04\b\x0f\x10\x10J\x04\b\x1a\x10\x1bJ\x04\b\x10\x10\x11J\x04\b\x12\x10\x13R\x0emcp_capability\"\x86\x03\n" +
+	"\x06EDITOR\x10\x02J\x04\b\x0f\x10\x10J\x04\b\x1a\x10\x1bJ\x04\b\x10\x10\x11J\x04\b\x12\x10\x13R\x0emcp_capability\"\x92\t\n" +
 	"\n" +
 	"MCPSetting\x12E\n" +
 	"\n" +
 	"capability\x18\x01 \x01(\x0e2%.bytebase.store.MCPSetting.CapabilityR\n" +
 	"capability\x12L\n" +
-	"\rproject_limit\x18\x02 \x01(\v2'.bytebase.store.MCPSetting.ProjectLimitR\fprojectLimit\x1aq\n" +
+	"\rproject_limit\x18\x02 \x01(\v2'.bytebase.store.MCPSetting.ProjectLimitR\fprojectLimit\x12E\n" +
+	"\n" +
+	"customized\x18\x03 \x01(\v2%.bytebase.store.MCPSetting.CustomizedR\n" +
+	"customized\x1aq\n" +
 	"\fProjectLimit\x12E\n" +
 	"\n" +
 	"capability\x18\x01 \x01(\x0e2%.bytebase.store.MCPSetting.CapabilityR\n" +
 	"capability\x12\x1a\n" +
-	"\bprojects\x18\x02 \x03(\tR\bprojects\"p\n" +
+	"\bprojects\x18\x02 \x03(\tR\bprojects\x1a\xb1\x05\n" +
+	"\n" +
+	"Customized\x12L\n" +
+	"\fallowed_rows\x18\x01 \x03(\x0e2).bytebase.store.MCPSetting.Customized.RowR\vallowedRows\"\xd4\x04\n" +
+	"\x03Row\x12\x13\n" +
+	"\x0fROW_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0eREAD_WORKSPACE\x10\x01\x12\x10\n" +
+	"\fREAD_SCHEMAS\x10\x02\x12\x19\n" +
+	"\x15RUN_READ_ONLY_QUERIES\x10\x03\x12\x10\n" +
+	"\fREAD_CHANGES\x10\x04\x12\x12\n" +
+	"\x0eREAD_AUDIT_LOG\x10\x05\x12\x11\n" +
+	"\rREAD_POLICIES\x10\x06\x12\x0f\n" +
+	"\vRUN_DML_DDL\x10\a\x12\x18\n" +
+	"\x14EXPORT_QUERY_RESULTS\x10\b\x12\x18\n" +
+	"\x14MANAGE_SAVED_QUERIES\x10\t\x12\x13\n" +
+	"\x0fPROPOSE_CHANGES\x10\n" +
+	"\x12\x14\n" +
+	"\x10ROLL_OUT_CHANGES\x10\v\x12\x11\n" +
+	"\rDECIDE_ISSUES\x10\f\x12\x12\n" +
+	"\x0eREQUEST_ACCESS\x10\r\x12\x16\n" +
+	"\x12MANAGE_DATA_ACCESS\x10\x0e\x12\x14\n" +
+	"\x10MANAGE_INSTANCES\x10\x0f\x12\x14\n" +
+	"\x10MANAGE_DATABASES\x10\x10\x12\x13\n" +
+	"\x0fMANAGE_PROJECTS\x10\x11\x12\x1b\n" +
+	"\x17MANAGE_SERVICE_ACCOUNTS\x10\x12\x12\x1d\n" +
+	"\x19MANAGE_WORKSPACE_SETTINGS\x10\x13\x12\x1d\n" +
+	"\x19MANAGE_CONNECTED_SERVICES\x10\x14\x12\x10\n" +
+	"\fMANAGE_USERS\x10\x15\x12\x17\n" +
+	"\x13MANAGE_CUSTOM_ROLES\x10\x16\x12\x12\n" +
+	"\x0eMANAGE_SIGN_IN\x10\x17\x12\x1a\n" +
+	"\x16MANAGE_CHANGE_POLICIES\x10\x18\x12\x18\n" +
+	"\x14MANAGE_DATA_POLICIES\x10\x19\"\x80\x01\n" +
 	"\n" +
 	"Capability\x12\x1a\n" +
 	"\x16CAPABILITY_UNSPECIFIED\x10\x00\x12\f\n" +
@@ -3259,7 +3500,9 @@ const file_store_setting_proto_rawDesc = "" +
 	"\tREAD_ONLY\x10\x03\x12\x0e\n" +
 	"\n" +
 	"READ_WRITE\x10\x04\x12\x13\n" +
-	"\x0fPROJECT_LIMITED\x10\x05\"\x04\b\x02\x10\x02\"\xf6\x01\n" +
+	"\x0fPROJECT_LIMITED\x10\x05\x12\x0e\n" +
+	"\n" +
+	"CUSTOMIZED\x10\x06\"\x04\b\x02\x10\x02\"\xf6\x01\n" +
 	"\x15SQLEditorThemeSetting\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
@@ -3463,123 +3706,127 @@ func file_store_setting_proto_rawDescGZIP() []byte {
 	return file_store_setting_proto_rawDescData
 }
 
-var file_store_setting_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_store_setting_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_store_setting_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_store_setting_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_store_setting_proto_goTypes = []any{
 	(SettingName)(0), // 0: bytebase.store.SettingName
 	(WorkspaceProfileSetting_DatabaseChangeMode)(0),                  // 1: bytebase.store.WorkspaceProfileSetting.DatabaseChangeMode
 	(MCPSetting_Capability)(0),                                       // 2: bytebase.store.MCPSetting.Capability
-	(WorkspaceApprovalSetting_Rule_Source)(0),                        // 3: bytebase.store.WorkspaceApprovalSetting.Rule.Source
-	(Algorithm_InnerOuterMask_MaskType)(0),                           // 4: bytebase.store.Algorithm.InnerOuterMask.MaskType
-	(AISetting_Provider)(0),                                          // 5: bytebase.store.AISetting.Provider
-	(EmailSetting_Type)(0),                                           // 6: bytebase.store.EmailSetting.Type
-	(EmailSetting_SMTPConfig_Encryption)(0),                          // 7: bytebase.store.EmailSetting.SMTPConfig.Encryption
-	(EmailSetting_SMTPConfig_Authentication)(0),                      // 8: bytebase.store.EmailSetting.SMTPConfig.Authentication
-	(*ExportSetting)(nil),                                            // 9: bytebase.store.ExportSetting
-	(*SharePointSetting)(nil),                                        // 10: bytebase.store.SharePointSetting
-	(*SystemSetting)(nil),                                            // 11: bytebase.store.SystemSetting
-	(*WorkspaceProfileSetting)(nil),                                  // 12: bytebase.store.WorkspaceProfileSetting
-	(*MCPSetting)(nil),                                               // 13: bytebase.store.MCPSetting
-	(*SQLEditorThemeSetting)(nil),                                    // 14: bytebase.store.SQLEditorThemeSetting
-	(*WorkspaceApprovalSetting)(nil),                                 // 15: bytebase.store.WorkspaceApprovalSetting
-	(*DataClassificationSetting)(nil),                                // 16: bytebase.store.DataClassificationSetting
-	(*Algorithm)(nil),                                                // 17: bytebase.store.Algorithm
-	(*SemanticTypeSetting)(nil),                                      // 18: bytebase.store.SemanticTypeSetting
-	(*AppIMSetting)(nil),                                             // 19: bytebase.store.AppIMSetting
-	(*AISetting)(nil),                                                // 20: bytebase.store.AISetting
-	(*EnvironmentSetting)(nil),                                       // 21: bytebase.store.EnvironmentSetting
-	(*EmailSetting)(nil),                                             // 22: bytebase.store.EmailSetting
-	(*WorkspaceProfileSetting_Announcement)(nil),                     // 23: bytebase.store.WorkspaceProfileSetting.Announcement
-	(*WorkspaceProfileSetting_PasswordRestriction)(nil),              // 24: bytebase.store.WorkspaceProfileSetting.PasswordRestriction
-	(*WorkspaceProfileSetting_Announcement_AnnouncementTheme)(nil),   // 25: bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme
-	(*MCPSetting_ProjectLimit)(nil),                                  // 26: bytebase.store.MCPSetting.ProjectLimit
-	nil,                                                              // 27: bytebase.store.SQLEditorThemeSetting.TokensEntry
-	(*WorkspaceApprovalSetting_Rule)(nil),                            // 28: bytebase.store.WorkspaceApprovalSetting.Rule
-	(*DataClassificationSetting_DataClassificationConfig)(nil),       // 29: bytebase.store.DataClassificationSetting.DataClassificationConfig
-	(*DataClassificationSetting_DataClassificationConfig_Level)(nil), // 30: bytebase.store.DataClassificationSetting.DataClassificationConfig.Level
-	(*DataClassificationSetting_DataClassificationConfig_DataClassification)(nil), // 31: bytebase.store.DataClassificationSetting.DataClassificationConfig.DataClassification
-	nil,                                      // 32: bytebase.store.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-	(*Algorithm_FullMask)(nil),               // 33: bytebase.store.Algorithm.FullMask
-	(*Algorithm_RangeMask)(nil),              // 34: bytebase.store.Algorithm.RangeMask
-	(*Algorithm_MD5Mask)(nil),                // 35: bytebase.store.Algorithm.MD5Mask
-	(*Algorithm_InnerOuterMask)(nil),         // 36: bytebase.store.Algorithm.InnerOuterMask
-	(*Algorithm_SHA256Mask)(nil),             // 37: bytebase.store.Algorithm.SHA256Mask
-	(*Algorithm_RangeMask_Slice)(nil),        // 38: bytebase.store.Algorithm.RangeMask.Slice
-	(*SemanticTypeSetting_SemanticType)(nil), // 39: bytebase.store.SemanticTypeSetting.SemanticType
-	(*AppIMSetting_Slack)(nil),               // 40: bytebase.store.AppIMSetting.Slack
-	(*AppIMSetting_Feishu)(nil),              // 41: bytebase.store.AppIMSetting.Feishu
-	(*AppIMSetting_Wecom)(nil),               // 42: bytebase.store.AppIMSetting.Wecom
-	(*AppIMSetting_Lark)(nil),                // 43: bytebase.store.AppIMSetting.Lark
-	(*AppIMSetting_DingTalk)(nil),            // 44: bytebase.store.AppIMSetting.DingTalk
-	(*AppIMSetting_Teams)(nil),               // 45: bytebase.store.AppIMSetting.Teams
-	(*AppIMSetting_IMSetting)(nil),           // 46: bytebase.store.AppIMSetting.IMSetting
-	(*EnvironmentSetting_Environment)(nil),   // 47: bytebase.store.EnvironmentSetting.Environment
-	nil,                                      // 48: bytebase.store.EnvironmentSetting.Environment.TagsEntry
-	(*EmailSetting_SMTPConfig)(nil),          // 49: bytebase.store.EmailSetting.SMTPConfig
-	(*durationpb.Duration)(nil),              // 50: google.protobuf.Duration
-	(*color.Color)(nil),                      // 51: google.type.Color
-	(*ApprovalTemplate)(nil),                 // 52: bytebase.store.ApprovalTemplate
-	(*expr.Expr)(nil),                        // 53: google.type.Expr
-	(WebhookType)(0),                         // 54: bytebase.store.WebhookType
+	(MCPSetting_Customized_Row)(0),                                   // 3: bytebase.store.MCPSetting.Customized.Row
+	(WorkspaceApprovalSetting_Rule_Source)(0),                        // 4: bytebase.store.WorkspaceApprovalSetting.Rule.Source
+	(Algorithm_InnerOuterMask_MaskType)(0),                           // 5: bytebase.store.Algorithm.InnerOuterMask.MaskType
+	(AISetting_Provider)(0),                                          // 6: bytebase.store.AISetting.Provider
+	(EmailSetting_Type)(0),                                           // 7: bytebase.store.EmailSetting.Type
+	(EmailSetting_SMTPConfig_Encryption)(0),                          // 8: bytebase.store.EmailSetting.SMTPConfig.Encryption
+	(EmailSetting_SMTPConfig_Authentication)(0),                      // 9: bytebase.store.EmailSetting.SMTPConfig.Authentication
+	(*ExportSetting)(nil),                                            // 10: bytebase.store.ExportSetting
+	(*SharePointSetting)(nil),                                        // 11: bytebase.store.SharePointSetting
+	(*SystemSetting)(nil),                                            // 12: bytebase.store.SystemSetting
+	(*WorkspaceProfileSetting)(nil),                                  // 13: bytebase.store.WorkspaceProfileSetting
+	(*MCPSetting)(nil),                                               // 14: bytebase.store.MCPSetting
+	(*SQLEditorThemeSetting)(nil),                                    // 15: bytebase.store.SQLEditorThemeSetting
+	(*WorkspaceApprovalSetting)(nil),                                 // 16: bytebase.store.WorkspaceApprovalSetting
+	(*DataClassificationSetting)(nil),                                // 17: bytebase.store.DataClassificationSetting
+	(*Algorithm)(nil),                                                // 18: bytebase.store.Algorithm
+	(*SemanticTypeSetting)(nil),                                      // 19: bytebase.store.SemanticTypeSetting
+	(*AppIMSetting)(nil),                                             // 20: bytebase.store.AppIMSetting
+	(*AISetting)(nil),                                                // 21: bytebase.store.AISetting
+	(*EnvironmentSetting)(nil),                                       // 22: bytebase.store.EnvironmentSetting
+	(*EmailSetting)(nil),                                             // 23: bytebase.store.EmailSetting
+	(*WorkspaceProfileSetting_Announcement)(nil),                     // 24: bytebase.store.WorkspaceProfileSetting.Announcement
+	(*WorkspaceProfileSetting_PasswordRestriction)(nil),              // 25: bytebase.store.WorkspaceProfileSetting.PasswordRestriction
+	(*WorkspaceProfileSetting_Announcement_AnnouncementTheme)(nil),   // 26: bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme
+	(*MCPSetting_ProjectLimit)(nil),                                  // 27: bytebase.store.MCPSetting.ProjectLimit
+	(*MCPSetting_Customized)(nil),                                    // 28: bytebase.store.MCPSetting.Customized
+	nil,                                                              // 29: bytebase.store.SQLEditorThemeSetting.TokensEntry
+	(*WorkspaceApprovalSetting_Rule)(nil),                            // 30: bytebase.store.WorkspaceApprovalSetting.Rule
+	(*DataClassificationSetting_DataClassificationConfig)(nil),       // 31: bytebase.store.DataClassificationSetting.DataClassificationConfig
+	(*DataClassificationSetting_DataClassificationConfig_Level)(nil), // 32: bytebase.store.DataClassificationSetting.DataClassificationConfig.Level
+	(*DataClassificationSetting_DataClassificationConfig_DataClassification)(nil), // 33: bytebase.store.DataClassificationSetting.DataClassificationConfig.DataClassification
+	nil,                                      // 34: bytebase.store.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
+	(*Algorithm_FullMask)(nil),               // 35: bytebase.store.Algorithm.FullMask
+	(*Algorithm_RangeMask)(nil),              // 36: bytebase.store.Algorithm.RangeMask
+	(*Algorithm_MD5Mask)(nil),                // 37: bytebase.store.Algorithm.MD5Mask
+	(*Algorithm_InnerOuterMask)(nil),         // 38: bytebase.store.Algorithm.InnerOuterMask
+	(*Algorithm_SHA256Mask)(nil),             // 39: bytebase.store.Algorithm.SHA256Mask
+	(*Algorithm_RangeMask_Slice)(nil),        // 40: bytebase.store.Algorithm.RangeMask.Slice
+	(*SemanticTypeSetting_SemanticType)(nil), // 41: bytebase.store.SemanticTypeSetting.SemanticType
+	(*AppIMSetting_Slack)(nil),               // 42: bytebase.store.AppIMSetting.Slack
+	(*AppIMSetting_Feishu)(nil),              // 43: bytebase.store.AppIMSetting.Feishu
+	(*AppIMSetting_Wecom)(nil),               // 44: bytebase.store.AppIMSetting.Wecom
+	(*AppIMSetting_Lark)(nil),                // 45: bytebase.store.AppIMSetting.Lark
+	(*AppIMSetting_DingTalk)(nil),            // 46: bytebase.store.AppIMSetting.DingTalk
+	(*AppIMSetting_Teams)(nil),               // 47: bytebase.store.AppIMSetting.Teams
+	(*AppIMSetting_IMSetting)(nil),           // 48: bytebase.store.AppIMSetting.IMSetting
+	(*EnvironmentSetting_Environment)(nil),   // 49: bytebase.store.EnvironmentSetting.Environment
+	nil,                                      // 50: bytebase.store.EnvironmentSetting.Environment.TagsEntry
+	(*EmailSetting_SMTPConfig)(nil),          // 51: bytebase.store.EmailSetting.SMTPConfig
+	(*durationpb.Duration)(nil),              // 52: google.protobuf.Duration
+	(*color.Color)(nil),                      // 53: google.type.Color
+	(*ApprovalTemplate)(nil),                 // 54: bytebase.store.ApprovalTemplate
+	(*expr.Expr)(nil),                        // 55: google.type.Expr
+	(WebhookType)(0),                         // 56: bytebase.store.WebhookType
 }
 var file_store_setting_proto_depIdxs = []int32{
-	10, // 0: bytebase.store.ExportSetting.sharepoint:type_name -> bytebase.store.SharePointSetting
-	50, // 1: bytebase.store.WorkspaceProfileSetting.refresh_token_duration:type_name -> google.protobuf.Duration
-	23, // 2: bytebase.store.WorkspaceProfileSetting.announcement:type_name -> bytebase.store.WorkspaceProfileSetting.Announcement
-	50, // 3: bytebase.store.WorkspaceProfileSetting.maximum_request_expiration:type_name -> google.protobuf.Duration
+	11, // 0: bytebase.store.ExportSetting.sharepoint:type_name -> bytebase.store.SharePointSetting
+	52, // 1: bytebase.store.WorkspaceProfileSetting.refresh_token_duration:type_name -> google.protobuf.Duration
+	24, // 2: bytebase.store.WorkspaceProfileSetting.announcement:type_name -> bytebase.store.WorkspaceProfileSetting.Announcement
+	52, // 3: bytebase.store.WorkspaceProfileSetting.maximum_request_expiration:type_name -> google.protobuf.Duration
 	1,  // 4: bytebase.store.WorkspaceProfileSetting.database_change_mode:type_name -> bytebase.store.WorkspaceProfileSetting.DatabaseChangeMode
-	50, // 5: bytebase.store.WorkspaceProfileSetting.inactive_session_timeout:type_name -> google.protobuf.Duration
-	24, // 6: bytebase.store.WorkspaceProfileSetting.password_restriction:type_name -> bytebase.store.WorkspaceProfileSetting.PasswordRestriction
-	50, // 7: bytebase.store.WorkspaceProfileSetting.query_timeout:type_name -> google.protobuf.Duration
-	14, // 8: bytebase.store.WorkspaceProfileSetting.sql_editor_custom_theme:type_name -> bytebase.store.SQLEditorThemeSetting
-	50, // 9: bytebase.store.WorkspaceProfileSetting.maximum_role_expiration:type_name -> google.protobuf.Duration
+	52, // 5: bytebase.store.WorkspaceProfileSetting.inactive_session_timeout:type_name -> google.protobuf.Duration
+	25, // 6: bytebase.store.WorkspaceProfileSetting.password_restriction:type_name -> bytebase.store.WorkspaceProfileSetting.PasswordRestriction
+	52, // 7: bytebase.store.WorkspaceProfileSetting.query_timeout:type_name -> google.protobuf.Duration
+	15, // 8: bytebase.store.WorkspaceProfileSetting.sql_editor_custom_theme:type_name -> bytebase.store.SQLEditorThemeSetting
+	52, // 9: bytebase.store.WorkspaceProfileSetting.maximum_role_expiration:type_name -> google.protobuf.Duration
 	2,  // 10: bytebase.store.MCPSetting.capability:type_name -> bytebase.store.MCPSetting.Capability
-	26, // 11: bytebase.store.MCPSetting.project_limit:type_name -> bytebase.store.MCPSetting.ProjectLimit
-	27, // 12: bytebase.store.SQLEditorThemeSetting.tokens:type_name -> bytebase.store.SQLEditorThemeSetting.TokensEntry
-	28, // 13: bytebase.store.WorkspaceApprovalSetting.rules:type_name -> bytebase.store.WorkspaceApprovalSetting.Rule
-	29, // 14: bytebase.store.DataClassificationSetting.configs:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig
-	33, // 15: bytebase.store.Algorithm.full_mask:type_name -> bytebase.store.Algorithm.FullMask
-	34, // 16: bytebase.store.Algorithm.range_mask:type_name -> bytebase.store.Algorithm.RangeMask
-	35, // 17: bytebase.store.Algorithm.md5_mask:type_name -> bytebase.store.Algorithm.MD5Mask
-	36, // 18: bytebase.store.Algorithm.inner_outer_mask:type_name -> bytebase.store.Algorithm.InnerOuterMask
-	37, // 19: bytebase.store.Algorithm.sha256_mask:type_name -> bytebase.store.Algorithm.SHA256Mask
-	39, // 20: bytebase.store.SemanticTypeSetting.types:type_name -> bytebase.store.SemanticTypeSetting.SemanticType
-	46, // 21: bytebase.store.AppIMSetting.settings:type_name -> bytebase.store.AppIMSetting.IMSetting
-	5,  // 22: bytebase.store.AISetting.provider:type_name -> bytebase.store.AISetting.Provider
-	47, // 23: bytebase.store.EnvironmentSetting.environments:type_name -> bytebase.store.EnvironmentSetting.Environment
-	6,  // 24: bytebase.store.EmailSetting.type:type_name -> bytebase.store.EmailSetting.Type
-	49, // 25: bytebase.store.EmailSetting.smtp:type_name -> bytebase.store.EmailSetting.SMTPConfig
-	25, // 26: bytebase.store.WorkspaceProfileSetting.Announcement.theme:type_name -> bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme
-	50, // 27: bytebase.store.WorkspaceProfileSetting.PasswordRestriction.password_rotation:type_name -> google.protobuf.Duration
-	51, // 28: bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme.background:type_name -> google.type.Color
-	51, // 29: bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme.text:type_name -> google.type.Color
-	2,  // 30: bytebase.store.MCPSetting.ProjectLimit.capability:type_name -> bytebase.store.MCPSetting.Capability
-	51, // 31: bytebase.store.SQLEditorThemeSetting.TokensEntry.value:type_name -> google.type.Color
-	52, // 32: bytebase.store.WorkspaceApprovalSetting.Rule.template:type_name -> bytebase.store.ApprovalTemplate
-	53, // 33: bytebase.store.WorkspaceApprovalSetting.Rule.condition:type_name -> google.type.Expr
-	3,  // 34: bytebase.store.WorkspaceApprovalSetting.Rule.source:type_name -> bytebase.store.WorkspaceApprovalSetting.Rule.Source
-	30, // 35: bytebase.store.DataClassificationSetting.DataClassificationConfig.levels:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig.Level
-	32, // 36: bytebase.store.DataClassificationSetting.DataClassificationConfig.classification:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
-	31, // 37: bytebase.store.DataClassificationSetting.DataClassificationConfig.ClassificationEntry.value:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig.DataClassification
-	38, // 38: bytebase.store.Algorithm.RangeMask.slices:type_name -> bytebase.store.Algorithm.RangeMask.Slice
-	4,  // 39: bytebase.store.Algorithm.InnerOuterMask.type:type_name -> bytebase.store.Algorithm.InnerOuterMask.MaskType
-	17, // 40: bytebase.store.SemanticTypeSetting.SemanticType.algorithm:type_name -> bytebase.store.Algorithm
-	54, // 41: bytebase.store.AppIMSetting.IMSetting.type:type_name -> bytebase.store.WebhookType
-	40, // 42: bytebase.store.AppIMSetting.IMSetting.slack:type_name -> bytebase.store.AppIMSetting.Slack
-	41, // 43: bytebase.store.AppIMSetting.IMSetting.feishu:type_name -> bytebase.store.AppIMSetting.Feishu
-	42, // 44: bytebase.store.AppIMSetting.IMSetting.wecom:type_name -> bytebase.store.AppIMSetting.Wecom
-	43, // 45: bytebase.store.AppIMSetting.IMSetting.lark:type_name -> bytebase.store.AppIMSetting.Lark
-	44, // 46: bytebase.store.AppIMSetting.IMSetting.dingtalk:type_name -> bytebase.store.AppIMSetting.DingTalk
-	45, // 47: bytebase.store.AppIMSetting.IMSetting.teams:type_name -> bytebase.store.AppIMSetting.Teams
-	48, // 48: bytebase.store.EnvironmentSetting.Environment.tags:type_name -> bytebase.store.EnvironmentSetting.Environment.TagsEntry
-	51, // 49: bytebase.store.EnvironmentSetting.Environment.color:type_name -> google.type.Color
-	7,  // 50: bytebase.store.EmailSetting.SMTPConfig.encryption:type_name -> bytebase.store.EmailSetting.SMTPConfig.Encryption
-	8,  // 51: bytebase.store.EmailSetting.SMTPConfig.authentication:type_name -> bytebase.store.EmailSetting.SMTPConfig.Authentication
-	52, // [52:52] is the sub-list for method output_type
-	52, // [52:52] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	27, // 11: bytebase.store.MCPSetting.project_limit:type_name -> bytebase.store.MCPSetting.ProjectLimit
+	28, // 12: bytebase.store.MCPSetting.customized:type_name -> bytebase.store.MCPSetting.Customized
+	29, // 13: bytebase.store.SQLEditorThemeSetting.tokens:type_name -> bytebase.store.SQLEditorThemeSetting.TokensEntry
+	30, // 14: bytebase.store.WorkspaceApprovalSetting.rules:type_name -> bytebase.store.WorkspaceApprovalSetting.Rule
+	31, // 15: bytebase.store.DataClassificationSetting.configs:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig
+	35, // 16: bytebase.store.Algorithm.full_mask:type_name -> bytebase.store.Algorithm.FullMask
+	36, // 17: bytebase.store.Algorithm.range_mask:type_name -> bytebase.store.Algorithm.RangeMask
+	37, // 18: bytebase.store.Algorithm.md5_mask:type_name -> bytebase.store.Algorithm.MD5Mask
+	38, // 19: bytebase.store.Algorithm.inner_outer_mask:type_name -> bytebase.store.Algorithm.InnerOuterMask
+	39, // 20: bytebase.store.Algorithm.sha256_mask:type_name -> bytebase.store.Algorithm.SHA256Mask
+	41, // 21: bytebase.store.SemanticTypeSetting.types:type_name -> bytebase.store.SemanticTypeSetting.SemanticType
+	48, // 22: bytebase.store.AppIMSetting.settings:type_name -> bytebase.store.AppIMSetting.IMSetting
+	6,  // 23: bytebase.store.AISetting.provider:type_name -> bytebase.store.AISetting.Provider
+	49, // 24: bytebase.store.EnvironmentSetting.environments:type_name -> bytebase.store.EnvironmentSetting.Environment
+	7,  // 25: bytebase.store.EmailSetting.type:type_name -> bytebase.store.EmailSetting.Type
+	51, // 26: bytebase.store.EmailSetting.smtp:type_name -> bytebase.store.EmailSetting.SMTPConfig
+	26, // 27: bytebase.store.WorkspaceProfileSetting.Announcement.theme:type_name -> bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme
+	52, // 28: bytebase.store.WorkspaceProfileSetting.PasswordRestriction.password_rotation:type_name -> google.protobuf.Duration
+	53, // 29: bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme.background:type_name -> google.type.Color
+	53, // 30: bytebase.store.WorkspaceProfileSetting.Announcement.AnnouncementTheme.text:type_name -> google.type.Color
+	2,  // 31: bytebase.store.MCPSetting.ProjectLimit.capability:type_name -> bytebase.store.MCPSetting.Capability
+	3,  // 32: bytebase.store.MCPSetting.Customized.allowed_rows:type_name -> bytebase.store.MCPSetting.Customized.Row
+	53, // 33: bytebase.store.SQLEditorThemeSetting.TokensEntry.value:type_name -> google.type.Color
+	54, // 34: bytebase.store.WorkspaceApprovalSetting.Rule.template:type_name -> bytebase.store.ApprovalTemplate
+	55, // 35: bytebase.store.WorkspaceApprovalSetting.Rule.condition:type_name -> google.type.Expr
+	4,  // 36: bytebase.store.WorkspaceApprovalSetting.Rule.source:type_name -> bytebase.store.WorkspaceApprovalSetting.Rule.Source
+	32, // 37: bytebase.store.DataClassificationSetting.DataClassificationConfig.levels:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig.Level
+	34, // 38: bytebase.store.DataClassificationSetting.DataClassificationConfig.classification:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig.ClassificationEntry
+	33, // 39: bytebase.store.DataClassificationSetting.DataClassificationConfig.ClassificationEntry.value:type_name -> bytebase.store.DataClassificationSetting.DataClassificationConfig.DataClassification
+	40, // 40: bytebase.store.Algorithm.RangeMask.slices:type_name -> bytebase.store.Algorithm.RangeMask.Slice
+	5,  // 41: bytebase.store.Algorithm.InnerOuterMask.type:type_name -> bytebase.store.Algorithm.InnerOuterMask.MaskType
+	18, // 42: bytebase.store.SemanticTypeSetting.SemanticType.algorithm:type_name -> bytebase.store.Algorithm
+	56, // 43: bytebase.store.AppIMSetting.IMSetting.type:type_name -> bytebase.store.WebhookType
+	42, // 44: bytebase.store.AppIMSetting.IMSetting.slack:type_name -> bytebase.store.AppIMSetting.Slack
+	43, // 45: bytebase.store.AppIMSetting.IMSetting.feishu:type_name -> bytebase.store.AppIMSetting.Feishu
+	44, // 46: bytebase.store.AppIMSetting.IMSetting.wecom:type_name -> bytebase.store.AppIMSetting.Wecom
+	45, // 47: bytebase.store.AppIMSetting.IMSetting.lark:type_name -> bytebase.store.AppIMSetting.Lark
+	46, // 48: bytebase.store.AppIMSetting.IMSetting.dingtalk:type_name -> bytebase.store.AppIMSetting.DingTalk
+	47, // 49: bytebase.store.AppIMSetting.IMSetting.teams:type_name -> bytebase.store.AppIMSetting.Teams
+	50, // 50: bytebase.store.EnvironmentSetting.Environment.tags:type_name -> bytebase.store.EnvironmentSetting.Environment.TagsEntry
+	53, // 51: bytebase.store.EnvironmentSetting.Environment.color:type_name -> google.type.Color
+	8,  // 52: bytebase.store.EmailSetting.SMTPConfig.encryption:type_name -> bytebase.store.EmailSetting.SMTPConfig.Encryption
+	9,  // 53: bytebase.store.EmailSetting.SMTPConfig.authentication:type_name -> bytebase.store.EmailSetting.SMTPConfig.Authentication
+	54, // [54:54] is the sub-list for method output_type
+	54, // [54:54] is the sub-list for method input_type
+	54, // [54:54] is the sub-list for extension type_name
+	54, // [54:54] is the sub-list for extension extendee
+	0,  // [0:54] is the sub-list for field type_name
 }
 
 func init() { file_store_setting_proto_init() }
@@ -3599,8 +3846,8 @@ func file_store_setting_proto_init() {
 	file_store_setting_proto_msgTypes[13].OneofWrappers = []any{
 		(*EmailSetting_Smtp)(nil),
 	}
-	file_store_setting_proto_msgTypes[22].OneofWrappers = []any{}
-	file_store_setting_proto_msgTypes[37].OneofWrappers = []any{
+	file_store_setting_proto_msgTypes[23].OneofWrappers = []any{}
+	file_store_setting_proto_msgTypes[38].OneofWrappers = []any{
 		(*AppIMSetting_IMSetting_Slack)(nil),
 		(*AppIMSetting_IMSetting_Feishu)(nil),
 		(*AppIMSetting_IMSetting_Wecom)(nil),
@@ -3613,8 +3860,8 @@ func file_store_setting_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_setting_proto_rawDesc), len(file_store_setting_proto_rawDesc)),
-			NumEnums:      9,
-			NumMessages:   41,
+			NumEnums:      10,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

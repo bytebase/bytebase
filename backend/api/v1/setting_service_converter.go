@@ -406,6 +406,8 @@ func convertToStoreMCPCapability(c v1pb.MCPSetting_Capability) storepb.MCPSettin
 		return storepb.MCPSetting_READ_ONLY
 	case v1pb.MCPSetting_READ_WRITE:
 		return storepb.MCPSetting_READ_WRITE
+	case v1pb.MCPSetting_CUSTOMIZED:
+		return storepb.MCPSetting_CUSTOMIZED
 	default:
 		return storepb.MCPSetting_CAPABILITY_UNSPECIFIED
 	}
@@ -422,11 +424,26 @@ func convertToV1MCPCapability(c storepb.MCPSetting_Capability) v1pb.MCPSetting_C
 		return v1pb.MCPSetting_READ_ONLY
 	case storepb.MCPSetting_READ_WRITE:
 		return v1pb.MCPSetting_READ_WRITE
+	case storepb.MCPSetting_CUSTOMIZED:
+		return v1pb.MCPSetting_CUSTOMIZED
 	case storepb.MCPSetting_PROJECT_LIMITED:
 		return v1pb.MCPSetting_CAPABILITY_UNSPECIFIED
 	default:
 		return v1pb.MCPSetting_Capability(c)
 	}
+}
+
+// convertToMCPCustomized maps stored rows to the API ones, whose numbers
+// TestMCPCapabilityEnumsAgree holds equal.
+func convertToMCPCustomized(rows []storepb.MCPSetting_Customized_Row) *v1pb.MCPSetting_Customized {
+	if len(rows) == 0 {
+		return nil
+	}
+	customized := &v1pb.MCPSetting_Customized{}
+	for _, row := range rows {
+		customized.AllowedRows = append(customized.AllowedRows, v1pb.MCPSetting_Customized_Row(row))
+	}
+	return customized
 }
 
 func convertToMCPSetting(s *storepb.MCPSetting) *v1pb.MCPSetting {
@@ -436,6 +453,7 @@ func convertToMCPSetting(s *storepb.MCPSetting) *v1pb.MCPSetting {
 	setting := &v1pb.MCPSetting{
 		Capability:   convertToV1MCPCapability(store.MCPMode(s)),
 		ProjectScope: v1pb.MCPSetting_ALL_PROJECTS,
+		Customized:   convertToMCPCustomized(store.MCPCustomizedRows(s)),
 	}
 	if projects, limited := store.MCPAllowedProjects(s); limited {
 		setting.ProjectScope = v1pb.MCPSetting_SELECTED_PROJECTS

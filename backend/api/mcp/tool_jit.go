@@ -63,6 +63,10 @@ func (*justInTimeChange) confirmedProcedure() string {
 
 func (c *justInTimeChange) confirmedResource() string { return c.project }
 
+func (*justInTimeChange) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageDataPolicies}
+}
+
 func (c *justInTimeChange) confirmedRequest() proto.Message {
 	return &v1pb.UpdateProjectRequest{Project: &v1pb.Project{Name: c.project}}
 }
@@ -200,7 +204,7 @@ func (s *Server) setJustInTimeAccessOnAnswer(ctx context.Context, change *justIn
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.project,
-		Actions:   []auth.MCPAction{auth.MCPActionManageDataPolicies},
+		Actions:   change.actions(),
 	})
 	resp, err := s.apiRequest(confirmedCtx, change.confirmedProcedure(), change.body())
 	if err != nil {

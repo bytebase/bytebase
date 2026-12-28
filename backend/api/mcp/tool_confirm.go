@@ -65,6 +65,9 @@ type askedWrite interface {
 	// confirmedRequest names every resource the confirmed request will, so the
 	// project limit refuses the two alike.
 	confirmedRequest() proto.Message
+	// actions are what the user's yes covers. The form is not sent while the
+	// row of one is off.
+	actions() []auth.MCPAction
 }
 
 // checkedWrite is a write whose whole request is known before the user is asked.
@@ -164,8 +167,9 @@ func (s *Server) checkWithServer(ctx context.Context, procedure string, request 
 }
 
 // checkWriteCeiling holds w against the workspace's live ceiling and the
-// projects it allows, in the words of the gate and the limit's interceptor. No interceptor sees a call refused here, so a policy refusal is
-// streamed as the gate's is.
+// projects it allows, in the words of the gate and the limit's interceptor. No
+// interceptor sees a call refused here, so a policy refusal is streamed as the
+// gate's is.
 func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace string, unasked unaskedWrite) error {
 	procedure := w.confirmedProcedure()
 	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
@@ -175,6 +179,13 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 	settings, readErr := s.store.GetMCPSettings(ctx, workspace)
 	delegated, _ := getDelegatedIdentity(ctx)
 	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
+	if refusal == nil {
+		var rows []auth.MCPRow
+		for _, action := range w.actions() {
+			rows = append(rows, action.Row())
+		}
+		refusal = auth.RefuseMCPRows(settings, delegated.Scope, procedure, rows...)
+	}
 	if refusal == nil {
 		return s.checkWriteProjects(ctx, w, workspace, settings, delegated.Projects, unasked)
 	}
@@ -188,6 +199,17 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 	}
 	s.streamRefusedWrite(ctx, w, refusal.Reason)
 	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
+}
+
+// rowAllowed reports whether this session may use row, for a tool that does
+// without it. The gate still decides each request.
+func (s *Server) rowAllowed(ctx context.Context, row auth.MCPRow) (bool, error) {
+	settings, err := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	if err != nil {
+		return false, errors.Wrap(err, "failed to read the MCP access policy")
+	}
+	delegated, _ := getDelegatedIdentity(ctx)
+	return auth.MCPRowAllowed(settings, delegated.Scope, row), nil
 }
 
 func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, grantProjects []string, unasked unaskedWrite) error {

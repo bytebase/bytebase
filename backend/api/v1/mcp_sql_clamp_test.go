@@ -385,6 +385,37 @@ func TestMCPClampNamesAReadOnlyGrant(t *testing.T) {
 	require.NotContains(t, err.Error(), "approved as Read only")
 }
 
+// TestMCPClampNamesTheRowThatIsOff is the refusal under Customized: a workspace
+// that proposes changes over MCP and runs none directly.
+func TestMCPClampNamesTheRowThatIsOff(t *testing.T) {
+	withoutWrites := customizedCeiling(mcpRowsWithout(storepb.MCPSetting_Customized_RUN_DML_DDL)...).setting
+	for name, scope := range map[string]string{"Read and write": auth.MCPScopeReadWrite, "Read only": auth.MCPScopeReadOnly} {
+		ctx := withMCPSettings(contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Scope: scope}}), withoutWrites)
+		applies, err := mcpReadOnlyClampApplies(ctx)
+		require.NoError(t, err, name)
+		require.True(t, applies, name)
+		require.NoError(t, refuseNonReadOnlyStatement(ctx, storepb.Engine_POSTGRES, "SELECT 1; SELECT 2"), name)
+		for _, statement := range []string{"DELETE FROM t", "SELECT 1; DROP TABLE t"} {
+			err := refuseNonReadOnlyStatement(ctx, storepb.Engine_POSTGRES, statement)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), name)
+			require.ErrorContains(t, err, `"Run DML and DDL statements"`, name)
+			require.ErrorContains(t, err, "turn it on under "+auth.MCPCeilingLocation, name)
+			require.NotContains(t, err.Error(), "READ_ONLY", name)
+			require.NotContains(t, err.Error(), "approved as Read only", name)
+		}
+	}
+
+	every := customizedCeiling(everyMCPRow()...).setting
+	applies, err := mcpReadOnlyClampApplies(withMCPSettings(contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Scope: auth.MCPScopeReadWrite}}), every))
+	require.NoError(t, err)
+	require.False(t, applies)
+	readOnly := withMCPSettings(contextWithAuth(&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Scope: auth.MCPScopeReadOnly}}), every)
+	applies, err = mcpReadOnlyClampApplies(readOnly)
+	require.NoError(t, err)
+	require.True(t, applies)
+	require.ErrorContains(t, refuseNonReadOnlyStatement(readOnly, storepb.Engine_POSTGRES, "DELETE FROM t"), "approved as Read only")
+}
+
 // TestMCPClampBatchTailIsClassifiedOnEveryEngine walks one adversarial batch —
 // a leading read with a write behind it — across every engine that has a
 // classifier, and pins that every engine catches the trailing write.

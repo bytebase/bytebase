@@ -62,6 +62,10 @@ func (c *instanceCreation) confirmedResource() string {
 
 func (c *instanceCreation) confirmedRequest() proto.Message { return c.request }
 
+func (*instanceCreation) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageInstances}
+}
+
 func (c *instanceCreation) requestToCheck() any { return c.attempt() }
 
 // attempt is the request with a data source ID of its own, as the console sends,
@@ -120,7 +124,7 @@ func (s *Server) administerInstance(ctx context.Context, req *mcp.CallToolReques
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
-		Actions:   []auth.MCPAction{auth.MCPActionManageInstances},
+		Actions:   change.actions(),
 	})
 	// The create succeeds even when Bytebase cannot connect, and MCP can then
 	// neither repair the instance nor remove it, so the connection is tested

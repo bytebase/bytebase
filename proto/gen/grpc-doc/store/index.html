@@ -906,6 +906,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.store.MCPSetting.Customized"><span class="badge">M</span>MCPSetting.Customized</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.store.MCPSetting.ProjectLimit"><span class="badge">M</span>MCPSetting.ProjectLimit</a>
                 </li>
               
@@ -980,6 +984,10 @@
               
                 <li>
                   <a href="#bytebase.store.MCPSetting.Capability"><span class="badge">E</span>MCPSetting.Capability</a>
+                </li>
+              
+                <li>
+                  <a href="#bytebase.store.MCPSetting.Customized.Row"><span class="badge">E</span>MCPSetting.Customized.Row</a>
                 </li>
               
                 <li>
@@ -8339,6 +8347,39 @@ it only reads. Read the mode through store.MCPMode, never directly. </p></td>
 the listed projects. </p></td>
                 </tr>
               
+                <tr>
+                  <td>customized</td>
+                  <td><a href="#bytebase.store.MCPSetting.Customized">MCPSetting.Customized</a></td>
+                  <td></td>
+                  <td><p>The rows an admin picked. It is kept while another mode is on, and only
+CUSTOMIZED reads it. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="bytebase.store.MCPSetting.Customized">MCPSetting.Customized</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>allowed_rows</td>
+                  <td><a href="#bytebase.store.MCPSetting.Customized.Row">MCPSetting.Customized.Row</a></td>
+                  <td>repeated</td>
+                  <td><p>What is not listed is refused. A value this release does not know is
+ignored. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -8360,7 +8401,7 @@ the listed projects. </p></td>
                   <td>capability</td>
                   <td><a href="#bytebase.store.MCPSetting.Capability">MCPSetting.Capability</a></td>
                   <td></td>
-                  <td><p>The mode: DISABLED, READ_ONLY or READ_WRITE. </p></td>
+                  <td><p>The mode: DISABLED, READ_ONLY, READ_WRITE or CUSTOMIZED. </p></td>
                 </tr>
               
                 <tr>
@@ -9196,6 +9237,181 @@ frontend-only concept that seeds these colors; the store only holds them. </p></
                 <td><p>Stored in place of the mode when project_limit is set, which then holds
 the mode. Releases before the limit do not know this value and refuse
 MCP instead of serving every project. Never a mode the API accepts.</p></td>
+              </tr>
+            
+              <tr>
+                <td>CUSTOMIZED</td>
+                <td>6</td>
+                <td><p>MCP may use the capability rows in customized, and never more than
+READ_WRITE allows.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="bytebase.store.MCPSetting.Customized.Row">MCPSetting.Customized.Row</h3>
+        <p>Row is one capability row of the MCP access policy. A released value never</p><p>changes what it allows.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>ROW_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>READ_WORKSPACE</td>
+                <td>1</td>
+                <td><p>Read projects, instances and databases. Always in the list.</p></td>
+              </tr>
+            
+              <tr>
+                <td>READ_SCHEMAS</td>
+                <td>2</td>
+                <td><p>Read database schemas.</p></td>
+              </tr>
+            
+              <tr>
+                <td>RUN_READ_ONLY_QUERIES</td>
+                <td>3</td>
+                <td><p>Run read-only queries, and read the caller&#39;s own query history and the
+saved queries they can open.</p></td>
+              </tr>
+            
+              <tr>
+                <td>READ_CHANGES</td>
+                <td>4</td>
+                <td><p>Read plans, rollouts, issues and access grants.</p></td>
+              </tr>
+            
+              <tr>
+                <td>READ_AUDIT_LOG</td>
+                <td>5</td>
+                <td><p>Read the audit log, and the query history of other people.</p></td>
+              </tr>
+            
+              <tr>
+                <td>READ_POLICIES</td>
+                <td>6</td>
+                <td><p>Read users, accounts, roles, policies and settings.</p></td>
+              </tr>
+            
+              <tr>
+                <td>RUN_DML_DDL</td>
+                <td>7</td>
+                <td><p>Run DML and DDL statements.</p></td>
+              </tr>
+            
+              <tr>
+                <td>EXPORT_QUERY_RESULTS</td>
+                <td>8</td>
+                <td><p>Export query results.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_SAVED_QUERIES</td>
+                <td>9</td>
+                <td><p>Manage saved queries.</p></td>
+              </tr>
+            
+              <tr>
+                <td>PROPOSE_CHANGES</td>
+                <td>10</td>
+                <td><p>Propose database changes.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ROLL_OUT_CHANGES</td>
+                <td>11</td>
+                <td><p>Create a rollout, and run, skip and cancel its tasks.</p></td>
+              </tr>
+            
+              <tr>
+                <td>DECIDE_ISSUES</td>
+                <td>12</td>
+                <td><p>Approve or reject issues.</p></td>
+              </tr>
+            
+              <tr>
+                <td>REQUEST_ACCESS</td>
+                <td>13</td>
+                <td><p>Request access grants and project roles.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_DATA_ACCESS</td>
+                <td>14</td>
+                <td><p>Manage data access.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_INSTANCES</td>
+                <td>15</td>
+                <td><p>Manage instances.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_DATABASES</td>
+                <td>16</td>
+                <td><p>Manage databases and database groups.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_PROJECTS</td>
+                <td>17</td>
+                <td><p>Manage projects.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_SERVICE_ACCOUNTS</td>
+                <td>18</td>
+                <td><p>Manage service accounts and workload identities.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_WORKSPACE_SETTINGS</td>
+                <td>19</td>
+                <td><p>Manage workspace settings.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_CONNECTED_SERVICES</td>
+                <td>20</td>
+                <td><p>Manage connected services.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_USERS</td>
+                <td>21</td>
+                <td><p>Manage users, groups and role assignments.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_CUSTOM_ROLES</td>
+                <td>22</td>
+                <td><p>Create, edit and delete custom roles.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_SIGN_IN</td>
+                <td>23</td>
+                <td><p>Manage sign-in.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_CHANGE_POLICIES</td>
+                <td>24</td>
+                <td><p>Manage policies for database changes.</p></td>
+              </tr>
+            
+              <tr>
+                <td>MANAGE_DATA_POLICIES</td>
+                <td>25</td>
+                <td><p>Manage policies for data access.</p></td>
               </tr>
             
           </tbody>

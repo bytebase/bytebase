@@ -99,6 +99,9 @@ func (*exemptionWrite) confirmedProcedure() string {
 	return v1connect.OrgPolicyServiceUpdatePolicyProcedure
 }
 func (w *exemptionWrite) confirmedResource() string { return w.policy }
+func (*exemptionWrite) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageDataAccess}
+}
 func (w *exemptionWrite) confirmedRequest() proto.Message {
 	return &v1pb.UpdatePolicyRequest{Policy: &v1pb.Policy{Name: w.policy}}
 }
@@ -399,7 +402,7 @@ func (s *Server) confirmExemptionWrite(ctx context.Context, req *mcp.CallToolReq
 			Suggestion: "call the tool again to ask the user about the exemptions as they are now",
 		}), nil, nil
 	}
-	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy, Actions: []auth.MCPAction{auth.MCPActionManageDataAccess}})
+	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{Procedure: write.confirmedProcedure(), Resource: write.policy, Actions: write.actions()})
 	resp, err := s.apiRequest(confirmedCtx, write.confirmedProcedure(), write.body)
 	if err != nil {
 		return formatToolError(errors.Wrapf(err, "failed to update %s", write.policy)), nil, nil

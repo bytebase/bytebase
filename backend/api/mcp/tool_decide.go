@@ -91,6 +91,10 @@ func (d *issueDecision) confirmedProcedure() string { return d.procedure }
 
 func (d *issueDecision) confirmedResource() string { return d.issue }
 
+func (*issueDecision) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionDecideIssues}
+}
+
 func (d *issueDecision) confirmedRequest() proto.Message {
 	if d.procedure == v1connect.IssueServiceApproveIssueProcedure {
 		return &v1pb.ApproveIssueRequest{Name: d.issue}
@@ -246,7 +250,7 @@ func (s *Server) applyIssueDecision(ctx context.Context, decision *issueDecision
 		Procedure:       decision.procedure,
 		Resource:        decision.issue,
 		IssueUpdateTime: confirmedAt,
-		Actions:         []auth.MCPAction{auth.MCPActionDecideIssues},
+		Actions:         decision.actions(),
 	})
 	resp, err := s.apiRequest(confirmedCtx, decision.procedure, map[string]any{
 		"name":    decision.issue,

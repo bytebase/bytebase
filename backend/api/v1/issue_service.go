@@ -951,14 +951,18 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	return issueV1, nil
 }
 
-// checkMCPApprovalRetry asks an MCP session's user before a retry that would
-// grant access or give a role at once.
+// checkMCPApprovalRetry holds an MCP session's retry to the row of the issue it
+// names, and asks the user before one that would grant access or give a role at
+// once.
 func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.RetryIssueApprovalRequest, issue *store.IssueMessage) error {
 	if !mcpSession(ctx) {
 		return nil
 	}
 	if issue.Type != storepb.Issue_ROLE_GRANT && issue.Type != storepb.Issue_ACCESS_GRANT {
-		return nil
+		return refuseMCPRows(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, mcpRowPropose)
+	}
+	if err := refuseMCPRows(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, mcpRowRequestAccess); err != nil {
+		return err
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
 	if err != nil {

@@ -81,6 +81,12 @@ func (in *mcpConfirmInterceptor) confirm(ctx context.Context, procedure string, 
 		if auth.IsMCPAnswered(ctx) && mcpAsksWithGeneralForm(procedure) {
 			return nil, noLongerAsks()
 		}
+		// A tool's own form named the actions the gate could not settle.
+		if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok && confirmed.Procedure == procedure && !confirmed.Unasked {
+			if err := refuseMCPActions(ctx, procedure, confirmed.Actions); err != nil {
+				return nil, err
+			}
+		}
 		return ctx, nil
 	}
 	return confirmMCPChange(ctx, procedure, request, change, stored)
@@ -93,8 +99,12 @@ func noLongerAsks() error {
 
 // confirmMCPChange returns the context the write runs under, or the refusal that
 // asks the user about change. stored is the value the request replaces, if any:
-// the handler compares it again under its lock.
+// the handler compares it again under its lock. Nobody is asked about an action
+// whose row is off.
 func confirmMCPChange(ctx context.Context, procedure string, request proto.Message, change *auth.MCPChange, stored proto.Message) (context.Context, error) {
+	if err := refuseMCPActions(ctx, procedure, change.Actions); err != nil {
+		return nil, err
+	}
 	change.Digest = mcpChangeDigest(change, request, stored)
 	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
 	if !ok || confirmed.Procedure != procedure || confirmed.Unasked {

@@ -23,6 +23,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
@@ -127,6 +128,10 @@ func (*approvalRulesChange) confirmedResource() string { return approvalSettingN
 
 func (c *approvalRulesChange) confirmedRequest() proto.Message { return c.request }
 
+func (*approvalRulesChange) actions() []auth.MCPAction {
+	return []auth.MCPAction{auth.MCPActionManageChangePolicies}
+}
+
 func (c *approvalRulesChange) requestToCheck() any { return c.request }
 
 func (*approvalRulesChange) requiredFeature() v1pb.PlanFeature {
@@ -204,7 +209,7 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	confirmedCtx := auth.WithMCPConfirmedDecision(ctx, auth.MCPConfirmedDecision{
 		Procedure: change.confirmedProcedure(),
 		Resource:  change.confirmedResource(),
-		Actions:   []auth.MCPAction{auth.MCPActionManageChangePolicies},
+		Actions:   change.actions(),
 		Digest:    auth.MCPValueDigest(stored),
 	})
 	body, err := protojson.Marshal(change.request)
@@ -1534,11 +1539,14 @@ func lastBreaks(runes []rune) (space, separator int) {
 // issuesAwaitingApproval lists the user's open change issues whose approval is
 // pending or still being checked, as "project#number". more reports issues it
 // leaves out: another page, which the tool does not read, or a project kept out
-// of MCP.
+// of MCP. It names none when MCP may not read issues, since they are an extra.
 func (s *Server) issuesAwaitingApproval(ctx context.Context) ([]string, bool, error) {
 	email := getUserEmail(ctx)
 	if email == "" {
 		return nil, false, nil
+	}
+	if readable, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_READ_CHANGES); err != nil || !readable {
+		return nil, false, err
 	}
 	var names []string
 	more := false

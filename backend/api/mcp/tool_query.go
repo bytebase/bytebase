@@ -14,6 +14,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common/permission"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -152,6 +153,15 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	var issueTitle string
 	if input.Schema == "" {
 		issueTitle = strings.TrimSpace(input.IssueTitle)
+	}
+	if issueTitle != "" {
+		canPropose, err := s.rowAllowed(ctx, storepb.MCPSetting_Customized_PROPOSE_CHANGES)
+		if err != nil {
+			return formatToolError(err), nil, nil
+		}
+		if !canPropose {
+			issueTitle = ""
+		}
 	}
 	asked := askedDigest(digest, issueTitle)
 	var confirmed []byte

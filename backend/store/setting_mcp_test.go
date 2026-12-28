@@ -40,6 +40,9 @@ func TestMCPMode(t *testing.T) {
 	limit := func(mode storepb.MCPSetting_Capability) *storepb.MCPSetting_ProjectLimit {
 		return &storepb.MCPSetting_ProjectLimit{Capability: mode, Projects: []string{"a"}}
 	}
+	rows := func(allowed ...storepb.MCPSetting_Customized_Row) *storepb.MCPSetting_Customized {
+		return &storepb.MCPSetting_Customized{AllowedRows: allowed}
+	}
 	cases := []struct {
 		name    string
 		setting *storepb.MCPSetting
@@ -51,6 +54,12 @@ func TestMCPMode(t *testing.T) {
 		{"a limit without its marker is not served", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE, ProjectLimit: limit(storepb.MCPSetting_READ_ONLY)}, storepb.MCPSetting_CAPABILITY_UNSPECIFIED, false},
 		{"a marker without a limit is not served", &storepb.MCPSetting{Capability: storepb.MCPSetting_PROJECT_LIMITED}, storepb.MCPSetting_CAPABILITY_UNSPECIFIED, true},
 		{"a limit without a mode is not served", &storepb.MCPSetting{Capability: storepb.MCPSetting_PROJECT_LIMITED, ProjectLimit: limit(storepb.MCPSetting_CAPABILITY_UNSPECIFIED)}, storepb.MCPSetting_CAPABILITY_UNSPECIFIED, true},
+		{"customized with a list", &storepb.MCPSetting{Capability: storepb.MCPSetting_CUSTOMIZED, Customized: rows(storepb.MCPSetting_Customized_READ_WORKSPACE)}, storepb.MCPSetting_CUSTOMIZED, false},
+		{"customized under a limit", &storepb.MCPSetting{Capability: storepb.MCPSetting_PROJECT_LIMITED, ProjectLimit: limit(storepb.MCPSetting_CUSTOMIZED), Customized: rows(storepb.MCPSetting_Customized_READ_WORKSPACE)}, storepb.MCPSetting_CUSTOMIZED, true},
+		{"customized without a list is not served", &storepb.MCPSetting{Capability: storepb.MCPSetting_CUSTOMIZED}, storepb.MCPSetting_CAPABILITY_UNSPECIFIED, false},
+		{"customized with an empty list is not served", &storepb.MCPSetting{Capability: storepb.MCPSetting_CUSTOMIZED, Customized: rows()}, storepb.MCPSetting_CAPABILITY_UNSPECIFIED, false},
+		{"customized under a limit without a list is not served", &storepb.MCPSetting{Capability: storepb.MCPSetting_PROJECT_LIMITED, ProjectLimit: limit(storepb.MCPSetting_CUSTOMIZED)}, storepb.MCPSetting_CAPABILITY_UNSPECIFIED, true},
+		{"a list kept under another mode changes nothing", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY, Customized: rows(storepb.MCPSetting_Customized_RUN_DML_DDL)}, storepb.MCPSetting_READ_ONLY, false},
 		{"a nested marker is not served", &storepb.MCPSetting{Capability: storepb.MCPSetting_PROJECT_LIMITED, ProjectLimit: limit(storepb.MCPSetting_PROJECT_LIMITED)}, storepb.MCPSetting_CAPABILITY_UNSPECIFIED, true},
 	}
 	for _, tc := range cases {
@@ -60,6 +69,39 @@ func TestMCPMode(t *testing.T) {
 			_, limited := store.MCPAllowedProjects(tc.setting)
 			require.Equal(t, tc.limited, limited)
 		})
+	}
+}
+
+// TestMCPCustomizedRowsFromStorage reads rows as the database holds them, since a
+// newer release may have written a mode or a row this one does not know.
+func TestMCPCustomizedRowsFromStorage(t *testing.T) {
+	t.Parallel()
+	fixture := newStorePostgresFixture(t, "")
+	ctx, s := fixture.ctx, fixture.store
+	for _, tc := range []struct {
+		name, value string
+		mode        storepb.MCPSetting_Capability
+		rows        []storepb.MCPSetting_Customized_Row
+	}{
+		{"known rows", `{"capability":"CUSTOMIZED","customized":{"allowedRows":["READ_WORKSPACE","PROPOSE_CHANGES"]}}`,
+			storepb.MCPSetting_CUSTOMIZED, []storepb.MCPSetting_Customized_Row{storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_PROPOSE_CHANGES}},
+		{"a row from a newer release", `{"capability":"CUSTOMIZED","customized":{"allowedRows":["READ_WORKSPACE","ADDED_LATER",999,"ROW_UNSPECIFIED"]}}`,
+			storepb.MCPSetting_CUSTOMIZED, []storepb.MCPSetting_Customized_Row{storepb.MCPSetting_Customized_READ_WORKSPACE}},
+		{"only rows from a newer release", `{"capability":"CUSTOMIZED","customized":{"allowedRows":["ADDED_LATER",999]}}`,
+			storepb.MCPSetting_CAPABILITY_UNSPECIFIED, nil},
+		{"a mode from a newer release", `{"capability":"ADDED_LATER","customized":{"allowedRows":["READ_WORKSPACE"]}}`,
+			storepb.MCPSetting_CAPABILITY_UNSPECIFIED, []storepb.MCPSetting_Customized_Row{storepb.MCPSetting_Customized_READ_WORKSPACE}},
+		{"a mode from a newer release under a limit", `{"capability":"PROJECT_LIMITED","projectLimit":{"capability":"ADDED_LATER","projects":["a"]}}`,
+			storepb.MCPSetting_CAPABILITY_UNSPECIFIED, nil},
+	} {
+		_, err := s.GetDB().ExecContext(ctx, `
+			INSERT INTO setting (workspace, name, value) VALUES ('default', 'MCP', $1)
+			ON CONFLICT (workspace, name) DO UPDATE SET value = EXCLUDED.value`, tc.value)
+		require.NoError(t, err, tc.name)
+		settings, err := s.GetMCPSettings(ctx, "default")
+		require.NoError(t, err, tc.name)
+		require.Equal(t, tc.mode, store.MCPMode(settings), tc.name)
+		require.Equal(t, tc.rows, store.MCPCustomizedRows(settings), tc.name)
 	}
 }
 
@@ -102,12 +144,12 @@ func TestPurgingAProjectRemovesItFromTheMCPList(t *testing.T) {
 	t.Parallel()
 	fixture := newStorePostgresFixture(t, `INSERT INTO workspace (resource_id) VALUES ('other');`)
 	ctx, s := fixture.ctx, fixture.store
+	rows := []storepb.MCPSetting_Customized_Row{storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_PROPOSE_CHANGES}
 	// Both workspaces' rows have the key name MCP and list the same ID.
 	for _, workspace := range []string{"default", "other"} {
-		_, err := s.UpsertSetting(ctx, &store.SettingMessage{
-			Name: storepb.SettingName_MCP, Workspace: workspace,
-			Value: store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{workspace, "project-a"}, true),
-		})
+		value := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, []string{workspace, "project-a"}, true)
+		value.Customized = &storepb.MCPSetting_Customized{AllowedRows: rows}
+		_, err := s.UpsertSetting(ctx, &store.SettingMessage{Name: storepb.SettingName_MCP, Workspace: workspace, Value: value})
 		require.NoError(t, err)
 	}
 
@@ -121,7 +163,8 @@ func TestPurgingAProjectRemovesItFromTheMCPList(t *testing.T) {
 	projects, limited := store.MCPAllowedProjects(settings)
 	require.True(t, limited)
 	require.Equal(t, []string{"default"}, projects, "a project that reuses the purged ID starts excluded")
-	require.Equal(t, storepb.MCPSetting_READ_WRITE, store.MCPMode(settings))
+	require.Equal(t, storepb.MCPSetting_CUSTOMIZED, store.MCPMode(settings))
+	require.Equal(t, rows, store.MCPCustomizedRows(settings))
 }
 
 func TestInstancesHoldingDatabaseOutside(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -219,6 +220,7 @@ type formTestWrite struct{}
 
 func (formTestWrite) confirmedProcedure() string { return v1connect.IssueServiceApproveIssueProcedure }
 func (formTestWrite) confirmedResource() string  { return "test" }
+func (formTestWrite) actions() []auth.MCPAction  { return nil }
 func (formTestWrite) confirmedRequest() proto.Message {
 	return &v1pb.ApproveIssueRequest{}
 }

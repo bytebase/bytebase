@@ -59,7 +59,7 @@ func ClassifyMCPCeiling(settings *storepb.MCPSetting, err error) MCPCeilingVerdi
 	switch store.MCPMode(settings) {
 	case storepb.MCPSetting_DISABLED:
 		return MCPCeilingDisabled
-	case storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE:
+	case storepb.MCPSetting_READ_ONLY, storepb.MCPSetting_READ_WRITE, storepb.MCPSetting_CUSTOMIZED:
 		return MCPCeilingServes
 	default:
 		return MCPCeilingUnserved
@@ -148,6 +148,9 @@ var mcpServingClasses = map[storepb.MCPSetting_Capability][]v1pb.MCPMethodClass{
 	storepb.MCPSetting_DISABLED:   {},
 	storepb.MCPSetting_READ_ONLY:  {v1pb.MCPMethodClass_READ},
 	storepb.MCPSetting_READ_WRITE: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
+	// The outer limit only: RefuseMCPRows then holds the request to the rows an
+	// admin picked.
+	storepb.MCPSetting_CUSTOMIZED: {v1pb.MCPMethodClass_READ, v1pb.MCPMethodClass_WRITE},
 }
 
 // MCPServingClasses returns the serving table, for the lint that holds every
@@ -205,6 +208,10 @@ func (r *MCPCeilingRefusal) IsPolicy() bool {
 // so a mode that serves nothing reads as an ordinary per-method denial naming
 // the class — the more useful answer at a per-method door than a
 // workspace-level sentence.
+//
+// Under CUSTOMIZED it leaves a Read only connection to RefuseMCPRows, which the
+// caller must call too: only the rows tell whether the workspace or the
+// connection refuses a write.
 func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, grantScope, procedure string, class v1pb.MCPMethodClass) *MCPCeilingRefusal {
 	verdict := ClassifyMCPCeiling(settings, readErr)
 	switch verdict {
@@ -228,7 +235,7 @@ func RefuseMCPMethodByCeiling(settings *storepb.MCPSetting, readErr error, grant
 				"or perform this action signed in to the Bytebase console instead",
 			procedure, class, mode, describeServedClasses(served), MCPCeilingLocation)}
 	}
-	if MCPGrantIsReadOnly(grantScope) && !slices.Contains(mcpServingClasses[storepb.MCPSetting_READ_ONLY], class) {
+	if mode != storepb.MCPSetting_CUSTOMIZED && MCPGrantIsReadOnly(grantScope) && !slices.Contains(mcpServingClasses[storepb.MCPSetting_READ_ONLY], class) {
 		return &MCPCeilingRefusal{Verdict: verdict, ByGrant: true, Reason: fmt.Sprintf(
 			"%s is a %v method and this MCP connection was approved as Read only. "+
 				"%s, or perform this action signed in to the Bytebase console instead",

@@ -867,6 +867,17 @@ export declare type MCPSetting = Message<"bytebase.v1.MCPSetting"> & {
    * @generated from field: repeated string allowed_projects = 3;
    */
   allowedProjects: string[];
+
+  /**
+   * The capability rows an admin picked for CUSTOMIZED. The list is kept while
+   * another mode is on. Saving CUSTOMIZED for the first time needs a list, which
+   * must hold READ_WORKSPACE, and a list is rejected under another mode.
+   * Actuator info instead returns the rows allowed under every mode, narrowed for
+   * an MCP connection approved as Read only.
+   *
+   * @generated from field: bytebase.v1.MCPSetting.Customized customized = 4;
+   */
+  customized?: MCPSetting_Customized | undefined;
 };
 
 /**
@@ -874,6 +885,218 @@ export declare type MCPSetting = Message<"bytebase.v1.MCPSetting"> & {
  * Use `create(MCPSettingSchema)` to create a new message.
  */
 export declare const MCPSettingSchema: GenMessage<MCPSetting>;
+
+/**
+ * @generated from message bytebase.v1.MCPSetting.Customized
+ */
+export declare type MCPSetting_Customized = Message<"bytebase.v1.MCPSetting.Customized"> & {
+  /**
+   * What is not listed is refused.
+   *
+   * @generated from field: repeated bytebase.v1.MCPSetting.Customized.Row allowed_rows = 1;
+   */
+  allowedRows: MCPSetting_Customized_Row[];
+};
+
+/**
+ * Describes the message bytebase.v1.MCPSetting.Customized.
+ * Use `create(MCPSetting_CustomizedSchema)` to create a new message.
+ */
+export declare const MCPSetting_CustomizedSchema: GenMessage<MCPSetting_Customized>;
+
+/**
+ * Row is one capability row of the MCP access policy. A released value never
+ * changes what it allows.
+ *
+ * @generated from enum bytebase.v1.MCPSetting.Customized.Row
+ */
+export enum MCPSetting_Customized_Row {
+  /**
+   * @generated from enum value: ROW_UNSPECIFIED = 0;
+   */
+  ROW_UNSPECIFIED = 0,
+
+  /**
+   * Read projects, instances and databases. Always in the list.
+   *
+   * @generated from enum value: READ_WORKSPACE = 1;
+   */
+  READ_WORKSPACE = 1,
+
+  /**
+   * Read database schemas.
+   *
+   * @generated from enum value: READ_SCHEMAS = 2;
+   */
+  READ_SCHEMAS = 2,
+
+  /**
+   * Run read-only queries, and read the caller's own query history and the
+   * saved queries they can open.
+   *
+   * @generated from enum value: RUN_READ_ONLY_QUERIES = 3;
+   */
+  RUN_READ_ONLY_QUERIES = 3,
+
+  /**
+   * Read plans, rollouts, issues and access grants.
+   *
+   * @generated from enum value: READ_CHANGES = 4;
+   */
+  READ_CHANGES = 4,
+
+  /**
+   * Read the audit log, and the query history of other people.
+   *
+   * @generated from enum value: READ_AUDIT_LOG = 5;
+   */
+  READ_AUDIT_LOG = 5,
+
+  /**
+   * Read users, accounts, roles, policies and settings.
+   *
+   * @generated from enum value: READ_POLICIES = 6;
+   */
+  READ_POLICIES = 6,
+
+  /**
+   * Run DML and DDL statements.
+   *
+   * @generated from enum value: RUN_DML_DDL = 7;
+   */
+  RUN_DML_DDL = 7,
+
+  /**
+   * Export query results.
+   *
+   * @generated from enum value: EXPORT_QUERY_RESULTS = 8;
+   */
+  EXPORT_QUERY_RESULTS = 8,
+
+  /**
+   * Manage saved queries.
+   *
+   * @generated from enum value: MANAGE_SAVED_QUERIES = 9;
+   */
+  MANAGE_SAVED_QUERIES = 9,
+
+  /**
+   * Propose database changes.
+   *
+   * @generated from enum value: PROPOSE_CHANGES = 10;
+   */
+  PROPOSE_CHANGES = 10,
+
+  /**
+   * Create a rollout, and run, skip and cancel its tasks.
+   *
+   * @generated from enum value: ROLL_OUT_CHANGES = 11;
+   */
+  ROLL_OUT_CHANGES = 11,
+
+  /**
+   * Approve or reject issues.
+   *
+   * @generated from enum value: DECIDE_ISSUES = 12;
+   */
+  DECIDE_ISSUES = 12,
+
+  /**
+   * Request access grants and project roles.
+   *
+   * @generated from enum value: REQUEST_ACCESS = 13;
+   */
+  REQUEST_ACCESS = 13,
+
+  /**
+   * Manage data access.
+   *
+   * @generated from enum value: MANAGE_DATA_ACCESS = 14;
+   */
+  MANAGE_DATA_ACCESS = 14,
+
+  /**
+   * Manage instances.
+   *
+   * @generated from enum value: MANAGE_INSTANCES = 15;
+   */
+  MANAGE_INSTANCES = 15,
+
+  /**
+   * Manage databases and database groups.
+   *
+   * @generated from enum value: MANAGE_DATABASES = 16;
+   */
+  MANAGE_DATABASES = 16,
+
+  /**
+   * Manage projects.
+   *
+   * @generated from enum value: MANAGE_PROJECTS = 17;
+   */
+  MANAGE_PROJECTS = 17,
+
+  /**
+   * Manage service accounts and workload identities.
+   *
+   * @generated from enum value: MANAGE_SERVICE_ACCOUNTS = 18;
+   */
+  MANAGE_SERVICE_ACCOUNTS = 18,
+
+  /**
+   * Manage workspace settings.
+   *
+   * @generated from enum value: MANAGE_WORKSPACE_SETTINGS = 19;
+   */
+  MANAGE_WORKSPACE_SETTINGS = 19,
+
+  /**
+   * Manage connected services.
+   *
+   * @generated from enum value: MANAGE_CONNECTED_SERVICES = 20;
+   */
+  MANAGE_CONNECTED_SERVICES = 20,
+
+  /**
+   * Manage users, groups and role assignments.
+   *
+   * @generated from enum value: MANAGE_USERS = 21;
+   */
+  MANAGE_USERS = 21,
+
+  /**
+   * Create, edit and delete custom roles.
+   *
+   * @generated from enum value: MANAGE_CUSTOM_ROLES = 22;
+   */
+  MANAGE_CUSTOM_ROLES = 22,
+
+  /**
+   * Manage sign-in.
+   *
+   * @generated from enum value: MANAGE_SIGN_IN = 23;
+   */
+  MANAGE_SIGN_IN = 23,
+
+  /**
+   * Manage policies for database changes.
+   *
+   * @generated from enum value: MANAGE_CHANGE_POLICIES = 24;
+   */
+  MANAGE_CHANGE_POLICIES = 24,
+
+  /**
+   * Manage policies for data access.
+   *
+   * @generated from enum value: MANAGE_DATA_POLICIES = 25;
+   */
+  MANAGE_DATA_POLICIES = 25,
+}
+
+/**
+ * Describes the enum bytebase.v1.MCPSetting.Customized.Row.
+ */
+export declare const MCPSetting_Customized_RowSchema: GenEnum<MCPSetting_Customized_Row>;
 
 /**
  * Capability is the ceiling: a session runs at this level or lower.
@@ -912,6 +1135,14 @@ export enum MCPSetting_Capability {
    * @generated from enum value: READ_WRITE = 4;
    */
   READ_WRITE = 4,
+
+  /**
+   * MCP may use the capability rows in customized, and never more than
+   * READ_WRITE allows.
+   *
+   * @generated from enum value: CUSTOMIZED = 6;
+   */
+  CUSTOMIZED = 6,
 }
 
 /**

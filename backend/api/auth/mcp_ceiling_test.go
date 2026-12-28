@@ -30,6 +30,8 @@ func TestClassifyMCPCeiling(t *testing.T) {
 		{"read-write serves", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE}, nil, MCPCeilingServes, false},
 		{"read-only serves", &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_ONLY}, nil, MCPCeilingServes, false},
 		{"disabled", &storepb.MCPSetting{Capability: storepb.MCPSetting_DISABLED}, nil, MCPCeilingDisabled, true},
+		{"customized serves", customized(storepb.MCPSetting_Customized_READ_WORKSPACE), nil, MCPCeilingServes, false},
+		{"customized with no list", customized(), nil, MCPCeilingUnserved, true},
 		{"unspecified", &storepb.MCPSetting{Capability: storepb.MCPSetting_CAPABILITY_UNSPECIFIED}, nil, MCPCeilingUnserved, true},
 		{"the reserved number", &storepb.MCPSetting{Capability: storepb.MCPSetting_Capability(2)}, nil, MCPCeilingUnserved, true},
 		{"a value from a newer build", &storepb.MCPSetting{Capability: storepb.MCPSetting_Capability(99)}, nil, MCPCeilingUnserved, true},
@@ -126,6 +128,8 @@ func TestRefuseMCPMethodByCeiling(t *testing.T) {
 		{"a read-only workspace refuses a read-write grant's write", ceiling(storepb.MCPSetting_READ_ONLY), nil, MCPScopeReadWrite, v1pb.MCPMethodClass_WRITE, "this workspace's MCP capability ceiling is READ_ONLY", true, false},
 		{"a disabled workspace refuses a read-only grant's read", ceiling(storepb.MCPSetting_DISABLED), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, "ceiling is DISABLED, which serves no method", true, false},
 		{"a read-only grant does not make an unserved value served", ceiling(99), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true, false},
+		{"customized serves a write", customized(storepb.MCPSetting_Customized_READ_WORKSPACE), nil, "", v1pb.MCPMethodClass_WRITE, "", false, false},
+		{"customized with no list serves no read", customized(), nil, "", v1pb.MCPMethodClass_READ, MCPCeilingUnserved.Refusal(), true, false},
 		{"a read-only workspace is named before a read-only grant", ceiling(storepb.MCPSetting_READ_ONLY), nil, MCPScopeReadOnly, v1pb.MCPMethodClass_WRITE, "this workspace's MCP capability ceiling is READ_ONLY", true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -145,6 +149,103 @@ func TestRefuseMCPMethodByCeiling(t *testing.T) {
 				require.Contains(t, got.Reason, "Bytebase console")
 				require.NotContains(t, got.Reason, "workspace admin")
 			} else {
+				require.Contains(t, got.Reason, MCPCeilingLocation)
+			}
+		})
+	}
+}
+
+func customized(rows ...MCPRow) *storepb.MCPSetting {
+	return &storepb.MCPSetting{Capability: storepb.MCPSetting_CUSTOMIZED, Customized: &storepb.MCPSetting_Customized{AllowedRows: rows}}
+}
+
+func TestMCPAllowedRows(t *testing.T) {
+	t.Parallel()
+	const (
+		workspace = storepb.MCPSetting_Customized_READ_WORKSPACE
+		schemas   = storepb.MCPSetting_Customized_READ_SCHEMAS
+		propose   = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+		signIn    = storepb.MCPSetting_Customized_MANAGE_SIGN_IN
+	)
+	reads := []MCPRow{
+		workspace, schemas, storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES,
+		storepb.MCPSetting_Customized_READ_CHANGES, storepb.MCPSetting_Customized_READ_AUDIT_LOG, storepb.MCPSetting_Customized_READ_POLICIES,
+	}
+	var every []MCPRow
+	for number := range storepb.MCPSetting_Customized_Row_name {
+		if number != 0 {
+			every = append(every, MCPRow(number))
+		}
+	}
+	require.Len(t, every, 25)
+	mode := func(capability storepb.MCPSetting_Capability) *storepb.MCPSetting {
+		return &storepb.MCPSetting{Capability: capability, Customized: customized(workspace, signIn).Customized}
+	}
+	for _, tc := range []struct {
+		name     string
+		settings *storepb.MCPSetting
+		scope    string
+		want     []MCPRow
+	}{
+		{"Disabled", mode(storepb.MCPSetting_DISABLED), "", nil},
+		{"Read-only", mode(storepb.MCPSetting_READ_ONLY), "", reads},
+		{"Read-only, connected for writes", mode(storepb.MCPSetting_READ_ONLY), MCPScopeReadWrite, reads},
+		{"Read-write", mode(storepb.MCPSetting_READ_WRITE), "", every},
+		{"Read-write, connected Read only", mode(storepb.MCPSetting_READ_WRITE), MCPScopeReadOnly, reads},
+		{"Customized", customized(workspace, schemas, propose), MCPScopeReadWrite, []MCPRow{workspace, schemas, propose}},
+		{"Customized, connected Read only", customized(workspace, schemas, propose), MCPScopeReadOnly, []MCPRow{workspace, schemas}},
+		{"Customized with a row from a newer build", customized(workspace, 999), "", []MCPRow{workspace}},
+		{"a mode from a newer build", mode(99), "", nil},
+		{"nothing resolved", nil, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.ElementsMatch(t, tc.want, MCPAllowedRows(tc.settings, tc.scope))
+		})
+	}
+}
+
+// TestRefuseMCPRows pins who a refusal sends the user to. A row the workspace
+// turned off is the admin's to turn on, whatever the connection was approved as.
+func TestRefuseMCPRows(t *testing.T) {
+	t.Parallel()
+	const (
+		procedure = "/bytebase.v1.PlanService/CreatePlan"
+		workspace = storepb.MCPSetting_Customized_READ_WORKSPACE
+		schemas   = storepb.MCPSetting_Customized_READ_SCHEMAS
+		propose   = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+	)
+	for _, tc := range []struct {
+		name     string
+		settings *storepb.MCPSetting
+		scope    string
+		uses     []MCPRow
+		// off is the row the refusal names, or empty when nothing is refused.
+		off     string
+		byGrant bool
+	}{
+		{"every row is on", customized(workspace, schemas, propose), "", []MCPRow{propose, schemas}, "", false},
+		{"one of two rows is off", customized(workspace, propose), "", []MCPRow{propose, schemas}, "Read database schemas", false},
+		{"the connection may only read", customized(workspace, propose), MCPScopeReadOnly, []MCPRow{propose}, "Propose database changes", true},
+		{"off, and the connection may only read", customized(workspace), MCPScopeReadOnly, []MCPRow{propose}, "Propose database changes", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := RefuseMCPRows(tc.settings, tc.scope, procedure, tc.uses...)
+			if tc.off == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			require.True(t, got.IsPolicy())
+			require.Contains(t, got.Reason, procedure)
+			require.Contains(t, got.Reason, `"`+tc.off+`"`)
+			require.Equal(t, tc.byGrant, got.ByGrant)
+			if tc.byGrant {
+				require.Contains(t, got.Reason, MCPGrantReadOnlyWayOut)
+				require.NotContains(t, got.Reason, "workspace admin")
+			} else {
+				require.Contains(t, got.Reason, "Ask a workspace admin")
 				require.Contains(t, got.Reason, MCPCeilingLocation)
 			}
 		})

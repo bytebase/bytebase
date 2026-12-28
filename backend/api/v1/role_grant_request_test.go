@@ -286,7 +286,7 @@ func newMCPRoleRequests(t *testing.T, rules ...*storepb.WorkspaceApprovalSetting
 		UPDATE project SET setting = '{"allowRequestRole": true}' WHERE resource_id = 'project-a';`)
 	require.NoError(t, err)
 	r := &mcpRoleRequests{
-		ctx:    context.WithValue(console, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
+		ctx:    overMCP(console),
 		stores: stores, service: service,
 	}
 	_, err = stores.UpsertSetting(console, &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
