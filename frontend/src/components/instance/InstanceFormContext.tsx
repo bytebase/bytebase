@@ -588,6 +588,7 @@ export function InstanceFormProvider({
             : "instances/connection-test",
           engine: basicInfo.engine,
           vendor: basicInfo.vendor,
+          activation: basicInfo.activation,
         });
         const dataSourceCreate = extractDataSourceFromEdit(
           inst.engine,

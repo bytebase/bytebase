@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, renderHook } from "@testing-library/react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactElement } from "react";
 import { act } from "react";
@@ -11,6 +11,7 @@ import {
   DataSource_AuthenticationType,
   DataSource_AWSCredentialSchema,
   DataSourceExternalSecret_SecretType,
+  DataSourceExternalSecretSchema,
   DataSourceSchema,
   DataSourceType,
   InstanceSchema,
@@ -792,6 +793,40 @@ describe("InstanceFormProvider", () => {
 
     expect(trigger.dataset.resetEvent).toBe("1");
     harness.unmount();
+  });
+
+  test.each([
+    [true, "projects/app"],
+    [false, undefined],
+  ] as const)("preserves activation=%s when testing external secrets under %s", async (activation, parent) => {
+    const externalSecret = create(DataSourceExternalSecretSchema, {
+      secretType: DataSourceExternalSecret_SecretType.AZURE_KEY_VAULT,
+    });
+    const { result, unmount } = renderHook(useInstanceFormContext, {
+      wrapper: ({ children }) => (
+        <InstanceFormProvider parent={parent}>{children}</InstanceFormProvider>
+      ),
+    });
+    try {
+      act(() => result.current.setBasicInfo(info => ({ ...info, activation, title: "" })));
+      await act(async () => {
+        await result.current.testConnection(
+          { ...result.current.adminDataSource, externalSecret },
+          true
+        );
+      });
+      expect(mocks.createInstance).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          name: parent ? `${parent}/instances/connection-test` : "instances/connection-test",
+          activation,
+          dataSources: [expect.objectContaining({ externalSecret })],
+        }),
+        true,
+        parent ? { parent } : undefined
+      );
+    } finally {
+      unmount();
+    }
   });
 
   test.each([

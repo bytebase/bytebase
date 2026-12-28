@@ -62,12 +62,14 @@ describe("instanceConnectionHelp", () => {
   });
 
   test.each([
+    "-----BEGIN PRIVATE KEY-----\nprivate value",
+    "-----BEGIN CERTIFICATE-----\nprivate value\n-----END CERT",
     '{"password":"private value","access_token":"private token"}',
     '{"credentials":{"key":"private value"',
     String.raw`{\"password\":\"private value\"}`,
     '"password":"private value"',
     'password="escaped \\"private value"',
-  ])("does not expose structured or quoted credentials: %s", (config) => {
+  ])("does not expose sensitive driver diagnostics: %s", (config) => {
     const failureMessage = "Driver rejected config: " + config;
     const prompt = buildInstanceConnectionHelpPrompt({
       engine: "PostgreSQL",

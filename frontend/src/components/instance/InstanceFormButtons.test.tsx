@@ -330,6 +330,35 @@ describe("InstanceFormButtons", () => {
     }
   });
 
+  test.each(["pending", "completed"])("invalidates a %s connection check when activation changes", async (phase) => {
+    let finish!: () => void;
+    const testConnection = vi.fn(() => new Promise(resolve => {
+      finish = () => resolve({ success: true, message: "" });
+    }));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const render = (activation: boolean, title = "Production") => {
+      const basicInfo = create(InstanceSchema, { engine: Engine.POSTGRES, title, activation });
+      mocks.context = { ...mocks.context, basicInfo, testConnection };
+      root.render(<InstanceFormButtons />);
+    };
+    try {
+      await act(async () => render(true));
+      await act(async () => within(container).getByText("instance.test-connection").click());
+      if (phase === "completed") {
+        await act(async () => finish());
+        await act(async () => render(true, "Renamed"));
+        expect(within(container).getByRole("status")).toHaveTextContent("instance.successfully-connected-instance");
+      }
+      await act(async () => render(false, "Renamed"));
+      if (phase === "pending") await act(async () => finish());
+      expect(within(container).queryByRole("status")).toBeNull();
+      expect(testConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   test("does not offer a write when Bytebase denies the validation request", async () => {
     const testConnection = vi.fn().mockResolvedValue({
       success: false, isConnectionFailure: false, message: "permission denied",

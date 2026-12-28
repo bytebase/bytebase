@@ -187,6 +187,7 @@ export function InstanceFormButtons({
     editingDataSource,
     basicInfo.engine,
     basicInfo.vendor,
+    basicInfo.activation,
     parent,
     hasInvalidSecretInputs,
   ]);

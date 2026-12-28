@@ -278,8 +278,13 @@ function CreateInstanceFormInner({
     setActiveInfoSection(section);
   }, []);
 
+  const sampleActionDisabled =
+    isPreparingSampleProjectInstance ||
+    neonBusy ||
+    state.isRequesting ||
+    state.isTestingConnection;
   const handlePrepareSampleProjectInstance = useCallback(async () => {
-    if (!parent || isPreparingSampleProjectInstance || state.isRequesting) {
+    if (!parent || sampleActionDisabled) {
       return;
     }
     behaviorAnalytics.captureMetric(
@@ -303,12 +308,11 @@ function CreateInstanceFormInner({
       setState((prev) => ({ ...prev, isRequesting: false }));
     }
   }, [
-    isPreparingSampleProjectInstance,
     onCreated,
     parent,
     prepareSampleProjectInstance,
+    sampleActionDisabled,
     setState,
-    state.isRequesting,
     t,
   ]);
 
@@ -343,11 +347,7 @@ function CreateInstanceFormInner({
                       appearance="outline"
                       size="sm"
                       className="h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere"
-                      disabled={
-                        isPreparingSampleProjectInstance ||
-                        neonBusy ||
-                        state.isRequesting
-                      }
+                      disabled={sampleActionDisabled}
                       onClick={handlePrepareSampleProjectInstance}
                     >
                       {isPreparingSampleProjectInstance
