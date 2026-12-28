@@ -91,7 +91,7 @@ export function SwitchField({
             <label
               id={descriptionId}
               htmlFor={id}
-              className={compact ? "block text-xs" : undefined}
+              className={compact ? "mt-1 block text-xs" : undefined}
             >
               {description}
             </label>
