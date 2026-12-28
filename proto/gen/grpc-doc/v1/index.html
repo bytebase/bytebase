@@ -17834,7 +17834,10 @@ Format: idps/{identity_provider} </p></td>
                   <td>update_mask</td>
                   <td><a href="#google.protobuf.FieldMask">google.protobuf.FieldMask</a></td>
                   <td></td>
-                  <td><p>The list of fields to update. </p></td>
+                  <td><p>The list of fields to update.
+Supported fields: title, domain, config
+`config` replaces the whole config. A secret left out of it keeps its saved
+value, but is required when the address or TLS settings it is used with change. </p></td>
                 </tr>
               
                 <tr>

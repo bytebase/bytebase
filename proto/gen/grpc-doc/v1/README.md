@@ -6209,7 +6209,7 @@ OIDCIdentityProviderConfig is the structure for OIDC identity provider config.
 | identity_provider | [IdentityProvider](#bytebase-v1-IdentityProvider) |  | The identity provider to update.
 
 The identity provider&#39;s `name` field is used to identify the identity provider to update. Format: idps/{identity_provider} |
-| update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | The list of fields to update. |
+| update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | The list of fields to update. Supported fields: title, domain, config `config` replaces the whole config. A secret left out of it keeps its saved value, but is required when the address or TLS settings it is used with change. |
 | allow_missing | [bool](#bool) |  | If set to true, and the identity provider is not found, a new identity provider will be created. In this situation, `update_mask` is ignored. |
 
 

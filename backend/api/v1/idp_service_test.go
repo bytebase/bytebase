@@ -121,6 +121,17 @@ func TestSelfHostedSSOPlanChanges(t *testing.T) {
 	renamed, err := service.UpdateIdentityProvider(ctx, update)
 	require.NoError(t, err)
 	require.Equal(t, "google.com", renamed.Domain)
+	for _, path := range []string{"config.oauth2_config.token_url", "type", "nonsense"} {
+		_, err = service.UpdateIdentityProvider(ctx, &v1pb.UpdateIdentityProviderRequest{
+			IdentityProvider: &v1pb.IdentityProvider{Name: created.Name, Title: "Renamed"},
+			UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"title", path}},
+		})
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), path)
+		require.ErrorContains(t, err, path)
+		unchanged, err := service.GetIdentityProvider(ctx, &v1pb.GetIdentityProviderRequest{Name: created.Name})
+		require.NoError(t, err)
+		require.Equal(t, "Google", unchanged.Title, path)
+	}
 	update.UpdateMask.Paths = []string{"domain"}
 	_, err = service.UpdateIdentityProvider(ctx, update)
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))

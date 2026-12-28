@@ -178,7 +178,9 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 			}
 			domain = req.IdentityProvider.Domain
 			patch.Domain = &domain
+		case "config":
 		default:
+			return nil, connect.Errorf(connect.CodeInvalidArgument, `unsupported update_mask "%s", use title, domain or config`, path)
 		}
 	}
 	if err := s.checkFeatureAvailable(ctx, identityProviderMessage.Type, domain); err != nil {

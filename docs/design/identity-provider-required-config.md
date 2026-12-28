@@ -1,6 +1,6 @@
 # Identity providers: refuse a request that lacks a required part
 
-Status: implemented · 2026-12-25 · BYT-10850, and BYT-10853 for D8
+Status: implemented · 2026-12-25 · BYT-10850, and BYT-10853 for D8 and D9
 
 An identity provider request carries its settings in nested messages: a config for its type (OAuth2,
 OIDC or LDAP), and inside it a field mapping that says which provider field holds the user's email,
@@ -85,6 +85,11 @@ as the server uses them, so leaving out the LDAP port is the same as naming the 
 
 The SMTP password follows the same rule in `fillStoredSMTPPassword`.
 
+**D9 · An update saves every field it names, or none.** The server saves `title`, `domain` and `config`,
+and `config` is replaced whole. An update that names anything else, a field inside `config` included,
+is refused with `INVALID_ARGUMENT`, which names the path. A skipped path would be reported as saved,
+and D8 would not see the change.
+
 ## What the server answers
 
 The first table covers a request that would be accepted today, apart from the part it lacks. It holds
@@ -122,7 +127,8 @@ config that cannot be decoded must include the secret (D7).
 ## Compatibility
 
 D8 refuses requests that work today: a test or an update that changes where the secret goes and leaves
-the secret out. Every other refused request already failed, with a less useful error.
+the secret out. D9 refuses an update that names a field the server cannot save next to one it can; it
+used to save only the second. Every other refused request already failed, with a less useful error.
 
 ## Scope
 

@@ -829,9 +829,14 @@ func TestAdministerWorkspaceWarnsAboutSettings(t *testing.T) {
 	})
 
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-	res := w.administer(t, user, "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "mail", "LDAP", "config"))
-	require.Contains(t, resultToolError(t, res).Message, "bind_password is required")
-	require.Zero(t, user.asked.Load(), "a refused change is not worth asking about")
+	for mask, reason := range map[string]string{
+		"config":                        "bind_password is required",
+		"title,config.ldap_config.host": `unsupported update_mask "config.ldap_config.host"`,
+	} {
+		res := w.administer(t, user, "IdentityProviderService/UpdateIdentityProvider", provider("ldap.new.example.com", "mail", "Directory", mask))
+		require.Contains(t, resultToolError(t, res).Message, reason)
+		require.Zero(t, user.asked.Load(), "a refused change is not worth asking about")
+	}
 
 	// These rules send some or all of a kind of request to an approver.
 	inProd, owner := `resource.environment_id == "prod"`, `request.role == "roles/projectOwner"`

@@ -147,6 +147,9 @@ message UpdateIdentityProviderRequest {
   IdentityProvider identity_provider = 1 [(google.api.field_behavior) = REQUIRED];
 
   // The list of fields to update.
+  // Supported fields: title, domain, config
+  // `config` replaces the whole config. A secret left out of it keeps its saved
+  // value, but is required when the address or TLS settings it is used with change.
   google.protobuf.FieldMask update_mask = 2;
 
   // If set to true, and the identity provider is not found, a new identity provider will be created.

@@ -26080,7 +26080,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.FieldMask'
           title: update_mask
-          description: The list of fields to update.
+          description: |-
+            The list of fields to update.
+             Supported fields: title, domain, config
+             `config` replaces the whole config. A secret left out of it keeps its saved
+             value, but is required when the address or TLS settings it is used with change.
         allowMissing:
           type: boolean
           title: allow_missing

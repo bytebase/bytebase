@@ -396,6 +396,9 @@ type UpdateIdentityProviderRequest struct {
 	// Format: idps/{identity_provider}
 	IdentityProvider *IdentityProvider `protobuf:"bytes,1,opt,name=identity_provider,json=identityProvider,proto3" json:"identity_provider,omitempty"`
 	// The list of fields to update.
+	// Supported fields: title, domain, config
+	// `config` replaces the whole config. A secret left out of it keeps its saved
+	// value, but is required when the address or TLS settings it is used with change.
 	UpdateMask *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	// If set to true, and the identity provider is not found, a new identity provider will be created.
 	// In this situation, `update_mask` is ignored.
