@@ -841,19 +841,19 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	if err != nil {
 		return nil, err
 	}
-	if err := refuseMCPIssueRow(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, issue); err != nil {
-		return nil, err
-	}
-	if issue.Payload.GetDraft() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "draft issue must be submitted before approval actions are allowed")
-	}
-
 	user, ok := GetUserFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
 	if !canRequestIssue(issue.CreatorEmail, user) {
 		return nil, connect.NewError(connect.CodePermissionDenied, "only the issue creator can retry approval finding")
+	}
+	// After the creator check: the refusal tells what kind of issue this is.
+	if err := refuseMCPIssueRow(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, issue); err != nil {
+		return nil, err
+	}
+	if issue.Payload.GetDraft() {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "draft issue must be submitted before approval actions are allowed")
 	}
 
 	approvalFindingCurrent := true

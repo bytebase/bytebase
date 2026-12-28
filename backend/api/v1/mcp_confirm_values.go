@@ -106,9 +106,13 @@ func (b *mcpFormBuilder) approvalRules(ctx context.Context, before, after []*v1p
 		old := same[0]
 		stored[key(rule)] = same[1:]
 		kept = append(kept, old)
-		if !proto.Equal(old.GetTemplate(), rule.GetTemplate()) {
+		if !proto.Equal(old, rule) {
 			touch(rule)
-			b.approvalRule("Changes", rule, fmt.Sprintf("was %q, %s", old.GetTemplate().GetTitle(), approversText(old)))
+			was := fmt.Sprintf("was %q, %s", old.GetTemplate().GetTitle(), approversText(old))
+			if !proto.Equal(old.GetCondition(), rule.GetCondition()) {
+				was += ", when " + mcpConditionText(old.GetCondition())
+			}
+			b.approvalRule("Changes", rule, was)
 		}
 	}
 	for _, rule := range before {

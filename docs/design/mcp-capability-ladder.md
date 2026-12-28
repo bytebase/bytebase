@@ -63,6 +63,7 @@ What follows from it:
 - Rows a mode does not serve are one switch away, muted with a ✕, each in its own group under the
   allowed rows.
 - What no mode serves is one more row, always the last, under its own heading. The same switch shows it.
+  Where every capability is allowed there is no switch, and so neither is that row (D2).
 - Nothing on the section is said twice. The mode name appears in the chip or the selector, so the
   fold line says "this policy"; the audience in the
   "Best for" line; what each row covers, in the docs.
@@ -110,7 +111,8 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 | — | — | *Read-write serves the rows above* | | 191 methods. A change that is hard to undo, gives access or loosens a rule is confirmed in the user's MCP client first |
 | — | floor | Change the MCP access policy, sign in or change a user's password, email or MFA, end your session, leave or delete the workspace, open an Admin mode session, use AI chat, change billing, or, outside the audit log, show a stored secret | | 32 methods, FORBIDDEN or EXCLUDED |
 
-Every row is displayed under every mode — served, or muted with a ✕ — and against every engine a
+A row is displayed under every mode, served or muted with a ✕ (the last one only while something is
+not allowed, D2), and against every engine a
 workspace happens to hold, so **every line on this card must be true on both axes: mode and engine.**
 That covers every row, and equally the card captions and the "Best for"
 lines, which are not rows and were missed the first time the rule was applied. A
@@ -579,8 +581,7 @@ stops here" dividers, plus a red "Never, in any mode:" line under it. Rejected i
 dividers ask the reader to know the modes are nested, put the boundary of the mode in force
 mid-list, and under Read-only name a mode that is not in force. The red line was a third kind of
 "not allowed" beside the — rows; once a group says what the policy does not allow, the line is one
-more such row, and its label is dropped. It holds in every mode, so switching modes in edit state
-shows it staying put.
+more such row, and its label is dropped. It is there in every mode that does not allow everything (D2).
 
 **D15 — Rows merge only within a category, and a row that joins different things leads with
 what they share.** Two rows merge when they are in one category (D16) and an admin would weigh

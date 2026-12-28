@@ -99,16 +99,8 @@ func noLongerAsks() error {
 
 // confirmMCPChange returns the context the write runs under, or the refusal that
 // asks the user about change. stored is the value the request replaces, if any:
-// the handler compares it again under its lock. Nobody is asked about an action
-// whose row is off.
+// the handler compares it again under its lock.
 func confirmMCPChange(ctx context.Context, procedure string, request proto.Message, change *auth.MCPChange, stored proto.Message) (context.Context, error) {
-	actions := change.Actions
-	if covered := auth.MCPFormPreviewActions(ctx); len(covered) > 0 {
-		actions = covered
-	}
-	if err := refuseMCPActions(ctx, procedure, actions); err != nil {
-		return nil, err
-	}
 	change.Digest = mcpChangeDigest(change, request, stored)
 	confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx)
 	if !ok || confirmed.Procedure != procedure || confirmed.Unasked {

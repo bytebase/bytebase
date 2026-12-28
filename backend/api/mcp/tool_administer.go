@@ -184,13 +184,13 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	if err != nil {
 		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
 	}
-	// The diff sends rules for requests to the general form, which has another row.
-	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
-		return refused, nil, nil
-	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the approval rules as they are stored.\nApproval rules: " + link
 		return textResult(text), &AdministerWorkspaceOutput{OperationID: input.OperationID, Message: text, Link: link}, nil
+	}
+	// The diff sends rules for requests to the general form, which has another row.
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
+		return refused, nil, nil
 	}
 	openIssues, more, err := s.issuesAwaitingApproval(ctx)
 	if err != nil {

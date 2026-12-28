@@ -732,7 +732,7 @@ func TestRemovingAnEnvironment(t *testing.T) {
 
 func TestMCPConfirmationOfASettingThatIsReplacedWhole(t *testing.T) {
 	t.Parallel()
-	callerCtx := settingCallerContext("admin@example.com", true)
+	callerCtx := overMCP(settingCallerContext("admin@example.com", true))
 	for name, tc := range map[string]struct {
 		request       *v1pb.UpdateSettingRequest
 		before, since proto.Message

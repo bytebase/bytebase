@@ -49,16 +49,18 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
 		}
-		// The workflow answers for a missing issue.
-		if issue != nil {
-			if action == review.ActionRequest {
-				err = refuseMCPIssueRow(ctx, v1connect.IssueServiceRequestIssueProcedure, issue)
-			} else {
-				err = refuseUnsupportedMCPIssueType(ctx, issue.Type)
-			}
-			if err != nil {
-				return nil, err
-			}
+		// The workflow answers for a missing issue, and for one that is not the
+		// caller's to request: the row's refusal tells what kind of issue it is.
+		switch {
+		case issue == nil:
+		case action != review.ActionRequest:
+			err = refuseUnsupportedMCPIssueType(ctx, issue.Type)
+		case canRequestIssue(issue.CreatorEmail, user):
+			err = refuseMCPIssueRow(ctx, v1connect.IssueServiceRequestIssueProcedure, issue)
+		default:
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	result, err := s.reviewWorkflow.ReviewIssue(ctx, review.IssueInput{

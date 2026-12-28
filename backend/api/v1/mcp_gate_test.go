@@ -888,6 +888,27 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 		})
 	}
 
+	invalidRule := rule(v1pb.WorkspaceApprovalSetting_Rule_REQUEST_ACCESS)
+	invalidRule.GetSetting().GetValue().GetWorkspaceApproval().GetRules()[0].Condition.Expression = "not a condition"
+	unknownRole := proto.CloneOf(members)
+	unknownRole.Policy.Bindings[0].Role = "roles/doesNotExist"
+	for _, tc := range []struct {
+		name, procedure string
+		request         proto.Message
+		uses, other     auth.MCPRow
+	}{
+		{"an approval rule the save would refuse", v1connect.SettingServiceUpdateSettingProcedure, invalidRule, dataRules, changeRules},
+		{"a project role that does not exist", v1connect.ProjectServiceSetIamPolicyProcedure, unknownRole, users, accounts},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := confirm.confirm(withRows(tc.other), tc.procedure, tc.request)
+			refusedFor(t, err, tc.uses)
+			_, err = confirm.confirm(withRows(tc.uses), tc.procedure, tc.request)
+			require.Error(t, err)
+			require.False(t, streamed, "with the row on, the contents are refused: %v", err)
+		})
+	}
+
 	t.Run("approval rules that stay the same need either row", func(t *testing.T) {
 		same := &v1pb.UpdateSettingRequest{Setting: &v1pb.Setting{Name: "settings/WORKSPACE_APPROVAL", Value: &v1pb.SettingValue{
 			Value: &v1pb.SettingValue_WorkspaceApproval{WorkspaceApproval: &v1pb.WorkspaceApprovalSetting{}},
@@ -897,6 +918,24 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 			require.Equal(t, []auth.MCPAction{action}, changeToConfirm(t, err).Actions, auth.MCPRowLabel(row))
 			require.False(t, streamed, "nothing was refused")
 		}
+	})
+
+	t.Run("an approval rule whose condition is renamed", func(t *testing.T) {
+		stored := &storepb.WorkspaceApprovalSetting{Rules: []*storepb.WorkspaceApprovalSetting_Rule{{
+			Source: storepb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE, Condition: &expr.Expr{Expression: "true", Title: "Before"},
+			Template: &storepb.ApprovalTemplate{Title: "Owner", Flow: &storepb.ApprovalFlow{Roles: []string{"roles/projectOwner"}}},
+		}}}
+		_, err := stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_APPROVAL, Workspace: "default", Value: stored})
+		require.NoError(t, err)
+		renamed := rule(v1pb.WorkspaceApprovalSetting_Rule_CHANGE_DATABASE)
+		renamed.GetSetting().GetValue().GetWorkspaceApproval().GetRules()[0].Condition.Title = "After"
+
+		_, err = confirm.confirm(withRows(dataRules), v1connect.SettingServiceUpdateSettingProcedure, renamed)
+		refusedFor(t, err, changeRules)
+		_, err = confirm.confirm(withRows(changeRules), v1connect.SettingServiceUpdateSettingProcedure, renamed)
+		facts := fmt.Sprint(changeToConfirm(t, err).Facts)
+		require.Contains(t, facts, "After")
+		require.Contains(t, facts, "Before")
 	})
 
 	issues := newIssueServiceForTest(t, stores)
@@ -951,19 +990,25 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 			_, err = issues.RetryIssueApproval(withRows(tc.uses), request)
 			require.NoError(t, err, "nothing is left to check again")
 
-			// The row comes before every other reason to refuse.
-			for name, change := range map[string]func(*store.IssueMessage){
-				"a draft":              func(issue *store.IssueMessage) { issue.Payload.Draft = true },
-				"another user's issue": func(issue *store.IssueMessage) { issue.CreatorEmail = "other@example.com" },
-			} {
+			create := func(change func(*store.IssueMessage)) string {
 				unready := *tc.issue
 				unready.Payload = proto.CloneOf(tc.issue.Payload)
 				change(&unready)
 				created, err := stores.CreateIssue(context.Background(), &unready)
-				require.NoError(t, err, name)
-				_, err = issues.RetryIssueApproval(withRows(tc.other), &v1pb.RetryIssueApprovalRequest{Name: common.FormatIssue("hr", int64(created.UID))})
-				refusedFor(t, err, tc.uses)
+				require.NoError(t, err)
+				return common.FormatIssue("hr", int64(created.UID))
 			}
+			draft := create(func(issue *store.IssueMessage) { issue.Payload.Draft = true })
+			_, err = issues.RetryIssueApproval(withRows(tc.other), &v1pb.RetryIssueApprovalRequest{Name: draft})
+			refusedFor(t, err, tc.uses)
+
+			// Only the creator may act on the issue, and the row would tell anyone else its type.
+			others := create(func(issue *store.IssueMessage) { issue.CreatorEmail = "other@example.com" })
+			_, err = issues.RetryIssueApproval(withRows(tc.other), &v1pb.RetryIssueApprovalRequest{Name: others})
+			require.ErrorContains(t, err, "only the issue creator")
+			_, err = issues.RequestIssue(withRows(tc.other), &v1pb.RequestIssueRequest{Name: others})
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), auth.MCPRowLabel(tc.uses))
 		})
 	}
 

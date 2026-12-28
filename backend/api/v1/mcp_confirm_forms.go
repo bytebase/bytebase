@@ -232,6 +232,9 @@ func (f *mcpForms) describe(ctx context.Context, procedure string, request proto
 	if len(b.change.Actions) == 0 {
 		return nil, nil, nil
 	}
+	if err := refuseMCPFormRows(ctx, procedure, b.change.Actions); err != nil {
+		return nil, nil, err
+	}
 	if err := f.checkSave(ctx, procedure, request); err != nil {
 		return nil, nil, err
 	}
@@ -242,6 +245,16 @@ func (f *mcpForms) describe(ctx context.Context, procedure string, request proto
 		return nil, nil, err
 	}
 	return b.change, b.stored, nil
+}
+
+// refuseMCPFormRows refuses a change that uses a row that is off, before its
+// contents are checked or anyone is asked. A tool that previews its own form
+// names the actions that form covers.
+func refuseMCPFormRows(ctx context.Context, procedure string, actions []auth.MCPAction) error {
+	if covered := auth.MCPFormPreviewActions(ctx); len(covered) > 0 {
+		actions = covered
+	}
+	return refuseMCPActions(ctx, procedure, actions)
 }
 
 // mcpAsksWithGeneralForm reports whether an unconfirmed request to procedure is
@@ -302,6 +315,9 @@ func init() {
 		}),
 		v1connect.ProjectServiceSetIamPolicyProcedure: formOf(func(ctx context.Context, b *mcpFormBuilder, r *v1pb.SetIamPolicyRequest) error {
 			b.kinds = mcpRequestKinds{all: []mcpRequestKind{manageUsers}}
+			if err := refuseMCPFormRows(ctx, v1connect.ProjectServiceSetIamPolicyProcedure, b.kinds.actions()); err != nil {
+				return err
+			}
 			b.title("Save", "Change who holds which role in %s", resourceText("project", r.GetResource()))
 			stored, err := fetchStored(ctx, b.projects.GetIamPolicy, &v1pb.GetIamPolicyRequest{Resource: r.GetResource()})
 			if err != nil {

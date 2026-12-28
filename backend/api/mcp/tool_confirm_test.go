@@ -587,6 +587,14 @@ func TestApprovalRulesNameTheRowOfTheRulesThatChange(t *testing.T) {
 	res = w.administer(t, nil, operation, body)
 	require.True(t, res.IsError)
 	require.Contains(t, resultText(t, res), auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES))
+
+	// A save that changes no rule needs no particular row, with a form or without.
+	w.allow(t, append(read, storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES)...)
+	for _, user := range []*asker{nil, {}} {
+		res = w.administer(t, user, operation, approvalBody(t))
+		require.False(t, res.IsError, resultText(t, res))
+		require.Contains(t, resultText(t, res), "Nothing to change")
+	}
 }
 
 func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
