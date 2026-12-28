@@ -4267,6 +4267,7 @@
             "text": "Văn bản",
             "text-tip": "Màu chữ chính, các thành phần điều khiển và nền của nút chính."
           },
+          "colors-and-preview": "Màu sắc và bản xem trước",
           "custom": "Tùy chỉnh",
           "description": "Chọn một giao diện có sẵn hoặc tự định nghĩa giao diện cho SQL Editor của không gian làm việc.",
           "editor-theme": "Cú pháp trình soạn thảo",

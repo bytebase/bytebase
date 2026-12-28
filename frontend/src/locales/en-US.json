@@ -4267,6 +4267,7 @@
             "text": "Text",
             "text-tip": "Primary text, controls, and primary button backgrounds."
           },
+          "colors-and-preview": "Colors and preview",
           "custom": "Custom",
           "description": "Choose a built-in theme or define a custom one for the workspace SQL Editor.",
           "editor-theme": "Editor syntax",

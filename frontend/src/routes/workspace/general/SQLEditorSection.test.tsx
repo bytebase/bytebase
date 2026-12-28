@@ -1,5 +1,5 @@
 import { within } from "@testing-library/react";
-import { act, createRef, type ReactElement, type ReactNode } from "react";
+import { act, createRef, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -55,16 +55,9 @@ vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
-vi.mock("@/utils", () => ({
+vi.mock("@/utils", async () => ({
+  ...(await import("@/utils/css")),
   hasWorkspacePermissionV2: mocks.hasWorkspacePermissionV2,
-  hexToColor: (hex: string) => {
-    const value = hex.replace(/^#/, "");
-    return {
-      red: Number.parseInt(value.slice(0, 2), 16) / 255,
-      green: Number.parseInt(value.slice(2, 4), 16) / 255,
-      blue: Number.parseInt(value.slice(4, 6), 16) / 255,
-    };
-  },
 }));
 
 vi.mock("@/hooks/useAppState", () => ({
@@ -90,13 +83,13 @@ vi.mock("@/components/monaco/MonacoEditor", () => ({
 vi.mock("@/components/monaco/editorThemes", () => ({
   BUILTIN_EDITOR_THEMES: [{ id: "vs", label: "Light", type: "light" }],
   getAvailableEditorThemes: vi.fn(async () => [
-    { id: "vs", label: "Light", type: "light" },
-    { id: "vs-dark", label: "Dark", type: "dark" },
+    { id: "Visual Studio Light", label: "Light", type: "light" },
+    { id: "Visual Studio Dark", label: "Dark", type: "dark" },
   ]),
 }));
 
-// ThemePreview now embeds the real result grid (SQLResultViewProvider +
-// VirtualDataTable / VirtualDataBlock). Those transitively pull in the SQL
+// ThemePreview embeds the real result grid (SQLResultViewProvider +
+// VirtualDataTable). Those transitively pull in the SQL
 // Editor store chain (src/stores/sqlEditor/editor.ts), which reads
 // useAppStore.getState() at module-eval time — colliding with this file's
 // hoisted app-store mock. Stub them like MonacoEditor: render-only shells with
@@ -109,43 +102,11 @@ vi.mock("@/modules/sql-editor/components/ResultView/context", () => ({
 vi.mock("@/modules/sql-editor/components/ResultView/VirtualDataTable", () => ({
   VirtualDataTable: () => <div data-testid="virtual-data-table" />,
 }));
-vi.mock("@/modules/sql-editor/components/ResultView/VirtualDataBlock", () => ({
-  VirtualDataBlock: () => <div data-testid="virtual-data-block" />,
-}));
 
 vi.mock("@/components/PermissionGuard", () => ({
   PermissionGuard: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
-}));
-
-vi.mock("@/components/ui/select", () => ({
-  Select: ({
-    children,
-    disabled,
-    onValueChange,
-    value,
-  }: {
-    children: ReactNode;
-    disabled?: boolean;
-    onValueChange?: (value: string) => void;
-    value?: string;
-  }) => (
-    <select
-      data-testid="theme-select"
-      disabled={disabled}
-      onChange={(event) => onValueChange?.(event.target.value)}
-      value={value}
-    >
-      {children}
-    </select>
-  ),
-  SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
-  SelectItem: ({ children, value }: { children: ReactNode; value: string }) => (
-    <option value={value}>{children}</option>
-  ),
-  SelectTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-  SelectValue: () => null,
 }));
 
 // The theme preview/editor import SQLEditorThemeScope etc.; render them as-is.
@@ -169,6 +130,8 @@ vi.mock("@/stores", () => ({
   DEFAULT_MAX_RESULT_SIZE_IN_MB: 100,
 }));
 
+import { PRESET_BY_ID } from "@/modules/sql-editor/components/theme/presets";
+import { hexToColor } from "@/utils/css";
 import { SQLEditorSection } from "./SQLEditorSection";
 import type { SectionHandle } from "./useSettingSection";
 
@@ -203,16 +166,17 @@ afterEach(() => {
   container.remove();
 });
 
-function selectTheme(value: string) {
-  const select = container.querySelector<HTMLSelectElement>(
-    '[data-testid="theme-select"]'
-  );
-  expect(select).toBeTruthy();
-  act(() => {
-    select!.value = value;
-    select!.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-}
+const CUSTOM = "settings.general.workspace.sql-editor-theme.custom";
+const COLORS_AND_PREVIEW =
+  "settings.general.workspace.sql-editor-theme.colors-and-preview";
+
+const themeCard = (name: string) =>
+  within(container).getByRole("radio", { name });
+
+const detailsButton = (name: string) =>
+  within(container).getByRole("button", { name });
+
+const click = (element: HTMLElement) => act(() => element.click());
 
 describe("SQLEditorSection theme", () => {
   test("selecting a preset sets dirty and saves the theme id, clearing custom", async () => {
@@ -223,7 +187,7 @@ describe("SQLEditorSection theme", () => {
 
     expect(ref.current?.isDirty()).toBe(false);
 
-    selectTheme("dark");
+    click(themeCard("Default Dark"));
 
     expect(ref.current?.isDirty()).toBe(true);
 
@@ -251,7 +215,7 @@ describe("SQLEditorSection theme", () => {
       <SQLEditorSection ref={ref} title="SQL Editor" onDirtyChange={() => {}} />
     );
 
-    selectTheme("dark");
+    click(themeCard("Default Dark"));
 
     await act(async () => {
       await ref.current?.update();
@@ -266,7 +230,7 @@ describe("SQLEditorSection theme", () => {
       <SQLEditorSection ref={ref} title="SQL Editor" onDirtyChange={() => {}} />
     );
 
-    selectTheme("__custom__");
+    click(themeCard(CUSTOM));
 
     expect(ref.current?.isDirty()).toBe(true);
 
@@ -321,7 +285,7 @@ describe("SQLEditorSection theme", () => {
       <SQLEditorSection ref={ref} title="SQL Editor" onDirtyChange={() => {}} />
     );
 
-    selectTheme("dark");
+    click(themeCard("Default Dark"));
     expect(ref.current?.isDirty()).toBe(true);
 
     act(() => {
@@ -337,9 +301,7 @@ describe("SQLEditorSection theme", () => {
       <SQLEditorSection ref={ref} title="SQL Editor" onDirtyChange={() => {}} />
     );
 
-    expect(
-      container.querySelector<HTMLSelectElement>('[data-testid="theme-select"]')
-    ).toHaveValue("light");
+    expect(themeCard("Default Light")).toBeChecked();
     // The default selection must not register as a pending change.
     expect(ref.current?.isDirty()).toBe(false);
   });
@@ -353,9 +315,96 @@ describe("SQLEditorSection theme", () => {
       <SQLEditorSection ref={ref} title="SQL Editor" onDirtyChange={() => {}} />
     );
 
-    expect(
-      container.querySelector<HTMLSelectElement>('[data-testid="theme-select"]')
-    ).toBeDisabled();
+    for (const card of within(container).getAllByRole("radio")) {
+      expect(card).toHaveAttribute("aria-disabled", "true");
+    }
+  });
+
+  test("the preview of a built-in theme stays hidden until requested", () => {
+    render(<SQLEditorSection title="SQL Editor" onDirtyChange={() => {}} />);
+    const preview = () => within(container).queryByTestId("monaco-editor");
+
+    click(themeCard("Default Dark"));
+    expect(preview()).toBeNull();
+
+    click(detailsButton("common.preview"));
+    expect(preview()).toBeInTheDocument();
+    click(themeCard("Solarized Dark"));
+    expect(preview()).toBeInTheDocument();
+
+    click(detailsButton("common.preview"));
+    expect(preview()).toBeNull();
+  });
+
+  test("selecting Custom opens the colors and leaving it closes them", () => {
+    const ref = createRef<SectionHandle>();
+    render(
+      <SQLEditorSection ref={ref} title="SQL Editor" onDirtyChange={() => {}} />
+    );
+    const colors = () => container.querySelector('input[type="color"]');
+
+    click(themeCard(CUSTOM));
+    expect(colors()).toBeInTheDocument();
+    expect(detailsButton(COLORS_AND_PREVIEW)).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+
+    click(themeCard("Default Dark"));
+    expect(colors()).toBeNull();
+    expect(detailsButton("common.preview")).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+
+    click(themeCard(CUSTOM));
+    act(() => ref.current?.revert());
+    expect(colors()).toBeNull();
+    expect(themeCard("Default Light")).toBeChecked();
+  });
+
+  const saveDarkCustomTheme = (monacoBase: string) => {
+    mocks.profile.sqlEditorThemeId = "custom-id";
+    mocks.profile.sqlEditorCustomTheme = {
+      id: "custom-id",
+      name: "Custom",
+      monacoBase,
+      tokens: Object.fromEntries(
+        Object.entries(PRESET_BY_ID.dark.tokens).map(([key, hex]) => [
+          key,
+          hexToColor(hex),
+        ])
+      ),
+    };
+  };
+
+  test.each([
+    { preset: "light", keyword: "#0000ff" },
+    { preset: "dark", keyword: "#569cd6" },
+  ])("the Custom card shows its $preset syntax colors on a dark background", async ({
+    preset,
+    keyword,
+  }) => {
+    saveDarkCustomTheme(PRESET_BY_ID[preset].monacoBase);
+    await act(async () => {
+      root.render(
+        <SQLEditorSection title="SQL Editor" onDirtyChange={() => {}} />
+      );
+    });
+
+    const card = themeCard(CUSTOM).closest("label")!;
+    expect(within(card).getByText("SELECT")).toHaveStyle({ color: keyword });
+  });
+
+  test("a saved custom theme starts with its colors closed", () => {
+    saveDarkCustomTheme(PRESET_BY_ID.dark.monacoBase);
+    render(<SQLEditorSection title="SQL Editor" onDirtyChange={() => {}} />);
+
+    expect(themeCard(CUSTOM)).toBeChecked();
+    expect(container.querySelector('input[type="color"]')).toBeNull();
+
+    click(detailsButton(COLORS_AND_PREVIEW));
+    expect(container.querySelector('input[type="color"]')).toBeInTheDocument();
   });
 });
 
