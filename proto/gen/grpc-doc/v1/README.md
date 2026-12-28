@@ -5268,8 +5268,8 @@ value.mcp.capability out of the update mask, is rejected.
 <a name="bytebase-v1-MCPSetting-Customized-Row"></a>
 
 ### MCPSetting.Customized.Row
-Row is one capability row of the MCP access policy. A released value never
-changes what it allows.
+Row is one capability row of the MCP access policy. A released value is
+never renumbered or reused.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |

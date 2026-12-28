@@ -874,6 +874,10 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 		approvalFindingCurrent = issue.Payload.GetApproval().GetApprovalInputVersion() == plan.Config.GetApprovalInputVersion()
 	}
 
+	if err := refuseMCPIssueRow(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, issue); err != nil {
+		return nil, err
+	}
+
 	// No-op fast path: nothing to retry if the previous attempt completed for the current approval input.
 	if issue.Payload.GetApproval().GetApprovalFindingDone() && approvalFindingCurrent {
 		issueV1, err := s.convertToIssue(issue)
@@ -951,18 +955,11 @@ func (s *IssueService) RetryIssueApproval(ctx context.Context, req *v1pb.RetryIs
 	return issueV1, nil
 }
 
-// checkMCPApprovalRetry holds an MCP session's retry to the row of the issue it
-// names, and asks the user before one that would grant access or give a role at
-// once.
+// checkMCPApprovalRetry asks the user before an MCP session's retry that would
+// grant access or give a role at once.
 func (s *IssueService) checkMCPApprovalRetry(ctx context.Context, request *v1pb.RetryIssueApprovalRequest, issue *store.IssueMessage) error {
-	if !mcpSession(ctx) {
+	if !mcpSession(ctx) || (issue.Type != storepb.Issue_ROLE_GRANT && issue.Type != storepb.Issue_ACCESS_GRANT) {
 		return nil
-	}
-	if issue.Type != storepb.Issue_ROLE_GRANT && issue.Type != storepb.Issue_ACCESS_GRANT {
-		return refuseMCPRows(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, mcpRowPropose)
-	}
-	if err := refuseMCPRows(ctx, v1connect.IssueServiceRetryIssueApprovalProcedure, mcpRowRequestAccess); err != nil {
-		return err
 	}
 	project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &issue.ProjectID})
 	if err != nil {
@@ -1040,6 +1037,13 @@ func (s *IssueService) UpdateIssue(ctx context.Context, req *v1pb.UpdateIssueReq
 			}, v1connect.IssueServiceUpdateIssueProcedure, req)
 		}
 		return nil, err
+	}
+	// The gate read the row off the request, which may call a stored change a role
+	// request.
+	if mcpSession(ctx) {
+		if err := refuseMCPRows(ctx, v1connect.IssueServiceUpdateIssueProcedure, mcpRowPropose); err != nil {
+			return nil, err
+		}
 	}
 	// Only a role request filed by an update asks, so what the user confirmed is
 	// not this edit of an issue that took the name since.

@@ -249,14 +249,22 @@ type mcpFormPreviewKey struct{}
 
 // WithMCPFormPreview marks a request sent to learn what its form shows. The
 // gate lets it through unconfirmed, and what asks then refuses it with the form.
-func WithMCPFormPreview(ctx context.Context) context.Context {
-	return context.WithValue(ctx, mcpFormPreviewKey{}, true)
+// A tool whose own form covers the request names that form's actions, and their
+// rows are checked in place of the ones the request alone would ask under.
+func WithMCPFormPreview(ctx context.Context, covered ...MCPAction) context.Context {
+	return context.WithValue(ctx, mcpFormPreviewKey{}, covered)
 }
 
 // IsMCPFormPreview reports whether ctx carries WithMCPFormPreview's mark.
 func IsMCPFormPreview(ctx context.Context) bool {
-	preview, ok := ctx.Value(mcpFormPreviewKey{}).(bool)
-	return ok && preview
+	_, ok := ctx.Value(mcpFormPreviewKey{}).([]MCPAction)
+	return ok
+}
+
+// MCPFormPreviewActions returns the actions the preview named, if any.
+func MCPFormPreviewActions(ctx context.Context) []MCPAction {
+	covered, _ := ctx.Value(mcpFormPreviewKey{}).([]MCPAction)
+	return covered
 }
 
 // mcpAnsweredKey is unexported for the reason mcpConfirmedDecisionKey is.

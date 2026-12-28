@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/utils"
 )
@@ -40,13 +41,14 @@ const (
 
 // rolloutDeferredReason enum constants.
 const (
-	rolloutNotRequested     = "NOT_REQUESTED"
-	rolloutApprovalPending  = "APPROVAL_PENDING"
-	rolloutApprovalRejected = "APPROVAL_REJECTED"
-	rolloutPlanCheckPending = "PLAN_CHECK_PENDING"
-	rolloutPlanCheckError   = "PLAN_CHECK_ERROR"
-	rolloutCreateFailed     = "ROLLOUT_CREATE_FAILED"
-	rolloutNotConfirmed     = "NOT_CONFIRMED"
+	rolloutNotRequested        = "NOT_REQUESTED"
+	rolloutApprovalPending     = "APPROVAL_PENDING"
+	rolloutApprovalRejected    = "APPROVAL_REJECTED"
+	rolloutPlanCheckPending    = "PLAN_CHECK_PENDING"
+	rolloutPlanCheckError      = "PLAN_CHECK_ERROR"
+	rolloutPlanCheckUnreadable = "PLAN_CHECK_UNREADABLE"
+	rolloutCreateFailed        = "ROLLOUT_CREATE_FAILED"
+	rolloutNotConfirmed        = "NOT_CONFIRMED"
 )
 
 // planChecks.status enum constants.
@@ -54,6 +56,8 @@ const (
 	planCheckDone    = "DONE"
 	planCheckRunning = "RUNNING"
 	planCheckFailed  = "FAILED"
+	// planCheckUnreadable is for a caller who may not read the results.
+	planCheckUnreadable = "UNREADABLE"
 )
 
 // ChangeInput is the input for the propose_database_change tool.
@@ -91,6 +95,8 @@ type PlanCheckInfo struct {
 	Summary      *PlanCheckSummary `json:"summary,omitempty"`
 	Results      []PlanCheckResult `json:"results,omitempty"`
 	PlanCheckRun string            `json:"planCheckRun,omitempty"`
+	// Reason is why the results could not be read.
+	Reason string `json:"reason,omitempty"`
 }
 
 // PlanCheckSummary holds error/warning counts.
@@ -206,7 +212,7 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 	}
 
 	// Step 2: Resolve database.
-	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project)
+	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project, v1connect.SheetServiceCreateSheetProcedure, storepb.MCPSetting_Customized_PROPOSE_CHANGES)
 	if resolveResult != nil {
 		return resolveResult, nil, nil
 	}
@@ -237,12 +243,17 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 		Issue:              issueName,
 		NextAction:         nextAction,
 	}
+	if planChecks != nil && planChecks.Status == planCheckUnreadable {
+		warnings = append(warnings, "the plan check results could not be read: "+planChecks.Reason)
+	}
 	switch {
 	case !input.CreateRollout:
 		output.RolloutDeferredReason = rolloutNotRequested
 	case planChecks != nil && planChecks.Status == planCheckRunning:
 		output.RolloutDeferredReason = rolloutPlanCheckPending
 		output.NextAction = nextActionWaitPlanCheck
+	case planChecks != nil && planChecks.Status == planCheckUnreadable:
+		output.RolloutDeferredReason = rolloutPlanCheckUnreadable
 	case planChecksHaveErrors(planChecks):
 		output.RolloutDeferredReason = rolloutPlanCheckError
 		output.NextAction = nextActionFixSQLRetry
@@ -403,6 +414,9 @@ func (s *Server) runPlanChecks(ctx context.Context, planName string) *PlanCheckI
 		pollResp, err := s.apiRequest(ctx, "/bytebase.v1.PlanService/GetPlanCheckRun", map[string]any{
 			"name": checkRunName,
 		})
+		if err == nil && pollResp.Status == http.StatusForbidden {
+			return &PlanCheckInfo{Status: planCheckUnreadable, PlanCheckRun: checkRunName, Reason: parseError(pollResp.Body)}
+		}
 		if err != nil || pollResp.Status >= 400 {
 			time.Sleep(planCheckPollInterval)
 			continue

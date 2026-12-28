@@ -174,10 +174,6 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 		notDone:   "the approval rules were not changed",
 		inConsole: "change them signed in to the Bytebase console: " + link,
 	}
-	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
-		return refused, nil, nil
-	}
-
 	// Read on both rounds: the form describes the rules as stored now, and an
 	// answer is acted on only while they read as they did when the user was asked.
 	stored, err := s.readApprovalRules(ctx)
@@ -187,6 +183,10 @@ func (s *Server) administerApprovalRules(ctx context.Context, req *mcp.CallToolR
 	diff, err := diffApprovalRules(stored.GetRules(), change.request.GetSetting().GetValue().GetWorkspaceApproval().GetRules(), link)
 	if err != nil {
 		return s.administerUncovered(ctx, req, change.confirmedProcedure(), change.confirmedResource(), input, err)
+	}
+	// The diff sends rules for requests to the general form, which has another row.
+	if refused := s.refuseWithoutForm(ctx, req, change, unasked); refused != nil {
+		return refused, nil, nil
 	}
 	if len(diff.changes) == 0 {
 		text := "Nothing to change: the request holds the approval rules as they are stored.\nApproval rules: " + link

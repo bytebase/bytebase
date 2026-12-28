@@ -291,7 +291,10 @@ func (s *Server) resolveDatabase(ctx context.Context, database, instance, projec
 // consulted even when this resolve is unique, and a call site that re-derived
 // that condition and got it wrong would run against a database the caller never
 // chose. Returns either a resolved database or the result to return unchanged.
-func (s *Server) resolveTarget(ctx context.Context, req *mcp.CallToolRequest, database, instance, project string) (*resolvedDatabase, *mcp.CallToolResult) {
+//
+// procedure is what the tool goes on to call and row the capability it uses:
+// nobody is asked to choose a database for a call that is refused.
+func (s *Server) resolveTarget(ctx context.Context, req *mcp.CallToolRequest, database, instance, project, procedure string, row auth.MCPRow) (*resolvedDatabase, *mcp.CallToolResult) {
 	resolveCtx, resolveCancel := context.WithTimeout(ctx, resolveTimeout)
 	defer resolveCancel()
 
@@ -314,7 +317,13 @@ func (s *Server) resolveTarget(ctx context.Context, req *mcp.CallToolRequest, da
 	if !resolved.ambiguous && !answered {
 		return resolved, nil
 	}
-	return s.elicitDatabaseChoice(req, resolved, database)
+	chosen, result := s.elicitDatabaseChoice(req, resolved, database)
+	if result != nil && len(result.InputRequests) > 0 {
+		if err := s.checkRow(ctx, procedure, row); err != nil {
+			return nil, formatToolError(err)
+		}
+	}
+	return chosen, result
 }
 
 // databaseChoiceRequestID is the ID the ambiguous-database elicitation is filed

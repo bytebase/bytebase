@@ -220,8 +220,8 @@ func (MCPSetting_Capability) EnumDescriptor() ([]byte, []int) {
 	return file_store_setting_proto_rawDescGZIP(), []int{4, 0}
 }
 
-// Row is one capability row of the MCP access policy. A released value never
-// changes what it allows.
+// Row is one capability row of the MCP access policy. A released value is
+// never renumbered or reused.
 type MCPSetting_Customized_Row int32
 
 const (

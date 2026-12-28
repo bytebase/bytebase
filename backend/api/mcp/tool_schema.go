@@ -11,6 +11,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
+
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
 const (
@@ -241,7 +244,7 @@ func (s *Server) handleGetSchema(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil, nil, err
 	}
 
-	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project)
+	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project, v1connect.DatabaseServiceGetDatabaseMetadataProcedure, storepb.MCPSetting_Customized_READ_SCHEMAS)
 	if resolveResult != nil {
 		return resolveResult, nil, nil
 	}

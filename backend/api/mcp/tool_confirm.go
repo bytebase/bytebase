@@ -145,8 +145,9 @@ func (s *Server) checkBeforeAsking(ctx context.Context, w askedWrite, unasked un
 }
 
 // checkWithServer sends request to the server unconfirmed. One that the save
-// would accept comes back as the server's own question to the user.
-func (s *Server) checkWithServer(ctx context.Context, procedure string, request any, unasked unaskedWrite) error {
+// would accept comes back as the server's own question to the user. covered are
+// the actions the tool's form covers, when the request alone names others.
+func (s *Server) checkWithServer(ctx context.Context, procedure string, request any, unasked unaskedWrite, covered ...auth.MCPAction) error {
 	if message, ok := request.(proto.Message); ok {
 		body, err := protojson.Marshal(message)
 		if err != nil {
@@ -154,7 +155,7 @@ func (s *Server) checkWithServer(ctx context.Context, procedure string, request 
 		}
 		request = json.RawMessage(body)
 	}
-	resp, err := s.apiRequest(auth.WithMCPFormPreview(ctx), procedure, request)
+	resp, err := s.apiRequest(auth.WithMCPFormPreview(ctx, covered...), procedure, request)
 	why := refusal(resp, err)
 	switch {
 	case why == "":
@@ -201,6 +202,31 @@ func (s *Server) checkWriteCeiling(ctx context.Context, w askedWrite, workspace 
 	return &toolError{Code: "PERMISSION_DENIED", Message: message, Suggestion: unasked.inConsole}
 }
 
+// checkRow refuses a call of procedure whose row this session may not use, for a
+// tool about to ask the user something first. It streams the refusal, since no
+// interceptor sees the call.
+func (s *Server) checkRow(ctx context.Context, procedure string, row auth.MCPRow) error {
+	class, _, err := auth.MCPAnnotationsOfProcedure(procedure)
+	if err != nil {
+		return errors.Wrapf(err, "cannot check %s against the MCP capability ceiling", procedure)
+	}
+	settings, readErr := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	delegated, _ := getDelegatedIdentity(ctx)
+	refusal := auth.RefuseMCPMethodByCeiling(settings, readErr, delegated.Scope, procedure, class)
+	if refusal == nil {
+		refusal = auth.RefuseMCPRows(settings, delegated.Scope, procedure, row)
+	}
+	switch {
+	case refusal == nil:
+		return nil
+	case !refusal.IsPolicy():
+		return &toolError{Code: "CEILING_UNAVAILABLE", Message: refusal.Reason}
+	default:
+		s.streamRefusedCall(ctx, s.refusedCallRow(ctx, procedure, "", refusal.Reason))
+		return &toolError{Code: "PERMISSION_DENIED", Message: refusal.Reason}
+	}
+}
+
 // rowAllowed reports whether this session may use row, for a tool that does
 // without it. The gate still decides each request.
 func (s *Server) rowAllowed(ctx context.Context, row auth.MCPRow) (bool, error) {
@@ -229,21 +255,30 @@ func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace
 // workspace, since the gate refuses before any resource is resolved.
 func (s *Server) streamRefusedWrite(ctx context.Context, w confirmableWrite, reason string) {
 	row := s.refusedWriteRow(ctx, w, reason)
-	row.Parent = common.FormatWorkspace(getWorkspaceID(ctx))
-	row.RequestMetadata.CallerSuppliedUserAgent = internalAPIUserAgent
 	if audited, ok := w.(auditedWrite); ok {
 		row.Resource = audited.auditedResource()
 	}
+	s.streamRefusedCall(ctx, row)
+}
+
+func (s *Server) streamRefusedCall(ctx context.Context, row *storepb.AuditLog) {
+	row.Parent = common.FormatWorkspace(getWorkspaceID(ctx))
+	row.RequestMetadata.CallerSuppliedUserAgent = internalAPIUserAgent
 	audit.StreamRefusal(ctx, s.profile.RuntimeEnableAuditLogStdout.Load(), row)
 }
 
-// refusedWriteRow is the audit row, without its parent, for a write a tool
-// refuses itself.
-func (*Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason string) *storepb.AuditLog {
+// refusedWriteRow is refusedCallRow for a write.
+func (s *Server) refusedWriteRow(ctx context.Context, w confirmableWrite, reason string) *storepb.AuditLog {
+	return s.refusedCallRow(ctx, w.confirmedProcedure(), w.confirmedResource(), reason)
+}
+
+// refusedCallRow is the audit row, without its parent, for a call a tool refuses
+// itself.
+func (*Server) refusedCallRow(ctx context.Context, procedure, resource, reason string) *storepb.AuditLog {
 	delegated, _ := getDelegatedIdentity(ctx)
 	return &storepb.AuditLog{
-		Method:          w.confirmedProcedure(),
-		Resource:        w.confirmedResource(),
+		Method:          procedure,
+		Resource:        resource,
 		User:            principalMember(getUserEmail(ctx)),
 		Status:          &spb.Status{Code: int32(codes.PermissionDenied), Message: reason},
 		RequestMetadata: &storepb.RequestMetadata{CallerIp: getCallerIP(ctx)},

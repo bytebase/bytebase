@@ -905,8 +905,8 @@ export declare type MCPSetting_Customized = Message<"bytebase.v1.MCPSetting.Cust
 export declare const MCPSetting_CustomizedSchema: GenMessage<MCPSetting_Customized>;
 
 /**
- * Row is one capability row of the MCP access policy. A released value never
- * changes what it allows.
+ * Row is one capability row of the MCP access policy. A released value is
+ * never renumbered or reused.
  *
  * @generated from enum bytebase.v1.MCPSetting.Customized.Row
  */

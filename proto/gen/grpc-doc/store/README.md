@@ -3439,8 +3439,8 @@ Capability is the ceiling: a session runs at this level or lower.
 <a name="bytebase-store-MCPSetting-Customized-Row"></a>
 
 ### MCPSetting.Customized.Row
-Row is one capability row of the MCP access policy. A released value never
-changes what it allows.
+Row is one capability row of the MCP access policy. A released value is
+never renumbered or reused.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |

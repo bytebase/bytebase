@@ -37880,8 +37880,8 @@ components:
         - MANAGE_CHANGE_POLICIES
         - MANAGE_DATA_POLICIES
       description: |-
-        Row is one capability row of the MCP access policy. A released value never
-         changes what it allows.
+        Row is one capability row of the MCP access policy. A released value is
+         never renumbered or reused.
     bytebase.v1.MCPSetting.ProjectScope:
       type: string
       title: ProjectScope

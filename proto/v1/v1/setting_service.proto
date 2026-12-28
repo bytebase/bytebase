@@ -410,8 +410,8 @@ message MCPSetting {
   Customized customized = 4;
 
   message Customized {
-    // Row is one capability row of the MCP access policy. A released value never
-    // changes what it allows.
+    // Row is one capability row of the MCP access policy. A released value is
+    // never renumbered or reused.
     enum Row {
       ROW_UNSPECIFIED = 0;
       // Read projects, instances and databases. Always in the list.

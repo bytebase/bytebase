@@ -17,6 +17,7 @@ import (
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 type mcpRow = auth.MCPRow
@@ -150,6 +151,7 @@ func createIssueKinds(msg any) mcpRequestKinds {
 }
 
 // updateIssueKinds is createIssueKinds for an update that may create the issue.
+// The handler checks the row for editing one that is stored.
 func updateIssueKinds(msg any) mcpRequestKinds {
 	if r, ok := msg.(*v1pb.UpdateIssueRequest); ok && r.GetAllowMissing() {
 		return createIssueKinds(msg)
@@ -316,7 +318,7 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.IssueServiceCreateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceUpdateIssueCommentProcedure:      inRow(mcpRowPropose),
 	v1connect.IssueServiceBatchUpdateIssuesStatusProcedure: inRow(mcpRowPropose),
-	v1connect.IssueServiceRequestIssueProcedure:            inRow(mcpRowPropose),
+	v1connect.IssueServiceRequestIssueProcedure:            oneOfKinds(quietKind(mcpRowPropose), quietKind(mcpRowRequestAccess)),
 	v1connect.IssueServiceRunReviewProcedure:               inRow(mcpRowPropose),
 	v1connect.IssueServiceRetryIssueApprovalProcedure:      oneOfKinds(quietKind(mcpRowPropose), quietKind(mcpRowRequestAccess)),
 	v1connect.ReleaseServiceCreateReleaseProcedure:         inRow(mcpRowPropose),
@@ -638,16 +640,32 @@ func refuseByRequestRow(ctx context.Context, procedure string, msg any) error {
 }
 
 // refuseMCPRows returns the denial for the first row this connection may not
-// use, under the settings the gate resolved for the request.
+// use, under the settings the gate resolved for the request. It marks the denial
+// for the audit stream, since the gate does not see one made after it.
 func refuseMCPRows(ctx context.Context, procedure string, rows ...mcpRow) error {
 	settings, ok := mcpSettingsFromContext(ctx)
 	if !ok {
 		return errMCPSettingsMissing()
 	}
 	if refusal := auth.RefuseMCPRows(settings, mcpGrantScope(ctx), procedure, rows...); refusal != nil {
+		common.SetPermissionDenied(ctx)
 		return connect.NewError(connect.CodePermissionDenied, refusal.Reason)
 	}
 	return nil
+}
+
+// refuseMCPIssueRow holds an MCP session's request to have issue approved to the
+// row of what the issue asks for, whatever the request calls it.
+func refuseMCPIssueRow(ctx context.Context, procedure string, issue *store.IssueMessage) error {
+	if !mcpSession(ctx) {
+		return nil
+	}
+	switch issue.Type {
+	case storepb.Issue_ROLE_GRANT, storepb.Issue_ACCESS_GRANT:
+		return refuseMCPRows(ctx, procedure, mcpRowRequestAccess)
+	default:
+		return refuseMCPRows(ctx, procedure, mcpRowPropose)
+	}
 }
 
 // refuseMCPActions is refuseMCPRows for the rows actions belong to.

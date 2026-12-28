@@ -826,14 +826,18 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 	_, err = stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_WORKSPACE_PROFILE, Workspace: "default", Value: &storepb.WorkspaceProfileSetting{}})
 	require.NoError(t, err)
 	confirm := &mcpConfirmInterceptor{forms: newMCPForms(stores, service.licenseService, service.iamManager, service.profile, nil)}
+	streamed := false
 	withRows := func(rows ...auth.MCPRow) context.Context {
-		return withMCPSettings(settingCallerContext("admin@example.com", true), customizedCeiling(rows...).setting)
+		streamed = false
+		ctx := common.WithSetPermissionDenied(settingCallerContext("admin@example.com", true), func() { streamed = true })
+		return withMCPSettings(ctx, customizedCeiling(rows...).setting)
 	}
 	refusedFor := func(t *testing.T, err error, off auth.MCPRow) {
 		t.Helper()
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), err)
 		require.ErrorContains(t, err, `"`+auth.MCPRowLabel(off)+`"`)
 		require.ErrorContains(t, err, auth.MCPCeilingLocation)
+		require.True(t, streamed, "the refusal reaches the audit stream")
 	}
 
 	rule := func(source v1pb.WorkspaceApprovalSetting_Rule_Source) *v1pb.UpdateSettingRequest {
@@ -909,8 +913,40 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 			_, err = issues.RetryIssueApproval(withRows(tc.other), request)
 			refusedFor(t, err, tc.uses)
 			require.NoError(t, issues.checkMCPApprovalRetry(withRows(tc.uses), request, issue))
+
+			resubmission := &v1pb.RequestIssueRequest{Name: request.Name}
+			_, err = issues.RequestIssue(withRows(tc.other), resubmission)
+			refusedFor(t, err, tc.uses)
+			_, err = issues.RequestIssue(withRows(tc.uses), resubmission)
+			require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the issue was not rejected")
+
+			tc.issue.Payload.Approval = &storepb.IssuePayloadApproval{ApprovalFindingDone: true}
+			checked, err := stores.CreateIssue(context.Background(), tc.issue)
+			require.NoError(t, err)
+			request.Name = common.FormatIssue("hr", int64(checked.UID))
+			_, err = issues.RetryIssueApproval(withRows(tc.other), request)
+			refusedFor(t, err, tc.uses)
+			_, err = issues.RetryIssueApproval(withRows(tc.uses), request)
+			require.NoError(t, err, "nothing is left to check again")
 		})
 	}
+
+	t.Run("an update that calls a stored change a role request", func(t *testing.T) {
+		change, err := stores.CreateIssue(context.Background(), &store.IssueMessage{
+			ProjectID: "hr", CreatorEmail: "admin@example.com", Title: "Add a column", Type: storepb.Issue_DATABASE_CHANGE, Payload: &storepb.Issue{},
+		})
+		require.NoError(t, err)
+		request := &v1pb.UpdateIssueRequest{
+			AllowMissing: true, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+			Issue: &v1pb.Issue{Name: common.FormatIssue("hr", int64(change.UID)), Type: v1pb.Issue_ROLE_GRANT, Title: "Drop a column"},
+		}
+		require.NoError(t, refuseByRequestRow(withRows(requests), v1connect.IssueServiceUpdateIssueProcedure, request), "the request alone reads as a role request")
+		_, err = issues.UpdateIssue(withRows(requests), request)
+		refusedFor(t, err, propose)
+		stored, err := stores.GetIssue(context.Background(), &store.FindIssueMessage{Workspace: "default", ProjectIDs: []string{"hr"}, UID: &change.UID})
+		require.NoError(t, err)
+		require.Equal(t, "Add a column", stored.Title)
+	})
 }
 
 // TestMCPGateAnswersAlikeForTheSameRows holds the principle that the same rows

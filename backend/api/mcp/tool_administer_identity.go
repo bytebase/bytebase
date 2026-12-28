@@ -90,7 +90,7 @@ func (c *identityCreation) checkSecondWrite(ctx context.Context, s *Server, unas
 	if grant == nil {
 		return nil
 	}
-	return s.checkWithServer(ctx, v1connect.ProjectServiceSetIamPolicyProcedure, grant, unasked)
+	return s.checkWithServer(ctx, v1connect.ProjectServiceSetIamPolicyProcedure, grant, unasked, c.actions()...)
 }
 
 // auditedResource is the create's parent, as the audit interceptor names it.

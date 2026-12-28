@@ -154,6 +154,15 @@ func (w *administration) exec(t *testing.T, statement string) {
 	require.NoError(t, err)
 }
 
+// allow sets the workspace's policy to Customized with rows.
+func (w *administration) allow(t *testing.T, rows ...auth.MCPRow) {
+	t.Helper()
+	_, err := w.stores.UpsertSetting(context.Background(), &store.SettingMessage{Name: storepb.SettingName_MCP, Workspace: "ws-test", Value: &storepb.MCPSetting{
+		Capability: storepb.MCPSetting_CUSTOMIZED, Customized: &storepb.MCPSetting_Customized{AllowedRows: rows},
+	}})
+	require.NoError(t, err)
+}
+
 func (w *administration) one(t *testing.T, query string) string {
 	t.Helper()
 	var value string

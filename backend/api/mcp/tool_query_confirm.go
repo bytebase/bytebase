@@ -288,6 +288,9 @@ func planCheckNote(checks *PlanCheckInfo) string {
 	if checks != nil && checks.Status == planCheckRunning {
 		return " Its plan checks are still running; the issue page shows their result."
 	}
+	if checks != nil && checks.Status == planCheckUnreadable {
+		return " The issue page shows its plan checks, which could not be read here: " + checks.Reason
+	}
 	if !planChecksHaveErrors(checks) {
 		return ""
 	}

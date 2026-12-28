@@ -102,7 +102,11 @@ func noLongerAsks() error {
 // the handler compares it again under its lock. Nobody is asked about an action
 // whose row is off.
 func confirmMCPChange(ctx context.Context, procedure string, request proto.Message, change *auth.MCPChange, stored proto.Message) (context.Context, error) {
-	if err := refuseMCPActions(ctx, procedure, change.Actions); err != nil {
+	actions := change.Actions
+	if covered := auth.MCPFormPreviewActions(ctx); len(covered) > 0 {
+		actions = covered
+	}
+	if err := refuseMCPActions(ctx, procedure, actions); err != nil {
 		return nil, err
 	}
 	change.Digest = mcpChangeDigest(change, request, stored)

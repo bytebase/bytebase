@@ -134,7 +134,7 @@ func (s *Server) handleQueryDatabase(ctx context.Context, req *mcp.CallToolReque
 	}
 
 	// Resolve database.
-	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project)
+	resolved, resolveResult := s.resolveTarget(ctx, req, input.Database, input.Instance, input.Project, v1connect.SQLServiceQueryProcedure, storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES)
 	if resolveResult != nil {
 		if choice != "" && len(resolveResult.InputRequests) > 0 {
 			return staleAnswer("the databases that match changed after the user was asked"), nil, nil

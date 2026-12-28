@@ -32,6 +32,7 @@ import (
 	apiv1 "github.com/bytebase/bytebase/backend/api/v1"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
+	"github.com/bytebase/bytebase/backend/component/review"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -314,6 +315,7 @@ func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceili
 	s, err := newServerWithStore(stores, profile, revalidationSecret, gated)
 	require.NoError(t, err)
 	s.accessGrantedAtOnce = func(context.Context, string) (string, error) { return "", nil }
+	s.findUnapprovableStep = func(context.Context, string, string) (*review.UnapprovableStep, error) { return nil, nil }
 	e := echo.New()
 	s.RegisterRoutes(e)
 	ts := httptest.NewServer(e)
@@ -448,8 +450,6 @@ func TestConfirmedToolsRefuseAReadOnlyGrantBeforeAsking(t *testing.T) {
 	}
 }
 
-// TestConfirmedToolsRefuseARowThatIsOffBeforeAsking holds each form to its
-// capability in a workspace that allows every other one.
 func TestConfirmedToolsRefuseARowThatIsOffBeforeAsking(t *testing.T) {
 	for _, canShow := range []bool{true, false} {
 		for _, tool := range confirmedTools(t) {
@@ -478,13 +478,16 @@ func TestConfirmedToolsRefuseARowThatIsOffBeforeAsking(t *testing.T) {
 	}
 }
 
-// TestConfirmedToolsRunWithTheirRowsOnly allows each tool its own capability and
-// the ones the policy page says it works with, so a tool that fails over an
-// extra one shows here.
-func TestConfirmedToolsRunWithTheirRowsOnly(t *testing.T) {
+// TestToolsRunWithTheirRowsOnly allows each tool its own capability and the ones
+// the policy page says it works with, so a tool that fails over an extra one
+// shows here. It then turns each of those off in turn.
+func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 	const (
-		changes  = storepb.MCPSetting_Customized_READ_CHANGES
-		policies = storepb.MCPSetting_Customized_READ_POLICIES
+		workspace = storepb.MCPSetting_Customized_READ_WORKSPACE
+		schemas   = storepb.MCPSetting_Customized_READ_SCHEMAS
+		queries   = storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES
+		changes   = storepb.MCPSetting_Customized_READ_CHANGES
+		policies  = storepb.MCPSetting_Customized_READ_POLICIES
 	)
 	worksWith := map[auth.MCPRow][]auth.MCPRow{
 		storepb.MCPSetting_Customized_DECIDE_ISSUES:           {changes},
@@ -493,19 +496,161 @@ func TestConfirmedToolsRunWithTheirRowsOnly(t *testing.T) {
 		storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES:  {policies},
 		storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS: {policies},
 		storepb.MCPSetting_Customized_MANAGE_INSTANCES:        nil,
+		storepb.MCPSetting_Customized_PROPOSE_CHANGES:         {changes},
+		storepb.MCPSetting_Customized_REQUEST_ACCESS:          {changes},
+		queries: {schemas},
+		schemas: nil,
 	}
-	for _, tool := range confirmedTools(t) {
-		t.Run(tool.name, func(t *testing.T) {
+	// The tools that finish without a row theirs works with.
+	finishesWithout := map[string]auth.MCPRow{
+		"request_access_grant":    changes,
+		"query_database":          schemas,
+		"set_just_in_time_access": policies,
+		"grant_masking_exemption": changes, "revoke_masking_exemption": changes,
+	}
+	tools := append(confirmedTools(t),
+		confirmedTool{
+			name: "propose_database_change", row: storepb.MCPSetting_Customized_PROPOSE_CHANGES, api: newChangeMock(employeeDatabase()).handler(),
+			call: &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c"}},
+		},
+		confirmedTool{
+			name: "request_access_grant", row: storepb.MCPSetting_Customized_REQUEST_ACCESS, api: &accessGrantMock{project: "projects/hr"},
+			call: &mcp.CallToolParams{Name: "request_access_grant", Arguments: map[string]any{"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "report", "durationHours": 1}},
+		},
+		confirmedTool{name: "query_database", row: queries, api: newConfirmingQueryMock(employeeDatabase()), call: queryParams("SELECT 1")},
+		confirmedTool{
+			name: "get_schema", row: schemas, api: newMetadataMock(employeeDatabase(), makeMetadataResponse()).handler(),
+			call: &mcp.CallToolParams{Name: "get_schema", Arguments: map[string]any{"database": "employee_db"}},
+		},
+	)
+	for _, tool := range tools {
+		require.Contains(t, worksWith, tool.row)
+		rows := append([]auth.MCPRow{workspace, tool.row}, worksWith[tool.row]...)
+		call := func(t *testing.T, rows []auth.MCPRow) *mcp.CallToolResult {
+			t.Helper()
 			stores := newCustomizedStore()
-			require.Contains(t, worksWith, tool.row)
-			stores.rows = append([]auth.MCPRow{storepb.MCPSetting_Customized_READ_WORKSPACE, tool.row}, worksWith[tool.row]...)
-			user := &asker{answer: confirmAnswer(confirmChoiceApply)}
-			_, gated, session := connectToGatedServer(t, tool.api, stores, user)
-
-			res := callConfirmedTool(t, session, tool.call)
+			stores.rows = rows
+			_, _, session := connectToGatedServer(t, tool.api, stores, &asker{answer: confirmAnswer(confirmChoiceApply)})
+			return callConfirmedTool(t, session, tool.call)
+		}
+		for _, off := range worksWith[tool.row] {
+			t.Run(fmt.Sprintf("%s/without %s", tool.name, auth.MCPRowLabel(off)), func(t *testing.T) {
+				res := call(t, slices.DeleteFunc(slices.Clone(rows), func(row auth.MCPRow) bool { return row == off }))
+				if finishesWithout[tool.name] == off {
+					require.False(t, res.IsError, resultText(t, res))
+					return
+				}
+				require.Contains(t, resultText(t, res), auth.MCPRowLabel(off))
+			})
+		}
+		t.Run(tool.name, func(t *testing.T) {
+			res := call(t, rows)
 			require.False(t, res.IsError, resultText(t, res))
-			require.Equal(t, int32(1), user.asked.Load())
-			require.Positive(t, gated.served.Load())
+		})
+	}
+}
+
+// TestAWorkloadIdentityNeedsNoRowForMembers creates one with its role where
+// members cannot be managed, and where a direct change of members is refused.
+func TestAWorkloadIdentityNeedsNoRowForMembers(t *testing.T) {
+	w := newAdministration(t)
+	w.allow(t, storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_READ_POLICIES, storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS)
+
+	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res := w.administer(t, user, administerCreateIdentity, identityBody(t, nil))
+	require.False(t, res.IsError, resultText(t, res))
+	require.Equal(t, int32(1), user.asked.Load())
+	require.Contains(t, resultText(t, res), "with the GitOps Service Agent role there")
+	require.Equal(t, "1", w.one(t, `SELECT count(*) FROM policy WHERE resource = 'projects/hr' AND payload::text LIKE '%gitopsServiceAgent%'`))
+
+	user = &asker{answer: confirmAnswer(confirmChoiceApply)}
+	res = w.administer(t, user, "ProjectService/SetIamPolicy", map[string]any{
+		"resource": "projects/hr", "policy": map[string]any{"bindings": []any{map[string]any{"role": "roles/projectOwner", "members": []any{"user:bob@example.com"}}}},
+	})
+	require.True(t, res.IsError)
+	require.Contains(t, resultText(t, res), auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_USERS))
+	require.Zero(t, user.asked.Load())
+}
+
+// TestApprovalRulesNameTheRowOfTheRulesThatChange edits a rule for role
+// requests from a client with no form, which the row for changes would not help.
+func TestApprovalRulesNameTheRowOfTheRulesThatChange(t *testing.T) {
+	const operation = "SettingService/UpdateSetting"
+	body := approvalBody(t, roleRequestRule("roles/projectOwner"))
+	w := newAdministration(t)
+	read := []auth.MCPRow{storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_READ_POLICIES}
+
+	w.allow(t, append(read, storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES)...)
+	res := w.administer(t, nil, operation, body)
+	require.True(t, res.IsError)
+	require.Equal(t, "CONFIRMATION_UNAVAILABLE", resultToolError(t, res).Code, resultText(t, res))
+
+	w.allow(t, append(read, storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES)...)
+	res = w.administer(t, nil, operation, body)
+	require.True(t, res.IsError)
+	require.Contains(t, resultText(t, res), auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES))
+}
+
+// TestAProposedChangeSaysWhyItsChecksCannotBeRead files the change where plans
+// cannot be read, and does not roll out what may have failed its checks.
+func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
+	const off = `"Read plans, rollouts, issues and access grants", which this workspace's MCP access policy does not allow`
+	stores := newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES)
+	t.Run("propose_database_change", func(t *testing.T) {
+		user := &asker{answer: confirmAnswer(confirmChoiceApply)}
+		changes := newChangeMock(employeeDatabase())
+		_, _, session := connectToGatedServer(t, changes.handler(), stores, user)
+
+		res := callConfirmedTool(t, session, &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{
+			"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c", "createRollout": true,
+		}})
+		require.False(t, res.IsError, resultText(t, res))
+		require.NotNil(t, changes.getCapturedIssue(), "the change is filed")
+		require.Nil(t, changes.getCapturedRollout())
+		require.Contains(t, resultText(t, res), off)
+		require.Contains(t, resultText(t, res), "deferred (PLAN_CHECK_UNREADABLE)")
+		require.NotContains(t, resultText(t, res), planCheckRunning)
+		require.Zero(t, user.asked.Load())
+	})
+	t.Run("query_database files an issue", func(t *testing.T) {
+		mock := newConfirmingQueryMock(employeeDatabase())
+		mock.changes = newChangeMock(employeeDatabase())
+		_, _, session := connectToGatedServer(t, mock, stores, &asker{answer: runAnswer(runChoiceIssue)})
+
+		res := callConfirmedTool(t, session, queryParams("INSERT INTO employee VALUES (1)"))
+		require.False(t, res.IsError, resultText(t, res))
+		require.NotNil(t, mock.changes.getCapturedIssue(), "the change is filed")
+		require.Contains(t, resultText(t, res), off)
+		require.NotContains(t, resultText(t, res), "still running")
+	})
+}
+
+// TestNoToolAsksWhichDatabaseForARowThatIsOff refuses before the question an
+// ambiguous database name needs.
+func TestNoToolAsksWhichDatabaseForARowThatIsOff(t *testing.T) {
+	databases := append(employeeDatabase(), makeDatabase("instances/test-pg/databases/employee_db", "instances/test-pg", "projects/hr", "POSTGRES", "ds-2"))
+	for _, tc := range []struct {
+		off  auth.MCPRow
+		call *mcp.CallToolParams
+	}{
+		{storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES, queryParams("SELECT 1")},
+		{storepb.MCPSetting_Customized_READ_SCHEMAS, &mcp.CallToolParams{Name: "get_schema", Arguments: map[string]any{"database": "employee_db"}}},
+		{storepb.MCPSetting_Customized_PROPOSE_CHANGES, &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{"database": "employee_db", "sql": "SELECT 1", "title": "Read"}}},
+	} {
+		t.Run(tc.call.Name, func(t *testing.T) {
+			lines := auditLines(t)
+			user := &asker{answer: &mcp.ElicitResult{Action: "decline"}}
+			s, _, session := connectToGatedServer(t, mockListDatabases(databases), newCustomizedStore(tc.off), user)
+			s.profile.RuntimeEnableAuditLogStdout.Store(true)
+			res := callConfirmedTool(t, session, tc.call)
+			require.True(t, res.IsError)
+			require.Contains(t, resultText(t, res), auth.MCPRowLabel(tc.off))
+			require.Zero(t, user.asked.Load())
+			require.Len(t, lines(), 1, "the refusal is streamed as the gate's is")
+
+			_, _, session = connectToGatedServer(t, mockListDatabases(databases), newCustomizedStore(), user)
+			callConfirmedTool(t, session, tc.call)
+			require.Equal(t, int32(1), user.asked.Load(), "with the row on, the user is asked")
 		})
 	}
 }
@@ -539,8 +684,6 @@ func TestApprovalRulesLeaveOutTheIssuesTheyCannotRead(t *testing.T) {
 	}
 }
 
-// TestQueryFormOffersAnIssueOnlyWhereOneCanBeFiled is the choice the form for a
-// possible write leaves out when changes cannot be proposed.
 func TestQueryFormOffersAnIssueOnlyWhereOneCanBeFiled(t *testing.T) {
 	const insert = "INSERT INTO employee VALUES (1)"
 	for _, tc := range []struct {
@@ -563,8 +706,6 @@ func TestQueryFormOffersAnIssueOnlyWhereOneCanBeFiled(t *testing.T) {
 	}
 }
 
-// TestAProposedChangeStaysFiledWhereItCannotBeRolledOut files the change and
-// says which capability keeps it from being rolled out.
 func TestAProposedChangeStaysFiledWhereItCannotBeRolledOut(t *testing.T) {
 	user := &asker{answer: confirmAnswer(confirmChoiceApply)}
 	changes := newChangeMock(employeeDatabase())

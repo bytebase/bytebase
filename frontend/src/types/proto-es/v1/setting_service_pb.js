@@ -186,8 +186,8 @@ export const MCPSetting_Customized_RowSchema = /*@__PURE__*/
   enumDesc(file_v1_setting_service, 11, 0, 0);
 
 /**
- * Row is one capability row of the MCP access policy. A released value never
- * changes what it allows.
+ * Row is one capability row of the MCP access policy. A released value is
+ * never renumbered or reused.
  *
  * @generated from enum bytebase.v1.MCPSetting.Customized.Row
  */

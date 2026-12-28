@@ -465,7 +465,6 @@ func TestAdministerWorkspaceRefusesAClientThatCannotConfirm(t *testing.T) {
 	require.Contains(t, resultText(t, res), "CONFIRMATION_UNAVAILABLE")
 	require.Contains(t, resultText(t, res), "https://bb.example.com/custom-approval")
 	require.Nil(t, res.StructuredContent)
-	require.Zero(t, mock.reads, "a client that cannot show the form is refused before anything is read")
 	require.Empty(t, mock.calls())
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/bytebase/bytebase/backend/component/webhook"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 	"github.com/bytebase/bytebase/backend/store"
 )
 
@@ -43,14 +44,19 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, "user not found")
 	}
-	if mcpSession(ctx) && action != review.ActionRequest {
+	if mcpSession(ctx) {
 		issue, err := s.store.GetIssue(ctx, &store.FindIssueMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ProjectIDs: []string{projectID}, UID: &issueUID})
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
 		}
 		// The workflow answers for a missing issue.
 		if issue != nil {
-			if err := refuseUnsupportedMCPIssueType(ctx, issue.Type); err != nil {
+			if action == review.ActionRequest {
+				err = refuseMCPIssueRow(ctx, v1connect.IssueServiceRequestIssueProcedure, issue)
+			} else {
+				err = refuseUnsupportedMCPIssueType(ctx, issue.Type)
+			}
+			if err != nil {
 				return nil, err
 			}
 		}

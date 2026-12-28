@@ -109,7 +109,7 @@ mode. These points use it:
 |---|---|
 | The per-request gate | Every row the request itself settles. Where stored data decides between rows, it refuses if none of them is allowed |
 | The place that asks for a confirmation | The row of each action it is about to ask for, or that a tool's own form already asked for. Every action belongs to exactly one row, so this covers the requests the gate could not settle, such as changing approval rules or a project's members |
-| The retry of an approval check | The row of the issue it names: "Request access grants and project roles" for an access or role request, "Propose database changes" for a change. A retry that still waits for an approver asks nothing, so the point above does not see it |
+| A request that names a stored issue | Sending an issue back for review or retrying its approval check uses the row of what the stored issue asks for: "Request access grants and project roles" for an access or role request, "Propose database changes" for a change. The request may call it something else, and one that still waits for an approver asks nothing, so neither point above settles it. Editing any stored issue uses "Propose database changes" |
 | The check a tool makes before it asks | The row of each action its form covers, which the tool passes to the check, so R4 holds for tools with a form of their own |
 | The SQL statement check | R3 |
 | Server info | Returns the allowed rows in every mode, which is what the consent page shows. Over MCP they are narrowed for a Read only connection, so an agent can see what it may do. A list kept while another mode is on is only in the setting |
