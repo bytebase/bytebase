@@ -3,12 +3,12 @@ package v1
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"regexp"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/google/uuid"
 	"github.com/pkg/errors"
 
 	"github.com/pquerna/otp/totp"
@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -409,12 +409,6 @@ func (s *UserService) UpdateUser(ctx context.Context, request *v1pb.UpdateUserRe
 		}
 
 		patch.PasswordHash = new(string(passwordHash))
-
-		// Revoke all refresh tokens for this user (including current session)
-		// User must re-login after password change for security
-		if err := s.store.DeleteWebRefreshTokensByUser(ctx, user.Email); err != nil {
-			slog.Error("failed to revoke refresh tokens on password change", log.BBError(err), slog.String("user", user.Email))
-		}
 	}
 
 	user, err = s.store.UpdateUser(ctx, user, patch)
@@ -704,9 +698,9 @@ func (s *UserService) RequestReauthCode(ctx context.Context, request *v1pb.Reque
 }
 
 // ChangePassword changes the caller's own password after verifying a
-// CredentialProof, and ends the account's web sessions — the caller's own
-// included. OAuth grants deliberately survive: widening revocation to MCP
-// grants is a separate change with its own blast radius.
+// CredentialProof, and ends the account's browser sessions. A browser that made
+// the change gets a new session. OAuth grants deliberately survive: widening
+// revocation to MCP grants is a separate change with its own blast radius.
 func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePasswordRequest) (*v1pb.User, error) {
 	caller, err := s.resolveSelfUser(ctx, request.Name)
 	if err != nil {
@@ -756,22 +750,56 @@ func (s *UserService) ChangePassword(ctx context.Context, request *v1pb.ChangePa
 		return nil, connect.NewError(connect.CodeInvalidArgument, "password cannot be the same")
 	}
 
+	info := serverCallInfo(ctx)
+	newSession, accessToken, refreshToken, err := s.prepareCallerSession(ctx, info, caller)
+	if err != nil {
+		return nil, err
+	}
+
 	profile := caller.Profile
 	profile.LastChangePasswordTime = timestamppb.Now()
 	user, err := s.store.UpdateUser(ctx, caller, &store.UpdateUserMessage{
 		PasswordHash: new(string(newPasswordHash)),
 		Profile:      profile,
+		NewSession:   newSession,
 	})
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeInternal, "failed to update user: %v", err).WithCause(err)
 	}
-	// Every session of this account, the caller's own included, has to be
-	// re-established with the new password.
-	if err := s.store.DeleteWebRefreshTokensByUser(ctx, user.Email); err != nil {
-		slog.Error("failed to revoke refresh tokens on password change", log.BBError(err), slog.String("user", user.Email))
+	if newSession != nil {
+		setSessionCookies(ctx, s.store, s.licenseService, s.profile, info, common.GetWorkspaceIDFromContext(ctx), accessToken, refreshToken, newSession.ExpiresAt)
 	}
 	s.clearCredentialProofClaims(ctx, caller.Email, claimed)
 	return s.convertUserResponse(ctx, user)
+}
+
+// prepareCallerSession returns a session to replace the one the request came from, and
+// its tokens. The session is nil if the request does not carry the caller's own refresh
+// token. It ends when the old one would have, and its new ID keeps out anyone holding a
+// copy of the old tokens.
+func (s *UserService) prepareCallerSession(ctx context.Context, info *connect.CallInfo, caller *store.UserMessage) (session *store.WebRefreshTokenMessage, accessToken, refreshToken string, err error) {
+	old, err := s.store.GetWebRefreshToken(ctx, auth.HashToken(auth.GetRefreshTokenFromCookie(info.RequestHeader())))
+	if err != nil {
+		return nil, "", "", connect.Errorf(connect.CodeInternal, "failed to get the session: %v", err).WithCause(err)
+	}
+	if old == nil || old.UserEmail != caller.Email {
+		return nil, "", "", nil
+	}
+	sessionID := uuid.NewString()
+	accessToken, err = auth.GenerateAccessToken(caller.Email, common.GetWorkspaceIDFromContext(ctx), sessionID, s.secret, auth.AccessTokenDuration)
+	if err != nil {
+		return nil, "", "", connect.Errorf(connect.CodeInternal, "failed to generate access token: %v", err).WithCause(err)
+	}
+	refreshToken, err = auth.GenerateOpaqueToken()
+	if err != nil {
+		return nil, "", "", connect.Errorf(connect.CodeInternal, "failed to generate refresh token: %v", err).WithCause(err)
+	}
+	return &store.WebRefreshTokenMessage{
+		SessionID: sessionID,
+		TokenHash: auth.HashToken(refreshToken),
+		UserEmail: caller.Email,
+		ExpiresAt: old.ExpiresAt,
+	}, accessToken, refreshToken, nil
 }
 
 // StartMFAEnrollment mints a pending TOTP secret and recovery codes. Nothing

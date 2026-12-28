@@ -10,37 +10,45 @@ import (
 	"github.com/bytebase/bytebase/backend/store/qb"
 )
 
+// WebRefreshTokenMessage is one browser session.
 type WebRefreshTokenMessage struct {
+	// SessionID stays the same when the refresh token is replaced.
+	SessionID string
 	TokenHash string
 	UserEmail string
 	ExpiresAt time.Time
-	// CreatedAt is when the session was issued, filled in by the database.
-	// Ignored on create.
-	CreatedAt time.Time
 }
 
 func (s *Store) CreateWebRefreshToken(ctx context.Context, create *WebRefreshTokenMessage) error {
+	return createWebRefreshToken(ctx, s.GetDB(), create)
+}
+
+func createWebRefreshToken(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, create *WebRefreshTokenMessage) error {
 	q := qb.Q().Space(`
-		INSERT INTO web_refresh_token (token_hash, user_email, expires_at)
-		VALUES (?, ?, ?)
-	`, create.TokenHash, create.UserEmail, create.ExpiresAt)
+		INSERT INTO web_refresh_token (session_id, token_hash, user_email, expires_at)
+		VALUES (?, ?, ?, ?)
+	`, create.SessionID, create.TokenHash, create.UserEmail, create.ExpiresAt)
 
 	query, args, err := q.ToSQL()
 	if err != nil {
 		return err
 	}
 
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
+	if _, err := db.ExecContext(ctx, query, args...); err != nil {
 		return errors.Wrap(err, "failed to create web refresh token")
 	}
 	return nil
 }
 
+// GetWebRefreshToken returns the session a refresh token belongs to, or nil if there is
+// none or it has ended. The database clock decides, as for every check of a session.
 func (s *Store) GetWebRefreshToken(ctx context.Context, tokenHash string) (*WebRefreshTokenMessage, error) {
 	q := qb.Q().Space(`
-		SELECT token_hash, user_email, expires_at, created_at
+		SELECT session_id, token_hash, user_email, expires_at
 		FROM web_refresh_token
-		WHERE token_hash = ?
+		WHERE token_hash = ? AND expires_at > now()
 	`, tokenHash)
 
 	query, args, err := q.ToSQL()
@@ -50,7 +58,7 @@ func (s *Store) GetWebRefreshToken(ctx context.Context, tokenHash string) (*WebR
 
 	msg := &WebRefreshTokenMessage{}
 	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
-		&msg.TokenHash, &msg.UserEmail, &msg.ExpiresAt, &msg.CreatedAt,
+		&msg.SessionID, &msg.TokenHash, &msg.UserEmail, &msg.ExpiresAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -60,62 +68,44 @@ func (s *Store) GetWebRefreshToken(ctx context.Context, tokenHash string) (*WebR
 	return msg, nil
 }
 
-// GetAndDeleteWebRefreshToken atomically retrieves and deletes a refresh token.
-// Returns the token if found and deleted, nil if not found.
-func (s *Store) GetAndDeleteWebRefreshToken(ctx context.Context, tokenHash string) (*WebRefreshTokenMessage, error) {
+// ReplaceWebRefreshToken renews a session: it replaces the refresh token in place and
+// keeps when the session ends. It reports false if the session ended or its token was
+// replaced meanwhile.
+func (s *Store) ReplaceWebRefreshToken(ctx context.Context, tokenHash, newTokenHash string) (bool, error) {
 	q := qb.Q().Space(`
-		DELETE FROM web_refresh_token
-		WHERE token_hash = ?
-		RETURNING token_hash, user_email, expires_at, created_at
-	`, tokenHash)
+		UPDATE web_refresh_token
+		SET token_hash = ?
+		WHERE token_hash = ? AND expires_at > now()
+	`, newTokenHash, tokenHash)
 
 	query, args, err := q.ToSQL()
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 
-	msg := &WebRefreshTokenMessage{}
-	if err := s.GetDB().QueryRowContext(ctx, query, args...).Scan(
-		&msg.TokenHash, &msg.UserEmail, &msg.ExpiresAt, &msg.CreatedAt,
-	); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, errors.Wrap(err, "failed to get and delete web refresh token")
+	result, err := s.GetDB().ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, errors.Wrap(err, "failed to renew web session")
 	}
-	return msg, nil
+	rows, err := result.RowsAffected()
+	return rows > 0, err
 }
 
-func (s *Store) DeleteWebRefreshToken(ctx context.Context, tokenHash string) error {
-	q := qb.Q().Space(`
-		DELETE FROM web_refresh_token
-		WHERE token_hash = ?
-	`, tokenHash)
-
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return err
+// WebSessionActive reports whether the session exists and has not reached its end.
+func (s *Store) WebSessionActive(ctx context.Context, sessionID string) (bool, error) {
+	var active bool
+	if err := s.GetDB().QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM web_refresh_token WHERE session_id = $1 AND expires_at > now())
+	`, sessionID).Scan(&active); err != nil {
+		return false, errors.Wrap(err, "failed to check web session")
 	}
-
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
-		return errors.Wrap(err, "failed to delete web refresh token")
-	}
-	return nil
+	return active, nil
 }
 
-func (s *Store) DeleteWebRefreshTokensByUser(ctx context.Context, userEmail string) error {
-	q := qb.Q().Space(`
-		DELETE FROM web_refresh_token
-		WHERE user_email = ?
-	`, userEmail)
-
-	query, args, err := q.ToSQL()
-	if err != nil {
-		return err
-	}
-
-	if _, err := s.GetDB().ExecContext(ctx, query, args...); err != nil {
-		return errors.Wrap(err, "failed to delete web refresh tokens for user")
+// DeleteWebSession ends the session with this ID or refresh token. Either may match none.
+func (s *Store) DeleteWebSession(ctx context.Context, sessionID, tokenHash string) error {
+	if _, err := s.GetDB().ExecContext(ctx, `DELETE FROM web_refresh_token WHERE session_id = $1 OR token_hash = $2`, sessionID, tokenHash); err != nil {
+		return errors.Wrap(err, "failed to delete web session")
 	}
 	return nil
 }

@@ -31,7 +31,7 @@ func callInternal(streamType connect.StreamType, authHeader string) (handlerReac
 // reach a handler through the private transport. Rejection happens before any
 // store access, so a nil store proves the ordering too.
 func TestInternalInterceptorRejectsPublicTokens(t *testing.T) {
-	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", testSecret, time.Hour)
+	webToken, err := GenerateAccessToken("demo@example.com", "ws-test", "", testSecret, time.Hour)
 	require.NoError(t, err)
 	mcpToken, err := GenerateOAuth2AccessToken("demo@example.com", "client-A", "ws-test", testResource, "mcp:read-only", nil, testSecret, time.Hour)
 	require.NoError(t, err)

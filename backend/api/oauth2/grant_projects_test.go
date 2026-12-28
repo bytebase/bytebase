@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
@@ -95,8 +94,7 @@ func roundTrip(t *testing.T, config *storepb.OAuth2RefreshTokenConfig) *storepb.
 func TestPickedProjectsStayOnTheConnection(t *testing.T) {
 	const verifier = "testVerifier_testVerifier_testVerifier_test"
 	f := newTokenLoggingFixture(t, false)
-	session, err := auth.GenerateAccessToken(f.user.Email, f.workspaceID, f.svc.secret, time.Hour)
-	require.NoError(t, err)
+	session := newBrowserToken(t, f.stores, f.user.Email, f.workspaceID, f.svc.secret)
 	sum := sha256.Sum256([]byte(verifier))
 	consent := func(scope string, projects ...string) string {
 		form := url.Values{
@@ -163,7 +161,7 @@ func TestPickedProjectsStayOnTheConnection(t *testing.T) {
 
 	// Releases since 3.22.1 check the posted scope with this function alone, and
 	// it is also what checks a scope a client asks for.
-	_, err = canonicalizeScope(limitedScope)
+	_, err := canonicalizeScope(limitedScope)
 	require.ErrorContains(t, err, "unknown scope")
 }
 

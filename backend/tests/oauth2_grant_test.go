@@ -13,12 +13,16 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
+	"github.com/bytebase/bytebase/backend/store"
 )
 
 const (
@@ -61,6 +65,32 @@ func oauth2ConsentForm(clientID string, extra url.Values) url.Values {
 	return form
 }
 
+// browserToken returns the access token of a new browser session for the bearer's user.
+// Tests hold the token of an API login, which cannot approve a connection.
+func browserToken(t *testing.T, ctl *controller, bearer string) string {
+	t.Helper()
+	claims := jwt.MapClaims{}
+	_, _, err := jwt.NewParser().ParseUnverified(bearer, claims)
+	require.NoError(t, err)
+	email, err := claims.GetSubject()
+	require.NoError(t, err)
+	workspaceID, ok := claims["workspace_id"].(string)
+	require.True(t, ok)
+
+	stores, err := store.New(t.Context(), ctl.profile.PgURL)
+	require.NoError(t, err)
+	defer stores.Close()
+	secret, err := stores.GetAuthSecret(t.Context())
+	require.NoError(t, err)
+	sessionID := uuid.NewString()
+	require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
+		SessionID: sessionID, TokenHash: sessionID, UserEmail: email, ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	token, err := auth.GenerateAccessToken(email, workspaceID, sessionID, secret, time.Hour)
+	require.NoError(t, err)
+	return token
+}
+
 // postOAuth2Consent posts a consent form as the bearer's user and returns the
 // raw answer, so a caller can read either a refusal page or the meta-refresh
 // carrying the callback.
@@ -69,7 +99,7 @@ func postOAuth2Consent(t *testing.T, ctl *controller, bearer string, form url.Va
 	req, err := http.NewRequest(http.MethodPost, ctl.rootURL+"/api/oauth2/authorize", strings.NewReader(form.Encode()))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set("Authorization", "Bearer "+browserToken(t, ctl, bearer))
 	resp, err := (&http.Client{}).Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
