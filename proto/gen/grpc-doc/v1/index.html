@@ -1707,6 +1707,10 @@
                 </li>
               
                 <li>
+                  <a href="#bytebase.v1.ReportActivityRequest"><span class="badge">M</span>ReportActivityRequest</a>
+                </li>
+              
+                <li>
                   <a href="#bytebase.v1.RequestPasswordResetRequest"><span class="badge">M</span>RequestPasswordResetRequest</a>
                 </li>
               
@@ -3639,7 +3643,7 @@ as that account.</p></td>
               <tr>
                 <td>ENDS_SESSION</td>
                 <td>4</td>
-                <td><p>Destroys the human&#39;s own login session.</p></td>
+                <td><p>Destroys the human&#39;s own login session, or keeps it from timing out.</p></td>
               </tr>
             
               <tr>
@@ -14761,7 +14765,7 @@ resource.table_name.matches(&#34;sensitive_.*&#34;) &amp;&amp; resource.db_engin
                   <td>inactive_session_timeout</td>
                   <td><a href="#google.protobuf.Duration">google.protobuf.Duration</a></td>
                   <td></td>
-                  <td><p>The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected. </p></td>
+                  <td><p>The session expiration time if not activity detected for the user. 0 means no limit. Otherwise at least 15 minutes. </p></td>
                 </tr>
               
                 <tr>
@@ -19746,6 +19750,13 @@ Only returned when web=false. For web=true, the token is set as an HTTP-only coo
 
         
       
+        <h3 id="bytebase.v1.ReportActivityRequest">ReportActivityRequest</h3>
+        <p></p>
+
+        
+
+        
+      
         <h3 id="bytebase.v1.RequestPasswordResetRequest">RequestPasswordResetRequest</h3>
         <p></p>
 
@@ -20071,6 +20082,16 @@ Permissions required: None (validates via refresh token cookie)</p></td>
               </tr>
             
               <tr>
+                <td>ReportActivity</td>
+                <td><a href="#bytebase.v1.ReportActivityRequest">ReportActivityRequest</a></td>
+                <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
+                <td><p>Reports that a person is using the browser session, which restarts its
+inactivity timeout. No other request does. It does nothing for a token
+without a browser session.
+Permissions required: None</p></td>
+              </tr>
+            
+              <tr>
                 <td>SwitchWorkspace</td>
                 <td><a href="#bytebase.v1.SwitchWorkspaceRequest">SwitchWorkspaceRequest</a></td>
                 <td><a href="#bytebase.v1.LoginResponse">LoginResponse</a></td>
@@ -20189,6 +20210,16 @@ Permissions required: None</p></td>
                 <td>Refresh</td>
                 <td>POST</td>
                 <td>/v1/auth/refresh</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ReportActivity</td>
+                <td>POST</td>
+                <td>/v1/auth:reportActivity</td>
                 <td>*</td>
               </tr>
               

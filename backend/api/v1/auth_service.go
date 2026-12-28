@@ -614,6 +614,13 @@ func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1p
 		return nil, reject(errors.New("access token does not match refresh token"))
 	}
 	workspaceID := tokenClaims.WorkspaceID
+	active, err := s.store.WebSessionActive(ctx, session.SessionID, workspaceID)
+	if err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "failed to check the session: %v", err).WithCause(err)
+	}
+	if !active {
+		return nil, reject(errors.New("session has ended"))
+	}
 
 	// Verify the user is still a member of the workspace.
 	ws, err := s.store.FindWorkspace(ctx, &store.FindWorkspaceMessage{
@@ -636,6 +643,19 @@ func (s *AuthService) Refresh(ctx context.Context, _ *v1pb.RefreshRequest) (*v1p
 		return nil, err
 	}
 	return &v1pb.RefreshResponse{}, nil
+}
+
+// ReportActivity restarts the inactivity timeout of the browser session a request belongs
+// to. Authentication has already refused a session that is idle.
+func (s *AuthService) ReportActivity(ctx context.Context, _ *v1pb.ReportActivityRequest) (*emptypb.Empty, error) {
+	_, sessionID, err := auth.RequestSession(serverCallInfo(ctx).RequestHeader(), s.secret)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, err.Error()).WithCause(err)
+	}
+	if err := s.store.RecordWebSessionActivity(ctx, sessionID); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return &emptypb.Empty{}, nil
 }
 
 // renewWebSession replaces the session's refresh token and sets both cookies. The

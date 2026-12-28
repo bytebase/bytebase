@@ -168,8 +168,8 @@ func TestMCPRefusesWhatTheConsoleDoesNotOffer(t *testing.T) {
 		{"empty the only admin group", updateGroup, &v1pb.UpdateGroupRequest{Group: group(), UpdateMask: mask("members")}, "at least one admin"},
 		{"delete the only admin group", v1connect.GroupServiceDeleteGroupProcedure, &v1pb.DeleteGroupRequest{Name: "groups/admins@example.com"}, "at least one admin"},
 
-		{"an idle timeout of 59 minutes", updateSetting, idle(59 * time.Minute), "one hour"},
-		{"an idle timeout of an hour", updateSetting, idle(time.Hour), ""},
+		{"an idle timeout of 14 minutes", updateSetting, idle(14 * time.Minute), "15 minutes"},
+		{"an idle timeout of 15 minutes", updateSetting, idle(15 * time.Minute), ""},
 		{"no idle timeout", updateSetting, idle(0), ""},
 		{"a password rotation of 23 hours", updateSetting, rotation(23 * time.Hour), "one day"},
 		{"a password rotation of a day", updateSetting, rotation(24 * time.Hour), ""},

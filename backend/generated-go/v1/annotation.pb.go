@@ -241,7 +241,7 @@ const (
 	// Rewrites an account's own credentials, which would let the session log in
 	// as that account.
 	MCPDenialReason_TAKES_OVER_ACCOUNT MCPDenialReason = 3
-	// Destroys the human's own login session.
+	// Destroys the human's own login session, or keeps it from timing out.
 	MCPDenialReason_ENDS_SESSION MCPDenialReason = 4
 	// Destroys the caller's own workspace membership and mints a plain
 	// workspace token on the way out.

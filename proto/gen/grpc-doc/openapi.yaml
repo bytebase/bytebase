@@ -360,6 +360,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/bytebase.v1.ExchangeTokenResponse'
+  /v1/auth:reportActivity:
+    post:
+      tags:
+        - AuthService
+      summary: ReportActivity
+      description: |-
+        Reports that a person is using the browser session, which restarts its
+         inactivity timeout. No other request does. It does nothing for a token
+         without a browser session.
+         Permissions required: None
+      operationId: AuthService_ReportActivity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/bytebase.v1.ReportActivityRequest'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/google.protobuf.Empty'
   /v1/auth:requestPasswordReset:
     post:
       tags:
@@ -38600,6 +38624,10 @@ components:
       required:
         - webhook
       additionalProperties: false
+    bytebase.v1.ReportActivityRequest:
+      type: object
+      title: ReportActivityRequest
+      additionalProperties: false
     bytebase.v1.RequestIssueRequest:
       type: object
       properties:
@@ -44631,7 +44659,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/google.protobuf.Duration'
           title: inactive_session_timeout
-          description: The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected.
+          description: The session expiration time if not activity detected for the user. 0 means no limit. Otherwise at least 15 minutes.
         enableAuditLogStdout:
           type: boolean
           title: enable_audit_log_stdout

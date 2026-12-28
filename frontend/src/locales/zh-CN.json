@@ -691,6 +691,10 @@
       "content": "我们将把您重定向到主页。",
       "title": "您已以其他用户身份登录"
     },
+    "logout-failed": {
+      "description": "您仍处于登录状态。请检查网络连接后重试。",
+      "title": "退出登录失败"
+    },
     "oauth-callback": {
       "idp-error": "身份提供商返回了错误。",
       "invalid-state": "认证失败：无效的回调状态。请重试。",
@@ -4183,9 +4187,8 @@
         "failed-to-update-setting": "无法更新设置“{{title}}”",
         "id": "工作空间 ID",
         "inactive-session-timeout": {
-          "description": "未检测到用户活动时的会话过期时间。用户达到限制时将被强制退出登录。",
-          "hours": "小时",
-          "self": "非活动会话超时"
+          "description": "用户在这段时间内没有点击或输入时，将自动退出登录。最短为 15 分钟。",
+          "self": "自动退出非活动用户"
         },
         "log": "日志",
         "log-replica-restart": "请重启 Bytebase，使新的日志设置在所有副本上生效。",

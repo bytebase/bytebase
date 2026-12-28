@@ -653,7 +653,7 @@ export declare type WorkspaceProfileSetting = Message<"bytebase.v1.WorkspaceProf
   enableMetricCollection: boolean;
 
   /**
-   * The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected.
+   * The session expiration time if not activity detected for the user. 0 means no limit. Otherwise at least 15 minutes.
    *
    * @generated from field: google.protobuf.Duration inactive_session_timeout = 12;
    */

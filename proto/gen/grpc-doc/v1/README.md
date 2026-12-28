@@ -399,6 +399,7 @@
     - [OIDCIdentityProviderContext](#bytebase-v1-OIDCIdentityProviderContext)
     - [RefreshRequest](#bytebase-v1-RefreshRequest)
     - [RefreshResponse](#bytebase-v1-RefreshResponse)
+    - [ReportActivityRequest](#bytebase-v1-ReportActivityRequest)
     - [RequestPasswordResetRequest](#bytebase-v1-RequestPasswordResetRequest)
     - [ResetPasswordRequest](#bytebase-v1-ResetPasswordRequest)
     - [Restriction](#bytebase-v1-Restriction)
@@ -934,7 +935,7 @@ EXCLUDED means. CI checks that a reason belongs to the class it is used on.
 | MINTS_CREDENTIAL | 1 | Puts a token for the caller&#39;s own principal in the response body. |
 | RESETS_CREDENTIAL | 2 | Drives the out-of-band reset flow that sets or delivers the secret a login or a credential change accepts. |
 | TAKES_OVER_ACCOUNT | 3 | Rewrites an account&#39;s own credentials, which would let the session log in as that account. |
-| ENDS_SESSION | 4 | Destroys the human&#39;s own login session. |
+| ENDS_SESSION | 4 | Destroys the human&#39;s own login session, or keeps it from timing out. |
 | ENDS_MEMBERSHIP | 5 | Destroys the caller&#39;s own workspace membership and mints a plain workspace token on the way out. |
 | MINTS_CREDENTIAL_FOR_OTHERS | 6 | Leaves someone holding a principal the caller is not — by issuing its credential, carrying an existing one out to a host the caller named, choosing what will later be trusted to mint one, or redirecting where one gets delivered.
 
@@ -5052,7 +5053,7 @@ For examples: resource.environment_id == &#34;prod&#34; &amp;&amp; statement.aff
 | database_change_mode | [DatabaseChangeMode](#bytebase-v1-DatabaseChangeMode) |  | The workspace database change mode. |
 | disallow_password_signin | [bool](#bool) |  | Whether password sign-in is disabled for all end users. |
 | enable_metric_collection | [bool](#bool) |  | Whether to enable metric collection for the workspace. |
-| inactive_session_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The session expiration time if not activity detected for the user. 0 means no limit. Negative values are rejected. |
+| inactive_session_timeout | [google.protobuf.Duration](#google-protobuf-Duration) |  | The session expiration time if not activity detected for the user. 0 means no limit. Otherwise at least 15 minutes. |
 | enable_audit_log_stdout | [bool](#bool) |  | Whether to enable audit logging to stdout in structured JSON format. Requires TEAM or ENTERPRISE license. |
 | watermark | [bool](#bool) |  | Whether to display watermark on pages. Requires ENTERPRISE license. |
 | password_restriction | [WorkspaceProfileSetting.PasswordRestriction](#bytebase-v1-WorkspaceProfileSetting-PasswordRestriction) |  | Password restriction settings. |
@@ -6923,6 +6924,16 @@ Response from refreshing the access token.
 
 
 
+<a name="bytebase-v1-ReportActivityRequest"></a>
+
+### ReportActivityRequest
+
+
+
+
+
+
+
 <a name="bytebase-v1-RequestPasswordResetRequest"></a>
 
 ### RequestPasswordResetRequest
@@ -7046,6 +7057,7 @@ AuthService handles user authentication operations.
 | ExchangeToken | [ExchangeTokenRequest](#bytebase-v1-ExchangeTokenRequest) | [ExchangeTokenResponse](#bytebase-v1-ExchangeTokenResponse) | Exchanges an external OIDC token for a Bytebase access token. Used by CI/CD pipelines with Workload Identity Federation. Permissions required: None (validates via OIDC token) |
 | Signup | [SignupRequest](#bytebase-v1-SignupRequest) | [LoginResponse](#bytebase-v1-LoginResponse) | Registers a new user account. Creates a principal and assigns a workspace: - If the user&#39;s email was pre-invited to a workspace, joins that workspace. - Otherwise, creates a new workspace with the user as admin. Returns access tokens so the user is logged in immediately after signup. |
 | Refresh | [RefreshRequest](#bytebase-v1-RefreshRequest) | [RefreshResponse](#bytebase-v1-RefreshResponse) | Refreshes the access token using the refresh token cookie. Permissions required: None (validates via refresh token cookie) |
+| ReportActivity | [ReportActivityRequest](#bytebase-v1-ReportActivityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Reports that a person is using the browser session, which restarts its inactivity timeout. No other request does. It does nothing for a token without a browser session. Permissions required: None |
 | SwitchWorkspace | [SwitchWorkspaceRequest](#bytebase-v1-SwitchWorkspaceRequest) | [LoginResponse](#bytebase-v1-LoginResponse) | Switches the current user&#39;s active workspace and issues new tokens. The user must be a member of the target workspace. |
 | RequestPasswordReset | [RequestPasswordResetRequest](#bytebase-v1-RequestPasswordResetRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Requests a password reset email for the given email address. Always returns success to avoid leaking whether the email exists. Requires the workspace&#39;s SMTP mail delivery setting; without it the recovery route is an admin password reset. Permissions required: None |
 | ResetPassword | [ResetPasswordRequest](#bytebase-v1-ResetPasswordRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Resets the user&#39;s password using a password reset token from email. Permissions required: None (validates via token) |

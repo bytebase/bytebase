@@ -236,7 +236,7 @@ func (s *Service) resolveConsentingUser(c *echo.Context, client *store.OAuth2Cli
 	if claims.SessionID == "" {
 		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "sign out of Bytebase and sign in again to approve this connection"}
 	}
-	active, err := s.store.WebSessionActive(ctx, claims.SessionID)
+	active, err := s.store.WebSessionActive(ctx, claims.SessionID, workspaceID)
 	if err != nil {
 		return consentingUser{}, &oauth2Failure{code: "access_denied", description: "failed to check session"}
 	}

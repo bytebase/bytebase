@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	minMCPIdleTimeout      = time.Hour
-	minMCPPasswordRotation = 24 * time.Hour
-	minMCPSyncInterval     = 30 * time.Minute
+	minInactiveSessionTimeout = 15 * time.Minute
+	minMCPPasswordRotation    = 24 * time.Hour
+	minMCPSyncInterval        = 30 * time.Minute
 )
 
 // mcpParityCheck returns why a request over MCP is refused, or "".
@@ -301,8 +301,8 @@ func refuseSettingUpdate(ctx context.Context, f *mcpForms, r *v1pb.UpdateSetting
 	switch strings.TrimPrefix(r.GetSetting().GetName(), common.SettingNamePrefix) {
 	case storepb.SettingName_WORKSPACE_PROFILE.String():
 		profile := value.GetWorkspaceProfile()
-		if slices.Contains(paths, "value.workspace_profile.inactive_session_timeout") && shorterThan(profile.GetInactiveSessionTimeout(), minMCPIdleTimeout) {
-			return "an idle timeout must be at least one hour, or 0 to turn it off", nil
+		if slices.Contains(paths, "value.workspace_profile.inactive_session_timeout") && shorterThan(profile.GetInactiveSessionTimeout(), minInactiveSessionTimeout) {
+			return "an idle timeout must be at least 15 minutes, or 0 to turn it off", nil
 		}
 		if slices.Contains(paths, "value.workspace_profile.password_restriction") && shorterThan(profile.GetPasswordRestriction().GetPasswordRotation(), minMCPPasswordRotation) {
 			return "a password rotation must be at least one day, or 0 to turn it off", nil

@@ -14,6 +14,7 @@ import {
   navigateToPath,
   resolvePath,
 } from "@/app/router/navigation";
+import i18n from "@/lib/i18n";
 import { saveWorkspaceSetupFinished } from "@/modules/workspace-setup-guide/setup";
 import {
   LoginRequestSchema,
@@ -261,25 +262,37 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     navigateByName(WORKSPACE_ROUTE_LANDING, { replace: true });
   },
 
-  logout: async () => {
+  logout: async ({ idle = false } = {}) => {
     try {
-      await authServiceClientConnect.logout({});
+      await authServiceClientConnect.logout(
+        {},
+        { contextValues: createContextValues().set(silentContextKey, true) }
+      );
     } catch {
-      // nothing
-    } finally {
-      set({ unauthenticatedOccurred: false });
-      const fullPath = `${location.pathname}${location.search}${location.hash}`;
-      const getRedirectQuery = () =>
-        new URLSearchParams(window.location.search).get("redirect");
-      // Replace and reload the page to clear frontend state directly.
-      location.href = resolvePath(AUTH_SIGNIN_MODULE, {
-        query: {
-          redirect:
-            getRedirectQuery() ||
-            (location.pathname.startsWith("/auth") ? undefined : fullPath),
-        },
-      });
+      // The server ends an idle session by itself. Any other session still works, so
+      // the sign-in page would be misleading.
+      if (!idle) {
+        get().notify({
+          module: "bytebase",
+          style: "CRITICAL",
+          title: i18n.t("auth.logout-failed.title"),
+          description: i18n.t("auth.logout-failed.description"),
+        });
+        return;
+      }
     }
+    set({ unauthenticatedOccurred: false });
+    const fullPath = `${location.pathname}${location.search}${location.hash}`;
+    const getRedirectQuery = () =>
+      new URLSearchParams(window.location.search).get("redirect");
+    // Replace and reload the page to clear frontend state directly.
+    location.href = resolvePath(AUTH_SIGNIN_MODULE, {
+      query: {
+        redirect:
+          getRedirectQuery() ||
+          (location.pathname.startsWith("/auth") ? undefined : fullPath),
+      },
+    });
   },
 
   sendEmailLoginCode: async (email, workspace) => {

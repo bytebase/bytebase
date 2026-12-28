@@ -19,9 +19,9 @@ served by no ceiling.
 | READ | 89 | served to a read-only session and above |
 | WRITE | 102 | served to a read-write session only |
 | EXCLUDED | 11 | served in no mode |
-| FORBIDDEN | 21 | never served, whatever the ceiling |
+| FORBIDDEN | 22 | never served, whatever the ceiling |
 | MCP_METHOD_CLASS_UNSPECIFIED | 0 | unclassified — CI rejects this, and the gate refuses it |
-| **total** | **223** | |
+| **total** | **224** | |
 
 | Method | Class | Reason | Permission |
 |---|---|---|---|
@@ -40,6 +40,7 @@ served by no ceiling.
 | AuthService/Login | FORBIDDEN | MINTS_CREDENTIAL | — |
 | AuthService/Logout | FORBIDDEN | ENDS_SESSION | — |
 | AuthService/Refresh | FORBIDDEN | MINTS_CREDENTIAL | — |
+| AuthService/ReportActivity | FORBIDDEN | ENDS_SESSION | — |
 | AuthService/RequestPasswordReset | FORBIDDEN | RESETS_CREDENTIAL | — |
 | AuthService/ResetPassword | FORBIDDEN | RESETS_CREDENTIAL | — |
 | AuthService/SendEmailLoginCode | FORBIDDEN | RESETS_CREDENTIAL | — |

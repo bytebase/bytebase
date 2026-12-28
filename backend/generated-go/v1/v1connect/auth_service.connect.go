@@ -38,6 +38,8 @@ const (
 	AuthServiceSignupProcedure = "/bytebase.v1.AuthService/Signup"
 	// AuthServiceRefreshProcedure is the procedure name of the AuthService's Refresh RPC.
 	AuthServiceRefreshProcedure = "/bytebase.v1.AuthService/Refresh"
+	// AuthServiceReportActivityProcedure is the procedure name of the AuthService's ReportActivity RPC.
+	AuthServiceReportActivityProcedure = "/bytebase.v1.AuthService/ReportActivity"
 	// AuthServiceSwitchWorkspaceProcedure is the procedure name of the AuthService's SwitchWorkspace
 	// RPC.
 	AuthServiceSwitchWorkspaceProcedure = "/bytebase.v1.AuthService/SwitchWorkspace"
@@ -94,6 +96,13 @@ var (
 			Procedure:  AuthServiceRefreshProcedure,
 		}
 	})
+	authServiceReportActivitySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_v1_auth_service_proto.Services().ByName("AuthService").Methods().ByName("ReportActivity"),
+			Procedure:  AuthServiceReportActivityProcedure,
+		}
+	})
 	authServiceSwitchWorkspaceSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -148,6 +157,11 @@ type AuthServiceClient interface {
 	// Refreshes the access token using the refresh token cookie.
 	// Permissions required: None (validates via refresh token cookie)
 	Refresh(context.Context, *v1.RefreshRequest) (*v1.RefreshResponse, error)
+	// Reports that a person is using the browser session, which restarts its
+	// inactivity timeout. No other request does. It does nothing for a token
+	// without a browser session.
+	// Permissions required: None
+	ReportActivity(context.Context, *v1.ReportActivityRequest) (*emptypb.Empty, error)
 	// Switches the current user's active workspace and issues new tokens.
 	// The user must be a member of the target workspace.
 	SwitchWorkspace(context.Context, *v1.SwitchWorkspaceRequest) (*v1.LoginResponse, error)
@@ -198,6 +212,11 @@ type AuthServiceHandler interface {
 	// Refreshes the access token using the refresh token cookie.
 	// Permissions required: None (validates via refresh token cookie)
 	Refresh(context.Context, *v1.RefreshRequest) (*v1.RefreshResponse, error)
+	// Reports that a person is using the browser session, which restarts its
+	// inactivity timeout. No other request does. It does nothing for a token
+	// without a browser session.
+	// Permissions required: None
+	ReportActivity(context.Context, *v1.ReportActivityRequest) (*emptypb.Empty, error)
 	// Switches the current user's active workspace and issues new tokens.
 	// The user must be a member of the target workspace.
 	SwitchWorkspace(context.Context, *v1.SwitchWorkspaceRequest) (*v1.LoginResponse, error)
@@ -228,6 +247,7 @@ func RegisterAuthServiceHandler(server *connect.Server, svc AuthServiceHandler) 
 		connect.Method{Spec: authServiceExchangeTokenSpec(), Handler: adapter.exchangeToken},
 		connect.Method{Spec: authServiceSignupSpec(), Handler: adapter.signup},
 		connect.Method{Spec: authServiceRefreshSpec(), Handler: adapter.refresh},
+		connect.Method{Spec: authServiceReportActivitySpec(), Handler: adapter.reportActivity},
 		connect.Method{Spec: authServiceSwitchWorkspaceSpec(), Handler: adapter.switchWorkspace},
 		connect.Method{Spec: authServiceRequestPasswordResetSpec(), Handler: adapter.requestPasswordReset},
 		connect.Method{Spec: authServiceResetPasswordSpec(), Handler: adapter.resetPassword},
@@ -260,6 +280,10 @@ func (UnimplementedAuthServiceHandler) Signup(context.Context, *v1.SignupRequest
 
 func (UnimplementedAuthServiceHandler) Refresh(context.Context, *v1.RefreshRequest) (*v1.RefreshResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.Refresh is not implemented")
+}
+
+func (UnimplementedAuthServiceHandler) ReportActivity(context.Context, *v1.ReportActivityRequest) (*emptypb.Empty, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bytebase.v1.AuthService.ReportActivity is not implemented")
 }
 
 func (UnimplementedAuthServiceHandler) SwitchWorkspace(context.Context, *v1.SwitchWorkspaceRequest) (*v1.LoginResponse, error) {
@@ -325,6 +349,14 @@ func (c *authServiceClient) Signup(ctx context.Context, req *v1.SignupRequest) (
 func (c *authServiceClient) Refresh(ctx context.Context, req *v1.RefreshRequest) (*v1.RefreshResponse, error) {
 	var res v1.RefreshResponse
 	if err := c.client.CallUnary(ctx, authServiceRefreshSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *authServiceClient) ReportActivity(ctx context.Context, req *v1.ReportActivityRequest) (*emptypb.Empty, error) {
+	var res emptypb.Empty
+	if err := c.client.CallUnary(ctx, authServiceReportActivitySpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -430,6 +462,18 @@ func (h authServiceHandler) refresh(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	res, err := h.svc.Refresh(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h authServiceHandler) reportActivity(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReportActivityRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReportActivity(ctx, &req)
 	if err != nil {
 		return err
 	}

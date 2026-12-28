@@ -691,6 +691,10 @@
       "content": "Lo redirigiremos a la página de inicio.",
       "title": "Has iniciado sesión como otro usuario"
     },
+    "logout-failed": {
+      "description": "Tu sesión sigue abierta. Comprueba la conexión e inténtalo de nuevo.",
+      "title": "No se pudo cerrar la sesión"
+    },
     "oauth-callback": {
       "idp-error": "El proveedor de identidad devolvió un error.",
       "invalid-state": "La autenticación falló: estado de devolución de llamada no válido. Inténtalo de nuevo.",
@@ -4183,9 +4187,8 @@
         "failed-to-update-setting": "No se pudo actualizar la configuración \"{{title}}\"",
         "id": "ID del espacio de trabajo",
         "inactive-session-timeout": {
-          "description": "Tiempo de expiración de la sesión si no se detecta actividad del usuario. Los usuarios serán forzados a cerrar sesión cuando alcancen el límite.",
-          "hours": "Horas",
-          "self": "Tiempo de espera de sesión inactiva"
+          "description": "La sesión se cierra cuando el usuario pasa este tiempo sin hacer clic ni escribir. El mínimo es de 15 minutos.",
+          "self": "Cerrar la sesión de usuarios inactivos"
         },
         "log": "Registro",
         "log-replica-restart": "Reinicie Bytebase para que todas las réplicas apliquen los nuevos ajustes de registro.",
