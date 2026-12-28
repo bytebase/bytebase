@@ -1340,6 +1340,31 @@ describe("ProjectHomePage", () => {
     expect(mocks.listRollouts).toHaveBeenCalledOnce();
   });
 
+  test("aligns linked and read-only issue icons with the same title line", async () => {
+    mocks.missedPermissions = ["bb.plans.get"];
+    const issues = ["Open issue", "Restricted plan"].map((title, index) =>
+      create(IssueSchema, {
+        name: `projects/orders/issues/${index + 1}`,
+        title,
+        plan: index ? "projects/orders/plans/1" : "",
+        creator: "users/alice",
+        status: IssueStatus.OPEN,
+      })
+    );
+    mocks.state.listIssues.mockImplementation(({ find }) =>
+      Promise.resolve({ issues: find.creator ? issues : [] })
+    );
+    render(<ProjectHomePage projectId="orders" />);
+    const link = (await screen.findByText("Open issue")).closest("a");
+    expect(link).toBeTruthy();
+    const restricted = screen.getByText("Restricted plan");
+    expect(restricted.closest("a")).toBeNull();
+    for (const row of [link, restricted.parentElement?.parentElement]) {
+      expect(row).toHaveClass("items-start");
+      expect(row).not.toHaveClass("outline-item");
+    }
+  });
+
   test("shows distinct borderless destination links beside both preview headings", async () => {
     const issue = create(IssueSchema, {
       name: "projects/orders/issues/one",
