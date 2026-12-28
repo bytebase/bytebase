@@ -198,9 +198,10 @@ modes show the same rows as a list.
 - **The first time, the switches start from the mode the workspace is on,** so nothing changes until the
   admin changes one. From Disabled, or from a policy the server cannot read, they start from
   Read-only's rows.
-- **Edit reads the policy again,** so it starts from what is stored now. A workspace that never saved
-  one starts from the mode it is on. When the stored list could not be read, Customized cannot be
-  saved, since the save would replace a list nobody saw.
+- **Edit reads the policy again,** and takes the mode, the projects and the capabilities from that
+  one read. A workspace that never saved one starts from the mode it is on, with all projects. When
+  the read fails, Edit uses only what the server reports as in force at that moment. Without a list
+  from either, Customized cannot be saved, since the save would replace a list nobody saw.
 - **Switching away keeps the list** (Peter Zhu). Coming back shows it again, as Disabled keeps the
   allowed projects. An admin who turns MCP off for an hour does not have to rebuild the policy.
 - **A switch changes its own row only.** A line under a row that is on names a row it works with that

@@ -191,21 +191,29 @@ export function MCPAccessPolicySection() {
     ]);
     const stored =
       read.status === "fulfilled" ? storedPolicyOf(read.value) : undefined;
-    const current = useAppStore.getState().serverInfo?.mcpSetting;
-    // Server info may be the one from before a failed refresh.
-    const mode =
-      refreshed.status === "rejected" && stored
-        ? stored.mode
-        : modeOf(current?.capability);
-    setStoredScope(stored?.scope);
-    setScope(stored?.scope);
+    // Undefined unless this refresh answered: the store keeps the old one.
+    const inForce =
+      refreshed.status === "fulfilled"
+        ? refreshed.value?.mcpSetting
+        : undefined;
+    const mode = stored
+      ? stored.mode
+      : modeOf((inForce ?? serverInfo?.mcpSetting)?.capability);
+    const noneStored = read.status === "fulfilled" && !stored;
+    const openedScope = noneStored
+      ? { allProjects: true, projects: [] }
+      : stored?.scope;
+    setStoredScope(openedScope);
+    setScope(openedScope);
     const startRows = servedRows(
       isServingMode(mode) ? mode : MCPSetting_Capability.READ_ONLY,
-      current?.customized?.allowedRows
+      inForce?.customized?.allowedRows
     ).map((row) => row.value);
     const kept =
       stored?.picked ??
-      (mode === MCPSetting_Capability.CUSTOMIZED ? startRows : undefined);
+      (inForce && mode === MCPSetting_Capability.CUSTOMIZED
+        ? startRows
+        : undefined);
     setStoredPicked(kept);
     setPicked(kept ?? startRows);
     setPickedUnread(read.status === "rejected" && kept === undefined);

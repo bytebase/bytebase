@@ -386,8 +386,11 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
   }
 
   test.afterAll(async () => {
-    if (issue) await env.api.cancelIssue(issue);
-    if (plan) await env.api.closePlan(plan);
+    try {
+      if (issue) await env.api.cancelIssue(issue);
+    } finally {
+      if (plan) await env.api.closePlan(plan);
+    }
   });
 
   // Connects as an AI tool does and returns the token the consent page issued.

@@ -955,18 +955,49 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
-    test("the switches start from the stored mode when server info is stale", async () => {
+    test("a workspace that never saved a policy can limit projects with the first save", async () => {
       storePolicy(READ_WRITE);
+      mocks.fetchSettingByName.mockResolvedValue(undefined);
       const { container, unmount } = await render();
-      const { value: stale } = mocks.serverInfo;
-      storePolicy(READ_ONLY);
-      mocks.serverInfo.value = stale;
-      mocks.refreshServerInfo.mockRejectedValue(new Error("read failed"));
       await openEditor(container);
+      expect(projectSwitch(container)).toHaveAttribute("aria-checked", "true");
+      unmount();
+    });
+
+    test.each(["fails", "answers with the mode from before"])(
+      "the switches start from the stored mode when the server info read %s",
+      async (outcome) => {
+        storePolicy(READ_WRITE);
+        const { container, unmount } = await render();
+        const { value: before } = mocks.serverInfo;
+        storePolicy(READ_ONLY);
+        mocks.serverInfo.value = before;
+        if (outcome === "fails") {
+          mocks.refreshServerInfo.mockRejectedValue(new Error("read failed"));
+        } else {
+          mocks.refreshServerInfo.mockResolvedValue(before);
+        }
+        await openEditor(container);
+        expect(saveButton(container)).toHaveProperty("disabled", true);
+        selectCapability(container, CUSTOMIZED);
+        await flush();
+        expect(switchesOn(container)).toEqual(READ_IDS);
+        unmount();
+      }
+    );
+
+    test("a list from before two failed reads is not editable", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      for (const read of [mocks.fetchSettingByName, mocks.refreshServerInfo]) {
+        read.mockRejectedValue(new Error("read failed"));
+      }
+      await openEditor(container);
+      expect(within(container).getByRole("alert")).toHaveTextContent(
+        "settings.mcp.policy.capabilities.read-failed"
+      );
+      expect(within(container).queryAllByRole("switch")).toHaveLength(0);
       expect(saveButton(container)).toHaveProperty("disabled", true);
-      selectCapability(container, CUSTOMIZED);
-      await flush();
-      expect(switchesOn(container)).toEqual(READ_IDS);
       unmount();
     });
 
