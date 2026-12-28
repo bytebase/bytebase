@@ -18,7 +18,8 @@ const sharedPrimitivePrefix = "src/components/ui/";
 const flatPrimitive = /\/(?:alert|badge|button|checkbox|input|number-input|sheet|switch|table|textarea|toast|tooltip|AgentTooltip)\.tsx$/;
 const lifecycleStampPath =
   "src/routes/project/plan-detail/components/lifecycle/LifecycleStamp.tsx";
-const dialogPaths = new Set([
+const largeFramePaths = new Set([
+  "src/components/SelectionActionBar.tsx",
   "src/components/ui/dialog.tsx",
   "src/components/ui/alert-dialog.tsx",
   "src/modules/agent/components/ui/AgentDialog.tsx",
@@ -31,7 +32,7 @@ const commentCardPaths = new Set([
   "src/routes/project/plan-detail/components/review/ReviewActivityTimeline.tsx",
 ]);
 const isLargeRadius = (token, path) =>
-  (dialogPaths.has(path) && tailwindUtility(token) === "rounded-lg") ||
+  (largeFramePaths.has(path) && tailwindUtility(token) === "rounded-lg") ||
   (commentCardPaths.has(path) &&
     /^rounded(?:-[trblse]{1,2})?-lg$/.test(tailwindUtility(token) ?? ""));
 

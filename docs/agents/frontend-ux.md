@@ -211,7 +211,7 @@ Use semantic utilities backed by CSS custom properties:
 - Use `rounded-xs` (4px) for controls, checkboxes, badges, tags, selected
   tokens, menu items and tooltips, including Agent. Use `rounded-sm` (6px)
   for panels, framed tables, popovers and menus. Reserve `rounded-lg` (8px)
-  for dialogs, comment cards and their group frames. Use `rounded-full`
+  for dialogs, the selection bar, comment cards and their group frames. Use `rounded-full`
   only for circular controls, avatars and lifecycle status stamps.
 - Only menus, popovers and dialogs cast shadows. Use borders to separate
   adjacent panels and sheets. Preserve focus and selection rings.
@@ -1462,6 +1462,9 @@ A resource table is composed in this order:
 - For load-more lists, name both select-all controls with the number of
   eligible loaded rows. Loading the next page never selects its rows.
 - Keep the dashboard selection bar visible below the scrolling results.
+  Use an 8px frame and standard buttons. Keep the selected total and scope
+  on one line when space permits. Put any restriction underneath. On narrow
+  screens, allow wrapping and move secondary actions into More.
   Reserve its actual height so the last row and pagination controls remain
   reachable, including when labels wrap. Release the space when selection clears.
 - The shared selection action bar shows the selected total. If selection

@@ -186,28 +186,32 @@ export function SelectionActionBar({
       aria-label={label}
       className={cn(
         placementClass,
-        "flex items-center justify-center rounded-full bg-background border border-control-border",
+        "flex items-center justify-center rounded-lg bg-background border border-control-border",
         placement === "container" ? "flex-wrap" : "flex-nowrap",
         compact ? "gap-x-1.5 gap-y-1 px-2 py-1.5" : "gap-x-3 px-4 py-2",
-        pageSelection && "max-sm:gap-x-2 max-sm:px-3"
+        pageSelection &&
+          "sm:min-w-[min(28rem,100%)] sm:gap-x-4 sm:px-5 max-sm:w-full max-sm:gap-x-2 max-sm:px-3"
       )}
     >
       {hideLabel ? <Tooltip content={label}>{checkbox}</Tooltip> : checkbox}
       {showLabel && pageSelection ? (
         <span
           role="status"
-          className="min-w-min flex flex-col text-sm font-medium text-control wrap-break-word"
+          className="min-w-min flex grow flex-col text-sm font-medium text-control wrap-break-word"
         >
-          <span>{label}</span>
-          <span className="text-xs font-normal text-control-light">
-            {outsideCount > 0
-              ? t("list.outside-results", { n: outsideCount })
-              : pageSelection.eligibleCount !== pageSelection.loadedCount
-                ? t("list.eligible-loaded", {
-                    n: pageSelection.eligibleCount,
-                    total: pageSelection.loadedCount,
-                  })
-                : t("list.loaded", { n: pageSelection.loadedCount })}
+          {/* Keep the separator in the gap so it disappears when the scope wraps. */}
+          <span className="flex flex-wrap items-baseline gap-x-4 overflow-hidden">
+            <span>{label}</span>
+            <span className="relative font-normal text-control-light before:absolute before:-left-3 before:w-2 before:text-center before:content-['\00b7']">
+              {outsideCount > 0
+                ? t("list.outside-results", { n: outsideCount })
+                : pageSelection.eligibleCount !== pageSelection.loadedCount
+                  ? t("list.eligible-loaded", {
+                      n: pageSelection.eligibleCount,
+                      total: pageSelection.loadedCount,
+                    })
+                  : t("list.loaded", { n: pageSelection.loadedCount })}
+            </span>
           </span>
           {hint && (
             <span className="text-xs font-normal text-control">{hint}</span>
@@ -244,7 +248,7 @@ export function SelectionActionBar({
               disabled={action.disabled}
               onClick={action.onClick}
               className={cn(
-                "min-w-0 max-w-full rounded-full",
+                "min-w-0 max-w-full",
                 pageSelection &&
                   "max-sm:h-auto max-sm:min-h-7 max-sm:py-1 max-sm:whitespace-normal",
                 action.tone === "destructive" && DESTRUCTIVE_TONE_CLASS
@@ -286,7 +290,7 @@ export function SelectionActionBar({
                 <Button
                   appearance="outline"
                   size={compact ? "xs" : "sm"}
-                  className="shrink-0 rounded-full"
+                  className="shrink-0"
                   aria-label={t("common.more")}
                 >
                   <MoreHorizontal
