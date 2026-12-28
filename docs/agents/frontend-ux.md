@@ -1371,7 +1371,11 @@ A resource table is composed in this order:
 
 ### Table Measurements
 
-- Header rows are 40px high.
+- Header rows are 40px high with a `bg-control-bg` fill and 12px medium labels.
+- Separate body rows with horizontal dividers. Use plain rows by default so
+  hover and selection stand out. When a table opts into alternating fills,
+  apply them only to resting rows, with the same hover and selection feedback
+  on odd and even rows.
 - Default cells use 16px horizontal and 12px vertical padding.
 - Instance and database body cells use `TableCellContent` for a vertically
   centered, 24px minimum content area: 48px with cell padding, plus row borders.
