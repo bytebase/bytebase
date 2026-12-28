@@ -353,12 +353,14 @@ func TestBatchSyncDatabases(t *testing.T) {
 	service := &DatabaseService{store: stores, schemaSyncer: &schemasync.Syncer{}}
 
 	for _, tc := range []struct {
-		name    string
-		parent  string
-		names   []string
-		wantErr string
+		name     string
+		parent   string
+		names    []string
+		wantCode connect.Code
+		wantErr  string
 	}{
-		{name: "skips databases it cannot find", parent: "-", names: []string{prodMissing, prodDropped, archivedApp, foreignApp, teamApp, prodApp}},
+		{name: "in request order", parent: "-", names: []string{teamApp, prodApp}},
+		{name: "dropped database", parent: "-", names: []string{prodApp, prodDropped}, wantCode: connect.CodeNotFound, wantErr: `database "` + prodDropped + `" not found`},
 		{name: "project instance without its project", parent: "-", names: []string{prodApp, teamAppBare, "malformed"}, wantErr: `instance "team" must be addressed through its project`},
 		{name: "malformed", parent: "-", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `failed to parse "malformed"`},
 		{name: "archived project", parent: "-", names: []string{orphanApp}, wantErr: `project "project-archived" not found`},
@@ -369,7 +371,7 @@ func TestBatchSyncDatabases(t *testing.T) {
 			require.NoError(t, err, tc.name)
 			continue
 		}
-		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), tc.name)
+		require.Equal(t, cmp.Or(tc.wantCode, connect.CodeInvalidArgument), connect.CodeOf(err), tc.name)
 		require.ErrorContains(t, err, tc.wantErr, tc.name)
 	}
 }
@@ -384,11 +386,9 @@ func TestBatchUpdateDatabases(t *testing.T) {
 		parent  string
 		names   []string
 		wantErr string
-		// wantWritten is set when the batch fails after updating its first database.
-		wantWritten bool
 	}{
-		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}, wantWritten: true},
-		{name: "missing database keeps the updates before it", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`, wantWritten: true},
+		{name: "in request order with duplicates", names: []string{stagingApp, teamApp, prodApp, stagingApp}},
+		{name: "missing database", names: []string{prodApp, prodMissing}, wantErr: `not_found: database "` + prodMissing + `" not found`},
 		{name: "archived instance", names: []string{archivedApp}, wantErr: `not_found: database "` + archivedApp + `" not found`},
 		{name: "another workspace", names: []string{foreignApp}, wantErr: `not_found: database "` + foreignApp + `" not found`},
 		{name: "malformed", names: []string{prodApp, "malformed", teamAppBare}, wantErr: `invalid_argument: failed to parse "malformed": invalid request "malformed"`},
@@ -420,9 +420,52 @@ func TestBatchUpdateDatabases(t *testing.T) {
 		found, err := listDatabasesByName(ctx, stores, tc.names[:1], false)
 		require.NoError(t, err, tc.name)
 		for _, database := range found {
-			require.Equal(t, tc.wantWritten, database.Metadata.Labels["case"] == label, tc.name)
+			require.Equal(t, tc.wantErr == "", database.Metadata.Labels["case"] == label, tc.name)
 		}
 	}
+}
+
+func TestBatchTransferDatabases(t *testing.T) {
+	t.Parallel()
+	ctx, stores := newDatabaseBatchFixture(t)
+	service := &DatabaseService{store: stores, licenseService: newInstanceServiceTestLicenseService(t, stores)}
+	transfer := func(project string, names ...string) ([]*v1pb.Database, error) {
+		request := &v1pb.BatchUpdateDatabasesRequest{Parent: "-"}
+		for _, name := range names {
+			request.Requests = append(request.Requests, &v1pb.UpdateDatabaseRequest{
+				Database:   &v1pb.Database{Name: name, Project: project},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"project"}},
+			})
+		}
+		resp, err := service.BatchUpdateDatabases(ctx, request)
+		return resp.GetDatabases(), err
+	}
+
+	_, err := transfer("projects/project-archived", prodApp, stagingApp)
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = transfer("projects/project-other", prodApp, stagingApp)
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	_, err = transfer("projects/project-b", prodApp, teamApp)
+	require.EqualError(t, err, `failed_precondition: database on project instance "team" cannot move from project "project-a"`)
+	_, err = transfer("projects/project-b", prodApp, prodMissing)
+	require.EqualError(t, err, `not_found: database "`+prodMissing+`" not found`)
+	found, err := listDatabasesByName(ctx, stores, []string{prodApp}, false)
+	require.NoError(t, err)
+	require.Equal(t, "project-a", found[store.DatabaseKey{InstanceID: "prod", DatabaseName: "app"}].ProjectID, "a refused transfer moves nothing")
+
+	databases, err := transfer("projects/project-b", stagingApp, prodApp)
+	require.NoError(t, err)
+	require.Len(t, databases, 2)
+	require.Equal(t, stagingApp, databases[0].Name)
+	require.Equal(t, prodApp, databases[1].Name)
+
+	found, err = listDatabasesByName(ctx, stores, []string{prodApp, stagingApp, prodOrders, teamApp}, false)
+	require.NoError(t, err)
+	projects := map[string]string{}
+	for _, database := range found {
+		projects[database.ResourceName()] = database.ProjectID
+	}
+	require.Equal(t, map[string]string{prodApp: "project-b", stagingApp: "project-b", prodOrders: "project-a", teamApp: "project-a"}, projects)
 }
 
 func TestFormatDatabaseResourceName(t *testing.T) {
