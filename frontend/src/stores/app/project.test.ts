@@ -34,6 +34,7 @@ describe("getListProjectFilter", () => {
 
 const mocks = vi.hoisted(() => ({
   getProject: vi.fn(),
+  updateProject: vi.fn(),
   deleteProject: vi.fn(),
   undeleteProject: vi.fn(),
   batchDeleteProjects: vi.fn(),
@@ -45,6 +46,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api", () => ({
   projectServiceClientConnect: {
     getProject: mocks.getProject,
+    updateProject: mocks.updateProject,
     deleteProject: mocks.deleteProject,
     undeleteProject: mocks.undeleteProject,
     batchDeleteProjects: mocks.batchDeleteProjects,
@@ -75,6 +77,53 @@ const createStore = () => {
 
 const project = (id: string) =>
   create(ProjectSchema, { name: `projects/${id}` });
+
+describe("settings write verification", () => {
+  beforeEach(() => vi.resetAllMocks());
+  test("reads through a cached project after a lost response and compares only submitted fields", async () => {
+    const store = createStore();
+    const draft = project("app");
+    draft.allowSelfApproval = true;
+    store.updateProjectCache(project("app"));
+    const saved = { ...draft, title: "New title" };
+    mocks.updateProject.mockRejectedValueOnce(
+      new ConnectError("timeout", Code.DeadlineExceeded)
+    );
+    mocks.getProject.mockResolvedValueOnce(saved);
+    await expect(
+      store.updateProject(draft, ["allow_self_approval"], {
+        byCaller: true,
+        verify: true,
+      })
+    ).resolves.toEqual(saved);
+    expect(mocks.updateProject).toHaveBeenCalledOnce();
+    expect(mocks.getProject).toHaveBeenCalledOnce();
+    expect(store.getProjectByName(draft.name)).toEqual(saved);
+  });
+  test.each(["different", "unavailable", "rejected"])(
+    "does not repeat or confirm a %s write",
+    async (scenario) => {
+      const store = createStore();
+      const draft = project("app");
+      draft.title = "New";
+      const error = new ConnectError(
+        "failure",
+        scenario === "rejected" ? Code.InvalidArgument : Code.Unavailable
+      );
+      mocks.updateProject.mockRejectedValueOnce(error);
+      if (scenario === "unavailable")
+        mocks.getProject.mockRejectedValueOnce(new Error("read failed"));
+      else mocks.getProject.mockResolvedValueOnce(project("app"));
+      await expect(
+        store.updateProject(draft, ["title"], { byCaller: true, verify: true })
+      ).rejects.toBe(error);
+      expect(mocks.updateProject).toHaveBeenCalledOnce();
+      expect(mocks.getProject).toHaveBeenCalledTimes(
+        scenario === "rejected" ? 0 : 1
+      );
+    }
+  );
+});
 
 describe("project lifecycle", () => {
   const parent = project("app");

@@ -3,15 +3,15 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import {
   forwardRef,
   useCallback,
-  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { FormFieldGroup, FormSection } from "@/components/ui/form";
 import { SwitchField } from "@/components/ui/switch-field";
 import { useAppStore } from "@/stores/app";
-import type { SectionHandle } from "./useSettingSection";
+import { type SectionHandle, saveProfile } from "./useSettingSection";
 
 interface ProductImprovementSectionProps {
   allowEdit: boolean;
@@ -49,7 +49,7 @@ export const ProductImprovementSection = forwardRef<
   }, [getInitialState]);
 
   const update = useCallback(async () => {
-    await useAppStore.getState().updateWorkspaceProfile({
+    await saveProfile({
       report: { byCaller: true },
       payload: {
         enableMetricCollection: state.enableMetricCollection,
@@ -64,7 +64,7 @@ export const ProductImprovementSection = forwardRef<
 
   useImperativeHandle(ref, () => ({ isDirty, revert, update }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange();
   }, [state, onDirtyChange]);
 

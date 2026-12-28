@@ -254,7 +254,7 @@ export type WorkspaceSlice = {
   updateWorkspace: (
     workspace: Workspace,
     updateMask: string[],
-    report?: ErrorReport
+    report?: ErrorReport & { verify?: boolean }
   ) => Promise<Workspace>;
   switchWorkspace: (
     workspaceName: string,
@@ -279,6 +279,7 @@ export type WorkspaceSlice = {
   setSettingByName: (setting: Setting) => void;
   // Writes a setting to the server and updates the cache.
   upsertSetting: (params: {
+    verifyAI?: boolean;
     report?: ErrorReport;
     name: Setting_SettingName;
     value: SettingValue;
@@ -437,7 +438,7 @@ export type ProjectSlice = {
   updateProject: (
     project: Project,
     updateMask: string[],
-    report?: ErrorReport
+    report?: ErrorReport & { verify?: boolean }
   ) => Promise<Project>;
   archiveProject: (project: Project) => Promise<void>;
   restoreProject: (project: Project) => Promise<void>;
@@ -989,7 +990,7 @@ export type PolicySlice = {
     parentPath: string;
     policy: Partial<Policy>;
   }) => Promise<Policy>;
-  deletePolicy: (name: string) => Promise<void>;
+  deletePolicy: (name: string, report?: ErrorReport) => Promise<void>;
 };
 
 // Stateless issue service slice: thin wrapper around

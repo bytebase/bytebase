@@ -2885,8 +2885,10 @@
     "empty-label-value": "空",
     "error": {
       "key-duplicated": "Key 重复了",
+      "key-format": "以小写字母开头，最多 63 个字符，仅可使用小写字母、数字、下划线或连字符。",
       "key-necessary": "需要指定 Key",
       "max-value-length-exceeded": "值的长度不能超过 {{length}} 字符",
+      "value-format": "仅可使用英文字母、数字、下划线或连字符。",
       "value-necessary": "需要指定值"
     },
     "remove-label": "移除标签 {{key}}",
@@ -3632,7 +3634,10 @@
       "confirm-delete-project": "永久删除此项目及其历史记录。",
       "confirm-delete-project-title": "删除“{{name}}”？",
       "export-destination": {
+        "credentials": "Microsoft Entra 拒绝了 SharePoint 凭据。请联系工作空间管理员检查凭据。",
         "description": "此项目的导出文件上传到的位置。",
+        "not-accessible": "请检查 SharePoint 文件夹是否存在，且 Bytebase 有权访问。",
+        "not-configured": "此工作空间尚未配置 SharePoint。请联系工作空间管理员进行设置。",
         "self": "导出目标",
         "sharepoint-placeholder": "https://contoso.sharepoint.com/sites/Finance/Shared Documents/Exports",
         "update-failed": "导出目标未保存"
@@ -3707,6 +3712,7 @@
         "self": "工单相关",
         "view-approval-flow": "查看审批流程"
       },
+      "permission-required": "你没有保存此更改的权限。请联系管理员申请权限。",
       "project-labels": {
         "description": "用键值标签组织项目（最多64个）",
         "self": "项目标签"
@@ -3715,8 +3721,9 @@
         "btn-text": "恢复这个@:common.project",
         "title": "恢复项目"
       },
+      "review-enforcement": "强制执行 SQL 审核",
       "success-updated": "项目设置更新成功",
-      "update-failed": "无法更新项目设置。"
+      "update-failed": "无法保存项目设置。已保留你的更改，请检查后重试。"
     },
     "table": {
       "name": "名称"
@@ -4061,6 +4068,7 @@
           "api-key": {
             "description": "提供 API 密钥，只读。{{viewDoc}}",
             "find-my-key": "找到我的 Key",
+            "required": "请输入 API 密钥以启用 AI 助手。",
             "self": "API Key"
           },
           "available-in-saas": "AI 助手已在此工作空间中启用，并由 Bytebase 管理。",
@@ -4069,6 +4077,7 @@
           "endpoint": {
             "description": "请输入自定义模型的 API 端点。",
             "openai-description": "Responses API 使用 /responses 端点，Chat Completions API 使用 /chat/completions 端点。",
+            "required": "请输入 API 端点。",
             "self": "API 端点"
           },
           "model": {
@@ -4077,6 +4086,7 @@
             "deployment-description": "Azure OpenAI 的部署名称，可以与模型名称不同。",
             "description": "选择支持的模型，或选择自定义模型以输入其他模型和端点。",
             "name": "模型名称",
+            "required": "请输入模型名称或部署名称。",
             "self": "模型"
           },
           "provider": {
@@ -4129,7 +4139,7 @@
           "enable": "启用审计日志输出到标准输出"
         },
         "branding": "品牌",
-        "config-partly-updated": "配置部分更新。",
+        "config-partly-updated": "已保存：{{title}}。",
         "config-updated": "配置已更新。",
         "danger-zone": {
           "confirm-description": "此操作将永久删除工作空间「{{workspace}}」及其所有数据，且无法撤销。请输入工作空间名称以确认。",
@@ -4229,6 +4239,7 @@
           }
         },
         "no-limit": "0 表示无限制",
+        "not-saved": "未保存：{{title}}。",
         "password-restriction": {
           "min-length": "密码最小长度不得少于 {{min}} 个字符",
           "password-rotation": "要求用户每 {{day}} 天重置一次密码",
@@ -4245,6 +4256,7 @@
           "participate": "参与改进计划",
           "self": "产品改进"
         },
+        "profile-load-failed": "无法加载工作空间设置。",
         "query-data-policy": {
           "seconds": "秒",
           "timeout": {

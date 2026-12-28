@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
 import { ChevronDown, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,10 +12,17 @@ import {
   WORKSPACE_ROUTE_SQL_REVIEW_DETAIL,
 } from "@/app/router/handles";
 import { FeatureBadge } from "@/components/FeatureBadge";
-import { LabelListEditor } from "@/components/LabelListEditor";
+import {
+  LabelListEditor,
+  type LabelListEditorHandle,
+} from "@/components/LabelListEditor";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ResourceIdField } from "@/components/ResourceIdField";
 import { RouterLink } from "@/components/RouterLink";
+import {
+  SettingsSaveFooter,
+  useSettingsValidation,
+} from "@/components/SettingsSaveFooter";
 import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -29,6 +36,7 @@ import { ConfirmationPopover } from "@/components/ui/confirmation-popover";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   FormControlRow,
+  FormError,
   FormField,
   FormFieldGroup,
   FormSection,
@@ -40,7 +48,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
 import { Switch } from "@/components/ui/switch";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { useProjectByName } from "@/hooks/useProjectByName";
@@ -79,6 +86,11 @@ import {
 } from "@/utils";
 import { getErrorDetail } from "@/utils/connect";
 import { sqlReviewV2Enabled } from "@/utils/featureGates";
+import {
+  isUnconfirmed,
+  saveAndVerify,
+  saveQueryPolicy,
+} from "@/utils/settingsSave";
 import { ProjectExportDestinationField } from "./ProjectExportDestinationField";
 
 const DEFAULT_ISSUE_LABEL_COLOR = "#1c49be";
@@ -195,16 +207,42 @@ export function ProjectSettingsPage() {
     [project]
   );
 
-  const allowEdit = useMemo(
-    () =>
-      hasPermission("bb.projects.update") && project?.state === State.ACTIVE,
-    [hasPermission, project]
+  const active = project?.state === State.ACTIVE;
+  const canUpdateProject = active && hasPermission("bb.projects.update");
+  const canGetPolicies = hasPermission("bb.policies.get");
+  const queryPolicy = useAppStore((s) =>
+    s.getPolicyByParentAndType({
+      parentPath: projectName,
+      policyType: PolicyType.DATA_QUERY,
+    })
   );
+  // A not-found policy has an empty cache entry. An absent entry is still loading or failed to load.
+  const canSaveRows =
+    active &&
+    canGetPolicies &&
+    !!queryPolicy &&
+    hasPermission(
+      queryPolicy.policy?.case === "queryDataPolicy"
+        ? "bb.policies.update"
+        : "bb.policies.create"
+    );
+  const canEnforceReview =
+    active && hasWorkspacePermissionV2("bb.reviewConfigs.update");
+  const canRename = canUpdateProject && !isDefault;
 
   // -----------------------------------------------------------------------
   // General state
   // -----------------------------------------------------------------------
+  const [nameTouched, setNameTouched] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    saved: string[];
+    message: string;
+    uncertain: boolean;
+  }>();
   const [title, setTitle] = useState(project?.title ?? "");
+  const { formRef, focusFirstError } = useSettingsValidation();
+  const labelsRef = useRef<LabelListEditorHandle>(null);
+  const invalidName = canRename && !title.trim();
   const [labelKVList, setLabelKVList] = useState<
     { key: string; value: string }[]
   >(() => convertLabelsToKVList(project?.labels ?? {}, true));
@@ -220,10 +258,26 @@ export function ProjectSettingsPage() {
   // -----------------------------------------------------------------------
   const reviewPolicyList = reviewStore.reviewPolicyList;
   const currentReviewPolicy = reviewStore.getReviewPolicyByResouce(projectName);
-  const [pendingReviewPolicy, setPendingReviewPolicy] = useState<
-    SQLReviewPolicy | undefined
-  >(undefined);
-  const [enforceReview, setEnforceReview] = useState(false);
+  const [reviewDraft, setReviewDraft] = useState<{
+    policy?: SQLReviewPolicy;
+    enforce: boolean;
+  }>();
+  const pendingReviewPolicy = reviewDraft
+    ? reviewDraft.policy
+    : currentReviewPolicy;
+  const enforceReview =
+    reviewDraft?.enforce ?? currentReviewPolicy?.enforce ?? false;
+  const canBindReview =
+    active &&
+    canGetPolicies &&
+    hasPermission(
+      currentReviewPolicy ? "bb.policies.update" : "bb.policies.create"
+    );
+  const canRemoveReview =
+    active && canGetPolicies && hasPermission("bb.policies.delete");
+  const canChangeBinding = pendingReviewPolicy
+    ? canBindReview
+    : canRemoveReview;
   const [showReviewDialog, setShowReviewDialog] = useState(false);
 
   const queryDataPolicy = useAppStore((s) =>
@@ -235,9 +289,8 @@ export function ProjectSettingsPage() {
   }, [queryDataPolicy]);
   // `null` represents a transiently empty input while the user is typing;
   // coerced to 0 on save.
-  const [maxRows, setMaxRows] = useState<number | null>(() =>
-    getInitialMaxRows()
-  );
+  const [rowsDraft, setMaxRows] = useState<number | null>();
+  const maxRows = rowsDraft === undefined ? getInitialMaxRows() : rowsDraft;
 
   const [allowRequestRole, setAllowRequestRole] = useState(
     project?.allowRequestRole ?? false
@@ -337,30 +390,27 @@ export function ProjectSettingsPage() {
     });
   }, [projectName]);
 
-  // Sync review policy state when it loads or changes externally
-  useEffect(() => {
-    setPendingReviewPolicy(currentReviewPolicy);
-    setEnforceReview(currentReviewPolicy?.enforce ?? false);
-  }, [currentReviewPolicy]);
-
-  // Sync max rows when policy loads
-  useEffect(() => {
-    setMaxRows(getInitialMaxRows());
-  }, [getInitialMaxRows]);
-
   // Saving state
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!exportDestinationError || saving) return;
+    document.getElementById("project-export-destination-sharepoint")?.focus();
+  }, [exportDestinationError, saving]);
 
   // -----------------------------------------------------------------------
   // Dirty tracking
   // -----------------------------------------------------------------------
   const isDirty = useMemo(() => {
     if (!project) return false;
-    if (title !== project.title) return true;
-    if (!isEqual(convertKVListToLabels(labelKVList, false), project.labels))
+    if (canRename && title.trim() !== project.title.trim()) return true;
+    if (
+      labelKVList.length !== Object.keys(project.labels).length ||
+      !isEqual(convertKVListToLabels(labelKVList, false), project.labels)
+    )
       return true;
     // SQL review
-    if (!isEqual(pendingReviewPolicy, currentReviewPolicy)) return true;
+    if (pendingReviewPolicy?.id !== currentReviewPolicy?.id) return true;
     if (
       enforceReview !== (pendingReviewPolicy?.enforce ?? false) &&
       pendingReviewPolicy
@@ -397,6 +447,7 @@ export function ProjectSettingsPage() {
     return false;
   }, [
     project,
+    canRename,
     title,
     labelKVList,
     pendingReviewPolicy,
@@ -422,18 +473,22 @@ export function ProjectSettingsPage() {
     savedExportDestinationUrl,
   ]);
 
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(isDirty || saving);
+  useEffect(() => {
+    if (!isDirty && !saving) setFeedback(undefined);
+  }, [isDirty, saving]);
 
   // -----------------------------------------------------------------------
   // Revert
   // -----------------------------------------------------------------------
   const revert = useCallback(() => {
     if (!project) return;
+    setNameTouched(false);
+    setFeedback(undefined);
     setTitle(project.title);
     setLabelKVList(convertLabelsToKVList(project.labels, true));
-    setPendingReviewPolicy(currentReviewPolicy);
-    setEnforceReview(currentReviewPolicy?.enforce ?? false);
-    setMaxRows(getInitialMaxRows());
+    setReviewDraft(undefined);
+    setMaxRows(undefined);
     setAllowRequestRole(project.allowRequestRole);
     setAllowJustInTimeAccess(project.allowJustInTimeAccess);
     setIssueLabels(cloneDeep(project.issueLabels));
@@ -450,160 +505,203 @@ export function ProjectSettingsPage() {
     setParallelTasksPerRollout(project.parallelTasksPerRollout);
     setExportDestinationUrl(savedExportDestinationUrl);
     setExportDestinationError("");
-  }, [
-    project,
-    currentReviewPolicy,
-    getInitialMaxRows,
-    savedExportDestinationUrl,
-  ]);
+  }, [project, savedExportDestinationUrl]);
 
   // -----------------------------------------------------------------------
   // Save
   // -----------------------------------------------------------------------
   const handleSave = useCallback(async () => {
-    if (!project) return;
+    if (!project || saving || !isDirty) return;
+    const labelsValid = labelsRef.current?.validate() ?? true;
+    if (invalidName || !labelsValid || exportDestinationError) {
+      if (invalidName) setNameTouched(true);
+      focusFirstError();
+      return;
+    }
     setSaving(true);
-    try {
-      // 1. SQL review policy (separate API, not part of project update)
-      if (!isEqual(pendingReviewPolicy, currentReviewPolicy)) {
-        if (currentReviewPolicy) {
-          await reviewStore.upsertReviewConfigTag({
-            oldResources: [...currentReviewPolicy.resources],
-            newResources: currentReviewPolicy.resources.filter(
-              (r) => r !== projectName
-            ),
-            review: currentReviewPolicy.id,
-          });
-        }
-        if (pendingReviewPolicy) {
-          await reviewStore.upsertReviewConfigTag({
-            oldResources: [...pendingReviewPolicy.resources],
-            newResources: [...pendingReviewPolicy.resources, projectName],
-            review: pendingReviewPolicy.id,
-          });
-        }
-      }
-      if (
-        pendingReviewPolicy &&
-        pendingReviewPolicy.enforce !== enforceReview
-      ) {
-        await reviewStore.upsertReviewPolicy({
-          id: pendingReviewPolicy.id,
-          enforce: enforceReview,
-        });
-      }
-
-      // 2. Max rows policy (separate API)
-      const maxRowsValue = maxRows ?? 0;
-      if (maxRowsValue !== getInitialMaxRows()) {
-        await useAppStore.getState().upsertPolicy({
-          parentPath: projectName,
-          policy: {
-            type: PolicyType.DATA_QUERY,
-            resourceType: PolicyResourceType.PROJECT,
-            policy: {
-              case: "queryDataPolicy",
-              value: create(QueryDataPolicySchema, {
-                ...queryDataPolicy,
-                maximumResultRows: maxRowsValue,
+    setFeedback(undefined);
+    setExportDestinationError("");
+    const saved: string[] = [];
+    const changes: {
+      name: string;
+      run: () => Promise<void>;
+      destination?: boolean;
+    }[] = [];
+    if (
+      canChangeBinding &&
+      pendingReviewPolicy?.id !== currentReviewPolicy?.id
+    ) {
+      changes.push({
+        name: t("sql-review.title"),
+        run: async () => {
+          await reviewStore.setProjectReview(
+            projectName,
+            pendingReviewPolicy?.id
+          );
+          if (
+            !pendingReviewPolicy ||
+            pendingReviewPolicy.enforce === enforceReview
+          )
+            setReviewDraft(undefined);
+        },
+      });
+    }
+    if (
+      canEnforceReview &&
+      pendingReviewPolicy &&
+      pendingReviewPolicy.enforce !== enforceReview
+    ) {
+      changes.push({
+        name: t("project.settings.review-enforcement"),
+        run: async () => {
+          await saveAndVerify(
+            () =>
+              reviewStore.upsertReviewPolicy({
+                id: pendingReviewPolicy.id,
+                enforce: enforceReview,
+                silent: true,
               }),
+            async () => {
+              const current = await reviewStore.fetchReviewPolicyByName({
+                name: pendingReviewPolicy.id,
+                silent: true,
+              });
+              return current?.enforce === enforceReview ? current : undefined;
+            }
+          );
+          setReviewDraft(undefined);
+        },
+      });
+    }
+    const maxRowsValue = maxRows ?? 0;
+    if (canSaveRows && maxRowsValue !== getInitialMaxRows()) {
+      changes.push({
+        name: t("settings.general.workspace.maximum-sql-result.rows.self"),
+        run: async () => {
+          await saveQueryPolicy(useAppStore.getState(), {
+            parentPath: projectName,
+            policy: {
+              type: PolicyType.DATA_QUERY,
+              resourceType: PolicyResourceType.PROJECT,
+              policy: {
+                case: "queryDataPolicy",
+                value: create(QueryDataPolicySchema, {
+                  ...queryDataPolicy,
+                  maximumResultRows: maxRowsValue,
+                }),
+              },
             },
-          },
-        });
-      }
+          });
 
-      // 3. All project fields in a single updateProject call
-      const updateMask: string[] = [];
-      const projectPatch = cloneDeep(project);
-      if (title !== project.title && title.trim()) {
-        projectPatch.title = title.trim();
-        updateMask.push("title");
-      }
-      const currentLabels = convertKVListToLabels(labelKVList, false);
-      if (!isEqual(currentLabels, project.labels)) {
-        projectPatch.labels = currentLabels;
-        updateMask.push("labels");
-      }
-      if (allowRequestRole !== project.allowRequestRole) {
-        projectPatch.allowRequestRole = allowRequestRole;
-        updateMask.push("allow_request_role");
-      }
-      if (allowJustInTimeAccess !== project.allowJustInTimeAccess) {
-        projectPatch.allowJustInTimeAccess = allowJustInTimeAccess;
-        updateMask.push("allow_just_in_time_access");
-      }
-      if (!isEqual(issueLabels, project.issueLabels)) {
-        projectPatch.issueLabels = issueLabels;
-        updateMask.push("issue_labels");
-      }
-      if (forceIssueLabels !== project.forceIssueLabels) {
-        projectPatch.forceIssueLabels = forceIssueLabels;
-        updateMask.push("force_issue_labels");
-      }
-      if (enforceIssueTitle !== project.enforceIssueTitle) {
-        projectPatch.enforceIssueTitle = enforceIssueTitle;
-        updateMask.push("enforce_issue_title");
-      }
-      if (enforceSqlReview !== project.enforceSqlReview) {
-        projectPatch.enforceSqlReview = enforceSqlReview;
-        updateMask.push("enforce_sql_review");
-      }
-      if (allowSelfApproval !== project.allowSelfApproval) {
-        projectPatch.allowSelfApproval = allowSelfApproval;
-        updateMask.push("allow_self_approval");
-      }
-      if (allowLastPlanEditorApproval !== project.allowLastPlanEditorApproval) {
-        projectPatch.allowLastPlanEditorApproval = allowLastPlanEditorApproval;
-        updateMask.push("allow_last_plan_editor_approval");
-      }
-      if (requireIssueApproval !== project.requireIssueApproval) {
-        projectPatch.requireIssueApproval = requireIssueApproval;
-        updateMask.push("require_issue_approval");
-      }
-      if (requirePlanCheckNoError !== project.requirePlanCheckNoError) {
-        projectPatch.requirePlanCheckNoError = requirePlanCheckNoError;
-        updateMask.push("require_plan_check_no_error");
-      }
-      if (postgresDatabaseTenantMode !== project.postgresDatabaseTenantMode) {
-        projectPatch.postgresDatabaseTenantMode = postgresDatabaseTenantMode;
-        updateMask.push("postgres_database_tenant_mode");
-      }
-      const maxRetriesValue = maxRetries ?? 0;
-      if (
-        maxRetriesValue !== (project.executionRetryPolicy?.maximumRetries ?? 0)
-      ) {
-        projectPatch.executionRetryPolicy = create(
-          Project_ExecutionRetryPolicySchema,
-          { maximumRetries: maxRetriesValue }
-        );
-        updateMask.push("execution_retry_policy");
-      }
-      const ciSamplingSizeValue = ciSamplingSize ?? 0;
-      if (ciSamplingSizeValue !== (project.ciSamplingSize ?? 0)) {
-        projectPatch.ciSamplingSize = ciSamplingSizeValue;
-        updateMask.push("ci_sampling_size");
-      }
-      const parallelTasksPerRolloutValue = parallelTasksPerRollout ?? 0;
-      if (
-        parallelTasksPerRolloutValue !== (project.parallelTasksPerRollout ?? 0)
-      ) {
-        projectPatch.parallelTasksPerRollout = parallelTasksPerRolloutValue;
-        updateMask.push("parallel_tasks_per_rollout");
-      }
-      if (updateMask.length > 0) {
-        const updatedProject = await useAppStore
-          .getState()
-          .updateProject(projectPatch, updateMask);
-        if (updateMask.includes("issue_labels")) {
-          setIssueLabels(cloneDeep(updatedProject.issueLabels));
-        }
-      }
+          setMaxRows(undefined);
+        },
+      });
+    }
+    const updateMask: string[] = [];
+    const projectPatch = cloneDeep(project);
+    if (canRename && title.trim() !== project.title.trim()) {
+      projectPatch.title = title.trim();
+      updateMask.push("title");
+    }
+    const currentLabels = convertKVListToLabels(labelKVList, false);
+    if (!isEqual(currentLabels, project.labels)) {
+      projectPatch.labels = currentLabels;
+      updateMask.push("labels");
+    }
+    if (allowRequestRole !== project.allowRequestRole) {
+      projectPatch.allowRequestRole = allowRequestRole;
+      updateMask.push("allow_request_role");
+    }
+    if (allowJustInTimeAccess !== project.allowJustInTimeAccess) {
+      projectPatch.allowJustInTimeAccess = allowJustInTimeAccess;
+      updateMask.push("allow_just_in_time_access");
+    }
+    if (!isEqual(issueLabels, project.issueLabels)) {
+      projectPatch.issueLabels = issueLabels;
+      updateMask.push("issue_labels");
+    }
+    if (forceIssueLabels !== project.forceIssueLabels) {
+      projectPatch.forceIssueLabels = forceIssueLabels;
+      updateMask.push("force_issue_labels");
+    }
+    if (enforceIssueTitle !== project.enforceIssueTitle) {
+      projectPatch.enforceIssueTitle = enforceIssueTitle;
+      updateMask.push("enforce_issue_title");
+    }
+    if (enforceSqlReview !== project.enforceSqlReview) {
+      projectPatch.enforceSqlReview = enforceSqlReview;
+      updateMask.push("enforce_sql_review");
+    }
+    if (allowSelfApproval !== project.allowSelfApproval) {
+      projectPatch.allowSelfApproval = allowSelfApproval;
+      updateMask.push("allow_self_approval");
+    }
+    if (allowLastPlanEditorApproval !== project.allowLastPlanEditorApproval) {
+      projectPatch.allowLastPlanEditorApproval = allowLastPlanEditorApproval;
+      updateMask.push("allow_last_plan_editor_approval");
+    }
+    if (requireIssueApproval !== project.requireIssueApproval) {
+      projectPatch.requireIssueApproval = requireIssueApproval;
+      updateMask.push("require_issue_approval");
+    }
+    if (requirePlanCheckNoError !== project.requirePlanCheckNoError) {
+      projectPatch.requirePlanCheckNoError = requirePlanCheckNoError;
+      updateMask.push("require_plan_check_no_error");
+    }
+    if (postgresDatabaseTenantMode !== project.postgresDatabaseTenantMode) {
+      projectPatch.postgresDatabaseTenantMode = postgresDatabaseTenantMode;
+      updateMask.push("postgres_database_tenant_mode");
+    }
+    const maxRetriesValue = maxRetries ?? 0;
+    if (
+      maxRetriesValue !== (project.executionRetryPolicy?.maximumRetries ?? 0)
+    ) {
+      projectPatch.executionRetryPolicy = create(
+        Project_ExecutionRetryPolicySchema,
+        { maximumRetries: maxRetriesValue }
+      );
+      updateMask.push("execution_retry_policy");
+    }
+    const ciSamplingSizeValue = ciSamplingSize ?? 0;
+    if (ciSamplingSizeValue !== (project.ciSamplingSize ?? 0)) {
+      projectPatch.ciSamplingSize = ciSamplingSizeValue;
+      updateMask.push("ci_sampling_size");
+    }
+    const parallelTasksPerRolloutValue = parallelTasksPerRollout ?? 0;
+    if (
+      parallelTasksPerRolloutValue !== (project.parallelTasksPerRollout ?? 0)
+    ) {
+      projectPatch.parallelTasksPerRollout = parallelTasksPerRolloutValue;
+      updateMask.push("parallel_tasks_per_rollout");
+    }
 
-      // Saved on its own so a URL that does not resolve is reported beside the
-      // field without discarding the other changes.
-      const nextExportDestinationUrl = exportDestinationUrl.trim();
-      if (nextExportDestinationUrl !== savedExportDestinationUrl) {
-        try {
+    if (canUpdateProject && updateMask.length > 0) {
+      changes.push({
+        name: t("common.general"),
+        run: async () => {
+          const updatedProject = await useAppStore
+            .getState()
+            .updateProject(projectPatch, updateMask, {
+              byCaller: true,
+              verify: true,
+            });
+
+          if (updateMask.includes("title")) setTitle(updatedProject.title);
+          if (updateMask.includes("issue_labels")) {
+            setIssueLabels(cloneDeep(updatedProject.issueLabels));
+          }
+        },
+      });
+    }
+    const nextExportDestinationUrl = exportDestinationUrl.trim();
+    if (
+      canUpdateProject &&
+      nextExportDestinationUrl !== savedExportDestinationUrl
+    ) {
+      changes.push({
+        name: t("project.settings.export-destination.self"),
+        destination: true,
+        run: async () => {
           const destinationPatch = cloneDeep(project);
           // An unset sharepoint clears the destination.
           destinationPatch.exportSetting = create(
@@ -616,40 +714,105 @@ export function ProjectSettingsPage() {
             .getState()
             .updateProject(destinationPatch, ["export_setting"], {
               byCaller: true,
+              verify: true,
             });
           setExportDestinationUrl(
             updatedProject.exportSetting?.sharepoint?.url ?? ""
           );
-        } catch (error) {
-          setExportDestinationError(
-            error instanceof ConnectError ? error.rawMessage : String(error)
-          );
-          pushNotification({
-            module: "bytebase",
-            style: "WARN",
-            title: t("project.settings.export-destination.update-failed"),
-          });
-          return;
-        }
-      }
+        },
+      });
+    }
 
+    try {
+      for (const change of changes) {
+        await change.run();
+        saved.push(change.name);
+      }
+      // The user may already be editing a different project.
+      if (!formRef.current) return;
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
         title: t("project.settings.success-updated"),
       });
-    } catch {
-      pushNotification({
-        module: "bytebase",
-        style: "CRITICAL",
-        title: t("project.settings.update-failed"),
-      });
+    } catch (error) {
+      const [failed, ...skipped] = changes.slice(saved.length);
+      const uncertain = isUnconfirmed(error);
+      const fieldFailure =
+        failed.destination &&
+        error instanceof ConnectError &&
+        error.code === Code.InvalidArgument;
+      if (fieldFailure) {
+        setExportDestinationError(
+          error.rawMessage ||
+            t("project.settings.export-destination.update-failed")
+        );
+        if (!saved.length) return;
+      }
+      const pending = skipped.map((change) => change.name);
+      if (!uncertain) pending.unshift(failed.name);
+      const messages: string[] = [];
+      if (uncertain) {
+        messages.push(
+          t("settings.general.workspace.save-unconfirmed", {
+            title: failed.name,
+          })
+        );
+      }
+      if (pending.length) {
+        messages.push(
+          t("settings.general.workspace.not-saved", {
+            title: pending.join(", "),
+          })
+        );
+      }
+      if (
+        error instanceof ConnectError &&
+        error.code === Code.PermissionDenied
+      ) {
+        messages.push(t("project.settings.permission-required"));
+      } else if (
+        failed.destination &&
+        error instanceof ConnectError &&
+        error.code === Code.FailedPrecondition
+      ) {
+        switch (error.rawMessage) {
+          case "SharePoint is not configured for this workspace":
+            messages.push(
+              t("project.settings.export-destination.not-configured")
+            );
+            break;
+          case "the SharePoint destination does not exist or Bytebase cannot access it":
+            messages.push(
+              t("project.settings.export-destination.not-accessible")
+            );
+            break;
+          case "Microsoft Entra rejected the SharePoint application credentials":
+            messages.push(t("project.settings.export-destination.credentials"));
+            break;
+          default:
+            messages.push(t("project.settings.update-failed"));
+        }
+      } else if (!uncertain && !fieldFailure) {
+        messages.push(t("project.settings.update-failed"));
+      }
+      setFeedback({ saved, uncertain, message: messages.join(" ") });
     } finally {
       setSaving(false);
     }
   }, [
     project,
     reviewStore,
+    saving,
+    invalidName,
+    exportDestinationError,
+    focusFirstError,
+    isDirty,
+    canRename,
+    canUpdateProject,
+    canChangeBinding,
+    canSaveRows,
+    canEnforceReview,
     projectName,
     title,
     labelKVList,
@@ -737,9 +900,6 @@ export function ProjectSettingsPage() {
     [project, purgeTargetName, isDefault, hasPermission, dangerAction, t]
   );
 
-  // Label validation errors (set by LabelListEditor via onErrorsChange)
-  const [labelErrors, setLabelErrors] = useState<string[]>([]);
-
   // -----------------------------------------------------------------------
   // Issue label helpers
   // -----------------------------------------------------------------------
@@ -778,9 +938,6 @@ export function ProjectSettingsPage() {
 
   if (!project) return null;
 
-  const canUpdateProject = hasPermission("bb.projects.update");
-  const canGetPolicies = hasPermission("bb.policies.get");
-  const canUpdatePolicies = hasPermission("bb.policies.update");
   const canDelete = hasPermission("bb.projects.delete");
   const canUndelete = hasPermission("bb.projects.undelete");
   const canPurge = canDelete && !isDefault && project.state === State.DELETED;
@@ -789,8 +946,13 @@ export function ProjectSettingsPage() {
   // Render
   // -----------------------------------------------------------------------
   return (
-    <div className="w-full flex flex-col gap-y-0 px-4 lg:px-6">
-      <div className="divide-y divide-block-border">
+    <div className="w-full flex flex-col gap-y-0 px-4 lg:px-6 [&_section_:focus]:scroll-mb-(--settings-clearance)">
+      <fieldset
+        ref={formRef}
+        inert={saving}
+        disabled={saving}
+        className="min-w-0 divide-y divide-block-border"
+      >
         {/* ============================================================= */}
         {/* Section 1: General */}
         {/* ============================================================= */}
@@ -800,30 +962,55 @@ export function ProjectSettingsPage() {
             project={project}
             display="block"
           >
-            <form className="w-full">
+            <form
+              className="w-full"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                setNameTouched(true);
+              }}
+            >
               <FormFieldGroup>
                 <FormField
                   title={
-                    <>
-                      {t("common.name")} <span className="text-error">*</span>
-                    </>
+                    <label htmlFor="project-name">
+                      {t("common.name")}
+                      {canRename && (
+                        <span aria-hidden="true" className="text-error">
+                          {" "}
+                          *
+                        </span>
+                      )}
+                    </label>
                   }
                 >
                   <Input
+                    id="project-name"
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    disabled={
-                      !canUpdateProject ||
-                      isDefault ||
-                      project.state !== State.ACTIVE
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      if (e.target.value.trim()) setNameTouched(false);
+                    }}
+                    onBlur={() => setNameTouched(true)}
+                    disabled={!canRename}
+                    required={canRename}
+                    aria-invalid={invalidName && nameTouched}
+                    aria-describedby={
+                      invalidName && nameTouched
+                        ? "project-name-error"
+                        : undefined
                     }
-                    required
                   />
                   <ResourceIdField
                     readonly
                     value={extractProjectResourceName(project.name)}
                     resourceName={t("common.project")}
                   />
+                  {invalidName && nameTouched && (
+                    <FormError id="project-name-error">
+                      {t("workspace-setup.project.name-required")}
+                    </FormError>
+                  )}
                 </FormField>
 
                 {/* Project Labels */}
@@ -832,10 +1019,11 @@ export function ProjectSettingsPage() {
                   description={t("project.settings.project-labels.description")}
                 >
                   <LabelListEditor
+                    ref={labelsRef}
+                    validateProjectLabels
                     kvList={labelKVList}
                     onChange={setLabelKVList}
                     readonly={!canUpdateProject}
-                    onErrorsChange={setLabelErrors}
                   />
                 </FormField>
               </FormFieldGroup>
@@ -861,12 +1049,13 @@ export function ProjectSettingsPage() {
                             <Switch
                               aria-label={pendingReviewPolicy.name}
                               checked={enforceReview}
-                              onCheckedChange={setEnforceReview}
-                              disabled={
-                                !hasWorkspacePermissionV2(
-                                  "bb.reviewConfigs.update"
-                                )
+                              onCheckedChange={(enforce) =>
+                                setReviewDraft({
+                                  policy: pendingReviewPolicy,
+                                  enforce,
+                                })
                               }
+                              disabled={!canEnforceReview}
                             />
                             <span
                               className="text-sm font-medium text-accent cursor-pointer hover:underline"
@@ -882,13 +1071,12 @@ export function ProjectSettingsPage() {
                             >
                               {pendingReviewPolicy.name}
                             </span>
-                            {canUpdatePolicies && (
+                            {(!currentReviewPolicy || canRemoveReview) && (
                               <Button
                                 appearance="secondary"
                                 size="sm"
                                 onClick={() => {
-                                  setPendingReviewPolicy(undefined);
-                                  setEnforceReview(false);
+                                  setReviewDraft({ enforce: false });
                                 }}
                               >
                                 <X className="size-4" />
@@ -899,7 +1087,7 @@ export function ProjectSettingsPage() {
                           <Button
                             appearance="outline"
                             disabled={
-                              !canUpdatePolicies ||
+                              !canBindReview ||
                               !hasWorkspacePermissionV2("bb.reviewConfigs.list")
                             }
                             onClick={() => setShowReviewDialog(true)}
@@ -942,7 +1130,7 @@ export function ProjectSettingsPage() {
                       min={0}
                       value={maxRows}
                       onValueChange={setMaxRows}
-                      disabled={!hasQueryPolicyFeature || !canUpdatePolicies}
+                      disabled={!hasQueryPolicyFeature || !canSaveRows}
                     />
                     <span className="text-sm text-control-light">
                       {t(
@@ -960,6 +1148,7 @@ export function ProjectSettingsPage() {
               disabled={!canUpdateProject || !hasSharePointExportFeature}
               canClear={canUpdateProject}
               error={exportDestinationError}
+              announceError={!feedback}
             />
 
             <SwitchList>
@@ -1303,29 +1492,31 @@ export function ProjectSettingsPage() {
             </div>
           </div>
         </FormSection>
-
-        {/* ============================================================= */}
-        {/* Save / Cancel Bar */}
-        {/* ============================================================= */}
-        {allowEdit && isDirty && (
-          <StickyActionFooter
-            contentPadding={false}
-            left={
-              <Button appearance="outline" onClick={revert}>
-                {t("common.cancel")}
-              </Button>
-            }
-            right={
-              <Button
-                onClick={handleSave}
-                disabled={labelErrors.length > 0 || saving || !title.trim()}
-              >
-                {t("common.update")}
-              </Button>
-            }
-          />
+      </fieldset>
+      {(canUpdateProject ||
+        canSaveRows ||
+        canChangeBinding ||
+        canEnforceReview) &&
+        (isDirty || saving) && (
+          <SettingsSaveFooter
+            saving={saving}
+            onCancel={revert}
+            onUpdate={handleSave}
+          >
+            {feedback && (
+              <Alert variant={feedback.uncertain ? "warning" : "error"}>
+                {feedback.saved.length > 0 && (
+                  <p>
+                    {t("settings.general.workspace.config-partly-updated", {
+                      title: feedback.saved.join(", "),
+                    })}
+                  </p>
+                )}
+                <p>{feedback.message}</p>
+              </Alert>
+            )}
+          </SettingsSaveFooter>
         )}
-      </div>
 
       {/* ============================================================= */}
       {/* Dialogs */}
@@ -1365,8 +1556,10 @@ export function ProjectSettingsPage() {
                   type="button"
                   className="h-auto w-full flex-col items-start rounded-sm border border-control-border px-4 py-3 text-left whitespace-normal transition-colors hover:bg-control-bg"
                   onClick={() => {
-                    setPendingReviewPolicy(policy);
-                    setEnforceReview(true);
+                    setReviewDraft({
+                      policy,
+                      enforce: canEnforceReview || policy.enforce,
+                    });
                     setShowReviewDialog(false);
                   }}
                 >

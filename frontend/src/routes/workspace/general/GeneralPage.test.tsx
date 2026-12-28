@@ -10,11 +10,17 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  workspaceProfile: {} as object | undefined,
+  workspaceProfileRequest: undefined as Promise<unknown> | undefined,
+  loadWorkspaceProfile: vi.fn(),
   ha: false,
   isSaaSMode: false,
   dirty: new Set<string>(),
   failures: new Map<string, Error>(),
   attempts: vi.fn(),
+  invalid: new Set<string>(),
+  pending: new Set<string>(),
+  savedField:"",
   pushNotification: vi.fn(),
 }));
 
@@ -49,7 +55,10 @@ vi.mock("@/stores", () => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: { getState: () => ({ subscription: { ha: mocks.ha } }) },
+  useAppStore: Object.assign(
+    (select: (state: typeof mocks) => unknown) => select(mocks),
+    { getState: () => ({ ...mocks, subscription: { ha: mocks.ha } }) }
+  ),
 }));
 
 vi.mock("@/utils", () => ({
@@ -57,14 +66,19 @@ vi.mock("@/utils", () => ({
 }));
 
 const section = vi.hoisted(() => async (name: string) => {
-  const { forwardRef, useEffect, useImperativeHandle } = await import("react");
+  const { forwardRef, useEffect, useImperativeHandle, useState } = await import("react");
   return forwardRef<unknown, { onDirtyChange?: () => void }>(
     function Section({ onDirtyChange }, ref) {
+      const [revealed, setRevealed] = useState(false);
       useImperativeHandle(ref, () => ({
+        isPending: () => mocks.pending.has(name),
+        isInvalid: () => mocks.invalid.has(name),
+        revealErrors: () => setRevealed(true),
         isDirty: () => mocks.dirty.has(name),
         revert: () => mocks.dirty.delete(name),
-        update: async () => {
-          mocks.attempts(name);
+        update: async (onSaved?:(name:string)=>void) => {
+          if(mocks.savedField)onSaved?.(mocks.savedField);
+          await mocks.attempts(name);
           if (mocks.failures.has(name)) throw mocks.failures.get(name);
           mocks.dirty.delete(name);
           // Saving re-renders the page, as the store update does in the app.
@@ -73,7 +87,9 @@ const section = vi.hoisted(() => async (name: string) => {
         },
       }));
       useEffect(() => onDirtyChange?.(), [onDirtyChange]);
-      return <div data-section={name} />;
+      return <div data-section={name}>
+        <input aria-label={name} aria-invalid={revealed && mocks.invalid.has(name)} />
+      </div>;
     }
   );
 });
@@ -139,13 +155,93 @@ const save = async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.workspaceProfile = {};
+  mocks.workspaceProfileRequest = undefined;
+  mocks.savedField="";
   mocks.dirty.clear();
+  mocks.pending.clear();
+  mocks.invalid.clear();
   mocks.failures.clear();
   mocks.isSaaSMode = false;
   ({ GeneralPage } = await import("./GeneralPage"));
 });
 
 describe("GeneralPage", () => {
+  test("does not initialize drafts from an unloaded profile and lets the user retry", () => {
+    mocks.workspaceProfile = undefined;
+    const view = render(<GeneralPage />);
+    expect(view.queryByLabelText("general")).toBeNull();
+    expect(view.queryByLabelText("account")).toBeNull();
+    const retry = view.getByRole("button", { name: "common.retry" });
+    fireEvent.click(retry);
+    expect(mocks.loadWorkspaceProfile).toHaveBeenCalledExactlyOnceWith(false, { byCaller: true });
+    mocks.workspaceProfileRequest = Promise.resolve();
+    view.rerender(<GeneralPage />);
+    expect(retry).toBeDisabled();
+    mocks.workspaceProfileRequest = undefined;
+    mocks.workspaceProfile = { externalUrl: "" };
+    view.rerender(<GeneralPage />);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByLabelText("general")).toBeVisible();
+    expect(view.queryByText("common.update")).toBeNull();
+    expect(mocks.attempts).not.toHaveBeenCalled();
+    view.unmount();
+  });
+  test("validates every section before saving, including errors below a valid edit", () => {
+    for (const name of ["general", "branding", "ai"]) mocks.dirty.add(name);
+    mocks.invalid.add("branding");
+    mocks.invalid.add("ai");
+    const view = render(<GeneralPage />);
+    const update = view.getByText("common.update");
+    expect(update).toBeEnabled();
+    fireEvent.click(update);
+    expect(view.getByLabelText("branding")).toHaveFocus();
+    expect(view.getByLabelText("ai")).toHaveAttribute("aria-invalid", "true");
+    mocks.invalid.delete("branding");
+    view.rerender(<GeneralPage />);
+    fireEvent.click(update);
+    expect(view.getByLabelText("ai")).toHaveFocus();
+    expect(mocks.attempts).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test("waits for required AI data rather than submitting an incomplete draft", () => {
+    mocks.dirty.add("ai");
+    mocks.pending.add("ai");
+    const view = render(<GeneralPage />);
+    expect(view.getByText("common.update")).toBeDisabled();
+    expect(mocks.attempts).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test("does not announce a late success after leaving Workspace General", async () => {
+    const pending = Promise.withResolvers<void>();
+    mocks.dirty.add("general");
+    mocks.attempts.mockReturnValueOnce(pending.promise);
+    const view = render(<GeneralPage />);
+    fireEvent.click(view.getByText("common.update"));
+    expect(mocks.attempts).toHaveBeenCalledOnce();
+    view.unmount();
+    pending.resolve();
+    await pending.promise;
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+  });
+
+  test("names confirmed fields even when a second update in the same section fails",async()=>{
+    mocks.dirty.add("general");
+    mocks.savedField="External URL";
+    mocks.failures.set("general",new ConnectError("Landing page failed",Code.InvalidArgument));
+    const view=render(<GeneralPage/>);
+    fireEvent.click(view.getByText("common.update"));
+    const alert=await view.findByRole("alert");
+    expect(alert).toHaveTextContent("config-partly-updated:External URL");
+    expect(alert).toHaveTextContent("Landing page failed");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   test("one inline alert names the unsaved sections and retry only saves those sections", async () => {
     mocks.ha = true;
     for (const name of ["general", "branding", "log"]) mocks.dirty.add(name);

@@ -57,6 +57,7 @@ import {
 } from "@/types/v1/environment";
 import { colorToHex, hexToColor } from "@/utils";
 import { formatAbsoluteDateTime } from "@/utils/datetime";
+import { matchesMask, saveAndVerify } from "@/utils/settingsSave";
 import { emptyDatabaseCache } from "./database";
 import { emptyInstanceCache } from "./instance";
 import type {
@@ -357,13 +358,25 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     },
 
     updateWorkspace: async (workspace, updateMask, report) => {
-      const updated = await workspaceServiceClientConnect.updateWorkspace(
-        createProto(UpdateWorkspaceRequestSchema, {
-          workspace,
-          updateMask: createProto(FieldMaskSchema, { paths: updateMask }),
-        }),
-        callOptions(report)
-      );
+      const write = () =>
+        workspaceServiceClientConnect.updateWorkspace(
+          createProto(UpdateWorkspaceRequestSchema, {
+            workspace,
+            updateMask: createProto(FieldMaskSchema, { paths: updateMask }),
+          }),
+          callOptions(report)
+        );
+      const updated = report?.verify
+        ? await saveAndVerify(write, async () => {
+            const current = await workspaceServiceClientConnect.getWorkspace(
+              { name: workspace.name },
+              callOptions(report)
+            );
+            return matchesMask(current, workspace, updateMask)
+              ? current
+              : undefined;
+          })
+        : await write();
       set((state) => ({
         workspace:
           state.workspace?.name === updated.name ? updated : state.workspace,
@@ -523,24 +536,50 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     },
 
     upsertSetting: async ({
+      verifyAI,
       report,
       name,
       value,
       validateOnly = false,
       updateMask,
     }) => {
-      const response = await settingServiceClientConnect.updateSetting(
-        createProto(UpdateSettingRequestSchema, {
-          setting: createProto(SettingSchema, {
-            name: `${settingNamePrefix}${Setting_SettingName[name]}`,
-            value,
+      const write = () =>
+        settingServiceClientConnect.updateSetting(
+          createProto(UpdateSettingRequestSchema, {
+            setting: createProto(SettingSchema, {
+              name: `${settingNamePrefix}${Setting_SettingName[name]}`,
+              value,
+            }),
+            validateOnly,
+            allowMissing: true,
+            updateMask,
           }),
-          validateOnly,
-          allowMissing: true,
-          updateMask,
-        }),
-        callOptions(report)
-      );
+          callOptions(report)
+        );
+      const response =
+        verifyAI && name === Setting_SettingName.AI && !validateOnly
+          ? await saveAndVerify(write, async () => {
+              const current = await settingServiceClientConnect.getSetting(
+                { name: `${settingNamePrefix}${Setting_SettingName[name]}` },
+                callOptions(report)
+              );
+              const actual = current.value?.value;
+              const paths = updateMask?.paths.map((path) =>
+                path.replace(/^value\.ai\./, "")
+              );
+              // A masked secret cannot prove which key was persisted.
+              if (
+                actual?.case !== "ai" ||
+                value.value.case !== "ai" ||
+                !paths?.length ||
+                paths.includes("api_key")
+              )
+                return undefined;
+              return matchesMask(actual.value, value.value.value, paths)
+                ? current
+                : undefined;
+            })
+          : await write();
       get().setSettingByName(response);
       const settingValue = response.value?.value;
       if (
@@ -811,7 +850,7 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         get().workspaceProfile ??
         createProto(WorkspaceProfileSettingSchema, {});
       const profile = { ...base, ...payload };
-      await get().upsertSetting({
+      const response = await get().upsertSetting({
         name: Setting_SettingName.WORKSPACE_PROFILE,
         report,
         value: createProto(SettingValueSchema, {
@@ -819,14 +858,18 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         }),
         updateMask,
       });
+      const value = response.value?.value;
+      const saved = value?.case === "workspaceProfile" ? value.value : profile;
       set({
-        workspaceProfile: profile,
+        workspaceProfile: saved,
         appFeatures: appFeaturesFromDatabaseChangeMode(
-          profile.databaseChangeMode
+          saved.databaseChangeMode
         ),
       });
-      // Refresh the latest server info.
-      await get().fetchServerInfo(report);
+      // The profile is already confirmed. An actuator outage must not turn it into a failed write.
+      await get()
+        .fetchServerInfo(report)
+        .catch(() => undefined);
     },
 
     fetchEnvironments: async (force = false) => {
