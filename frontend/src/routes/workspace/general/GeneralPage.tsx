@@ -1,22 +1,19 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PermissionGuard } from "@/components/PermissionGuard";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { StickyActionFooter } from "@/components/ui/sticky-action-footer";
+import {
+  SettingsSaveFooter,
+  useSettingsValidation,
+} from "@/components/SettingsSaveFooter";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import { useServerState } from "@/hooks/useAppState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { isUnconfirmed } from "@/utils/settingsSave";
 import { AccountSection } from "./AccountSection";
 import { AIAugmentationSection } from "./AIAugmentationSection";
 import { AnnouncementSection } from "./AnnouncementSection";
@@ -28,7 +25,7 @@ import { ProductImprovementSection } from "./ProductImprovementSection";
 import { SecuritySection } from "./SecuritySection";
 import { SQLEditorSection } from "./SQLEditorSection";
 import { TaskRunLogSection } from "./TaskRunLogSection";
-import type { SectionHandle } from "./useSettingSection";
+import { FieldError, type SectionHandle } from "./useSettingSection";
 
 interface SavedSection {
   name: string;
@@ -39,25 +36,44 @@ interface SavedSection {
 interface SaveFeedback {
   failed: { name: string; detail?: string }[];
   uncertain: string[];
-  partial: boolean;
+  saved: string[];
   restart: boolean;
 }
 
-function isUnconfirmed(error: unknown) {
+export function GeneralPage() {
+  const { t } = useTranslation();
+  const ready = useAppStore((s) => !!s.workspaceProfile);
+  const loading = useAppStore((s) => !!s.workspaceProfileRequest);
+
+  // Sections capture initial values on mount. An unloaded profile must not
+  // seed drafts with defaults that could overwrite unrelated settings.
+  if (ready) return <GeneralSettingsForm />;
   return (
-    !(error instanceof ConnectError) ||
-    [
-      Code.Canceled,
-      Code.Unknown,
-      Code.DeadlineExceeded,
-      Code.Internal,
-      Code.Unavailable,
-      Code.DataLoss,
-    ].includes(error.code)
+    <WorkspacePageLayout>
+      <Alert
+        variant="error"
+        description={t("settings.general.workspace.profile-load-failed")}
+        actions={
+          <AlertActions>
+            <AlertRetryButton
+              disabled={loading}
+              aria-busy={loading}
+              onClick={() =>
+                void useAppStore
+                  .getState()
+                  .loadWorkspaceProfile(false, { byCaller: true })
+              }
+            >
+              {t("common.retry")}
+            </AlertRetryButton>
+          </AlertActions>
+        }
+      />
+    </WorkspacePageLayout>
   );
 }
 
-export function GeneralPage() {
+function GeneralSettingsForm() {
   const { t } = useTranslation();
   const { isSaaSMode } = useServerState();
   const canEditProfile = hasWorkspacePermissionV2(
@@ -75,8 +91,8 @@ export function GeneralPage() {
   const auditLogRef = useRef<SectionHandle>(null);
   const taskRunLogRef = useRef<SectionHandle>(null);
 
-  // Dirty state: sections call onDirtyChange to trigger a re-render,
-  // which re-evaluates isDirty from all refs.
+  // Sections notify in a layout effect after updating their handles so an
+  // immediate Back or reload sees the edit before the next paint.
   const [, setDirtyKey] = useState(0);
   const onDirtyChange = useCallback(() => setDirtyKey((k) => k + 1), []);
 
@@ -96,42 +112,16 @@ export function GeneralPage() {
   const isDirty = allRefs.some((ref) => ref.current?.isDirty());
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<SaveFeedback>();
-  const footer = useRef<HTMLDivElement>(null);
-  const message = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const actions = footer.current;
-    const main = actions?.closest<HTMLElement>("#bb-layout-main");
-    if (!actions || !main) return;
-    const notice = message.current;
-    const form = actions.parentElement!;
-    const measure = () => {
-      const height = actions.offsetHeight;
-      const pin =
-        notice && height + notice.offsetHeight <= main.clientHeight / 2;
-      if (notice) {
-        notice.style.position = pin ? "sticky" : "static";
-        notice.style.bottom = `${height}px`;
-      }
-      // Only fields need clearance; applying scroll padding to the pane also scrolls the sticky buttons.
-      form.style.setProperty(
-        "--settings-clearance",
-        `${height + (pin ? notice.offsetHeight : 0)}px`
-      );
-    };
-    measure();
-    if (notice?.style.position === "static")
-      notice.scrollIntoView({ block: "nearest" });
-    const observer = new ResizeObserver(measure);
-    observer.observe(actions);
-    observer.observe(main);
-    if (notice) observer.observe(notice);
-    return () => {
-      observer.disconnect();
-      form.style.removeProperty("--settings-clearance");
-    };
-  }, [isDirty, feedback]);
-
+  const failedInput = useRef<string>(undefined);
+  useEffect(() => {
+    if (!saving && failedInput.current) {
+      document.getElementById(failedInput.current)?.focus();
+      failedInput.current = undefined;
+    }
+  }, [saving]);
+  const { formRef, focusFirstError } = useSettingsValidation();
+  const updateDisabled =
+    !isDirty || allRefs.some((ref) => ref.current?.isPending?.());
   const clearFeedback = useCallback(() => {
     if (feedback?.restart) {
       pushNotification({
@@ -160,9 +150,7 @@ export function GeneralPage() {
   }, [clearFeedback]);
 
   const handleUpdate = useCallback(async () => {
-    if (saving) return;
-    setSaving(true);
-    setFeedback(undefined);
+    if (saving || updateDisabled) return;
     const sections: SavedSection[] = [
       { name: t("common.general"), handle: generalRef.current! },
       {
@@ -207,47 +195,67 @@ export function GeneralPage() {
       });
     }
 
+    const invalidSections = sections.filter(({ handle }) =>
+      handle.isInvalid?.()
+    );
+    if (invalidSections.length) {
+      for (const { handle } of invalidSections) handle.revealErrors?.();
+      focusFirstError();
+      return;
+    }
+    setSaving(true);
+    setFeedback(undefined);
     const failed: SaveFeedback["failed"] = [];
     const uncertain: string[] = [];
+    const saved: string[] = [];
+    const fieldFailures: string[] = [];
     let totalCount = 0;
     let logSaved = false;
-    for (const { name, handle, isLog } of sections) {
-      if (handle.isDirty()) {
-        totalCount++;
-        try {
-          await handle.update();
-          logSaved ||= !!isLog;
-        } catch (error) {
-          if (isUnconfirmed(error)) {
-            uncertain.push(name);
-          } else {
-            const validation =
-              error instanceof ConnectError &&
-              error.code === Code.InvalidArgument
-                ? error.rawMessage.trim()
-                : undefined;
-            // NormalizeExternalURL echoes the full rejected URL, including any credentials.
-            const detail = validation?.startsWith("invalid external url:")
-              ? t("settings.general.workspace.external-url.invalid")
-              : validation;
-            failed.push({ name, detail });
-          }
+    for (const { name, handle, isLog } of sections.filter(({ handle }) =>
+      handle.isDirty()
+    )) {
+      const fields: string[] = [];
+      totalCount++;
+      try {
+        await handle.update((field) => fields.push(field));
+        saved.push(name);
+        logSaved ||= !!isLog;
+      } catch (error) {
+        saved.push(...fields);
+        if (error instanceof FieldError) {
+          fieldFailures.push(error.message);
+          failedInput.current ??= error.inputId;
+        } else if (isUnconfirmed(error)) {
+          uncertain.push(name);
+        } else {
+          const validation =
+            error instanceof ConnectError && error.code === Code.InvalidArgument
+              ? error.rawMessage.trim()
+              : undefined;
+          // NormalizeExternalURL echoes the full rejected URL, including any credentials.
+          const detail = validation?.startsWith("invalid external url:")
+            ? t("settings.general.workspace.external-url.invalid")
+            : validation;
+          failed.push({ name, detail });
         }
       }
     }
+    if (!generalRef.current) return;
     // Log settings apply only on the replica that served the update.
     const needRestart =
       feedback?.restart ||
       (logSaved && !!useAppStore.getState().subscription?.ha);
     const failures = failed.length + uncertain.length;
-    if (failures) {
+    if (failures || saved.length || needRestart)
+      failed.push(...fieldFailures.map((name) => ({ name })));
+    if (failed.length || uncertain.length) {
       setFeedback({
         failed,
         uncertain,
-        partial: failures < totalCount,
+        saved,
         restart: needRestart,
       });
-    } else if (totalCount > 0) {
+    } else if (!fieldFailures.length && totalCount > 0) {
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -260,10 +268,10 @@ export function GeneralPage() {
     }
     setSaving(false);
     setDirtyKey((k) => k + 1);
-  }, [t, saving, feedback?.restart]);
+  }, [t, saving, updateDisabled, focusFirstError, feedback?.restart]);
 
   // Route change guard — both browser close and in-app navigation
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(isDirty || saving);
 
   // Hash scroll on mount
   useEffect(() => {
@@ -275,128 +283,125 @@ export function GeneralPage() {
   return (
     <WorkspacePageLayout
       paddedSections
-      className="divide-y divide-block-border [&_[data-slot=form-section-content]]:pe-0! [&_section_:focus]:scroll-mb-(--settings-clearance)"
+      className="[&_[data-slot=form-section-content]]:pe-0! [&_section_:focus]:scroll-mb-(--settings-clearance)"
     >
-      <GeneralSection
-        ref={generalRef}
-        title={t("common.general")}
-        onDirtyChange={onDirtyChange}
-      />
-      <BrandingSection
-        ref={brandingRef}
-        title={t("settings.general.workspace.branding")}
-        onDirtyChange={onDirtyChange}
-      />
-      <AccountSection
-        ref={accountRef}
-        title={t("settings.general.workspace.account")}
-        onDirtyChange={onDirtyChange}
-      />
-      <SecuritySection
-        ref={securityRef}
-        title={t("settings.general.workspace.security")}
-        onDirtyChange={onDirtyChange}
-      />
-      <SQLEditorSection
-        ref={sqlEditorRef}
-        title={t("sql-editor.self")}
-        onDirtyChange={onDirtyChange}
-      />
-      <AIAugmentationSection
-        ref={aiRef}
-        title={t("settings.general.workspace.ai-assistant.self")}
-        onDirtyChange={onDirtyChange}
-      />
-      <AnnouncementSection
-        ref={announcementRef}
-        title={t("settings.general.workspace.announcement.self")}
-        onDirtyChange={onDirtyChange}
-      />
-      {!isSaaSMode && (
-        <PermissionGuard
-          permissions={["bb.settings.setWorkspaceProfile"]}
-          display="block"
-        >
-          <TaskRunLogSection
-            ref={taskRunLogRef}
-            allowEdit={canEditProfile}
-            onDirtyChange={onDirtyChange}
-          />
-        </PermissionGuard>
-      )}
-      {!isSaaSMode && (
-        <PermissionGuard
-          permissions={["bb.settings.setWorkspaceProfile"]}
-          display="block"
-        >
-          <ProductImprovementSection
-            ref={productImprovementRef}
-            allowEdit={canEditProfile}
-            onDirtyChange={onDirtyChange}
-          />
-        </PermissionGuard>
-      )}
-      {!isSaaSMode && (
-        <PermissionGuard
-          permissions={["bb.settings.setWorkspaceProfile"]}
-          display="block"
-        >
-          <AuditLogSection
-            ref={auditLogRef}
-            allowEdit={canEditProfile}
-            onDirtyChange={onDirtyChange}
-          />
-        </PermissionGuard>
-      )}
-
-      {isSaaSMode && <DangerZoneSection />}
-
-      {feedback && (
-        <div ref={message} className="z-10 bg-background py-2">
-          <Alert variant={feedback.failed.length ? "error" : "warning"}>
-            {feedback.partial && (
-              <p>{t("settings.general.workspace.config-partly-updated")}</p>
-            )}
-            {feedback.failed.map(({ name, detail }) => (
-              <p key={name} className="wrap-anywhere">
-                {t("settings.general.workspace.failed-to-update-setting", {
-                  title: name,
-                })}
-                {detail && `: ${detail}`}
-              </p>
-            ))}
-            {feedback.uncertain.length > 0 && (
-              <p>
-                {t("settings.general.workspace.save-unconfirmed", {
-                  title: feedback.uncertain.join(", "),
-                })}
-              </p>
-            )}
-            {feedback.restart && (
-              <p>{t("settings.general.workspace.log-replica-restart")}</p>
-            )}
-          </Alert>
-        </div>
-      )}
-      {(isDirty || saving) && (
-        <StickyActionFooter
-          ref={footer}
-          contentPadding={false}
-          left={
-            <Button
-              appearance="outline"
-              disabled={saving}
-              onClick={handleRevert}
-            >
-              {t("common.cancel")}
-            </Button>
-          }
-          right={
-            <Button disabled={saving} onClick={handleUpdate}>
-              {t("common.update")}
-            </Button>
-          }
+      <fieldset
+        ref={formRef}
+        inert={saving}
+        disabled={saving}
+        className="contents divide-y divide-block-border"
+      >
+        <GeneralSection
+          ref={generalRef}
+          title={t("common.general")}
+          onDirtyChange={onDirtyChange}
         />
+        <BrandingSection
+          ref={brandingRef}
+          title={t("settings.general.workspace.branding")}
+          onDirtyChange={onDirtyChange}
+        />
+        <AccountSection
+          ref={accountRef}
+          title={t("settings.general.workspace.account")}
+          onDirtyChange={onDirtyChange}
+        />
+        <SecuritySection
+          ref={securityRef}
+          title={t("settings.general.workspace.security")}
+          onDirtyChange={onDirtyChange}
+        />
+        <SQLEditorSection
+          ref={sqlEditorRef}
+          title={t("sql-editor.self")}
+          onDirtyChange={onDirtyChange}
+        />
+        <AIAugmentationSection
+          ref={aiRef}
+          title={t("settings.general.workspace.ai-assistant.self")}
+          onDirtyChange={onDirtyChange}
+        />
+        <AnnouncementSection
+          ref={announcementRef}
+          title={t("settings.general.workspace.announcement.self")}
+          onDirtyChange={onDirtyChange}
+        />
+        {!isSaaSMode && (
+          <PermissionGuard
+            permissions={["bb.settings.setWorkspaceProfile"]}
+            display="block"
+          >
+            <TaskRunLogSection
+              ref={taskRunLogRef}
+              allowEdit={canEditProfile}
+              onDirtyChange={onDirtyChange}
+            />
+          </PermissionGuard>
+        )}
+        {!isSaaSMode && (
+          <PermissionGuard
+            permissions={["bb.settings.setWorkspaceProfile"]}
+            display="block"
+          >
+            <ProductImprovementSection
+              ref={productImprovementRef}
+              allowEdit={canEditProfile}
+              onDirtyChange={onDirtyChange}
+            />
+          </PermissionGuard>
+        )}
+        {!isSaaSMode && (
+          <PermissionGuard
+            permissions={["bb.settings.setWorkspaceProfile"]}
+            display="block"
+          >
+            <AuditLogSection
+              ref={auditLogRef}
+              allowEdit={canEditProfile}
+              onDirtyChange={onDirtyChange}
+            />
+          </PermissionGuard>
+        )}
+
+        {isSaaSMode && <DangerZoneSection />}
+      </fieldset>
+      {(isDirty || saving || feedback) && (
+        <SettingsSaveFooter
+          saving={saving}
+          updateDisabled={updateDisabled}
+          onCancel={handleRevert}
+          onUpdate={handleUpdate}
+        >
+          {feedback && (
+            <Alert variant={feedback.failed.length ? "error" : "warning"}>
+              {feedback.saved.length > 0 && (
+                <p>
+                  {t("settings.general.workspace.config-partly-updated", {
+                    title: feedback.saved.join(", "),
+                  })}
+                </p>
+              )}
+              {feedback.failed.map(({ name, detail }) => (
+                <p key={name} className="wrap-anywhere">
+                  {t("settings.general.workspace.failed-to-update-setting", {
+                    title: name,
+                  })}
+                  {detail && `: ${detail}`}
+                </p>
+              ))}
+              {feedback.uncertain.length > 0 && (
+                <p>
+                  {t("settings.general.workspace.save-unconfirmed", {
+                    title: feedback.uncertain.join(", "),
+                  })}
+                </p>
+              )}
+              {feedback.restart && (
+                <p>{t("settings.general.workspace.log-replica-restart")}</p>
+              )}
+            </Alert>
+          )}
+        </SettingsSaveFooter>
       )}
     </WorkspacePageLayout>
   );

@@ -7,8 +7,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
-  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useState,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -30,7 +30,11 @@ import {
 import { useAppStore } from "@/stores/app";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { useIdentityFeatureVisible } from "../identityFeatures";
-import type { SectionHandle } from "./useSettingSection";
+import {
+  type SavedField,
+  type SectionHandle,
+  saveProfile,
+} from "./useSettingSection";
 
 const DEFAULT_EXPIRATION_DAYS = 90;
 
@@ -65,6 +69,10 @@ const getExpirationState = (
   }
   return { inputValue, neverExpire };
 };
+
+// Keep the previous day count for toggling back, but ignore it while unlimited.
+const effectiveExpiration = (expiration: ExpirationState) =>
+  expiration.neverExpire ? getExpirationState(undefined) : expiration;
 
 const getExpirationDuration = (expiration: ExpirationState) => {
   const seconds = expiration.neverExpire
@@ -128,6 +136,10 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       const current = {
         ...state,
         domains: validDomains,
+        maximumRoleExpiration: effectiveExpiration(state.maximumRoleExpiration),
+        maximumRequestExpiration: effectiveExpiration(
+          state.maximumRequestExpiration
+        ),
       };
       return !isEqual(current, init);
     }, [state, validDomains, getInitialState, domainInput]);
@@ -137,93 +149,117 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       setDomainInput("");
     }, [getInitialState]);
 
-    const update = useCallback(async () => {
-      const init = getInitialState();
+    const update = useCallback(
+      async (onSaved?: SavedField) => {
+        const init = getInitialState();
 
-      // Watermark
-      if (state.enableWatermark !== init.enableWatermark) {
-        await useAppStore.getState().updateWorkspaceProfile({
-          report: { byCaller: true },
-          payload: { watermark: state.enableWatermark },
-          updateMask: create(FieldMaskSchema, {
-            paths: ["value.workspace_profile.watermark"],
-          }),
-        });
-      }
+        // Watermark
+        if (state.enableWatermark !== init.enableWatermark) {
+          await saveProfile({
+            report: { byCaller: true },
+            payload: { watermark: state.enableWatermark },
+            updateMask: create(FieldMaskSchema, {
+              paths: ["value.workspace_profile.watermark"],
+            }),
+          });
+          onSaved?.(t("settings.general.workspace.watermark.enable"));
+        }
 
-      // Maximum role expiration
-      if (!isEqual(state.maximumRoleExpiration, init.maximumRoleExpiration)) {
-        await useAppStore.getState().updateWorkspaceProfile({
-          report: { byCaller: true },
-          payload: {
-            maximumRoleExpiration: getExpirationDuration(
-              state.maximumRoleExpiration
-            ),
-          },
-          updateMask: create(FieldMaskSchema, {
-            paths: ["value.workspace_profile.maximum_role_expiration"],
-          }),
-        });
-      }
+        // Maximum role expiration
+        if (
+          !isEqual(
+            effectiveExpiration(state.maximumRoleExpiration),
+            init.maximumRoleExpiration
+          )
+        ) {
+          await saveProfile({
+            report: { byCaller: true },
+            payload: {
+              maximumRoleExpiration: getExpirationDuration(
+                state.maximumRoleExpiration
+              ),
+            },
+            updateMask: create(FieldMaskSchema, {
+              paths: ["value.workspace_profile.maximum_role_expiration"],
+            }),
+          });
+          onSaved?.(
+            t("settings.general.workspace.maximum-role-expiration.self")
+          );
+        }
 
-      // Maximum request expiration
-      if (
-        !isEqual(state.maximumRequestExpiration, init.maximumRequestExpiration)
-      ) {
-        await useAppStore.getState().updateWorkspaceProfile({
-          report: { byCaller: true },
-          payload: {
-            maximumRequestExpiration: getExpirationDuration(
-              state.maximumRequestExpiration
-            ),
-          },
-          updateMask: create(FieldMaskSchema, {
-            paths: ["value.workspace_profile.maximum_request_expiration"],
-          }),
-        });
-      }
+        // Maximum request expiration
+        if (
+          !isEqual(
+            effectiveExpiration(state.maximumRequestExpiration),
+            init.maximumRequestExpiration
+          )
+        ) {
+          await saveProfile({
+            report: { byCaller: true },
+            payload: {
+              maximumRequestExpiration: getExpirationDuration(
+                state.maximumRequestExpiration
+              ),
+            },
+            updateMask: create(FieldMaskSchema, {
+              paths: ["value.workspace_profile.maximum_request_expiration"],
+            }),
+          });
+          onSaved?.(
+            t("settings.general.workspace.maximum-request-expiration.self")
+          );
+        }
 
-      // Domain restriction — include pending input
-      const allDomains = domainInput.trim()
-        ? [...state.domains, domainInput.trim()]
-        : state.domains;
-      const currentValidDomains = allDomains.filter((d) => !!d);
-      const effectiveRestriction =
-        currentValidDomains.length === 0 ? false : state.enableRestriction;
+        // Domain restriction — include pending input
+        const allDomains = domainInput.trim()
+          ? [...state.domains, domainInput.trim()]
+          : state.domains;
+        const currentValidDomains = allDomains.filter((d) => !!d);
+        const effectiveRestriction =
+          currentValidDomains.length === 0 ? false : state.enableRestriction;
 
-      const domainUpdatePaths: string[] = [];
-      if (
-        init.enableRestriction !== effectiveRestriction &&
-        (!effectiveRestriction || showDomainRestriction)
-      ) {
-        domainUpdatePaths.push(
-          "value.workspace_profile.enforce_identity_domain"
-        );
-      }
-      if (!isEqual(currentValidDomains, init.domains)) {
-        domainUpdatePaths.push("value.workspace_profile.domains");
-      }
-      if (domainUpdatePaths.length > 0) {
-        await useAppStore.getState().updateWorkspaceProfile({
-          report: { byCaller: true },
-          payload: {
+        const domainUpdatePaths: string[] = [];
+        if (
+          init.enableRestriction !== effectiveRestriction &&
+          (!effectiveRestriction || showDomainRestriction)
+        ) {
+          domainUpdatePaths.push(
+            "value.workspace_profile.enforce_identity_domain"
+          );
+        }
+        if (!isEqual(currentValidDomains, init.domains)) {
+          domainUpdatePaths.push("value.workspace_profile.domains");
+        }
+        if (domainUpdatePaths.length > 0) {
+          await saveProfile({
+            report: { byCaller: true },
+            payload: {
+              domains: currentValidDomains,
+              enforceIdentityDomain: effectiveRestriction,
+            },
+            updateMask: create(FieldMaskSchema, {
+              paths: domainUpdatePaths,
+            }),
+          });
+          setDomainInput("");
+          setState((prev) => ({
+            ...prev,
             domains: currentValidDomains,
-            enforceIdentityDomain: effectiveRestriction,
-          },
-          updateMask: create(FieldMaskSchema, {
-            paths: domainUpdatePaths,
-          }),
-        });
-      }
+            enableRestriction: effectiveRestriction,
+          }));
+        }
 
-      await useAppStore
-        .getState()
-        .loadWorkspaceProfile(true, { byCaller: true });
-    }, [state, domainInput, getInitialState, showDomainRestriction]);
+        await useAppStore
+          .getState()
+          .loadWorkspaceProfile(true, { byCaller: true });
+      },
+      [state, domainInput, getInitialState, showDomainRestriction, t]
+    );
 
     useImperativeHandle(ref, () => ({ isDirty, revert, update }));
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       onDirtyChange();
     }, [state, domainInput, onDirtyChange]);
 

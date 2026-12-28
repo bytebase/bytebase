@@ -2885,8 +2885,10 @@
     "empty-label-value": "Trống",
     "error": {
       "key-duplicated": "Khóa trùng lặp",
+      "key-format": "Bắt đầu bằng chữ thường. Dùng tối đa 63 chữ thường, chữ số, dấu gạch dưới hoặc dấu gạch nối.",
       "key-necessary": "Khóa là bắt buộc",
       "max-value-length-exceeded": "Độ dài giá trị không được vượt quá {{length}} ký tự",
+      "value-format": "Chỉ dùng chữ cái, chữ số, dấu gạch dưới hoặc dấu gạch nối.",
       "value-necessary": "Giá trị là bắt buộc"
     },
     "remove-label": "Xóa nhãn {{key}}",
@@ -3632,7 +3634,10 @@
       "confirm-delete-project": "Xóa vĩnh viễn dự án này và lịch sử của dự án.",
       "confirm-delete-project-title": "Xóa \"{{name}}\"?",
       "export-destination": {
+        "credentials": "Microsoft Entra đã từ chối thông tin xác thực SharePoint. Hãy yêu cầu quản trị viên kiểm tra.",
         "description": "Nơi tải lên các bản xuất của dự án này.",
+        "not-accessible": "Kiểm tra xem thư mục SharePoint có tồn tại và Bytebase có quyền truy cập không.",
+        "not-configured": "Không gian làm việc này chưa được cấu hình SharePoint. Hãy yêu cầu quản trị viên thiết lập.",
         "self": "Đích xuất",
         "sharepoint-placeholder": "https://contoso.sharepoint.com/sites/Finance/Shared Documents/Exports",
         "update-failed": "Chưa lưu đích xuất"
@@ -3707,6 +3712,7 @@
         "self": "Liên quan đến vấn đề",
         "view-approval-flow": "Xem quy trình phê duyệt"
       },
+      "permission-required": "Bạn không có quyền lưu thay đổi này. Hãy yêu cầu quản trị viên cấp quyền.",
       "project-labels": {
         "description": "Tổ chức dự án với nhãn khóa-giá trị (tối đa 64)",
         "self": "Nhãn dự án"
@@ -3715,8 +3721,9 @@
         "btn-text": "Khôi phục @.lower:{'common.project'} này",
         "title": "Khôi phục dự án"
       },
+      "review-enforcement": "Thực thi đánh giá SQL",
       "success-updated": "Đã cập nhật thành công cài đặt dự án.",
-      "update-failed": "Không cập nhật được cài đặt dự án."
+      "update-failed": "Không thể lưu cài đặt dự án. Các thay đổi vẫn được giữ lại. Hãy kiểm tra rồi thử lại."
     },
     "table": {
       "name": "Tên"
@@ -4061,6 +4068,7 @@
           "api-key": {
             "description": "Cung cấp Khóa API, chỉ đọc. {{viewDoc}}",
             "find-my-key": "Tìm khóa của tôi",
+            "required": "Nhập khóa API để bật Trợ lý AI.",
             "self": "Khóa API"
           },
           "available-in-saas": "Trợ lý AI có sẵn trong workspace này và do Bytebase quản lý.",
@@ -4069,6 +4077,7 @@
           "endpoint": {
             "description": "Nhập endpoint API cho model tùy chỉnh.",
             "openai-description": "Dùng endpoint /responses cho Responses API hoặc /chat/completions cho Chat Completions API.",
+            "required": "Nhập điểm cuối API.",
             "self": "Điểm cuối API"
           },
           "model": {
@@ -4077,6 +4086,7 @@
             "deployment-description": "Tên triển khai Azure OpenAI. Có thể khác với model.",
             "description": "Chọn model được hỗ trợ hoặc chọn model tùy chỉnh để nhập model và endpoint khác.",
             "name": "Tên model",
+            "required": "Nhập tên mô hình hoặc tên triển khai.",
             "self": "Model"
           },
           "provider": {
@@ -4129,7 +4139,7 @@
           "enable": "Bật ghi nhật ký kiểm toán vào đầu ra chuẩn"
         },
         "branding": "Thương hiệu",
-        "config-partly-updated": "Cấu hình đã được cập nhật một phần.",
+        "config-partly-updated": "Đã lưu: {{title}}.",
         "config-updated": "Cấu hình được cập nhật.",
         "danger-zone": {
           "confirm-description": "Hành động này sẽ xóa vĩnh viễn không gian làm việc \"{{workspace}}\" và tất cả dữ liệu của nó. Không thể hoàn tác. Nhập tên không gian làm việc để xác nhận.",
@@ -4229,6 +4239,7 @@
           }
         },
         "no-limit": "0 nghĩa là không giới hạn",
+        "not-saved": "Chưa lưu: {{title}}.",
         "password-restriction": {
           "min-length": "Độ dài tối thiểu cho mật khẩu không được ít hơn {{min}} ký tự",
           "password-rotation": "Yêu cầu người dùng đặt lại mật khẩu của họ sau mỗi {{day}} ngày",
@@ -4245,6 +4256,7 @@
           "participate": "Tham gia chương trình cải thiện",
           "self": "Cải thiện Sản phẩm"
         },
+        "profile-load-failed": "Không thể tải cài đặt không gian làm việc.",
         "query-data-policy": {
           "seconds": "Giây",
           "timeout": {

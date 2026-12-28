@@ -473,7 +473,7 @@ export function AgentSqlFixReviewAction({
       </div>
       <AgentDialog onOpenChange={setOpen} open={open}>
         <AgentDialogContent
-          className="w-[calc(100vw-2rem)] max-w-5xl 2xl:max-w-5xl max-h-[calc(100dvh-2rem)]"
+          className="max-w-5xl"
           finalFocus={() => {
             if (applied.current) return false;
             if (trigger.current?.isConnected && !trigger.current.disabled)

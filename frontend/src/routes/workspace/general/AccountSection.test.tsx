@@ -105,6 +105,21 @@ describe("AccountSection", () => {
     expect(ref.current?.isDirty()).toBe(false);
   });
 
+  test("does not overwrite a newer edit when the submitted value is confirmed",async()=>{
+    const ref=setup();
+    fireEvent.click(timeoutSwitch());
+    const pending=Promise.withResolvers<void>();
+    mocks.updateWorkspaceProfile.mockReturnValueOnce(pending.promise);
+    const updating=ref.current!.update();
+    fireEvent.click(timeoutSwitch());
+    mocks.profile={inactiveSessionTimeout:{seconds:900n}};
+    await act(async()=>{pending.resolve();await updating;});
+    expect(timeoutSwitch()).not.toBeChecked();
+    expect(ref.current!.isDirty()).toBe(true);
+    act(()=>ref.current!.revert());
+    expect(timeoutSwitch()).toBeChecked();
+  });
+
   test("turns on at 15 minutes, which is the minimum", async () => {
     const ref = setup();
     fireEvent.click(timeoutSwitch());

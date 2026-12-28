@@ -860,11 +860,9 @@ inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dia
 - **Scrolling.** Preserve the dashboard main scroller, scroll restoration and
   independent form or split-pane scrolling. Measure wrapped sticky headers and
   footers rather than subtracting a fixed height from the viewport.
-- **Saving.** Leave the draft and actions available after a failed settings save.
-  Show one [recovery alert](#alerts-and-recovery-messages) above the actions.
-  Identify failed sections separately from unconfirmed writes. Never automatically
-  retry a write or duplicate its alert in a toast. On short screens let long
-  feedback scroll while the last field, its error and actions remain reachable.
+- **Saving.** Follow the [settings form](#page-forms) validation and recovery
+  rules. On short screens let long feedback scroll while the last field, its
+  error and actions remain reachable.
 
 **Acceptance checks.** Verify 320px, 390px, both sides of 768px and 1024px, 1440px,
 wide desktops, short screens, 200% zoom and long translations. Check both sidebar
@@ -893,6 +891,17 @@ surface from task complexity, user context, and expected navigation.
 ### Dialog Defaults
 
 - **Dialog sizing contract** — `DialogContent` and `AlertDialogContent` are padded (`p-6`) by default; don't add inner padding wrappers, and override with `p-*` on the content element when needed. `DialogContent` defaults to a wide content size (`max-w-[max(48rem,55vw)]`); pass `max-w-*` (and `w-*` if needed) for smaller dialogs. Keep component defaults free of responsive variants like `2xl:max-w-*` — tailwind-merge can't replace them with a caller's unprefixed utility, so they silently win on wide screens.
+
+- Keep the shared viewport width and set a maximum width on ordinary dialogs,
+  including Agent dialogs. Wide inspectors can reserve more space at desktop
+  sizes. Let long values wrap or scroll inside the inspector, not the page.
+- Reserve space for row actions. Reveal them on keyboard focus as well as
+  hover, and keep them visible on touch screens. Use a named button for each
+  action. A positioning anchor is not a focus destination.
+- Escape dismisses the innermost picker or menu first. Return focus to its
+  visible trigger or, if the row disappeared, a surviving row or the list.
+  An editable picker keeps focus in its input while typing and on Escape.
+  Tab and outside clicks should reach their intended destinations.
 
 ## Form Workflows
 
@@ -1157,12 +1166,15 @@ third column for section titles.
   Cancel on the left. Show one result in the scrollable form above the
   actions. Keep the diagnosis short, with redacted technical details on
   demand. Keep the actions reachable without dismissing the result.
-- Test only valid connection inputs, independently of creation metadata.
-  Reveal invalid fields before focusing the first one. Preserve inactive
-  drafts locally and send only the active credentials. Changing connection
-  inputs clears the result and invalidates any pending check. Test Connection
-  never creates an instance. A failed Create check requires explicit
-  confirmation for that same draft; Cancel preserves the form.
+- Keep Create and Test Connection enabled when they can guide the user to
+  correctable errors. Reveal those errors and focus the first invalid field
+  without sending a request. Test Connection checks only connection fields;
+  Create also checks the name, ID, and labels. Disable actions for genuine
+  blockers such as missing permission or an in-flight request.
+- Preserve inactive drafts locally and send only the active credentials.
+  Changing connection inputs clears the result and invalidates any pending
+  check. Test Connection never creates an instance. A failed Create check
+  requires explicit confirmation for that same draft; Cancel preserves the form.
 
 ### Page Forms
 
@@ -1189,8 +1201,29 @@ part of a broader detail page.
   space on an unchanged settings page.
 - Revert or cancel belongs on the left. The single primary save/update action
   belongs on the right.
-- The primary action is disabled while invalid or saving. Update is also
-  disabled while unchanged.
+- On a dirty settings page, keep Update enabled for correctable field errors.
+  When activated by pointer or keyboard, validate all editable sections before
+  sending any request. Reveal every error inline and scroll to and focus the
+  first invalid control in page order, keeping its message clear of the sticky
+  footer. Repeat on each attempt. Do not move focus on blur or while typing,
+  duplicate field errors in the footer, or add a validation toast.
+- Hide or disable Update while unchanged, saving, or waiting for required
+  data. Respect permissions and explain external prerequisites near the
+  blocked action. Do not mark an actionable control as disabled with ARIA.
+- Compare the normalized draft to the last confirmed values. Treat whitespace-only
+  required names as empty. Show corrections on blur or submit, clear them as soon
+  as valid, and associate the message with its input. Keep IDs and copy actions
+  in place. Only offer editing when the user can submit the change.
+- While saving, keep the footer visible, prevent duplicate submissions and
+  disable Cancel. Lock the submitted controls or preserve newer edits.
+- Show a field rejection beside its field. For a failed save, keep the draft
+  and show one [recovery alert](#alerts-and-recovery-messages) above the actions.
+  Do not repeat the message in a toast or add a second Retry button.
+- For a partial save, name the saved and pending changes. Update submits only
+  pending changes; Cancel restores confirmed values, including successful writes.
+- If a response is lost, read the affected settings again and compare the
+  submitted fields. If verification is inconclusive, keep the draft and explain
+  what still needs checking. Never automatically retry a write.
 - Navigation with unsaved changes MUST warn the user when losing the changes
   would be costly or surprising.
 - SHOULD NOT use a sticky footer for read-only, auto-save, or trivial

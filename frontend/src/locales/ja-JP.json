@@ -2885,8 +2885,10 @@
     "empty-label-value": "ヌル",
     "error": {
       "key-duplicated": "キーが繰り返されました",
+      "key-format": "先頭は英小文字にし、英小文字、数字、アンダースコア、ハイフンを使って63文字以内で入力してください。",
       "key-necessary": "キーを指定する必要があります",
       "max-value-length-exceeded": "値は {{length}} 文字を超えることはできません",
+      "value-format": "英数字、アンダースコア、ハイフンのみ使用できます。",
       "value-necessary": "値を指定する必要があります"
     },
     "remove-label": "ラベル {{key}} を削除",
@@ -3632,7 +3634,10 @@
       "confirm-delete-project": "このプロジェクトとその履歴を完全に削除します。",
       "confirm-delete-project-title": "\"{{name}}\" を削除しますか?",
       "export-destination": {
+        "credentials": "Microsoft Entra が SharePoint の資格情報を拒否しました。管理者に確認を依頼してください。",
         "description": "このプロジェクトのエクスポートのアップロード先です。",
+        "not-accessible": "SharePoint フォルダーが存在し、Bytebase からアクセスできることを確認してください。",
+        "not-configured": "このワークスペースには SharePoint が設定されていません。管理者に設定を依頼してください。",
         "self": "エクスポート先",
         "sharepoint-placeholder": "https://contoso.sharepoint.com/sites/Finance/Shared Documents/Exports",
         "update-failed": "エクスポート先は保存されませんでした"
@@ -3707,6 +3712,7 @@
         "self": "イシュー関連",
         "view-approval-flow": "承認フローを表示"
       },
+      "permission-required": "この変更を保存する権限がありません。管理者にアクセスを依頼してください。",
       "project-labels": {
         "description": "キーバリューラベルでプロジェクトを整理（最大64個）",
         "self": "プロジェクトラベル"
@@ -3715,8 +3721,9 @@
         "btn-text": "この @:common.project を復元します",
         "title": "アイテムを復元する"
       },
+      "review-enforcement": "SQL レビューの適用",
       "success-updated": "プロジェクト設定が正常に更新されました",
-      "update-failed": "プロジェクト設定の更新に失敗しました。"
+      "update-failed": "プロジェクト設定を保存できませんでした。変更内容は保持されています。確認してからもう一度お試しください。"
     },
     "table": {
       "name": "名前"
@@ -4061,6 +4068,7 @@
           "api-key": {
             "description": "読み取り専用の API キーを入力してください。{{viewDoc}}",
             "find-my-key": "鍵を探す",
+            "required": "AI アシスタントを有効にするには API キーを入力してください。",
             "self": "APIキー"
           },
           "available-in-saas": "AI アシスタントはこのワークスペースで利用でき、Bytebase によって管理されています。",
@@ -4069,6 +4077,7 @@
           "endpoint": {
             "description": "カスタムモデルの API エンドポイントを入力します。",
             "openai-description": "Responses API には /responses、Chat Completions API には /chat/completions のエンドポイントを使用します。",
+            "required": "API エンドポイントを入力してください。",
             "self": "API エンドポイント"
           },
           "model": {
@@ -4077,6 +4086,7 @@
             "deployment-description": "Azure OpenAI のデプロイ名です。モデル名と異なる場合があります。",
             "description": "対応モデルを選択するか、カスタムモデルを選択して別のモデルとエンドポイントを入力します。",
             "name": "モデル名",
+            "required": "モデル名またはデプロイ名を入力してください。",
             "self": "モデル"
           },
           "provider": {
@@ -4129,7 +4139,7 @@
           "enable": "監査ログの標準出力への出力を有効にする"
         },
         "branding": "ブランド",
-        "config-partly-updated": "設定が部分的に更新されました。",
+        "config-partly-updated": "保存済み：{{title}}。",
         "config-updated": "設定が更新されました。",
         "danger-zone": {
           "confirm-description": "ワークスペース「{{workspace}}」とそのすべてのデータが完全に削除されます。この操作は元に戻せません。確認のためワークスペース名を入力してください。",
@@ -4229,6 +4239,7 @@
           }
         },
         "no-limit": "0 の場合は制限なし",
+        "not-saved": "未保存：{{title}}。",
         "password-restriction": {
           "min-length": "パスワードの最小文字数は {{min}} 文字以上である必要があります",
           "password-rotation": "ユーザーに{{day}}日ごとにパスワードのリセットを要求する",
@@ -4245,6 +4256,7 @@
           "participate": "改善プログラムに参加",
           "self": "製品改善"
         },
+        "profile-load-failed": "ワークスペースの設定を読み込めませんでした。",
         "query-data-policy": {
           "seconds": "秒",
           "timeout": {

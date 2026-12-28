@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
@@ -12,6 +13,11 @@ import {
 } from "@/modules/sql-editor/model/Sheet";
 import { getSQLEditorTabsState } from "@/modules/sql-editor/store/tab";
 import { useAppStore } from "@/stores/app";
+
+// Arborist also handles Enter and Space for the containing tree row.
+function handleActionKey(event: React.KeyboardEvent) {
+  if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+}
 
 type Props = {
   readonly node: SavedQueryFolderNode;
@@ -91,8 +97,12 @@ export function TreeNodeSuffix({
       return null;
     }
     return (
-      <X
-        className="size-4 text-control shrink-0"
+      <IconButton
+        icon={X}
+        size="xs"
+        appearance="secondary"
+        aria-label={`${t("sql-editor.close-sheet")}: ${node.label || t("common.untitled")}`}
+        onKeyDown={handleActionKey}
         onClick={(e) => {
           e.stopPropagation();
           if (!node.savedQuery?.name) return;
@@ -105,6 +115,7 @@ export function TreeNodeSuffix({
                 t("sql-editor.hint-tips.confirm-to-close-unsaved-sheet.content")
               )
             ) {
+              e.currentTarget.focus();
               return;
             }
           }
@@ -127,6 +138,7 @@ export function TreeNodeSuffix({
         className="h-auto shrink-0 p-0 text-control hover:bg-transparent"
         aria-label={t("common.more")}
         data-saved-query-menu
+        onKeyDown={handleActionKey}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -185,6 +197,7 @@ export function TreeNodeSuffix({
         className="h-auto shrink-0 p-0 text-control hover:bg-transparent"
         aria-label={t("common.more")}
         data-saved-query-menu
+        onKeyDown={handleActionKey}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();

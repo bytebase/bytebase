@@ -113,7 +113,8 @@ export interface InstanceFormContextValue {
     React.SetStateAction<PlanFeature | undefined>
   >;
   setGeneratedName: (name: string) => void;
-  setResourceIdValidated: React.Dispatch<React.SetStateAction<boolean>>;
+  resourceIdValidated: boolean | undefined;
+  setResourceIdValidated: (valid: boolean) => void;
   resourceIdFieldRef: React.RefObject<ResourceIdFieldRef | null>;
   labelErrors: string[];
   setLabelErrors: React.Dispatch<React.SetStateAction<string[]>>;
@@ -218,7 +219,7 @@ export function InstanceFormProvider({
   const [missingFeature, setMissingFeature] = useState<
     PlanFeature | undefined
   >();
-  const [resourceIdValidated, setResourceIdValidated] = useState(false);
+  const [resourceIdValidated, setResourceIdValidated] = useState<boolean>();
   const resourceIdFieldRef = useRef<ResourceIdFieldRef>(null);
   const [labelErrors, setLabelErrors] = useState<string[]>([]);
   const [dataSourceResetEvent, setDataSourceResetEvent] = useState(0);
@@ -461,7 +462,7 @@ export function InstanceFormProvider({
   const allowCreate =
     hasPermission("bb.instances.create") &&
     !!basicInfo.title.trim() &&
-    resourceIdValidated &&
+    resourceIdValidated === true &&
     labelErrors.length === 0 &&
     checkDataSource([adminDataSource]);
 
@@ -727,6 +728,7 @@ export function InstanceFormProvider({
       hasReadonlyReplicaFeature,
       setMissingFeature,
       setGeneratedName,
+      resourceIdValidated,
       setResourceIdValidated,
       resourceIdFieldRef,
       labelErrors,
@@ -766,6 +768,7 @@ export function InstanceFormProvider({
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
       setGeneratedName,
+      resourceIdValidated,
       labelErrors,
       checkDataSource,
       getDataSourceErrors,

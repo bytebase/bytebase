@@ -291,6 +291,11 @@ export function SheetTree({
   const [menuAnchorPos, setMenuAnchorPos] = useState({ x: 0, y: 0 });
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const actionAnchorRef = useRef<HTMLElement | null>(null);
+  const treeContainerRef = useRef<HTMLDivElement>(null);
+  const returnToRow = () => {
+    const anchor = actionAnchorRef.current;
+    return anchor?.isConnected ? anchor : treeContainerRef.current;
+  };
 
   const openMenuAtPoint = useCallback(
     (clientX: number, clientY: number, node: SavedQueryFolderNode) => {
@@ -1684,6 +1689,7 @@ export function SheetTree({
         key={`${project}/${view}/${name}`}
         open={isOpen}
         anchor={actionAnchorRef.current ?? menuTriggerRef}
+        finalFocus={returnToRow}
         onOpenChange={(open) => {
           if (!open) cancelDialog();
         }}
@@ -1794,6 +1800,7 @@ export function SheetTree({
         key={`${project}/${view}/selection`}
         open={isOpen}
         anchor={actionAnchorRef.current ?? menuTriggerRef}
+        finalFocus={returnToRow}
         onOpenChange={(open) => {
           if (!open) cancelDialog();
         }}
@@ -1900,6 +1907,8 @@ export function SheetTree({
   return (
     <div
       data-testid="saved-query-tree"
+      ref={treeContainerRef}
+      tabIndex={-1}
       className="relative flex min-w-0 max-w-full flex-col items-stretch gap-y-1 overflow-x-clip"
     >
       <Tree<SavedQueryFolderNode>
@@ -2004,6 +2013,13 @@ export function SheetTree({
           align="start"
           sideOffset={4}
           positionMethod="fixed"
+          finalFocus={() =>
+            dialogStateRef.current.type === "none" &&
+            !editingNode &&
+            !showSharePanel
+              ? returnToRow()
+              : false
+          }
         >
           {dropdownOptions.map((item, idx) => {
             if (item.type === "separator") {

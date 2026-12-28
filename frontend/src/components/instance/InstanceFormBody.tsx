@@ -1707,7 +1707,10 @@ export function InstanceFormBody({
             {!hideEngine && engineSelection}
 
             {/* Instance Name */}
-            <FormField validationField="title">
+            <FormField
+              validationField="title"
+              data-instance-metadata="resourceId"
+            >
               <FormLabel htmlFor="name" className="flex flex-row items-center">
                 {t("instance.instance-name")}
                 <span className="ml-0.5 text-error">*</span>
@@ -1785,7 +1788,10 @@ export function InstanceFormBody({
 
             {/* Labels */}
             {(allowEdit || labelKVList.length > 0) && (
-              <FormField title={t("common.labels")}>
+              <FormField
+                title={t("common.labels")}
+                data-instance-metadata="labels"
+              >
                 <LabelListEditor
                   kvList={labelKVList}
                   onChange={setLabelKVList}

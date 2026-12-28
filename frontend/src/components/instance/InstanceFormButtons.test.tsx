@@ -136,6 +136,7 @@ vi.mock("../ui/button", async (importOriginal) => ({
   Button: ({
     children,
     disabled,
+    "aria-disabled": ariaDisabled,
     onClick,
     appearance,
     variant,
@@ -144,6 +145,7 @@ vi.mock("../ui/button", async (importOriginal) => ({
   }: {
     children: React.ReactNode;
     disabled?: boolean;
+    "aria-disabled"?: boolean;
     onClick?: () => void;
     appearance?: string;
     variant?: string;
@@ -156,6 +158,7 @@ vi.mock("../ui/button", async (importOriginal) => ({
       data-size={size}
       className={className}
       disabled={disabled}
+      aria-disabled={ariaDisabled}
       type="button"
       onClick={onClick}
     >
@@ -224,6 +227,7 @@ beforeEach(() => {
     isCreating: true,
     allowEdit: true,
     allowCreate: true,
+    hasPermission: () => true,
     resourceIdFieldRef: { current: null },
     basicInfo: create(InstanceSchema, {
       title: "Production",
@@ -266,6 +270,68 @@ beforeEach(() => {
 });
 
 describe("InstanceFormButtons", () => {
+  test("invalid connection actions offer field review without submitting", async () => {
+    const review = vi.fn();
+    const testConnection = vi.fn();
+    mocks.context = {
+      ...mocks.context,
+      testConnection,
+      allowCreate: false,
+      checkDataSource: () => false,
+      getDataSourceErrors: () => ({ host: "required" }),
+      labelErrors: ["Missing label key"],
+      resourceIdValidated: false,
+    };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
+      const testButton = within(container).getByText("instance.test-connection");
+      const createButton = within(container).getByText("common.create");
+      for (const button of [testButton, createButton]) {
+        expect(button).toBeEnabled();
+        expect(button).not.toHaveAttribute("aria-disabled", "true");
+        await act(async () => button.click());
+      }
+      expect(review).toHaveBeenNthCalledWith(1, new Set(["host"]));
+      expect(review).toHaveBeenNthCalledWith(2, new Set(["host", "resourceId", "labels"]));
+      expect(testConnection).not.toHaveBeenCalled();
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("review does not override permissions, missing handlers or pending requests", async () => {
+    const review = vi.fn();
+    mocks.context = {
+      ...mocks.context,
+      allowCreate: false,
+      checkDataSource: () => false,
+      hasPermission: () => false,
+    };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      expect(within(container).getByText("instance.test-connection")).toBeDisabled();
+      expect(within(container).getByText("common.create")).toBeDisabled();
+      await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
+      expect(within(container).getByText("instance.test-connection")).toBeEnabled();
+      expect(within(container).getByText("common.create")).toBeDisabled();
+      mocks.context = {
+        ...mocks.context,
+        hasPermission: () => true,
+        state: { isTestingConnection: true, isRequesting: false },
+      };
+      await act(async () => root.render(<InstanceFormButtons onInvalid={review} />));
+      expect(within(container).getByText("instance.testing-connection")).toBeDisabled();
+      expect(within(container).getByText("common.create")).toBeDisabled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   test.each([
     ["auth_failed", "instance.connection-recovery.auth.title"],
     ["unknown", "instance.connection-recovery.unknown.title"],

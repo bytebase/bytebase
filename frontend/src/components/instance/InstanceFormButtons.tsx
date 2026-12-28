@@ -826,11 +826,17 @@ export function InstanceFormButtons({
 
   if (isCreating) {
     const busy = state.isRequesting || state.isTestingConnection;
-    const reviewFields = (includeTitle: boolean) => {
+    const invalidId = context.resourceIdValidated === false;
+    const invalidLabels = context.labelErrors.length > 0;
+    const reviewFields = (includeMetadata: boolean) => {
       const fields = new Set(
         Object.keys(context.getDataSourceErrors(adminDataSource))
       );
-      if (includeTitle && !basicInfo.title.trim()) fields.add("title");
+      if (includeMetadata) {
+        if (!basicInfo.title.trim()) fields.add("title");
+        else if (invalidId) fields.add("resourceId");
+        if (invalidLabels) fields.add("labels");
+      }
       onInvalid?.(fields);
     };
     const canReviewConnection =
@@ -839,9 +845,12 @@ export function InstanceFormButtons({
       allowEdit &&
       !hasInvalidSecretInputs;
     const canReviewCreate =
-      !!onInvalid &&
-      ((!allowTestConnection && canReviewConnection) ||
-        !basicInfo.title.trim());
+      canReviewConnection &&
+      context.hasPermission("bb.instances.create") &&
+      (!allowTestConnection ||
+        !basicInfo.title.trim() ||
+        invalidId ||
+        invalidLabels);
     const feedback = (connected ||
       testConnectionFeedback ||
       createFailureFeedback) && (
@@ -887,7 +896,6 @@ export function InstanceFormButtons({
                 disabled={
                   busy || (!allowTestConnection && !canReviewConnection)
                 }
-                aria-disabled={!allowTestConnection || undefined}
                 onClick={
                   allowTestConnection
                     ? testConnectionForCurrentEditingDS
@@ -904,7 +912,6 @@ export function InstanceFormButtons({
                   hasInvalidSecretInputs ||
                   (!allowCreate && !canReviewCreate)
                 }
-                aria-disabled={!allowCreate || undefined}
                 onClick={allowCreate ? tryCreate : () => reviewFields(true)}
               >
                 {state.isRequesting

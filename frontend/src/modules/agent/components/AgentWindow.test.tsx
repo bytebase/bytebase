@@ -605,6 +605,8 @@ test("offers non-destructive recovery when saved conversations cannot initialize
       name: "agent.storage.load-unavailable",
     });
     expect(recovery).toHaveAccessibleDescription("agent.storage.load-unavailable-description");
+    expect(recovery).toHaveClass("max-w-md");
+    expect(recovery.className).not.toMatch(/\b2xl:max-w-/);
     const alert = within(recovery).getByRole("alert");
     expect(alert).toHaveTextContent("agent.storage.load-unavailable-description");
     const retry = within(alert).getByRole("button", { name: "agent.storage.retry-loading" });

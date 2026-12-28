@@ -373,6 +373,12 @@ test.describe("Right-click → Delete prompts for confirmation and removes the s
     const more = row.locator('xpath=ancestor-or-self::*[@role="treeitem"][1]').locator("[data-saved-query-menu]");
     await expect(more).toHaveCSS("width", "16px");
     await expect(more).toHaveCSS("height", "16px");
+    for (const open of [() => more.press("Enter"), () => row.click({ button: "right" })]) {
+      await open();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(more).toBeFocused();
+    }
     await row.click({ button: "right" });
 
     const deleteItem = page.getByRole("menuitem", {
@@ -384,6 +390,13 @@ test.describe("Right-click → Delete prompts for confirmation and removes the s
 
     const dialog = page.getByRole("dialog", { name: `Delete "${TARGET_TITLE}"?`, exact: true });
     await expect(dialog).toBeVisible({ timeout: 5000 });
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    await expect(cancel).toBeFocused();
+    await cancel.press("Enter");
+    await expect(more).toBeFocused();
+    await more.press("Space");
+    await deleteItem.click();
+    await expect(cancel).toBeFocused();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("saved-query-delete-desktop.png") });
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();

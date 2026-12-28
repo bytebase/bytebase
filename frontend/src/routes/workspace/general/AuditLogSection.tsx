@@ -4,8 +4,8 @@ import { isEqual } from "lodash-es";
 import {
   forwardRef,
   useCallback,
-  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +15,7 @@ import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { usePlanFeature } from "@/hooks/useAppState";
 import { useAppStore } from "@/stores/app";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
-import type { SectionHandle } from "./useSettingSection";
+import { type SectionHandle, saveProfile } from "./useSettingSection";
 
 interface AuditLogSectionProps {
   allowEdit: boolean;
@@ -53,7 +53,7 @@ export const AuditLogSection = forwardRef<SectionHandle, AuditLogSectionProps>(
     }, [getInitialState]);
 
     const update = useCallback(async () => {
-      await useAppStore.getState().updateWorkspaceProfile({
+      await saveProfile({
         report: { byCaller: true },
         payload: {
           enableAuditLogStdout: state.enableAuditLogStdout,
@@ -72,7 +72,7 @@ export const AuditLogSection = forwardRef<SectionHandle, AuditLogSectionProps>(
 
     useImperativeHandle(ref, () => ({ isDirty, revert, update }));
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       onDirtyChange();
     }, [state, onDirtyChange]);
 

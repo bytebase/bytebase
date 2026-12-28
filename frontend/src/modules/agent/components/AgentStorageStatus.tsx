@@ -136,7 +136,7 @@ export function AgentStorageStatus({
       >
         <AgentDialogContent
           finalFocus={recoveryRef}
-          className="w-[calc(100vw-2rem)] max-w-lg p-6 2xl:max-w-lg"
+          className="max-w-lg p-6"
           data-agent-storage-confirmation
         >
           <AgentDialogTitle>{t("agent.storage.free-title")}</AgentDialogTitle>

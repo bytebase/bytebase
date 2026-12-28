@@ -20,6 +20,7 @@ import {
   UpdateProjectRequestSchema,
 } from "@/types/proto-es/v1/project_service_pb";
 import { hasWorkspacePermissionV2 } from "@/utils";
+import { matchesMask, saveAndVerify } from "@/utils/settingsSave";
 import { celString, celStringList } from "@/utils/v1/celLiteral";
 import { setProjectAccess } from "./projectAccess";
 import type { AppSliceCreator, ProjectFilter, ProjectSlice } from "./types";
@@ -383,13 +384,31 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
     },
 
     updateProject: async (project, updateMask, report) => {
-      const response = await projectServiceClientConnect.updateProject(
-        createProto(UpdateProjectRequestSchema, {
-          project,
-          updateMask: { paths: updateMask },
-        }),
-        callOptions(report)
-      );
+      const write = () =>
+        projectServiceClientConnect.updateProject(
+          createProto(UpdateProjectRequestSchema, {
+            project,
+            updateMask: { paths: updateMask },
+          }),
+          callOptions(report)
+        );
+      const response = report?.verify
+        ? await saveAndVerify(write, async () => {
+            const current = await projectServiceClientConnect.getProject(
+              { name: project.name },
+              callOptions(report)
+            );
+            if (updateMask.length === 1 && updateMask[0] === "export_setting") {
+              return current.exportSetting?.sharepoint?.url ===
+                project.exportSetting?.sharepoint?.url
+                ? current
+                : undefined;
+            }
+            return matchesMask(current, project, updateMask)
+              ? current
+              : undefined;
+          })
+        : await write();
       cacheProjectMutation([response]);
       return response;
     },

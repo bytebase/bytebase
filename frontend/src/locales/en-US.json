@@ -2885,8 +2885,10 @@
     "empty-label-value": "Empty",
     "error": {
       "key-duplicated": "Duplicated keys",
+      "key-format": "Start with a lowercase letter. Use up to 63 lowercase letters, digits, underscores or hyphens.",
       "key-necessary": "Key is required",
       "max-value-length-exceeded": "Value's length cannot exceed {{length}} characters",
+      "value-format": "Use only letters, digits, underscores or hyphens.",
       "value-necessary": "Value is required"
     },
     "remove-label": "Remove label {{key}}",
@@ -3632,7 +3634,10 @@
       "confirm-delete-project": "Permanently deletes this project and its history.",
       "confirm-delete-project-title": "Delete \"{{name}}\"?",
       "export-destination": {
+        "credentials": "Microsoft Entra rejected the SharePoint credentials. Ask a workspace admin to check them.",
         "description": "Where exports from this project are uploaded.",
+        "not-accessible": "Check that the SharePoint folder exists and Bytebase can access it.",
+        "not-configured": "SharePoint isn’t configured for this workspace. Ask a workspace admin to set it up.",
         "self": "Export destinations",
         "sharepoint-placeholder": "https://contoso.sharepoint.com/sites/Finance/Shared Documents/Exports",
         "update-failed": "The export destination was not saved"
@@ -3707,6 +3712,7 @@
         "self": "Issue Related",
         "view-approval-flow": "View approval flow"
       },
+      "permission-required": "You don’t have permission to save this change. Ask an administrator for access.",
       "project-labels": {
         "description": "Organize projects with key-value labels (max 64)",
         "self": "Project Labels"
@@ -3715,8 +3721,9 @@
         "btn-text": "Restore this project",
         "title": "Restore project"
       },
+      "review-enforcement": "SQL review enforcement",
       "success-updated": "Project settings updated successfully.",
-      "update-failed": "Failed to update the project setting."
+      "update-failed": "Couldn’t save project settings. Your changes are still here. Review them and try again."
     },
     "table": {
       "name": "Name"
@@ -4061,6 +4068,7 @@
           "api-key": {
             "description": "Supply API Key, read-only. {{viewDoc}}",
             "find-my-key": "Find my key",
+            "required": "Enter an API key to enable AI Assistant.",
             "self": "API Key"
           },
           "available-in-saas": "AI Assistant is available in this workspace and managed by Bytebase.",
@@ -4069,6 +4077,7 @@
           "endpoint": {
             "description": "Enter the API endpoint for the custom model.",
             "openai-description": "Use a /responses endpoint for the Responses API or /chat/completions for the Chat Completions API.",
+            "required": "Enter an API endpoint.",
             "self": "API Endpoint"
           },
           "model": {
@@ -4077,6 +4086,7 @@
             "deployment-description": "The Azure OpenAI deployment name. It may differ from the model.",
             "description": "Select a supported model, or choose Custom model to enter another model and endpoint.",
             "name": "Model Name",
+            "required": "Enter a model or deployment name.",
             "self": "Model"
           },
           "provider": {
@@ -4129,7 +4139,7 @@
           "enable": "Enable audit logging to stdout"
         },
         "branding": "Branding",
-        "config-partly-updated": "Configuration partly updated.",
+        "config-partly-updated": "Saved: {{title}}.",
         "config-updated": "Configuration is updated.",
         "danger-zone": {
           "confirm-description": "This will permanently delete the workspace \"{{workspace}}\" and all its data. This action cannot be undone. Type the workspace name to confirm.",
@@ -4229,6 +4239,7 @@
           }
         },
         "no-limit": "0 means no limit.",
+        "not-saved": "Not saved: {{title}}.",
         "password-restriction": {
           "min-length": "Password must be at least {{min}} characters long",
           "password-rotation": "Require users to change their password every {{day}} days",
@@ -4245,6 +4256,7 @@
           "participate": "Participate in improvement program",
           "self": "Product Improvement"
         },
+        "profile-load-failed": "Could not load workspace settings.",
         "query-data-policy": {
           "seconds": "Seconds",
           "timeout": {

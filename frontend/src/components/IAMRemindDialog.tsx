@@ -98,7 +98,7 @@ export function IAMRemindDialog({ project }: IAMRemindDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="p-6 w-[calc(100vw-10rem)] max-w-[30rem]">
+      <DialogContent className="max-w-[30rem] wrap-anywhere">
         <DialogTitle>{t("remind.role-expire.title")}</DialogTitle>
         <div className="mt-4 flex flex-col gap-2 text-sm">
           <p>{t("remind.role-expire.content")}</p>
@@ -121,7 +121,7 @@ export function IAMRemindDialog({ project }: IAMRemindDialogProps) {
           {t("remind.role-expire.checkbox")}
         </label>
 
-        <div className="mt-7 flex justify-end gap-x-2">
+        <div className="mt-7 flex flex-wrap justify-end gap-2">
           <Button appearance="outline" onClick={close}>
             {t("common.dismiss")}
           </Button>

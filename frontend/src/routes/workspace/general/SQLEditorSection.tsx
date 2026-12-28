@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -56,10 +57,15 @@ import {
 import { SQLEditorThemeSettingSchema } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2, hexToColor } from "@/utils";
+import { saveQueryPolicy } from "@/utils/settingsSave";
 import { ThemeAnchorEditor } from "./sql-editor-theme/ThemeAnchorEditor";
 import { ThemeCard } from "./sql-editor-theme/ThemeCard";
 import { ThemePreview } from "./sql-editor-theme/ThemePreview";
-import type { SectionHandle } from "./useSettingSection";
+import {
+  type SavedField,
+  type SectionHandle,
+  saveProfile,
+} from "./useSettingSection";
 
 const CUSTOM_THEME_OPTION = "__custom__";
 
@@ -103,7 +109,18 @@ export const SQLEditorSection = forwardRef<
     PlanFeature.FEATURE_RESTRICT_COPYING_DATA
   );
 
-  const canUpdatePolicy = hasWorkspacePermissionV2("bb.policies.update");
+  const queryPolicy = useAppStore((s) =>
+    s.getPolicyByParentAndType({
+      parentPath: resource,
+      policyType: PolicyType.DATA_QUERY,
+    })
+  );
+  const policyPermission =
+    queryPolicy?.policy?.case === "queryDataPolicy"
+      ? "bb.policies.update"
+      : "bb.policies.create";
+  const canUpdatePolicy =
+    !!queryPolicy && hasWorkspacePermissionV2(policyPermission);
   const canSetWorkspaceProfile = hasWorkspacePermissionV2(
     "bb.settings.setWorkspaceProfile"
   );
@@ -171,8 +188,17 @@ export const SQLEditorSection = forwardRef<
   useEffect(() => {
     const next = getInitialState();
     if (!isEqual(prevInitialRef.current, next)) {
+      const previous = prevInitialRef.current;
       prevInitialRef.current = next;
-      setState(next);
+      // A confirmed write must not replace other, still pending fields.
+      setState((draft) => {
+        const merged = { ...next };
+        for (const key of Object.keys(draft) as (keyof LocalState)[]) {
+          if (draft[key] !== previous[key])
+            Object.assign(merged, { [key]: draft[key] });
+        }
+        return merged;
+      });
     }
   }, [getInitialState]);
 
@@ -326,101 +352,121 @@ export const SQLEditorSection = forwardRef<
     setShowThemeDetails(false);
   }, [getInitialState, getInitialTheme]);
 
-  const update = useCallback(async () => {
-    const init = getInitialState();
+  const update = useCallback(
+    async (onSaved?: SavedField) => {
+      const init = getInitialState();
 
-    const maxQueryTimeInSeconds = state.maxQueryTimeInSeconds ?? 0;
-    const maximumResultSize =
-      state.maximumResultSize ?? DEFAULT_MAX_RESULT_SIZE_IN_MB;
-    const maximumResultRows = state.maximumResultRows ?? 0;
+      const maxQueryTimeInSeconds = state.maxQueryTimeInSeconds ?? 0;
+      const maximumResultSize =
+        state.maximumResultSize ?? DEFAULT_MAX_RESULT_SIZE_IN_MB;
+      const maximumResultRows = state.maximumResultRows ?? 0;
 
-    // Update query timeout if changed
-    if (init.maxQueryTimeInSeconds !== maxQueryTimeInSeconds) {
-      await useAppStore.getState().updateWorkspaceProfile({
-        report: { byCaller: true },
-        payload: {
-          queryTimeout: create(DurationSchema, {
-            seconds: BigInt(maxQueryTimeInSeconds),
-          }),
-        },
-        updateMask: create(FieldMaskSchema, {
-          paths: ["value.workspace_profile.query_timeout"],
-        }),
-      });
-    }
-
-    // Update result size if changed
-    if (init.maximumResultSize !== maximumResultSize) {
-      await useAppStore.getState().updateWorkspaceProfile({
-        report: { byCaller: true },
-        payload: {
-          sqlResultSize: BigInt(maximumResultSize * 1024 * 1024),
-        },
-        updateMask: create(FieldMaskSchema, {
-          paths: ["value.workspace_profile.sql_result_size"],
-        }),
-      });
-    }
-
-    // Update policy (toggles + rows)
-    if (isPolicyDirty()) {
-      await useAppStore.getState().upsertPolicy({
-        report: { byCaller: true },
-        parentPath: resource,
-        policy: {
-          type: PolicyType.DATA_QUERY,
-          resourceType: PolicyResourceType.WORKSPACE,
-          policy: {
-            case: "queryDataPolicy",
-            value: create(QueryDataPolicySchema, {
-              ...policyPayload,
-              disableCopyData: state.disableCopyData,
-              disableDownload: state.disableDownload,
-              allowAdminDataSource: state.allowAdminDataSource,
-              maximumResultRows,
+      // Update query timeout if changed
+      if (init.maxQueryTimeInSeconds !== maxQueryTimeInSeconds) {
+        await saveProfile({
+          report: { byCaller: true },
+          payload: {
+            queryTimeout: create(DurationSchema, {
+              seconds: BigInt(maxQueryTimeInSeconds),
             }),
           },
-        },
-      });
-    }
+          updateMask: create(FieldMaskSchema, {
+            paths: ["value.workspace_profile.query_timeout"],
+          }),
+        });
+        onSaved?.(
+          t("settings.general.workspace.query-data-policy.timeout.self")
+        );
+      }
 
-    // Update SQL Editor theme if changed.
-    if (isThemeDirty()) {
-      await useAppStore.getState().updateWorkspaceProfile({
-        report: { byCaller: true },
-        payload: {
-          sqlEditorThemeId: selectedThemeId,
-          // `undefined` clears the custom theme when a built-in is selected.
-          sqlEditorCustomTheme: customDraft
-            ? create(
-                SQLEditorThemeSettingSchema,
-                toSQLEditorThemeSettingPayload(customDraft)
-              )
-            : undefined,
-        },
-        updateMask: create(FieldMaskSchema, {
-          paths: [
-            "value.workspace_profile.sql_editor_theme_id",
-            "value.workspace_profile.sql_editor_custom_theme",
-          ],
-        }),
-      });
-    }
-  }, [
-    state,
-    resource,
-    policyPayload,
-    getInitialState,
-    isPolicyDirty,
-    isThemeDirty,
-    selectedThemeId,
-    customDraft,
-  ]);
+      // Update result size if changed
+      if (init.maximumResultSize !== maximumResultSize) {
+        await saveProfile({
+          report: { byCaller: true },
+          payload: {
+            sqlResultSize: BigInt(maximumResultSize * 1024 * 1024),
+          },
+          updateMask: create(FieldMaskSchema, {
+            paths: ["value.workspace_profile.sql_result_size"],
+          }),
+        });
+        onSaved?.(t("settings.general.workspace.maximum-sql-result.size.self"));
+      }
+
+      // Update policy (toggles + rows)
+      if (isPolicyDirty()) {
+        await saveQueryPolicy(useAppStore.getState(), {
+          report: { byCaller: true },
+          parentPath: resource,
+          policy: {
+            type: PolicyType.DATA_QUERY,
+            resourceType: PolicyResourceType.WORKSPACE,
+            policy: {
+              case: "queryDataPolicy",
+              value: create(QueryDataPolicySchema, {
+                ...policyPayload,
+                disableCopyData: state.disableCopyData,
+                disableDownload: state.disableDownload,
+                allowAdminDataSource: state.allowAdminDataSource,
+                maximumResultRows,
+              }),
+            },
+          },
+        });
+        if (init.disableDownload !== state.disableDownload)
+          onSaved?.(t("settings.general.workspace.allow-download.self"));
+        if (init.disableCopyData !== state.disableCopyData)
+          onSaved?.(t("settings.general.workspace.data-copy"));
+        if (init.allowAdminDataSource !== state.allowAdminDataSource)
+          onSaved?.(
+            t("settings.general.workspace.allow-admin-data-source.self")
+          );
+        if (init.maximumResultRows !== maximumResultRows)
+          onSaved?.(
+            t("settings.general.workspace.maximum-sql-result.rows.self")
+          );
+      }
+
+      // Update SQL Editor theme if changed.
+      if (isThemeDirty()) {
+        await saveProfile({
+          report: { byCaller: true },
+          payload: {
+            sqlEditorThemeId: selectedThemeId,
+            // `undefined` clears the custom theme when a built-in is selected.
+            sqlEditorCustomTheme: customDraft
+              ? create(
+                  SQLEditorThemeSettingSchema,
+                  toSQLEditorThemeSettingPayload(customDraft)
+                )
+              : undefined,
+          },
+          updateMask: create(FieldMaskSchema, {
+            paths: [
+              "value.workspace_profile.sql_editor_theme_id",
+              "value.workspace_profile.sql_editor_custom_theme",
+            ],
+          }),
+        });
+      }
+    },
+    [
+      state,
+      resource,
+      t,
+      policyPayload,
+      getInitialState,
+      isPolicyDirty,
+      isThemeDirty,
+      selectedThemeId,
+      customDraft,
+    ]
+  );
 
   useImperativeHandle(ref, () => ({ isDirty, revert, update }));
 
   // Notify parent of dirty changes
-  useEffect(() => {
+  useLayoutEffect(() => {
     onDirtyChange();
   }, [state, selectedThemeId, customDraft, onDirtyChange]);
 
@@ -442,7 +488,7 @@ export const SQLEditorSection = forwardRef<
     <FormSection id="security" title={title}>
       <FormFieldGroup>
         <SwitchList>
-          <PermissionGuard permissions={["bb.policies.update"]} display="block">
+          <PermissionGuard permissions={[policyPermission]} display="block">
             <SwitchField
               label={t("settings.general.workspace.allow-download.self")}
               checked={!state.disableDownload}
@@ -459,7 +505,7 @@ export const SQLEditorSection = forwardRef<
             />
           </PermissionGuard>
 
-          <PermissionGuard permissions={["bb.policies.update"]} display="block">
+          <PermissionGuard permissions={[policyPermission]} display="block">
             <SwitchField
               label={t("settings.general.workspace.data-copy")}
               checked={!state.disableCopyData}
@@ -475,7 +521,7 @@ export const SQLEditorSection = forwardRef<
             />
           </PermissionGuard>
 
-          <PermissionGuard permissions={["bb.policies.update"]} display="block">
+          <PermissionGuard permissions={[policyPermission]} display="block">
             <SwitchField
               label={t(
                 "settings.general.workspace.allow-admin-data-source.self"
@@ -539,7 +585,7 @@ export const SQLEditorSection = forwardRef<
         )}
 
         {/* Maximum SQL Result Rows */}
-        <PermissionGuard permissions={["bb.policies.update"]} display="block">
+        <PermissionGuard permissions={[policyPermission]} display="block">
           <FormField
             title={
               <span className="flex flex-row justify-start items-center gap-x-2">

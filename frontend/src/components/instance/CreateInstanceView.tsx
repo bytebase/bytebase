@@ -166,17 +166,25 @@ function CreateInstanceFormInner({
   useEffect(() => {
     if (!attempted) return;
     const fields = scrollRef.current?.querySelectorAll<HTMLElement>(
-      "[data-validation-field][data-invalid]"
+      "[data-validation-field][data-invalid], [data-instance-metadata]"
     );
     const first = Array.from(fields ?? []).find(
       (field) =>
-        attempted.has(field.dataset.validationField ?? "") &&
-        field.getClientRects().length
+        attempted.has(
+          field.dataset.validationField ?? field.dataset.instanceMetadata ?? ""
+        ) && field.getClientRects().length
     );
-    first?.scrollIntoView({ block: "center" });
-    const control = first?.querySelector<HTMLElement>(
-      'input:not([disabled], [type="hidden"]), textarea:not([disabled]), button[role="combobox"]:not([disabled])'
-    );
+    if (!first) return;
+    const control =
+      first.querySelector<HTMLElement>(
+        first.dataset.validationField
+          ? 'input:not([disabled], [type="hidden"]), textarea:not([disabled]), button[role="combobox"]:not([disabled])'
+          : 'input[aria-invalid="true"]:enabled'
+      ) ??
+      (first.dataset.instanceMetadata === "resourceId"
+        ? first.querySelector<HTMLButtonElement>("button:enabled")
+        : null);
+    (control ?? first).scrollIntoView({ block: "center" });
     control?.focus({ preventScroll: true });
   }, [attempted]);
   // Each wizard step opens at its top with focus on its heading.

@@ -66,11 +66,11 @@ export function FileContentPreviewModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
-      <DialogContent className="w-[36rem] max-w-[36rem]">
+      <DialogContent className="max-w-xl">
         <DialogTitle>{t("common.preview")}</DialogTitle>
         <div className="py-1 flex flex-col justify-start items-start gap-2">
-          <div className="w-full flex flex-row justify-between items-center gap-4">
-            <p className="font-medium textlabel whitespace-nowrap">
+          <div className="w-full flex flex-wrap justify-between items-center gap-x-4 gap-y-2">
+            <p className="font-medium textlabel wrap-anywhere">
               {t("sql-editor.select-encoding")}
             </p>
             <Select
@@ -99,7 +99,7 @@ export function FileContentPreviewModal({
               </div>
             ) : null}
           </div>
-          <div className="w-full flex justify-end gap-x-2">
+          <div className="w-full flex flex-wrap justify-end gap-2">
             <Button appearance="outline" onClick={onCancel}>
               {t("common.cancel")}
             </Button>
