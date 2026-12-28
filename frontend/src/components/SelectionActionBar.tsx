@@ -1,12 +1,8 @@
-import { type LucideIcon, MoreHorizontal } from "lucide-react";
-import {
-  type CSSProperties,
-  useLayoutEffect,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type LucideIcon, MoreHorizontal, TriangleAlert } from "lucide-react";
+import { useId, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import type { LoadedSelection } from "@/components/loadedSelection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -41,7 +37,10 @@ export interface SelectionAction {
   tone?: "neutral" | "destructive";
 }
 
-export interface SelectionActionBarProps {
+export type SelectionActionBarProps = (
+  | { pageSelection: LoadedSelection; allSelected?: never }
+  | { pageSelection?: never; allSelected: boolean }
+) & {
   /** Number of selected items. The bar renders only when count > 0. */
   count: number;
   /**
@@ -50,17 +49,12 @@ export interface SelectionActionBarProps {
    */
   label: string;
   /**
-   * True when every visible item on the current page is selected. Drives
-   * the checkbox's checked vs. indeterminate state.
-   */
-  allSelected: boolean;
-  /** Override when the count includes selections outside the visible page. */
-  pageSelection?: { checked: boolean | "indeterminate"; disabled: boolean };
-  /**
    * Toggles between "select every visible item" and "clear selection".
    * Called by the leading checkbox.
    */
   onToggleSelectAll: () => void;
+  /** A shared prerequisite blocking every visible action, not a busy state. */
+  blockedReason?: string;
   /** Declarative actions. Rendered in order. Hidden actions are omitted. */
   actions?: SelectionAction[];
   /**
@@ -71,13 +65,13 @@ export interface SelectionActionBarProps {
   maxVisibleActions?: number;
   /** Renders the bar even when `count` is 0. */
   forceVisible?: boolean;
-  /** `viewport` centers over the main content; `container` anchors to parent. */
+  /** `viewport` stays below the dashboard scroller; `container` anchors to its parent. */
   placement?: "viewport" | "container";
   /** Hide the selected-count label for narrow containers. */
   hideLabel?: boolean;
   /** Compact spacing for constrained surfaces. */
   density?: "default" | "compact";
-}
+};
 
 const MQ_SM = "(min-width: 640px)";
 const MQ_LG = "(min-width: 1024px)";
@@ -115,48 +109,13 @@ function useSelectionMaxVisible(): number {
 const DESTRUCTIVE_TONE_CLASS =
   "border-error text-error hover:bg-error/10 hover:text-error focus-visible:ring-error";
 
-function useFixedPositionStyle(enabled: boolean): CSSProperties | undefined {
-  const [style, setStyle] = useState<CSSProperties>();
-
-  useLayoutEffect(() => {
-    if (!enabled) return;
-
-    const main = document.getElementById("bb-layout-main");
-    if (!main) {
-      setStyle({ left: "50%", maxWidth: "calc(100vw - 2rem)" });
-      return;
-    }
-
-    const update = () => {
-      const rect = main.getBoundingClientRect();
-      setStyle({
-        left: rect.left + rect.width / 2,
-        maxWidth: Math.max(0, rect.width - 32),
-      });
-    };
-
-    update();
-    // Observing the main pane tracks sidebar collapse/expand as well as
-    // window resizes; the extra resize listener covers pure horizontal
-    // shifts where the pane's size stays the same.
-    const observer = new ResizeObserver(update);
-    observer.observe(main);
-    window.addEventListener("resize", update);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", update);
-    };
-  }, [enabled]);
-
-  return enabled ? style : undefined;
-}
-
 export function SelectionActionBar({
   count,
   label,
   allSelected,
   pageSelection,
   onToggleSelectAll,
+  blockedReason,
   actions,
   maxVisibleActions,
   forceVisible = false,
@@ -165,11 +124,10 @@ export function SelectionActionBar({
   density = "default",
 }: SelectionActionBarProps) {
   const { t } = useTranslation();
+  const warningId = useId();
   const defaultMaxVisible = useSelectionMaxVisible();
   const maxVisible = maxVisibleActions ?? defaultMaxVisible;
   const visible = count > 0 || forceVisible;
-  const fixedStyle = useFixedPositionStyle(visible && placement === "viewport");
-
   if (!visible) return null;
 
   const visibleActions = (actions ?? []).filter((a) => !a.hidden);
@@ -180,41 +138,103 @@ export function SelectionActionBar({
     pageSelection?.checked ??
     (count > 0 ? allSelected || "indeterminate" : false);
   const showLabel = !hideLabel;
+  const outsideCount = count - (pageSelection?.selectedCount ?? count);
+  const showScope =
+    pageSelection &&
+    (outsideCount > 0 ||
+      pageSelection.selectedCount !== pageSelection.loadedCount);
+  const scope = pageSelection
+    ? t("list.select-loaded", { n: pageSelection.eligibleCount })
+    : undefined;
   const showSeparator =
     showLabel && (inlineActions.length > 0 || overflowActions.length > 0);
+  const warning =
+    pageSelection &&
+    showSeparator &&
+    visibleActions.every((action) => action.disabled)
+      ? blockedReason
+      : undefined;
+  const describedBy = warning ? warningId : undefined;
   const checkbox = (
     <Checkbox
-      aria-label={hideLabel ? label : t("common.select-all")}
+      aria-label={scope ?? (hideLabel ? label : t("common.select-all"))}
+      title={scope}
       disabled={pageSelection?.disabled}
       checked={checkboxState}
-      onCheckedChange={() => onToggleSelectAll()}
+      onCheckedChange={() => {
+        // Clearing the last selection unmounts the focused bar.
+        if (
+          pageSelection?.checked === true &&
+          outsideCount === 0 &&
+          !forceVisible &&
+          document.activeElement?.matches(":focus-visible")
+        ) {
+          document
+            .querySelector<HTMLElement>(
+              '#bb-layout-main [data-list-selection]:not([aria-disabled="true"])'
+            )
+            ?.focus();
+        }
+        onToggleSelectAll();
+      }}
     />
   );
 
-  const placementClass =
+  const slot =
     placement === "viewport"
-      ? cn(
-          "fixed bottom-6 w-fit max-w-full -translate-x-1/2",
-          LAYER_SURFACE_CLASS
-        )
-      : "absolute right-2 bottom-3 left-2 z-10 max-w-none";
-  const bar = (
+      ? document.getElementById("bb-layout-selection")
+      : null;
+  const placementClass =
+    placement === "container"
+      ? "absolute right-2 bottom-3 left-2 z-10 max-w-none"
+      : slot
+        ? "mx-auto w-max max-w-full"
+        : cn(
+            "fixed bottom-6 left-1/2 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2",
+            LAYER_SURFACE_CLASS
+          );
+  const pageRowSpacing = "gap-x-2 px-3 sm:gap-x-4 sm:px-5";
+  const actionRow = (
     <div
       className={cn(
-        placementClass,
-        "flex items-center justify-center rounded-full bg-background border border-control-border",
+        "items-center justify-center",
+        pageSelection && showSeparator
+          ? "grid grid-cols-[auto_1fr_auto_auto]"
+          : "flex",
         placement === "container" ? "flex-wrap" : "flex-nowrap",
-        compact ? "gap-x-1.5 gap-y-1 px-2 py-1.5" : "gap-x-3 px-4 py-2"
+        compact ? "gap-x-1.5 gap-y-1 px-2 py-1.5" : "gap-x-3 px-4 py-2",
+        pageSelection && pageRowSpacing
       )}
-      style={fixedStyle}
     >
-      {/* Leading cluster — never shrinks; stays visible on narrow viewports
-          even when the actions group has to scroll horizontally. */}
       {hideLabel ? <Tooltip content={label}>{checkbox}</Tooltip> : checkbox}
-      {showLabel && (
-        <span className="shrink-0 text-sm font-medium text-control whitespace-nowrap">
-          {label}
+      {showLabel && pageSelection ? (
+        <span
+          role="status"
+          className="min-w-min flex grow flex-col text-sm font-medium text-control wrap-break-word"
+        >
+          {/* Keep the separator in the gap so it disappears when the scope wraps. */}
+          <span className="flex flex-wrap items-baseline gap-x-4 overflow-hidden">
+            <span className="sm:whitespace-nowrap">{label}</span>
+            {showScope && (
+              <span className="relative font-normal text-control-light before:absolute before:-left-3 before:w-2 before:text-center before:content-['\00b7']">
+                {outsideCount > 0
+                  ? t("list.outside-results", { n: outsideCount })
+                  : pageSelection.eligibleCount !== pageSelection.loadedCount
+                    ? t("list.eligible-loaded", {
+                        n: pageSelection.eligibleCount,
+                        total: pageSelection.loadedCount,
+                      })
+                    : t("list.loaded", { n: pageSelection.loadedCount })}
+              </span>
+            )}
+          </span>
         </span>
+      ) : (
+        showLabel && (
+          <span className="shrink-0 text-sm font-medium text-control whitespace-nowrap">
+            {label}
+          </span>
+        )
       )}
       {showSeparator && (
         <Separator orientation="vertical" className="h-5 shrink-0" />
@@ -225,7 +245,9 @@ export function SelectionActionBar({
           "flex min-w-0 items-center",
           placement === "container"
             ? "max-w-full flex-wrap justify-center"
-            : "shrink-0",
+            : pageSelection
+              ? "max-sm:gap-x-2"
+              : "shrink-0",
           compact ? "gap-x-1.5 gap-y-1" : "gap-x-3"
         )}
       >
@@ -236,22 +258,31 @@ export function SelectionActionBar({
               appearance="outline"
               size={compact ? "xs" : "sm"}
               disabled={action.disabled}
+              aria-describedby={describedBy}
               onClick={action.onClick}
               className={cn(
-                "min-w-0 max-w-full rounded-full",
+                "min-w-0 max-w-full",
+                pageSelection && "h-auto min-h-7 py-1 whitespace-normal",
                 action.tone === "destructive" && DESTRUCTIVE_TONE_CLASS
               )}
             >
               {Icon && (
                 <Icon
-                  className={cn(compact ? "size-3.5" : "size-4")}
+                  className={cn(
+                    compact ? "size-3.5" : "size-4",
+                    pageSelection && "max-sm:hidden"
+                  )}
                   aria-hidden
                 />
               )}
-              <span className="truncate">{action.label}</span>
+              <span
+                className={pageSelection ? "min-w-0 wrap-anywhere" : "truncate"}
+              >
+                {action.label}
+              </span>
             </Button>
           );
-          if (action.disabled && action.disabledReason) {
+          if (!warning && action.disabled && action.disabledReason) {
             return (
               <Tooltip key={action.key} content={action.disabledReason}>
                 {button}
@@ -271,8 +302,9 @@ export function SelectionActionBar({
                 <Button
                   appearance="outline"
                   size={compact ? "xs" : "sm"}
-                  className="rounded-full"
+                  className="shrink-0"
                   aria-label={t("common.more")}
+                  aria-describedby={describedBy}
                 >
                   <MoreHorizontal
                     className={cn(compact ? "size-3.5" : "size-4")}
@@ -288,6 +320,7 @@ export function SelectionActionBar({
                   <DropdownMenuItem
                     key={action.key}
                     disabled={action.disabled}
+                    aria-describedby={describedBy}
                     onClick={action.onClick}
                     className={cn(
                       action.tone === "destructive" &&
@@ -298,7 +331,7 @@ export function SelectionActionBar({
                     {action.label}
                   </DropdownMenuItem>
                 );
-                if (action.disabled && action.disabledReason) {
+                if (!warning && action.disabled && action.disabledReason) {
                   return (
                     <Tooltip key={action.key} content={action.disabledReason}>
                       <div>{item}</div>
@@ -313,10 +346,35 @@ export function SelectionActionBar({
       </div>
     </div>
   );
+  const bar = (
+    <div
+      role="group"
+      aria-label={label}
+      className={cn(
+        placementClass,
+        "rounded-lg bg-background border border-control-border",
+        pageSelection && "sm:min-w-[min(28rem,100%)] max-sm:w-full",
+        warning && "overflow-hidden"
+      )}
+    >
+      {actionRow}
+      {warning && (
+        <div
+          id={warningId}
+          role="status"
+          className={cn(
+            "flex items-start border-t border-control-border bg-warning/5 py-2 text-xs text-main",
+            pageRowSpacing
+          )}
+        >
+          <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+          <span className="wrap-anywhere">{warning}</span>
+        </div>
+      )}
+    </div>
+  );
 
-  // The container bar floats over its host's rows only; the viewport bar
-  // floats over the page and so mounts into the overlay layer.
   return placement === "viewport"
-    ? createPortal(bar, getLayerRoot("overlay"))
+    ? createPortal(bar, slot ?? getLayerRoot("overlay"))
     : bar;
 }

@@ -21,6 +21,7 @@ import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
 import { InstanceAssignmentSheet } from "@/components/InstanceAssignmentSheet";
 import { ListEmpty, ListResults } from "@/components/ListFeedback";
+import { loadedSelection } from "@/components/loadedSelection";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageContent,
@@ -450,14 +451,20 @@ export function InstanceDashboard({
     });
   }, [instances, paged.isLoading]);
 
+  const eligibleInstances = useMemo(
+    () => instances.filter(({ name }) => isValidInstanceName(name)),
+    [instances]
+  );
+  const selection = loadedSelection(eligibleInstances, selectedNames, {
+    loadedCount: instances.length,
+  });
   const selectedInstanceList = useMemo(() => {
     if (selectedNames.size === 0) return [];
-    return instances.filter(
-      ({ name }) => selectedNames.has(name) && isValidInstanceName(name)
-    );
-  }, [instances, selectedNames]);
+    return eligibleInstances.filter(({ name }) => selectedNames.has(name));
+  }, [eligibleInstances, selectedNames]);
 
   const toggleSelection = useCallback((name: string) => {
+    if (!isValidInstanceName(name)) return;
     setSelectedNames((prev) => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -466,12 +473,9 @@ export function InstanceDashboard({
     });
   }, []);
 
-  const toggleSelectAll = useCallback(() => {
-    setSelectedNames((prev) => {
-      if (prev.size === instances.length) return new Set();
-      return new Set(instances.map((i) => i.name));
-    });
-  }, [instances]);
+  const toggleSelectAll = () => {
+    if (!selection.disabled) setSelectedNames(selection.toggle());
+  };
 
   // Batch operations — all mutation logic lives here in the parent
   const [syncing, setSyncing] = useState(false);
@@ -624,17 +628,16 @@ export function InstanceDashboard({
     description: t("workspace-setup-guide.intro.instance-description"),
     disabled: !canCreate,
   });
-  const allSelected =
-    instances.length > 0 && selectedNames.size === instances.length;
-  const someSelected =
-    selectedNames.size > 0 && selectedNames.size < instances.length;
 
   const columns: InstanceColumn[] = [
     {
       key: "select",
       title: (
         <Checkbox
-          checked={someSelected ? "indeterminate" : allSelected}
+          data-list-selection=""
+          aria-label={t("list.select-loaded", { n: selection.eligibleCount })}
+          disabled={selection.disabled}
+          checked={selection.checked}
           onCheckedChange={toggleSelectAll}
           onClick={(e) => e.stopPropagation()}
         />
@@ -650,6 +653,8 @@ export function InstanceDashboard({
       },
       render: (instance) => (
         <Checkbox
+          aria-label={`${instance.title} (${instance.name})`}
+          disabled={!isValidInstanceName(instance.name)}
           checked={selectedNames.has(instance.name)}
           onCheckedChange={() => toggleSelection(instance.name)}
           onClick={(e) => e.stopPropagation()}
@@ -969,18 +974,17 @@ export function InstanceDashboard({
             hidden: layout === "project" || !hasSplitInstanceLicense,
           },
         ];
-        const allSelected =
-          instances.length > 0 &&
-          instances.every((i) => selectedNames.has(i.name));
         return (
           <SelectionActionBar
             count={selectedInstanceList.length}
             label={t("common.n-selected", { n: selectedInstanceList.length })}
-            allSelected={allSelected}
-            onToggleSelectAll={() => {
-              if (allSelected) setSelectedNames(new Set());
-              else setSelectedNames(new Set(instances.map((i) => i.name)));
-            }}
+            pageSelection={selection}
+            blockedReason={
+              !canSync && !canUpdate
+                ? t("list.bulk-permission-denied")
+                : undefined
+            }
+            onToggleSelectAll={toggleSelectAll}
             actions={instanceActions}
           />
         );

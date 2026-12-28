@@ -87,7 +87,7 @@ describe("ProjectTable", () => {
         <ProjectTable showSelection projectList={rows}
           selectedProjectNames={names} onSelectedChange={onSelectedChange} />
       ));
-      return within(container).getByRole("checkbox", {name:"common.select-all"});
+      return within(container).getByRole("checkbox", {name:"list.select-loaded"});
     };
     const header = draw([offPage, locked.name]);
     expect(header).toHaveAttribute("aria-checked", "false");

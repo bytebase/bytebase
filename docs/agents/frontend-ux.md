@@ -211,7 +211,7 @@ Use semantic utilities backed by CSS custom properties:
 - Use `rounded-xs` (4px) for controls, checkboxes, badges, tags, selected
   tokens, menu items and tooltips, including Agent. Use `rounded-sm` (6px)
   for panels, framed tables, popovers and menus. Reserve `rounded-lg` (8px)
-  for dialogs, comment cards and their group frames. Use `rounded-full`
+  for dialogs, the selection bar, comment cards and their group frames. Use `rounded-full`
   only for circular controls, avatars and lifecycle status stamps.
 - Only menus, popovers and dialogs cast shadows. Use borders to separate
   adjacent panels and sheets. Preserve focus and selection rings.
@@ -1450,16 +1450,41 @@ A resource table is composed in this order:
 
 ### Selection And Row Actions
 
+- Sortable headers use a native button inside the column header. Tab reaches
+  the button; Enter, Space, and click change the same query. Set `aria-sort`
+  on the active header only. Keep resize handles outside the button.
 - Use the shared `Checkbox` for row and select-all controls. Name each row
   checkbox with its target. Keep checkbox clicks separate from row navigation.
   The header and bulk action bar MUST reflect the same [mixed selection
   state](#choice-controls) when they control the same set of rows.
 - Select-all semantics MUST be explicit: visible page, loaded rows, or entire
   filtered result. Do not imply selection beyond what the API can act on.
-- Use the shared selection action bar for bulk operations.
+- For load-more lists, name both select-all controls with the number of
+  eligible loaded rows. Loading the next page never selects its rows.
+- Keep the dashboard selection bar visible below the scrolling results.
+  Use an 8px frame and standard buttons. Keep the selected total and scope
+  on one line when space permits. On narrow screens, allow wrapping and
+  move secondary actions into More.
+  Reserve its actual height so the last row and pagination controls remain
+  reachable, including when labels wrap. Release the space when selection clears.
+- When one prerequisite blocks every bulk action, put one full-width warning
+  row below the controls, separated by a top border and a subtle warning tint.
+  Align the warning icon with the checkbox and the explanation with the count.
+  Associate the reason with the disabled buttons and overflow items,
+  and remove it when the restriction clears. Keep action-specific reasons on
+  the affected action. Loading and in-progress operations are not warnings.
+- Always show the selected total in the dashboard selection bar. Show the
+  loaded count for partial selections, but omit it when every loaded row is
+  selected. If some loaded rows are ineligible, keep the eligible and loaded
+  counts even when all eligible rows are selected. When a filter hides selected
+  rows, show the outside-results count instead. Hidden rows must not check
+  the header. Preserve each list's existing selection retention policy.
 - Keep the most frequent safe row action visible when space permits. Put
   secondary and destructive actions in the shared dropdown menu.
-- Destructive bulk actions require confirmation and state the affected count.
+- Destructive bulk actions require confirmation. Use the same eligible targets
+  for the count, preview, and request, including hidden selections. Cancel
+  preserves the query and selection. Identify partial failures and retry only
+  the failed targets.
 - On narrow screens, actions MAY move into overflow, but selection state and the
   primary action must remain discoverable.
 

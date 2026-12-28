@@ -2780,9 +2780,11 @@
     "batch-transition": {
       "close": "关闭",
       "closed": "关闭",
+      "mixed-status": "无法同时更新未关闭和已关闭的工单。",
       "not-allowed-tips": "部分选中的工单无法被{{operation}}",
       "reopen": "重开",
-      "reopened": "重开"
+      "reopened": "重开",
+      "single-project": "无法跨项目批量操作工单。"
     },
     "checks-manual-rollout-hint": "审批已完成，但由于该计划仍有未通过的检查，系统未自动创建发布。请前往变更计划页继续。",
     "checks-warning-hint": "部分检查未通过。仅在符合预期时继续。",
@@ -2912,18 +2914,23 @@
     }
   },
   "list": {
+    "bulk-permission-denied": "你没有执行批量操作的权限。",
+    "eligible-loaded": "共 {{total}} 行，{{n}} 行可选",
     "instances-append-failed": "无法加载更多实例。",
     "instances-refresh-failed": "无法刷新实例。当前显示的是之前的结果。",
     "issues-append-failed": "无法加载更多工单。",
     "issues-failed": "无法加载工单。",
     "issues-refresh-failed": "无法刷新工单。当前显示的是之前的结果。",
+    "loaded": "已加载 {{n}} 行",
     "no-approvals": "没有等待你审批的工单。",
     "no-instances": "未找到实例。",
     "no-issues": "未找到工单。",
     "no-matches": "没有符合筛选条件的结果。",
+    "outside-results": "{{n}} 行不在当前结果中",
     "projects-append-failed": "无法加载更多项目。",
     "projects-failed": "无法加载项目。",
-    "projects-refresh-failed": "无法刷新项目。当前显示的是之前的结果。"
+    "projects-refresh-failed": "无法刷新项目。当前显示的是之前的结果。",
+    "select-loaded": "选择所有已加载且可选的行（{{n}} 行）"
   },
   "masking": {
     "algorithms": {

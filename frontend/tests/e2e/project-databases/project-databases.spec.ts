@@ -126,6 +126,7 @@ test.describe("Project developer action bar is enabled on a cold Database page (
         `"${name}" must be enabled for a projectDeveloper on a cold Database page`,
       ).toBeEnabled({ timeout: 15_000 });
     }
+    await expect(page.getByText("You don't have permission to perform bulk actions.")).toHaveCount(0);
   });
 
   test("a projectViewer sees Change Database / Sync Schema DISABLED (the bar genuinely gates on IAM)", async ({
@@ -136,12 +137,42 @@ test.describe("Project developer action bar is enabled on a cold Database page (
     // change/sync permissions, so those buttons must be disabled.
     const page = await openColdDatabasesPage(browser, VIEWER_USER.authFile);
     await selectDatabaseRow(page);
+    const warning = "You don't have permission to perform bulk actions.";
+    await expect(page.getByRole("status").filter({ hasText: warning })).toBeVisible();
 
     for (const name of ["Change Database", "Sync Schema"]) {
       await expect(
         page.getByRole("button", { name, exact: true }),
         `"${name}" must be disabled for a projectViewer`,
       ).toBeDisabled({ timeout: 15_000 });
+      await expect(page.getByRole("button", { name, exact: true })).toHaveAccessibleDescription(warning);
+    }
+    await page.setViewportSize({ width: 768, height: 844 });
+    const bar = page.getByRole("group", { name: "1 selected" });
+    await expect(bar.getByRole("button", { name: "More" })).toBeVisible();
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    const count = bar.getByText("1 selected", { exact: true });
+    expect(await count.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    })).toBe(1);
+    for (const button of await bar.getByRole("button").all()) {
+      expect(await button.evaluate((el) =>
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+      )).toBe(true);
+      for (const label of await button.locator("span").all()) {
+        expect(await label.evaluate((el) => {
+          const text = el.firstChild;
+          if (!text || text.nodeType !== Node.TEXT_NODE) return true;
+          const range = document.createRange();
+          return Array.from(text.textContent!.matchAll(/\S+/g)).every((word) => {
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            return range.getClientRects().length === 1;
+          });
+        })).toBe(true);
+      }
     }
   });
 });

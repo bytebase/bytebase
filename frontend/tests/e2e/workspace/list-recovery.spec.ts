@@ -96,8 +96,7 @@ for (const width of [390, 1440]) {
         await edit.click();
       } else {
         await page
-          .getByText("1 selected", { exact: true })
-          .locator("..")
+          .getByRole("group", { name: "1 selected", exact: true })
           .getByRole("button", { name: "More", exact: true })
           .click();
         await page.getByRole("menuitem", { name: "Edit Environment" }).click();

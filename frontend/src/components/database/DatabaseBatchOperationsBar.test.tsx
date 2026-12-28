@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { loadedSelection } from "@/components/loadedSelection";
 import type { SelectionAction } from "@/components/SelectionActionBar";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
 
@@ -69,7 +70,7 @@ describe("DatabaseBatchOperationsBar", () => {
           onEditEnvironment={vi.fn()}
           onTransferProject={vi.fn()}
           onUnassign={vi.fn()}
-          allSelected
+          pageSelection={loadedSelection(databases, new Set(databases.map((db) => db.name)))}
           onToggleSelectAll={vi.fn()}
         />
       );

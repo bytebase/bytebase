@@ -181,9 +181,12 @@ export function ProjectTable({
               }}
             >
               <Checkbox
+                data-list-selection=""
                 checked={selection.checked}
                 disabled={selection.disabled}
-                aria-label={t("common.select-all")}
+                aria-label={t("list.select-loaded", {
+                  n: selection.eligibleCount,
+                })}
                 onCheckedChange={handleSelectAll}
                 onClick={(e) => e.stopPropagation()}
               />

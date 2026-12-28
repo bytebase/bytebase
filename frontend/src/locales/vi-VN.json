@@ -2780,9 +2780,11 @@
     "batch-transition": {
       "close": "Đóng",
       "closed": "đã đóng",
+      "mixed-status": "Không thể cập nhật cùng lúc các vấn đề đang mở và đã đóng.",
       "not-allowed-tips": "Một số vấn đề đã chọn không thể {{operation}}",
       "reopen": "Mở lại",
-      "reopened": "đã mở lại"
+      "reopened": "đã mở lại",
+      "single-project": "Không thể thao tác hàng loạt trên nhiều dự án."
     },
     "checks-manual-rollout-hint": "Phê duyệt đã hoàn tất, nhưng rollout không được tạo tự động vì kế hoạch này vẫn còn kiểm tra lỗi. Hãy vào Plan để tiếp tục.",
     "checks-warning-hint": "Một số kiểm tra chưa đạt. Chỉ tiếp tục nếu đó là điều đã được dự kiến.",
@@ -2912,18 +2914,23 @@
     }
   },
   "list": {
+    "bulk-permission-denied": "Bạn không có quyền thực hiện thao tác hàng loạt.",
+    "eligible-loaded": "Có thể chọn {{n}}/{{total}}",
     "instances-append-failed": "Không thể tải thêm phiên bản.",
     "instances-refresh-failed": "Không thể làm mới phiên bản. Đang hiển thị kết quả trước đó.",
     "issues-append-failed": "Không thể tải thêm issue.",
     "issues-failed": "Không thể tải danh sách issue.",
     "issues-refresh-failed": "Không thể làm mới issue. Đang hiển thị kết quả trước đó.",
+    "loaded": "Đã tải {{n}}",
     "no-approvals": "Không có yêu cầu nào đang chờ bạn phê duyệt.",
     "no-instances": "Không tìm thấy instance nào.",
     "no-issues": "Không tìm thấy issue nào.",
     "no-matches": "Không có kết quả phù hợp với bộ lọc.",
+    "outside-results": "{{n}} ngoài kết quả này",
     "projects-append-failed": "Không thể tải thêm dự án.",
     "projects-failed": "Không thể tải dự án.",
-    "projects-refresh-failed": "Không thể làm mới dự án. Đang hiển thị kết quả trước đó."
+    "projects-refresh-failed": "Không thể làm mới dự án. Đang hiển thị kết quả trước đó.",
+    "select-loaded": "Chọn tất cả các hàng đã tải đủ điều kiện ({{n}})"
   },
   "masking": {
     "algorithms": {

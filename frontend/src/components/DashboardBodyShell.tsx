@@ -202,6 +202,10 @@ export function DashboardBodyShell({
         >
           <div ref={contentRef} className="h-full" />
         </div>
+        <div
+          id="bb-layout-selection"
+          className="shrink-0 px-4 pt-2 pb-6 empty:hidden"
+        />
         <div ref={quickstartRef} className="shrink-0" />
       </div>
     </div>

@@ -262,8 +262,7 @@ describe("check-ui-guideline", () => {
     expect(scanSource(source, "src/components/ui/popover.tsx")).toEqual([]);
   });
 
-  test("allows 8px dialog frames but not arbitrary partial corners", () => {
-    const path = "src/components/ui/dialog.tsx";
+  test.each(["src/components/ui/dialog.tsx", "src/components/SelectionActionBar.tsx"])("allows 8px frames but not partial corners in %s", (path) => {
     expect(scanSource('const frame = "rounded-lg rounded-t-lg";', path)).toEqual([
       { path, rule: "no-off-scale-radius", token: "rounded-t-lg", count: 1 },
     ]);

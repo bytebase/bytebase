@@ -2780,9 +2780,11 @@
     "batch-transition": {
       "close": "Close",
       "closed": "closed",
+      "mixed-status": "Open and closed issues can't be updated together.",
       "not-allowed-tips": "Some of the selected issues cannot be {{operation}}",
       "reopen": "Reopen",
-      "reopened": "reopened"
+      "reopened": "reopened",
+      "single-project": "Bulk actions are unavailable across projects."
     },
     "checks-manual-rollout-hint": "Approval is complete, but rollout wasn't created automatically because this plan still has failed checks. Go to Plan to continue.",
     "checks-warning-hint": "Some checks did not pass. Continue anyway only if this is expected.",
@@ -2912,18 +2914,23 @@
     }
   },
   "list": {
+    "bulk-permission-denied": "You don't have permission to perform bulk actions.",
+    "eligible-loaded": "{{n}} of {{total}} eligible",
     "instances-append-failed": "Could not load more instances.",
     "instances-refresh-failed": "Could not refresh instances. Showing previous results.",
     "issues-append-failed": "Could not load more issues.",
     "issues-failed": "Could not load issues.",
     "issues-refresh-failed": "Could not refresh issues. Showing previous results.",
+    "loaded": "{{n}} loaded",
     "no-approvals": "No issues are waiting for your approval.",
     "no-instances": "No instances found.",
     "no-issues": "No issues found.",
     "no-matches": "No results match your filters.",
+    "outside-results": "{{n}} outside these results",
     "projects-append-failed": "Could not load more projects.",
     "projects-failed": "Could not load projects.",
-    "projects-refresh-failed": "Could not refresh projects. Showing previous results."
+    "projects-refresh-failed": "Could not refresh projects. Showing previous results.",
+    "select-loaded": "Select all eligible loaded rows ({{n}})"
   },
   "masking": {
     "algorithms": {

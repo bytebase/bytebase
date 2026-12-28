@@ -46,7 +46,9 @@ vi.mock("@/stores", () => ({ pushNotification: vi.fn() }));
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({
-    t: (key: string) => key === "project.delete-impact.connected-databases"
+    t: (key: string, options?: { count?: number }) => key === "project.batch.archive.title"
+      ? `Archive ${options?.count}`
+      : key === "project.delete-impact.connected-databases"
       ? "Connected databases are not dropped; Bytebase sample databases are."
       : key,
   }),
@@ -205,6 +207,38 @@ describe("ProjectsPage", () => {
     }
   });
 
+  test("archive previews and submits only active targets; cancel preserves selection", async () => {
+    vi.clearAllMocks();
+    mocks.canManage.mockReturnValue(true);
+    const projects = [
+      { name: "projects/billing", title: "Billing", state: State.ACTIVE },
+      { name: "projects/catalog", title: "Catalog", state: State.DELETED },
+    ];
+    mocks.fetchProjectList.mockResolvedValue({ projects });
+    mocks.getProjectByName.mockImplementation((name) => projects.find((p) => p.name === name));
+    mocks.batchDeleteProjects.mockResolvedValueOnce(undefined);
+    const view = render(<ProjectsPage />);
+    try {
+      await view.findByRole("button", { name: projects[0].name });
+      fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+      const open = async () => {
+        fireEvent.click(view.getByRole("button", { name: "common.archive" }));
+        return within(await view.findByRole("dialog", { name: "Archive 1" }));
+      };
+      const preview = await open();
+      expect(preview.getByText("Billing")).toBeVisible();
+      expect(preview.queryByText("Catalog")).toBeNull();
+      fireEvent.click(preview.getByRole("button", { name: "common.cancel" }));
+      expect(mocks.batchDeleteProjects).not.toHaveBeenCalled();
+      expect(view.getByLabelText("Selected projects")).toHaveTextContent("projects/billing,projects/catalog");
+      fireEvent.click((await open()).getByRole("button", { name: "common.archive" }));
+      await waitFor(() => expect(mocks.batchDeleteProjects).toHaveBeenCalledWith(["projects/billing"]));
+    } finally {
+      view.unmount();
+      mocks.canManage.mockReturnValue(false);
+    }
+  });
+
   test("shows the physical sample exception without sample metadata or extra requests", async () => {
     mocks.canManage.mockReturnValue(true);
     const projects = [
@@ -254,6 +288,28 @@ describe("ProjectsPage", () => {
     expect(view.queryByRole("alertdialog")).toBeNull();
     view.unmount();
     mocks.canManage.mockReturnValue(false);
+  });
+
+  test("does not archive an ineligible project after opening confirmation", async () => {
+    vi.clearAllMocks();
+    mocks.canManage.mockReturnValue(true);
+    const project = { name: "projects/review", title: "Review", state: State.ACTIVE };
+    mocks.fetchProjectList.mockResolvedValue({ projects: [project], nextPageToken: "" });
+    mocks.getProjectByName.mockReturnValue(project);
+    const view = render(<ProjectsPage />);
+    try {
+      await view.findByRole("button", { name: project.name });
+      fireEvent.click(view.getByRole("button", { name: "Select projects" }));
+      fireEvent.click(view.getByRole("button", { name: "common.archive" }));
+      const dialog = within(await view.findByRole("dialog"));
+      mocks.getProjectByName.mockReturnValue({ ...project, state: State.DELETED });
+      fireEvent.click(dialog.getByRole("button", { name: "common.archive" }));
+      expect(await dialog.findByRole("alert")).toHaveTextContent("common.failed");
+      expect(mocks.batchDeleteProjects).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      mocks.canManage.mockReturnValue(false);
+    }
   });
 
   test("does not purge a reviewed project restored while the confirmation is open", async () => {

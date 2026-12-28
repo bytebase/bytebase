@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   markListScrollRestorationEntry,
@@ -7,8 +7,6 @@ import {
 } from "@/app/router/NavigationScrollRestoration";
 import type { SearchParams, SearchScope } from "@/components/AdvancedSearch";
 import {
-  BatchActionBar,
-  BatchIssueStatusActionDrawer,
   IssueListPanel,
   IssueSearchBar,
   useIssueSearchScopeOptions,
@@ -156,51 +154,7 @@ export function ProjectIssueDashboardPage({
   // Scope options
   const scopeOptions = useIssueSearchScopeOptions(projectName);
 
-  // Selection state
-  const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    setSelectedNames((prev) => {
-      const current = new Set(paged.dataList.map((i) => i.name));
-      const next = new Set<string>();
-      for (const name of prev) {
-        if (current.has(name)) next.add(name);
-      }
-      return next.size === prev.size ? prev : next;
-    });
-  }, [paged.dataList]);
-
-  const selectedIssues = useMemo(
-    () => paged.dataList.filter((i) => selectedNames.has(i.name)),
-    [paged.dataList, selectedNames]
-  );
-
-  const toggleSelection = useCallback((name: string) => {
-    setSelectedNames((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-  }, []);
-  const toggleSelectAll = useCallback(() => {
-    setSelectedNames((prev) => {
-      const allSelected =
-        paged.dataList.length > 0 &&
-        paged.dataList.every((i) => prev.has(i.name));
-      if (allSelected) return new Set();
-      return new Set(paged.dataList.map((i) => i.name));
-    });
-  }, [paged.dataList]);
-
-  // Batch actions
-  const [batchAction, setBatchAction] = useState<
-    "CLOSE" | "REOPEN" | undefined
-  >();
-
   const handleBatchUpdated = useCallback(() => {
-    setBatchAction(undefined);
-    setSelectedNames(new Set());
     refreshIssueList();
     paged.refresh();
   }, [paged]);
@@ -229,8 +183,7 @@ export function ProjectIssueDashboardPage({
           onRetry={paged.retry}
           isLoading={paged.isLoading}
           issues={paged.dataList}
-          selectedNames={selectedNames}
-          onToggleSelection={toggleSelection}
+          onBatchUpdated={handleBatchUpdated}
           onOpenIssue={markListScrollRestorationEntry}
         />
         {paged.dataList.length > 0 && (
@@ -246,26 +199,6 @@ export function ProjectIssueDashboardPage({
           </ProjectPageFooter>
         )}
       </ProjectPageContent>
-
-      {selectedIssues.length > 0 && (
-        <BatchActionBar
-          issues={selectedIssues}
-          allSelected={
-            paged.dataList.length > 0 &&
-            paged.dataList.every((i) => selectedNames.has(i.name))
-          }
-          onToggleSelectAll={toggleSelectAll}
-          onStartAction={setBatchAction}
-        />
-      )}
-
-      {/* Modals (portaled, position-independent) */}
-      <BatchIssueStatusActionDrawer
-        issues={selectedIssues}
-        action={batchAction}
-        onClose={() => setBatchAction(undefined)}
-        onUpdated={handleBatchUpdated}
-      />
     </ProjectPageLayout>
   );
 }
