@@ -396,6 +396,64 @@ describe("InstanceFormButtons", () => {
     }
   });
 
+  test.each(["success", "failure", "scope change"])(
+    "keeps submitted Create results tied to the form, not draft revisions: %s",
+    async (outcome) => {
+      const result = Promise.withResolvers<{ name: string }>();
+      mocks.createInstance.mockReturnValueOnce(result.promise);
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const render = () =>
+        act(async () => root.render(<InstanceFormButtons onCreated={mocks.onCreated} />));
+      try {
+        await render();
+        await act(async () => within(container).getByText("common.create").click());
+        expect(mocks.createInstance).toHaveBeenCalledOnce();
+        mocks.context = {
+          ...mocks.context,
+          basicInfo: create(InstanceSchema, { engine: Engine.POSTGRES, title: "Changed" }),
+          parent: outcome === "scope change" ? "projects/other" : undefined,
+        };
+        await render();
+        const instance = create(InstanceSchema, { name: "instances/prod", title: "Production" });
+        await act(async () => {
+          if (outcome === "failure") {
+            result.reject(new ConnectError("permission denied", Code.PermissionDenied));
+          } else {
+            result.resolve(instance);
+          }
+        });
+        if (outcome === "success") {
+          expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith(instance);
+          expect(mocks.pushNotification).toHaveBeenCalledOnce();
+        } else {
+          expect(mocks.onCreated).not.toHaveBeenCalled();
+          expect(mocks.pushNotification).not.toHaveBeenCalled();
+          if (outcome === "failure") {
+            expect(within(container).getByRole("alert")).toHaveTextContent("permission denied");
+          }
+        }
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
+  test("a late Create response cannot redirect or notify after leaving", async () => {
+    const result = Promise.withResolvers<{name: string}>();
+    mocks.createInstance.mockReturnValueOnce(result.promise);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => root.render(<InstanceFormButtons onCreated={mocks.onCreated} />));
+    await act(async () => within(container).getByText("common.create").click());
+    expect(mocks.createInstance).toHaveBeenCalledOnce();
+    await act(async () => root.unmount());
+    await act(async () => result.resolve(create(InstanceSchema, { name: "instances/example" })));
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+  });
+
   test.each(["pending", "completed"])("invalidates a %s connection check when activation changes", async (phase) => {
     let finish!: () => void;
     const testConnection = vi.fn(() => new Promise(resolve => {

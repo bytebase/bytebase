@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -41,6 +42,8 @@ interface ResourceIdFieldProps {
   keepInitialValue?: boolean;
   validate?: (resourceId: string) => Promise<ValidatedMessage[]>;
   onChange?: (value: string) => void;
+  // Allow a draft owner to distinguish generated defaults from manual edits.
+  onGenerated?: (value: string) => void;
   onValidationChange?: (isValid: boolean) => void;
 }
 
@@ -79,6 +82,7 @@ export const ResourceIdField = forwardRef<
     keepInitialValue = false,
     validate,
     onChange,
+    onGenerated,
     onValidationChange,
   },
   ref
@@ -94,8 +98,8 @@ export const ResourceIdField = forwardRef<
     keepInitialValue && value ? { value, title: resourceTitle } : undefined
   );
   // Use refs for callbacks to avoid re-triggering the auto-generate effect
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  const generateRef = useRef(onGenerated ?? onChange);
+  generateRef.current = onGenerated ?? onChange;
   const validateRef = useRef(validate);
   validateRef.current = validate;
   const onValidationChangeRef = useRef(onValidationChange);
@@ -168,11 +172,11 @@ export const ResourceIdField = forwardRef<
     }
     const name = parts.join("-");
 
-    onChangeRef.current?.(name);
+    generateRef.current?.(name);
     validateId(name).then((msgs) => {
       if (name && !initializedRef.current && msgs.length > 0) {
         const fallback = name + "-" + randomString(4).toLowerCase();
-        onChangeRef.current?.(fallback);
+        generateRef.current?.(fallback);
         validateId(fallback).then(updateMessages);
       } else {
         updateMessages(msgs);
@@ -186,6 +190,18 @@ export const ResourceIdField = forwardRef<
     setMessages([]);
     validateId(newValue).then(updateMessages);
   };
+
+  // The same render that shows a server error may also unlock an inert form.
+  const focusOnError = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusOnError.current) return;
+    focusOnError.current = false;
+    if (!messages.length) return;
+    fieldRef.current?.scrollIntoView({ block: "center" });
+    fieldRef.current
+      ?.querySelector<HTMLElement>("input, button")
+      ?.focus({ preventScroll: true });
+  }, [messages]);
 
   useImperativeHandle(
     ref,
@@ -201,14 +217,9 @@ export const ResourceIdField = forwardRef<
           ...messages,
           { type: "error", message },
         ];
+        focusOnError.current = !!options?.focus;
         setMessages(newMessages);
         onValidationChangeRef.current?.(false);
-        if (options?.focus) {
-          fieldRef.current?.scrollIntoView({ block: "center" });
-          fieldRef.current
-            ?.querySelector<HTMLElement>("input, button")
-            ?.focus({ preventScroll: true });
-        }
       },
     }),
     [value, messages]

@@ -886,6 +886,16 @@ test("closes the stop confirmation when the last batch returns first", async () 
   expect(screen.queryByText("instance.neon.import.title.stopped")).toBeNull();
 });
 
+test("the active import protects a hidden manual draft without a second guard", () => {
+  const view = mount({ hasManualDraft: true });
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
+  fireEvent.click(button("common.cancel"));
+  expect(onDismiss).toHaveBeenCalledOnce();
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
+  view.rerender(<NeonImportForm active={false} hasManualDraft onDismiss={onDismiss} />);
+  expect(useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+});
+
 test("Back preserves selections and settings", async () => {
   mocks.discover.mockResolvedValue(page(branches(2)));
   mount();

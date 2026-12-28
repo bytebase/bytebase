@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
@@ -157,8 +157,12 @@ export function InstanceFormButtons({
   const connectionFailureResolver = useRef<
     ((confirmed: boolean) => void) | undefined
   >(undefined);
-  useEffect(
+  // Edits invalidate preflight checks, but only leaving the form invalidates
+  // the outcome of a write already submitted to the server.
+  const formRevision = useRef(0);
+  useLayoutEffect(
     () => () => {
+      formRevision.current++;
       connectionFailureResolver.current?.(false);
       connectionFailureResolver.current = undefined;
     },
@@ -173,7 +177,7 @@ export function InstanceFormButtons({
   const [connected, setConnected] = useState(false);
   const feedbackRef = useRef<HTMLDivElement>(null);
   const connectionRevision = useRef(0);
-  const createRevision = useRef(0);
+  const draftRevision = useRef(0);
 
   // A response belongs to the draft that was tested, even if the user
   // switches back to the original values before the request finishes.
@@ -198,7 +202,7 @@ export function InstanceFormButtons({
       current.open ? { ...current, open: false } : current
     );
     return () => {
-      createRevision.current++;
+      draftRevision.current++;
       connectionFailureResolver.current?.(false);
       connectionFailureResolver.current = undefined;
     };
@@ -354,6 +358,7 @@ export function InstanceFormButtons({
       return;
     }
 
+    const revision = formRevision.current;
     setState((prev) => ({ ...prev, isRequesting: true }));
     let createdInstance: Instance;
     try {
@@ -361,6 +366,7 @@ export function InstanceFormButtons({
         .getState()
         .createInstance(payload, false, { parent, report: { byCaller: true } });
     } catch (error) {
+      if (revision !== formRevision.current) return;
       const field = context.resourceIdFieldRef.current;
       if (
         error instanceof ConnectError &&
@@ -391,9 +397,12 @@ export function InstanceFormButtons({
       });
       return;
     } finally {
-      setState((prev) => ({ ...prev, isRequesting: false }));
+      if (revision === formRevision.current) {
+        setState((prev) => ({ ...prev, isRequesting: false }));
+      }
     }
 
+    if (revision !== formRevision.current) return;
     if (onCreated) {
       onCreated(createdInstance);
     } else {
@@ -426,7 +435,7 @@ export function InstanceFormButtons({
 
   const tryCreate = async () => {
     if (!allowCreate || hasInvalidSecretInputs) return;
-    const revision = createRevision.current;
+    const revision = draftRevision.current;
     setCreateFailure(undefined);
     setConnected(false);
     setTestConnectionFailure(undefined);
@@ -439,7 +448,7 @@ export function InstanceFormButtons({
 
     const editingDS = adminDataSource;
     const testResult = await testConnection(editingDS, true);
-    if (revision !== createRevision.current) return;
+    if (revision !== draftRevision.current) return;
     if (testResult.success) {
       await doCreate();
     } else if (!testResult.isConnectionFailure) {
@@ -453,7 +462,7 @@ export function InstanceFormButtons({
         sanitizeFailureMessage(testResult.message),
         testResult.failureCategory
       );
-      if (confirmed && revision === createRevision.current) {
+      if (confirmed && revision === draftRevision.current) {
         await doCreate();
       }
     }

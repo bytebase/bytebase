@@ -112,6 +112,7 @@ export interface InstanceFormContextValue {
   setMissingFeature: React.Dispatch<
     React.SetStateAction<PlanFeature | undefined>
   >;
+  setGeneratedName: (name: string) => void;
   resourceIdValidated: boolean | undefined;
   setResourceIdValidated: (valid: boolean) => void;
   resourceIdFieldRef: React.RefObject<ResourceIdFieldRef | null>;
@@ -206,6 +207,15 @@ export function InstanceFormProvider({
   const [labelKVList, setLabelKVList] = useState(() =>
     convertLabelsToKVList(basicInfo.labels, true)
   );
+  const [defaults, setDefaults] = useState(() => ({
+    info: basicInfoDraft,
+    labels: labelKVList,
+    sources: dataSourceEditState.dataSources,
+  }));
+  const setGeneratedName = useCallback((name: string) => {
+    setDefaults((prev) => ({ ...prev, info: { ...prev.info, name } }));
+    setBasicInfo((prev) => ({ ...prev, name }));
+  }, []);
   const [missingFeature, setMissingFeature] = useState<
     PlanFeature | undefined
   >();
@@ -269,6 +279,14 @@ export function InstanceFormProvider({
       return;
     }
 
+    setDefaults((prev) =>
+      prev.info.environment
+        ? prev
+        : {
+            ...prev,
+            info: { ...prev.info, environment: firstEnvironment.name },
+          }
+    );
     setBasicInfo((prev) =>
       prev.environment ? prev : { ...prev, environment: firstEnvironment.name }
     );
@@ -652,14 +670,19 @@ export function InstanceFormProvider({
     ]
   );
 
-  // Debounced valueChanged to avoid expensive deep comparison on every keystroke.
-  const [valueChanged, setValueChanged] = useState(false);
-  const valueChangedTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Creation must guard the very first edit. Only existing instances can have
+  // many replicas that warrant debouncing the comparison.
+  const [instanceChanged, setInstanceChanged] = useState(false);
+  const valueChanged = instance
+    ? instanceChanged
+    : !isEqual(basicInfo, defaults.info) ||
+      !isEqual(labelKVList, defaults.labels) ||
+      !isEqual(dataSourceEditState.dataSources, defaults.sources);
   useEffect(() => {
-    clearTimeout(valueChangedTimerRef.current);
-    valueChangedTimerRef.current = setTimeout(() => {
+    if (!instance) return;
+    const timer = setTimeout(() => {
       if (instance?.state === State.DELETED) {
-        setValueChanged(false);
+        setInstanceChanged(false);
         return;
       }
       const original = {
@@ -671,9 +694,9 @@ export function InstanceFormProvider({
         basicInfo: { ...basicInfo, labels: currentLabels },
         dataSources: dataSourceEditState.dataSources,
       };
-      setValueChanged(!isEqual(editing, original));
+      setInstanceChanged(!isEqual(editing, original));
     }, 300);
-    return () => clearTimeout(valueChangedTimerRef.current);
+    return () => clearTimeout(timer);
   }, [instance, basicInfo, labelKVList, dataSourceEditState.dataSources]);
 
   const isEditing = valueChanged && allowEdit;
@@ -704,6 +727,7 @@ export function InstanceFormProvider({
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
       setMissingFeature,
+      setGeneratedName,
       resourceIdValidated,
       setResourceIdValidated,
       resourceIdFieldRef,
@@ -743,6 +767,7 @@ export function InstanceFormProvider({
       readonlyDataSourceList,
       hasReadOnlyDataSource,
       hasReadonlyReplicaFeature,
+      setGeneratedName,
       resourceIdValidated,
       labelErrors,
       checkDataSource,
