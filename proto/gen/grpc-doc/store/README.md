@@ -3453,7 +3453,7 @@ never renumbered or reused.
 | READ_POLICIES | 6 | Read users, accounts, roles, policies and settings. |
 | RUN_DML_DDL | 7 | Run DML and DDL statements. |
 | EXPORT_QUERY_RESULTS | 8 | Export query results. |
-| MANAGE_SAVED_QUERIES | 9 | Manage saved queries. |
+| MANAGE_SAVED_QUERIES | 9 | Manage saved queries, and read those the caller can open. |
 | PROPOSE_CHANGES | 10 | Propose database changes. |
 | ROLL_OUT_CHANGES | 11 | Create a rollout, and run, skip and cancel its tasks. |
 | DECIDE_ISSUES | 12 | Approve or reject issues. |

@@ -63,9 +63,9 @@ type mcpRequestKind struct {
 type mcpRequestKinds struct {
 	// all are what the request does.
 	all []mcpRequestKind
-	// oneOf are what it may do instead, when stored data settles which. A
-	// confirmation covers at least one, and what reads the stored data checks
-	// that it covers the right ones.
+	// oneOf are kinds of which one is enough, or of which stored data settles
+	// one. A confirmation covers at least one, and what reads the stored data
+	// checks that it covers the right ones.
 	oneOf []mcpRequestKind
 	// refused is why no confirmation serves the request, and wayOut what to do
 	// instead.
@@ -159,11 +159,15 @@ func updateIssueKinds(msg any) mcpRequestKinds {
 	return inRow(mcpRowPropose)(msg)
 }
 
-// oneOfKinds is for a method that uses one of kinds, and stored data settles
-// which.
+// oneOfKinds is for a method that any one of kinds allows, or that uses the one
+// stored data settles.
 func oneOfKinds(kinds ...mcpRequestKind) mcpKindsOf {
 	return func(any) mcpRequestKinds { return mcpRequestKinds{oneOf: kinds} }
 }
+
+// readsSavedQueries shows a saved query's SQL and runs nothing, so managing saved
+// queries is enough.
+var readsSavedQueries = oneOfKinds(quietKind(mcpRowRunQueries), quietKind(mcpRowSavedQueries))
 
 // byMask asks under kind unless the mask names only quiet fields. An empty mask
 // and a field added later ask.
@@ -212,10 +216,10 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.QueryHistoryServiceGetQueryHistoryProcedure:       inRow(mcpRowRunQueries),
 	v1connect.SQLServiceSearchQueryHistoriesProcedure:           inRow(mcpRowRunQueries),
 	v1connect.SQLServiceGetQueryHistoryProcedure:                inRow(mcpRowRunQueries),
-	v1connect.SavedQueryServiceGetSavedQueryProcedure:           inRow(mcpRowRunQueries),
-	v1connect.SavedQueryServiceSearchSavedQueriesProcedure:      inRow(mcpRowRunQueries),
-	v1connect.SavedQueryServiceSearchSavedQueryFoldersProcedure: inRow(mcpRowRunQueries),
-	v1connect.SavedQueryServiceGetSavedQueryPolicyProcedure:     inRow(mcpRowRunQueries),
+	v1connect.SavedQueryServiceGetSavedQueryProcedure:           readsSavedQueries,
+	v1connect.SavedQueryServiceSearchSavedQueriesProcedure:      readsSavedQueries,
+	v1connect.SavedQueryServiceSearchSavedQueryFoldersProcedure: readsSavedQueries,
+	v1connect.SavedQueryServiceGetSavedQueryPolicyProcedure:     readsSavedQueries,
 
 	v1connect.IssueServiceGetIssueProcedure:                   inRow(mcpRowReadChanges),
 	v1connect.IssueServiceListIssuesProcedure:                 inRow(mcpRowReadChanges),

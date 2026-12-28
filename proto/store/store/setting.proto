@@ -258,7 +258,7 @@ message MCPSetting {
       RUN_DML_DDL = 7;
       // Export query results.
       EXPORT_QUERY_RESULTS = 8;
-      // Manage saved queries.
+      // Manage saved queries, and read those the caller can open.
       MANAGE_SAVED_QUERIES = 9;
       // Propose database changes.
       PROPOSE_CHANGES = 10;

@@ -5282,7 +5282,7 @@ never renumbered or reused.
 | READ_POLICIES | 6 | Read users, accounts, roles, policies and settings. |
 | RUN_DML_DDL | 7 | Run DML and DDL statements. |
 | EXPORT_QUERY_RESULTS | 8 | Export query results. |
-| MANAGE_SAVED_QUERIES | 9 | Manage saved queries. |
+| MANAGE_SAVED_QUERIES | 9 | Manage saved queries, and read those the caller can open. |
 | PROPOSE_CHANGES | 10 | Propose database changes. |
 | ROLL_OUT_CHANGES | 11 | Create a rollout, and run, skip and cancel its tasks. |
 | DECIDE_ISSUES | 12 | Approve or reject issues. |
@@ -13155,7 +13155,7 @@ For example: creator == &#34;users/alice@example.com&#34; |
 | creator | [string](#string) |  | The owner. Ownership does not transfer. Format: users/{email} |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
-| content | [bytes](#bytes) |  | The SQL text, left out of an update or star over MCP when read-only queries are off. SearchSavedQueries returns a truncated preview; GetSavedQuery returns the full text. |
+| content | [bytes](#bytes) |  | The SQL text. SearchSavedQueries returns a truncated preview; GetSavedQuery returns the full text. |
 | content_size | [int64](#int64) |  | The full size of the content, which may exceed the `content` returned. |
 | starred | [bool](#bool) |  | Whether the calling user starred it. |
 | folder | [string](#string) |  | The folder holding this saved query. A path like &#34;a/b/c&#34;; empty means unfiled. |

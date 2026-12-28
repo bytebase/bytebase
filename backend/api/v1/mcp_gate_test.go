@@ -697,7 +697,7 @@ func TestMCPGateServesOnlyAllowedRows(t *testing.T) {
 		procedure string
 		request   proto.Message
 		// uses are the rows the request needs, all of them, and either the rows of
-		// which it needs one, when stored data settles which.
+		// which it needs one.
 		uses, either []auth.MCPRow
 	}{
 		{"a database's tables", v1connect.DatabaseServiceGetDatabaseMetadataProcedure, nil, rows(schemas), nil},
@@ -709,8 +709,10 @@ func TestMCPGateServesOnlyAllowedRows(t *testing.T) {
 		{"one of the user's queries", v1connect.QueryHistoryServiceGetQueryHistoryProcedure, nil, rows(queries), nil},
 		{"the user's own query history, by its old name", v1connect.SQLServiceSearchQueryHistoriesProcedure, nil, rows(queries), nil},
 		{"one of the user's queries, by its old name", v1connect.SQLServiceGetQueryHistoryProcedure, nil, rows(queries), nil},
-		{"a saved query", v1connect.SavedQueryServiceGetSavedQueryProcedure, nil, rows(queries), nil},
-		{"finding saved queries", v1connect.SavedQueryServiceSearchSavedQueriesProcedure, nil, rows(queries), nil},
+		{"a saved query", v1connect.SavedQueryServiceGetSavedQueryProcedure, nil, nil, rows(queries, saved)},
+		{"finding saved queries", v1connect.SavedQueryServiceSearchSavedQueriesProcedure, nil, nil, rows(queries, saved)},
+		{"the folders of saved queries", v1connect.SavedQueryServiceSearchSavedQueryFoldersProcedure, nil, nil, rows(queries, saved)},
+		{"who a saved query is shared with", v1connect.SavedQueryServiceGetSavedQueryPolicyProcedure, nil, nil, rows(queries, saved)},
 		{"an instance's database roles", v1connect.InstanceRoleServiceListInstanceRolesProcedure, nil, rows(basics), nil},
 		{"a project", v1connect.ProjectServiceGetProjectProcedure, nil, rows(basics), nil},
 		{"an issue", v1connect.IssueServiceGetIssueProcedure, nil, rows(readChanges), nil},
@@ -795,6 +797,12 @@ func TestMCPGateServesOnlyAllowedRows(t *testing.T) {
 			}
 			if len(tc.either) == 0 {
 				require.NoError(t, send("", tc.uses...).err, "no other row is needed")
+			}
+			if tc.procedure == v1connect.SavedQueryServiceGetSavedQueryProcedure {
+				require.NoError(t, send(auth.MCPScopeReadOnly, queries).err)
+				got := send(auth.MCPScopeReadOnly, saved)
+				require.False(t, got.dispatched)
+				require.ErrorContains(t, got.err, "approved as Read only")
 			}
 			if mcpClassOf(t, tc.procedure) == v1pb.MCPMethodClass_WRITE {
 				got := send(auth.MCPScopeReadOnly, everyMCPRow()...)

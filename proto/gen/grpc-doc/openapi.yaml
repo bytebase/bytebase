@@ -41852,9 +41852,8 @@ components:
           title: content
           format: byte
           description: |-
-            The SQL text, left out of an update or star over MCP when read-only queries
-             are off. SearchSavedQueries returns a truncated preview; GetSavedQuery
-             returns the full text.
+            The SQL text. SearchSavedQueries returns a truncated preview;
+             GetSavedQuery returns the full text.
         contentSize:
           type: string
           title: content_size

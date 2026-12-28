@@ -294,7 +294,7 @@ const (
 	MCPSetting_Customized_RUN_DML_DDL MCPSetting_Customized_Row = 7
 	// Export query results.
 	MCPSetting_Customized_EXPORT_QUERY_RESULTS MCPSetting_Customized_Row = 8
-	// Manage saved queries.
+	// Manage saved queries, and read those the caller can open.
 	MCPSetting_Customized_MANAGE_SAVED_QUERIES MCPSetting_Customized_Row = 9
 	// Propose database changes.
 	MCPSetting_Customized_PROPOSE_CHANGES MCPSetting_Customized_Row = 10

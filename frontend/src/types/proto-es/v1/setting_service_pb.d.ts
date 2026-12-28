@@ -974,7 +974,7 @@ export enum MCPSetting_Customized_Row {
   EXPORT_QUERY_RESULTS = 8,
 
   /**
-   * Manage saved queries.
+   * Manage saved queries, and read those the caller can open.
    *
    * @generated from enum value: MANAGE_SAVED_QUERIES = 9;
    */

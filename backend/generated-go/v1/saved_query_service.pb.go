@@ -1083,9 +1083,8 @@ type SavedQuery struct {
 	Creator    string                 `protobuf:"bytes,5,opt,name=creator,proto3" json:"creator,omitempty"`
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
-	// The SQL text, left out of an update or star over MCP when read-only queries
-	// are off. SearchSavedQueries returns a truncated preview; GetSavedQuery
-	// returns the full text.
+	// The SQL text. SearchSavedQueries returns a truncated preview;
+	// GetSavedQuery returns the full text.
 	Content []byte `protobuf:"bytes,8,opt,name=content,proto3" json:"content,omitempty"`
 	// The full size of the content, which may exceed the `content` returned.
 	ContentSize int64 `protobuf:"varint,9,opt,name=content_size,json=contentSize,proto3" json:"content_size,omitempty"`

@@ -103,8 +103,9 @@ func RefuseMCPRows(settings *storepb.MCPSetting, grantScope, procedure string, r
 	return nil
 }
 
-// RefuseMCPRowChoice is RefuseMCPRows for a request that uses one of rows, when
-// the caller cannot tell which yet. It is refused only when none is allowed.
+// RefuseMCPRowChoice is RefuseMCPRows for a request that any one of rows allows,
+// or that uses one the caller cannot tell yet. It is refused only when none is
+// allowed.
 func RefuseMCPRowChoice(settings *storepb.MCPSetting, grantScope, procedure string, rows ...MCPRow) *MCPCeilingRefusal {
 	allowed := func(scope string) []MCPRow {
 		return slices.DeleteFunc(slices.Clone(rows), func(row MCPRow) bool { return !MCPRowAllowed(settings, scope, row) })

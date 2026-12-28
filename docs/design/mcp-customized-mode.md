@@ -36,7 +36,7 @@ them split, which makes 25 rows from 23 (Peter Zhu).
 | Row today | Becomes | Why they are separate |
 |---|---|---|
 | Read database schemas and data | **Read database schemas** | An agent that writes migrations or reviews SQL needs the tables and columns, and no customer data |
-| | **Run read-only queries** | This one returns data. The user's own query history and the saved queries shared with them go with it, since both hold queries on that data |
+| | **Run read-only queries** | This one returns data. The user's own query history goes with it, and so does reading the saved queries they can open, which "Manage saved queries" allows too |
 | Propose and roll out database changes | **Propose database changes** | Filing a change alters no database |
 | | **Roll out database changes** | This one does. It creates a rollout, and runs, skips and cancels its tasks |
 
@@ -61,7 +61,7 @@ workspace basics.
 | Row | Works with |
 |---|---|
 | Run read-only queries | Read database schemas |
-| Run DML and DDL statements; Export query results; Manage saved queries | Run read-only queries |
+| Run DML and DDL statements; Export query results | Run read-only queries |
 | Propose database changes; Roll out database changes; Approve or reject issues; Request access grants and project roles | Read plans, rollouts, issues and access grants |
 | Manage data access | Read plans, rollouts, issues and access grants; Read users, accounts, roles, policies and settings |
 | Manage service accounts and workload identities; workspace settings; connected services; users, groups and role assignments; custom roles; sign-in; both rows of policies | Read users, accounts, roles, policies and settings |
@@ -86,8 +86,9 @@ workspace basics.
   changelog read with its full schema does as well. Any statement can return data, so every query and
   export uses "Run read-only queries", and one that writes uses "Run DML and DDL statements" too.
   Plans, issues and query history contain SQL that names tables and columns, and policies such as
-  column classification name them too. That is not reading a schema. An update or a star of a saved
-  query is served without "Run read-only queries", and its answer then leaves out the SQL.
+  column classification name them too. That is not reading a schema. Reading a saved query
+  shows its SQL and runs nothing, so "Run read-only queries" and "Manage saved queries" each allow
+  it (Peter Zhu).
 - **R3. Without "Run DML and DDL statements", every statement is held to reads,** exactly as under
   Read-only, and in a read-only database session where the engine has one.
 - **R4. The row comes before the question.** Nobody is asked to confirm an action whose row is off,
@@ -108,7 +109,7 @@ mode. These points use it:
 
 | Point | What it checks |
 |---|---|
-| The per-request gate | Every row the request itself settles. Where stored data decides between rows, it refuses if none of them is allowed |
+| The per-request gate | Every row the request itself settles. Where either of two rows is enough, or stored data decides between them, it refuses if none is allowed |
 | The place that asks for a confirmation | The row of each action it is about to ask for, or that a tool's own form already asked for. Every action belongs to exactly one row, so this covers the requests the gate could not settle, such as changing approval rules or a project's members |
 | A request that names a stored issue | Sending an issue back for review or retrying its approval check uses the row of what the stored issue asks for: "Request access grants and project roles" for an access or role request, "Propose database changes" for a change. The request may call it something else, and one that still waits for an approver asks nothing, so neither point above settles it. Editing any stored issue uses "Propose database changes" |
 | The check a tool makes before it asks | The row of each action its form covers, which the tool passes to the check, so R4 holds for tools with a form of their own |
