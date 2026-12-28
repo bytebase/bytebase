@@ -180,10 +180,10 @@ describe("ProjectReleaseDashboardPage", () => {
   let container: HTMLDivElement;
   let root: Root;
 
-  const render = async () => {
+  const render = async (search = "category=hotfix") => {
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/projects/foo/releases?category=hotfix"]}>
+        <MemoryRouter initialEntries={[`/projects/foo/releases?${search}`]}>
           <ProjectReleaseDashboardPage projectId="foo" />
         </MemoryRouter>
       );
@@ -308,6 +308,41 @@ describe("ProjectReleaseDashboardPage", () => {
     ).not.toBeNull();
   });
 
+  test("a failed list read never starts setup discovery", async () => {
+    mocks.usePagedData.mockReturnValue({ ...pagedData([]), failure: "initial", retry: vi.fn() });
+    await render();
+    expect(mocks.probeListPlans).not.toHaveBeenCalled();
+    expect(text()).toContain("list.load-failed");
+    expect(text()).not.toContain("release.empty.title");
+  });
+
+  test("filtered no matches can be cleared without waiting on GitOps setup", async () => {
+    mocks.usePagedData.mockReturnValue(pagedData([]));
+    await render("q=missing");
+    expect(mocks.probeListPlans).not.toHaveBeenCalled();
+    expect(text()).toContain("list.no-matches");
+    const clear = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "common.clear-filters"
+    );
+    expect(clear).toBeDefined();
+    await act(async () => clear?.click());
+    expect(mocks.probeListPlans).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("release.empty.title");
+  });
+
+  test("a failed setup check retries only that check before offering setup", async () => {
+    mocks.usePagedData.mockReturnValue(pagedData([]));
+    mocks.probeListPlans.mockRejectedValueOnce(new Error("offline"));
+    await render();
+    expect(text()).toContain("list.load-failed");
+    expect(text()).not.toContain("release.empty.title");
+    const retry = container.querySelector<HTMLButtonElement>('[role="alert"] button');
+    expect(retry).not.toBeNull();
+    await act(async () => retry?.click());
+    expect(mocks.probeListPlans).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("release.empty.title");
+  });
+
   test("shows the setup empty state when the project has no GitOps Plan", async () => {
     mocks.usePagedData.mockReturnValue(pagedData([]));
 
@@ -325,17 +360,18 @@ describe("ProjectReleaseDashboardPage", () => {
         parent: "projects/foo",
         filter: 'has_release == true && spec_type == "change_database_config"',
         pageSize: 1,
-      })
+      }),
+      expect.objectContaining({ contextValues: expect.anything() })
     );
   });
 
-  test("shows No data when filters hide the project's GitOps Plans", async () => {
+  test("shows an empty list when no active releases remain", async () => {
     mocks.usePagedData.mockReturnValue(pagedData([]));
     mocks.probeListPlans.mockResolvedValue({ plans: [gitOpsPlan] });
 
     await render();
 
-    expect(text()).toContain("common.no-data");
+    expect(text()).toContain("list.no-releases");
     expect(text()).not.toContain("release.empty.title");
     expect(
       container.querySelector('[data-testid="release-gitops-setup"]')

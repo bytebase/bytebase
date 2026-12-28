@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   issueServiceClientConnect,
@@ -8,13 +7,14 @@ import {
 } from "@/api";
 import { listAllTaskRuns } from "@/api/taskRun";
 import { router } from "@/app/router";
-import { WORKSPACE_ROUTE_403, WORKSPACE_ROUTE_404 } from "@/app/router/handles";
-import { buildPermissionDeniedRouteQuery } from "@/app/router/permissionDenied";
+import { issuePlanDetailPath } from "@/app/router/issueDetailRedirect";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { invalidateProjectPagedDataCacheIfChanged } from "@/lib/projectPagedDataCache";
+import { useDetailLoad } from "@/routes/project/useDetailLoad";
 import { projectNamePrefix } from "@/stores";
 import { useAppStore } from "@/stores/app";
+import { listCallOptions } from "@/stores/app/utils";
 import { IssueStatus, State } from "@/types/proto-es/v1/common_pb";
 import {
   GetIssueRequestSchema,
@@ -63,6 +63,7 @@ export interface IssueDetailPageSnapshot {
 }
 
 export interface IssueDetailPageState extends IssueDetailPageSnapshot {
+  retryInitialLoad?: () => void;
   isEditing: boolean;
   patchState: (patch: Partial<IssueDetailPageSnapshot>) => void;
   refreshState: () => Promise<void>;
@@ -128,17 +129,36 @@ const isSameSnapshot = (
   );
 };
 
+type IssueLoadResult = Partial<IssueDetailPageSnapshot> | { redirect: string };
+
 const loadIssueDetailSnapshot = async (
   projectId: string,
   issueId: string
-): Promise<Partial<IssueDetailPageSnapshot>> => {
+): Promise<IssueLoadResult> => {
+  const options = listCallOptions({ byCaller: true });
   const issue = await issueServiceClientConnect.getIssue(
     create(GetIssueRequestSchema, {
       name: `${projectNamePrefix}${projectId}/issues/${issueId}`,
-    })
+    }),
+    options
   );
 
-  if (!issue.plan) {
+  const plan =
+    issue.plan && !issue.draft
+      ? await planServiceClientConnect.getPlan(
+          create(GetPlanRequestSchema, { name: issue.plan }),
+          options
+        )
+      : undefined;
+  // The route loader may have fallen through when its own read failed.
+  const redirect = issuePlanDetailPath(
+    projectId,
+    issue,
+    plan,
+    window.location.href
+  );
+  if (redirect) return { redirect };
+  if (!plan) {
     return {
       issue,
       plan: unknownPlan(),
@@ -147,12 +167,6 @@ const loadIssueDetailSnapshot = async (
       taskRuns: [],
     };
   }
-
-  const plan = await planServiceClientConnect.getPlan(
-    create(GetPlanRequestSchema, {
-      name: issue.plan,
-    })
-  );
 
   const [planCheckRuns, rollout] = await Promise.all([
     planServiceClientConnect
@@ -366,7 +380,7 @@ export const useIssueDetailPage = ({
     });
   }, []);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     setEditingScopes({});
     patchState({
       issueId,
@@ -381,48 +395,23 @@ export const useIssueDetailPage = ({
       taskRuns: [],
     });
 
-    let canceled = false;
-
-    const load = async () => {
-      try {
-        const patch = await loadIssueDetailSnapshot(projectId, issueId);
-        if (canceled) {
-          return;
-        }
-        patchState({
-          ...patch,
-          isInitializing: false,
-        });
-      } catch (error) {
-        if (canceled) {
-          return;
-        }
-        if (error instanceof ConnectError) {
-          if (error.code === Code.NotFound) {
-            void router.push({ name: WORKSPACE_ROUTE_404 });
-          } else if (error.code === Code.PermissionDenied) {
-            void router.push({
-              name: WORKSPACE_ROUTE_403,
-              query: buildPermissionDeniedRouteQuery({
-                route: router.currentRoute.value,
-              }),
-            });
-          }
-          patchState({ isInitializing: false });
-          return;
-        }
-
-        patchState({ isInitializing: false });
-        throw error;
-      }
-    };
-
-    void load();
-
-    return () => {
-      canceled = true;
-    };
+    return loadIssueDetailSnapshot(projectId, issueId);
   }, [issueId, patchState, projectId]);
+  const applyLoad = useCallback(
+    (result: IssueLoadResult) => {
+      if ("redirect" in result) {
+        void router.replace(result.redirect);
+        return;
+      }
+      patchState({ ...result, isInitializing: false });
+    },
+    [patchState]
+  );
+  const retryInitialLoad = useDetailLoad(
+    `${projectId}/${issueId}`,
+    load,
+    applyLoad
+  );
 
   useEffect(() => {
     patchState({
@@ -546,6 +535,8 @@ export const useIssueDetailPage = ({
   return useMemo(
     () => ({
       ...snapshot,
+      ready: snapshot.pageKey === `${projectId}/${issueId}` && snapshot.ready,
+      retryInitialLoad,
       isEditing,
       patchState,
       refreshState,
@@ -553,6 +544,9 @@ export const useIssueDetailPage = ({
       setMobileSidebarOpen,
     }),
     [
+      retryInitialLoad,
+      projectId,
+      issueId,
       isEditing,
       patchState,
       refreshState,

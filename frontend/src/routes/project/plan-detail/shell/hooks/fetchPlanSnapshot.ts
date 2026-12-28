@@ -9,6 +9,7 @@ import {
 } from "@/api";
 import { silentContextKey } from "@/api/context-key";
 import { listAllTaskRuns } from "@/api/taskRun";
+import { listCallOptions } from "@/stores/app/utils";
 import { IssueStatus } from "@/types/proto-es/v1/common_pb";
 import {
   GetIssueRequestSchema,
@@ -87,15 +88,11 @@ export const fetchPlanSnapshot = async (
   projectId: string,
   planId: string,
   routeQuery: Record<string, unknown> = {},
-  // When true (background poll ticks), suppress the global CRITICAL error toast
-  // on transient failures — the poll runs every few seconds, so a flaky backend
-  // would otherwise spam toasts. The initial load stays loud (default) so a
-  // first-load failure is visible; 404/403 are handled explicitly by the caller.
   silent = false
 ): Promise<PlanDetailFetchPatch> => {
-  const silentCtx = silent
+  const readOptions = silent
     ? { contextValues: createContextValues().set(silentContextKey, true) }
-    : undefined;
+    : listCallOptions({ byCaller: true });
   // The plan fetch depends only on route ids, so it runs alongside the
   // project/user wave instead of being serialized behind it. The detached
   // no-op catch keeps a plan failure from surfacing as an unhandled rejection
@@ -108,7 +105,7 @@ export const fetchPlanSnapshot = async (
           create(GetPlanRequestSchema, {
             name: `${PROJECT_NAME_PREFIX}${projectId}/plans/${planId}`,
           }),
-          silentCtx
+          readOptions
         );
   planPromise?.catch(() => undefined);
 
@@ -117,9 +114,9 @@ export const fetchPlanSnapshot = async (
       create(GetProjectRequestSchema, {
         name: `${PROJECT_NAME_PREFIX}${projectId}`,
       }),
-      silentCtx
+      readOptions
     ),
-    userServiceClientConnect.getCurrentUser({}, silentCtx),
+    userServiceClientConnect.getCurrentUser({}, readOptions),
   ]);
 
   if (!planPromise) {
@@ -155,7 +152,7 @@ export const fetchPlanSnapshot = async (
       plan.issue
         ? issueServiceClientConnect.getIssue(
             create(GetIssueRequestSchema, { name: plan.issue }),
-            silentCtx
+            silent ? readOptions : undefined
           )
         : Promise.resolve(undefined),
       planServiceClientConnect
@@ -163,7 +160,7 @@ export const fetchPlanSnapshot = async (
           create(GetPlanCheckRunRequestSchema, {
             name: `${plan.name}/planCheckRun`,
           }),
-          silentCtx
+          silent ? readOptions : undefined
         )
         .then((run) => [run] as PlanCheckRun[]),
       rolloutName
@@ -188,7 +185,7 @@ export const fetchPlanSnapshot = async (
     // last-known-good deploy state and let the next poll retry.
     rolloutState = undefined;
     const refreshedPlan = await planServiceClientConnect
-      .getPlan(create(GetPlanRequestSchema, { name: plan.name }), silentCtx)
+      .getPlan(create(GetPlanRequestSchema, { name: plan.name }), readOptions)
       .catch(() => undefined);
     if (refreshedPlan?.hasRollout) {
       plan = refreshedPlan;

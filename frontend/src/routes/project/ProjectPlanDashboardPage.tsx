@@ -24,6 +24,7 @@ import {
 import { DatabaseGroupTable } from "@/components/DatabaseGroupTable";
 import { DatabaseTable } from "@/components/database";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import {
   PermissionGuard,
   usePermissionCheck,
@@ -195,6 +196,7 @@ export function ProjectPlanDashboardPage({ projectId }: { projectId: string }) {
   const fetchPlanList = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const { nextPageToken, plans } = await useAppStore.getState().listPlans({
+        report: { byCaller: true },
         find: planFilter,
         pageSize: params.pageSize,
         pageToken: params.pageToken,
@@ -204,7 +206,9 @@ export function ProjectPlanDashboardPage({ projectId }: { projectId: string }) {
     [planFilter]
   );
 
+  const label = t("plan.plans");
   const paged = usePagedData<Plan>({
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
     sessionKey: `bb.${projectName}.plan-table`,
     cacheKey: viewCacheKey,
     cacheScope: projectPlansPagedDataCacheScope(projectId),
@@ -303,36 +307,54 @@ export function ProjectPlanDashboardPage({ projectId }: { projectId: string }) {
 
       {/* Plan list */}
       <ProjectPageContent>
-        {paged.isLoading ? (
-          <div className="flex justify-center py-8 text-control-light">
-            <Loader2 className="size-5 animate-spin" />
-          </div>
-        ) : paged.dataList.length === 0 ? (
-          <div className="flex justify-center py-8 text-control-light">
-            {t("common.no-data")}
-          </div>
-        ) : (
-          <PlanTable
-            plans={paged.dataList}
-            projectId={projectId}
-            columns={columns}
-            isMobile={isMobile}
-            onOpenPlan={markListScrollRestorationEntry}
-          />
-        )}
-
-        {paged.dataList.length > 0 && (
-          <ProjectPageFooter>
-            <PagedTableFooter
-              pageSize={paged.pageSize}
-              pageSizeOptions={paged.pageSizeOptions}
-              onPageSizeChange={paged.onPageSizeChange}
-              hasMore={paged.hasMore}
-              isFetchingMore={paged.isFetchingMore}
-              onLoadMore={paged.loadMore}
+        <ListResults
+          resource={{ label }}
+          failure={paged.failure}
+          onRetry={paged.retry}
+        >
+          {paged.isLoading && !paged.dataList.length ? (
+            <div className="flex justify-center py-8 text-control-light">
+              <Loader2
+                role="status"
+                aria-label={t("common.loading")}
+                className="size-5 animate-spin"
+              />
+            </div>
+          ) : paged.dataList.length === 0 ? (
+            <div className="flex justify-center py-8 text-control-light">
+              <ListEmpty
+                message={t("list.no-plans")}
+                onClear={
+                  serializeAdvancedSearch(searchParams) !==
+                  serializeAdvancedSearch(defaultSearchParams)
+                    ? () => setSearchParams(defaultSearchParams)
+                    : undefined
+                }
+              />
+            </div>
+          ) : (
+            <PlanTable
+              plans={paged.dataList}
+              projectId={projectId}
+              columns={columns}
+              isMobile={isMobile}
+              onOpenPlan={markListScrollRestorationEntry}
             />
-          </ProjectPageFooter>
-        )}
+          )}
+
+          {paged.dataList.length > 0 && (
+            <ProjectPageFooter>
+              <PagedTableFooter
+                pageSize={paged.pageSize}
+                pageSizeOptions={paged.pageSizeOptions}
+                onPageSizeChange={paged.onPageSizeChange}
+                hasMore={paged.hasMore}
+                isFetchingMore={paged.isFetchingMore}
+                onLoadMore={paged.loadMore}
+              />
+            </ProjectPageFooter>
+          )}
+        </ListResults>
       </ProjectPageContent>
 
       <AddSpecDrawer

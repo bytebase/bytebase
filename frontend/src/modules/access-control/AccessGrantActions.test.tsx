@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import {
   cleanup,
   fireEvent,
@@ -293,7 +294,7 @@ describe("AccessGrantActions", () => {
     "keeps long $action failures and retry inside a scrollable confirmation",
     async ({ status, action }) => {
       const message = `Request failed: ${"a".repeat(240)}`;
-      const submit = vi.fn().mockRejectedValueOnce(new Error(message))
+      const submit = vi.fn().mockRejectedValueOnce(new ConnectError(message, Code.FailedPrecondition))
         .mockResolvedValueOnce(undefined);
       renderActions({
         status,
@@ -313,4 +314,19 @@ describe("AccessGrantActions", () => {
       expect(submit).toHaveBeenCalledTimes(2);
     }
   );
+
+  test("an unconfirmed revoke cannot be repeated by reopening the confirmation", async () => {
+    const onRevoke = vi.fn().mockRejectedValue(new ConnectError("offline", Code.Unavailable));
+    renderActions({ onRevoke });
+    const label = "sql-editor.revoke-access";
+    const popup = await openConfirmation(label);
+    fireEvent.click(within(popup).getByRole("button", { name: label }));
+    expect(await within(popup).findByRole("alert")).toHaveTextContent("common.action-outcome-unknown");
+    expect(within(popup).getByRole("button", { name: label })).toBeDisabled();
+    fireEvent.click(within(popup).getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => expect(popup).not.toBeInTheDocument());
+    const reopened = await openConfirmation(label);
+    expect(within(reopened).getByRole("button", { name: label })).toBeDisabled();
+    expect(onRevoke).toHaveBeenCalledTimes(1);
+  });
 });

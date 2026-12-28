@@ -3,6 +3,7 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { Check, Copy, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ListResults } from "@/components/ListFeedback";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageLayout,
@@ -762,6 +763,7 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
         parent,
         pageSize: params.pageSize,
         pageToken: params.pageToken,
+        report: { byCaller: true },
         ...accountListRequest(stateFilter, query),
       });
       return {
@@ -772,9 +774,11 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
     [listServiceAccounts, parent, stateFilter, query]
   );
 
+  const label = t("settings.members.service-accounts");
   const data = usePagedData<ServiceAccount>({
     sessionKey: `bb.service-accounts${projectName ? `.${projectName}` : ""}.page-size`,
     fetchList,
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
   });
 
   // Keeps a row only while it matches the filters. Removing the last loaded
@@ -836,29 +840,35 @@ export function ServiceAccountsPage({ projectId }: { projectId?: string }) {
       </PageToolbar>
 
       <div className="flex flex-col gap-y-4">
-        <ServiceAccountTable
-          serviceAccounts={data.dataList}
-          loading={data.isLoading && data.dataList.length === 0}
-          project={project}
-          projectName={projectName}
-          filtered={filtered}
-          onClearFilters={() => {
-            setQuery("");
-            setStateFilter("active");
-          }}
-          onUpdated={handleUpdated}
-          onSelected={handleOpenEdit}
-        />
-        {(data.dataList.length > 0 || data.hasMore) && (
-          <PagedTableFooter
-            pageSize={data.pageSize}
-            pageSizeOptions={data.pageSizeOptions}
-            onPageSizeChange={data.onPageSizeChange}
-            hasMore={data.hasMore}
-            isFetchingMore={data.isFetchingMore}
-            onLoadMore={data.loadMore}
+        <ListResults
+          resource={{ label }}
+          failure={data.failure}
+          onRetry={data.retry}
+        >
+          <ServiceAccountTable
+            serviceAccounts={data.dataList}
+            loading={data.isLoading && data.dataList.length === 0}
+            project={project}
+            projectName={projectName}
+            filtered={filtered}
+            onClearFilters={() => {
+              setQuery("");
+              setStateFilter("active");
+            }}
+            onUpdated={handleUpdated}
+            onSelected={handleOpenEdit}
           />
-        )}
+          {(data.dataList.length > 0 || data.hasMore) && (
+            <PagedTableFooter
+              pageSize={data.pageSize}
+              pageSizeOptions={data.pageSizeOptions}
+              onPageSizeChange={data.onPageSizeChange}
+              hasMore={data.hasMore}
+              isFetchingMore={data.isFetchingMore}
+              onLoadMore={data.loadMore}
+            />
+          )}
+        </ListResults>
       </div>
 
       <CreateServiceAccountSheet

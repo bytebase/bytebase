@@ -122,7 +122,7 @@ export function DatabaseRevisionTable({
               className="py-6 text-center text-control-light"
               colSpan={4}
             >
-              {t("common.no-data")}
+              <span role="status">{t("list.no-revisions")}</span>
             </TableCell>
           </TableRow>
         )}

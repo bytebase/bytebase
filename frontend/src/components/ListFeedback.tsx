@@ -12,7 +12,7 @@ export function ListResults({
   fallback,
 }: {
   failure?: ListFailure;
-  resource: "issues" | "projects" | "instances";
+  resource: "issues" | "projects" | "instances" | { label: string };
   onRetry: () => void;
   children: ReactNode;
   fallback?: ReactNode;
@@ -21,6 +21,11 @@ export function ListResults({
   const message = () => {
     if (failure === "denied") return t("common.access-denied");
     const refresh = failure === "refresh";
+    if (typeof resource === "object") {
+      return refresh
+        ? t("list.refresh-failed", { resource: resource.label })
+        : t("list.load-failed", { resource: resource.label });
+    }
     switch (resource) {
       case "projects":
         return refresh

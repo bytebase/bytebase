@@ -15,6 +15,7 @@ import {
 import { useOnKeyChange } from "@/hooks/useOnKeyChange";
 import { getPlanCheckDisplayWithFallback } from "@/lib/plan/check";
 import { cn } from "@/lib/utils";
+import { DetailLoadError } from "@/routes/project/DetailLoadError";
 import { useAppStore } from "@/stores/app";
 import { ApprovalStatus, IssueStatus } from "@/types/proto-es/v1/common_pb";
 import { Task_Status } from "@/types/proto-es/v1/rollout_service_pb";
@@ -225,6 +226,10 @@ function ProjectPlanDetailPageInner({
     planCreateRouteQuery,
     routeHash,
   ]);
+
+  if (page.retryInitialLoad) {
+    return <DetailLoadError resource="plan" onRetry={page.retryInitialLoad} />;
+  }
 
   return (
     <PlanDetailProvider value={page}>

@@ -33,6 +33,7 @@ export interface PlanDetailPageSnapshot {
 }
 
 export interface PlanDetailPageState extends PlanDetailPageSnapshot {
+  retryInitialLoad?: () => void;
   creationIssueLabels: string[];
   setCreationIssueLabels: (labels: string[]) => void;
   isEditing: boolean;

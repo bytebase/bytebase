@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import githubIcon from "@/assets/git/github.svg";
 import gitlabIcon from "@/assets/git/gitlab.svg";
+import { ListResults } from "@/components/ListFeedback";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import {
   ProjectPageLayout,
@@ -407,6 +408,7 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
         parent,
         pageSize: params.pageSize,
         pageToken: params.pageToken,
+        report: { byCaller: true },
         ...accountListRequest(stateFilter, query),
       });
       return {
@@ -417,9 +419,11 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
     [listWorkloadIdentities, parent, stateFilter, query]
   );
 
+  const label = t("settings.members.workload-identities");
   const data = usePagedData<WorkloadIdentity>({
     sessionKey: `bb.workload-identities${projectName ? `.${projectName}` : ""}.page-size`,
     fetchList,
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
   });
 
   // Keeps a row only while it matches the filters. Removing the last loaded
@@ -487,29 +491,35 @@ export function WorkloadIdentitiesPage({ projectId }: { projectId?: string }) {
       </PageToolbar>
 
       <div className="flex flex-col gap-y-4">
-        <WorkloadIdentityTable
-          workloadIdentities={data.dataList}
-          loading={data.isLoading && data.dataList.length === 0}
-          project={project}
-          projectName={projectName}
-          filtered={filtered}
-          onClearFilters={() => {
-            setQuery("");
-            setStateFilter("active");
-          }}
-          onUpdated={handleUpdated}
-          onSelected={(wi) => void handleSelected(wi)}
-        />
-        {(data.dataList.length > 0 || data.hasMore) && (
-          <PagedTableFooter
-            pageSize={data.pageSize}
-            pageSizeOptions={data.pageSizeOptions}
-            onPageSizeChange={data.onPageSizeChange}
-            hasMore={data.hasMore}
-            isFetchingMore={data.isFetchingMore}
-            onLoadMore={data.loadMore}
+        <ListResults
+          resource={{ label }}
+          failure={data.failure}
+          onRetry={data.retry}
+        >
+          <WorkloadIdentityTable
+            workloadIdentities={data.dataList}
+            loading={data.isLoading && data.dataList.length === 0}
+            project={project}
+            projectName={projectName}
+            filtered={filtered}
+            onClearFilters={() => {
+              setQuery("");
+              setStateFilter("active");
+            }}
+            onUpdated={handleUpdated}
+            onSelected={(wi) => void handleSelected(wi)}
           />
-        )}
+          {(data.dataList.length > 0 || data.hasMore) && (
+            <PagedTableFooter
+              pageSize={data.pageSize}
+              pageSizeOptions={data.pageSizeOptions}
+              onPageSizeChange={data.onPageSizeChange}
+              hasMore={data.hasMore}
+              isFetchingMore={data.isFetchingMore}
+              onLoadMore={data.loadMore}
+            />
+          )}
+        </ListResults>
       </div>
 
       <WorkloadIdentitySheet

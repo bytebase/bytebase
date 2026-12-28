@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { WORKSPACE_ROUTE_GROUPS } from "@/app/router/handles";
 import { ComponentPermissionGuard } from "@/components/ComponentPermissionGuard";
 import { FeatureBadge } from "@/components/FeatureBadge";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { RouterLink } from "@/components/RouterLink";
 import { UserCell } from "@/components/UserCell";
 import { Badge } from "@/components/ui/badge";
@@ -46,10 +47,14 @@ import { UserRowMenu } from "./users/UserRowMenu";
 // ============================================================
 
 function UserTable({
+  emptyMessage,
+  onClear,
   users,
   onUserUpdated,
   onUserEdit,
 }: {
+  emptyMessage: string;
+  onClear?: () => void;
   users: User[];
   onUserUpdated: (user: User, replaces?: User) => void;
   onUserEdit?: (user: User) => void;
@@ -161,7 +166,7 @@ function UserTable({
   if (users.length === 0) {
     return (
       <div className="py-8 text-center text-control-light text-sm">
-        {t("common.no-data")}
+        <ListEmpty message={emptyMessage} onClear={onClear} />
       </div>
     );
   }
@@ -317,6 +322,7 @@ export function UsersPage() {
   const fetchActiveUsers = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const result = await listUsers({
+        report: { byCaller: true },
         pageSize: params.pageSize,
         pageToken: params.pageToken,
         filter: { query: userSearchText },
@@ -328,6 +334,9 @@ export function UsersPage() {
 
   const hasUserListPermission = hasWorkspacePermissionV2("bb.users.list");
   const activeUsers = usePagedData<User>({
+    loadMoreErrorMessage: t("list.append-failed", {
+      resource: t("common.users"),
+    }),
     sessionKey: "bb.users.active.page-size",
     fetchList: fetchActiveUsers,
     enabled: !isSaaSMode && hasUserListPermission,
@@ -337,6 +346,7 @@ export function UsersPage() {
   const fetchInactiveUsers = useCallback(
     async (params: { pageSize: number; pageToken: string }) => {
       const result = await listUsers({
+        report: { byCaller: true },
         pageSize: params.pageSize,
         pageToken: params.pageToken,
         filter: { query: inactiveUserSearchText, state: State.DELETED },
@@ -348,6 +358,9 @@ export function UsersPage() {
   );
 
   const inactiveUsers = usePagedData<User>({
+    loadMoreErrorMessage: t("list.append-failed", {
+      resource: t("settings.members.inactive-users"),
+    }),
     sessionKey: "bb.users.inactive.page-size",
     enabled: !isSaaSMode && hasUserListPermission && showInactiveUsers,
     fetchList: fetchInactiveUsers,
@@ -416,27 +429,39 @@ export function UsersPage() {
 
       <div className="flex flex-col gap-y-4">
         <ComponentPermissionGuard permissions={["bb.users.list"]}>
-          {activeUsers.isLoading && activeUsers.dataList.length === 0 ? (
-            <div className="flex items-center justify-center h-32">
-              <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
-            </div>
-          ) : (
-            <>
-              <UserTable
-                users={activeUsers.dataList}
-                onUserUpdated={handleActiveUserUpdated}
-                onUserEdit={(user) => setEditingUser(user)}
-              />
-              <PagedTableFooter
-                pageSize={activeUsers.pageSize}
-                pageSizeOptions={activeUsers.pageSizeOptions}
-                onPageSizeChange={activeUsers.onPageSizeChange}
-                hasMore={activeUsers.hasMore}
-                isFetchingMore={activeUsers.isFetchingMore}
-                onLoadMore={activeUsers.loadMore}
-              />
-            </>
-          )}
+          <ListResults
+            resource={{ label: t("common.users") }}
+            failure={activeUsers.failure}
+            onRetry={activeUsers.retry}
+          >
+            {activeUsers.isLoading && activeUsers.dataList.length === 0 ? (
+              <div className="flex items-center justify-center h-32">
+                <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+              </div>
+            ) : (
+              <>
+                <UserTable
+                  users={activeUsers.dataList}
+                  emptyMessage={t("list.no-active-users")}
+                  onClear={
+                    userSearchText.trim()
+                      ? () => setUserSearchText("")
+                      : undefined
+                  }
+                  onUserUpdated={handleActiveUserUpdated}
+                  onUserEdit={(user) => setEditingUser(user)}
+                />
+                <PagedTableFooter
+                  pageSize={activeUsers.pageSize}
+                  pageSizeOptions={activeUsers.pageSizeOptions}
+                  onPageSizeChange={activeUsers.onPageSizeChange}
+                  hasMore={activeUsers.hasMore}
+                  isFetchingMore={activeUsers.isFetchingMore}
+                  onLoadMore={activeUsers.loadMore}
+                />
+              </>
+            )}
+          </ListResults>
         </ComponentPermissionGuard>
 
         {/* Inactive users toggle (only shown with list permission) */}
@@ -466,27 +491,40 @@ export function UsersPage() {
               />
             </div>
 
-            {inactiveUsers.isLoading && inactiveUsers.dataList.length === 0 ? (
-              <div className="flex items-center justify-center h-32">
-                <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
-              </div>
-            ) : (
-              <>
-                <UserTable
-                  users={inactiveUsers.dataList}
-                  onUserUpdated={handleInactiveUserUpdated}
-                  onUserEdit={(user) => setEditingUser(user)}
-                />
-                <PagedTableFooter
-                  pageSize={inactiveUsers.pageSize}
-                  pageSizeOptions={inactiveUsers.pageSizeOptions}
-                  onPageSizeChange={inactiveUsers.onPageSizeChange}
-                  hasMore={inactiveUsers.hasMore}
-                  isFetchingMore={inactiveUsers.isFetchingMore}
-                  onLoadMore={inactiveUsers.loadMore}
-                />
-              </>
-            )}
+            <ListResults
+              resource={{ label: t("settings.members.inactive-users") }}
+              failure={inactiveUsers.failure}
+              onRetry={inactiveUsers.retry}
+            >
+              {inactiveUsers.isLoading &&
+              inactiveUsers.dataList.length === 0 ? (
+                <div className="flex items-center justify-center h-32">
+                  <div className="animate-spin h-6 w-6 border-2 border-accent border-t-transparent rounded-full" />
+                </div>
+              ) : (
+                <>
+                  <UserTable
+                    users={inactiveUsers.dataList}
+                    emptyMessage={t("list.no-inactive-users")}
+                    onClear={
+                      inactiveUserSearchText.trim()
+                        ? () => setInactiveUserSearchText("")
+                        : undefined
+                    }
+                    onUserUpdated={handleInactiveUserUpdated}
+                    onUserEdit={(user) => setEditingUser(user)}
+                  />
+                  <PagedTableFooter
+                    pageSize={inactiveUsers.pageSize}
+                    pageSizeOptions={inactiveUsers.pageSizeOptions}
+                    onPageSizeChange={inactiveUsers.onPageSizeChange}
+                    hasMore={inactiveUsers.hasMore}
+                    isFetchingMore={inactiveUsers.isFetchingMore}
+                    onLoadMore={inactiveUsers.loadMore}
+                  />
+                </>
+              )}
+            </ListResults>
           </div>
         )}
       </div>

@@ -10,6 +10,7 @@ import {
   LAYER_SURFACE_CLASS,
 } from "@/components/ui/layer";
 import { cn } from "@/lib/utils";
+import { DetailLoadError } from "@/routes/project/DetailLoadError";
 import { IssueDetailActivity } from "./issue-detail/components/IssueDetailActivity";
 import { IssueDetailBranchContent } from "./issue-detail/components/IssueDetailBranchContent";
 import { IssueDetailHeader } from "./issue-detail/components/IssueDetailHeader";
@@ -41,6 +42,10 @@ export function ProjectIssueDetailPage(props: ProjectIssueDetailPageProps) {
     }),
     [page.desktopSidebarWidth]
   );
+
+  if (page.retryInitialLoad) {
+    return <DetailLoadError resource="issue" onRetry={page.retryInitialLoad} />;
+  }
 
   return (
     <IssueDetailProvider value={page}>

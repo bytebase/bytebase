@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { revisionServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { ListResults } from "@/components/ListFeedback";
 import { Alert, AlertActions } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -47,6 +48,7 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
         {
           pageToken,
           pageSize,
+          report: { byCaller: true },
         }
       );
       return {
@@ -56,9 +58,11 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
     },
     [database.name, listRevisionsByDatabase]
   );
+  const label = t("list.revisions");
   const paged = usePagedData<Revision>({
     sessionKey: `bb.paged-revision-table.${database.name}`,
     fetchList: fetchRevisionList,
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
   });
 
   const refreshRef = useRef(paged.refresh);
@@ -66,10 +70,6 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
 
   const handleRevisionCreated = useCallback((_revisions: Revision[]) => {
     setShowCreateRevisionDrawer(false);
-    refreshRef.current();
-  }, []);
-
-  const handleRevisionDeleted = useCallback(() => {
     refreshRef.current();
   }, []);
 
@@ -131,7 +131,9 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
       return next;
     });
     setDeleteError(remaining.length === 0 ? "" : failureMessage);
-    handleRevisionDeleted();
+    void refreshRef.current({
+      reconcile: (rows) => rows.filter((row) => !removed.has(row.name)),
+    });
     if (remaining.length === 0) setShowDeleteConfirm(false);
     return remaining.length === 0;
   };
@@ -224,12 +226,15 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
     };
   }, [database.name]);
 
-  // Clear selection on page size change or database switch, but not on loadMore.
+  const denied = paged.failure === "denied";
+  const visibleRevisions = paged.dataList.filter(
+    (revision) => !removedNames.has(revision.name)
+  );
   useEffect(() => {
     setSelectedNames(new Set());
     setShowDeleteConfirm(false);
     setDeleteTargets([]);
-  }, [paged.pageSize, database.name]);
+  }, [paged.pageSize, database.name, denied]);
 
   const deleteAlert = needsVerification ? (
     <Alert
@@ -267,45 +272,47 @@ export function DatabaseRevisionPanel({ database }: { database: Database }) {
             {t("common.import")}
           </Button>
         </div>
-        <DatabaseRevisionTable
-          revisions={paged.dataList.filter(
-            (revision) => !removedNames.has(revision.name)
-          )}
-          loading={paged.isLoading}
-          selectedNames={selectedNames}
-          onSelectedNamesChange={setSelectedNames}
-        />
-        <div className="mt-2 flex items-center justify-between">
-          {selectedNames.size > 0 ? (
-            <Button
-              ref={deleteAnchor}
-              variant="destructive"
-              disabled={deleting}
-              onClick={() => {
-                const targets = paged.dataList.filter(
-                  (revision) =>
-                    selectedNames.has(revision.name) &&
-                    !removedNames.has(revision.name)
-                );
-                setDeleteError("");
-                setDeleteTargets(targets);
-                setShowDeleteConfirm(targets.length > 0);
-              }}
-            >
-              {t("common.delete")} ({selectedNames.size})
-            </Button>
-          ) : (
-            <div />
-          )}
-          <PagedTableFooter
-            pageSize={paged.pageSize}
-            pageSizeOptions={paged.pageSizeOptions}
-            onPageSizeChange={paged.onPageSizeChange}
-            hasMore={paged.hasMore}
-            isFetchingMore={paged.isFetchingMore}
-            onLoadMore={paged.loadMore}
+        <ListResults
+          resource={{ label }}
+          failure={paged.failure}
+          onRetry={paged.retry}
+        >
+          <DatabaseRevisionTable
+            revisions={visibleRevisions}
+            loading={paged.isLoading && visibleRevisions.length === 0}
+            selectedNames={selectedNames}
+            onSelectedNamesChange={setSelectedNames}
           />
-        </div>
+          <div className="mt-2 flex items-center justify-between">
+            {selectedNames.size > 0 ? (
+              <Button
+                ref={deleteAnchor}
+                variant="destructive"
+                disabled={deleting}
+                onClick={() => {
+                  const targets = visibleRevisions.filter((revision) =>
+                    selectedNames.has(revision.name)
+                  );
+                  setDeleteError("");
+                  setDeleteTargets(targets);
+                  setShowDeleteConfirm(targets.length > 0);
+                }}
+              >
+                {t("common.delete")} ({selectedNames.size})
+              </Button>
+            ) : (
+              <div />
+            )}
+            <PagedTableFooter
+              pageSize={paged.pageSize}
+              pageSizeOptions={paged.pageSizeOptions}
+              onPageSizeChange={paged.onPageSizeChange}
+              hasMore={paged.hasMore}
+              isFetchingMore={paged.isFetchingMore}
+              onLoadMore={paged.loadMore}
+            />
+          </div>
+        </ListResults>
       </div>
 
       <AlertDialog

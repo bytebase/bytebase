@@ -1,9 +1,5 @@
-import { Code, ConnectError } from "@connectrpc/connect";
-import type { RefObject } from "react";
-import { useEffect } from "react";
-import { router } from "@/app/router";
-import { WORKSPACE_ROUTE_403, WORKSPACE_ROUTE_404 } from "@/app/router/handles";
-import { buildPermissionDeniedRouteQuery } from "@/app/router/permissionDenied";
+import { type RefObject, useCallback } from "react";
+import { useDetailLoad } from "@/routes/project/useDetailLoad";
 import { unknownPlan } from "@/types/v1/issue/plan";
 import type { PlanDetailStoreApi } from "../../shared/stores/usePlanDetailStore";
 import { fetchPlanSnapshot } from "./fetchPlanSnapshot";
@@ -23,8 +19,8 @@ export function useInitialFetch({
   routeQueryRef,
   storeApi,
   patchState,
-}: UseInitialFetchParams): void {
-  useEffect(() => {
+}: UseInitialFetchParams) {
+  const load = useCallback(async () => {
     storeApi.setState({ editingScopes: {} });
     patchState({
       projectId,
@@ -40,50 +36,12 @@ export function useInitialFetch({
       taskRuns: [],
     });
 
-    let canceled = false;
-
-    const load = async () => {
-      try {
-        const patch = await fetchPlanSnapshot(
-          projectId,
-          planId,
-          routeQueryRef.current
-        );
-        if (canceled) {
-          return;
-        }
-        patchState({
-          ...patch,
-          isInitializing: false,
-        });
-      } catch (error) {
-        if (canceled) {
-          return;
-        }
-        if (error instanceof ConnectError) {
-          if (error.code === Code.NotFound) {
-            void router.push({ name: WORKSPACE_ROUTE_404 });
-          } else if (error.code === Code.PermissionDenied) {
-            void router.push({
-              name: WORKSPACE_ROUTE_403,
-              query: buildPermissionDeniedRouteQuery({
-                route: router.currentRoute.value,
-              }),
-            });
-          }
-          patchState({ isInitializing: false });
-          return;
-        }
-
-        patchState({ isInitializing: false });
-        throw error;
-      }
-    };
-
-    void load();
-
-    return () => {
-      canceled = true;
-    };
+    const patch = await fetchPlanSnapshot(
+      projectId,
+      planId,
+      routeQueryRef.current
+    );
+    return { ...patch, isInitializing: false };
   }, [patchState, planId, projectId, routeQueryRef, storeApi]);
+  return useDetailLoad(`${projectId}/${planId}`, load, patchState);
 }
