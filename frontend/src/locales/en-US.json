@@ -4256,6 +4256,7 @@
           "participate": "Participate in improvement program",
           "self": "Product Improvement"
         },
+        "profile-load-failed": "Could not load workspace settings.",
         "query-data-policy": {
           "seconds": "Seconds",
           "timeout": {

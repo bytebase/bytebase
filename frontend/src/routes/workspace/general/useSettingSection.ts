@@ -1,5 +1,6 @@
 import { useAppStore } from "@/stores/app";
 import type { WorkspaceSlice } from "@/stores/app/types";
+import type { WorkspaceProfileSetting } from "@/types/proto-es/v1/setting_service_pb";
 import { matchesMask, saveAndVerify } from "@/utils/settingsSave";
 
 export class FieldError extends Error {
@@ -11,6 +12,31 @@ export class FieldError extends Error {
   }
 }
 export type SavedField = (name: string) => void;
+
+// Match mergeWorkspaceProfilePaths: a zero maximum expiration is stored as unset.
+function profileFields(payload: Partial<WorkspaceProfileSetting>) {
+  const fields = { ...payload };
+  for (const key of [
+    "maximumRoleExpiration",
+    "maximumRequestExpiration",
+  ] as const) {
+    const duration = fields[key];
+    if (duration?.seconds === 0n && duration.nanos === 0)
+      fields[key] = undefined;
+  }
+  return fields;
+}
+
+// Mirror NormalizeExternalURL without resolving dot segments or changing path case.
+function savedExternalUrl(value: string) {
+  const url = value.trim().replace(/\/$/, "");
+  const pathStart = url.indexOf("/", url.indexOf("://") + 3);
+  const origin = (pathStart < 0 ? url : url.slice(0, pathStart)).toLowerCase();
+  const path = pathStart < 0 ? "" : url.slice(pathStart).replace(/\/$/, "");
+  return (
+    origin.replace(origin.startsWith("https:") ? /:443$/ : /:80$/, "") + path
+  );
+}
 
 export async function saveProfile(
   request: Parameters<WorkspaceSlice["updateWorkspaceProfile"]>[0]
@@ -27,7 +53,10 @@ export async function saveProfile(
       const paths = request.updateMask.paths.map((path) =>
         path.replace(/^value\.workspace_profile\./, "")
       );
-      const confirmed = matchesMask(profile, request.payload, paths);
+      const expected = profileFields(request.payload);
+      if (expected.externalUrl)
+        expected.externalUrl = savedExternalUrl(expected.externalUrl);
+      const confirmed = matchesMask(profileFields(profile), expected, paths);
       if (confirmed) {
         await app.fetchServerInfo({ byCaller: true }).catch(() => undefined);
       }

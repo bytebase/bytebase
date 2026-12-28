@@ -7,14 +7,14 @@ import type { SectionHandle } from "./useSettingSection";
 
 const mocks = vi.hoisted(() => {
   const updateWorkspaceProfile = vi.fn();
-  const profile = {
+  const profile: { maximumRoleExpiration?: { seconds: bigint }; maximumRequestExpiration?: { seconds: bigint } } = {
     maximumRoleExpiration: { seconds: 86400n },
     maximumRequestExpiration: { seconds: 86400n },
   };
   return {
     updateWorkspaceProfile,
     state: {
-      getWorkspaceProfile: () => profile,
+      getWorkspaceProfile: vi.fn(() => profile),
       loadWorkspaceProfile: vi.fn(),
       updateWorkspaceProfile,
     },
@@ -50,10 +50,10 @@ vi.mock("@/stores/app", () => ({
 
 describe("SecuritySection", () => {
   test("saves never-expiring roles and requests as 0", async () => {
+    mocks.state.getWorkspaceProfile.mockReset();
     const ref = createRef<SectionHandle>();
-    render(
-      <SecuritySection ref={ref} title="Security" onDirtyChange={vi.fn()} />
-    );
+    const form = () => <SecuritySection ref={ref} title="Security" onDirtyChange={vi.fn()} />;
+    const view = render(form());
 
     const neverExpires = screen.getAllByRole("switch", {
       name: "settings.general.workspace.maximum-expiration.never-expires",
@@ -68,5 +68,17 @@ describe("SecuritySection", () => {
       { payload: { maximumRoleExpiration: { seconds: 0n } } },
       { payload: { maximumRequestExpiration: { seconds: 0n } } },
     ]);
+
+    // The disabled day inputs retain their previous values when the server clears both limits.
+    mocks.state.getWorkspaceProfile.mockReturnValue({});
+    view.rerender(form());
+    expect(ref.current?.isDirty()).toBe(false);
+    fireEvent.click(neverExpires[0]);
+    expect(ref.current?.isDirty()).toBe(true);
+    await act(async () => ref.current?.update());
+    expect(mocks.updateWorkspaceProfile).toHaveBeenCalledTimes(3);
+    expect(mocks.updateWorkspaceProfile).toHaveBeenLastCalledWith(expect.objectContaining({
+      payload: { maximumRoleExpiration: expect.objectContaining({ seconds: 86400n }) },
+    }));
   });
 });

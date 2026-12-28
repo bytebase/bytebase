@@ -79,7 +79,7 @@ export const GeneralSection = forwardRef<SectionHandle, GeneralSectionProps>(
       () =>
         externalUrlFromFlag
           ? externalUrl
-          : (useAppStore.getState().getWorkspaceProfile().externalUrl ??
+          : (useAppStore.getState().workspaceProfile?.externalUrl ??
             externalUrl),
       [externalUrlFromFlag, externalUrl]
     );

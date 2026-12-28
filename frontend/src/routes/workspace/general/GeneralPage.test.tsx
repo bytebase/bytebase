@@ -10,6 +10,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
+  workspaceProfile: {} as object | undefined,
+  workspaceProfileRequest: undefined as Promise<unknown> | undefined,
+  loadWorkspaceProfile: vi.fn(),
   ha: false,
   isSaaSMode: false,
   dirty: new Set<string>(),
@@ -52,7 +55,10 @@ vi.mock("@/stores", () => ({
 }));
 
 vi.mock("@/stores/app", () => ({
-  useAppStore: { getState: () => ({ subscription: { ha: mocks.ha } }) },
+  useAppStore: Object.assign(
+    (select: (state: typeof mocks) => unknown) => select(mocks),
+    { getState: () => ({ ...mocks, subscription: { ha: mocks.ha } }) }
+  ),
 }));
 
 vi.mock("@/utils", () => ({
@@ -149,6 +155,8 @@ const save = async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.workspaceProfile = {};
+  mocks.workspaceProfileRequest = undefined;
   mocks.savedField="";
   mocks.dirty.clear();
   mocks.pending.clear();
@@ -159,6 +167,26 @@ beforeEach(async () => {
 });
 
 describe("GeneralPage", () => {
+  test("does not initialize drafts from an unloaded profile and lets the user retry", () => {
+    mocks.workspaceProfile = undefined;
+    const view = render(<GeneralPage />);
+    expect(view.queryByLabelText("general")).toBeNull();
+    expect(view.queryByLabelText("account")).toBeNull();
+    const retry = view.getByRole("button", { name: "common.retry" });
+    fireEvent.click(retry);
+    expect(mocks.loadWorkspaceProfile).toHaveBeenCalledExactlyOnceWith(false, { byCaller: true });
+    mocks.workspaceProfileRequest = Promise.resolve();
+    view.rerender(<GeneralPage />);
+    expect(retry).toBeDisabled();
+    mocks.workspaceProfileRequest = undefined;
+    mocks.workspaceProfile = { externalUrl: "" };
+    view.rerender(<GeneralPage />);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByLabelText("general")).toBeVisible();
+    expect(view.queryByText("common.update")).toBeNull();
+    expect(mocks.attempts).not.toHaveBeenCalled();
+    view.unmount();
+  });
   test("validates every section before saving, including errors below a valid edit", () => {
     for (const name of ["general", "branding", "ai"]) mocks.dirty.add(name);
     mocks.invalid.add("branding");

@@ -4256,6 +4256,7 @@
           "participate": "Tham gia chương trình cải thiện",
           "self": "Cải thiện Sản phẩm"
         },
+        "profile-load-failed": "Không thể tải cài đặt không gian làm việc.",
         "query-data-policy": {
           "seconds": "Giây",
           "timeout": {

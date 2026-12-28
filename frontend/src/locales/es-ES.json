@@ -4256,6 +4256,7 @@
           "participate": "Participar en el programa de mejora",
           "self": "Mejora del Producto"
         },
+        "profile-load-failed": "No se pudo cargar la configuración del espacio de trabajo.",
         "query-data-policy": {
           "seconds": "Segundos",
           "timeout": {

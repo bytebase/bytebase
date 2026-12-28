@@ -6,7 +6,7 @@ import {
   SettingsSaveFooter,
   useSettingsValidation,
 } from "@/components/SettingsSaveFooter";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import { useServerState } from "@/hooks/useAppState";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
@@ -41,6 +41,39 @@ interface SaveFeedback {
 }
 
 export function GeneralPage() {
+  const { t } = useTranslation();
+  const ready = useAppStore((s) => !!s.workspaceProfile);
+  const loading = useAppStore((s) => !!s.workspaceProfileRequest);
+
+  // Sections capture initial values on mount. An unloaded profile must not
+  // seed drafts with defaults that could overwrite unrelated settings.
+  if (ready) return <GeneralSettingsForm />;
+  return (
+    <WorkspacePageLayout>
+      <Alert
+        variant="error"
+        description={t("settings.general.workspace.profile-load-failed")}
+        actions={
+          <AlertActions>
+            <AlertRetryButton
+              disabled={loading}
+              aria-busy={loading}
+              onClick={() =>
+                void useAppStore
+                  .getState()
+                  .loadWorkspaceProfile(false, { byCaller: true })
+              }
+            >
+              {t("common.retry")}
+            </AlertRetryButton>
+          </AlertActions>
+        }
+      />
+    </WorkspacePageLayout>
+  );
+}
+
+function GeneralSettingsForm() {
   const { t } = useTranslation();
   const { isSaaSMode } = useServerState();
   const canEditProfile = hasWorkspacePermissionV2(

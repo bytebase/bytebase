@@ -4256,6 +4256,7 @@
           "participate": "改善プログラムに参加",
           "self": "製品改善"
         },
+        "profile-load-failed": "ワークスペースの設定を読み込めませんでした。",
         "query-data-policy": {
           "seconds": "秒",
           "timeout": {

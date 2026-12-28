@@ -70,6 +70,10 @@ const getExpirationState = (
   return { inputValue, neverExpire };
 };
 
+// Keep the previous day count for toggling back, but ignore it while unlimited.
+const effectiveExpiration = (expiration: ExpirationState) =>
+  expiration.neverExpire ? getExpirationState(undefined) : expiration;
+
 const getExpirationDuration = (expiration: ExpirationState) => {
   const seconds = expiration.neverExpire
     ? 0
@@ -132,6 +136,10 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
       const current = {
         ...state,
         domains: validDomains,
+        maximumRoleExpiration: effectiveExpiration(state.maximumRoleExpiration),
+        maximumRequestExpiration: effectiveExpiration(
+          state.maximumRequestExpiration
+        ),
       };
       return !isEqual(current, init);
     }, [state, validDomains, getInitialState, domainInput]);
@@ -158,7 +166,12 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
         }
 
         // Maximum role expiration
-        if (!isEqual(state.maximumRoleExpiration, init.maximumRoleExpiration)) {
+        if (
+          !isEqual(
+            effectiveExpiration(state.maximumRoleExpiration),
+            init.maximumRoleExpiration
+          )
+        ) {
           await saveProfile({
             report: { byCaller: true },
             payload: {
@@ -178,7 +191,7 @@ export const SecuritySection = forwardRef<SectionHandle, SecuritySectionProps>(
         // Maximum request expiration
         if (
           !isEqual(
-            state.maximumRequestExpiration,
+            effectiveExpiration(state.maximumRequestExpiration),
             init.maximumRequestExpiration
           )
         ) {

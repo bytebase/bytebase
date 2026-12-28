@@ -1,11 +1,13 @@
 import {Code,ConnectError} from "@connectrpc/connect";
 import {act,fireEvent,render,screen} from "@testing-library/react";
 import {createRef,type ReactNode} from "react";
-import {expect,test,vi} from "vitest";
+import {beforeEach,expect,test,vi} from "vitest";
 import {DatabaseChangeMode} from "@/types/proto-es/v1/setting_service_pb";
 import {GeneralSection} from "./GeneralSection";
 import {FieldError,type SectionHandle} from "./useSettingSection";
 
+const store = vi.hoisted(() => ({workspaceProfile: undefined as {externalUrl: string} | undefined}));
+beforeEach(() => { store.workspaceProfile = undefined; });
 const update=vi.hoisted(()=>vi.fn());
 vi.mock("@/components/PermissionGuard",()=>({
   PermissionGuard:({children}:{children:ReactNode})=>children,
@@ -16,16 +18,30 @@ vi.mock("@/components/SQLEditorButton",()=>({SQLEditorButton:()=>null}));
 vi.mock("@/lib/productIntro",()=>({EXTERNAL_URL_PRODUCT_INTRO:"external-url",useProductIntro:()=>{}}));
 vi.mock("@/hooks/useAppState",()=>({useServerState:()=>({externalUrl:"https://example.com"})}));
 vi.mock("@/stores/app",()=>({useAppStore:{getState:()=>({
-  getWorkspaceProfile:()=>({databaseChangeMode:DatabaseChangeMode.PIPELINE}),
+  workspaceProfile: store.workspaceProfile,
+  getWorkspaceProfile:()=>({databaseChangeMode:DatabaseChangeMode.PIPELINE, externalUrl: ""}),
   updateWorkspaceProfile:update
 })}}));
-const setup=()=>{
+const setup=(expectedUrl = "https://example.com")=>{
   const ref=createRef<SectionHandle>();
   render(<GeneralSection title="General" onDirtyChange={vi.fn()} ref={ref}/>);
-  const input=screen.getByDisplayValue("https://example.com");
+  const input=screen.getByDisplayValue(expectedUrl);
   const fill=(value:string)=>fireEvent.change(input,{target:{value}});
   return {input,ref,fill};
 };
+test("uses the server URL only until the stored profile is available", async () => {
+  const {input, ref} = setup();
+  store.workspaceProfile = {externalUrl: "https://example.com"};
+  expect(input).toHaveValue("https://example.com");
+  expect(ref.current?.isDirty()).toBe(false);
+  await ref.current!.update();
+  expect(update).not.toHaveBeenCalled();
+});
+test("a deliberately cleared URL takes precedence over stale server info", () => {
+  store.workspaceProfile = {externalUrl: ""};
+  const {input} = setup("");
+  expect(input).toHaveValue("");
+});
 test.each(["console.example.com","https://user:password@example.com","https://example.com?query","https://example.com#fragment","https:///missing"])("validates %s on blur without sending a request",async value=>{
   const {input,ref,fill}=setup();
   fill(value);
