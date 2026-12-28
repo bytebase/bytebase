@@ -20,7 +20,7 @@ import {
   celTimestampString,
 } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, IssueSlice } from "./types";
-import { callOptions } from "./utils";
+import { listCallOptions } from "./utils";
 
 // Resource names are `projects/{project}/issues/{issue}` — yank the project
 // resource out of the head.
@@ -99,7 +99,7 @@ export const createIssueSlice: AppSliceCreator<IssueSlice> = (_set, get) => ({
         pageToken,
         orderBy: find.orderBy,
       }),
-      callOptions(report)
+      listCallOptions(report)
     );
     const issues = resp.issues;
     await get().batchFetchProjects(

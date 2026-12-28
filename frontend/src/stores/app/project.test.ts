@@ -3,6 +3,11 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { silentContextKey } from "@/api/context-key";
+import {
+  clearPagedDataCache,
+  readPagedDataCache,
+  writePagedDataCache,
+} from "@/hooks/pagedDataCache";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
   ProjectSchema,
@@ -29,6 +34,9 @@ describe("getListProjectFilter", () => {
 
 const mocks = vi.hoisted(() => ({
   getProject: vi.fn(),
+  deleteProject: vi.fn(),
+  undeleteProject: vi.fn(),
+  batchDeleteProjects: vi.fn(),
   listProjects: vi.fn(),
   searchProjects: vi.fn(),
   hasWorkspacePermissionV2: vi.fn(() => false),
@@ -37,6 +45,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api", () => ({
   projectServiceClientConnect: {
     getProject: mocks.getProject,
+    deleteProject: mocks.deleteProject,
+    undeleteProject: mocks.undeleteProject,
+    batchDeleteProjects: mocks.batchDeleteProjects,
     listProjects: mocks.listProjects,
     searchProjects: mocks.searchProjects,
   },
@@ -64,6 +75,40 @@ const createStore = () => {
 
 const project = (id: string) =>
   create(ProjectSchema, { name: `projects/${id}` });
+
+describe("project lifecycle", () => {
+  const parent = project("app");
+  const mutate = {
+    archive: () => createStore().archiveProject(parent),
+    restore: () => createStore().restoreProject(parent),
+    purge: () => createStore().deleteProject(parent.name),
+    batchArchive: () => createStore().batchDeleteProjects([parent.name]),
+    batchPurge: () => createStore().batchPurgeProjects([parent.name]),
+  };
+
+  test.each(Object.entries(mutate))(
+    "%s invalidates project and instance snapshots after success",
+    async (_, change) => {
+      mocks.undeleteProject.mockResolvedValue(parent);
+      const snapshot = {
+        dataList: [parent],
+        hasMore: false,
+        nextPageToken: "",
+      };
+      try {
+        for (const scope of ["projects", "instances", "plans"]) {
+          writePagedDataCache(scope, snapshot, scope);
+        }
+        await change();
+        expect(readPagedDataCache("projects")).toBeUndefined();
+        expect(readPagedDataCache("instances")).toBeUndefined();
+        expect(readPagedDataCache("plans")).toEqual(snapshot);
+      } finally {
+        clearPagedDataCache();
+      }
+    }
+  );
+});
 
 describe("fetchProjectList", () => {
   beforeEach(() => {

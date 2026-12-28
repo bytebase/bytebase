@@ -106,6 +106,7 @@ export function MyIssuesPage() {
     sessionKey: "bb.issue-table.my-issues",
     loadMoreErrorMessage: t("list.issues-append-failed"),
     cacheKey: viewCacheKey,
+    cacheScope: "my-issues",
     cacheRestoreToken: listScrollRestorationKey,
     fetchList: fetchIssueList,
   });

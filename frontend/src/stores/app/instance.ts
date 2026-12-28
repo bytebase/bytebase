@@ -44,6 +44,7 @@ import {
   activationChangedInWorkspace,
   callOptions,
   getLabelFilter,
+  listCallOptions,
   toError,
 } from "./utils";
 
@@ -403,7 +404,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           filter: getListInstanceFilter(params.filter ?? {}),
           showDeleted: params.filter?.state !== State.ACTIVE,
         }),
-        callOptions(params.report) ?? {
+        listCallOptions(params.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             params.silent

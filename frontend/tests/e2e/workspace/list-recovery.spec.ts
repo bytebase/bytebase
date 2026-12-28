@@ -237,6 +237,29 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const resource of ["issues", "instances"]) {
+  for (const scope of ["workspace", "project"]) {
+    test(`${scope} ${resource} keeps the filtered list route on permission denial`, async ({ page }) => {
+      const { baseURL, project } = loadTestEnv();
+      const path = scope === "project" ? `/${project}` : "";
+      const url = `${baseURL}${path}/${resource}?q=filtered`;
+      const rpc = resource === "issues" ? "IssueService/SearchIssues" : "InstanceService/ListInstances";
+      await page.route(`**/bytebase.v1.${rpc}*`, (route) =>
+        route.fulfill({
+          status: 403,
+          json: { code: "permission_denied", message: "Denied" },
+        })
+      );
+      await page.goto(url);
+      const main = page.locator("#bb-layout-main");
+      await expect(main.getByRole("alert")).toContainText("Access denied");
+      await expect(page).toHaveURL(url);
+      await expect(main.getByRole("button", { name: "Retry" })).toHaveCount(0);
+      await expect(page.getByRole("alertdialog", { includeHidden: true })).toHaveCount(0);
+    });
+  }
+}
+
 test("Projects clears unavailable targets and does not offer Retry after access is denied", async ({
   page,
 }) => {
