@@ -136,7 +136,7 @@ export function SaveSheetModal() {
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="w-[32rem] max-w-[calc(100vw-8rem)] 2xl:max-w-[calc(100vw-8rem)] p-4">
+      <DialogContent className="max-w-lg p-4">
         <DialogTitle>{t("sql-editor.save-sheet")}</DialogTitle>
         <div className="flex flex-col gap-y-4">
           <FormFieldGroup density="compact">
@@ -151,7 +151,7 @@ export function SaveSheetModal() {
             </FormField>
             <FolderForm folder={folder} onFolderChange={setFolder} />
           </FormFieldGroup>
-          <div className="flex justify-end gap-x-2 mt-4">
+          <div className="flex flex-wrap justify-end gap-2 mt-4">
             <Button appearance="outline" onClick={close}>
               {t("common.close")}
             </Button>

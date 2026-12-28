@@ -397,7 +397,7 @@ function JSONStringView({ jsonString }: { jsonString: string }) {
         <p className="line-clamp-2">
           <code className="text-sm break-all">{jsonString}</code>
         </p>
-        <div className="hidden h-6 shrink-0 group-hover:block">
+        <div className="h-6 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 any-pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100">
           <Button
             type="button"
             appearance="outline"
@@ -414,8 +414,8 @@ function JSONStringView({ jsonString }: { jsonString: string }) {
           open
           onOpenChange={(nextOpen) => !nextOpen && setShowModal(false)}
         >
-          <DialogContent className="flex h-[calc(100vh-12rem)] w-[calc(100vw-12rem)] max-w-none flex-col p-0">
-            <div className="flex items-center justify-between px-4 py-3 border-b">
+          <DialogContent className="flex h-[max(20rem,calc(100dvh-12rem))] max-w-[max(48rem,calc(100vw-12rem))] flex-col p-0">
+            <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3 border-b">
               <DialogTitle>{t("common.view-details")}</DialogTitle>
               <Button
                 appearance="secondary"
@@ -426,7 +426,7 @@ function JSONStringView({ jsonString }: { jsonString: string }) {
                 <X className="size-4" />
               </Button>
             </div>
-            <div className="flex-1 overflow-auto p-4">
+            <div className="min-h-0 flex-1 overflow-auto p-4">
               <pre className="text-compact font-mono whitespace-pre-wrap break-all">
                 {formatted}
               </pre>

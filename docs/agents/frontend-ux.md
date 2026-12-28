@@ -892,6 +892,17 @@ surface from task complexity, user context, and expected navigation.
 
 - **Dialog sizing contract** — `DialogContent` and `AlertDialogContent` are padded (`p-6`) by default; don't add inner padding wrappers, and override with `p-*` on the content element when needed. `DialogContent` defaults to a wide content size (`max-w-[max(48rem,55vw)]`); pass `max-w-*` (and `w-*` if needed) for smaller dialogs. Keep component defaults free of responsive variants like `2xl:max-w-*` — tailwind-merge can't replace them with a caller's unprefixed utility, so they silently win on wide screens.
 
+- Keep the shared viewport width and set a maximum width on ordinary dialogs,
+  including Agent dialogs. Wide inspectors can reserve more space at desktop
+  sizes. Let long values wrap or scroll inside the inspector, not the page.
+- Reserve space for row actions. Reveal them on keyboard focus as well as
+  hover, and keep them visible on touch screens. Use a named button for each
+  action. A positioning anchor is not a focus destination.
+- Escape dismisses the innermost picker or menu first. Return focus to its
+  visible trigger or, if the row disappeared, a surviving row or the list.
+  An editable picker keeps focus in its input while typing and on Escape.
+  Tab and outside clicks should reach their intended destinations.
+
 ## Form Workflows
 
 ### Shared Form Anatomy

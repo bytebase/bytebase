@@ -129,6 +129,16 @@ export function FolderForm({
           autoComplete="off"
           onFocus={() => setShowPopover(true)}
           onClick={() => setShowPopover(true)}
+          onKeyDown={(event) => {
+            if (!showPopover || event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setShowPopover(false);
+            } else if (event.key === "Tab") {
+              setShowPopover(false);
+            }
+          }}
           onChange={(e) => handleInput(e.target.value)}
         />
         <Popover open={showPopover} onOpenChange={setShowPopover}>
