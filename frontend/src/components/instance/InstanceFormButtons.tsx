@@ -1,7 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { cloneDeep, isEqual } from "lodash-es";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { createBehaviorMetric } from "@/app/analytics/behavior";
 import { behaviorAnalytics } from "@/app/analytics/provider";
@@ -17,7 +18,10 @@ import {
 } from "@/lib/productIntro";
 import { cn } from "@/lib/utils";
 import { AgentHelpButton } from "@/modules/agent/components/AgentHelpButton";
-import { buildInstanceConnectionHelpPrompt } from "@/modules/agent/logic/instanceConnectionHelp";
+import {
+  buildInstanceConnectionHelpPrompt,
+  sanitizeFailureMessage,
+} from "@/modules/agent/logic/instanceConnectionHelp";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
 import type {
@@ -34,7 +38,7 @@ import {
   engineNameV1,
   extractInstanceResourceName,
 } from "@/utils";
-import { capacityFromError } from "@/utils/capacity";
+import { capacityFromError, capacityMessage } from "@/utils/capacity";
 import { extractGrpcErrorMessage } from "@/utils/connect";
 import { Button } from "../ui/button";
 import {
@@ -60,6 +64,8 @@ import {
 import { useInstanceFormContext } from "./InstanceFormContext";
 
 interface InstanceFormButtonsProps {
+  onInvalid?: (fields: ReadonlySet<string>) => void;
+  feedbackContainer?: HTMLDivElement | null;
   allowCancel?: boolean;
   onCreated?: (instance: Instance) => void;
   onUpdated?: (instance: Instance) => void;
@@ -75,6 +81,7 @@ type ConnectionFailureDialogState = {
 };
 
 type InstanceCreationFailure = {
+  title?: string;
   message: string;
   failureCode?: string;
 };
@@ -98,6 +105,8 @@ const getSafeConnectFailureCode = (error: unknown) => {
 };
 
 export function InstanceFormButtons({
+  feedbackContainer,
+  onInvalid,
   allowCancel = true,
   onCreated,
   onUpdated,
@@ -161,6 +170,52 @@ export function InstanceFormButtons({
   const [createFailure, setCreateFailure] = useState<
     InstanceCreationFailure | undefined
   >();
+  const [connected, setConnected] = useState(false);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const connectionRevision = useRef(0);
+  const createRevision = useRef(0);
+
+  // A response belongs to the draft that was tested, even if the user
+  // switches back to the original values before the request finishes.
+  useLayoutEffect(() => {
+    setTestConnectionFailure(undefined);
+    setConnected(false);
+    return () => {
+      connectionRevision.current++;
+    };
+  }, [
+    editingDataSource,
+    basicInfo.engine,
+    basicInfo.vendor,
+    basicInfo.activation,
+    parent,
+    hasInvalidSecretInputs,
+  ]);
+  useLayoutEffect(() => {
+    if (!isCreating) return;
+    setCreateFailure(undefined);
+    setConnectionFailureDialogState((current) =>
+      current.open ? { ...current, open: false } : current
+    );
+    return () => {
+      createRevision.current++;
+      connectionFailureResolver.current?.(false);
+      connectionFailureResolver.current = undefined;
+    };
+  }, [
+    isCreating,
+    basicInfo,
+    adminDataSource,
+    labelKVList,
+    allowCreate,
+    parent,
+    hasInvalidSecretInputs,
+  ]);
+  useLayoutEffect(() => {
+    if (connected || testConnectionFailure || createFailure) {
+      feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [connected, testConnectionFailure, createFailure]);
 
   const askAgentAboutFailure = (
     stage: "connection test" | "instance creation",
@@ -304,12 +359,34 @@ export function InstanceFormButtons({
     try {
       createdInstance = await useAppStore
         .getState()
-        .createInstance(payload, false, parent ? { parent } : undefined);
+        .createInstance(payload, false, { parent, report: { byCaller: true } });
     } catch (error) {
-      // The quota notification already explains recovery without exposing connection details.
-      if (capacityFromError(error)) return;
+      const field = context.resourceIdFieldRef.current;
+      if (
+        error instanceof ConnectError &&
+        error.code === Code.AlreadyExists &&
+        field &&
+        field.resourceId === extractInstanceResourceName(payload.name)
+      ) {
+        field.addValidationError(
+          t("resource-id.validation.duplicated", {
+            resource: t("common.instance"),
+          }),
+          { focus: true }
+        );
+        return;
+      }
+      const capacity = capacityFromError(error);
+      if (capacity) {
+        const { title, help } = capacityMessage(t, capacity);
+        setCreateFailure({
+          title,
+          message: [t("subscription.usage.exceeded", capacity), help].join(" "),
+        });
+        return;
+      }
       setCreateFailure({
-        message: extractGrpcErrorMessage(error),
+        message: sanitizeFailureMessage(extractGrpcErrorMessage(error)),
         failureCode: getSafeConnectFailureCode(error),
       });
       return;
@@ -349,7 +426,10 @@ export function InstanceFormButtons({
 
   const tryCreate = async () => {
     if (!allowCreate || hasInvalidSecretInputs) return;
+    const revision = createRevision.current;
     setCreateFailure(undefined);
+    setConnected(false);
+    setTestConnectionFailure(undefined);
     behaviorAnalytics.captureMetric(
       createBehaviorMetric("instance create clicked", {
         routeId: router.currentRoute.value.name?.toString(),
@@ -359,16 +439,22 @@ export function InstanceFormButtons({
 
     const editingDS = adminDataSource;
     const testResult = await testConnection(editingDS, true);
+    if (revision !== createRevision.current) return;
     if (testResult.success) {
       await doCreate();
+    } else if (!testResult.isConnectionFailure) {
+      setCreateFailure({
+        title: t("instance.failed-to-connect-instance"),
+        message: sanitizeFailureMessage(testResult.message),
+      });
     } else {
       maybeOpenConnectionOptions(editingDS);
       const confirmed = await confirmContinueWithConnectionFailure(
-        testResult.message,
+        sanitizeFailureMessage(testResult.message),
         testResult.failureCategory
       );
-      if (confirmed) {
-        doCreate();
+      if (confirmed && revision === createRevision.current) {
+        await doCreate();
       }
     }
   };
@@ -572,7 +658,10 @@ export function InstanceFormButtons({
   };
 
   const testConnectionForCurrentEditingDS = async () => {
-    if (!editingDataSource) return;
+    if (!editingDataSource || !allowTestConnection) return;
+    const revision = connectionRevision.current;
+    setCreateFailure(undefined);
+    setConnected(false);
     setTestConnectionFailure(undefined);
     behaviorAnalytics.captureMetric(
       createBehaviorMetric("instance connection test clicked", {
@@ -580,11 +669,13 @@ export function InstanceFormButtons({
       })
     );
 
-    const testResult = await testConnection(editingDataSource, false);
+    const testResult = await testConnection(editingDataSource, isCreating);
+    if (revision !== connectionRevision.current) return;
+    if (isCreating && testResult.success) setConnected(true);
     if (!testResult.success) {
       setTestConnectionFailure({
         open: false,
-        message: testResult.message,
+        message: sanitizeFailureMessage(testResult.message),
         failureCategory: testResult.failureCategory,
       });
       maybeOpenConnectionOptions(editingDataSource);
@@ -592,10 +683,21 @@ export function InstanceFormButtons({
   };
 
   const testConnectionFeedback = testConnectionFailure && (
-    <div className="border-t border-block-border bg-background py-3">
+    <div
+      className={cn(
+        "bg-background py-3",
+        !isCreating && "border-t border-block-border"
+      )}
+    >
       <div className={cn("px-(--page-inset)", contentClassName)}>
         <ConnectionRecovery
           category={testConnectionFailure.failureCategory}
+          compact={isCreating}
+          refused={
+            isCreating &&
+            testConnectionFailure.failureCategory === "network_unreachable" &&
+            /connection refused/i.test(testConnectionFailure.message)
+          }
           className="max-w-3xl"
           evidence={
             <p
@@ -631,7 +733,7 @@ export function InstanceFormButtons({
     <div className={cn("px-(--page-inset) py-3", contentClassName)}>
       <Alert
         variant="error"
-        title={t("instance.create-failed")}
+        title={createFailure.title ?? t("instance.create-failed")}
         description={<span data-agent-sensitive>{createFailure.message}</span>}
         actions={
           onAskAgent ? (
@@ -655,11 +757,6 @@ export function InstanceFormButtons({
       />
     </div>
   );
-
-  const cancel = () => {
-    resetDataSource();
-    onDismiss?.();
-  };
 
   const connectionFailureDialog = (
     <Dialog
@@ -719,11 +816,45 @@ export function InstanceFormButtons({
   );
 
   if (isCreating) {
+    const busy = state.isRequesting || state.isTestingConnection;
+    const reviewFields = (includeTitle: boolean) => {
+      const fields = new Set(
+        Object.keys(context.getDataSourceErrors(adminDataSource))
+      );
+      if (includeTitle && !basicInfo.title.trim()) fields.add("title");
+      onInvalid?.(fields);
+    };
+    const canReviewConnection =
+      !!onInvalid &&
+      !!editingDataSource &&
+      allowEdit &&
+      !hasInvalidSecretInputs;
+    const canReviewCreate =
+      !!onInvalid &&
+      ((!allowTestConnection && canReviewConnection) ||
+        !basicInfo.title.trim());
+    const feedback = (connected ||
+      testConnectionFeedback ||
+      createFailureFeedback) && (
+      <div ref={feedbackRef}>
+        {connected && (
+          <div className={cn("px-(--page-inset) py-3", contentClassName)}>
+            <Alert
+              role="status"
+              title={t("instance.successfully-connected-instance")}
+            />
+          </div>
+        )}
+        {testConnectionFeedback}
+        {createFailureFeedback}
+      </div>
+    );
     return (
       <>
         {connectionFailureDialog}
-        {createFailureFeedback}
-        {testConnectionFeedback}
+        {feedbackContainer
+          ? createPortal(feedback, feedbackContainer)
+          : feedback}
         <StickyActionFooter
           className={className}
           contentClassName={contentClassName}
@@ -733,7 +864,7 @@ export function InstanceFormButtons({
                 <Button
                   appearance="outline"
                   disabled={state.isRequesting || state.isTestingConnection}
-                  onClick={cancel}
+                  onClick={() => onDismiss?.()}
                 >
                   {t("common.cancel")}
                 </Button>
@@ -745,11 +876,14 @@ export function InstanceFormButtons({
               <Button
                 appearance="secondary"
                 disabled={
-                  !allowTestConnection ||
-                  state.isRequesting ||
-                  state.isTestingConnection
+                  busy || (!allowTestConnection && !canReviewConnection)
                 }
-                onClick={testConnectionForCurrentEditingDS}
+                aria-disabled={!allowTestConnection || undefined}
+                onClick={
+                  allowTestConnection
+                    ? testConnectionForCurrentEditingDS
+                    : () => reviewFields(false)
+                }
               >
                 {state.isTestingConnection
                   ? t("instance.testing-connection")
@@ -757,12 +891,12 @@ export function InstanceFormButtons({
               </Button>
               <Button
                 disabled={
-                  !allowCreate ||
+                  busy ||
                   hasInvalidSecretInputs ||
-                  state.isRequesting ||
-                  state.isTestingConnection
+                  (!allowCreate && !canReviewCreate)
                 }
-                onClick={tryCreate}
+                aria-disabled={!allowCreate || undefined}
+                onClick={allowCreate ? tryCreate : () => reviewFields(true)}
               >
                 {state.isRequesting
                   ? parent

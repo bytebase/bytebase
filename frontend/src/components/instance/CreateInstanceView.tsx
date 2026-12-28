@@ -31,6 +31,7 @@ import { ChoiceCard } from "./ChoiceCard";
 import { NeonImportForm, NeonStepIndicator } from "./NeonImportForm";
 import { NeonWarning } from "./NeonWarning";
 import { neonImportCapacity, neonLimitWarning } from "./neon-import";
+import { AttemptedFields } from "./ValidationField";
 
 const MIN_DOCKED_MAIN_WIDTH = 700;
 const DOCKED_INFO_RAIL_WIDTH = 500;
@@ -129,6 +130,8 @@ function CreateInstanceFormInner({
   const [neonBusy, setNeonBusy] = useState(false);
   const [neonDirty, setNeonDirty] = useState(false);
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
+  const [feedbackSlot, setFeedbackSlot] = useState<HTMLDivElement | null>(null);
+  const [attempted, setAttempted] = useState<ReadonlySet<string>>();
   const [actionBarSlot, setActionBarSlot] = useState<HTMLDivElement | null>(
     null
   );
@@ -144,9 +147,27 @@ function CreateInstanceFormInner({
       state.activatedInstanceCount()
     ),
   });
-  // Each wizard step opens at its top, whatever the previous one was scrolled
-  // to, with focus on its heading so the new step is announced.
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setAttempted(undefined);
+  }, [basicInfo.engine, basicInfo.vendor]);
+  useEffect(() => {
+    if (!attempted) return;
+    const fields = scrollRef.current?.querySelectorAll<HTMLElement>(
+      "[data-validation-field][data-invalid]"
+    );
+    const first = Array.from(fields ?? []).find(
+      (field) =>
+        attempted.has(field.dataset.validationField ?? "") &&
+        field.getClientRects().length
+    );
+    first?.scrollIntoView({ block: "center" });
+    const control = first?.querySelector<HTMLElement>(
+      'input:not([disabled], [type="hidden"]), textarea:not([disabled]), button[role="combobox"]:not([disabled])'
+    );
+    control?.focus({ preventScroll: true });
+  }, [attempted]);
+  // Each wizard step opens at its top with focus on its heading.
   const shownStepRef = useRef(neonStep);
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -257,8 +278,13 @@ function CreateInstanceFormInner({
     setActiveInfoSection(section);
   }, []);
 
+  const sampleActionDisabled =
+    isPreparingSampleProjectInstance ||
+    neonBusy ||
+    state.isRequesting ||
+    state.isTestingConnection;
   const handlePrepareSampleProjectInstance = useCallback(async () => {
-    if (!parent || isPreparingSampleProjectInstance || state.isRequesting) {
+    if (!parent || sampleActionDisabled) {
       return;
     }
     behaviorAnalytics.captureMetric(
@@ -282,12 +308,11 @@ function CreateInstanceFormInner({
       setState((prev) => ({ ...prev, isRequesting: false }));
     }
   }, [
-    isPreparingSampleProjectInstance,
     onCreated,
     parent,
     prepareSampleProjectInstance,
+    sampleActionDisabled,
     setState,
-    state.isRequesting,
     t,
   ]);
 
@@ -322,11 +347,7 @@ function CreateInstanceFormInner({
                       appearance="outline"
                       size="sm"
                       className="h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere"
-                      disabled={
-                        isPreparingSampleProjectInstance ||
-                        neonBusy ||
-                        state.isRequesting
-                      }
+                      disabled={sampleActionDisabled}
                       onClick={handlePrepareSampleProjectInstance}
                     >
                       {isPreparingSampleProjectInstance
@@ -389,11 +410,13 @@ function CreateInstanceFormInner({
               )}
             </div>
             <div hidden={showNeonImport}>
-              <InstanceFormBody
-                hideEngine
-                onOpenInfoPanel={handleOpenInfoPanel}
-                onAskAgent={() => handleAskAgent()}
-              />
+              <AttemptedFields.Provider value={attempted}>
+                <InstanceFormBody
+                  hideEngine
+                  onOpenInfoPanel={handleOpenInfoPanel}
+                  onAskAgent={() => handleAskAgent()}
+                />
+              </AttemptedFields.Provider>
             </div>
             {(isNeon || neonVisited) && (
               <div hidden={!showNeonImport}>
@@ -411,6 +434,7 @@ function CreateInstanceFormInner({
               </div>
             )}
           </ResponsiveFormLayout>
+          <div ref={setFeedbackSlot} />
         </div>
 
         <div ref={actionsRef} className="max-w-full shrink-0">
@@ -421,6 +445,8 @@ function CreateInstanceFormInner({
           <div ref={setFooterSlot} />
           {!showNeonImport && (
             <InstanceFormButtons
+              feedbackContainer={feedbackSlot}
+              onInvalid={setAttempted}
               contentClassName="mx-auto w-full max-w-5xl"
               onCreated={onCreated}
               onAskAgent={handleAskAgent}

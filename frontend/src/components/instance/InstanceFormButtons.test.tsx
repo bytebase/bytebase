@@ -224,6 +224,7 @@ beforeEach(() => {
     isCreating: true,
     allowEdit: true,
     allowCreate: true,
+    resourceIdFieldRef: { current: null },
     basicInfo: create(InstanceSchema, {
       title: "Production",
       engine: Engine.POSTGRES,
@@ -265,6 +266,159 @@ beforeEach(() => {
 });
 
 describe("InstanceFormButtons", () => {
+  test.each([
+    ["auth_failed", "instance.connection-recovery.auth.title"],
+    ["unknown", "instance.connection-recovery.unknown.title"],
+  ])("shows one expandable, redacted %s result in the form until the connection changes", async (failureCategory, title) => {
+    const testConnection = vi.fn().mockResolvedValue({
+      success: false,
+      failureCategory,
+      message: "driver error 123; password=hidden-value",
+    });
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const feedback = document.createElement("div");
+    const root = createRoot(container);
+    const render = () => root.render(<InstanceFormButtons feedbackContainer={feedback} />);
+    try {
+      await act(async () => render());
+      await act(async () => within(container).getByText("instance.test-connection").click());
+      expect(testConnection).toHaveBeenCalledExactlyOnceWith(mocks.context.editingDataSource, true);
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+      expect(mocks.pushNotification).not.toHaveBeenCalled();
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      const alert = within(feedback).getByRole("alert");
+      expect(alert).toHaveTextContent(title);
+      expect(alert.querySelector("details")).not.toHaveAttribute("open");
+      expect(alert.querySelector("details")).toHaveTextContent("driver error 123");
+      expect(alert).not.toHaveTextContent("hidden-value");
+      mocks.context = { ...mocks.context, editingDataSource: { useSsl: true } };
+      await act(async () => render());
+      expect(feedback).toBeEmptyDOMElement();
+      expect(testConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test.each([
+    ["instance.test-connection", true],
+    ["instance.test-connection", false],
+    ["common.create", true],
+    ["common.create", false],
+  ] as const)("ignores a late %s response (success: %s) after edits", async (action, success) => {
+    let finish!: () => void;
+    const testConnection = vi.fn(() => new Promise(resolve => {
+      finish = () => resolve({ success, failureCategory: "auth_failed", message: "old result" });
+    }));
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => within(container).getByText(action).click());
+      const next = { host: "other.example.com" };
+      mocks.context = { ...mocks.context, editingDataSource: next, adminDataSource: next };
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => finish());
+      expect(testConnection).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[role="alert"], [role="status"], [data-testid="dialog-content"]')).toBeNull();
+      expect(mocks.pushNotification).not.toHaveBeenCalled();
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test.each(["pending", "completed"])("invalidates a %s connection check when activation changes", async (phase) => {
+    let finish!: () => void;
+    const testConnection = vi.fn(() => new Promise(resolve => {
+      finish = () => resolve({ success: true, message: "" });
+    }));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const render = (activation: boolean, title = "Production") => {
+      const basicInfo = create(InstanceSchema, { engine: Engine.POSTGRES, title, activation });
+      mocks.context = { ...mocks.context, basicInfo, testConnection };
+      root.render(<InstanceFormButtons />);
+    };
+    try {
+      await act(async () => render(true));
+      await act(async () => within(container).getByText("instance.test-connection").click());
+      if (phase === "completed") {
+        await act(async () => finish());
+        await act(async () => render(true, "Renamed"));
+        expect(within(container).getByRole("status")).toHaveTextContent("instance.successfully-connected-instance");
+      }
+      await act(async () => render(false, "Renamed"));
+      if (phase === "pending") await act(async () => finish());
+      expect(within(container).queryByRole("status")).toBeNull();
+      expect(testConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("does not offer a write when Bytebase denies the validation request", async () => {
+    const testConnection = vi.fn().mockResolvedValue({
+      success: false, isConnectionFailure: false, message: "permission denied",
+      failureCategory: "unknown",
+    });
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => within(container).getByText("common.create").click());
+      expect(within(container).getByRole("alert")).toHaveTextContent("permission denied");
+      expect(within(container).queryByText("common.continue-anyway")).toBeNull();
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("shows a rejected instance ID only at the resource ID field", async () => {
+    const field = {resourceId: "example", addValidationError: vi.fn()};
+    mocks.context = {...mocks.context, basicInfo: create(InstanceSchema, {name:"instances/example", title:"Example",engine:Engine.POSTGRES}), resourceIdFieldRef:{current:field}};
+    mocks.createInstance.mockRejectedValue(new ConnectError("ID already exists", Code.AlreadyExists));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      await act(async () => within(container).getByText("common.create").click());
+      expect(field.addValidationError).toHaveBeenCalledExactlyOnceWith("resource-id.validation.duplicated", {focus:true});
+      expect(within(container).queryByRole("alert")).toBeNull();
+      expect(mocks.createInstance).toHaveBeenCalledExactlyOnceWith(expect.anything(),false,{report:{byCaller:true}});
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  test("only explicit confirmation proceeds past a failed preflight", async () => {
+    const testConnection = vi.fn().mockResolvedValue({
+      isConnectionFailure: true,
+      success: false, failureCategory: "unknown", message: "failure",
+    });
+    mocks.context = { ...mocks.context, testConnection };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<InstanceFormButtons />));
+      const start = () => within(container).getByText("common.create").click();
+      await act(async () => start());
+      const dialog = () => within(within(container).getByTestId("dialog-content"));
+      await act(async () => dialog().getByText("common.cancel").click());
+      expect(mocks.createInstance).not.toHaveBeenCalled();
+      await act(async () => start());
+      await act(async () => dialog().getByText("common.continue-anyway").click());
+      expect(testConnection).toHaveBeenCalledTimes(2);
+      expect(mocks.createInstance).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   test("does not require the external-secret feature for an inactive IAM draft", async () => {
     mocks.hasFeature.mockReturnValue(false);
     const dataSource = create(DataSourceSchema, {
@@ -460,6 +614,7 @@ describe("InstanceFormButtons", () => {
       false,
       {
         parent: "projects/demo",
+        report: { byCaller: true },
       }
     );
     expect(mocks.fetchDatabases).not.toHaveBeenCalled();
@@ -574,7 +729,7 @@ describe("InstanceFormButtons", () => {
         syncDatabases: create(SyncDatabasesSchema, { databases: [] }),
       }),
       false,
-      undefined
+      { report: { byCaller: true } }
     );
 
     await act(async () => {
@@ -767,6 +922,7 @@ describe("InstanceFormButtons", () => {
     context.testConnection.mockResolvedValue({
       success: false,
       message: "dial tcp 10.0.0.5:5432: i/o timeout",
+      isConnectionFailure: true,
       failureCategory: "ssl_tls_failed",
     });
 
@@ -810,6 +966,7 @@ describe("InstanceFormButtons", () => {
     context.testConnection.mockResolvedValue({
       success: false,
       message: "permission denied",
+      isConnectionFailure: true,
       failureCategory: "permission_denied",
     });
 
@@ -865,6 +1022,7 @@ describe("InstanceFormButtons", () => {
     context.testConnection.mockResolvedValue({
       success: false,
       message: "database authentication failed",
+      isConnectionFailure: true,
       failureCategory: "auth_failed",
     });
 

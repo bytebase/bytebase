@@ -66,19 +66,6 @@ async function gotoNewPostgresInstance(): Promise<void> {
   await expect(hostname()).toHaveValue("");
 }
 
-// The connection-test result arrives as a toast that stays until dismissed and
-// sits over the footer's actions; the user closes it before the next click, so
-// the journeys do too. Every toast's × is labelled "Close"
-// (components/ui/toast.tsx); the visible card is aria-hidden behind its live
-// region, hence includeHidden.
-async function closeToasts(): Promise<void> {
-  const closes = page.getByRole("button", { name: "Close", exact: true, includeHidden: true });
-  for (let attempt = 0; attempt < 5 && (await closes.count()) > 0; attempt++) {
-    await closes.first().click({ timeout: 2_000 }).catch(() => {});
-    await expect(closes).toHaveCount(0, { timeout: 2_000 }).catch(() => {});
-  }
-}
-
 test.describe("An empty hostname is refused before anything is sent (I1)", () => {
   test("the required error shows on blur and both actions stay disabled", async () => {
     await gotoNewPostgresInstance();
@@ -94,28 +81,98 @@ test.describe("An empty hostname is refused before anything is sent (I1)", () =>
   });
 });
 
-test.describe("Test Connection explains an unreachable host; dismissing the error gives the retry back (I2)", () => {
-  test("the network recovery card renders with the engine's error, and the retry works once the error is closed", async () => {
+test("connection validation is independent of the instance name and ID", async () => {
+  await gotoNewPostgresInstance();
+  await page.getByRole("textbox", { name: "Instance Name *" }).fill("");
+  await hostname().fill(sample.host);
+  await port().fill(sample.port);
+  await username().fill(sample.username);
+  await expect(create()).toBeDisabled();
+  await testConnection().press("Enter");
+  await expect(page.getByText(INSTANCE["successfully-connected-instance"])).toBeVisible({ timeout: 20_000 });
+  await expect(create()).toBeDisabled();
+  await expect(page).toHaveURL(/\/instances\/new$/);
+});
+
+test("Hive restores the Kerberos draft and focuses its missing keytab", async () => {
+  await page.goto(`${env.baseURL}/instances/new`);
+  await page.getByRole("radiogroup", { name: "Engine", exact: true }).getByText("Hive", {exact:true}).click();
+  await hostname().fill("hive.example.com");
+  const authentication = page.getByRole("combobox", { name: INSTANCE.authentication });
+  await authentication.click();
+  await page.getByRole("option", { name: INSTANCE.kerberos, exact: true }).click();
+  const primary = page.getByPlaceholder(INSTANCE["kerberos-primary-placeholder"],{exact:true});
+  const realm = page.getByPlaceholder(INSTANCE["kerberos-realm-placeholder"],{exact:true});
+  const kdc = page.getByPlaceholder(INSTANCE["kerberos-kdc-host-placeholder"]);
+  await primary.fill("reader");
+  await realm.fill("EXAMPLE.COM");
+  await kdc.fill("kdc.example.com");
+  await testConnection().press("Enter");
+  const upload = page.getByLabel(INSTANCE["keytab-file"], { exact: true });
+  await expect(upload).toBeFocused();
+  await expect(upload).toHaveAttribute("aria-invalid", "true");
+  await upload.setInputFiles({ name:"test.keytab", mimeType:"application/octet-stream", buffer:Buffer.from("sample") });
+  await expect(testConnection()).toBeEnabled();
+  await authentication.click();
+  await page.getByRole("option", { name: COMMON.password, exact: true }).click();
+  await expect(upload).toHaveCount(0);
+  await authentication.click();
+  await page.getByRole("option", { name: INSTANCE.kerberos, exact: true }).click();
+  await expect(primary).toHaveValue("reader");
+  await expect(realm).toHaveValue("EXAMPLE.COM");
+  await expect(kdc).toHaveValue("kdc.example.com");
+  await expect(page.getByText("test.keytab")).toBeVisible();
+  await expect(testConnection()).toBeEnabled();
+});
+
+test.describe("Test Connection explains an unreachable host (I2)", () => {
+  test("retest without dismissing feedback and invalidate the result on edit", async () => {
     await gotoNewPostgresInstance();
     await hostname().fill("127.0.0.1");
     await port().fill("1");
     await expect(testConnection()).toBeEnabled();
     await testConnection().click();
 
-    await expect(page.getByRole("heading", { name: RECOVERY.network.title })).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/connection refused/).first()).toBeVisible();
+    const warning = page.getByRole("alert").filter({ hasText: RECOVERY.network.refused });
+    await expect(warning).toBeInViewport({ timeout: 20_000 });
+    await expect(page.locator('[data-slot="toast-close"]')).toHaveCount(0);
+    await expect(warning.locator("details")).not.toHaveAttribute("open");
+    await warning.locator("summary").click();
+    await expect(warning.locator("details")).toContainText(/connection refused/i);
+    await expect(testConnection()).toBeInViewport();
     // Still on the form: nothing was created.
     await expect(page).toHaveURL(/\/instances\/new$/);
 
-    // The retry runs a second connection check once the error is closed.
-    await closeToasts();
     const retried = page.waitForResponse((response) =>
       response.url().endsWith("/bytebase.v1.InstanceService/CreateInstance"),
     );
     await testConnection().click();
     await retried;
-    await expect(page.getByRole("heading", { name: RECOVERY.network.title })).toBeVisible();
-    await closeToasts();
+    await expect(warning).toBeVisible();
+    await port().fill("5432");
+    await expect(warning).toHaveCount(0);
+    await expect(hostname()).toHaveValue("127.0.0.1");
+  });
+
+  test("review the incomplete tunnel without testing and keep its draft across toggles", async () => {
+    await gotoNewPostgresInstance();
+    await hostname().fill("127.0.0.1");
+    const tunnel = page.getByRole("switch", { name: enUS["data-source"]["ssh-connection"] });
+    await tunnel.click();
+    await expect(testConnection()).toBeDisabled();
+    await testConnection().press("Enter");
+    await expect(page.locator("#sshHost")).toBeFocused();
+    await expect(page.locator("#sshHost")).toHaveAttribute("aria-invalid", "true");
+    await page.locator("#sshHost").fill("jump.example.com");
+    await page.locator("#sshPort").fill("22");
+    await page.locator("#sshUser").fill("demo");
+    await expect(testConnection()).toBeEnabled();
+    await tunnel.click();
+    await expect(page.locator("#sshHost")).toHaveCount(0);
+    await tunnel.click();
+    await expect(page.locator("#sshHost")).toHaveValue("jump.example.com");
+    await expect(page.locator("#sshPort")).toHaveValue("22");
+    await expect(page.locator("#sshUser")).toHaveValue("demo");
   });
 });
 
@@ -138,7 +195,7 @@ test.describe("Create asks before saving a connection that failed (I4)", () => {
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(/\/instances\/new$/);
     await expect(hostname()).toHaveValue("127.0.0.1");
-    await closeToasts();
+    await expect(port()).toHaveValue("1");
   });
 });
 
@@ -157,7 +214,8 @@ test.describe("Test, create, then edit the secret (I3)", () => {
       await testConnection().click();
       await expect(page.getByText(INSTANCE["successfully-connected-instance"])).toBeVisible({ timeout: 20_000 });
 
-      await closeToasts();
+      await expect(page).toHaveURL(/\/instances\/new$/);
+      await expect(page.locator('[data-slot="toast-close"]')).toHaveCount(0);
       await create().click();
       await page.waitForURL(/\/instances\/(?!new$)[^/?#]+/, { timeout: 60_000 });
       instanceId = page.url().match(/\/instances\/([^/?#]+)/)?.[1] ?? "";

@@ -242,7 +242,13 @@ describe("instance store project parent", () => {
 
     await store.createInstance(instance, false, {
       parent: "projects/app",
-    } as Parameters<typeof store.createInstance>[2]);
+      report: { byCaller: true },
+    });
+    const options = mocks.createInstance.mock.calls[0][1];
+    expect(options.contextValues.get(skipErrorNotificationContextKey)).toBe(
+      true
+    );
+    expect(options.contextValues.get(silentContextKey)).toBe(false);
 
     expect(mocks.createInstance.mock.calls[0][0]).toMatchObject({
       parent: "projects/app",

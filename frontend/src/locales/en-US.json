@@ -1816,6 +1816,7 @@
       "network": {
         "description-saas": "Confirm the host and port are reachable from Bytebase Cloud. Check firewall rules, allowlists, proxies, tunnels, and whether the database only accepts private network traffic.",
         "description-self-hosted": "Confirm the host and port are reachable from your Bytebase deployment. Check firewall rules, network routing, proxies, tunnels, and whether the database only accepts traffic from another network.",
+        "refused": "Connection refused",
         "steps": {
           "address": "Verify the host or socket and port match the database endpoint.",
           "firewall-saas": "Allowlist the Bytebase Cloud IP in your database firewall.",
@@ -2668,6 +2669,7 @@
       "oracle-service": "Enter a service name or SID.",
       "pem-certificate": "Enter a PEM certificate, including the BEGIN and END CERTIFICATE lines.",
       "pem-key": "Enter a PEM private key (PKCS#1, PKCS#8, or EC).",
+      "port": "Enter a port from 1 to 65535.",
       "required": "This field is required.",
       "specific-credential": "Provide specific credentials. Default credentials are unavailable in Bytebase Cloud.",
       "tls-pair": "Provide both the client certificate and private key.",

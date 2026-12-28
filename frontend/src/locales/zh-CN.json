@@ -1816,6 +1816,7 @@
       "network": {
         "description-saas": "请确认 Bytebase Cloud 可以访问主机和端口。检查防火墙规则、允许列表、代理、隧道，以及数据库是否只接受私有网络流量。",
         "description-self-hosted": "请确认部署 Bytebase 的网络可以访问主机和端口。检查防火墙规则、网络路由、代理、隧道，以及数据库是否只接受来自其他网络的流量。",
+        "refused": "连接被拒绝",
         "steps": {
           "address": "确认主机或 Socket、端口与数据库端点一致。",
           "firewall-saas": "请在数据库防火墙中将 Bytebase Cloud IP 加入允许列表。",
@@ -2668,6 +2669,7 @@
       "oracle-service": "请输入服务名称或 SID。",
       "pem-certificate": "请输入 PEM 格式的证书，包含 BEGIN 和 END CERTIFICATE 行。",
       "pem-key": "请输入 PEM 格式的私钥（PKCS#1、PKCS#8 或 EC）。",
+      "port": "请输入 1 到 65535 之间的端口号。",
       "required": "此字段为必填项。",
       "specific-credential": "请提供指定凭证。Bytebase Cloud 不支持默认凭证。",
       "tls-pair": "请同时提供客户端证书和私钥。",

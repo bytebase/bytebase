@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   providerProps: undefined as Record<string, unknown> | undefined,
   instanceFormContext: {
     basicInfo: { engine: 0, vendor: 0 },
-    state: { isRequesting: false },
+    state: { isRequesting: false, isTestingConnection: false },
     setState: vi.fn(),
     valueChanged: false,
   },
@@ -244,12 +244,11 @@ beforeEach(async () => {
   });
   mocks.providerProps = undefined;
   mocks.instanceFormContext.state.isRequesting = false;
+  mocks.instanceFormContext.state.isTestingConnection = false;
   mocks.instanceFormContext.basicInfo = { engine: 0, vendor: 0 };
   mocks.instanceFormContext.setState.mockImplementation(
     (
-      updater: (state: { isRequesting: boolean }) => {
-        isRequesting: boolean;
-      }
+      updater: (state: typeof mocks.instanceFormContext.state) => typeof mocks.instanceFormContext.state
     ) => {
       mocks.instanceFormContext.state = updater(
         mocks.instanceFormContext.state
@@ -651,31 +650,24 @@ describe("CreateInstanceView", () => {
     });
   });
 
-  test("disables the sample action while regular creation is running", () => {
-    mocks.isSaaSMode = true;
-    mocks.instanceFormContext.state.isRequesting = true;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-
-    act(() => {
-      root.render(
+  test.each(["isTestingConnection", "isRequesting"] as const)(
+    "disables the sample action during manual creation (%s)",
+    (pending) => {
+      mocks.isSaaSMode = true;
+      mocks.instanceFormContext.state[pending] = true;
+      const view = render(
         <CreateInstanceView
           parent="projects/demo"
           onDismiss={mocks.onDismiss}
           onCreated={mocks.onCreated}
         />
       );
-    });
-
-    const button = [...container.querySelectorAll("button")].find((element) =>
-      element.textContent?.includes("Use sample instance")
-    ) as HTMLButtonElement;
-    expect(button).toBeDisabled();
-
-    act(() => {
-      root.unmount();
-    });
-  });
+      expect(
+        view.getByRole("button", { name: /Use sample instance/ })
+      ).toBeDisabled();
+      cleanup();
+    }
+  );
 
   test("shows localized feedback when sample preparation fails", async () => {
     mocks.isSaaSMode = true;

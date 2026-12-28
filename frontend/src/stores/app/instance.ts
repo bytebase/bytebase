@@ -246,7 +246,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           instanceId: extractInstanceResourceName(instance.name),
           validateOnly,
         }),
-        {
+        callOptions(options?.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             validateOnly

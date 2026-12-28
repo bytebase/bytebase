@@ -47,12 +47,14 @@ export function validateDataSource(
     isSaaSMode,
     stored,
     keytabResupply = false,
+    validateTunnel = false,
   }: {
     engine: Engine;
     vendor?: Vendor;
     isSaaSMode: boolean;
     stored?: DataSource;
     keytabResupply?: boolean;
+    validateTunnel?: boolean;
   }
 ): ValidationErrors {
   const errors: ValidationErrors = {};
@@ -60,12 +62,32 @@ export function validateDataSource(
     if (!value?.trim()) errors[field] = "required";
   };
   const gcpEngine = engine === Engine.BIGQUERY || engine === Engine.SPANNER;
+  if (
+    validateTunnel &&
+    ds.authenticationType === Auth.PASSWORD &&
+    ds.sshEnabled
+  ) {
+    require("sshHost", ds.sshHost);
+    require("sshUser", ds.sshUser);
+    require("sshPort", ds.sshPort);
+    if (ds.sshPort && !isValidPort(ds.sshPort)) errors.sshPort = "port";
+  }
   if (gcpEngine) {
     if (!RE_GCP_PROJECT_ID.test(ds.projectId)) errors.projectId = "gcp-project";
     if (engine === Engine.SPANNER && !RE_GCP_INSTANCE_ID.test(ds.instanceId))
       errors.instanceId = "gcp-instance";
   } else if (engine !== Engine.DYNAMODB) {
     require("host", ds.host);
+    if (
+      ds.pendingCreate &&
+      ds.port &&
+      !isValidPort(ds.port) &&
+      engine !== Engine.DATABRICKS &&
+      engine !== Engine.COSMOSDB &&
+      !(engine === Engine.MONGODB && ds.srv) &&
+      ds.authenticationType !== Auth.GOOGLE_CLOUD_SQL_IAM
+    )
+      errors.port = "port";
   }
   if (
     ds.authenticationType === Auth.GOOGLE_CLOUD_SQL_IAM &&
@@ -229,4 +251,8 @@ export function validateDataSource(
     }
   }
   return errors;
+}
+
+function isValidPort(value: string) {
+  return /^\d+$/.test(value) && Number(value) > 0 && Number(value) <= 65535;
 }

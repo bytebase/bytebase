@@ -1729,6 +1729,7 @@ export function InstanceFormBody({
                 onChange={(e) => updateBasicInfo({ title: e.target.value })}
               />
               <ResourceIdField
+                ref={ctx.resourceIdFieldRef}
                 suffix
                 value={resourceId}
                 resourceName={t("common.instance")}
@@ -1998,7 +1999,7 @@ export function InstanceFormBody({
                       </span>
                     }
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-start gap-2">
                       <Input
                         id="host"
                         value={connectionDataSource.host}
@@ -2021,17 +2022,22 @@ export function InstanceFormBody({
                         connectionDataSource.authenticationType !==
                           DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM && (
                           <>
-                            <FormLabel htmlFor="port">
+                            <FormLabel htmlFor="port" className="mt-1.5">
                               {t("instance.port")}
                             </FormLabel>
-                            <Input
-                              id="port"
-                              value={connectionDataSource.port}
+                            <FormField
                               className="w-20 shrink-0"
-                              placeholder={defaultPort}
-                              disabled={!allowEdit || !allowEditPort}
-                              onChange={handlePortChange}
-                            />
+                              validationField="port"
+                            >
+                              <Input
+                                id="port"
+                                value={connectionDataSource.port}
+                                className="w-20 shrink-0"
+                                placeholder={defaultPort}
+                                disabled={!allowEdit || !allowEditPort}
+                                onChange={handlePortChange}
+                              />
+                            </FormField>
                           </>
                         )}
                     </div>

@@ -32,10 +32,16 @@ const connectionFailureSummary: Record<
 
 const MAX_FAILURE_MESSAGE_LENGTH = 2000;
 
-function sanitizeFailureMessage(message: string): string {
+export function sanitizeFailureMessage(message: string): string {
   const sanitized = message
+    // Driver diagnostics can embed a whole configuration (including nested
+    // credentials). Do not echo the object, even if the JSON is truncated.
     .replace(
-      /-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----[\s\S]*?-----END [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----/gi,
+      /\{\s*(?:\\?["']|[a-zA-Z_][\w-]*\s*:)[\s\S]*/,
+      "[configuration redacted]"
+    )
+    .replace(
+      /-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----[\s\S]*?(?:-----END [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE)-----|$)/gi,
       "[credential material redacted]"
     )
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s"'<>]*@/gi, "$1[redacted]@")
@@ -45,7 +51,7 @@ function sanitizeFailureMessage(message: string): string {
     )
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [redacted]")
     .replace(
-      /\b([A-Za-z0-9_-]*(?:password|passwd|pwd|token|secret|credential|private[_-]?key|api[_-]?key|access[_-]?key)[A-Za-z0-9_-]*\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      /\b([A-Za-z0-9_-]*(?:password|passwd|pwd|token|secret|credential|private[_-]?key|api[_-]?key|access[_-]?key)[A-Za-z0-9_-]*["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|[^\s,;]+)/gi,
       "$1[redacted]"
     )
     .replace(/(\b[^:/\s@]+:)[^@\s]+(@(?:tcp|unix)\()/gi, "$1[redacted]$2");

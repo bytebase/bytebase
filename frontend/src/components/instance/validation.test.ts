@@ -24,6 +24,39 @@ const validate = (ds: EditDataSource, engine = Engine.MYSQL) =>
   validateDataSource(ds, { engine, isSaaSMode: true });
 
 describe("instance validation", () => {
+  test("checks only active tunnel fields and permits SSH agent authentication", () => {
+    const options = {
+      engine: Engine.MYSQL,
+      isSaaSMode: false,
+      validateTunnel: true,
+    };
+    const ds = draft({ authenticationType: Auth.PASSWORD, sshEnabled: true });
+    expect(validateDataSource(ds, options)).toEqual({
+      sshHost: "required",
+      sshPort: "required",
+      sshUser: "required",
+    });
+    expect(validateDataSource({ ...ds, sshEnabled: false }, options)).toEqual(
+      {}
+    );
+    expect(
+      validateDataSource({ ...ds, authenticationType: Auth.AZURE_IAM }, options)
+    ).toEqual({});
+    const tunnel = {
+      ...ds,
+      sshHost: "jump.example.com",
+      sshUser: "demo",
+      sshPort: "22",
+    };
+    expect(validateDataSource(tunnel, options)).toEqual({});
+    expect(
+      validateDataSource({ ...tunnel, sshPort: "65536", port: "0" }, options)
+    ).toEqual({
+      sshPort: "port",
+      port: "port",
+    });
+  });
+
   test("rejects a pooled host only for a Neon instance", () => {
     const pooled = draft({
       host: "ep-example-123456-pooler.us-east-2.aws.neon.tech",

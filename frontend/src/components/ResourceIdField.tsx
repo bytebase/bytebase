@@ -23,7 +23,7 @@ const RESOURCE_ID_PATTERN = /^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 export interface ResourceIdFieldRef {
   resourceId: string;
   isValidated: boolean;
-  addValidationError: (message: string) => void;
+  addValidationError: (message: string, options?: { focus?: boolean }) => void;
 }
 
 interface ResourceIdFieldProps {
@@ -85,6 +85,7 @@ export const ResourceIdField = forwardRef<
 ) {
   const { t } = useTranslation();
   const id = useId();
+  const fieldRef = useRef<HTMLDivElement>(null);
   const [manualEdit, setManualEdit] = useState(false);
   const [messages, setMessages] = useState<ValidatedMessage[]>([]);
   const randomSuffixRef = useRef(randomString(4).toLowerCase());
@@ -195,13 +196,19 @@ export const ResourceIdField = forwardRef<
       get isValidated() {
         return messages.length === 0;
       },
-      addValidationError(message: string) {
+      addValidationError(message: string, options) {
         const newMessages: ValidatedMessage[] = [
           ...messages,
           { type: "error", message },
         ];
         setMessages(newMessages);
         onValidationChangeRef.current?.(false);
+        if (options?.focus) {
+          fieldRef.current?.scrollIntoView({ block: "center" });
+          fieldRef.current
+            ?.querySelector<HTMLElement>("input, button")
+            ?.focus({ preventScroll: true });
+        }
       },
     }),
     [value, messages]
@@ -220,6 +227,7 @@ export const ResourceIdField = forwardRef<
 
   return (
     <FormField
+      ref={fieldRef}
       layout="vertical"
       title={
         editing ? (
