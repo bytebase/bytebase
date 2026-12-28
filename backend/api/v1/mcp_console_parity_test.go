@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/config"
@@ -407,5 +408,50 @@ func TestMCPSavedQueriesFollowTheConsole(t *testing.T) {
 				require.NoError(t, request.send(caller.ctx, name), "%s: %s %s", caller.name, request.name, name)
 			}
 		}
+	}
+}
+
+func TestMCPSavedQueryAnswersLeaveOutSQLThatMayNotBeRead(t *testing.T) {
+	t.Parallel()
+	ctx, forms := newConsoleParityFixture(t)
+	service := forms.savedQueries
+	const statement = "SELECT salary FROM employee"
+	created, err := service.CreateSavedQuery(ctx, &v1pb.CreateSavedQueryRequest{Parent: "projects/project-a", SavedQuery: &v1pb.SavedQuery{Title: "Salaries", Content: []byte(statement)}})
+	require.NoError(t, err)
+
+	overMCP := func(rows ...auth.MCPRow) context.Context {
+		return withMCPSettings(
+			context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{}}),
+			&storepb.MCPSetting{
+				Capability: storepb.MCPSetting_CUSTOMIZED,
+				Customized: &storepb.MCPSetting_Customized{AllowedRows: append(rows, storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_MANAGE_SAVED_QUERIES)},
+			})
+	}
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{"read-only queries off", overMCP(), ""},
+		{"read-only queries on", overMCP(storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES), statement},
+		{"another API caller", ctx, statement},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			renamed, err := service.UpdateSavedQuery(tc.ctx, &v1pb.UpdateSavedQueryRequest{
+				SavedQuery: &v1pb.SavedQuery{Name: created.Name, Title: tc.name},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"title"}},
+			})
+			require.NoError(t, err)
+			starred, err := service.UpdateSavedQueryStar(tc.ctx, &v1pb.UpdateSavedQueryStarRequest{Name: created.Name, Starred: true})
+			require.NoError(t, err)
+			for _, answer := range []*v1pb.SavedQuery{renamed, starred} {
+				require.Equal(t, tc.want, string(answer.Content))
+				require.Equal(t, tc.name, answer.Title)
+				require.Equal(t, int64(len(statement)), answer.ContentSize)
+			}
+			stored, err := service.GetSavedQuery(ctx, &v1pb.GetSavedQueryRequest{Name: created.Name})
+			require.NoError(t, err)
+			require.Equal(t, statement, string(stored.Content))
+		})
 	}
 }

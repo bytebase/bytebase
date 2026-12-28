@@ -86,7 +86,8 @@ workspace basics.
   changelog read with its full schema does as well. Any statement can return data, so every query and
   export uses "Run read-only queries", and one that writes uses "Run DML and DDL statements" too.
   Plans, issues and query history contain SQL that names tables and columns, and policies such as
-  column classification name them too. That is not reading a schema.
+  column classification name them too. That is not reading a schema. An update or a star of a saved
+  query is served without "Run read-only queries", and its answer then leaves out the SQL.
 - **R3. Without "Run DML and DDL statements", every statement is held to reads,** exactly as under
   Read-only, and in a read-only database session where the engine has one.
 - **R4. The row comes before the question.** Nobody is asked to confirm an action whose row is off,

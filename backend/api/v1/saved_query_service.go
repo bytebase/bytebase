@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/permission"
 	"github.com/bytebase/bytebase/backend/component/iam"
@@ -476,8 +477,17 @@ func (s *SavedQueryService) UpdateSavedQuery(
 	if savedQuery == nil {
 		return nil, connect.Errorf(connect.CodeNotFound, "saved query %q not found", request.SavedQuery.Name)
 	}
-	v1pbSavedQuery := convertToAPISavedQuery(savedQuery)
-	return v1pbSavedQuery, nil
+	return savedQueryWriteAnswer(ctx, savedQuery), nil
+}
+
+// savedQueryWriteAnswer leaves out the SQL for an MCP session that may not open
+// a saved query, since a write would otherwise read it.
+func savedQueryWriteAnswer(ctx context.Context, savedQuery *store.SavedQueryMessage) *v1pb.SavedQuery {
+	answer := convertToAPISavedQuery(savedQuery)
+	if settings, _ := mcpSettingsFromContext(ctx); mcpSession(ctx) && !auth.MCPRowAllowed(settings, mcpGrantScope(ctx), mcpRowRunQueries) {
+		answer.Content = nil
+	}
+	return answer
 }
 
 // DeleteSavedQuery deletes a saved query.
@@ -581,7 +591,7 @@ func (s *SavedQueryService) UpdateSavedQueryStar(
 	}
 
 	savedQuery.Starred = request.Starred
-	return convertToAPISavedQuery(savedQuery), nil
+	return savedQueryWriteAnswer(ctx, savedQuery), nil
 }
 
 // MoveMySavedQueries moves the caller's saved queries filed under one folder.

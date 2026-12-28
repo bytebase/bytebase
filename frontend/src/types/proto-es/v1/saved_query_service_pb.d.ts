@@ -588,7 +588,8 @@ export declare type SavedQuery = Message<"bytebase.v1.SavedQuery"> & {
 
   /**
    * The SQL text. SearchSavedQueries returns a truncated preview;
-   * GetSavedQuery returns the full text.
+   * GetSavedQuery returns the full text. An update or a star over MCP leaves it
+   * empty where the MCP access policy does not allow read-only queries.
    *
    * @generated from field: bytes content = 8;
    */

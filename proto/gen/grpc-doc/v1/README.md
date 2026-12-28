@@ -13155,7 +13155,7 @@ For example: creator == &#34;users/alice@example.com&#34; |
 | creator | [string](#string) |  | The owner. Ownership does not transfer. Format: users/{email} |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
-| content | [bytes](#bytes) |  | The SQL text. SearchSavedQueries returns a truncated preview; GetSavedQuery returns the full text. |
+| content | [bytes](#bytes) |  | The SQL text. SearchSavedQueries returns a truncated preview; GetSavedQuery returns the full text. An update or a star over MCP leaves it empty where the MCP access policy does not allow read-only queries. |
 | content_size | [int64](#int64) |  | The full size of the content, which may exceed the `content` returned. |
 | starred | [bool](#bool) |  | Whether the calling user starred it. |
 | folder | [string](#string) |  | The folder holding this saved query. A path like &#34;a/b/c&#34;; empty means unfiled. |
