@@ -192,7 +192,8 @@ modes show the same rows as a list.
 - **Where a list has no switches, the icon for "not allowed" is gray, not red** (Peter Zhu), since it
   is not an error. That covers the other modes and the consent page.
 - **"Allow all projects" is a row of the same kind,** so every switch on the page is in one column.
-- **Save policy stays in view** while the list is longer than the window.
+- **Save policy stays in view** while the list is longer than the window. Cancel and Save policy sit at
+  the right edge of their bar at every width (Peter Zhu, 2026-12-27).
 - **The first time, the switches start from the mode the workspace is on,** so nothing changes until the
   admin changes one. From Disabled, or from a policy the server cannot read, they start from
   Read-only's rows.

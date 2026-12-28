@@ -361,7 +361,7 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
   let issue: string | undefined;
 
   for (const width of [375, 1280]) {
-    test(`the Save bar never covers a focused switch at ${width}px`, async ({
+    test(`the Save bar keeps its buttons right and covers no focused switch at ${width}px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -370,6 +370,11 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
       await page.getByRole("button", { name: COPY.policy.edit }).click();
       await page.getByText(COPY.policy.mode.customized.caption).click();
       const save = page.getByRole("button", { name: COPY.policy.save });
+      const [end, card] = [
+        await save.boundingBox(),
+        await page.locator('[data-slot="sticky-action-footer"]').boundingBox(),
+      ];
+      expect(card!.x + card!.width - end!.x - end!.width).toBeCloseTo(16, 0);
       for (const { id } of MCP_CAPABILITY_ROWS) {
         const toggle = page.getByRole("switch", { name: rowTitle(id) });
         await toggle.focus();
