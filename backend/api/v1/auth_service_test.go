@@ -247,8 +247,8 @@ func TestLegacyMFATempTokenDefaultsToPasswordLoginAuthMethod(t *testing.T) {
 
 // newAuthClient calls s through Connect, which gives a handler the headers it
 // reads and sets cookies on.
-func newAuthClient(s *AuthService) v1connect.AuthServiceClient {
-	server := connect.NewServer()
+func newAuthClient(s *AuthService, interceptors ...connect.ServerInterceptor) v1connect.AuthServiceClient {
+	server := connect.NewServer(interceptors...)
 	v1connect.RegisterAuthServiceHandler(server, s)
 	return v1connect.NewAuthServiceClient(connect.NewClient(connectinprocess.New(server)))
 }
@@ -494,7 +494,7 @@ func TestSessionActivity(t *testing.T) {
 		Value: &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(15 * time.Minute)},
 	})
 	require.NoError(t, err)
-	client := newAuthClient(s)
+	client := newAuthClient(s, auth.New(stores, s.secret, nil, nil, s.profile).Intercept)
 
 	refreshToken := "refresh"
 	require.NoError(t, stores.CreateWebRefreshToken(t.Context(), &store.WebRefreshTokenMessage{
@@ -533,6 +533,10 @@ func TestSessionActivity(t *testing.T) {
 	require.Less(t, idleMinutes(), 1.0)
 
 	idleFor("16 minutes")
+	ctx, _ = browser()
+	_, err = client.ReportActivity(ctx, &v1pb.ReportActivityRequest{})
+	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	require.GreaterOrEqual(t, idleMinutes(), 16.0, "a report cannot revive an idle session")
 	ctx, _ = browser()
 	_, err = client.Refresh(ctx, &v1pb.RefreshRequest{})
 	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))

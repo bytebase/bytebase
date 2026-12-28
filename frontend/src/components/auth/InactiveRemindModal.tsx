@@ -69,19 +69,11 @@ export function InactiveRemindModal() {
         void useAppStore.getState().logout({ idle: true });
         return;
       }
-      const now = Date.now();
-      const timeoutMS = getTimeoutMS();
-      // The API accepts timeouts shorter than the settings page does, so warn and report
-      // no later than halfway through.
       setShowWarning(
-        idleLongerThan(
-          Math.max(timeoutMS - WARNING_MINUTES * MINUTE_MS, timeoutMS / 2)
-        )
+        idleLongerThan(getTimeoutMS() - WARNING_MINUTES * MINUTE_MS)
       );
-      if (
-        unreported &&
-        now - lastReport >= Math.min(MINUTE_MS, timeoutMS / 2)
-      ) {
+      const now = Date.now();
+      if (unreported && now - lastReport >= MINUTE_MS) {
         unreported = false;
         lastReport = now;
         reportActivity().catch(() => {

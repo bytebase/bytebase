@@ -742,10 +742,11 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
                   "settings.general.workspace.inactive-session-timeout.self"
                 )}
                 checked={tokenState.inactiveTimeoutEnabled}
-                // Turning the timeout off never needs the plan.
+                // Turning a saved timeout off never needs the plan.
                 disabled={
                   disabled ||
-                  (!hasSecureTokenFeature && !tokenState.inactiveTimeoutEnabled)
+                  (!hasSecureTokenFeature &&
+                    !getInitialTokenState().inactiveTimeoutEnabled)
                 }
                 onCheckedChange={(checked) =>
                   setTokenState((s) => ({

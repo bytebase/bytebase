@@ -119,8 +119,12 @@ describe("AccountSection", () => {
     const ref = setup(28800n);
     expect(timeoutInput()).toBeDisabled();
     fireEvent.click(timeoutSwitch());
+    expect(ref.current?.isDirty()).toBe(true);
+    // Until it is saved, the change can be undone.
+    fireEvent.click(timeoutSwitch());
+    expect(ref.current?.isDirty()).toBe(false);
+    fireEvent.click(timeoutSwitch());
     expect(await saved(ref)).toBe(0n);
-    expect(timeoutSwitch()).toBeEnabled();
   });
 
   test("cannot be turned on without the plan", () => {

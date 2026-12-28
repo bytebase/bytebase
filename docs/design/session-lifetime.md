@@ -131,8 +131,8 @@ is read in the same query as the session, so it costs no extra round trip.
 - The page shows any stored value exactly, such as 90 minutes. Today it rounds down to whole hours, so
   30 minutes shows as `0`.
 
-MCP uses the same 15-minute minimum. The API and Terraform still accept shorter values, so existing
-configurations keep working.
+The API, Terraform and MCP use the same 15-minute minimum. A shorter value saved before this change stays
+in effect until someone changes it.
 
 ### 6. WebSocket checks
 

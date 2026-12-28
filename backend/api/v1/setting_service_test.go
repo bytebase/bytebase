@@ -433,7 +433,7 @@ func TestWorkspaceProfileRejectsNegativeLimits(t *testing.T) {
 }
 
 // The service has no license service, so checking the plan would panic.
-func TestInactiveTimeoutOffNeedsNoPlan(t *testing.T) {
+func TestInactiveTimeoutLimits(t *testing.T) {
 	t.Parallel()
 	request := &v1pb.UpdateSettingRequest{
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"value.workspace_profile.inactive_session_timeout"}},
@@ -441,6 +441,10 @@ func TestInactiveTimeoutOffNeedsNoPlan(t *testing.T) {
 	service := &SettingService{profile: &config.Profile{}}
 	off := &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(0)}
 	require.NoError(t, service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, off))
+
+	tooShort := &storepb.WorkspaceProfileSetting{InactiveSessionTimeout: durationpb.New(14 * time.Minute)}
+	err := service.preflightWorkspaceProfilePaths(t.Context(), "ws", request, tooShort)
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
 func TestMaximumExpirationZeroMeansNoLimit(t *testing.T) {

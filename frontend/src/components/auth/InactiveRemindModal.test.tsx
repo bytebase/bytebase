@@ -131,14 +131,6 @@ describe("InactiveRemindModal", () => {
     expect(mocks.reportActivity).toHaveBeenCalledTimes(1);
   });
 
-  test("reports in time for a timeout of one minute", async () => {
-    mocks.timeoutMinutes = 1;
-    render(<InactiveRemindModal />);
-    fireEvent.click(window);
-    await wait(0.55);
-    expect(mocks.reportActivity).toHaveBeenCalledTimes(2);
-  });
-
   test("the warning's buttons stay signed in or log out", async () => {
     render(<InactiveRemindModal />);
     await wait(13);
