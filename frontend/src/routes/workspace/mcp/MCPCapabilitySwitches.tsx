@@ -13,11 +13,11 @@ import {
   missingRows,
 } from "@/components/mcp/mcpCapabilityRows";
 import { HelpPopover } from "@/components/ui/help-popover";
+import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { MCPCapabilityDocsLink } from "./MCPCapabilityLadder";
-import { MCPSwitchRow } from "./MCPSwitchRow";
 
 const BAND_CLASS =
-  "flex flex-wrap items-baseline gap-x-2 border-b border-block-border bg-control-bg px-4 py-2 text-sm font-medium text-main";
+  "flex flex-wrap items-baseline gap-x-2 border-b border-block-border bg-control-bg px-4 py-2 text-sm font-semibold text-main";
 
 interface Props {
   readonly allowed: readonly MCPCapabilityRow[];
@@ -45,16 +45,18 @@ export function MCPCapabilitySwitches({ allowed, disabled, onToggle }: Props) {
               {t(mcpGroupKey(group))}
               <MCPCapabilityCount rows={group.rows} allowed={allowed} />
             </h4>
-            <div className="divide-y divide-block-border">
-              {group.rows.map((row) => (
-                <CapabilitySwitch
-                  key={row.id}
-                  row={row}
-                  allowed={allowed}
-                  disabled={disabled}
-                  onToggle={onToggle}
-                />
-              ))}
+            <div className="px-4">
+              <SwitchList>
+                {group.rows.map((row) => (
+                  <CapabilitySwitch
+                    key={row.id}
+                    row={row}
+                    allowed={allowed}
+                    disabled={disabled}
+                    onToggle={onToggle}
+                  />
+                ))}
+              </SwitchList>
             </div>
           </section>
         ))}
@@ -98,26 +100,24 @@ function CapabilitySwitch({
   };
 
   return (
-    <MCPSwitchRow
+    <SwitchField
+      compact
       label={label}
       extra={
         <>
-          {" "}
           <MCPTierBadge tier={row.tier} />
           {row.id === "propose" && (
-            <span className="-my-1 ml-1 inline-flex align-middle">
-              <HelpPopover
-                icon={Info}
-                label={t("settings.mcp.policy.capabilities.about", {
-                  row: label,
-                })}
-                content={t("settings.mcp.policy.capabilities.own-rollout")}
-              />
-            </span>
+            <HelpPopover
+              icon={Info}
+              label={t("settings.mcp.policy.capabilities.about", {
+                row: label,
+              })}
+              content={t("settings.mcp.policy.capabilities.own-rollout")}
+            />
           )}
         </>
       }
-      note={noteText()}
+      description={noteText()}
       lockedReason={
         row.id === "read-workspace"
           ? t("settings.mcp.policy.capabilities.always-on")

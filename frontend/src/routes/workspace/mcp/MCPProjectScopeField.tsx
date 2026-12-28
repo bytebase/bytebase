@@ -5,6 +5,7 @@ import { MCPProjectPicker } from "@/components/mcp/MCPProjectPicker";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { IconButton } from "@/components/ui/icon-button";
+import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import {
   Table,
   TableBody,
@@ -17,7 +18,6 @@ import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectResourceName } from "@/utils";
-import { MCPSwitchRow } from "./MCPSwitchRow";
 
 export interface MCPProjectScope {
   allProjects: boolean;
@@ -104,20 +104,23 @@ export function MCPProjectScopeField({
           {t("settings.mcp.policy.projects.description")}
         </p>
       </div>
-      <div className="rounded-sm border border-block-border">
-        <MCPSwitchRow
-          label={t("settings.mcp.policy.projects.allow-all")}
-          note={
-            allProjects
-              ? t("settings.mcp.policy.projects.allow-all-on")
-              : t("settings.mcp.policy.projects.allow-all-off")
-          }
-          checked={allProjects}
-          disabled={disabled}
-          onCheckedChange={(checked) =>
-            onChange({ allProjects: checked, projects })
-          }
-        />
+      <div className="rounded-sm border border-block-border px-4">
+        <SwitchList>
+          <SwitchField
+            compact
+            label={t("settings.mcp.policy.projects.allow-all")}
+            description={
+              allProjects
+                ? t("settings.mcp.policy.projects.allow-all-on")
+                : t("settings.mcp.policy.projects.allow-all-off")
+            }
+            checked={allProjects}
+            disabled={disabled}
+            onCheckedChange={(checked) =>
+              onChange({ allProjects: checked, projects })
+            }
+          />
+        </SwitchList>
       </div>
       {!allProjects && (
         <div className="flex justify-end">

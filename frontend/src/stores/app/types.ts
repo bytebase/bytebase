@@ -278,6 +278,11 @@ export type WorkspaceSlice = {
     name: Setting_SettingName,
     report?: boolean | ErrorReport
   ) => Promise<Setting | undefined>;
+  // Reads the setting again, whatever is cached.
+  fetchSettingByName: (
+    name: Setting_SettingName,
+    silent?: boolean
+  ) => Promise<Setting | undefined>;
   // Puts a saved setting into the cache so consumers see fresh values without
   // a refresh.
   setSettingByName: (setting: Setting) => void;

@@ -1,6 +1,8 @@
 import { type ReactNode, useId } from "react";
+import { cn } from "@/lib/utils";
 import { FormField } from "./form";
 import { Switch, type SwitchProps } from "./switch";
+import { Tooltip } from "./tooltip";
 
 export function SwitchList({ children }: { children: ReactNode }) {
   return (
@@ -15,39 +17,70 @@ interface SwitchFieldProps
   label: string;
   description?: ReactNode;
   extra?: ReactNode;
+  /** Why the switch cannot be moved. It stays focusable, to be asked why. */
+  lockedReason?: string;
+  /** A smaller title, for a list with headings of its own above the fields. */
+  compact?: boolean;
 }
 
 export function SwitchField({
   label,
   description,
   extra,
+  lockedReason,
+  compact,
   ...props
 }: SwitchFieldProps) {
   const id = useId();
   const titleId = useId();
   const descriptionId = useId();
+  const reasonId = useId();
+  const describedBy = [description && descriptionId, lockedReason && reasonId]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div
       data-slot="switch-field"
       className="flex items-start gap-2 group-data-[slot=switch-list]:flex-row-reverse group-data-[slot=switch-list]:gap-4 group-data-[slot=switch-list]:py-4"
     >
-      <div className="flex h-6 shrink-0 items-center">
-        <Switch
-          {...props}
-          id={id}
-          aria-labelledby={titleId}
-          aria-describedby={description ? descriptionId : undefined}
-        />
+      <div
+        className={cn("flex shrink-0 items-center", compact ? "h-5" : "h-6")}
+      >
+        <Tooltip content={lockedReason}>
+          <Switch
+            {...props}
+            readOnly={lockedReason !== undefined}
+            id={id}
+            aria-labelledby={titleId}
+            aria-describedby={describedBy || undefined}
+          />
+        </Tooltip>
+        {lockedReason && (
+          <span id={reasonId} className="sr-only">
+            {lockedReason}
+          </span>
+        )}
       </div>
       <FormField
         className="min-w-0 flex-1 wrap-anywhere"
         title={
-          <span className="flex items-start gap-2">
+          <span
+            className={cn(
+              "flex items-start gap-2",
+              compact && "text-sm font-medium"
+            )}
+          >
             <label id={titleId} htmlFor={id}>
               {label}
             </label>
-            {extra}
+            {compact && extra ? (
+              <span className="flex h-5 shrink-0 items-center gap-2">
+                {extra}
+              </span>
+            ) : (
+              extra
+            )}
           </span>
         }
         description={

@@ -4564,7 +4564,8 @@
           "always-on": "Always on. An AI tool needs this to find anything.",
           "names-readable": "A query can still read table and column names.",
           "needs": "Needs {{row}}, which is off.",
-          "own-rollout": "Bytebase can still roll out an approved change by itself, where the environment is set to do so."
+          "own-rollout": "Bytebase can still roll out an approved change by itself, where the environment is set to do so.",
+          "read-failed": "The saved capabilities could not be read. Reload to try again."
         },
         "current": "Current policy: {{mode}}",
         "description": "{{bound}} {{audit}}",

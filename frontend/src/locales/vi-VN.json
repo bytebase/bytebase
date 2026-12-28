@@ -4564,7 +4564,8 @@
           "always-on": "Luôn bật. Công cụ AI cần khả năng này để tìm thấy mọi thứ.",
           "names-readable": "Truy vấn vẫn có thể đọc tên bảng và tên cột.",
           "needs": "Cần “{{row}}”, hiện đang tắt.",
-          "own-rollout": "Bytebase vẫn có thể tự triển khai một thay đổi đã được phê duyệt, ở môi trường được thiết lập như vậy."
+          "own-rollout": "Bytebase vẫn có thể tự triển khai một thay đổi đã được phê duyệt, ở môi trường được thiết lập như vậy.",
+          "read-failed": "Không thể đọc các khả năng đã lưu. Hãy tải lại trang để thử lại."
         },
         "current": "Chính sách hiện tại: {{mode}}",
         "description": "{{bound}} {{audit}}",

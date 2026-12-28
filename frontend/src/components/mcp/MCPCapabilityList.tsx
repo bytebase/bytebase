@@ -100,11 +100,7 @@ export function MCPCapabilityCount({
 /** Says whether a capability reads or writes, the same wherever it is shown. */
 export function MCPTierBadge({ tier }: { readonly tier: MCPCapabilityTier }) {
   const { t } = useTranslation();
-  return (
-    <Badge variant={TIER_VARIANT[tier]} className="px-2 py-0 text-xs">
-      {t(mcpTierKey(tier))}
-    </Badge>
-  );
+  return <Badge variant={TIER_VARIANT[tier]}>{t(mcpTierKey(tier))}</Badge>;
 }
 
 function CapabilityRow({

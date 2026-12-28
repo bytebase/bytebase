@@ -764,7 +764,7 @@ describe("OAuth2ConsentPage", () => {
 
   // The consent page table of docs/design/mcp-customized-mode.md.
   describe("a Customized workspace", () => {
-    const { READ_WORKSPACE, READ_SCHEMAS, READ_CHANGES, RUN_DML_DDL, PROPOSE_CHANGES, ROLL_OUT_CHANGES, MANAGE_USERS } =
+    const { READ_WORKSPACE, READ_SCHEMAS, READ_CHANGES, RUN_READ_ONLY_QUERIES, RUN_DML_DDL, PROPOSE_CHANGES, ROLL_OUT_CHANGES, MANAGE_USERS } =
       MCPSetting_Customized_Row;
     const renderCustomized = async (
       allowedRows: MCPSetting_Customized_Row[],
@@ -827,9 +827,10 @@ describe("OAuth2ConsentPage", () => {
     test.each([
       ["proposing alone", [PROPOSE_CHANGES], "changes", null],
       ["managing users", [MANAGE_USERS], "changes-identity", null],
-      ["DML and DDL", [RUN_DML_DDL], "changes", "unasked-queries"],
+      ["DML and DDL", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL], "changes", "unasked-queries"],
       ["rollouts", [ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
-      ["both, and users", [RUN_DML_DDL, ROLL_OUT_CHANGES, MANAGE_USERS], "changes-identity", "unasked-both"],
+      ["DML and DDL with no query to carry it", [RUN_DML_DDL, ROLL_OUT_CHANGES], "changes", "unasked-rollouts"],
+      ["both, and users", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL, ROLL_OUT_CHANGES, MANAGE_USERS], "changes-identity", "unasked-both"],
     ])("the caution for %s names only what is allowed", async (_name, rows, changes, unasked) => {
       const { container, unmount } = await renderCustomized([READ_WORKSPACE, ...rows]);
       const vars = { changes: `${CAUTION}.${changes}`, unasked: `${CAUTION}.${unasked}` };

@@ -201,6 +201,23 @@ describe("workspace AI setting cache", () => {
     expect(store.serverInfo?.aiEnabled).toBe(false);
   });
 
+  test("reads a cached setting again only when asked to", async () => {
+    const store = createStore();
+    store.settingsByName = {};
+    store.settingRequests = {};
+    mocks.getSetting.mockResolvedValueOnce(aiSetting(true));
+    await store.getOrFetchSettingByName(Setting_SettingName.AI);
+    await store.getOrFetchSettingByName(Setting_SettingName.AI);
+    expect(mocks.getSetting).toHaveBeenCalledOnce();
+
+    const later = aiSetting(false);
+    mocks.getSetting.mockResolvedValueOnce(later);
+    expect(await store.fetchSettingByName(Setting_SettingName.AI)).toBe(later);
+    expect(await store.getOrFetchSettingByName(Setting_SettingName.AI)).toBe(
+      later
+    );
+  });
+
   test("updates Ask AI availability from a successful setting response", async () => {
     const store = createStore();
     const enabled = aiSetting(true);

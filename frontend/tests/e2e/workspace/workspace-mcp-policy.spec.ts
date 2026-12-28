@@ -5,7 +5,7 @@
 // later suite's MCP session is allowed to do. This file runs before
 // workspace-seat-limit's license drop (directory order).
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
@@ -148,6 +148,14 @@ test.afterAll(async () => {
   // Not best-effort otherwise: M3 persists Read-write on a shared server, and a
   // silent restore failure would broaden what every later suite's MCP session
   // may do. A failure here fails this run rather than poisoning the next one.
+  // The Customized list first, since the server takes it only with that mode.
+  if (originalMCPSetting.customized) {
+    await env.api.upsertSetting(
+      "MCP",
+      { mcp: { ...originalMCPSetting, capability: "CUSTOMIZED" } },
+      "value.mcp.capability,value.mcp.customized"
+    );
+  }
   await env.api.upsertSetting(
     "MCP",
     { mcp: originalMCPSetting },
@@ -349,7 +357,7 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
 // agents propose changes and change no database directly.
 test.describe("Customized allows the capabilities the admin picks (X6)", () => {
   const CONSENT = enUS.oauth2.consent;
-  let project: string | undefined;
+  let plan: string | undefined;
 
   for (const width of [375, 1280]) {
     test(`the Save bar never covers a focused switch at ${width}px`, async ({
@@ -366,12 +374,13 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
         await toggle.focus();
         const [box, bar] = [await toggle.boundingBox(), await save.boundingBox()];
         expect(box!.y + box!.height, id).toBeLessThan(bar!.y);
+        await expect(save, id).toBeInViewport();
       }
     });
   }
 
   test.afterAll(async () => {
-    if (project) await env.api.deleteProject(project);
+    if (plan) await env.api.closePlan(plan);
   });
 
   // Connects as an AI tool does and returns the token the consent page issued.
@@ -443,15 +452,31 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
     await expect(chip(page, COPY.policy.mode.customized.title)).toBeVisible();
 
     const token = await connect(page);
-    const stamp = Date.now();
-    project = (
-      await env.api.createProject(`mcp-customized-${stamp}`, "MCP customized")
-    ).name;
-    const filed = await env.api.mcpCallAPI(token, "SheetService/CreateSheet", {
-      parent: project,
-      sheet: { content: Buffer.from("SELECT 1;").toString("base64") },
+    const planned = await env.api.mcpCallAPI(token, "PlanService/CreatePlan", {
+      parent: env.project,
+      plan: {
+        title: "Add a database",
+        specs: [
+          {
+            id: randomUUID(),
+            createDatabaseConfig: {
+              target: env.instance,
+              database: `mcp_customized_${Date.now()}`,
+              environment: "environments/test",
+            },
+          },
+        ],
+      },
     });
-    expect(filed).toContain(`${project}/sheets/`);
+    expect(planned).toContain(`${env.project}/plans/`);
+    plan = planned.match(/projects\/[^/"\\]+\/plans\/\d+/)![0];
+    const filed = await env.api.mcpCallAPI(token, "IssueService/CreateIssue", {
+      parent: env.project,
+      issue: { title: "Add a database", type: "DATABASE_CHANGE", plan },
+    });
+    expect(filed).toContain(`${env.project}/issues/`);
+    const issue = filed.match(/projects\/[^/"\\]+\/issues\/\d+/)![0];
+    expect((await env.api.getIssue(issue)).status).toBe("OPEN");
 
     const refused = await env.api.mcpCallAPI(token, "SQLService/Query", {
       name: env.database,

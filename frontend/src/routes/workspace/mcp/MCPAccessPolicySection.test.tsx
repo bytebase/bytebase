@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   useUnsavedChangesGuard: vi.fn(),
   upsertSetting: vi.fn(),
   getOrFetchSettingByName: vi.fn(),
+  fetchSettingByName: vi.fn(),
   storedSetting: { value: undefined as unknown },
   fetchProjectList: vi.fn(),
   batchGetOrFetchProjects: vi.fn(),
@@ -78,6 +79,7 @@ vi.mock("@/stores/app", () => {
   const state = {
     upsertSetting: mocks.upsertSetting,
     getOrFetchSettingByName: mocks.getOrFetchSettingByName,
+    fetchSettingByName: mocks.fetchSettingByName,
     fetchProjectList: mocks.fetchProjectList,
     batchGetOrFetchProjects: mocks.batchGetOrFetchProjects,
     getProjectByName: mocks.getProjectByName,
@@ -168,9 +170,9 @@ const storePolicy = (
       },
     },
   };
-  mocks.getOrFetchSettingByName.mockImplementation(
-    async () => mocks.storedSetting.value
-  );
+  for (const read of [mocks.getOrFetchSettingByName, mocks.fetchSettingByName]) {
+    read.mockImplementation(async () => mocks.storedSetting.value);
+  }
 };
 
 const projects = [
@@ -444,6 +446,7 @@ describe("MCPAccessPolicySection", () => {
     expect(controls()).toHaveLength(4);
     expect(controls().every((c) => !c.disabled)).toBe(true);
 
+    mocks.refreshServerInfo.mockClear();
     clickText(container, "settings.mcp.policy.save");
     await flush();
 
@@ -617,6 +620,7 @@ describe("MCPAccessPolicySection", () => {
     clickText(container, "settings.mcp.policy.mode.read-write.title");
     await flush();
 
+    mocks.refreshServerInfo.mockClear();
     clickText(container, "settings.mcp.policy.save");
     await flush();
 
@@ -872,7 +876,7 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
-    test("the stored list comes back with the mode, and is not sent again", async () => {
+    test("the stored list comes back with the mode, and is saved as shown", async () => {
       storePolicy(READ_ONLY, undefined, ["read-workspace", "propose"]);
       const { container, unmount } = await render();
       await openEditor(container);
@@ -881,7 +885,80 @@ describe("MCPAccessPolicySection", () => {
       expect(switchesOn(container)).toEqual(["read-workspace", "propose"]);
 
       const saved = await save(container);
-      expect(saved.paths).toEqual(["value.mcp.capability"]);
+      expect(saved.paths).toEqual([
+        "value.mcp.capability",
+        "value.mcp.customized",
+      ]);
+      expect(saved.rows).toEqual(
+        (["read-workspace", "propose"] as const).map(valueOf)
+      );
+      unmount();
+    });
+
+    test("the editor starts from the policy as it is now, not as the page loaded it", async () => {
+      storePolicy(READ_ONLY, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      const loaded = mocks.storedSetting.value;
+
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "roll-out"]);
+      const { value: savedElsewhere } = mocks.serverInfo;
+      mocks.serverInfo.value = {
+        mcpSetting: { capability: READ_ONLY },
+        defaultProject: "projects/default",
+      };
+      mocks.getOrFetchSettingByName.mockResolvedValue(loaded);
+      mocks.refreshServerInfo.mockImplementation(async () => {
+        mocks.serverInfo.value = savedElsewhere;
+      });
+      await openEditor(container);
+
+      expect(switchesOn(container)).toEqual(["read-workspace", "roll-out"]);
+      expect(saveButton(container)).toHaveProperty("disabled", true);
+      unmount();
+    });
+
+    test("a list that could not be read is not replaced", async () => {
+      storePolicy(READ_ONLY, undefined, ["read-workspace", "propose"]);
+      mocks.fetchSettingByName.mockResolvedValue(undefined);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+
+      expect(within(container).getByRole("alert")).toHaveTextContent(
+        "settings.mcp.policy.capabilities.read-failed"
+      );
+      expect(within(container).queryAllByRole("switch")).toHaveLength(0);
+      expect(saveButton(container)).toHaveProperty("disabled", true);
+
+      selectCapability(container, READ_WRITE);
+      await flush();
+      expect((await save(container)).paths).toEqual(["value.mcp.capability"]);
+      unmount();
+    });
+
+    test("the list in force is editable without the setting", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
+      mocks.fetchSettingByName.mockResolvedValue(undefined);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      expect(switchesOn(container)).toEqual(["read-workspace", "propose"]);
+      unmount();
+    });
+
+    test("each switch says whether its capability reads or writes", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      for (const { id, tier } of MCP_CAPABILITY_ROWS) {
+        const field = switchOf(container, id).closest<HTMLElement>(
+          '[data-slot="switch-field"]'
+        );
+        expect(
+          within(field!).getByText(`settings.mcp.ladder.tier.${tier}`),
+          id
+        ).toBeInTheDocument();
+      }
       unmount();
     });
 

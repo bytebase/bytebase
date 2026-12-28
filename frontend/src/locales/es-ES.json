@@ -4564,7 +4564,8 @@
           "always-on": "Siempre activada. Una herramienta de IA la necesita para encontrar cualquier cosa.",
           "names-readable": "Una consulta aún puede leer nombres de tablas y columnas.",
           "needs": "Necesita «{{row}}», que está desactivada.",
-          "own-rollout": "Bytebase aún puede desplegar por sí mismo un cambio aprobado, donde el entorno esté configurado para ello."
+          "own-rollout": "Bytebase aún puede desplegar por sí mismo un cambio aprobado, donde el entorno esté configurado para ello.",
+          "read-failed": "No se pudieron leer las capacidades guardadas. Vuelva a cargar la página para intentarlo de nuevo."
         },
         "current": "Política actual: {{mode}}",
         "description": "{{bound}} {{audit}}",

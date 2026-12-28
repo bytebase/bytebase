@@ -282,10 +282,7 @@ describe("MCPProjectScopeField", () => {
       const label = textOf("aria-labelledby") as HTMLElement;
       return {
         label: label.textContent,
-        labelFirst: Boolean(
-          label.compareDocumentPosition(control) &
-            Node.DOCUMENT_POSITION_FOLLOWING
-        ),
+        trails: control.closest('[data-slot="switch-list"]') !== null,
         help: textOf("aria-describedby")?.textContent,
       };
     };
@@ -293,14 +290,14 @@ describe("MCPProjectScopeField", () => {
     await renderField({ allProjects: true, projects: [] });
     expect(field()).toEqual({
       label: "settings.mcp.policy.projects.allow-all",
-      labelFirst: true,
+      trails: true,
       help: "settings.mcp.policy.projects.allow-all-on",
     });
 
     await renderField({ allProjects: false, projects: ["projects/catalog"] });
     expect(field()).toEqual({
       label: "settings.mcp.policy.projects.allow-all",
-      labelFirst: true,
+      trails: true,
       help: "settings.mcp.policy.projects.allow-all-off",
     });
   });

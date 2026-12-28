@@ -107,7 +107,7 @@ export function MCPConsentWriteCaution({
     ? t("oauth2.consent.mcp.write-caution.changes-identity")
     : t("oauth2.consent.mcp.write-caution.changes");
   // The two that run without a question where the client cannot ask one.
-  const queries = has("run-statements");
+  const queries = has("run-statements") && has("run-queries");
   const rollouts = has("roll-out");
   if (!queries && !rollouts) {
     return t("oauth2.consent.mcp.write-caution.text-asked", { changes });

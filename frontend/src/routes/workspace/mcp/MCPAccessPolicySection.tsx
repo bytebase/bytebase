@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
 import {
@@ -52,10 +52,12 @@ interface StoredPolicy {
 // readStoredPolicy reads what actuator info leaves out: the project list, and
 // the Customized list while another mode is on. Undefined means it could not be
 // read.
-const readStoredPolicy = async (): Promise<StoredPolicy | undefined> => {
+const readStoredPolicy = async (
+  read: "getOrFetchSettingByName" | "fetchSettingByName"
+): Promise<StoredPolicy | undefined> => {
   const setting = await useAppStore
     .getState()
-    .getOrFetchSettingByName(Setting_SettingName.MCP, true)
+    [read](Setting_SettingName.MCP, true)
     .catch(() => undefined);
   const value = setting?.value?.value;
   if (value?.case !== "mcp") return undefined;
@@ -69,6 +71,11 @@ const readStoredPolicy = async (): Promise<StoredPolicy | undefined> => {
     picked: value.value.customized && [...value.value.customized.allowedRows],
   };
 };
+
+const modeOf = (
+  capability: MCPSetting_Capability | undefined
+): MCPMode | undefined =>
+  capability !== undefined && isMCPMode(capability) ? capability : undefined;
 
 const sameMembers = <T,>(a: readonly T[], b: readonly T[]) =>
   a.length === b.length && a.every((item) => b.includes(item));
@@ -95,6 +102,8 @@ export function MCPAccessPolicySection() {
   const [storedPicked, setStoredPicked] =
     useState<MCPSetting_Customized_Row[]>();
   const [picked, setPicked] = useState<MCPSetting_Customized_Row[]>([]);
+  // A Customized list may be stored that the admin was not shown.
+  const [pickedUnread, setPickedUnread] = useState(false);
   // Titles of the listed projects for the view; undefined until read, or when
   // the reader may not read settings.
   const [viewProjects, setViewProjects] = useState<string[]>();
@@ -106,11 +115,25 @@ export function MCPAccessPolicySection() {
     void loadServerInfo().then(() => setReadSettled(true));
   }, [loadServerInfo]);
 
+  // Focus scrolls a control clear of the footer, which wraps on a phone.
+  const footer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const actions = footer.current;
+    const card = actions?.parentElement;
+    if (!actions || !card) return;
+    const measure = () =>
+      card.style.setProperty(
+        "--settings-clearance",
+        `${actions.offsetHeight}px`
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(actions);
+    return () => observer.disconnect();
+  }, [editing]);
+
   const storedCapability = serverInfo?.mcpSetting?.capability;
-  const storedMode =
-    storedCapability !== undefined && isMCPMode(storedCapability)
-      ? storedCapability
-      : undefined;
+  const storedMode = modeOf(storedCapability);
   const rowsOf = (mode: MCPMode) =>
     servedRows(mode, serverInfo?.mcpSetting?.customized?.allowedRows);
   const unreadable =
@@ -127,7 +150,7 @@ export function MCPAccessPolicySection() {
     if (!selectedProjects) return;
     let cancelled = false;
     void (async () => {
-      const stored = (await readStoredPolicy())?.scope;
+      const stored = (await readStoredPolicy("getOrFetchSettingByName"))?.scope;
       if (!stored || stored.allProjects) return;
       await useAppStore
         .getState()
@@ -152,20 +175,28 @@ export function MCPAccessPolicySection() {
 
   // The form is seeded when editing opens, not on every store change: the
   // stored value only moves under an open form when someone else saved, and
-  // replacing an admin's unsaved pick is worse than showing it stale.
+  // replacing an admin's unsaved pick is worse than showing it stale. It is
+  // read again first, since a save replaces a list with what is shown here.
   const startEditing = async () => {
-    const stored = await readStoredPolicy();
+    const [stored] = await Promise.all([
+      readStoredPolicy("fetchSettingByName"),
+      refreshServerInfo().catch(() => undefined),
+    ]);
+    const current = useAppStore.getState().serverInfo?.mcpSetting;
+    const mode = modeOf(current?.capability);
     setStoredScope(stored?.scope);
     setScope(stored?.scope);
-    const startRows = rowsOf(
-      isServingMode(storedMode) ? storedMode : MCPSetting_Capability.READ_ONLY
+    const startRows = servedRows(
+      isServingMode(mode) ? mode : MCPSetting_Capability.READ_ONLY,
+      current?.customized?.allowedRows
     ).map((row) => row.value);
     const kept =
       stored?.picked ??
-      (storedMode === MCPSetting_Capability.CUSTOMIZED ? startRows : undefined);
+      (mode === MCPSetting_Capability.CUSTOMIZED ? startRows : undefined);
     setStoredPicked(kept);
     setPicked(kept ?? startRows);
-    setPick(storedMode);
+    setPickedUnread(stored === undefined && kept === undefined);
+    setPick(mode);
     setEditing(true);
   };
 
@@ -181,6 +212,9 @@ export function MCPAccessPolicySection() {
   const pickedDirty =
     pick === MCPSetting_Capability.CUSTOMIZED &&
     (storedPicked === undefined || !sameMembers(picked, storedPicked));
+  // Entering Customized sends the list too, so what is saved is what is shown.
+  const savesPicked =
+    pickedDirty || (modeDirty && pick === MCPSetting_Capability.CUSTOMIZED);
   const isDirty = editing && (modeDirty || scopeDirty || pickedDirty);
   useUnsavedChangesGuard(isDirty);
   // Blocks only a save that sends the list. The stored one can be empty, once
@@ -189,7 +223,11 @@ export function MCPAccessPolicySection() {
     scopeDirty && !scope.allProjects && scope.projects.length === 0;
   // A row nobody can read is repaired only by naming a capability, so Save
   // waits for a pick.
-  const canSave = isDirty && pick !== undefined && !savesEmptyList;
+  const canSave =
+    isDirty &&
+    pick !== undefined &&
+    !savesEmptyList &&
+    !(savesPicked && pickedUnread);
 
   const modeLabel = (capability: MCPMode): string =>
     t(mcpModeKey(capability, "title"));
@@ -201,7 +239,7 @@ export function MCPAccessPolicySection() {
     setSaving(true);
     const paths: string[] = [];
     if (modeDirty) paths.push("value.mcp.capability");
-    if (pickedDirty) paths.push("value.mcp.customized");
+    if (savesPicked) paths.push("value.mcp.customized");
     const allProjects = scope?.allProjects ?? true;
     if (scopeDirty) {
       paths.push("value.mcp.project_scope");
@@ -221,7 +259,7 @@ export function MCPAccessPolicySection() {
                 : MCPSetting_ProjectScope.SELECTED_PROJECTS,
               allowedProjects: allProjects ? [] : scope?.projects,
               // The server refuses a list sent under another mode.
-              customized: pickedDirty
+              customized: savesPicked
                 ? create(MCPSetting_CustomizedSchema, { allowedRows: picked })
                 : undefined,
             }),
@@ -271,7 +309,12 @@ export function MCPAccessPolicySection() {
       );
     }
     if (editing && mode === MCPSetting_Capability.CUSTOMIZED) {
-      return (
+      return pickedUnread ? (
+        <Alert
+          variant="error"
+          description={t("settings.mcp.policy.capabilities.read-failed")}
+        />
+      ) : (
         <MCPCapabilitySwitches
           allowed={MCP_CAPABILITY_ROWS.filter((row) =>
             picked.includes(row.value)
@@ -401,7 +444,7 @@ export function MCPAccessPolicySection() {
     if (!editing && warning) return warning;
 
     return (
-      <div className="rounded-sm border border-control-border">
+      <div className="rounded-sm border border-control-border [&_:focus]:scroll-mb-(--settings-clearance)">
         <div className="flex flex-col gap-y-4 p-4">
           {!editing && storedMode !== undefined && (
             <div className="flex items-start justify-between gap-x-2">
@@ -483,6 +526,7 @@ export function MCPAccessPolicySection() {
         </div>
         {editing && (
           <StickyActionFooter
+            ref={footer}
             className="rounded-b-sm px-4"
             contentPadding={false}
             contentClassName="gap-4"

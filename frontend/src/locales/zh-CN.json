@@ -4564,7 +4564,8 @@
           "always-on": "始终开启。AI 工具需要它才能找到任何内容。",
           "names-readable": "查询仍可读取表名和列名。",
           "needs": "需要“{{row}}”，但它已关闭。",
-          "own-rollout": "如果环境设置为自动部署，Bytebase 仍会自行部署已批准的变更。"
+          "own-rollout": "如果环境设置为自动部署，Bytebase 仍会自行部署已批准的变更。",
+          "read-failed": "无法读取已保存的能力。请重新加载页面后重试。"
         },
         "current": "当前策略：{{mode}}",
         "description": "{{bound}}{{audit}}",

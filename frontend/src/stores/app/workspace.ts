@@ -1,6 +1,6 @@
 import { create as createProto, equals } from "@bufbuild/protobuf";
 import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
-import { Code, createContextValues } from "@connectrpc/connect";
+import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import dayjs from "dayjs";
 import semver from "semver";
 import {
@@ -239,6 +239,59 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
         : [];
     set({ environmentList: next });
     return next;
+  };
+
+  // Reads a setting once for everyone who asks meanwhile. A setting that is not
+  // stored rejects with NotFound, which some callers tell from a failed read.
+  const requestSetting = (
+    name: Setting_SettingName,
+    report: boolean | ErrorReport
+  ): Promise<Setting | undefined> => {
+    const resourceName = `${settingNamePrefix}${Setting_SettingName[name]}`;
+    const pending = get().settingRequests[resourceName];
+    if (pending) return pending;
+
+    const request = settingServiceClientConnect
+      .getSetting(
+        createProto(GetSettingRequestSchema, { name: resourceName }),
+        typeof report === "boolean"
+          ? {
+              contextValues: createContextValues().set(
+                silentContextKey,
+                report
+              ),
+            }
+          : callOptions(report)
+      )
+      .then((response) => {
+        set((state) => {
+          const { [resourceName]: _, ...settingRequests } =
+            state.settingRequests;
+          return {
+            settingsByName: {
+              ...state.settingsByName,
+              [response.name]: response,
+            },
+            settingRequests,
+          };
+        });
+        return response;
+      })
+      .catch((error) => {
+        set((state) => {
+          const { [resourceName]: _, ...settingRequests } =
+            state.settingRequests;
+          return { settingRequests };
+        });
+        throw error;
+      });
+    set((state) => ({
+      settingRequests: {
+        ...state.settingRequests,
+        [resourceName]: request,
+      },
+    }));
+    return request;
   };
 
   return {
@@ -557,59 +610,25 @@ export const createWorkspaceSlice: AppSliceCreator<WorkspaceSlice> = (
     },
 
     getOrFetchSettingByName: async (name, report = false) => {
-      const resourceName = `${settingNamePrefix}${Setting_SettingName[name]}`;
-      const cached = get().settingsByName[resourceName];
+      const cached =
+        get().settingsByName[
+          `${settingNamePrefix}${Setting_SettingName[name]}`
+        ];
       if (cached) return cached;
+      const request = requestSetting(name, report);
       // Share the request, but only propagate errors to callers handling recovery.
-      const result = (request: Promise<Setting | undefined>) =>
-        typeof report === "object" && report.byCaller
-          ? request
-          : request.catch(() => undefined);
-      const pending = get().settingRequests[resourceName];
-      if (pending) return result(pending);
-
-      const request = settingServiceClientConnect
-        .getSetting(
-          createProto(GetSettingRequestSchema, { name: resourceName }),
-          typeof report === "boolean"
-            ? {
-                contextValues: createContextValues().set(
-                  silentContextKey,
-                  report
-                ),
-              }
-            : callOptions(report)
-        )
-        .then((response) => {
-          set((state) => {
-            const { [resourceName]: _, ...settingRequests } =
-              state.settingRequests;
-            return {
-              settingsByName: {
-                ...state.settingsByName,
-                [response.name]: response,
-              },
-              settingRequests,
-            };
-          });
-          return response;
-        })
-        .catch((error) => {
-          set((state) => {
-            const { [resourceName]: _, ...settingRequests } =
-              state.settingRequests;
-            return { settingRequests };
-          });
-          throw error;
-        });
-      set((state) => ({
-        settingRequests: {
-          ...state.settingRequests,
-          [resourceName]: request,
-        },
-      }));
-      return result(request);
+      return typeof report === "object" && report.byCaller
+        ? request
+        : request.catch(() => undefined);
     },
+
+    fetchSettingByName: (name, silent = false) =>
+      requestSetting(name, silent).catch((error) => {
+        if (error instanceof ConnectError && error.code === Code.NotFound) {
+          return undefined;
+        }
+        throw error;
+      }),
 
     subscriptionUnavailable: () =>
       !!get().subscriptionReadFailed &&
