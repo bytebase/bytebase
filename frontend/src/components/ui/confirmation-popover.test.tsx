@@ -59,6 +59,21 @@ describe("ConfirmationPopover", () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
+  test("an outside click keeps the intended focus without submitting", async () => {
+    const onConfirm = vi.fn();
+    render(<><Confirmation onConfirm={onConfirm} /><button type="button">Other</button></>);
+    fireEvent.click(screen.getByRole("button", { name: "Review deletion" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+    const other = screen.getByRole("button", { name: "Other" });
+    fireEvent.mouseDown(other);
+    act(() => other.focus());
+    fireEvent.mouseUp(other);
+    fireEvent.click(other);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(other).toHaveFocus();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   test("submits once, locks pending dismissal, and closes only after success", async () => {
     let finish!: () => void;
     const onConfirm = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));

@@ -2822,7 +2822,7 @@ export function AgentWindow() {
           if (!open) useAgentStore.getState().toggle();
         }}
       >
-        <AgentDialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md flex-col gap-4 p-6">
+        <AgentDialogContent className="flex max-w-md flex-col gap-4 p-6">
           <AgentDialogTitle>
             {t("agent.storage.load-unavailable")}
           </AgentDialogTitle>
