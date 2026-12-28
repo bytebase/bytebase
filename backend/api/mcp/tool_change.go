@@ -164,7 +164,7 @@ propose_database_change(database="app", sql="UPDATE orders SET status='shipped' 
 - If createRollout=true but policy gates aren't satisfied, returns success with rolloutCreated=false and a reason.
 - With createRollout=true, the user confirms the rollout in a form. If they decline, the change stays filed and is not rolled out.
 - nextAction AWAIT_HUMAN_APPROVAL means the issue waits for its approvers. If the user is one of them, decide_issue asks them to confirm in this client and then approves; otherwise share links.issue with an approver.
-- nextAction AWAIT_USER_REQUEST means the user did not confirm the rollout. Do not roll it out unless they ask.
+- nextAction AWAIT_USER_REQUEST means the user did not confirm the rollout, or its plan check results could not be read. Share links.plan, and do not roll it out unless they ask.
 - Masked data: a masked column reads back as "******". That is a placeholder, not a value anything holds. Any change containing it is refused, because writing it back would overwrite the real value. Ask a human to make the change in the Bytebase console instead.
 `
 
@@ -254,6 +254,9 @@ func (s *Server) handleChange(ctx context.Context, req *mcp.CallToolRequest, inp
 		output.NextAction = nextActionWaitPlanCheck
 	case planChecks != nil && planChecks.Status == planCheckUnreadable:
 		output.RolloutDeferredReason = rolloutPlanCheckUnreadable
+		if output.NextAction == nextActionCreateRollout {
+			output.NextAction = nextActionAwaitUser
+		}
 	case planChecksHaveErrors(planChecks):
 		output.RolloutDeferredReason = rolloutPlanCheckError
 		output.NextAction = nextActionFixSQLRetry

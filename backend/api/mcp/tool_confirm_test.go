@@ -550,8 +550,6 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 	}
 }
 
-// TestAWorkloadIdentityNeedsNoRowForMembers creates one with its role where
-// members cannot be managed, and where a direct change of members is refused.
 func TestAWorkloadIdentityNeedsNoRowForMembers(t *testing.T) {
 	w := newAdministration(t)
 	w.allow(t, storepb.MCPSetting_Customized_READ_WORKSPACE, storepb.MCPSetting_Customized_READ_POLICIES, storepb.MCPSetting_Customized_MANAGE_SERVICE_ACCOUNTS)
@@ -591,8 +589,6 @@ func TestApprovalRulesNameTheRowOfTheRulesThatChange(t *testing.T) {
 	require.Contains(t, resultText(t, res), auth.MCPRowLabel(storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES))
 }
 
-// TestAProposedChangeSaysWhyItsChecksCannotBeRead files the change where plans
-// cannot be read, and does not roll out what may have failed its checks.
 func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 	const off = `"Read plans, rollouts, issues and access grants", which this workspace's MCP access policy does not allow`
 	stores := newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES)
@@ -610,6 +606,7 @@ func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 		require.Contains(t, resultText(t, res), off)
 		require.Contains(t, resultText(t, res), "deferred (PLAN_CHECK_UNREADABLE)")
 		require.NotContains(t, resultText(t, res), planCheckRunning)
+		require.Contains(t, resultText(t, res), "Next action: AWAIT_USER_REQUEST")
 		require.Zero(t, user.asked.Load())
 	})
 	t.Run("query_database files an issue", func(t *testing.T) {
@@ -625,8 +622,6 @@ func TestAProposedChangeSaysWhyItsChecksCannotBeRead(t *testing.T) {
 	})
 }
 
-// TestNoToolAsksWhichDatabaseForARowThatIsOff refuses before the question an
-// ambiguous database name needs.
 func TestNoToolAsksWhichDatabaseForARowThatIsOff(t *testing.T) {
 	databases := append(employeeDatabase(), makeDatabase("instances/test-pg/databases/employee_db", "instances/test-pg", "projects/hr", "POSTGRES", "ds-2"))
 	for _, tc := range []struct {

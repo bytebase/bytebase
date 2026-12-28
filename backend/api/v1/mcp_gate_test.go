@@ -736,6 +736,7 @@ func TestMCPGateServesOnlyAllowedRows(t *testing.T) {
 		{"a new role request", v1connect.IssueServiceCreateIssueProcedure, &v1pb.CreateIssueRequest{Issue: &v1pb.Issue{Type: v1pb.Issue_ROLE_GRANT}}, rows(request), nil},
 		{"a new access request", v1connect.AccessGrantServiceCreateAccessGrantProcedure, nil, rows(request), nil},
 		{"a retried approval check", v1connect.IssueServiceRetryIssueApprovalProcedure, nil, nil, rows(propose, request)},
+		{"an issue sent back for review", v1connect.IssueServiceRequestIssueProcedure, nil, nil, rows(propose, request)},
 		{"a reactivated access grant", v1connect.AccessGrantServiceActivateAccessGrantProcedure, nil, rows(dataAccess), nil},
 
 		{"a new instance", v1connect.InstanceServiceCreateInstanceProcedure, nil, rows(instances), nil},
