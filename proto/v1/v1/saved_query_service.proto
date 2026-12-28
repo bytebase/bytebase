@@ -462,9 +462,9 @@ message SavedQuery {
 
   google.protobuf.Timestamp update_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // The SQL text. SearchSavedQueries returns a truncated preview;
-  // GetSavedQuery returns the full text. An update or a star over MCP leaves it
-  // empty where the MCP access policy does not allow read-only queries.
+  // The SQL text, left out of an update or star over MCP when read-only queries
+  // are off. SearchSavedQueries returns a truncated preview; GetSavedQuery
+  // returns the full text.
   bytes content = 8 [
     (google.api.field_behavior) = REQUIRED,
     (bytebase.v1.audit_behavior) = OMIT

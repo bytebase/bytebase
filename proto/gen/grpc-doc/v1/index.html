@@ -38282,9 +38282,9 @@ Format: users/{email} </p></td>
                   <td>content</td>
                   <td><a href="#bytes">bytes</a></td>
                   <td></td>
-                  <td><p>The SQL text. SearchSavedQueries returns a truncated preview;
-GetSavedQuery returns the full text. An update or a star over MCP leaves it
-empty where the MCP access policy does not allow read-only queries. </p></td>
+                  <td><p>The SQL text, left out of an update or star over MCP when read-only queries
+are off. SearchSavedQueries returns a truncated preview; GetSavedQuery
+returns the full text. </p></td>
                 </tr>
               
                 <tr>
