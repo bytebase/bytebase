@@ -77,7 +77,7 @@ func (s *Server) formatServiceList() string {
 	var sb strings.Builder
 
 	sb.WriteString("## Available Services\n\n")
-	sb.WriteString("Use `search_api(service=\"ServiceName\")` to list endpoints in a service.\n\n")
+	sb.WriteString("Use `search_api(service=\"ServiceName\")` to list endpoints in a service. " + allowedRowsNote + "\n\n")
 
 	for _, svc := range services {
 		endpoints := s.openAPIIndex.GetServiceEndpoints(svc)
@@ -174,6 +174,10 @@ func formatRefusals(endpoints []*EndpointInfo) string {
 }
 
 const (
+	allowedRowsNote = "To see which capabilities this MCP session may use, in every access policy mode, call ActuatorService/GetActuatorInfo " +
+		"and read mcpSetting.customized.allowedRows. READ_WORKSPACE covers projects, instances and databases, not changes, users or the audit log. " +
+		"A connection approved as Read only gets the read capabilities alone, even where the workspace allows more. "
+
 	asksFirst = "Send it through the administer_workspace tool, which asks the user to confirm first; call_api is refused. "
 
 	approvalRulesNote = "The approval rules (settings/WORKSPACE_APPROVAL) are replaced whole: read them first with SettingService/GetSetting, " +
@@ -240,7 +244,7 @@ func endpointNote(ep *EndpointInfo) string {
 	}
 	// Masking adds the built-in types to the saved ones
 	// (SemanticTypesSetting, backend/component/query/result_masker.go).
-	return "MCP sessions read every setting but the MCP access policy (settings/MCP), with keys, passwords and tokens left blank. " +
+	return "MCP sessions read every setting but the MCP access policy (settings/MCP), with keys, passwords and tokens left blank. " + allowedRowsNote +
 		"The user's own Bytebase permissions still apply. " +
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". " +
 		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. " +

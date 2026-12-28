@@ -32,6 +32,9 @@ func TestSearchAPIListServices(t *testing.T) {
 
 	text := result.Content[0].(*mcpsdk.TextContent).Text
 	require.Contains(t, text, "Available Services")
+	require.Contains(t, text, "call ActuatorService/GetActuatorInfo and read mcpSetting.customized.allowedRows")
+	require.Contains(t, text, "READ_WORKSPACE covers projects, instances and databases, not changes, users or the audit log")
+	require.Contains(t, text, "A connection approved as Read only gets the read capabilities alone")
 	require.Contains(t, text, "SQLService")
 	require.Contains(t, text, "DatabaseService")
 	available, unavailable, ok := strings.Cut(text, "## Not available over MCP")
@@ -378,6 +381,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 
 	t.Run("the setting read names the one setting it leaves out", func(t *testing.T) {
 		detail := searchText(t, s, SearchInput{OperationID: "SettingService/GetSetting"})
+		require.Contains(t, detail, "call ActuatorService/GetActuatorInfo and read mcpSetting.customized.allowedRows")
 		require.Contains(t, detail, "every setting but the MCP access policy")
 		require.Contains(t, detail, "own Bytebase permissions still apply")
 		require.Contains(t, detail, `returns "setting <NAME> not found"`)
