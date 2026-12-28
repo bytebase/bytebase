@@ -69,7 +69,7 @@ export interface MCPCapabilityRow {
    * The rows it does little without. The policy page advises on them and the
    * server never requires them.
    */
-  readonly worksWith?: readonly MCPCapabilityRowId[];
+  readonly worksWith?: readonly [MCPCapabilityRowId, MCPCapabilityRowId?];
 }
 
 /**
@@ -313,14 +313,11 @@ export const servedRows = (
       : SERVES[mode][row.tier]
   );
 
-/** The rows `row` works with that `allowed` leaves out. */
-export const missingRows = (
-  row: MCPCapabilityRow,
-  allowed: readonly MCPCapabilityRow[]
+/** The rows `row` does little without, in list order. */
+export const rowsItWorksWith = (
+  row: MCPCapabilityRow
 ): readonly MCPCapabilityRow[] =>
-  MCP_CAPABILITY_ROWS.filter(
-    (other) => row.worksWith?.includes(other.id) && !allowed.includes(other)
-  );
+  MCP_CAPABILITY_ROWS.filter((other) => row.worksWith?.includes(other.id));
 
 /**
  * The locale keys the ladder's copy is stored under, built in one place beside

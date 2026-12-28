@@ -66,12 +66,13 @@ workspace basics.
 | Manage data access | Read plans, rollouts, issues and access grants; Read users, accounts, roles, policies and settings |
 | Manage service accounts and workload identities; workspace settings; connected services; users, groups and role assignments; custom roles; sign-in; both rows of policies | Read users, accounts, roles, policies and settings |
 
-- **When a row is on and one it works with is off, a line under it says so:** "Needs Run
-  read-only queries, which is off." A call that uses both is refused, and the refusal names the row
-  that is off (R1, R6).
+- **An info icon beside the row names what it works with:** "Needs “Run read-only queries” to be on."
+  The icon and its text are the same whichever switches are on, so changing a switch moves nothing
+  else on the page (Peter Zhu, 2026-12-28). A call that uses both rows is refused while one is off,
+  and the refusal names that row (R1, R6).
 - **Schemas are the one case where off is not a wall.** A query can read table and column names from
-  the database's own catalog. So with queries on and schemas off, the line says "A query can still
-  read table and column names."
+  the database's own catalog. So the icon beside "Run read-only queries" says that it works best with
+  schemas on, and that with them off a query can still read table and column names.
 - **A Bytebase tool does not fail over an extra.** The approval rule tool notes the person's open
   issues, and leaves that note out when "Read plans, rollouts, issues and access grants" is off.
 - **Workspace basics are the exception, and always on** (Peter Zhu). An agent finds everything
@@ -187,7 +188,10 @@ modes, and the saved policy in every mode, show the rows as a list, the allowed 
   someone changes it, and both answers mean something. A checkbox is for picking items for one action.
 - **Each level of the page looks different from the next.** The page title, then "Access policy", then
   "What this policy allows" and "Projects" as equal fold lines, then a category, then a capability. All
-  four modes have the same two lines. The switches start unfolded, since they are what the admin came for.
+  four modes have the same two lines. The switches start unfolded, since they are what the admin came
+  for, and the category bands do not fold (Peter Zhu, 2026-12-28). Rejected: no fold lines while the
+  switches show, which leaves no short way to "Projects"; and a fold for each category, which hides
+  most switches behind a click.
 - **A category is a shaded band in one list,** heavier than the capability names and never smaller.
   "Never allowed over MCP" is the last band, and its text has no switch.
 - **A read or write mark always looks the same.** It says what the capability is, and the switch says
@@ -207,11 +211,10 @@ modes, and the saved policy in every mode, show the rows as a list, the allowed 
   from either, Customized cannot be saved, since the save would replace a list nobody saw.
 - **Switching away keeps the list** (Peter Zhu). Coming back shows it again, as Disabled keeps the
   allowed projects. An admin who turns MCP off for an hour does not have to rebuild the policy.
-- **A switch changes its own row only.** A line under a row that is on names a row it works with that
-  is off.
+- **A switch changes its own row only.** An info icon names the rows a row works with.
 - **"Read workspace basics: projects, instances and databases" is on and locked.** Hovering over its
   switch, or reaching it with the keyboard, shows why: an AI tool needs it to find anything.
-- **"Propose database changes" has an info icon that says what the row does not stop:** Bytebase
+- **The info icon beside "Propose database changes" also says what the row does not stop:** Bytebase
   itself can still roll out an approved change, in an environment set to roll out on its own. The row
   limits what an agent may call, not the project's rollout policy.
 - **What no mode allows** stays as text under the rows, as today.

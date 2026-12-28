@@ -4559,8 +4559,9 @@
         "capabilities": {
           "about": "关于“{{row}}”",
           "always-on": "始终开启。AI 工具需要它才能找到任何内容。",
-          "names-readable": "查询仍可读取表名和列名。",
-          "needs": "需要“{{row}}”，但它已关闭。",
+          "names-readable": "建议同时开启“{{row}}”。关闭时，查询仍可读取表名和列名。",
+          "needs": "需要开启“{{row}}”。",
+          "needs-both": "需要开启“{{row}}”和“{{other}}”。",
           "own-rollout": "如果环境设置为自动部署，Bytebase 仍会自行部署已批准的变更。",
           "read-failed": "无法读取已保存的能力。请重新加载页面后重试。"
         },

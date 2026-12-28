@@ -66,16 +66,19 @@ export function SwitchField({
         className="min-w-0 flex-1 wrap-anywhere"
         title={
           <span
-            className={cn(
-              "flex items-start gap-2",
-              compact && "text-sm font-medium"
-            )}
+            className={
+              compact ? "block text-sm font-medium" : "flex items-start gap-2"
+            }
           >
-            <label id={titleId} htmlFor={id}>
+            <label
+              id={titleId}
+              htmlFor={id}
+              className={compact ? "mr-2" : undefined}
+            >
               {label}
             </label>
             {compact && extra ? (
-              <span className="flex h-5 shrink-0 items-center gap-2">
+              <span className="inline-flex h-5 items-center gap-2 align-top">
                 {extra}
               </span>
             ) : (

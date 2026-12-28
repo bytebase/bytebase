@@ -832,7 +832,7 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
-    test("a switch changes its own row only, and a line names what it needs", async () => {
+    test("a switch changes its own row only, and nothing appears or goes", async () => {
       storePolicy(CUSTOMIZED, undefined, [
         "read-schemas",
         "run-queries",
@@ -841,7 +841,11 @@ describe("MCPAccessPolicySection", () => {
       ]);
       const { container, unmount } = await render();
       await openEditor(container);
-      expect(lineUnder(container, "export")).toBeFalsy();
+      const icons = () =>
+        within(container)
+          .getAllByRole("button", { name: /capabilities\.about/ })
+          .map((node) => node.getAttribute("aria-label"));
+      const before = icons();
 
       await flip(container, "run-queries");
       expect(switchesOn(container)).toEqual([
@@ -849,11 +853,8 @@ describe("MCPAccessPolicySection", () => {
         "read-workspace",
         "export",
       ]);
-      expect(lineUnder(container, "export")).toBe(
-        `settings.mcp.policy.capabilities.needs(${title("run-queries")})`
-      );
-      // A row that is off needs nothing.
-      expect(lineUnder(container, "saved-queries")).toBeFalsy();
+      expect(lineUnder(container, "export")).toBeFalsy();
+      expect(icons()).toEqual(before);
       expect(saveButton(container)).toHaveProperty("disabled", false);
 
       const saved = await save(container);
@@ -866,13 +867,45 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
-    test("queries without schemas say what a query can still read", async () => {
-      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "run-queries"]);
+    // With every switch on: the icons do not wait for a problem.
+    test.each([
+      ["export", `needs(${title("run-queries")})`],
+      [
+        "data-access",
+        `needs-both(${title("read-changes")},${title("read-policies")})`,
+      ],
+      ["run-queries", `names-readable(${title("read-schemas")})`],
+      ["propose", `needs(${title("read-changes")})`],
+      ["propose", "own-rollout"],
+    ] as const)("the icon beside %s says %s", async (id, text) => {
+      storePolicy(READ_WRITE);
       const { container, unmount } = await render();
       await openEditor(container);
-      expect(lineUnder(container, "run-queries")).toBe(
-        "settings.mcp.policy.capabilities.names-readable"
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+      act(() =>
+        within(container)
+          .getByRole("button", {
+            name: `settings.mcp.policy.capabilities.about(${title(id)})`,
+          })
+          .click()
       );
+      await flush();
+      expect(document.body.textContent).toContain(
+        `settings.mcp.policy.capabilities.${text}`
+      );
+      unmount();
+    });
+
+    test("a row that works alone has no icon", async () => {
+      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "saved-queries"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      expect(
+        within(container).queryByRole("button", {
+          name: `settings.mcp.policy.capabilities.about(${title("saved-queries")})`,
+        })
+      ).toBeNull();
       unmount();
     });
 
@@ -895,21 +928,6 @@ describe("MCPAccessPolicySection", () => {
       expect(
         await within(document.body).findByRole("tooltip")
       ).toHaveTextContent("settings.mcp.policy.capabilities.always-on");
-      unmount();
-    });
-
-    test("proposing says what Bytebase may still do by itself", async () => {
-      storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
-      const { container, unmount } = await render();
-      await openEditor(container);
-      const info = within(container).getByRole("button", {
-        name: `settings.mcp.policy.capabilities.about(${title("propose")})`,
-      });
-      act(() => info.click());
-      await flush();
-      expect(document.body.textContent).toContain(
-        "settings.mcp.policy.capabilities.own-rollout"
-      );
       unmount();
     });
 

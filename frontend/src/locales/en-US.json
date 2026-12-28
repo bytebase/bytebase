@@ -4559,8 +4559,9 @@
         "capabilities": {
           "about": "About {{row}}",
           "always-on": "Always on. An AI tool needs this to find anything.",
-          "names-readable": "A query can still read table and column names.",
-          "needs": "Needs {{row}}, which is off.",
+          "names-readable": "Works best with “{{row}}” on. With it off, a query can still read table and column names.",
+          "needs": "Needs “{{row}}” to be on.",
+          "needs-both": "Needs “{{row}}” and “{{other}}” to be on.",
           "own-rollout": "Bytebase can still roll out an approved change by itself, where the environment is set to do so.",
           "read-failed": "The saved capabilities could not be read. Reload to try again."
         },

@@ -9,7 +9,7 @@ import {
   MCP_CAPABILITY_GROUPS,
   MCP_CAPABILITY_ROWS,
   type MCPCapabilityRowId,
-  missingRows,
+  rowsItWorksWith,
   servedRows,
 } from "./mcpCapabilityRows";
 import {
@@ -165,7 +165,7 @@ describe("mcpCapabilityRows", () => {
   });
 
   // The works-with table of docs/design/mcp-customized-mode.md.
-  test("each row names the rows it works with that are off", () => {
+  test("each row names the rows it works with", () => {
     const needs: Partial<Record<MCPCapabilityRowId, MCPCapabilityRowId[]>> = {
       "run-queries": ["read-schemas"],
       "run-statements": ["run-queries"],
@@ -186,10 +186,9 @@ describe("mcpCapabilityRows", () => {
     };
     for (const row of MCP_CAPABILITY_ROWS) {
       expect(
-        missingRows(row, [row]).map(({ id }) => id),
+        rowsItWorksWith(row).map(({ id }) => id),
         row.id
       ).toEqual(needs[row.id] ?? []);
-      expect(missingRows(row, MCP_CAPABILITY_ROWS), row.id).toEqual([]);
     }
   });
 

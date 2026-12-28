@@ -9,7 +9,7 @@ import {
   type MCPCapabilityRow,
   mcpGroupKey,
   mcpRowKey,
-  missingRows,
+  rowsItWorksWith,
 } from "@/components/mcp/mcpCapabilityRows";
 import { HelpPopover } from "@/components/ui/help-popover";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
@@ -25,8 +25,8 @@ interface Props {
 
 /**
  * The capability rows as switches, for the mode where the admin picks them. A
- * switch changes its own row only: a row that needs another says so and moves
- * nothing.
+ * switch changes its own row only. What a row needs waits behind its icon,
+ * whichever switches are on, so no switch moves the list.
  */
 export function MCPCapabilitySwitches({ allowed, disabled, onToggle }: Props) {
   const { t } = useTranslation();
@@ -73,22 +73,30 @@ function CapabilitySwitch({
   const checked = allowed.includes(row);
   const label = t(mcpRowKey(row));
 
-  const noteText = () => {
-    const missing = checked ? missingRows(row, allowed) : [];
-    if (missing.length === 0) return undefined;
+  const [needed, alsoNeeded] = rowsItWorksWith(row).map((other) =>
+    t(mcpRowKey(other))
+  );
+
+  const needs = () => {
+    if (!needed) return undefined;
+    if (alsoNeeded) {
+      return t("settings.mcp.policy.capabilities.needs-both", {
+        row: needed,
+        other: alsoNeeded,
+      });
+    }
     // The one pair where off is not a wall: the database's own catalog holds
     // the names.
-    if (row.id === "run-queries") {
-      return t("settings.mcp.policy.capabilities.names-readable");
-    }
-    return missing
-      .map((other) =>
-        t("settings.mcp.policy.capabilities.needs", {
-          row: t(mcpRowKey(other)),
-        })
-      )
-      .join(" ");
+    return row.id === "run-queries"
+      ? t("settings.mcp.policy.capabilities.names-readable", { row: needed })
+      : t("settings.mcp.policy.capabilities.needs", { row: needed });
   };
+  const about = [
+    needs(),
+    row.id === "propose"
+      ? t("settings.mcp.policy.capabilities.own-rollout")
+      : undefined,
+  ].filter((line) => line !== undefined);
 
   return (
     <SwitchField
@@ -97,18 +105,23 @@ function CapabilitySwitch({
       extra={
         <>
           <MCPTierBadge tier={row.tier} />
-          {row.id === "propose" && (
+          {about.length > 0 && (
             <HelpPopover
               icon={Info}
               label={t("settings.mcp.policy.capabilities.about", {
                 row: label,
               })}
-              content={t("settings.mcp.policy.capabilities.own-rollout")}
+              content={
+                <div className="flex flex-col gap-y-2">
+                  {about.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+              }
             />
           )}
         </>
       }
-      description={noteText()}
       lockedReason={
         row.id === "read-workspace"
           ? t("settings.mcp.policy.capabilities.always-on")
