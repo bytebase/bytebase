@@ -2776,10 +2776,11 @@
     "batch-transition": {
       "close": "Đóng",
       "closed": "đã đóng",
+      "mixed-status": "Không thể cập nhật cùng lúc các vấn đề đang mở và đã đóng.",
       "not-allowed-tips": "Một số vấn đề đã chọn không thể {{operation}}",
       "reopen": "Mở lại",
       "reopened": "đã mở lại",
-      "single-project": "Chọn các vấn đề thuộc cùng một dự án."
+      "single-project": "Không thể thao tác hàng loạt trên nhiều dự án."
     },
     "checks-manual-rollout-hint": "Phê duyệt đã hoàn tất, nhưng rollout không được tạo tự động vì kế hoạch này vẫn còn kiểm tra lỗi. Hãy vào Plan để tiếp tục.",
     "checks-warning-hint": "Một số kiểm tra chưa đạt. Chỉ tiếp tục nếu đó là điều đã được dự kiến.",
@@ -2909,6 +2910,7 @@
     }
   },
   "list": {
+    "bulk-permission-denied": "Bạn không có quyền thực hiện thao tác hàng loạt.",
     "eligible-loaded": "Có thể chọn {{n}}/{{total}}",
     "instances-append-failed": "Không thể tải thêm phiên bản.",
     "instances-refresh-failed": "Không thể làm mới phiên bản. Đang hiển thị kết quả trước đó.",

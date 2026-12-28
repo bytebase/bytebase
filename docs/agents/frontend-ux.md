@@ -1463,14 +1463,22 @@ A resource table is composed in this order:
   eligible loaded rows. Loading the next page never selects its rows.
 - Keep the dashboard selection bar visible below the scrolling results.
   Use an 8px frame and standard buttons. Keep the selected total and scope
-  on one line when space permits. Put any restriction underneath. On narrow
-  screens, allow wrapping and move secondary actions into More.
+  on one line when space permits. On narrow screens, allow wrapping and
+  move secondary actions into More.
   Reserve its actual height so the last row and pagination controls remain
   reachable, including when labels wrap. Release the space when selection clears.
-- The shared selection action bar shows the selected total. If selection
-  survives filtering, show how many selected rows are outside the results;
-  otherwise show the eligible loaded count. Hidden rows must not check the
-  header. Preserve the list's existing selection retention policy.
+- When one prerequisite blocks every bulk action, put one full-width warning
+  row below the controls, separated by a top border and a subtle warning tint.
+  Align the warning icon with the checkbox and the explanation with the count.
+  Associate the reason with the disabled buttons and overflow items,
+  and remove it when the restriction clears. Keep action-specific reasons on
+  the affected action. Loading and in-progress operations are not warnings.
+- Always show the selected total in the dashboard selection bar. Show the
+  loaded count for partial selections, but omit it when every loaded row is
+  selected. If some loaded rows are ineligible, keep the eligible and loaded
+  counts even when all eligible rows are selected. When a filter hides selected
+  rows, show the outside-results count instead. Hidden rows must not check
+  the header. Preserve each list's existing selection retention policy.
 - Keep the most frequent safe row action visible when space permits. Put
   secondary and destructive actions in the shared dropdown menu.
 - Destructive bulk actions require confirmation. Use the same eligible targets

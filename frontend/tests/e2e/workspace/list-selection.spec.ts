@@ -81,6 +81,8 @@ for (const width of [1440, 390]) {
       await expectSelectionClearance(page);
       await toggle.press("Space");
       await expect(all).toBeChecked();
+      await expect(bar.getByRole("status")).toHaveText("2 selected");
+      await expect(toggle).toHaveAccessibleName(/loaded rows \(2\)/);
       await toggle.press("Space");
       await expect(bar).toHaveCount(0);
       await expect(all).toBeFocused();
@@ -113,6 +115,7 @@ for (const width of [1440, 390]) {
       await toggle.press("Space");
       await expect(all).toBeChecked();
       await expect(bar).toHaveAccessibleName("2 selected");
+      await expect(bar).toContainText("1 outside these results");
       if (width === 390) {
         const more = bar.getByRole("button", { name: "More" });
         await more.press("Enter");
@@ -160,18 +163,40 @@ for (const width of [1440, 390]) {
       await toggle.press("Space");
       await expect(completed).not.toBeChecked();
       await expect(bar).toHaveAccessibleName("2 selected");
-      const restriction = bar.getByText("Select issues from one project.", { exact: true });
+      const reason = "Bulk actions are unavailable across projects.";
+      const restriction = bar.getByRole("status").filter({ hasText: reason });
       await expect(restriction).toBeInViewport({ ratio: 1 });
+      await expect(restriction.locator("svg")).toBeVisible();
       const count = await bar.getByText("2 selected", { exact: true }).boundingBox();
       const scopeBox = await scope.boundingBox();
-      const hint = await restriction.boundingBox();
+      const warning = await restriction.boundingBox();
+      const frame = await bar.boundingBox();
+      const icon = await restriction.locator("svg").boundingBox();
+      const text = await restriction.getByText(reason, { exact: true }).boundingBox();
       expect(scopeBox!.y).toBe(count!.y);
-      expect(hint!.y).toBeGreaterThanOrEqual(scopeBox!.y + scopeBox!.height);
-      expect(hint!.x).toBe(count!.x);
+      expect(warning!.y).toBeGreaterThanOrEqual(scopeBox!.y + scopeBox!.height);
+      expect(warning!.x).toBe(frame!.x + 1);
+      expect(warning!.width).toBe(frame!.width - 2);
+      expect(icon!.x).toBe((await toggle.boundingBox())!.x);
+      expect(text!.x).toBe(count!.x);
+      await expect(restriction).toHaveCSS("border-top-width", "1px");
+      await expect(restriction).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expectSelectionClearance(page);
       const close = bar.getByRole("button", { name: "Close" });
       await expect(close).toBeDisabled();
+      await expect(close).toHaveAccessibleDescription(reason);
+      if (width === 390) {
+        const more = bar.getByRole("button", { name: "More" });
+        await expect(more).toHaveAccessibleDescription(reason);
+        await more.press("Enter");
+        await expect(page.getByRole("menuitem", { name: "Reopen" })).toHaveAccessibleDescription(reason);
+        await page.keyboard.press("Escape");
+      } else {
+        await expect(bar.getByRole("button", { name: "Reopen" })).toHaveAccessibleDescription(reason);
+      }
       await page.getByRole("checkbox", { name: /Other project/ }).press("Space");
+      await expect(restriction).toHaveCount(0);
+      await expect(close).not.toHaveAttribute("aria-describedby");
       await close.press("Enter");
       const dialog = page.getByRole("dialog", { name: "Close (1)" });
       await expect(dialog).toContainText("First change");
@@ -209,6 +234,42 @@ for (const [route, label] of [
     await expect(all).toBeFocused();
   });
 }
+
+test("Instances: explain why a read-only user cannot run bulk actions", async ({ page, context }) => {
+  const env = loadTestEnv();
+  const { workspace } = await env.api.getActuatorInfo();
+  const stamp = Date.now();
+  const email = `instance-reader-${stamp}@example.com`;
+  const password = "Selection-fixture-1!";
+  const role = await env.api.createRole(`instancereader${stamp}`, "Instance reader", [
+    "bb.instances.get", "bb.instances.list", "bb.projects.get", "bb.projects.getIamPolicy",
+  ]);
+  try {
+    await env.api.createUser(email, password, "Instance reader");
+    await env.api.addWorkspaceRoleMember(workspace, email, "roles/workspaceMember");
+    await env.api.appendProjectBinding(env.project, role.name, [`user:${email}`]);
+    await loginBrowserContext(context, env.baseURL, email, password);
+    await page.goto(`${env.baseURL}/${env.project}/instances`);
+    await page.locator("#bb-layout-main").getByRole("checkbox", { name: /Select all/ }).click();
+    const bar = page.getByRole("group", { name: /selected$/ });
+    const reason = "You don't have permission to perform bulk actions.";
+    await expect(bar).not.toContainText(/\d+ loaded/);
+    await expect(bar.getByText(reason)).toBeVisible();
+    const sync = bar.getByRole("button", { name: "Only sync new databases" });
+    await expect(sync).toBeDisabled();
+    await expect(sync).toHaveAccessibleDescription(reason);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(bar.getByText(reason)).toBeInViewport({ ratio: 1 });
+    await expect(bar.getByRole("button", { name: "More" })).toBeInViewport({ ratio: 1 });
+  } finally {
+    const policy = await env.api.getProjectIamPolicy(env.project);
+    policy.bindings = policy.bindings.filter((binding) => binding.role !== role.name);
+    await env.api.setProjectIamPolicy(env.project, policy);
+    await env.api.removeWorkspaceRoleMember(workspace, email, "roles/workspaceMember");
+    await env.api.deleteUser(email);
+    await env.api.deleteRole(role.name);
+  }
+});
 
 test("Issues: check update permission separately for each project", async ({ page, context }) => {
   const env = loadTestEnv();

@@ -2776,10 +2776,11 @@
     "batch-transition": {
       "close": "閉じる",
       "closed": "閉まっている",
+      "mixed-status": "オープンのイシューとクローズ済みのイシューは一緒に更新できません。",
       "not-allowed-tips": "選択したイシューの一部を {{operation}} にすることはできません",
       "reopen": "再開",
       "reopened": "再開",
-      "single-project": "同じプロジェクトのイシューを選択してください。"
+      "single-project": "複数のプロジェクトにまたがる一括操作はできません。"
     },
     "checks-manual-rollout-hint": "承認は完了しましたが、このプランにはまだチェックエラーがあるため、ロールアウトは自動作成されていません。Plan に移動して続行してください。",
     "checks-warning-hint": "一部のチェックが未通過です。想定どおりの場合のみ続行してください。",
@@ -2909,6 +2910,7 @@
     }
   },
   "list": {
+    "bulk-permission-denied": "一括操作を行う権限がありません。",
     "eligible-loaded": "{{total}} 件中 {{n}} 件を選択可能",
     "instances-append-failed": "追加のインスタンスを読み込めませんでした。",
     "instances-refresh-failed": "インスタンスを更新できませんでした。前回の結果を表示しています。",

@@ -1082,17 +1082,20 @@ function BatchActionBar({
   const { t } = useTranslation();
 
   const project = issueProjectName(issues[0]);
-  const reason = issues.some((issue) => issueProjectName(issue) !== project)
-    ? t("issue.batch-transition.single-project")
-    : undefined;
   const canClose = canTransition(issues, "CLOSE");
   const canReopen = canTransition(issues, "REOPEN");
+  const blockedReason =
+    canClose || canReopen
+      ? undefined
+      : issues.some((issue) => issueProjectName(issue) !== project)
+        ? t("issue.batch-transition.single-project")
+        : t("issue.batch-transition.mixed-status");
 
   return (
     <SelectionActionBar
       count={issues.length}
       label={t("common.n-selected", { n: issues.length })}
-      hint={reason}
+      blockedReason={blockedReason}
       pageSelection={pageSelection}
       onToggleSelectAll={onToggleSelectAll}
       actions={[
@@ -1102,12 +1105,11 @@ function BatchActionBar({
           onClick: () => onStartAction("CLOSE"),
           disabled: !canClose,
           disabledReason:
-            reason ??
-            (canClose
+            canClose || blockedReason
               ? undefined
               : t("issue.batch-transition.not-allowed-tips", {
                   operation: t("issue.batch-transition.closed"),
-                })),
+                }),
         },
         {
           key: "reopen",
@@ -1115,12 +1117,11 @@ function BatchActionBar({
           onClick: () => onStartAction("REOPEN"),
           disabled: !canReopen,
           disabledReason:
-            reason ??
-            (canReopen
+            canReopen || blockedReason
               ? undefined
               : t("issue.batch-transition.not-allowed-tips", {
                   operation: t("issue.batch-transition.reopened"),
-                })),
+                }),
         },
       ]}
     />

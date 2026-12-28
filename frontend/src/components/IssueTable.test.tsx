@@ -167,16 +167,45 @@ describe("IssueListPanel selection", () => {
       const second = screen.getByRole("checkbox", { name: /Issue 2/ });
       fireEvent.click(first);
       fireEvent.click(second);
-      expect(screen.getByText("issue.batch-transition.single-project")).toBeVisible();
+      const reason = "issue.batch-transition.single-project";
+      const warning = screen.getByText(reason);
+      expect(warning).toBeVisible();
+      expect(warning.closest('[role="status"]')?.querySelector('svg')).toHaveClass("text-warning");
       const close = screen.getByRole("button", { name: "issue.batch-transition.close" });
       const reopen = screen.getByRole("button", { name: "issue.batch-transition.reopen" });
       expect(close).toBeDisabled();
       expect(reopen).toBeDisabled();
+      expect(close).toHaveAccessibleDescription(reason);
+      expect(reopen).toHaveAccessibleDescription(reason);
       fireEvent.click(second);
+      expect(screen.queryByText(reason)).toBeNull();
       const action = status === IssueStatus.OPEN ? "close" : "reopen";
-      expect(screen.getByRole("button", { name: `issue.batch-transition.${action}` })).toBeEnabled();
+      const enabled = screen.getByRole("button", { name: `issue.batch-transition.${action}` });
+      expect(enabled).toBeEnabled();
+      expect(enabled).not.toHaveAttribute("aria-describedby");
     }
   );
+
+  test("updates the shared reason as project and status restrictions clear", () => {
+    useAppStore.setState({ hasWorkspacePermission: () => true });
+    render(panel(issue("one", 1), issue("one", 2, IssueStatus.CANCELED), issue("two", 3)));
+    for (const id of [1, 2, 3]) {
+      fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`Issue ${id}`) }));
+    }
+    expect(screen.getByText("issue.batch-transition.single-project")).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Issue 3/ }));
+    expect(screen.queryByText("issue.batch-transition.single-project")).toBeNull();
+    const reason = "issue.batch-transition.mixed-status";
+    expect(screen.getByText(reason)).toBeVisible();
+    for (const action of ["close", "reopen"]) {
+      const button = screen.getByRole("button", { name: `issue.batch-transition.${action}` });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(reason);
+    }
+    fireEvent.click(screen.getByRole("checkbox", { name: /Issue 1/ }));
+    expect(screen.queryByText(reason)).toBeNull();
+    expect(screen.getByRole("button", { name: "issue.batch-transition.reopen" })).toBeEnabled();
+  });
 });
 
 describe("IssueListItem", () => {

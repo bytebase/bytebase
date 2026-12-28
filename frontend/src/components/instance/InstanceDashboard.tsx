@@ -979,6 +979,11 @@ export function InstanceDashboard({
             count={selectedInstanceList.length}
             label={t("common.n-selected", { n: selectedInstanceList.length })}
             pageSelection={selection}
+            blockedReason={
+              !canSync && !canUpdate
+                ? t("list.bulk-permission-denied")
+                : undefined
+            }
             onToggleSelectAll={toggleSelectAll}
             actions={instanceActions}
           />

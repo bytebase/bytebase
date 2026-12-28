@@ -61,6 +61,29 @@ describe("SelectionActionBar", () => {
     expect(document.body.querySelector("[role='toolbar']")).toBeNull();
   });
 
+  test("omits only the redundant loaded count as the selection changes", async () => {
+    const rows = [{ name: "a" }, { name: "b" }];
+    const render = async (names: string[], loadedCount = rows.length) => {
+      await act(async () => {
+        root.render(
+          <SelectionActionBar
+            count={names.length}
+            label={`${names.length} selected`}
+            pageSelection={loadedSelection(rows, new Set(names), { loadedCount })}
+            onToggleSelectAll={vi.fn()}
+          />
+        );
+      });
+      return document.querySelector('[role="status"]');
+    };
+    expect(await render(["a"])).toHaveTextContent("list.loaded");
+    expect(await render(["a", "b"])).toHaveTextContent(/^2 selected$/);
+    expect(document.querySelector('[role="checkbox"]')).toHaveAccessibleName("list.select-loaded");
+    expect(await render(["a", "b"], 3)).toHaveTextContent("list.eligible-loaded");
+    expect(await render(["a", "b", "outside"])).toHaveTextContent("list.outside-results");
+    expect(await render(["b"])).toHaveTextContent("list.loaded");
+  });
+
   test("announces hidden targets even when no loaded row can be selected", async () => {
     const onToggleSelectAll = vi.fn();
     await act(async () => {
@@ -213,15 +236,15 @@ describe("SelectionActionBar", () => {
       );
     });
 
-	    const bar = container.firstElementChild;
-	    const checkbox = document.body.querySelector<HTMLButtonElement>(
-	      '[role="checkbox"]'
-	    );
-	    expect(document.body.textContent).not.toContain("1 selected");
-	    expect(document.body.textContent).toContain("Delete");
-	    expect(checkbox?.getAttribute("aria-label")).toBe("1 selected");
-	    expect(bar).toHaveClass("flex-wrap", "px-2", "py-1.5");
-	  });
+    const bar = container.firstElementChild;
+    const checkbox = document.body.querySelector<HTMLButtonElement>(
+      '[role="checkbox"]'
+    );
+    expect(document.body.textContent).not.toContain("1 selected");
+    expect(document.body.textContent).toContain("Delete");
+    expect(checkbox?.getAttribute("aria-label")).toBe("1 selected");
+    expect(bar?.firstElementChild).toHaveClass("flex-wrap", "px-2", "py-1.5");
+  });
 
   test("omits hidden actions and disables disabled actions", async () => {
     await act(async () => {
@@ -450,6 +473,37 @@ describe("SelectionActionBar", () => {
     expect(document.body.textContent ?? "").toContain("ActionGamma");
     const moreButton = document.body.querySelector("button[aria-label]");
     expect(moreButton).toBeNull();
+  });
+
+  test("only shows a shared warning when all visible actions are blocked, including overflow", async () => {
+    const reason = "Missing permission";
+    const render = async (canSync: boolean, blockedReason?: string) => {
+      await act(async () => {
+        root.render(
+          <SelectionActionBar
+            count={1}
+            label="1 selected"
+            pageSelection={loadedSelection([{ name: "item" }], new Set(["item"]))}
+            onToggleSelectAll={vi.fn()}
+            maxVisibleActions={1}
+            blockedReason={blockedReason}
+            actions={[
+              { key: "hidden", label: "Hidden", hidden: true, onClick: vi.fn() },
+              { key: "edit", label: "Edit", disabled: true, onClick: vi.fn() },
+              { key: "sync", label: "Sync", disabled: !canSync, onClick: vi.fn() },
+            ]}
+          />
+        );
+      });
+    };
+    await render(false, reason);
+    const more = document.querySelector('button[aria-label="common.more"]');
+    expect(more).toHaveAccessibleDescription(reason);
+    await render(true, reason);
+    expect(document.body).not.toHaveTextContent(reason);
+    expect(more).not.toHaveAttribute("aria-describedby");
+    await render(false);
+    expect(document.body).not.toHaveTextContent(reason);
   });
 
   test("disabled action with disabledReason is wrapped in a tooltip-capable element", async () => {

@@ -1,5 +1,5 @@
-import { type LucideIcon, MoreHorizontal } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { type LucideIcon, MoreHorizontal, TriangleAlert } from "lucide-react";
+import { useId, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { LoadedSelection } from "@/components/loadedSelection";
@@ -53,7 +53,8 @@ export type SelectionActionBarProps = (
    * Called by the leading checkbox.
    */
   onToggleSelectAll: () => void;
-  hint?: string;
+  /** A shared prerequisite blocking every visible action, not a busy state. */
+  blockedReason?: string;
   /** Declarative actions. Rendered in order. Hidden actions are omitted. */
   actions?: SelectionAction[];
   /**
@@ -114,7 +115,7 @@ export function SelectionActionBar({
   allSelected,
   pageSelection,
   onToggleSelectAll,
-  hint,
+  blockedReason,
   actions,
   maxVisibleActions,
   forceVisible = false,
@@ -123,6 +124,7 @@ export function SelectionActionBar({
   density = "default",
 }: SelectionActionBarProps) {
   const { t } = useTranslation();
+  const warningId = useId();
   const defaultMaxVisible = useSelectionMaxVisible();
   const maxVisible = maxVisibleActions ?? defaultMaxVisible;
   const visible = count > 0 || forceVisible;
@@ -137,11 +139,22 @@ export function SelectionActionBar({
     (count > 0 ? allSelected || "indeterminate" : false);
   const showLabel = !hideLabel;
   const outsideCount = count - (pageSelection?.selectedCount ?? count);
+  const showScope =
+    pageSelection &&
+    (outsideCount > 0 ||
+      pageSelection.selectedCount !== pageSelection.loadedCount);
   const scope = pageSelection
     ? t("list.select-loaded", { n: pageSelection.eligibleCount })
     : undefined;
   const showSeparator =
     showLabel && (inlineActions.length > 0 || overflowActions.length > 0);
+  const warning =
+    pageSelection &&
+    showSeparator &&
+    visibleActions.every((action) => action.disabled)
+      ? blockedReason
+      : undefined;
+  const describedBy = warning ? warningId : undefined;
   const checkbox = (
     <Checkbox
       aria-label={scope ?? (hideLabel ? label : t("common.select-all"))}
@@ -180,17 +193,17 @@ export function SelectionActionBar({
             "fixed bottom-6 left-1/2 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2",
             LAYER_SURFACE_CLASS
           );
-  const bar = (
+  const pageRowSpacing = "gap-x-2 px-3 sm:gap-x-4 sm:px-5";
+  const actionRow = (
     <div
-      role="group"
-      aria-label={label}
       className={cn(
-        placementClass,
-        "flex items-center justify-center rounded-lg bg-background border border-control-border",
+        "items-center justify-center",
+        pageSelection && showSeparator
+          ? "grid grid-cols-[auto_1fr_auto_auto]"
+          : "flex",
         placement === "container" ? "flex-wrap" : "flex-nowrap",
         compact ? "gap-x-1.5 gap-y-1 px-2 py-1.5" : "gap-x-3 px-4 py-2",
-        pageSelection &&
-          "sm:min-w-[min(28rem,100%)] sm:gap-x-4 sm:px-5 max-sm:w-full max-sm:gap-x-2 max-sm:px-3"
+        pageSelection && pageRowSpacing
       )}
     >
       {hideLabel ? <Tooltip content={label}>{checkbox}</Tooltip> : checkbox}
@@ -201,21 +214,20 @@ export function SelectionActionBar({
         >
           {/* Keep the separator in the gap so it disappears when the scope wraps. */}
           <span className="flex flex-wrap items-baseline gap-x-4 overflow-hidden">
-            <span>{label}</span>
-            <span className="relative font-normal text-control-light before:absolute before:-left-3 before:w-2 before:text-center before:content-['\00b7']">
-              {outsideCount > 0
-                ? t("list.outside-results", { n: outsideCount })
-                : pageSelection.eligibleCount !== pageSelection.loadedCount
-                  ? t("list.eligible-loaded", {
-                      n: pageSelection.eligibleCount,
-                      total: pageSelection.loadedCount,
-                    })
-                  : t("list.loaded", { n: pageSelection.loadedCount })}
-            </span>
+            <span className="sm:whitespace-nowrap">{label}</span>
+            {showScope && (
+              <span className="relative font-normal text-control-light before:absolute before:-left-3 before:w-2 before:text-center before:content-['\00b7']">
+                {outsideCount > 0
+                  ? t("list.outside-results", { n: outsideCount })
+                  : pageSelection.eligibleCount !== pageSelection.loadedCount
+                    ? t("list.eligible-loaded", {
+                        n: pageSelection.eligibleCount,
+                        total: pageSelection.loadedCount,
+                      })
+                    : t("list.loaded", { n: pageSelection.loadedCount })}
+              </span>
+            )}
           </span>
-          {hint && (
-            <span className="text-xs font-normal text-control">{hint}</span>
-          )}
         </span>
       ) : (
         showLabel && (
@@ -234,7 +246,7 @@ export function SelectionActionBar({
           placement === "container"
             ? "max-w-full flex-wrap justify-center"
             : pageSelection
-              ? "sm:shrink-0 max-sm:max-w-[68%] max-sm:gap-x-2"
+              ? "max-sm:gap-x-2"
               : "shrink-0",
           compact ? "gap-x-1.5 gap-y-1" : "gap-x-3"
         )}
@@ -246,11 +258,11 @@ export function SelectionActionBar({
               appearance="outline"
               size={compact ? "xs" : "sm"}
               disabled={action.disabled}
+              aria-describedby={describedBy}
               onClick={action.onClick}
               className={cn(
                 "min-w-0 max-w-full",
-                pageSelection &&
-                  "max-sm:h-auto max-sm:min-h-7 max-sm:py-1 max-sm:whitespace-normal",
+                pageSelection && "h-auto min-h-7 py-1 whitespace-normal",
                 action.tone === "destructive" && DESTRUCTIVE_TONE_CLASS
               )}
             >
@@ -270,7 +282,7 @@ export function SelectionActionBar({
               </span>
             </Button>
           );
-          if (action.disabled && action.disabledReason) {
+          if (!warning && action.disabled && action.disabledReason) {
             return (
               <Tooltip key={action.key} content={action.disabledReason}>
                 {button}
@@ -292,6 +304,7 @@ export function SelectionActionBar({
                   size={compact ? "xs" : "sm"}
                   className="shrink-0"
                   aria-label={t("common.more")}
+                  aria-describedby={describedBy}
                 >
                   <MoreHorizontal
                     className={cn(compact ? "size-3.5" : "size-4")}
@@ -307,6 +320,7 @@ export function SelectionActionBar({
                   <DropdownMenuItem
                     key={action.key}
                     disabled={action.disabled}
+                    aria-describedby={describedBy}
                     onClick={action.onClick}
                     className={cn(
                       action.tone === "destructive" &&
@@ -317,7 +331,7 @@ export function SelectionActionBar({
                     {action.label}
                   </DropdownMenuItem>
                 );
-                if (action.disabled && action.disabledReason) {
+                if (!warning && action.disabled && action.disabledReason) {
                   return (
                     <Tooltip key={action.key} content={action.disabledReason}>
                       <div>{item}</div>
@@ -330,6 +344,33 @@ export function SelectionActionBar({
           </DropdownMenu>
         )}
       </div>
+    </div>
+  );
+  const bar = (
+    <div
+      role="group"
+      aria-label={label}
+      className={cn(
+        placementClass,
+        "rounded-lg bg-background border border-control-border",
+        pageSelection && "sm:min-w-[min(28rem,100%)] max-sm:w-full",
+        warning && "overflow-hidden"
+      )}
+    >
+      {actionRow}
+      {warning && (
+        <div
+          id={warningId}
+          role="status"
+          className={cn(
+            "flex items-start border-t border-control-border bg-warning/5 py-2 text-xs text-main",
+            pageRowSpacing
+          )}
+        >
+          <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+          <span className="wrap-anywhere">{warning}</span>
+        </div>
+      )}
     </div>
   );
 

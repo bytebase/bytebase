@@ -126,6 +126,11 @@ export function DatabaseBatchOperationsBar({
       count={databases.length}
       label={t("common.n-selected", { n: databases.length })}
       pageSelection={pageSelection}
+      blockedReason={
+        actions.every((action) => action.hidden || action.disabled)
+          ? t("list.bulk-permission-denied")
+          : undefined
+      }
       onToggleSelectAll={onToggleSelectAll}
       actions={actions}
     />

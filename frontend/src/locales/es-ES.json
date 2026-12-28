@@ -2776,10 +2776,11 @@
     "batch-transition": {
       "close": "Cerrar",
       "closed": "cerrado",
+      "mixed-status": "No se pueden actualizar incidencias abiertas y cerradas a la vez.",
       "not-allowed-tips": "Algunos de las incidencias seleccionadas no se pueden {{operation}}",
       "reopen": "Reabrir",
       "reopened": "reabierto",
-      "single-project": "Selecciona incidencias de un solo proyecto."
+      "single-project": "Las acciones en bloque no están disponibles entre distintos proyectos."
     },
     "checks-manual-rollout-hint": "La aprobación ya se completó, pero el rollout no se creó automáticamente porque este plan todavía tiene verificaciones fallidas. Ve a Plan para continuar.",
     "checks-warning-hint": "Algunas verificaciones no pasaron. Continúa solo si es esperado.",
@@ -2909,6 +2910,7 @@
     }
   },
   "list": {
+    "bulk-permission-denied": "No tienes permiso para realizar acciones en bloque.",
     "eligible-loaded": "{{n}} de {{total}} disponibles",
     "instances-append-failed": "No se pudieron cargar más instancias.",
     "instances-refresh-failed": "No se pudieron actualizar las instancias. Se muestran los resultados anteriores.",
