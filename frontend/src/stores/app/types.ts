@@ -278,7 +278,8 @@ export type WorkspaceSlice = {
     name: Setting_SettingName,
     report?: boolean | ErrorReport
   ) => Promise<Setting | undefined>;
-  // Reads the setting again, whatever is cached.
+  // Reads the setting again, whatever is cached. Resolves to undefined when none
+  // is stored, and rejects when it could not be read.
   fetchSettingByName: (
     name: Setting_SettingName,
     silent?: boolean

@@ -940,9 +940,39 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
+    test("a workspace that never saved a policy starts from its mode", async () => {
+      storePolicy(READ_WRITE);
+      mocks.fetchSettingByName.mockResolvedValue(undefined);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+      expect(switchesOn(container)).toHaveLength(MCP_CAPABILITY_ROWS.length);
+      expect((await save(container)).paths).toEqual([
+        "value.mcp.capability",
+        "value.mcp.customized",
+      ]);
+      unmount();
+    });
+
+    test("the switches start from the stored mode when server info is stale", async () => {
+      storePolicy(READ_WRITE);
+      const { container, unmount } = await render();
+      const { value: stale } = mocks.serverInfo;
+      storePolicy(READ_ONLY);
+      mocks.serverInfo.value = stale;
+      mocks.refreshServerInfo.mockRejectedValue(new Error("read failed"));
+      await openEditor(container);
+      expect(saveButton(container)).toHaveProperty("disabled", true);
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+      expect(switchesOn(container)).toEqual(READ_IDS);
+      unmount();
+    });
+
     test("a list that could not be read is not replaced", async () => {
       storePolicy(READ_ONLY, undefined, ["read-workspace", "propose"]);
-      mocks.fetchSettingByName.mockResolvedValue(undefined);
+      mocks.fetchSettingByName.mockRejectedValue(new Error("read failed"));
       const { container, unmount } = await render();
       await openEditor(container);
       selectCapability(container, CUSTOMIZED);
@@ -962,7 +992,7 @@ describe("MCPAccessPolicySection", () => {
 
     test("the list in force is editable without the setting", async () => {
       storePolicy(CUSTOMIZED, undefined, ["read-workspace", "propose"]);
-      mocks.fetchSettingByName.mockResolvedValue(undefined);
+      mocks.fetchSettingByName.mockRejectedValue(new Error("read failed"));
       const { container, unmount } = await render();
       await openEditor(container);
       expect(switchesOn(container)).toEqual(["read-workspace", "propose"]);

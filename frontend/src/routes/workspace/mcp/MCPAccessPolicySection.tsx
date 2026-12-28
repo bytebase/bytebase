@@ -31,6 +31,7 @@ import {
   MCPSetting_CustomizedSchema,
   MCPSetting_ProjectScope,
   MCPSettingSchema,
+  type Setting,
   Setting_SettingName,
   SettingValueSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
@@ -44,26 +45,23 @@ import {
 } from "./MCPProjectScopeField";
 
 interface StoredPolicy {
+  mode?: MCPMode;
   scope: MCPProjectScope;
   /** The Customized list, kept under every mode. Undefined before the first. */
   picked?: MCPSetting_Customized_Row[];
 }
 
-// readStoredPolicy reads what actuator info leaves out: the project list, and
-// the Customized list while another mode is on. Undefined means it could not be
-// read.
-const readStoredPolicy = async (
-  read: "getOrFetchSettingByName" | "fetchSettingByName"
-): Promise<StoredPolicy | undefined> => {
-  const setting = await useAppStore
-    .getState()
-    [read](Setting_SettingName.MCP, true)
-    .catch(() => undefined);
+// storedPolicyOf reads what actuator info leaves out: the project list, and the
+// Customized list while another mode is on.
+const storedPolicyOf = (
+  setting: Setting | undefined
+): StoredPolicy | undefined => {
   const value = setting?.value?.value;
   if (value?.case !== "mcp") return undefined;
   const selected =
     value.value.projectScope === MCPSetting_ProjectScope.SELECTED_PROJECTS;
   return {
+    mode: modeOf(value.value.capability),
     scope: {
       allProjects: !selected,
       projects: selected ? [...value.value.allowedProjects] : [],
@@ -95,7 +93,9 @@ export function MCPAccessPolicySection() {
   // into the editor, which renders the ladder in a different place.
   const [opening, setOpening] = useState(false);
   const [ladderOpen, setLadderOpen] = useState(false);
-  // The scope as read when editing opened, and the admin's draft of it.
+  // The mode as read when editing opened.
+  const [openedMode, setOpenedMode] = useState<MCPMode>();
+  // The scope, likewise, and the admin's draft of it.
   const [storedScope, setStoredScope] = useState<MCPProjectScope>();
   const [scope, setScope] = useState<MCPProjectScope>();
   // The Customized list, likewise. The draft is kept while the admin looks at
@@ -151,7 +151,12 @@ export function MCPAccessPolicySection() {
     if (!selectedProjects) return;
     let cancelled = false;
     void (async () => {
-      const stored = (await readStoredPolicy("getOrFetchSettingByName"))?.scope;
+      const stored = storedPolicyOf(
+        await useAppStore
+          .getState()
+          .getOrFetchSettingByName(Setting_SettingName.MCP, true)
+          .catch(() => undefined)
+      )?.scope;
       if (!stored || stored.allProjects) return;
       await useAppStore
         .getState()
@@ -180,12 +185,18 @@ export function MCPAccessPolicySection() {
   // read again first, since a save replaces a list with what is shown here.
   const startEditing = async () => {
     setOpening(true);
-    const [stored] = await Promise.all([
-      readStoredPolicy("fetchSettingByName"),
-      refreshServerInfo().catch(() => undefined),
+    const [read, refreshed] = await Promise.allSettled([
+      useAppStore.getState().fetchSettingByName(Setting_SettingName.MCP, true),
+      refreshServerInfo(),
     ]);
+    const stored =
+      read.status === "fulfilled" ? storedPolicyOf(read.value) : undefined;
     const current = useAppStore.getState().serverInfo?.mcpSetting;
-    const mode = modeOf(current?.capability);
+    // Server info may be the one from before a failed refresh.
+    const mode =
+      refreshed.status === "rejected" && stored
+        ? stored.mode
+        : modeOf(current?.capability);
     setStoredScope(stored?.scope);
     setScope(stored?.scope);
     const startRows = servedRows(
@@ -197,7 +208,8 @@ export function MCPAccessPolicySection() {
       (mode === MCPSetting_Capability.CUSTOMIZED ? startRows : undefined);
     setStoredPicked(kept);
     setPicked(kept ?? startRows);
-    setPickedUnread(stored === undefined && kept === undefined);
+    setPickedUnread(read.status === "rejected" && kept === undefined);
+    setOpenedMode(mode);
     setPick(mode);
     setEditing(true);
     setOpening(false);
@@ -211,7 +223,7 @@ export function MCPAccessPolicySection() {
     storedScope !== undefined &&
     scope !== undefined &&
     !sameScope(scope, storedScope);
-  const modeDirty = pick !== storedMode;
+  const modeDirty = pick !== openedMode;
   const pickedDirty =
     pick === MCPSetting_Capability.CUSTOMIZED &&
     (storedPicked === undefined || !sameMembers(picked, storedPicked));
@@ -348,8 +360,8 @@ export function MCPAccessPolicySection() {
         });
   const from: string[] = [];
   const to: string[] = [];
-  if (pick !== undefined && storedMode !== undefined && modeDirty) {
-    from.push(modeLabel(storedMode));
+  if (pick !== undefined && openedMode !== undefined && modeDirty) {
+    from.push(modeLabel(openedMode));
     to.push(modeLabel(pick));
   }
   if (scopeDirty && storedScope && scope) {

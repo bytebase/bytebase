@@ -218,6 +218,27 @@ describe("workspace AI setting cache", () => {
     );
   });
 
+  test("tells a setting that is not stored from one it could not read", async () => {
+    const store = createStore();
+    store.settingsByName = {};
+    store.settingRequests = {};
+    mocks.getSetting.mockRejectedValueOnce(
+      new ConnectError("missing", Code.NotFound)
+    );
+    expect(
+      await store.fetchSettingByName(Setting_SettingName.AI)
+    ).toBeUndefined();
+
+    const unavailable = new ConnectError("down", Code.Unavailable);
+    mocks.getSetting.mockRejectedValue(unavailable);
+    await expect(store.fetchSettingByName(Setting_SettingName.AI)).rejects.toBe(
+      unavailable
+    );
+    expect(
+      await store.getOrFetchSettingByName(Setting_SettingName.AI)
+    ).toBeUndefined();
+  });
+
   test("updates Ask AI availability from a successful setting response", async () => {
     const store = createStore();
     const enabled = aiSetting(true);
