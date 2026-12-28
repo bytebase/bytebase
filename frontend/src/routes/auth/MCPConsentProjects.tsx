@@ -1,4 +1,3 @@
-import { X } from "lucide-react";
 import { useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -7,12 +6,10 @@ import {
   mcpProjectTitle,
   useMCPProjectPages,
 } from "@/components/mcp/MCPProjectPicker";
-import { IconButton } from "@/components/ui/icon-button";
+import { MCPProjectTags } from "@/components/mcp/MCPProjectTags";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { useAppStore } from "@/stores/app";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import { extractProjectResourceName } from "@/utils";
 import { MCPConsentFold } from "./MCPConsentCard";
 import { MCP_CONSENT_FADE_IN_CLASS, MCPConsentWords } from "./MCPConsentMotion";
 
@@ -78,101 +75,52 @@ function ProjectChoice({ value, onChange }: Props) {
 
   return (
     <div className="flex flex-col gap-y-3">
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-y-1">
-          <label className="flex w-fit min-w-0 items-start gap-2">
-            <Switch
-              checked={all}
-              aria-label={t("oauth2.consent.mcp.projects.switch")}
-              aria-describedby={helpId}
-              onCheckedChange={(checked) => onChange({ all: checked, picked })}
-            />
-            <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-              <span className="text-sm text-main">
-                {t("oauth2.consent.mcp.projects.switch")}
-              </span>
-              <span id={helpId} className="text-xs text-control-light">
-                <MCPConsentWords>
-                  {all
-                    ? t("oauth2.consent.mcp.projects.switch-on")
-                    : t("oauth2.consent.mcp.projects.switch-off")}
-                </MCPConsentWords>
-              </span>
-            </span>
-          </label>
-        </div>
-        {!all && (
-          <div className={MCP_CONSENT_FADE_IN_CLASS}>
-            <MCPProjectPicker
-              available
-              max={MAX_PICKED}
-              selected={names}
-              onToggle={(project) =>
-                names.includes(project.name)
-                  ? remove(project.name)
-                  : onChange({ all, picked: [...picked, project] })
-              }
-            />
-          </div>
-        )}
-      </div>
+      <label className="flex w-fit min-w-0 items-start gap-2">
+        <Switch
+          checked={all}
+          aria-label={t("oauth2.consent.mcp.projects.switch")}
+          aria-describedby={helpId}
+          onCheckedChange={(checked) => onChange({ all: checked, picked })}
+        />
+        <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+          <span className="text-sm text-main">
+            {t("oauth2.consent.mcp.projects.switch")}
+          </span>
+          <span id={helpId} className="text-xs text-control-light">
+            <MCPConsentWords>
+              {all
+                ? t("oauth2.consent.mcp.projects.switch-on")
+                : t("oauth2.consent.mcp.projects.switch-off")}
+            </MCPConsentWords>
+          </span>
+        </span>
+      </label>
       {all && <AvailableProjects />}
-      {!all && picked.length > 0 && (
-        <PickedProjects picked={picked} onRemove={remove} />
+      {!all && (
+        <MCPProjectTags
+          projects={picked.map((project) => ({
+            name: project.name,
+            title: mcpProjectTitle(project),
+          }))}
+          picker={
+            <div className={MCP_CONSENT_FADE_IN_CLASS}>
+              <MCPProjectPicker
+                available
+                max={MAX_PICKED}
+                selected={names}
+                onToggle={(project) =>
+                  names.includes(project.name)
+                    ? remove(project.name)
+                    : onChange({ all, picked: [...picked, project] })
+                }
+              />
+            </div>
+          }
+          tagClassName={MCP_CONSENT_FADE_IN_CLASS}
+          onRemove={remove}
+        />
       )}
     </div>
-  );
-}
-
-/** A label for each pick, with a button that removes it. */
-function PickedProjects({
-  picked,
-  onRemove,
-}: {
-  readonly picked: readonly Project[];
-  readonly onRemove: (name: string) => void;
-}) {
-  const { t } = useTranslation();
-  const defaultName = useAppStore((state) => state.serverInfo?.defaultProject);
-  const defaultLast = picked.toSorted(
-    (a, b) => Number(a.name === defaultName) - Number(b.name === defaultName)
-  );
-  return (
-    <ul
-      role="list"
-      aria-label={t("common.projects")}
-      className="flex flex-wrap gap-1.5"
-    >
-      {defaultLast.map((project) => {
-        const { name } = project;
-        const title = mcpProjectTitle(project);
-        const shared = picked.some(
-          (other) => other.name !== name && mcpProjectTitle(other) === title
-        );
-        const text = shared
-          ? `${title} (${extractProjectResourceName(name)})`
-          : title;
-        return (
-          <li
-            key={name}
-            className={cn(
-              "flex max-w-full items-center rounded-xs bg-control-bg pl-2 text-sm text-main",
-              MCP_CONSENT_FADE_IN_CLASS
-            )}
-          >
-            <span className="min-w-0 py-1 wrap-anywhere">{text}</span>
-            <IconButton
-              type="button"
-              icon={X}
-              aria-label={t("settings.mcp.policy.projects.remove", {
-                project: text,
-              })}
-              onClick={() => onRemove(name)}
-            />
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 

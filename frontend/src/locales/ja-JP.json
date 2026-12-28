@@ -4609,7 +4609,6 @@
           "none-available": "利用可能なプロジェクトがありません。",
           "none-left": "リストのプロジェクトがすべて削除されたため、AI ツールはどのプロジェクトにもアクセスできません。",
           "remove": "{{project}} を削除",
-          "remove-column": "削除",
           "search": "プロジェクトを検索",
           "some_one": "{{count}} 件のプロジェクト",
           "some_other": "{{count}} 件のプロジェクト",

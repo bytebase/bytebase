@@ -783,12 +783,18 @@ test.describe("OAuth2 consent, projects open", () => {
           new RegExp(projects["default-description"])
         );
         await expect(last).toBeInViewport({ ratio: 1 });
+        const lefts = async () => [
+          (await add.boundingBox())!.x,
+          (await panel.boundingBox())!.x,
+        ];
+        const opened = await lefts();
         for (const title of [/^Example project 0/, /^W+/]) {
           await page.keyboard.press("Tab");
           const box = panel.getByRole("checkbox", { name: title });
           await expect(box).toBeFocused();
           await page.keyboard.press("Space");
           await expect(box).toBeChecked();
+          expect(await lefts()).toEqual(opened);
         }
         const { x, y, right, bottom } = await panel.evaluate((el) =>
           el.getBoundingClientRect().toJSON()

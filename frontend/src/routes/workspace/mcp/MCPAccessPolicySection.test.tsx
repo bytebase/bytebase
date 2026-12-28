@@ -1169,9 +1169,11 @@ describe("MCPAccessPolicySection", () => {
       expect(projectSwitch(container)?.getAttribute("aria-checked")).toBe(
         "false"
       );
-      expect(container.querySelector("tbody")?.textContent).toContain(
-        "Catalog"
-      );
+      expect(
+        container.querySelector(
+          '[aria-label="settings.mcp.policy.projects.remove(Catalog)"]'
+        )
+      ).not.toBeNull();
       expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
       unmount();
     });

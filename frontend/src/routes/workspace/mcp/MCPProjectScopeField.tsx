@@ -1,19 +1,9 @@
-import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPProjectPicker } from "@/components/mcp/MCPProjectPicker";
+import { MCPProjectTags } from "@/components/mcp/MCPProjectTags";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { IconButton } from "@/components/ui/icon-button";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { useAppStore } from "@/stores/app";
 import { State } from "@/types/proto-es/v1/common_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
@@ -53,7 +43,7 @@ export function MCPProjectScopeField({
   onChange,
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
-  // Projects already fetched, by name, so a row added from the picker shows
+  // Projects already fetched, by name, so a tag added from the picker shows
   // its title at once.
   const [known, setKnown] = useState<Record<string, Project>>({});
 
@@ -123,29 +113,21 @@ export function MCPProjectScopeField({
         </SwitchList>
       </div>
       {!allProjects && (
-        <div className="flex justify-end">
-          <MCPProjectPicker
-            selected={projects}
-            disabled={disabled}
-            onToggle={toggle}
-          />
-        </div>
-      )}
-
-      {!allProjects &&
-        (projects.length === 0 ? (
-          <Alert
-            variant="warning"
-            description={
-              emptyStored
-                ? t("settings.mcp.policy.projects.none-left")
-                : t("settings.mcp.policy.projects.empty")
+        <>
+          <MCPProjectTags
+            projects={projects.map((name) => ({
+              name,
+              title:
+                known[name]?.title.trim() || extractProjectResourceName(name),
+              archived: known[name]?.state === State.DELETED,
+            }))}
+            picker={
+              <MCPProjectPicker
+                selected={projects}
+                disabled={disabled}
+                onToggle={toggle}
+              />
             }
-          />
-        ) : (
-          <ProjectTable
-            names={projects}
-            projectOf={(name) => known[name]}
             disabled={disabled}
             onRemove={(removed) =>
               onChange({
@@ -154,85 +136,18 @@ export function MCPProjectScopeField({
               })
             }
           />
-        ))}
-    </div>
-  );
-}
-
-function ProjectTable({
-  names,
-  projectOf,
-  disabled,
-  onRemove,
-}: {
-  readonly names: readonly string[];
-  /** The project of a name, or undefined while it is not loaded. */
-  readonly projectOf: (name: string) => Project | undefined;
-  readonly disabled?: boolean;
-  readonly onRemove: (name: string) => void;
-}) {
-  const { t } = useTranslation();
-  const defaultProject = useAppStore(
-    (state) => state.serverInfo?.defaultProject ?? ""
-  );
-  return (
-    <div className="overflow-x-auto rounded-sm border border-block-border">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-control-bg">
-            <TableHead>{t("common.project")}</TableHead>
-            <TableHead className="hidden sm:table-cell">
-              {t("common.id")}
-            </TableHead>
-            <TableHead className="w-12">
-              <span className="sr-only">
-                {t("settings.mcp.policy.projects.remove-column")}
-              </span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {defaultProjectLast(names, defaultProject).map((name) => {
-            const project = projectOf(name);
-            const id = extractProjectResourceName(name);
-            const title = project?.title.trim() || id;
-            return (
-              <TableRow key={name}>
-                <TableCell>
-                  <span className="flex min-w-0 items-center gap-x-2">
-                    <span className="min-w-0 wrap-anywhere">{title}</span>
-                    {project?.state === State.DELETED && (
-                      <Badge>
-                        {t("settings.mcp.policy.projects.archived")}
-                      </Badge>
-                    )}
-                  </span>
-                  {name === defaultProject && (
-                    <span className="text-xs text-control-light">
-                      {t("settings.mcp.policy.projects.default-description")}
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell className="hidden text-control-light wrap-anywhere sm:table-cell">
-                  {id}
-                </TableCell>
-                <TableCell className="w-12">
-                  <IconButton
-                    type="button"
-                    icon={X}
-                    appearance="secondary"
-                    disabled={disabled}
-                    aria-label={t("settings.mcp.policy.projects.remove", {
-                      project: title,
-                    })}
-                    onClick={() => onRemove(name)}
-                  />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+          {projects.length === 0 && (
+            <Alert
+              variant="warning"
+              description={
+                emptyStored
+                  ? t("settings.mcp.policy.projects.none-left")
+                  : t("settings.mcp.policy.projects.empty")
+              }
+            />
+          )}
+        </>
+      )}
     </div>
   );
 }

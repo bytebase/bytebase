@@ -1,0 +1,79 @@
+import { X } from "lucide-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Badge } from "@/components/ui/badge";
+import { IconButton } from "@/components/ui/icon-button";
+import { cn } from "@/lib/utils";
+import { useAppStore } from "@/stores/app";
+import { extractProjectResourceName } from "@/utils";
+
+export interface MCPProjectTag {
+  /** `projects/{id}`. */
+  readonly name: string;
+  readonly title: string;
+  readonly archived?: boolean;
+}
+
+interface MCPProjectTagsProps {
+  readonly projects: readonly MCPProjectTag[];
+  /** Comes first, so that it and its panel stay put while projects are picked. */
+  readonly picker: ReactNode;
+  readonly disabled?: boolean;
+  readonly tagClassName?: string;
+  readonly onRemove: (name: string) => void;
+}
+
+/** The project picker, then a tag for each project, the default project last. */
+export function MCPProjectTags({
+  projects,
+  picker,
+  disabled,
+  tagClassName,
+  onRemove,
+}: MCPProjectTagsProps) {
+  const { t } = useTranslation();
+  const defaultName = useAppStore((state) => state.serverInfo?.defaultProject);
+  const defaultLast = projects.toSorted(
+    (a, b) => Number(a.name === defaultName) - Number(b.name === defaultName)
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {picker}
+      {projects.length > 0 && (
+        <ul role="list" aria-label={t("common.projects")} className="contents">
+          {defaultLast.map(({ name, title, archived }) => {
+            const shared = projects.some(
+              (other) => other.name !== name && other.title === title
+            );
+            const text = shared
+              ? `${title} (${extractProjectResourceName(name)})`
+              : title;
+            return (
+              <li
+                key={name}
+                className={cn(
+                  "flex max-w-full items-center gap-x-1.5 rounded-xs bg-control-bg pl-2 text-sm text-main",
+                  tagClassName
+                )}
+              >
+                <span className="min-w-0 py-1 wrap-anywhere">{text}</span>
+                {archived && (
+                  <Badge>{t("settings.mcp.policy.projects.archived")}</Badge>
+                )}
+                <IconButton
+                  type="button"
+                  icon={X}
+                  disabled={disabled}
+                  aria-label={t("settings.mcp.policy.projects.remove", {
+                    project: text,
+                  })}
+                  onClick={() => onRemove(name)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

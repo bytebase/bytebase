@@ -4609,7 +4609,6 @@
           "none-available": "No projects are available to you.",
           "none-left": "AI tools can reach no project, because every project on the list was deleted.",
           "remove": "Remove {{project}}",
-          "remove-column": "Remove",
           "search": "Search projects",
           "some_one": "{{count}} project",
           "some_other": "{{count}} projects",

@@ -4609,7 +4609,6 @@
           "none-available": "没有可供你使用的项目。",
           "none-left": "列表中的项目均已删除，AI 工具无法访问任何项目。",
           "remove": "移除 {{project}}",
-          "remove-column": "移除",
           "search": "搜索项目",
           "some_one": "{{count}} 个项目",
           "some_other": "{{count}} 个项目",

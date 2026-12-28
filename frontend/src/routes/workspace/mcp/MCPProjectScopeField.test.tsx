@@ -84,6 +84,9 @@ const button = (text: string, scope: ParentNode = document.body) =>
     n.textContent?.includes(text)
   );
 
+const tags = () =>
+  [...container.querySelectorAll("li")].map((tag) => tag.textContent);
+
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.fetchProjectList.mockResolvedValue({ projects: catalog });
@@ -123,7 +126,7 @@ describe("MCPProjectScopeField", () => {
     expect(button("settings.mcp.policy.projects.add", container)).toBe(
       undefined
     );
-    expect(container.querySelector("table")).toBeNull();
+    expect(tags()).toEqual([]);
   });
 
   test("looks up the default project and a missing one only once", async () => {
@@ -140,14 +143,7 @@ describe("MCPProjectScopeField", () => {
     });
 
     expect(mocks.batchGetOrFetchProjects).toHaveBeenCalledTimes(1);
-    expect(
-      [...container.querySelectorAll("tbody tr")].map(
-        (row) => row.querySelector("td")?.textContent
-      )
-    ).toEqual([
-      "gone",
-      "Default projectsettings.mcp.policy.projects.default-description",
-    ]);
+    expect(tags()).toEqual(["gone", "Default project"]);
   });
 
   test("a failed lookup leaves the project IDs", async () => {
@@ -156,7 +152,7 @@ describe("MCPProjectScopeField", () => {
     await renderField({ allProjects: false, projects: ["projects/catalog"] });
 
     expect(mocks.batchGetOrFetchProjects).toHaveBeenCalledTimes(1);
-    expect(container.querySelector("tbody td")?.textContent).toBe("catalog");
+    expect(tags()).toEqual(["catalog"]);
   });
 
   test("turning the switch off keeps the list it had", async () => {
@@ -181,7 +177,8 @@ describe("MCPProjectScopeField", () => {
     expect(container.textContent).toContain(
       "settings.mcp.policy.projects.empty"
     );
-    expect(container.querySelector("table")).toBeNull();
+    expect(tags()).toEqual([]);
+    expect(button("settings.mcp.policy.projects.add", container)).toBeTruthy();
   });
 
   test("a list its projects' purge left empty says so, not that it blocks a save", async () => {
@@ -195,21 +192,19 @@ describe("MCPProjectScopeField", () => {
     );
   });
 
-  test("lists the projects, marks an archived one, and removes a row", async () => {
+  test("lists the projects, marks an archived one, and removes one", async () => {
     const onChange = await renderField({
       allProjects: false,
       projects: ["projects/catalog", "projects/legacy"],
     });
 
-    const rows = [...container.querySelectorAll("tbody tr")];
-    expect(rows.map((r) => r.querySelector("td")?.textContent)).toEqual([
+    expect(tags()).toEqual([
       "Catalog",
       "Legacy reportssettings.mcp.policy.projects.archived",
     ]);
-    expect(rows[0].textContent).toContain("catalog");
 
     await act(async () => {
-      rows[0]
+      container
         .querySelector<HTMLElement>(
           '[aria-label="settings.mcp.policy.projects.remove(Catalog)"]'
         )
@@ -220,6 +215,40 @@ describe("MCPProjectScopeField", () => {
       allProjects: false,
       projects: ["projects/legacy"],
     });
+  });
+
+  test("the button that adds projects comes before them", async () => {
+    await renderField({
+      allProjects: false,
+      projects: ["projects/catalog", "projects/billing"],
+    });
+    expect(
+      [...container.querySelectorAll("button")].map(
+        (n) => n.getAttribute("aria-label") ?? n.textContent
+      )
+    ).toEqual([
+      "settings.mcp.policy.projects.add",
+      "settings.mcp.policy.projects.remove(Catalog)",
+      "settings.mcp.policy.projects.remove(Billing)",
+    ]);
+  });
+
+  test("two projects with one title also show their IDs", async () => {
+    mocks.getProjectByName.mockImplementation((name: string) => ({
+      name,
+      title: name === "projects/catalog" ? "Catalog" : "Billing",
+      state: State.ACTIVE,
+    }));
+    await renderField({
+      allProjects: false,
+      projects: ["projects/b1", "projects/b2", "projects/catalog"],
+    });
+    expect(tags()).toEqual(["Billing (b1)", "Billing (b2)", "Catalog"]);
+    expect(
+      container.querySelector(
+        '[aria-label="settings.mcp.policy.projects.remove(Billing (b2))"]'
+      )
+    ).not.toBeNull();
   });
 
   test("names a project with a blank title by its ID", async () => {
@@ -302,20 +331,13 @@ describe("MCPProjectScopeField", () => {
     });
   });
 
-  test("lists the default project last, with what it holds", async () => {
+  test("lists the default project last", async () => {
     await renderField({
       allProjects: false,
       projects: ["projects/default", "projects/catalog"],
     });
 
-    expect(
-      [...container.querySelectorAll("tbody tr")].map(
-        (r) => r.querySelector("td")?.textContent
-      )
-    ).toEqual([
-      "Catalog",
-      "Default projectsettings.mcp.policy.projects.default-description",
-    ]);
+    expect(tags()).toEqual(["Catalog", "Default project"]);
   });
 
   test("searches on the server", async () => {

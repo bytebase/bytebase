@@ -182,6 +182,7 @@ export function MCPProjectPicker({
         // A pick makes the page taller, which would move an absolute panel away
         // from its button.
         positionMethod="fixed"
+        align="start"
         aria-label={t("settings.mcp.policy.projects.add")}
         className={cn(
           "flex max-h-(--available-height) w-80 max-w-(--available-width) flex-col gap-y-2 overflow-y-auto p-2",

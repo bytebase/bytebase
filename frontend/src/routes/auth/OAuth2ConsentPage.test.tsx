@@ -1066,6 +1066,12 @@ describe("OAuth2ConsentPage", () => {
       await click(box("Default"));
       await click(box("Z"));
       expect(listed()).toEqual(["Z", "Default"]);
+      // In one row, so that no pick moves the button.
+      const add = within(container).getByRole("button", { name: `${S}.add` });
+      const list = within(container).getByRole("list", { name: "common.projects" });
+      expect(add.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(list.parentElement).toContainElement(add);
+      expect(list.parentElement).not.toContainElement(allSwitch(container));
       unmount();
     });
 

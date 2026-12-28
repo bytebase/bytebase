@@ -351,6 +351,31 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(chip(page, "Read-only")).toBeVisible();
   });
+
+  test("picking projects moves neither the button nor its panel", async ({ page }) => {
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page.getByRole("switch", { name: COPY.policy.projects["allow-all"] }).click();
+    const add = page.getByRole("button", { name: COPY.policy.projects.add });
+    await add.click();
+    const panel = page.getByRole("dialog", { name: COPY.policy.projects.add });
+    const boxes = panel.getByRole("checkbox");
+    await expect(boxes.first()).toBeVisible();
+    // Not while the panel still grows open.
+    await panel.evaluate((el) => Promise.all(el.getAnimations().map(({ finished }) => finished)));
+    expect((await panel.boundingBox())!.x).toBe((await add.boundingBox())!.x);
+    const places = async () => [await add.boundingBox(), await panel.boundingBox()];
+    const opened = await places();
+    const removes = page.getByRole("list", { name: enUS.common.projects }).getByRole("button");
+    for (let picked = 1; picked <= Math.min(await boxes.count(), 3); picked++) {
+      await boxes.nth(picked - 1).click();
+      await expect(removes).toHaveCount(picked);
+      expect(await places()).toEqual(opened);
+    }
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  });
 });
 
 // The journey docs/design/mcp-customized-mode.md exists for: an admin lets

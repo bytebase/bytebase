@@ -290,19 +290,21 @@ decide by.
 | The choice | The toggle shows | Opened |
 |---|---|---|
 | All, as on load | "All available" | The switch on, then the names of the available projects |
-| Some, one picked | The project's title | The switch off, "Add projects" beside it, then a label for each pick |
+| Some, one picked | The project's title | The switch off, then one row: "Add projects", and a label for each pick |
 | Some, several picked | "N projects" | Same |
 | Some, none picked | "Pick at least one", as an error | The switch off and "Add projects"; Allow access is disabled and refers to this line |
 
 - **Picking works as on the admin's MCP page** (Peter Zhu, 2026-12-22), with the same component. "Add
-  projects" opens a panel with a search box and a checkbox for each available project. The panel stays at
-  its button and inside the window while the picks make the page taller.
+  projects" comes first in the row, so no pick pushes it along (Peter Zhu, 2026-12-28). It opens a panel
+  with a search box and a checkbox for each available project. The panel stays at its button and inside
+  the window while the picks make the page taller.
 - **Each pick is a small label with a button that removes it** (Peter Zhu, 2026-12-22), under the switch
-  and wrapping like the names shown while it is on. The admin page keeps its table. In a 375px window three
-  picks took 265px as a table and take about 114px as labels, and the body has about 170px there. Considered
-  and not taken: a two-row box that scrolls, which hides most picks, and one line of names, which cuts them
-  off and needs the panel to remove one. A long name wraps, picks that share a title also show their ID,
-  and a project with a blank title is named by its ID everywhere on the page.
+  and wrapping like the names shown while it is on. The admin page shows the same labels (Peter Zhu,
+  2026-12-28). In a 375px window three picks took 265px as a table and take about 114px as labels, and the
+  body has about 170px there. Considered and not taken: a two-row box that scrolls, which hides most
+  picks, and one line of names, which cuts them off and needs the panel to remove one. A long name wraps,
+  picks that share a title also show their ID, and a project with a blank title is named by its ID
+  everywhere on the page.
 - **The default project comes last,** as on the admin page (Peter Zhu, 2026-12-22): in the panel, below a
   line, in view while the list above it scrolls, and before every page is loaded; among the names under
   the switch; and among the picks. It holds what nobody assigned, so it is rarely the one to pick. The

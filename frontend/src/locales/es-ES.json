@@ -4609,7 +4609,6 @@
           "none-available": "No tienes ningún proyecto disponible.",
           "none-left": "Las herramientas de IA no pueden acceder a ningún proyecto, porque se eliminaron todos los proyectos de la lista.",
           "remove": "Quitar {{project}}",
-          "remove-column": "Quitar",
           "search": "Buscar proyectos",
           "some_one": "{{count}} proyecto",
           "some_other": "{{count}} proyectos",
