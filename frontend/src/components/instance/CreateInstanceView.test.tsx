@@ -379,6 +379,23 @@ describe("CreateInstanceView", () => {
     });
   });
 
+  test("locks manual edits only during the submitted write", () => {
+    mocks.instanceFormContext.state.isTestingConnection = true;
+    const view = render(<CreateInstanceView {...props} />);
+    try {
+      const draft = view.getByLabelText("manual draft");
+      expect(draft.closest("[inert]")).toBeNull();
+      mocks.instanceFormContext.state = { isTestingConnection: false, isRequesting: true };
+      view.rerender(<CreateInstanceView {...props} />);
+      expect(draft.closest("[inert]")).not.toBeNull();
+      mocks.instanceFormContext.state.isRequesting = false;
+      view.rerender(<CreateInstanceView {...props} />);
+      expect(draft.closest("[inert]")).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
   test("uses the provided dismissal callback", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -537,6 +554,24 @@ describe("CreateInstanceView", () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  test("sample creation releases the Neon guard before navigating", async () => {
+    neon();
+    mocks.instanceFormContext.valueChanged = true;
+    const result = Promise.withResolvers<{ name: string }>();
+    mocks.prepareSampleProjectInstance.mockReturnValueOnce(result.promise);
+    const view = render(<CreateInstanceView {...props} parent="projects/demo" />);
+    try {
+      const draft = view.getByLabelText("discovery draft");
+      fireEvent.click(view.getByRole("button", { name: /Use sample instance/ }));
+      expect(draft).toBeVisible();
+      await act(async () => result.resolve({ name: "projects/demo/instances/sample" }));
+      expect(draft).not.toBeVisible();
+      expect(mocks.onCreated).toHaveBeenCalledOnce();
+    } finally {
+      view.unmount();
+    }
   });
 
   test("late sample creation cannot navigate after leaving the form", async () => {

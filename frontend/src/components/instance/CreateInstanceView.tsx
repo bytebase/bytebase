@@ -415,7 +415,7 @@ function CreateInstanceFormInner({
                 </>
               )}
             </div>
-            <div hidden={showNeonImport}>
+            <div hidden={showNeonImport} inert={state.isRequesting}>
               <AttemptedFields.Provider value={attempted}>
                 <InstanceFormBody
                   hideEngine
@@ -425,12 +425,12 @@ function CreateInstanceFormInner({
               </AttemptedFields.Provider>
             </div>
             {(isNeon || neonVisited) && (
-              <div hidden={!showNeonImport}>
+              <div hidden={!showNeonImport} inert={state.isRequesting}>
                 <NeonImportForm
                   parent={parent}
                   project={project}
-                  active={showNeonImport}
-                  hasManualDraft={valueChanged}
+                  active={showNeonImport && !created}
+                  hasManualDraft={valueChanged || state.isRequesting}
                   footerContainer={footerSlot}
                   actionBarContainer={actionBarSlot}
                   onDismiss={() => onDismiss?.()}
@@ -449,7 +449,7 @@ function CreateInstanceFormInner({
             ref={setActionBarSlot}
             className="relative mx-auto w-full max-w-5xl"
           />
-          <div ref={setFooterSlot} />
+          <div ref={setFooterSlot} inert={state.isRequesting} />
           {!showNeonImport && (
             <InstanceFormButtons
               feedbackContainer={feedbackSlot}

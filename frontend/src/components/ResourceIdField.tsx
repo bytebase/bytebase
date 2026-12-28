@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -190,6 +191,18 @@ export const ResourceIdField = forwardRef<
     validateId(newValue).then(updateMessages);
   };
 
+  // The same render that shows a server error may also unlock an inert form.
+  const focusOnError = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusOnError.current) return;
+    focusOnError.current = false;
+    if (!messages.length) return;
+    fieldRef.current?.scrollIntoView({ block: "center" });
+    fieldRef.current
+      ?.querySelector<HTMLElement>("input, button")
+      ?.focus({ preventScroll: true });
+  }, [messages]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -204,14 +217,9 @@ export const ResourceIdField = forwardRef<
           ...messages,
           { type: "error", message },
         ];
+        focusOnError.current = !!options?.focus;
         setMessages(newMessages);
         onValidationChangeRef.current?.(false);
-        if (options?.focus) {
-          fieldRef.current?.scrollIntoView({ block: "center" });
-          fieldRef.current
-            ?.querySelector<HTMLElement>("input, button")
-            ?.focus({ preventScroll: true });
-        }
       },
     }),
     [value, messages]

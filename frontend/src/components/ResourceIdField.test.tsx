@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { ResourceIdField } from "./ResourceIdField";
+import { ResourceIdField, type ResourceIdFieldRef } from "./ResourceIdField";
 
 vi.mock("react-i18next", () => {
   // One function for every render, as the real hook returns: the field's
@@ -14,6 +15,24 @@ vi.mock("react-i18next", () => {
 
 describe("ResourceIdField", () => {
   afterEach(cleanup);
+
+  test("focuses the duplicate ID only after the submitted form unlocks", () => {
+    const ref = createRef<ResourceIdFieldRef>();
+    const onFocus = vi.fn((target: HTMLElement) => target.closest("[inert]"));
+    const form = (pending: boolean) => (
+      <div inert={pending} onFocus={(event) => onFocus(event.target)}>
+        <ResourceIdField ref={ref} resourceName="Instance" value="orders" />
+      </div>
+    );
+    const view = render(form(true));
+    view.container.querySelector<HTMLElement>("[inert] > div")!.scrollIntoView = vi.fn();
+    act(() => {
+      ref.current!.addValidationError("ID already exists", { focus: true });
+      view.rerender(form(false));
+    });
+    expect(view.getByRole("button", { name: "common.edit" })).toHaveFocus();
+    expect(onFocus).toHaveReturnedWith(null);
+  });
 
   test("leaves empty title feedback to the parent until the ID is edited", async () => {
     const onValidationChange = vi.fn();
