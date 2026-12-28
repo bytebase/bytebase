@@ -145,7 +145,6 @@ export const MCP_CAPABILITY_ROWS: readonly MCPCapabilityRow[] = [
     value: Row.MANAGE_SAVED_QUERIES,
     tier: "write",
     category: "databases",
-    worksWith: ["run-queries"],
   },
   {
     id: "propose",

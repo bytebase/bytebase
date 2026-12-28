@@ -170,7 +170,6 @@ describe("mcpCapabilityRows", () => {
       "run-queries": ["read-schemas"],
       "run-statements": ["run-queries"],
       export: ["run-queries"],
-      "saved-queries": ["run-queries"],
       propose: ["read-changes"],
       "roll-out": ["read-changes"],
       approve: ["read-changes"],
