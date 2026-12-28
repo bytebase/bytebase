@@ -333,16 +333,18 @@ describe("MCPProjectScopeField", () => {
   test("the switch precedes a stable label with state-specific help", async () => {
     const field = () => {
       const control = container.querySelector(
-        '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
+        '[data-slot="switch-field"] [role="switch"]'
       ) as HTMLElement;
-      const label = control.closest("label") as HTMLElement;
-      const help = document.getElementById(
-        control.getAttribute("aria-describedby") ?? ""
-      );
+      const named = (attribute: string) =>
+        document.getElementById(control.getAttribute(attribute) ?? "");
+      const label = named("aria-labelledby") as HTMLElement;
       return {
-        label: label.lastElementChild?.firstElementChild?.textContent,
-        switchFirst: label.firstElementChild === control,
-        help: help?.textContent,
+        label: label.textContent,
+        switchFirst: Boolean(
+          control.compareDocumentPosition(label) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+        help: named("aria-describedby")?.textContent,
       };
     };
 

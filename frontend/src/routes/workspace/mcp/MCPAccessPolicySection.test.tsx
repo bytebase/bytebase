@@ -193,9 +193,11 @@ const projects = [
 ];
 
 const projectSwitch = (container: HTMLElement) =>
-  container.querySelector<HTMLElement>(
-    '[role="switch"][aria-label="settings.mcp.policy.projects.allow-all"]'
-  );
+  [...container.querySelectorAll<HTMLElement>('[role="switch"]')].find(
+    (control) =>
+      document.getElementById(control.getAttribute("aria-labelledby") ?? "")
+        ?.textContent === "settings.mcp.policy.projects.allow-all"
+  ) ?? null;
 
 const saveButton = (container: HTMLElement) =>
   [...container.querySelectorAll("button")].find((b) =>

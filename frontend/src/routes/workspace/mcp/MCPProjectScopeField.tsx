@@ -1,9 +1,9 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPProjectPicker } from "@/components/mcp/MCPProjectPicker";
 import { MCPProjectTags, mcpProjectTag } from "@/components/mcp/MCPProjectTags";
 import { Alert } from "@/components/ui/alert";
-import { Switch } from "@/components/ui/switch";
+import { SwitchField } from "@/components/ui/switch-field";
 import { useAppStore } from "@/stores/app";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { MCPFold } from "./MCPFold";
@@ -48,7 +48,6 @@ export function MCPProjectScopeField({
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
   const countOf = useProjectCount();
-  const helpId = useId();
   const [open, setOpen] = useState(true);
   // Projects already fetched, by name, so a tag added from the picker shows
   // its title at once.
@@ -99,27 +98,20 @@ export function MCPProjectScopeField({
       onOpenChange={setOpen}
       className="pt-1"
     >
-      <label className="flex w-fit min-w-0 items-start gap-2">
-        <Switch
-          checked={allProjects}
-          disabled={disabled}
-          aria-label={t("settings.mcp.policy.projects.allow-all")}
-          aria-describedby={helpId}
-          onCheckedChange={(checked) =>
-            onChange({ allProjects: checked, projects })
-          }
-        />
-        <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-          <span className="text-sm font-medium text-main">
-            {t("settings.mcp.policy.projects.allow-all")}
-          </span>
-          <span id={helpId} className="text-xs text-control-light">
-            {allProjects
-              ? t("settings.mcp.policy.projects.allow-all-on")
-              : t("settings.mcp.policy.projects.allow-all-off")}
-          </span>
-        </span>
-      </label>
+      <SwitchField
+        compact
+        label={t("settings.mcp.policy.projects.allow-all")}
+        description={
+          allProjects
+            ? t("settings.mcp.policy.projects.allow-all-on")
+            : t("settings.mcp.policy.projects.allow-all-off")
+        }
+        checked={allProjects}
+        disabled={disabled}
+        onCheckedChange={(checked) =>
+          onChange({ allProjects: checked, projects })
+        }
+      />
       {!allProjects && (
         <>
           <MCPProjectTags

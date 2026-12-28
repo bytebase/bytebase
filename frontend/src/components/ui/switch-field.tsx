@@ -19,7 +19,7 @@ interface SwitchFieldProps
   extra?: ReactNode;
   /** Why the switch cannot be moved. It stays focusable, to be asked why. */
   lockedReason?: string;
-  /** A smaller title, for a list with headings of its own above the fields. */
+  /** Smaller text, for fields that have a heading of their own above them. */
   compact?: boolean;
 }
 
@@ -88,7 +88,11 @@ export function SwitchField({
         }
         description={
           typeof description === "string" ? (
-            <label id={descriptionId} htmlFor={id}>
+            <label
+              id={descriptionId}
+              htmlFor={id}
+              className={compact ? "block text-xs" : undefined}
+            >
               {description}
             </label>
           ) : description ? (
