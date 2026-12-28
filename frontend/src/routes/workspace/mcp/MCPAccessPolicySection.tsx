@@ -3,6 +3,8 @@ import { FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
+import { MCPEdgeContext } from "@/components/mcp/MCPMotion";
+import { mcpProjectTag } from "@/components/mcp/MCPProjectTags";
 import {
   MCP_CAPABILITY_ROWS,
   type MCPCapabilityRow,
@@ -35,14 +37,14 @@ import {
   Setting_SettingName,
   SettingValueSchema,
 } from "@/types/proto-es/v1/setting_service_pb";
-import { extractProjectResourceName } from "@/utils";
 import { MCPCapabilityLadder } from "./MCPCapabilityLadder";
 import { MCPCapabilitySwitches } from "./MCPCapabilitySwitches";
 import {
-  defaultProjectLast,
   type MCPProjectScope,
   MCPProjectScopeField,
+  useProjectCount,
 } from "./MCPProjectScopeField";
+import { MCPProjectScopeView } from "./MCPProjectScopeView";
 
 interface StoredPolicy {
   mode?: MCPMode;
@@ -82,6 +84,8 @@ const sameScope = (a: MCPProjectScope, b: MCPProjectScope) =>
   a.allProjects === b.allProjects &&
   (a.allProjects || sameMembers(a.projects, b.projects));
 
+const FOLDS_CLASS = "flex flex-col gap-y-1";
+
 export function MCPAccessPolicySection() {
   const { t } = useTranslation();
 
@@ -89,10 +93,12 @@ export function MCPAccessPolicySection() {
   const [saving, setSaving] = useState(false);
   const [pick, setPick] = useState<MCPMode | undefined>(undefined);
   const [readSettled, setReadSettled] = useState(false);
-  // Held here rather than in the ladder so the open state carries from the view
-  // into the editor, which renders the ladder in a different place.
   const [opening, setOpening] = useState(false);
+  // Held here rather than in the ladder so they carry from the view into the
+  // editor, which renders the ladder in a different place.
   const [ladderOpen, setLadderOpen] = useState(false);
+  const [showRefused, setShowRefused] = useState(false);
+  const [switchesOpen, setSwitchesOpen] = useState(true);
   // The mode as read when editing opened.
   const [openedMode, setOpenedMode] = useState<MCPMode>();
   // The scope, likewise, and the admin's draft of it.
@@ -105,9 +111,10 @@ export function MCPAccessPolicySection() {
   const [picked, setPicked] = useState<MCPSetting_Customized_Row[]>([]);
   // A Customized list may be stored that the admin was not shown.
   const [pickedUnread, setPickedUnread] = useState(false);
-  // Titles of the listed projects for the view; undefined until read, or when
-  // the reader may not read settings.
-  const [viewProjects, setViewProjects] = useState<string[]>();
+  // The listed projects for the view.
+  const [viewProjects, setViewProjects] =
+    useState<Parameters<typeof MCPProjectScopeView>[0]["projects"]>();
+  const countOf = useProjectCount();
   const serverInfo = useAppStore((state) => state.serverInfo);
   const loadServerInfo = useAppStore((state) => state.loadServerInfo);
   const refreshServerInfo = useAppStore((state) => state.refreshServerInfo);
@@ -157,20 +164,19 @@ export function MCPAccessPolicySection() {
           .getOrFetchSettingByName(Setting_SettingName.MCP, true)
           .catch(() => undefined)
       )?.scope;
-      if (!stored || stored.allProjects) return;
+      if (cancelled) return;
+      if (!stored || stored.allProjects) {
+        setViewProjects(null);
+        return;
+      }
       await useAppStore
         .getState()
         .batchGetOrFetchProjects(stored.projects)
         .catch(() => []);
       if (cancelled) return;
       setViewProjects(
-        defaultProjectLast(
-          stored.projects,
-          useAppStore.getState().serverInfo?.defaultProject ?? ""
-        ).map(
-          (name) =>
-            useAppStore.getState().getProjectByName(name).title ||
-            extractProjectResourceName(name)
+        stored.projects.map((name) =>
+          mcpProjectTag(name, useAppStore.getState().getProjectByName(name))
         )
       );
     })();
@@ -331,41 +337,40 @@ export function MCPAccessPolicySection() {
         </p>
       );
     }
-    if (editing && mode === MCPSetting_Capability.CUSTOMIZED) {
-      return pickedUnread ? (
+    const picking = editing && mode === MCPSetting_Capability.CUSTOMIZED;
+    if (picking && pickedUnread) {
+      return (
         <Alert
           variant="error"
           description={t("settings.mcp.policy.capabilities.read-failed")}
         />
-      ) : (
-        <MCPCapabilitySwitches
-          allowed={MCP_CAPABILITY_ROWS.filter((row) =>
-            picked.includes(row.value)
-          )}
-          disabled={saving}
-          onToggle={togglePicked}
-        />
       );
     }
+    const allowed = picking
+      ? MCP_CAPABILITY_ROWS.filter((row) => picked.includes(row.value))
+      : rowsOf(mode);
     return (
       <MCPCapabilityLadder
-        mode={mode}
-        allowed={rowsOf(mode)}
-        expanded={ladderOpen}
-        onExpandedChange={setLadderOpen}
-      />
+        allowed={allowed}
+        expanded={picking ? switchesOpen : ladderOpen}
+        onExpandedChange={picking ? setSwitchesOpen : setLadderOpen}
+        showRefused={showRefused}
+        onShowRefusedChange={setShowRefused}
+      >
+        {picking && (
+          <MCPCapabilitySwitches
+            allowed={allowed}
+            disabled={saving}
+            onToggle={togglePicked}
+          />
+        )}
+      </MCPCapabilityLadder>
     );
   };
 
   // The footer names the change while the form is dirty, so an admin reads the
   // transition they are about to apply rather than a general rule. A repair of
   // an unreadable row has no "from" to name, so it keeps the plain sentence.
-  const scopeLabel = (value: MCPProjectScope) =>
-    value.allProjects
-      ? t("settings.mcp.policy.projects.all")
-      : t("settings.mcp.policy.projects.some", {
-          count: value.projects.length,
-        });
   const from: string[] = [];
   const to: string[] = [];
   if (pick !== undefined && openedMode !== undefined && modeDirty) {
@@ -373,8 +378,8 @@ export function MCPAccessPolicySection() {
     to.push(modeLabel(pick));
   }
   if (scopeDirty && storedScope && scope) {
-    from.push(scopeLabel(storedScope));
-    to.push(scopeLabel(scope));
+    from.push(countOf(storedScope));
+    to.push(countOf(scope));
   }
   const footerSentence =
     from.length > 0
@@ -383,28 +388,6 @@ export function MCPAccessPolicySection() {
           to: to.join(", "),
         })
       : t("settings.mcp.policy.tightening");
-
-  const scopeViewText = () => {
-    if (!viewProjects) {
-      return t("settings.mcp.policy.projects.view-selected-unlisted");
-    }
-    if (viewProjects.length === 0) {
-      return t("settings.mcp.policy.projects.none-left");
-    }
-    return t("settings.mcp.policy.projects.view-selected", {
-      projects: viewProjects.join(", "),
-    });
-  };
-  const scopeView =
-    storedMode !== undefined &&
-    isServingMode(storedMode) &&
-    (selectedProjects ? (
-      <p className="textinfolabel">{scopeViewText()}</p>
-    ) : (
-      <p className="textinfolabel">
-        {t("settings.mcp.policy.projects.view-all")}
-      </p>
-    ));
 
   // Three states share this slot and only the last renders a policy. Early
   // returns rather than a ternary chain, so each state is named where it is
@@ -522,28 +505,35 @@ export function MCPAccessPolicySection() {
                       {t(mcpModeKey(pick, "best-for"))}
                     </p>
                   )}
-                  {disclosure(pick)}
-                  {scopeShown && (
-                    <MCPProjectScopeField
-                      allProjects={scope.allProjects}
-                      projects={scope.projects}
-                      disabled={saving}
-                      emptyStored={
-                        storedScope?.allProjects === false &&
-                        storedScope.projects.length === 0
-                      }
-                      onChange={setScope}
-                    />
-                  )}
+                  <div className={FOLDS_CLASS}>
+                    {disclosure(pick)}
+                    {scopeShown && (
+                      <MCPProjectScopeField
+                        allProjects={scope.allProjects}
+                        projects={scope.projects}
+                        disabled={saving}
+                        emptyStored={
+                          storedScope?.allProjects === false &&
+                          storedScope.projects.length === 0
+                        }
+                        onChange={setScope}
+                      />
+                    )}
+                  </div>
                 </>
               )}
             </>
           ) : (
             storedMode !== undefined && (
-              <>
+              <div className={FOLDS_CLASS}>
                 {disclosure(storedMode)}
-                {scopeView}
-              </>
+                {isServingMode(storedMode) && (
+                  <MCPProjectScopeView
+                    allProjects={!selectedProjects}
+                    projects={viewProjects}
+                  />
+                )}
+              </div>
             )
           )}
         </div>
@@ -583,7 +573,9 @@ export function MCPAccessPolicySection() {
         audit: t("settings.mcp.policy.audit"),
       })}
     >
-      {policyBody()}
+      <MCPEdgeContext.Provider value={footer}>
+        {policyBody()}
+      </MCPEdgeContext.Provider>
     </FormSection>
   );
 }

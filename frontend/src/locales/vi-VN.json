@@ -4464,7 +4464,8 @@
           "databases": "Truy cập cơ sở dữ liệu",
           "workspace": "Quản trị workspace"
         },
-        "heading": "Khả năng",
+        "group-count": "{{allowed}} trên {{total}}",
+        "heading": "Chính sách này cho phép những gì",
         "mark": {
           "allowed": "Được phép",
           "refused": "Không được phép"
@@ -4546,15 +4547,13 @@
             "title": "Quản lý cài đặt workspace"
           }
         },
-        "summary": {
-          "customized": "Cho phép {{allowed}} trên {{total}} khả năng",
-          "read-only": "Đọc lược đồ, dữ liệu, kế hoạch, triển khai, Issue, các lượt cấp quyền truy cập, dự án, phiên bản, cơ sở dữ liệu, nhật ký kiểm toán, người dùng, vai trò, chính sách và cài đặt; yêu cầu chứa bất kỳ thứ gì không thể chứng minh là đọc đều bị từ chối, và không xuất được kết quả truy vấn",
-          "read-write": "Đọc mọi thứ chế độ chỉ đọc đọc được; chạy câu lệnh, xuất, đề xuất và triển khai thay đổi, phê duyệt, yêu cầu quyền truy cập và vai trò trong dự án, và quản lý quyền truy cập dữ liệu, truy vấn đã lưu, phiên bản, cơ sở dữ liệu, dự án, người dùng, vai trò, đăng nhập, cài đặt và chính sách"
-        },
+        "show-floor": "Hiển thị những gì không chính sách nào cho phép",
+        "show-refused": "Hiển thị {{refused}} khả năng không được phép",
         "tier": {
           "read": "đọc",
           "write": "ghi"
-        }
+        },
+        "total": "{{allowed}} trên {{total}} khả năng"
       },
       "policy": {
         "audit": "Mọi thao tác được thực hiện qua MCP sẽ được ghi lại trong nhật ký kiểm toán.",
@@ -4602,19 +4601,21 @@
           "archived": "Đã lưu trữ",
           "clear-search": "Xóa tìm kiếm",
           "default-description": "Các cơ sở dữ liệu chưa được gán cho dự án nào, kể cả cơ sở dữ liệu mới phát hiện.",
-          "description": "Những dự án mà công cụ AI có thể truy cập.",
           "empty": "Thêm ít nhất một dự án để lưu. Để chặn mọi dự án, hãy chọn Tắt.",
           "limit": "Bạn có thể chọn tối đa {{max}} dự án.",
+          "listed": "Chỉ các dự án đã liệt kê",
           "load-failed": "Không tải được danh sách dự án.",
+          "none": "Không có dự án",
           "none-available": "Bạn không có dự án nào khả dụng.",
           "none-left": "Công cụ AI không thể truy cập dự án nào, vì mọi dự án trong danh sách đã bị xóa.",
           "remove": "Xóa {{project}}",
           "search": "Tìm dự án",
+          "show-all": "Hiển thị tất cả {{count}}",
+          "show-fewer": "Hiển thị ít hơn",
           "some_one": "{{count}} dự án",
           "some_other": "{{count}} dự án",
           "title": "Dự án",
-          "view-all": "Công cụ AI có thể truy cập mọi dự án.",
-          "view-selected": "Công cụ AI chỉ có thể truy cập các dự án sau: {{projects}}.",
+          "view-all": "Công cụ AI có thể truy cập mọi dự án, kể cả các dự án được tạo sau này.",
           "view-selected-unlisted": "Công cụ AI chỉ có thể truy cập các dự án mà quản trị viên không gian làm việc đã liệt kê."
         },
         "read-failed": {

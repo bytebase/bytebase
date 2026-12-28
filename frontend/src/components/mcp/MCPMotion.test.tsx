@@ -1,7 +1,7 @@
 import { act, type ReactElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { MCPConsentReveal, MCPConsentWords, moveDuration } from "./MCPConsentMotion";
+import { MCPReveal, MCPWords, moveDuration } from "./MCPMotion";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -24,24 +24,24 @@ afterEach(() => {
   container.remove();
 });
 
-describe("MCPConsentWords", () => {
+describe("MCPWords", () => {
   test("fades in new words, and the first ones only once they come back", async () => {
     const fades = () =>
       container.querySelector("span")?.className.includes("starting:opacity-0");
-    await render(<MCPConsentWords>Read only</MCPConsentWords>);
+    await render(<MCPWords>Read only</MCPWords>);
     expect(fades()).toBe(false);
-    await render(<MCPConsentWords>Read and write</MCPConsentWords>);
+    await render(<MCPWords>Read and write</MCPWords>);
     expect(container.textContent).toBe("Read and write");
     expect(fades()).toBe(true);
-    await render(<MCPConsentWords>Read only</MCPConsentWords>);
+    await render(<MCPWords>Read only</MCPWords>);
     expect(fades()).toBe(true);
   });
 });
 
-describe("MCPConsentReveal", () => {
+describe("MCPReveal", () => {
   test("without motion, comes and goes at once and leaves nothing behind", async () => {
     const show = (shown: boolean) =>
-      render(<MCPConsentReveal shown={shown}>caution</MCPConsentReveal>);
+      render(<MCPReveal shown={shown}>caution</MCPReveal>);
     await show(false);
     expect(container.textContent).toBe("");
     await show(true);
@@ -62,7 +62,7 @@ describe("moveDuration", () => {
   });
 });
 
-describe("MCPConsentPanel", () => {
+describe("MCPPanel", () => {
   const size = { height: 100, width: 300 };
   const moves: string[][] = [];
   const durations: number[] = [];
@@ -70,7 +70,7 @@ describe("MCPConsentPanel", () => {
   let inside: Partial<Animation>[] = [];
   let midMove: number | undefined;
   const show = (shown: boolean) =>
-    render(<MCPConsentReveal shown={shown}>caution</MCPConsentReveal>);
+    render(<MCPReveal shown={shown}>caution</MCPReveal>);
   const resizeTo = (next: Partial<typeof size>) => {
     Object.assign(size, next);
     return act(async () => resized());
@@ -185,13 +185,13 @@ describe("MCPConsentPanel", () => {
 
   test("leaves out of a click's moves a panel that is gone again", async () => {
     size.height = 700;
-    await render(<MCPConsentReveal shown>gone</MCPConsentReveal>);
+    await render(<MCPReveal shown>gone</MCPReveal>);
     const resizeGone = resized;
     const other = document.createElement("div");
     document.body.appendChild(other);
     const otherRoot = createRoot(other);
     await act(async () =>
-      otherRoot.render(<MCPConsentReveal shown>stays</MCPConsentReveal>)
+      otherRoot.render(<MCPReveal shown>stays</MCPReveal>)
     );
     size.height = 40;
     await act(async () => {
@@ -208,8 +208,8 @@ describe("MCPConsentPanel", () => {
     const showBoth = (list: boolean) =>
       render(
         <>
-          <MCPConsentReveal shown={list}>list</MCPConsentReveal>
-          <MCPConsentReveal shown={!list}>caution</MCPConsentReveal>
+          <MCPReveal shown={list}>list</MCPReveal>
+          <MCPReveal shown={!list}>caution</MCPReveal>
         </>
       );
     await showBoth(true);
@@ -225,8 +225,8 @@ describe("MCPConsentPanel", () => {
     const both = (words: string) =>
       render(
         <>
-          <MCPConsentReveal shown>{words} list</MCPConsentReveal>
-          <MCPConsentReveal shown>{words} caution</MCPConsentReveal>
+          <MCPReveal shown>{words} list</MCPReveal>
+          <MCPReveal shown>{words} caution</MCPReveal>
         </>
       );
     await both("long");
@@ -260,9 +260,9 @@ describe("MCPConsentPanel", () => {
       return short ? "short" : "long";
     };
     await render(
-      <MCPConsentReveal shown>
+      <MCPReveal shown>
         <Names />
-      </MCPConsentReveal>
+      </MCPReveal>
     );
     const panel = container.querySelector<HTMLElement>(".transition-opacity")!;
     const held: string[] = [];
@@ -323,7 +323,7 @@ describe("MCPConsentPanel", () => {
     await show(true);
     const { promise, resolve } = Promise.withResolvers<Animation>();
     inside = [
-      { id: "mcp-consent-move", playState: "running", finished: promise },
+      { id: "mcp-move", playState: "running", finished: promise },
     ];
     await resizeTo({ height: 200 });
     // Its last step comes with its end, when it no longer runs.

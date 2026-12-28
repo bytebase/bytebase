@@ -119,6 +119,18 @@ const renderIntoContainer = (element: ReactElement) => {
   };
 };
 
+const READ_ONLY_LINE = "settings.mcp.ladder.total(6,25)";
+
+const projectsLine = (container: HTMLElement) =>
+  within(container).getByRole("button", {
+    name: /^settings\.mcp\.policy\.projects\.title/,
+  });
+
+const projectTags = (container: HTMLElement) =>
+  within(within(container).getByRole("list", { name: "common.projects" }))
+    .getAllByRole("listitem")
+    .map((tag) => tag.textContent);
+
 const flush = () =>
   act(async () => {
     await Promise.resolve();
@@ -483,29 +495,32 @@ describe("MCPAccessPolicySection", () => {
     render();
     await flush();
 
-    expect(container.textContent).toContain(
-      "settings.mcp.ladder.summary.read-only"
-    );
+    expect(container.textContent).toContain(READ_ONLY_LINE);
     expect(container.querySelectorAll("li")).toHaveLength(0);
 
-    clickText(container, "settings.mcp.ladder.summary.read-only");
+    clickText(container, READ_ONLY_LINE);
     await flush();
-    expect(container.querySelectorAll("li").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("li")).toHaveLength(6);
+    act(() =>
+      within(container)
+        .getByRole("switch", { name: "settings.mcp.ladder.show-refused(19)" })
+        .click()
+    );
 
-    // The open state carries into editing, and the list follows the pick
-    // rather than the stored mode.
+    // The open state and the switch carry into editing, and the list follows
+    // the pick rather than the stored mode.
     const proposeRow = () =>
       [...container.querySelectorAll("li")].find((item) =>
         item.textContent?.includes("settings.mcp.ladder.row.propose.title")
       )?.textContent;
     clickText(container, "settings.mcp.policy.edit");
     await flush();
-    expect(container.textContent).toContain("settings.mcp.ladder.heading");
     expect(proposeRow()).toContain("settings.mcp.ladder.mark.refused");
     clickText(container, "settings.mcp.policy.mode.read-write.title");
     await flush();
     expect(proposeRow()).toContain("settings.mcp.ladder.mark.allowed");
     expect(container.textContent).toContain("settings.mcp.ladder.tier.write");
+    expect(container.textContent).toContain("settings.mcp.ladder.total(25,25)");
     unmount();
   });
 
@@ -513,7 +528,7 @@ describe("MCPAccessPolicySection", () => {
     const first = renderIntoContainer(<MCPAccessPolicySection />);
     first.render();
     await flush();
-    clickText(first.container, "settings.mcp.ladder.summary.read-only");
+    clickText(first.container, READ_ONLY_LINE);
     await flush();
     expect(first.container.querySelectorAll("li").length).toBeGreaterThan(0);
     first.unmount();
@@ -522,7 +537,7 @@ describe("MCPAccessPolicySection", () => {
     second.render();
     await flush();
     expect(second.container.querySelectorAll("li")).toHaveLength(0);
-    clickText(second.container, "settings.mcp.ladder.summary.read-only");
+    clickText(second.container, READ_ONLY_LINE);
     await flush();
     expect(second.container.querySelectorAll("li").length).toBeGreaterThan(0);
     second.unmount();
@@ -539,7 +554,10 @@ describe("MCPAccessPolicySection", () => {
     expect(container.textContent).toContain(
       "settings.mcp.policy.mode.disabled.description"
     );
-    expect(container.textContent).not.toContain("settings.mcp.ladder.summary");
+    expect(container.textContent).not.toContain("settings.mcp.ladder.heading");
+    expect(container.textContent).not.toContain(
+      "settings.mcp.policy.projects.title"
+    );
 
     clickText(container, "settings.mcp.policy.edit");
     await flush();
@@ -776,22 +794,43 @@ describe("MCPAccessPolicySection", () => {
           .getAllByRole("heading", { level: 3 })
           .map((node) => node.textContent)
       ).toEqual([
-        "settings.mcp.ladder.headingsettings.mcp.ladder.count(2,25)",
-        "settings.mcp.policy.projects.title",
+        "settings.mcp.ladder.heading settings.mcp.ladder.total(2,25)",
+        "settings.mcp.policy.projects.title settings.mcp.policy.projects.all",
       ]);
       expect(
         within(container)
           .getAllByRole("heading", { level: 4 })
           .map((node) => node.textContent)
       ).toEqual([
-        "settings.mcp.ladder.group.databasessettings.mcp.ladder.count(0,5)",
-        "settings.mcp.ladder.group.changessettings.mcp.ladder.count(1,6)",
-        "settings.mcp.ladder.group.workspacesettings.mcp.ladder.count(1,14)",
+        "settings.mcp.ladder.group.databases settings.mcp.ladder.group-count(0,5)",
+        "settings.mcp.ladder.group.changes settings.mcp.ladder.group-count(1,6)",
+        "settings.mcp.ladder.group.workspace settings.mcp.ladder.group-count(1,14)",
         "settings.mcp.ladder.floor.title",
       ]);
       expect(container.textContent).toContain("settings.mcp.ladder.floor.text");
       expect(within(container).getAllByRole("switch")).toHaveLength(26);
       expect(container.textContent).not.toContain(".best-for");
+      unmount();
+    });
+
+    test("the switches start unfolded and fold like the other modes' list", async () => {
+      storePolicy(READ_ONLY);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      expect(container.querySelectorAll("li")).toHaveLength(0);
+      selectCapability(container, CUSTOMIZED);
+      await flush();
+      expect(switchesOn(container)).toEqual(READ_IDS);
+
+      clickText(container, READ_ONLY_LINE);
+      await flush();
+      expect(
+        within(container).queryByRole("switch", { name: title("propose") })
+      ).toBeNull();
+      // Folding the switches leaves the other modes' line as it was.
+      selectCapability(container, READ_ONLY);
+      await flush();
+      expect(container.querySelectorAll("li")).toHaveLength(0);
       unmount();
     });
 
@@ -1088,7 +1127,7 @@ describe("MCPAccessPolicySection", () => {
       expect(container.textContent).toContain(
         "settings.mcp.policy.mode.customized.title"
       );
-      clickText(container, "settings.mcp.ladder.summary.customized(2,25)");
+      clickText(container, "settings.mcp.ladder.total(2,25)");
       await flush();
       expect(
         [...container.querySelectorAll("li")]
@@ -1100,30 +1139,110 @@ describe("MCPAccessPolicySection", () => {
         expect.stringContaining(title("propose")),
         expect.stringContaining(title("read-workspace")),
       ]);
-      expect(within(container).queryAllByRole("switch")).toHaveLength(0);
+      expect(
+        within(container).queryByRole("switch", { name: title("propose") })
+      ).toBeNull();
       unmount();
     });
   });
 
   describe("projects", () => {
 
-    test("the view names the scope, and the listed projects when readable", async () => {
-      let view = await render();
-      expect(view.container.textContent).toContain(
-        "settings.mcp.policy.projects.view-all"
+    test.each([
+      ["every project", undefined, "all", "view-all"],
+      ["no project left", [], "none", "none-left"],
+    ])("the view folds %s to its count and unfolds to one sentence", async (_name, listed, count, sentence) => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, listed);
+      const { container, unmount } = await render();
+      expect(projectsLine(container)).toHaveTextContent(
+        `settings.mcp.policy.projects.title settings.mcp.policy.projects.${count}`
       );
-      view.unmount();
+      expect(projectsLine(container).querySelector("svg")).not.toBeNull();
+      expect(container.textContent).toContain(
+        `settings.mcp.policy.projects.${sentence}`
+      );
+      act(() => projectsLine(container).click());
+      await flush();
+      expect(container.textContent).not.toContain(
+        `settings.mcp.policy.projects.${sentence}`
+      );
+      unmount();
+    });
 
+    test("the view shows the listed projects as tags without buttons", async () => {
       storePolicy(MCPSetting_Capability.READ_ONLY, [
         "projects/default",
         "projects/catalog",
         "projects/gone",
       ]);
-      view = await render();
-      expect(view.container.textContent).toContain(
-        "settings.mcp.policy.projects.view-selected(Catalog, gone, Default)"
+      const { container, unmount } = await render();
+      expect(projectsLine(container)).toHaveTextContent(
+        "settings.mcp.policy.projects.some(3)"
       );
-      view.unmount();
+      expect(projectTags(container)).toEqual(["Catalog", "gone", "Default"]);
+      expect(
+        container.querySelector(
+          '[aria-label^="settings.mcp.policy.projects.remove"]'
+        )
+      ).toBeNull();
+      unmount();
+    });
+
+    test("the view says who chose when the reader may not see the list", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      mocks.getOrFetchSettingByName.mockResolvedValue(undefined);
+      const { container, unmount } = await render();
+      expect(projectsLine(container)).toHaveTextContent(
+        "settings.mcp.policy.projects.listed"
+      );
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.projects.view-selected-unlisted"
+      );
+      unmount();
+    });
+
+    test("tags past two lines wait behind a button", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, [
+        "projects/catalog",
+        "projects/billing",
+      ]);
+      const scrollHeight = vi
+        .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+        .mockReturnValue(96);
+      const { container, unmount } = await render();
+      clickText(container, "settings.mcp.policy.projects.show-all(2)");
+      await flush();
+      clickText(container, "settings.mcp.policy.projects.show-fewer");
+      await flush();
+      expect(container.textContent).toContain(
+        "settings.mcp.policy.projects.show-all(2)"
+      );
+      scrollHeight.mockRestore();
+      unmount();
+    });
+
+    test("in the editor the line counts the draft", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      const { container, unmount } = await render();
+      await openEditor(container);
+      expect(projectsLine(container)).toHaveTextContent(
+        "settings.mcp.policy.projects.some(1)"
+      );
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>(
+            '[aria-label="settings.mcp.policy.projects.remove(Catalog)"]'
+          )
+          ?.click()
+      );
+      expect(projectsLine(container)).toHaveTextContent(
+        "settings.mcp.policy.projects.none"
+      );
+      await act(async () => projectSwitch(container)?.click());
+      expect(projectsLine(container)).toHaveTextContent(
+        "settings.mcp.policy.projects.all"
+      );
+      unmount();
     });
 
     test("after a save the view lists the saved projects", async () => {
@@ -1155,9 +1274,7 @@ describe("MCPAccessPolicySection", () => {
       await flush();
       await flush();
 
-      expect(container.textContent).toContain(
-        "settings.mcp.policy.projects.view-selected(Catalog, Billing)"
-      );
+      expect(projectTags(container)).toEqual(["Catalog", "Billing"]);
       unmount();
     });
 
@@ -1261,9 +1378,6 @@ describe("MCPAccessPolicySection", () => {
       const { container, unmount } = await render();
       expect(container.textContent).toContain(
         "settings.mcp.policy.projects.none-left"
-      );
-      expect(container.textContent).not.toContain(
-        "settings.mcp.policy.projects.view-selected"
       );
 
       await openEditor(container);

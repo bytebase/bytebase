@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { AUTH_SIGNIN_MODULE } from "@/app/router/handles";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
+import { MCPReveal } from "@/components/mcp/MCPMotion";
 import { servedRows } from "@/components/mcp/mcpCapabilityRows";
 import { isServingMode, readConsentCeiling } from "@/components/mcp/mcpPolicy";
 import { Alert, AlertActions } from "@/components/ui/alert";
@@ -37,7 +38,6 @@ import {
   MCPConsentWriteCaution,
 } from "./MCPConsentCeiling";
 import { MCPConsentDisabled } from "./MCPConsentDisabled";
-import { MCPConsentReveal } from "./MCPConsentMotion";
 import {
   ALL_CONSENT_PROJECTS,
   type ConsentProjects,
@@ -453,14 +453,14 @@ export function OAuth2ConsentPage() {
               <Input key={name} type="hidden" name="project" value={name} />
             ))}
           <MCPConsentCaption />
-          <MCPConsentReveal shown={writes}>
+          <MCPReveal shown={writes}>
             <Alert
               id={CAUTION_ID}
               variant="warning"
               className="rounded-none border-x-0 border-b-0 py-2 shadow-none sm:px-6 sm:py-3"
               description={<MCPConsentWriteCaution allowed={policyRows} />}
             />
-          </MCPConsentReveal>
+          </MCPReveal>
           {!confirmedName && (
             <p
               data-testid="oauth2-consent-name-line"

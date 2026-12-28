@@ -1,5 +1,6 @@
 import { useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
+import { MCP_FADE_IN_CLASS, MCPWords } from "@/components/mcp/MCPMotion";
 import {
   MCPProjectPagesStatus,
   MCPProjectPicker,
@@ -11,7 +12,6 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { MCPConsentFold } from "./MCPConsentCard";
-import { MCP_CONSENT_FADE_IN_CLASS, MCPConsentWords } from "./MCPConsentMotion";
 
 /** The projects a connection is held to: every available one, or the picks. */
 export interface ConsentProjects {
@@ -56,7 +56,7 @@ export function MCPConsentProjects({ value, onChange }: Props) {
           id={MCP_CONSENT_PROJECTS_VALUE_ID}
           className={cn(pickedNoProject(value) && "text-error")}
         >
-          <MCPConsentWords>{shown}</MCPConsentWords>
+          <MCPWords>{shown}</MCPWords>
         </span>
       }
     >
@@ -87,11 +87,11 @@ function ProjectChoice({ value, onChange }: Props) {
             {t("oauth2.consent.mcp.projects.switch")}
           </span>
           <span id={helpId} className="text-xs text-control-light">
-            <MCPConsentWords>
+            <MCPWords>
               {all
                 ? t("oauth2.consent.mcp.projects.switch-on")
                 : t("oauth2.consent.mcp.projects.switch-off")}
-            </MCPConsentWords>
+            </MCPWords>
           </span>
         </span>
       </label>
@@ -103,7 +103,7 @@ function ProjectChoice({ value, onChange }: Props) {
             title: mcpProjectTitle(project),
           }))}
           picker={
-            <div className={MCP_CONSENT_FADE_IN_CLASS}>
+            <div className={MCP_FADE_IN_CLASS}>
               <MCPProjectPicker
                 available
                 max={MAX_PICKED}
@@ -116,7 +116,7 @@ function ProjectChoice({ value, onChange }: Props) {
               />
             </div>
           }
-          tagClassName={MCP_CONSENT_FADE_IN_CLASS}
+          tagClassName={MCP_FADE_IN_CLASS}
           onRemove={remove}
         />
       )}
@@ -142,7 +142,7 @@ function AvailableProjects() {
           aria-label={t("common.projects")}
           className={cn(
             "flex flex-wrap gap-x-4 gap-y-1 text-sm text-main",
-            MCP_CONSENT_FADE_IN_CLASS
+            MCP_FADE_IN_CLASS
           )}
         >
           {projects.map((project) => (

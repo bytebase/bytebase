@@ -4,11 +4,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
 import { MCPModeBadge } from "@/components/mcp/MCPModeBadge";
+import { MCPEdgeContext, MCPPanel } from "@/components/mcp/MCPMotion";
 import type { MCPMode } from "@/components/mcp/mcpPolicy";
 import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { MCPConsentEdgeContext, MCPConsentPanel } from "./MCPConsentMotion";
 
 interface CardProps {
   readonly title: ReactNode;
@@ -83,9 +83,9 @@ export function MCPConsentCard({
           <div className="flex flex-col gap-2">{facts}</div>
         </div>
         <CardBody ref={bodyRef} label={label} framed={frame}>
-          <MCPConsentEdgeContext.Provider value={footerRef}>
+          <MCPEdgeContext.Provider value={footerRef}>
             {children}
-          </MCPConsentEdgeContext.Provider>
+          </MCPEdgeContext.Provider>
         </CardBody>
         <div
           ref={footerRef}
@@ -316,9 +316,9 @@ export function MCPConsentFold({
           aria-hidden="true"
         />
       </CollapsibleTrigger>
-      <MCPConsentPanel open={open}>
+      <MCPPanel open={open}>
         <div className="pb-3">{children}</div>
-      </MCPConsentPanel>
+      </MCPPanel>
     </Collapsible>
   );
 }

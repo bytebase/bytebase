@@ -439,7 +439,7 @@ centered, so a height that changes in one frame moves the whole card in that fra
 - A second click during a move starts from where the move is.
 - The choice itself is never delayed: what the form posts and whether Allow access works change at once.
 - **A new section moves the same way without code of its own.** A row that folds is an `MCPConsentFold`.
-  Anything that comes and goes sits in an `MCPConsentReveal`, with its rule and spacing inside, so that
+  Anything that comes and goes sits in an `MCPReveal`, with its rule and spacing inside, so that
   nothing is left when it is gone. "Skip confirmations"
   ([#22496](https://github.com/bytebase/bytebase/pull/22496)) is both. The motion test opens and closes
   every fold it finds, so it covers a new row without a change.

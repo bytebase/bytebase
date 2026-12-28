@@ -2,9 +2,12 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
+import { State } from "@/types/proto-es/v1/common_pb";
+import type { Project } from "@/types/proto-es/v1/project_service_pb";
 import { extractProjectResourceName } from "@/utils";
 
 export interface MCPProjectTag {
@@ -14,21 +17,35 @@ export interface MCPProjectTag {
   readonly archived?: boolean;
 }
 
+/** The tag of a project, which may be one that could not be looked up. */
+export const mcpProjectTag = (
+  name: string,
+  project: Project | undefined
+): MCPProjectTag => ({
+  name,
+  title: project?.title.trim() || extractProjectResourceName(name),
+  archived: project?.state === State.DELETED,
+});
+
 interface MCPProjectTagsProps {
   readonly projects: readonly MCPProjectTag[];
   /** Comes first, so that it and its panel stay put while projects are picked. */
-  readonly picker: ReactNode;
+  readonly picker?: ReactNode;
   readonly disabled?: boolean;
   readonly tagClassName?: string;
-  readonly onRemove: (name: string) => void;
+  /** Keeps each tag on one line. */
+  readonly truncated?: boolean;
+  /** Gives each tag a button that removes it. */
+  readonly onRemove?: (name: string) => void;
 }
 
-/** The project picker, then a tag for each project, the default project last. */
+/** A tag for each project, the default project last, after the picker if any. */
 export function MCPProjectTags({
   projects,
   picker,
   disabled,
   tagClassName,
+  truncated,
   onRemove,
 }: MCPProjectTagsProps) {
   const { t } = useTranslation();
@@ -52,23 +69,31 @@ export function MCPProjectTags({
               <li
                 key={name}
                 className={cn(
-                  "flex max-w-full items-center gap-x-1.5 rounded-xs bg-control-bg pl-2 text-sm text-main",
+                  "flex max-w-full items-center gap-x-1.5 rounded-xs bg-control-bg px-2 text-sm text-main",
+                  onRemove && "pr-0",
+                  truncated && "max-w-64",
                   tagClassName
                 )}
               >
-                <span className="min-w-0 py-1 wrap-anywhere">{text}</span>
+                {truncated ? (
+                  <EllipsisText text={text} className="min-w-0 py-1" />
+                ) : (
+                  <span className="min-w-0 py-1 wrap-anywhere">{text}</span>
+                )}
                 {archived && (
                   <Badge>{t("settings.mcp.policy.projects.archived")}</Badge>
                 )}
-                <IconButton
-                  type="button"
-                  icon={X}
-                  disabled={disabled}
-                  aria-label={t("settings.mcp.policy.projects.remove", {
-                    project: text,
-                  })}
-                  onClick={() => onRemove(name)}
-                />
+                {onRemove && (
+                  <IconButton
+                    type="button"
+                    icon={X}
+                    disabled={disabled}
+                    aria-label={t("settings.mcp.policy.projects.remove", {
+                      project: text,
+                    })}
+                    onClick={() => onRemove(name)}
+                  />
+                )}
               </li>
             );
           })}

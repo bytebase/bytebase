@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { ChoiceCard } from "@/components/instance/ChoiceCard";
 import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
+import { MCPWords } from "@/components/mcp/MCPMotion";
 import {
   MCP_CAPABILITY_ROWS,
   type MCPCapabilityRow,
@@ -11,7 +12,6 @@ import {
   MCP_CONSENT_FOOTER_LINE_CLASS,
   MCPConsentFold,
 } from "./MCPConsentCard";
-import { MCPConsentWords } from "./MCPConsentMotion";
 
 /** The scope the consent form posts, one per mode a person can pick. */
 export type MCPConsentPermissionScope = "mcp:read-only" | "mcp:read-write";
@@ -82,14 +82,14 @@ export function MCPConsentFullList({
     <MCPConsentFold
       label={t("oauth2.consent.mcp.full-list")}
       value={
-        <MCPConsentWords>
+        <MCPWords>
           {count === total
             ? t("oauth2.consent.mcp.full-list-all", { total })
             : t("oauth2.consent.mcp.full-list-some", { count, total })}
-        </MCPConsentWords>
+        </MCPWords>
       }
     >
-      <MCPCapabilityList allowed={allowed} headingLevel={3} compact />
+      <MCPCapabilityList allowed={allowed} />
     </MCPConsentFold>
   );
 }

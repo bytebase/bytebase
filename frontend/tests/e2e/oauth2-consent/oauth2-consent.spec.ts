@@ -912,7 +912,7 @@ async function framesOf(
           const running = card.getAnimations({ subtree: true });
           const nodeOf = (move: Animation) =>
             (move.effect as KeyframeEffect).target as HTMLElement;
-          const moves = running.filter(({ id }) => id === "mcp-consent-move");
+          const moves = running.filter(({ id }) => id === "mcp-move");
           const moving = moves.map(nodeOf);
           const frame = {
             at: performance.now() - start,
@@ -1188,7 +1188,7 @@ test.describe("OAuth2 consent, motion", () => {
           const move = el
             .closest('[data-testid="oauth2-consent-card"]')!
             .getAnimations({ subtree: true })
-            .find(({ id }) => id === "mcp-consent-move");
+            .find(({ id }) => id === "mcp-move");
           if (!move || Number(move.currentTime) < 40) {
             requestAnimationFrame(hold);
             return;

@@ -180,13 +180,14 @@ rows as they come.
 in the three categories, each marked read or write, with its switch in one column at the right (Peter
 Zhu). This is the layout pattern for a settings list in the
 [UX contract](../agents/frontend-ux.md#switch-patterns), which the SQL review rules use too. The other
-modes show the same rows as a list.
+modes, and the saved policy in every mode, show the rows as a list, the allowed ones first
+([mcp-capability-ladder.md](mcp-capability-ladder.md) D1, D2).
 
 - **A switch, because each row is a state that lasts.** The capability is allowed or refused until
   someone changes it, and both answers mean something. A checkbox is for picking items for one action.
 - **Each level of the page looks different from the next.** The page title, then "Access policy", then
-  "Capabilities" and "Projects" as equals, then a category, then a capability. The other modes
-  already have a heading over this list, so all four read the same way.
+  "What this policy allows" and "Projects" as equal fold lines, then a category, then a capability. All
+  four modes have the same two lines. The switches start unfolded, since they are what the admin came for.
 - **A category is a shaded band in one list,** heavier than the capability names and never smaller.
   "Never allowed over MCP" is the last band, and its text has no switch.
 - **A read or write mark always looks the same.** It says what the capability is, and the switch says
@@ -215,7 +216,7 @@ modes show the same rows as a list.
 - **What no mode allows** stays as text under the rows, as today.
 - **Saving applies to every session's next request,** as for the other modes.
 
-Someone who may see the policy but not edit it sees the mode and the rows it allows.
+Someone who may see the policy but not edit it sees the mode and the same two fold lines.
 
 ## The consent page
 

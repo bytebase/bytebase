@@ -93,9 +93,6 @@ export const isServingMode = (
   capability === MCPSetting_Capability.CUSTOMIZED;
 
 /** The locale keys a mode's strings are stored under, built in one place. */
-export const mcpSummaryKey = (mode: MCPServingMode): string =>
-  `settings.mcp.ladder.summary.${MCP_MODE_PRESENTATION[mode].key}`;
-
 export const mcpModeKey = (
   mode: MCPMode,
   part: "title" | "caption" | "best-for"

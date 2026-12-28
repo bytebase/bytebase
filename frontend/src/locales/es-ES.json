@@ -4464,7 +4464,8 @@
           "databases": "Acceso a bases de datos",
           "workspace": "Administración del workspace"
         },
-        "heading": "Capacidades",
+        "group-count": "{{allowed}} de {{total}}",
+        "heading": "Qué permite esta política",
         "mark": {
           "allowed": "Permitido",
           "refused": "No permitido"
@@ -4546,15 +4547,13 @@
             "title": "Gestionar los ajustes del workspace"
           }
         },
-        "summary": {
-          "customized": "{{allowed}} de {{total}} capacidades permitidas",
-          "read-only": "Leer esquemas, datos, planes, despliegues, issues, concesiones de acceso, proyectos, instancias, bases de datos, el registro de auditoría, usuarios, roles, políticas y ajustes; una solicitud que lleve algo que no pueda demostrarse que es una lectura se rechaza, y no se exportan resultados de consulta",
-          "read-write": "Leer todo lo que lee el modo de solo lectura; ejecutar sentencias, exportar, proponer y desplegar cambios, aprobar, solicitar acceso y roles de proyecto y gestionar el acceso a datos, las consultas guardadas, las instancias, las bases de datos, los proyectos, los usuarios, los roles, el inicio de sesión, los ajustes y las políticas"
-        },
+        "show-floor": "Mostrar lo que ninguna política permite",
+        "show-refused": "Mostrar {{refused}} no permitidas",
         "tier": {
           "read": "lectura",
           "write": "escritura"
-        }
+        },
+        "total": "{{allowed}} de {{total}} capacidades"
       },
       "policy": {
         "audit": "Todas las operaciones ejecutadas mediante MCP se registrarán en el registro de auditoría.",
@@ -4602,19 +4601,21 @@
           "archived": "Archivado",
           "clear-search": "Borrar búsqueda",
           "default-description": "Bases de datos no asignadas a ningún proyecto, incluidas las recién descubiertas.",
-          "description": "Los proyectos a los que pueden acceder las herramientas de IA.",
           "empty": "Añade al menos un proyecto para guardar. Para bloquear todos los proyectos, elige Desactivado.",
           "limit": "Puedes elegir hasta {{max}} proyectos.",
+          "listed": "Solo proyectos indicados",
           "load-failed": "No se pudieron cargar los proyectos.",
+          "none": "Ningún proyecto",
           "none-available": "No tienes ningún proyecto disponible.",
           "none-left": "Las herramientas de IA no pueden acceder a ningún proyecto, porque se eliminaron todos los proyectos de la lista.",
           "remove": "Quitar {{project}}",
           "search": "Buscar proyectos",
+          "show-all": "Mostrar los {{count}}",
+          "show-fewer": "Mostrar menos",
           "some_one": "{{count}} proyecto",
           "some_other": "{{count}} proyectos",
           "title": "Proyectos",
-          "view-all": "Las herramientas de IA pueden acceder a todos los proyectos.",
-          "view-selected": "Las herramientas de IA solo pueden acceder a estos proyectos: {{projects}}.",
+          "view-all": "Las herramientas de IA pueden acceder a todos los proyectos, incluidos los que se creen más adelante.",
           "view-selected-unlisted": "Las herramientas de IA solo pueden acceder a los proyectos que indicó un administrador del espacio de trabajo."
         },
         "read-failed": {

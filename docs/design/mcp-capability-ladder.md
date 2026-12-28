@@ -1,13 +1,13 @@
 # MCP access policy — show what a mode allows
 
-Status: accepted · 2026-09-10 · revised 2026-11-24 for BYT-10597 (D1, D2, D4, D6, D10, D14, D15) · revised again 2026-11-25 for BYT-10597: categories (D16), the rows regrouped by them (D15, D14), the bound and audit lines (D4, D10), the ✕ mark (D6) and the floor row; the second revision's frontend is implemented · revised 2026-12-23 with [mcp-wider-read-write.md](mcp-wider-read-write.md): 23 rows in three groups (D1, D10, D14, D15), more methods served · revised 2026-12-27 with [mcp-customized-mode.md](mcp-customized-mode.md): 25 rows, a fourth mode
+Status: accepted · 2026-09-10 · revised 2026-11-24 for BYT-10597 (D1, D2, D4, D6, D10, D14, D15) · revised again 2026-11-25 for BYT-10597: categories (D16), the rows regrouped by them (D15, D14), the bound and audit lines (D4, D10), the ✕ mark (D6) and the floor row; the second revision's frontend is implemented · revised 2026-12-23 with [mcp-wider-read-write.md](mcp-wider-read-write.md): 23 rows in three groups (D1, D10, D14, D15), more methods served · revised 2026-12-27 with [mcp-customized-mode.md](mcp-customized-mode.md): 25 rows, a fourth mode · revised 2026-12-28 (Peter Zhu): short fold lines for the capabilities and the projects, the allowed rows first (D1, D2, D14)
 
 The MCP settings page offers three modes (Disabled, Read-only, Read-write) and describes each in
 one sentence. Since [#21324](https://github.com/bytebase/bytebase/pull/21324) removed the per-mode
 method drawer, nothing on the page says what a mode actually serves, and an admin choosing between
 Read-only and Read-write has nothing to compare beyond two sentences. The rule this doc lands on:
 **show capabilities, not methods or permissions — for the mode in force or being picked, what it
-allows and then what it does not allow, as row titles alone, collapsed by default inside the
+allows, and on request what it does not, as row titles alone, folded by default inside the
 existing Access policy section.** The page also gets shorter: the mode cards shrink to an
 icon, a label and a three-word caption, with the selected mode's "Best for" under them; the
 disclosure line is the mode's description, and what each row covers is in the docs. The product change
@@ -60,11 +60,11 @@ What follows from it:
 - Every row belongs to one category, placed by two questions and one tie-break (D16). A row
   never spans two categories, and the order is reads first, then category.
 - The rows are the same in view and in edit. Editing changes their marks, nothing else.
-- Rows a mode does not serve stay visible and in place, muted with a ✕, so comparing modes never
-  needs a second surface.
-- What no mode serves is one more row, always the last, under its own heading.
+- Rows a mode does not serve are one switch away, muted with a ✕, each in its own group under the
+  allowed rows.
+- What no mode serves is one more row, always the last, under its own heading. The same switch shows it.
 - Nothing on the section is said twice. The mode name appears in the chip or the selector, so the
-  group headings say "This policy"; the description is in the disclosure line; the audience in the
+  fold line says "this policy"; the audience in the
   "Best for" line; what each row covers, in the docs.
 
 ## The rows
@@ -112,9 +112,8 @@ what it asks first and what stays refused; `mcpRequestKindTable` in
 
 Every row is displayed under every mode — served, or muted with a ✕ — and against every engine a
 workspace happens to hold, so **every line on this card must be true on both axes: mode and engine.**
-That covers every row, and equally the collapsed summary, the card captions and the "Best for"
-lines, which are not rows and were missed the first time the rule was applied. The summary is the
-line most admins read and often the only one. A
+That covers every row, and equally the card captions and the "Best for"
+lines, which are not rows and were missed the first time the rule was applied. A
 claim whose truth depends on the mode names the mode as a condition; a claim whose truth depends on
 the engine says so without naming engines, because per-engine depth is out of scope for this card
 (see below) and an enumeration goes stale the release a driver changes.
@@ -361,20 +360,29 @@ The tier is named by the tag on each allowed row, so no row repeats it in its ti
 
 ## Decisions
 
-**D1 — Placement: a disclosure inside the Access policy section, collapsed by default.**
+**D1 — Placement: two fold lines inside the Access policy section** (Peter Zhu, 2026-12-28).
 Not a drawer (a second surface, one mode at a time) and not a separate section (it belongs to the
-policy it describes). Collapsed, the trigger line *is* the mode's description, the summary under
-Copy. The Read-write line names the read half as "everything Read-only reads", because it serves
-exactly the read rows Read-only serves. The line never repeats the mode
-name, which the chip (view) or the
-selector (edit) already shows. Expanded, it becomes the list's heading, "What this
-policy allows" (D14). In view state it sits under the chip line; in edit state it
-sits under the selector and its "Best for" line, so the cause and its effect are adjacent. The open
-state carries across the view-to-edit transition within a page
-visit, and starts collapsed on the next one. Remembering it per browser was cut in review as more
-machinery than a settings page visited this rarely earns.
+policy it describes). Each line has its arrow in front, a short title that never changes, and a muted
+count beside it:
 
-**D2 — Content: row titles only; what each row covers is in the docs.** Expanded, each row shows
+- "What this policy allows", "6 of 25 capabilities". Folded on every visit.
+- "Projects", "8 projects", "All projects" or "No project". Open to start with, since it is short. It
+  folds in every state, "All projects" included, so the two lines always look alike.
+
+In view state they sit under the chip line, and in edit state under the selector and its "Best for"
+line, where the counts follow the draft. The capabilities line stays open or folded from view to edit
+within a page visit. Remembering it per browser was cut in review as more machinery than a settings page
+visited this rarely earns. Folding eases, with the consent page's motion
+([mcp-consent-layout.md](mcp-consent-layout.md) D22).
+
+Until 2026-12-28 the capabilities line was a sentence on what the mode allows. It was too long to read,
+and its arrow sat between two wrapped lines. Rejected with it: the arrow after the title, and Projects
+without an arrow, which read as part of the capabilities.
+
+**D2 — Content: row titles only; what each row covers is in the docs.** Unfolded, the list shows the
+allowed rows. A switch above them, "Show 19 not allowed", adds the rest under each group's allowed
+rows, and what no mode serves at the end; above, it stays put when they appear (Peter Zhu,
+2026-12-28). It keeps its state from view to edit. Each row shows
 its title, and an allowed row its tier tag, nothing else. Under the groups, one link, "What each
 capability covers", opens the MCP docs page at its "What each mode allows" heading
 (`https://docs.bytebase.com/integrations/mcp#what-each-mode-allows`), whose table lists each row's
@@ -498,14 +506,11 @@ line carries a neutral glyph and no "Allowed" mark, so it is not counted as a fu
 
 Until 2026-11-25 the line went on: "… and the target database engine's supported operations."
 Peter Zhu dropped that clause: the line is about who the session acts as, and per-engine support is
-docs material (Out of scope). The engine axis is not dropped with it. Under Read-only, the collapsed
-summary still says a request carrying anything that cannot be shown to be a read is refused, and the
-docs carry the data read row's sub-item: how deeply a statement can be checked varies by engine, and
+docs material (Out of scope). The engine axis is in the docs alone since the summary
+sentence went (D1): they carry the data read row's sub-item: how deeply a statement can be checked varies by engine, and
 on some engines no query runs at all. The cost, accepted with the choice: on a workspace whose only
 engine refuses every statement under Read-only, both surfaces show "Read database schemas and
-data ✓" with no qualifier beside it. On the settings page the collapsed summary carries the
-Read-only rule; the consent page, which renders neither the summary nor the docs link, carries no
-engine caveat at all. Schema reads still work there; queries do not. Under Read-write the same
+data ✓" with no qualifier beside it. Schema reads still work there; queries do not. Under Read-write the same
 holds for "Run DML and DDL statements ✓": where an engine's query validator refuses writes in every
 mode, a write runs only as a rollout, and neither surface says so beside the row.
 
@@ -564,7 +569,7 @@ a user who does not trust the agent with a setting changes it in the console.
 **D14 — Three groups by subject, instead of one list with dividers.** Since 2026-12-23 the rows sit
 under Database access, Changes and approvals, and Workspace administration, which holds D16's
 Workspace and Policies. Each heading is 14px medium over the 14px rows, never smaller, and counts what
-the mode allows, a row keeps its place in every mode and only its mark changes, and the row no mode
+the mode allows, the allowed rows come first in each group, and the row no mode
 serves is last, under "Never allowed over MCP". Until then there were two groups, "This policy allows" and "This policy does not allow". With so many rows, that
 made an admin find one subject in two long lists, and moved rows when the mode changed.
 
@@ -665,10 +670,10 @@ which repeats what the tier tags already say.
 
 | State | What the section shows |
 |---|---|
-| View · Read-only or Read-write | Chip line with Edit policy; the disclosure line as the description, collapsed on every visit (D1). |
+| View · Read-only or Read-write | Chip line with Edit policy; the two fold lines (D1). Projects shows the allowed ones as tags, two lines at most, then "Show all 36"; or one sentence where there is no list to show. |
 | View · Disabled | Chip line; "No MCP session can connect to this workspace." No disclosure. |
 | View · unreadable, unserved, read failed | The existing warning or error, unchanged. No disclosure. |
-| Edit · Read-only or Read-write picked | Icon cards with the pick selected; the pick's "Best for" line; the disclosure for the pick, collapsed by default, rendering the post-save view, expanded as the groups (D14) and the docs link; separator; footer sentence (naming the change when dirty), Cancel, Save (enabled only when dirty). |
+| Edit · Read-only or Read-write picked | Icon cards with the pick selected; the pick's "Best for" line; the two fold lines for the pick (D1), rendering the post-save view, with "Allow all projects" and the tags under Projects; separator; footer sentence (naming the change when dirty), Cancel, Save (enabled only when dirty). |
 | Edit · Disabled picked | Icon cards with Disabled selected; its "Best for" line; the static soft-error line in the disclosure slot (D7); separator; footer sentence (naming the change when dirty), Cancel, Save. |
 | Edit · nothing picked | Only reachable from an unreadable or unserved ceiling: icon cards with no selection; "Pick a mode to save this policy." in the disclosure slot; Cancel, Save disabled. |
 | Consent page | The permission choice; the projects and the capabilities, each folded; one bound and audit caption and, under Read and write, the caution, pinned above the buttons ([mcp-consent-layout.md](mcp-consent-layout.md) D12). |
@@ -685,15 +690,11 @@ under
   connected user's Bytebase permissions. All operations executed via MCP will be recorded in the
   audit log." The consent page folds them into one caption (D10). What the audit line claims
   beyond what is stored, and why it was chosen anyway, is in D4.
-- Disclosure line, collapsed. Read-only: "Read schemas, data, plans, rollouts, issues, access grants,
-  projects, instances, databases, the audit log, users, roles, policies and settings; a request
-  carrying anything that cannot be shown to be a read is refused, and query results are not
-  exported". Read-write: "Read everything Read-only reads; run statements, export, propose and roll
-  out changes, approve, request access and project roles, and manage data access, saved queries,
-  instances, databases, projects, users, roles, sign-in, settings and policies".
-  List heading: "Capabilities". Group headings: "Database access", "Changes and
-  approvals", "Workspace administration", each followed by "{n} of {total} allowed", then "Never
-  allowed over MCP". Docs link: "What each capability covers".
+- Fold lines: "What this policy allows", "{n} of {total} capabilities"; "Projects", "{n} projects",
+  "All projects", "No project", or "Only listed projects" for a reader who may not see the list.
+  Switch: "Show {n} not allowed", or "Show what no policy allows" where nothing else is refused.
+  Group headings: "Database access", "Changes and approvals", "Workspace administration", each followed
+  by "{n} of {total}", then "Never allowed over MCP". Docs link: "What each capability covers".
 - Disabled — view sentence: "No MCP session can connect to this workspace." Edit static line:
   "Nothing is allowed; no MCP session can connect."
 - Card captions: Disabled "No sessions connect"; Read-only "Explore and query"; Read-write "Change
@@ -702,7 +703,7 @@ under
   Read-only "querying and exploring data, including by people who do not write SQL"; Read-write
   "making database changes through an AI agent, still capped by each user's own permissions".
 - The Read-only description sentence ("Sessions can explore schemas and run read-only queries…")
-  is retired everywhere; its content lives in the Read-only summary and in the data read row's
+  is retired everywhere; its content lives in the data read row's
   sub-item.
 - Row titles: the table above, verbatim. Sub-items: the docs page, from the same table. A title
   uses the console's own noun: "workload identities", not "CI identities", which no screen says.
@@ -901,10 +902,8 @@ promise. What to do:
 
 Both surfaces render row titles only, so a caveat a title needs in order to be true, one that holds
 only for one mode or one engine, has to live in the bound line (D10) or the title itself, never
-only in a row's sub-items; the collapsed summary carries it on the settings page alone, since the
-consent page does not render the summary. D10 records the two caveats left without a home: the
-data read row's, which only the settings summary carries, and the DML and DDL row's, which neither
-surface carries. A note on how a true capability behaves, such as when a confirmation is
+only in a row's sub-items. D10 records the two caveats left without a home on either
+surface: the data read row's and the DML and DDL row's. A note on how a true capability behaves, such as when a confirmation is
 asked, is not that kind of caveat; it lives in the docs (D2).
 
 ## When a confirmation warns
@@ -944,8 +943,7 @@ passes it so far. The test decides, not the list.
 - Making the collapsed list findable by the browser's find-in-page. Base UI unmounts a closed panel,
   so the rows are absent from the DOM until the disclosure is opened, and
   `hiddenUntilFound` would keep them mounted instead. Declined: collapsing by default is D1's
-  decision, the summary line states what the mode allows and the trigger is beside it, and the
-  attribute's browser support is uneven — the unmount also keeps the rows out of the accessibility
+  decision, the fold line says how much the mode allows, and the attribute's browser support is uneven — the unmount also keeps the rows out of the accessibility
   tree while they are not shown. Revisit if the list stops being a disclosure.
 - Per-engine read-only depth and masking coverage. The removed drawer showed both; they belong in
   docs, not on the policy card.

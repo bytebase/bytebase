@@ -227,6 +227,7 @@ describe("MCPProjectScopeField", () => {
         (n) => n.getAttribute("aria-label") ?? n.textContent
       )
     ).toEqual([
+      "settings.mcp.policy.projects.title settings.mcp.policy.projects.some(2)",
       "settings.mcp.policy.projects.add",
       "settings.mcp.policy.projects.remove(Catalog)",
       "settings.mcp.policy.projects.remove(Billing)",

@@ -41,8 +41,10 @@ const titlesInTier = (tier: "read" | "write") =>
 const READ_ROWS = titlesInTier("read");
 const WRITE_ROWS = titlesInTier("write");
 
-const READ_ONLY_SUMMARY = COPY.ladder.summary["read-only"];
-const READ_WRITE_SUMMARY = COPY.ladder.summary["read-write"];
+const countLine = (allowed: number) =>
+  COPY.ladder.total
+    .replace("{{allowed}}", String(allowed))
+    .replace("{{total}}", String(MCP_CAPABILITY_ROWS.length));
 
 async function readCapability(): Promise<string> {
   const setting = (await env.api.getSetting("MCP")) as {
@@ -92,16 +94,22 @@ const containing = (titles: string[]) =>
     (title) => new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   );
 
-// Located by test id, not by label: the trigger's accessible name is the mode
-// summary only while collapsed and the list heading once expanded, so a
-// name-based locator cannot see the state it is meant to branch on — it would
-// match nothing in the already-open case and block until the test timeout.
+const foldLine = (page: Page, title: string) =>
+  page.getByRole("heading", { level: 3, name: title }).getByRole("button");
+
+const refusedSwitch = (page: Page, refused: number) =>
+  page.getByRole("switch", {
+    name: refused
+      ? COPY.ladder["show-refused"].replace("{{refused}}", String(refused))
+      : COPY.ladder["show-floor"],
+  });
+
 async function openLadder(page: Page): Promise<void> {
-  const trigger = page.getByTestId("mcp-ladder-trigger");
-  if ((await trigger.getAttribute("aria-expanded")) === "false") {
-    await trigger.click();
+  const line = foldLine(page, COPY.ladder.heading);
+  if ((await line.getAttribute("aria-expanded")) === "false") {
+    await line.click();
   }
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(line).toHaveAttribute("aria-expanded", "true");
   await expect(row(page, READ_ROWS[0])).toBeVisible();
 }
 
@@ -172,7 +180,9 @@ test.describe("MCP access policy capability ladder", () => {
     await gotoMCPPage(page);
 
     await expect(chip(page, "Read-only")).toBeVisible();
-    await expect(page.getByText(READ_ONLY_SUMMARY)).toBeVisible();
+    await expect(foldLine(page, COPY.ladder.heading)).toContainText(
+      countLine(READ_ROWS.length)
+    );
 
     // The chip names the policy without an "In force" label, and the audit
     // fact belongs to the section description rather than to the current state.
@@ -215,15 +225,20 @@ test.describe("MCP access policy capability ladder", () => {
     await gotoMCPPage(page);
     await openLadder(page);
 
-    await expect(
-      page.getByRole("heading", { name: COPY.ladder.heading, exact: true })
-    ).toBeVisible();
     for (const group of MCP_CAPABILITY_GROUPS) {
       await expect(
         page.getByRole("heading", { name: COPY.ladder.group[group.id] })
       ).toBeVisible();
     }
     await expect(markedRows(page, "allowed")).toHaveText(containing(READ_ROWS));
+    await expect(markedRows(page, "refused")).toHaveCount(0);
+
+    // The rows it adds do not move it from under the pointer.
+    const more = refusedSwitch(page, WRITE_ROWS.length);
+    const before = await more.boundingBox();
+    await more.click();
+    await expect(row(page, COPY.ladder.floor.text)).toBeVisible();
+    expect(await more.boundingBox()).toEqual(before);
     await expect(markedRows(page, "refused")).toHaveText(
       containing([
         ...MCP_CAPABILITY_GROUPS.flatMap((group) => group.rows)
@@ -257,6 +272,62 @@ test.describe("MCP access policy capability ladder", () => {
     );
   });
 
+  for (const width of [375, 1280]) {
+    test(`the capabilities and the projects fold alike, in the view and the editor, at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await setCapability("READ_ONLY");
+      await gotoMCPPage(page);
+      const lines = [COPY.ladder.heading, COPY.policy.projects.title].map(
+        (title) => foldLine(page, title)
+      );
+      const alike = async () => {
+        const [first, second] = await Promise.all(
+          lines.map(async (line) => ({
+            left: (await line.boundingBox())!.x,
+            height: (await line.boundingBox())!.height,
+            type: await line
+              .locator(".text-main")
+              .evaluate((el) => {
+                const { font, color } = getComputedStyle(el);
+                return `${font} ${color}`;
+              }),
+          }))
+        );
+        expect(second).toEqual(first);
+      };
+      await alike();
+      await expect(lines[0]).toHaveAttribute("aria-expanded", "false");
+      await expect(lines[1]).toHaveAttribute("aria-expanded", "true");
+      await lines[1].click();
+      await expect(page.getByText(COPY.policy.projects["view-all"])).toHaveCount(0);
+
+      await page.getByRole("button", { name: COPY.policy.edit }).click();
+      for (const mode of ["read-only", "customized"] as const) {
+        await page.getByText(COPY.policy.mode[mode].caption).click();
+        await alike();
+      }
+      await expect(lines[1]).toHaveAttribute("aria-expanded", "true");
+
+      // The longest count goes under the title, not beside it, and the arrow
+      // stays with the title.
+      await page.getByText(COPY.policy.mode["read-write"].caption).click();
+      await expect(lines[0]).toContainText(countLine(MCP_CAPABILITY_ROWS.length));
+      const title = (await lines[0]
+        .getByText(COPY.ladder.heading, { exact: true })
+        .boundingBox())!;
+      const arrow = (await lines[0].locator("svg").boundingBox())!;
+      expect(title.height).toBeLessThan(24);
+      expect(arrow.y + arrow.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    });
+  }
+
   test("picking Read-write renders the post-save list, and Save persists it (M3)", async ({
     page,
   }) => {
@@ -281,7 +352,9 @@ test.describe("MCP access policy capability ladder", () => {
     // The disclosure line follows the pick: collapsed, it already describes
     // Read-write before anything is saved. No delta marks and no "adds N" —
     // the edit state renders exactly the view that saving will produce.
-    await expect(page.getByText(READ_WRITE_SUMMARY)).toBeVisible();
+    await expect(foldLine(page, COPY.ladder.heading)).toContainText(
+      countLine(MCP_CAPABILITY_ROWS.length)
+    );
     await openLadder(page);
     for (const title of WRITE_ROWS) {
       await expect(
@@ -301,13 +374,8 @@ test.describe("MCP access policy capability ladder", () => {
     await page.getByRole("button", { name: "Save policy" }).click();
     await expect.poll(readCapability, { timeout: 10_000 }).toBe("READ_WRITE");
     await expect(chip(page, "Read-write")).toBeVisible();
-    // The ladder was opened above and stays open across the save, so the
-    // trigger carries the heading rather than the summary. Asserting the view's
-    // write rows proves it re-read the stored mode, which the summary string
-    // would not.
-    await expect(
-      page.getByRole("heading", { name: COPY.ladder.heading, exact: true })
-    ).toBeVisible();
+    // Opened above, the list stays open across the save.
+    await refusedSwitch(page, 0).click();
     await expect(markedRows(page, "refused")).toHaveText(
       containing([COPY.ladder.floor.text])
     );
@@ -395,6 +463,11 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
       await page.getByRole("button", { name: COPY.policy.edit }).click();
       await page.getByText(COPY.policy.mode.customized.caption).click();
       const save = page.getByRole("button", { name: COPY.policy.save });
+      // The bar rides on the card, which still grows as the switches unfold.
+      await expect(page.getByRole("switch", { name: rowTitle("read-schemas") })).toBeVisible();
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => {})))
+      );
       const [end, card] = [
         await save.boundingBox(),
         await page.locator('[data-slot="sticky-action-footer"]').boundingBox(),

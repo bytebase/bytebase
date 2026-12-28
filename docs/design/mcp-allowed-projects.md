@@ -63,8 +63,9 @@ partly under the open list. A tag shows the title, and the ID too when two liste
 title. Emptying the list shows why it cannot be saved and keeps Save disabled. A list its projects'
 purge left empty does not block a save of the mode alone, and the page then says that no project is
 left to reach. The list is read with `GetSetting`, since actuator info leaves it out. Under Disabled
-the field is hidden and a save changes the mode alone, which keeps the stored list. The page shows
-the scope to every member and the listed projects to those who may read settings.
+the field is hidden and a save changes the mode alone, which keeps the stored list. The saved
+policy shows the same tags without their buttons, two lines at most and then "Show all" (Peter Zhu,
+2026-12-28). It shows the scope to every member and the listed projects to those who may read settings.
 
 ### API (`v1.MCPSetting`)
 

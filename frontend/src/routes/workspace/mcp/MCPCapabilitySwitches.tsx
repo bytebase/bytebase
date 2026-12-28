@@ -1,12 +1,8 @@
 import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  MCPCapabilityCount,
-  MCPTierBadge,
-} from "@/components/mcp/MCPCapabilityList";
+import { MCPTierBadge } from "@/components/mcp/MCPCapabilityList";
 import {
   MCP_CAPABILITY_GROUPS,
-  MCP_CAPABILITY_ROWS,
   type MCPCapabilityRow,
   mcpGroupKey,
   mcpRowKey,
@@ -14,7 +10,7 @@ import {
 } from "@/components/mcp/mcpCapabilityRows";
 import { HelpPopover } from "@/components/ui/help-popover";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
-import { MCPCapabilityDocsLink } from "./MCPCapabilityLadder";
+import { MCPGroupCount } from "./MCPCapabilityLadder";
 
 const BAND_CLASS =
   "flex flex-wrap items-baseline gap-x-2 border-b border-block-border bg-control-bg px-4 py-2 text-sm font-semibold text-main";
@@ -33,42 +29,35 @@ interface Props {
 export function MCPCapabilitySwitches({ allowed, disabled, onToggle }: Props) {
   const { t } = useTranslation();
   return (
-    <section className="flex flex-col gap-y-3">
-      <h3 className="flex flex-wrap items-baseline gap-x-2 text-base font-semibold text-main">
-        {t("settings.mcp.ladder.heading")}
-        <MCPCapabilityCount rows={MCP_CAPABILITY_ROWS} allowed={allowed} />
-      </h3>
-      <div className="divide-y divide-block-border overflow-hidden rounded-sm border border-block-border">
-        {MCP_CAPABILITY_GROUPS.map((group) => (
-          <section key={group.id}>
-            <h4 className={BAND_CLASS}>
-              {t(mcpGroupKey(group))}
-              <MCPCapabilityCount rows={group.rows} allowed={allowed} />
-            </h4>
-            <div className="px-4">
-              <SwitchList>
-                {group.rows.map((row) => (
-                  <CapabilitySwitch
-                    key={row.id}
-                    row={row}
-                    allowed={allowed}
-                    disabled={disabled}
-                    onToggle={onToggle}
-                  />
-                ))}
-              </SwitchList>
-            </div>
-          </section>
-        ))}
-        <section>
-          <h4 className={BAND_CLASS}>{t("settings.mcp.ladder.floor.title")}</h4>
-          <p className="max-w-3xl p-4 text-sm text-control">
-            {t("settings.mcp.ladder.floor.text")}
-          </p>
+    <div className="divide-y divide-block-border overflow-hidden rounded-sm border border-block-border">
+      {MCP_CAPABILITY_GROUPS.map((group) => (
+        <section key={group.id}>
+          <h4 className={BAND_CLASS}>
+            {t(mcpGroupKey(group))}{" "}
+            <MCPGroupCount rows={group.rows} allowed={allowed} />
+          </h4>
+          <div className="px-4">
+            <SwitchList>
+              {group.rows.map((row) => (
+                <CapabilitySwitch
+                  key={row.id}
+                  row={row}
+                  allowed={allowed}
+                  disabled={disabled}
+                  onToggle={onToggle}
+                />
+              ))}
+            </SwitchList>
+          </div>
         </section>
-      </div>
-      <MCPCapabilityDocsLink />
-    </section>
+      ))}
+      <section>
+        <h4 className={BAND_CLASS}>{t("settings.mcp.ladder.floor.title")}</h4>
+        <p className="max-w-3xl p-4 text-sm text-control">
+          {t("settings.mcp.ladder.floor.text")}
+        </p>
+      </section>
+    </div>
   );
 }
 

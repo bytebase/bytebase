@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MCPProjectPicker } from "@/components/mcp/MCPProjectPicker";
-import { MCPProjectTags } from "@/components/mcp/MCPProjectTags";
+import { MCPProjectTags, mcpProjectTag } from "@/components/mcp/MCPProjectTags";
 import { Alert } from "@/components/ui/alert";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import { useAppStore } from "@/stores/app";
-import { State } from "@/types/proto-es/v1/common_pb";
 import type { Project } from "@/types/proto-es/v1/project_service_pb";
-import { extractProjectResourceName } from "@/utils";
+import { MCPFold } from "./MCPFold";
 
 export interface MCPProjectScope {
   allProjects: boolean;
@@ -22,14 +21,19 @@ interface MCPProjectScopeFieldProps extends MCPProjectScope {
   onChange: (next: MCPProjectScope) => void;
 }
 
-/** The listed names with the default project moved to the end. */
-export const defaultProjectLast = (
-  projects: readonly string[],
-  defaultProject: string
-): string[] =>
-  projects.includes(defaultProject)
-    ? [...projects.filter((name) => name !== defaultProject), defaultProject]
-    : [...projects];
+/** Says how many projects a scope reaches. */
+export function useProjectCount() {
+  const { t } = useTranslation();
+  return (scope: { allProjects: boolean; projects: readonly unknown[] }) => {
+    if (scope.allProjects) return t("settings.mcp.policy.projects.all");
+    if (scope.projects.length === 0) {
+      return t("settings.mcp.policy.projects.none");
+    }
+    return t("settings.mcp.policy.projects.some", {
+      count: scope.projects.length,
+    });
+  };
+}
 
 /**
  * The projects MCP may reach: every project, or a list. The list is edited
@@ -43,6 +47,8 @@ export function MCPProjectScopeField({
   onChange,
 }: MCPProjectScopeFieldProps) {
   const { t } = useTranslation();
+  const countOf = useProjectCount();
+  const [open, setOpen] = useState(true);
   // Projects already fetched, by name, so a tag added from the picker shows
   // its title at once.
   const [known, setKnown] = useState<Record<string, Project>>({});
@@ -85,15 +91,12 @@ export function MCPProjectScopeField({
   };
 
   return (
-    <div className="flex flex-col gap-y-3">
-      <div className="flex flex-col gap-y-1">
-        <h3 className="text-base font-semibold text-main">
-          {t("settings.mcp.policy.projects.title")}
-        </h3>
-        <p className="textinfolabel">
-          {t("settings.mcp.policy.projects.description")}
-        </p>
-      </div>
+    <MCPFold
+      title={t("settings.mcp.policy.projects.title")}
+      count={countOf({ allProjects, projects })}
+      open={open}
+      onOpenChange={setOpen}
+    >
       <div className="rounded-sm border border-block-border px-4">
         <SwitchList>
           <SwitchField
@@ -115,12 +118,7 @@ export function MCPProjectScopeField({
       {!allProjects && (
         <>
           <MCPProjectTags
-            projects={projects.map((name) => ({
-              name,
-              title:
-                known[name]?.title.trim() || extractProjectResourceName(name),
-              archived: known[name]?.state === State.DELETED,
-            }))}
+            projects={projects.map((name) => mcpProjectTag(name, known[name]))}
             picker={
               <MCPProjectPicker
                 selected={projects}
@@ -148,6 +146,6 @@ export function MCPProjectScopeField({
           )}
         </>
       )}
-    </div>
+    </MCPFold>
   );
 }
