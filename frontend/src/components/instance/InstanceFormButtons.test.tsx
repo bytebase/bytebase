@@ -330,6 +330,21 @@ describe("InstanceFormButtons", () => {
     }
   });
 
+  test("a late Create response cannot redirect or notify after leaving", async () => {
+    const result = Promise.withResolvers<{name: string}>();
+    mocks.createInstance.mockReturnValueOnce(result.promise);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => root.render(<InstanceFormButtons onCreated={mocks.onCreated} />));
+    await act(async () => within(container).getByText("common.create").click());
+    expect(mocks.createInstance).toHaveBeenCalledOnce();
+    await act(async () => root.unmount());
+    await act(async () => result.resolve(create(InstanceSchema, { name: "instances/example" })));
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+  });
+
   test.each(["pending", "completed"])("invalidates a %s connection check when activation changes", async (phase) => {
     let finish!: () => void;
     const testConnection = vi.fn(() => new Promise(resolve => {

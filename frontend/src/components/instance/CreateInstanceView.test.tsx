@@ -372,7 +372,7 @@ describe("CreateInstanceView", () => {
       );
     });
 
-    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
+    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(true);
 
     act(() => {
       root.unmount();
@@ -532,10 +532,23 @@ describe("CreateInstanceView", () => {
       mocks.prepareSampleProjectInstance.mock.invocationCallOrder[0]
     );
     expect(mocks.onCreated).toHaveBeenCalledWith(instance);
+    expect(mocks.useUnsavedChangesGuard).toHaveBeenLastCalledWith(false);
 
     act(() => {
       root.unmount();
     });
+  });
+
+  test("late sample creation cannot navigate after leaving the form", async () => {
+    mocks.isSaaSMode = true;
+    const result = Promise.withResolvers<{ name: string }>();
+    mocks.prepareSampleProjectInstance.mockReturnValueOnce(result.promise);
+    const view = render(<CreateInstanceView {...props} parent="projects/demo" />);
+    fireEvent.click(view.getByRole("button", { name: /Use sample instance/ }));
+    expect(mocks.prepareSampleProjectInstance).toHaveBeenCalledOnce();
+    view.unmount();
+    await act(async () => result.resolve({name: "projects/demo/instances/sample"}));
+    expect(mocks.onCreated).not.toHaveBeenCalled();
   });
 
   test("hides sample instance creation when the target is unavailable", () => {

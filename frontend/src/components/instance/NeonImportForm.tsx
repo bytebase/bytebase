@@ -198,6 +198,7 @@ export function NeonImportForm({
   parent,
   project,
   active = true,
+  hasManualDraft = false,
   footerContainer,
   actionBarContainer,
   onDismiss,
@@ -208,6 +209,7 @@ export function NeonImportForm({
   parent?: string;
   project?: Project;
   active?: boolean;
+  hasManualDraft?: boolean;
   // Where the wizard footer is mounted, so the page keeps one scroll region.
   footerContainer?: HTMLElement | null;
   actionBarContainer?: HTMLElement | null;
@@ -329,7 +331,9 @@ export function NeonImportForm({
   const finished = !!run && unresolved === 0 && !activity;
   const dirty =
     !closing && !finished && (!!apiKey || selected.length > 0 || !!run);
-  useUnsavedChangesGuard(active && dirty);
+  useUnsavedChangesGuard(
+    active && !closing && !finished && (dirty || hasManualDraft)
+  );
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -766,9 +770,11 @@ export function NeonImportForm({
                 type="button"
                 appearance="outline"
                 disabled={connecting}
-                onClick={() =>
-                  selected.length > 0 ? setConfirm({ kind: "leave" }) : close()
-                }
+                onClick={() => {
+                  if (selected.length > 0) setConfirm({ kind: "leave" });
+                  else if (hasManualDraft || dirty) onDismiss();
+                  else close();
+                }}
               >
                 {t("common.cancel")}
               </Button>

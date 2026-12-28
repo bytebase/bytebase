@@ -354,6 +354,7 @@ export function InstanceFormButtons({
       return;
     }
 
+    const revision = createRevision.current;
     setState((prev) => ({ ...prev, isRequesting: true }));
     let createdInstance: Instance;
     try {
@@ -361,6 +362,7 @@ export function InstanceFormButtons({
         .getState()
         .createInstance(payload, false, { parent, report: { byCaller: true } });
     } catch (error) {
+      if (revision !== createRevision.current) return;
       const field = context.resourceIdFieldRef.current;
       if (
         error instanceof ConnectError &&
@@ -394,6 +396,7 @@ export function InstanceFormButtons({
       setState((prev) => ({ ...prev, isRequesting: false }));
     }
 
+    if (revision !== createRevision.current) return;
     if (onCreated) {
       onCreated(createdInstance);
     } else {

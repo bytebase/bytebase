@@ -96,6 +96,7 @@ export function CreateInstanceView({
   return (
     <div className="h-full overflow-hidden">
       <InstanceFormProvider
+        key={parent}
         parent={parent}
         project={project}
         onDismiss={onDismiss}
@@ -123,7 +124,7 @@ function CreateInstanceFormInner({
   parent?: string;
 }) {
   const { t } = useTranslation();
-  const { basicInfo, state, setState, project, onDismiss } =
+  const { basicInfo, state, setState, project, onDismiss, valueChanged } =
     useInstanceFormContext();
   const [method, setMethod] = useState<"discover" | "manual">("discover");
   const [neonStep, setNeonStep] = useState(0);
@@ -138,6 +139,17 @@ function CreateInstanceFormInner({
   const isNeon =
     basicInfo.engine === Engine.POSTGRES && basicInfo.vendor === Vendor.NEON;
   const showNeonImport = isNeon && method === "discover";
+  const [created, setCreated] = useState<Instance>();
+  // Only a completed creation may navigate without the discard warning.
+  useUnsavedChangesGuard(
+    !showNeonImport &&
+      !created &&
+      (valueChanged || neonDirty || state.isRequesting)
+  );
+  useEffect(() => {
+    if (created) onCreated(created);
+  }, [created, onCreated]);
+
   const hideNeonEntryHeader = showNeonImport && neonStep > 0;
   const neonCapacity = neonImportCapacity({
     instanceCountLimit: useAppStore((state) => state.instanceCountLimit()),
@@ -295,8 +307,9 @@ function CreateInstanceFormInner({
     setIsPreparingSampleProjectInstance(true);
     setState((prev) => ({ ...prev, isRequesting: true }));
     try {
-      onCreated(await prepareSampleProjectInstance(parent));
+      setCreated(await prepareSampleProjectInstance(parent));
     } catch (error) {
+      if (!layoutRef.current) return;
       pushNotification({
         module: "bytebase",
         style: "CRITICAL",
@@ -307,14 +320,7 @@ function CreateInstanceFormInner({
       setIsPreparingSampleProjectInstance(false);
       setState((prev) => ({ ...prev, isRequesting: false }));
     }
-  }, [
-    onCreated,
-    parent,
-    prepareSampleProjectInstance,
-    sampleActionDisabled,
-    setState,
-    t,
-  ]);
+  }, [parent, prepareSampleProjectInstance, sampleActionDisabled, setState, t]);
 
   return (
     <div
@@ -424,6 +430,7 @@ function CreateInstanceFormInner({
                   parent={parent}
                   project={project}
                   active={showNeonImport}
+                  hasManualDraft={valueChanged}
                   footerContainer={footerSlot}
                   actionBarContainer={actionBarSlot}
                   onDismiss={() => onDismiss?.()}
@@ -448,12 +455,11 @@ function CreateInstanceFormInner({
               feedbackContainer={feedbackSlot}
               onInvalid={setAttempted}
               contentClassName="mx-auto w-full max-w-5xl"
-              onCreated={onCreated}
+              onCreated={setCreated}
               onAskAgent={handleAskAgent}
             />
           )}
         </div>
-        {!showNeonImport && <UnsavedChangesGuard hasImportDraft={neonDirty} />}
       </div>
 
       {/* Docked info panel */}
@@ -487,16 +493,4 @@ function CreateInstanceFormInner({
       </InfoPanel>
     </div>
   );
-}
-
-function UnsavedChangesGuard({
-  hasImportDraft = false,
-}: {
-  hasImportDraft?: boolean;
-}) {
-  const { state, valueChanged } = useInstanceFormContext();
-  useUnsavedChangesGuard(
-    (valueChanged || hasImportDraft) && !state.isRequesting
-  );
-  return null;
 }

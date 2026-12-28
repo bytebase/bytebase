@@ -795,6 +795,45 @@ describe("InstanceFormProvider", () => {
     harness.unmount();
   });
 
+  test.each([undefined, "projects/app"])("creation defaults stay clean but edits are protected immediately under %s", (parent) => {
+    const { result, rerender, unmount } = renderHook(useInstanceFormContext, {
+      wrapper: ({ children }) => (
+        <InstanceFormProvider parent={parent}>{children}</InstanceFormProvider>
+      ),
+    });
+    try {
+      expect(result.current.valueChanged).toBe(false);
+      const name = parent ? parent + "/instances/generated" : "instances/generated";
+      act(() => result.current.setGeneratedName(name));
+      expect(result.current.valueChanged).toBe(false);
+      const defaults = result.current.basicInfo;
+      act(() => result.current.setBasicInfo({ ...defaults, title: "Draft" }));
+      expect(result.current.valueChanged).toBe(true);
+      mockEnvironmentList = [{ id: "prod", name: "environments/prod" }];
+      rerender();
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setBasicInfo((info) => ({ ...info, title: defaults.title })));
+      expect(result.current.valueChanged).toBe(false);
+      act(() => result.current.setBasicInfo((info) => ({ ...info, name: name + "-manual" })));
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setBasicInfo((info) => ({ ...info, name })));
+      expect(result.current.valueChanged).toBe(false);
+      act(() => result.current.setLabelKVList([{key:"",value:""}]));
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setLabelKVList([]));
+      const original = result.current.dataSourceEditState;
+      act(() => result.current.setDataSourceEditState({
+        ...original, dataSources: [{ ...result.current.adminDataSource, host: "db.example.com" }],
+      }));
+      expect(result.current.valueChanged).toBe(true);
+      act(() => result.current.setDataSourceEditState(original));
+      expect(result.current.valueChanged).toBe(false);
+    } finally {
+      mockEnvironmentList = [];
+      unmount();
+    }
+  });
+
   test.each([
     [true, "projects/app"],
     [false, undefined],

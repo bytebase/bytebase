@@ -1192,15 +1192,8 @@ export function InstanceFormBody({
     return id;
   }, [basicInfo.name]);
 
-  const setResourceId = useCallback(
-    (id: string) => {
-      setBasicInfo((prev) => ({
-        ...prev,
-        name: parent ? `${parent}/instances/${id}` : `instances/${id}`,
-      }));
-    },
-    [parent, setBasicInfo]
-  );
+  const instanceName = (id: string) =>
+    parent ? `${parent}/instances/${id}` : `instances/${id}`;
 
   // Duplicate-instance check used by the shared ResourceIdField's `validate`
   // callback. Tries to fetch the instance by ID; a successful fetch means the
@@ -1736,7 +1729,8 @@ export function InstanceFormBody({
                 resourceTitle={basicInfo.title}
                 readonly={!isCreating}
                 validate={validateInstanceId}
-                onChange={setResourceId}
+                onGenerated={(id) => ctx.setGeneratedName(instanceName(id))}
+                onChange={(id) => updateBasicInfo({ name: instanceName(id) })}
                 onValidationChange={setResourceIdValidated}
               />
             </FormField>
