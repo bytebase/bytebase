@@ -1002,13 +1002,18 @@ func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 			_, err = issues.RetryIssueApproval(withRows(tc.other), &v1pb.RetryIssueApprovalRequest{Name: draft})
 			refusedFor(t, err, tc.uses)
 
-			// Only the creator may act on the issue, and the row would tell anyone else its type.
-			others := create(func(issue *store.IssueMessage) { issue.CreatorEmail = "other@example.com" })
-			_, err = issues.RetryIssueApproval(withRows(tc.other), &v1pb.RetryIssueApprovalRequest{Name: others})
-			require.ErrorContains(t, err, "only the issue creator")
-			_, err = issues.RequestIssue(withRows(tc.other), &v1pb.RequestIssueRequest{Name: others})
-			require.Error(t, err)
-			require.NotContains(t, err.Error(), auth.MCPRowLabel(tc.uses))
+			// Only the creator may act on the issue. Anyone else learns neither its type nor its state.
+			for _, isDraft := range []bool{false, true} {
+				others := create(func(issue *store.IssueMessage) {
+					issue.CreatorEmail, issue.Payload.Draft = "other@example.com", isDraft
+				})
+				for _, row := range []auth.MCPRow{tc.uses, tc.other} {
+					_, err = issues.RetryIssueApproval(withRows(row), &v1pb.RetryIssueApprovalRequest{Name: others})
+					require.ErrorContains(t, err, "only the issue creator")
+					_, err = issues.RequestIssue(withRows(row), &v1pb.RequestIssueRequest{Name: others})
+					require.ErrorContains(t, err, "you are not the issue creator")
+				}
+			}
 		})
 	}
 

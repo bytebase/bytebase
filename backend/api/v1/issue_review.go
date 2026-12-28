@@ -49,15 +49,16 @@ func (s *IssueService) reviewIssue(ctx context.Context, name, comment string, ac
 		if err != nil {
 			return nil, connect.Errorf(connect.CodeInternal, "failed to get issue: %v", err).WithCause(err)
 		}
-		// The workflow answers for a missing issue, and for one that is not the
-		// caller's to request: the row's refusal tells what kind of issue it is.
+		// The workflow answers for a missing issue. It checks the creator last, and
+		// both the row's refusal and its own tell about an issue the caller may not read.
 		switch {
 		case issue == nil:
 		case action != review.ActionRequest:
 			err = refuseUnsupportedMCPIssueType(ctx, issue.Type)
-		case canRequestIssue(issue.CreatorEmail, user):
-			err = refuseMCPIssueRow(ctx, v1connect.IssueServiceRequestIssueProcedure, issue)
+		case !canRequestIssue(issue.CreatorEmail, user):
+			err = connect.NewError(connect.CodePermissionDenied, "cannot request issues because you are not the issue creator")
 		default:
+			err = refuseMCPIssueRow(ctx, v1connect.IssueServiceRequestIssueProcedure, issue)
 		}
 		if err != nil {
 			return nil, err
