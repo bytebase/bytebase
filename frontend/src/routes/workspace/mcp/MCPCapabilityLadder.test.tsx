@@ -111,9 +111,9 @@ describe("MCPCapabilityLadder", () => {
     expect(
       [...container.querySelectorAll("h4")].map((node) => node.textContent)
     ).toEqual([
-      "settings.mcp.ladder.group.databases settings.mcp.ladder.group-count(2,5)",
-      "settings.mcp.ladder.group.changes settings.mcp.ladder.group-count(1,6)",
-      "settings.mcp.ladder.group.workspace settings.mcp.ladder.group-count(3,14)",
+      "settings.mcp.ladder.group.databases settings.mcp.ladder.count(2,5)",
+      "settings.mcp.ladder.group.changes settings.mcp.ladder.count(1,6)",
+      "settings.mcp.ladder.group.workspace settings.mcp.ladder.count(3,14)",
     ]);
     expect(container.textContent).not.toContain("settings.mcp.ladder.floor");
     unmount();

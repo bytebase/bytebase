@@ -852,7 +852,7 @@ describe("OAuth2ConsentPage", () => {
     unmount();
   });
 
-  test("the full list is folded, and opens to the capability list of the chosen permission", async () => {
+  test("the capability list is folded, and opens to what the chosen permission allows", async () => {
     const { container, unmount } = await renderConsent(4);
     pick(container, READ_ONLY);
     const toggle = within(container).getByRole("button", { name: /oauth2\.consent\.mcp\.full-list/ });
@@ -861,23 +861,36 @@ describe("OAuth2ConsentPage", () => {
 
     act(() => toggle.click());
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    const marks = () =>
-      [...container.querySelectorAll("li")]
-        .filter((item) => item.textContent?.includes("settings.mcp.ladder.mark."))
-        .filter((item) => item.textContent?.includes("settings.mcp.ladder.mark.allowed")).length;
-    expect(marks()).toBe(6);
-    const groups = [...container.querySelectorAll("h3")]
-      .map((node) => node.textContent ?? "")
-      .filter((text) => text.includes("settings.mcp.ladder."));
-    expect(groups).toEqual([
-      expect.stringContaining("settings.mcp.ladder.group.databases"),
-      expect.stringContaining("settings.mcp.ladder.group.changes"),
-      expect.stringContaining("settings.mcp.ladder.group.workspace"),
-      "settings.mcp.ladder.floor.title",
-    ]);
+    const marks = (mark: "allowed" | "refused") =>
+      [...container.querySelectorAll("li")].filter((item) =>
+        item.textContent?.includes(`settings.mcp.ladder.mark.${mark}`)
+      ).length;
+    const groups = () =>
+      [...container.querySelectorAll("h3")]
+        .map((node) => node.textContent ?? "")
+        .filter((text) => text.includes("settings.mcp.ladder."));
+    const readGroups = [
+      'settings.mcp.ladder.group.databases settings.mcp.ladder.count:{"allowed":2,"total":5}',
+      'settings.mcp.ladder.group.changes settings.mcp.ladder.count:{"allowed":1,"total":6}',
+      'settings.mcp.ladder.group.workspace settings.mcp.ladder.count:{"allowed":3,"total":14}',
+    ];
+    expect([marks("allowed"), marks("refused")]).toEqual([6, 0]);
+    expect(groups()).toEqual(readGroups);
+
+    // What Read only gives up counts as not allowed, with what no mode serves.
+    act(() =>
+      within(container)
+        .getByRole("switch", { name: 'settings.mcp.ladder.show-refused:{"refused":19}' })
+        .click()
+    );
+    expect([marks("allowed"), marks("refused")]).toEqual([6, 20]);
+    expect(groups()).toEqual([...readGroups, "settings.mcp.ladder.floor.title"]);
 
     pick(container, READ_WRITE);
-    expect(marks()).toBe(25);
+    expect([marks("allowed"), marks("refused")]).toEqual([25, 1]);
+    expect(
+      within(container).getByRole("switch", { name: "settings.mcp.ladder.show-floor" })
+    ).toHaveAttribute("aria-checked", "true");
     unmount();
   });
 

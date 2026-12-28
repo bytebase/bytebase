@@ -66,8 +66,8 @@ locale and for windows at least 320px wide:
 - **I5** The card is min(672px, window width - 32px) wide and centered, as before.
 - **I6** The body is a tab stop with a name only while it scrolls on its own. The keyboard order is
   the workspace switcher where there is one, the body while it is a tab stop, the permission choice
-  where there is one, the projects toggle and, while it is open, its controls, the full list's toggle,
-  Cancel, Allow access.
+  where there is one, the projects toggle and, while it is open, its controls, the capabilities toggle
+  and, while it is open, its switch, Cancel, Allow access.
 - **I7** On the card with a grant to offer, the title is "Connect <AI tool> to Bytebase", where
   <AI tool> is the name of D7, and only the title and the name line (D10) name the tool. The name is plain
   text: no icon, mark or wording says Bytebase checked it, whether or not the name line shows.
@@ -181,10 +181,14 @@ in as" with the account's email. A person with two accounts sees which one the A
 [mcp-capability-ladder.md](mcp-capability-ladder.md).
 
 - **"Capabilities"** is folded on load. Its toggle shows "All 25" when every row is allowed, and "N of
-  25" otherwise. Opened, it has three groups by the plan's plain names: Database access (`databases`),
-  Changes and approvals (`changes`), Workspace administration (`workspace` and `policies`). Each says
-  how many of its rows are allowed. A row keeps its place under either permission, and only its mark
-  changes. "Never allowed over MCP" ends the list.
+  25" otherwise, with the arrow at the right, like the Projects row.
+- **Opened, it is the settings page's list** (Peter Zhu, 2026-12-28): the allowed rows only, in three
+  groups that each say how many of their rows are allowed, and a switch above them that adds the rest
+  and "Never allowed over MCP". One component renders both pages. D2 of
+  [mcp-capability-ladder.md](mcp-capability-ladder.md) describes it. The person approving wants to know
+  what the AI tool will be able to do, and the page has to stay short on a phone.
+- **"Not allowed" covers two causes:** what the workspace's policy refuses, and what the person gave up
+  by picking Read only. The switch shows them together. It keeps its state when the permission changes.
 - **No summary.** Until 2026-12-23 "What this allows" repeated the picked permission once per
   category. It added no fact to the choice above it, and the caution names what matters most.
 - **The bound and audit lines become one caption,** "Limited by your own Bytebase permissions.
@@ -416,6 +420,8 @@ centered, so a height that changes in one frame moves the whole card in that fra
   the move below the fold and the card would jump. So a move ends, or starts, at the footer's edge.
 - **A longer move takes longer:** from about 160ms for a line to at most 300ms, and a quarter less on the
   way out.
+- **Rows that change sides swap at once.** With the not allowed rows shown, picking Read only moves rows
+  from one part of a group to the other. Only the fold's height eases, once and one way.
 - **A fold that opens or closes is always full:** it shows its content cut at its edge, never an empty
   band.
 - **One click is one move.** All the sections a click changes are measured together, before any of them

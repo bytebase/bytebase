@@ -4452,7 +4452,7 @@
         "example": "列出我的 Bytebase 实例中的所有项目"
       },
       "ladder": {
-        "count": "允许 {{allowed}} 项，共 {{total}} 项",
+        "count": "{{allowed}} 项，共 {{total}} 项",
         "disabled": "不允许任何操作；MCP 会话无法连接。",
         "docs-link": "各项能力包含哪些操作",
         "floor": {
@@ -4464,7 +4464,6 @@
           "databases": "数据库访问",
           "workspace": "工作空间管理"
         },
-        "group-count": "{{allowed}} 项，共 {{total}} 项",
         "heading": "此策略允许的操作",
         "mark": {
           "allowed": "允许",

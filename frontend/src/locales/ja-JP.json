@@ -4452,7 +4452,7 @@
         "example": "Bytebase インスタンス内のすべてのプロジェクトをリストする"
       },
       "ladder": {
-        "count": "{{total}} 件中 {{allowed}} 件を許可",
+        "count": "{{total}} 件中 {{allowed}} 件",
         "disabled": "何も許可されません。MCP セッションは接続できません。",
         "docs-link": "各機能の対象範囲",
         "floor": {
@@ -4464,7 +4464,6 @@
           "databases": "データベースへのアクセス",
           "workspace": "ワークスペースの管理"
         },
-        "group-count": "{{total}} 件中 {{allowed}} 件",
         "heading": "このポリシーで許可されること",
         "mark": {
           "allowed": "許可",

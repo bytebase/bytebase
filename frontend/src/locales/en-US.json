@@ -4452,7 +4452,7 @@
         "example": "List all projects in my Bytebase instance"
       },
       "ladder": {
-        "count": "{{allowed}} of {{total}} allowed",
+        "count": "{{allowed}} of {{total}}",
         "disabled": "Nothing is allowed; no MCP session can connect.",
         "docs-link": "What each capability covers",
         "floor": {
@@ -4464,7 +4464,6 @@
           "databases": "Database access",
           "workspace": "Workspace administration"
         },
-        "group-count": "{{allowed}} of {{total}}",
         "heading": "What this policy allows",
         "mark": {
           "allowed": "Allowed",

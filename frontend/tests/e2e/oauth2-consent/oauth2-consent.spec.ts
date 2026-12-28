@@ -335,6 +335,15 @@ const fullListToggle = (page: Page, messages: Messages) =>
     name: new RegExp(messages.oauth2.consent.mcp["full-list"]),
   });
 
+// Every row on screen, which is the longest the list gets.
+async function openFullList(page: Page, messages: Messages) {
+  await fullListToggle(page, messages).click();
+  await cardOf(page).getByRole("switch").click();
+  await expect(
+    bodyOf(page).getByText(messages.settings.mcp.ladder.floor.text)
+  ).toBeAttached();
+}
+
 const projectsToggle = (page: Page, messages: Messages) =>
   cardOf(page).getByRole("button", {
     name: new RegExp(`^${messages.common.projects}`),
@@ -514,7 +523,7 @@ for (const state of STATES) {
           const card = cardOf(page);
           const body = bodyOf(page);
           const toggle = fullListToggle(page, messages);
-          await toggle.click();
+          await openFullList(page, messages);
           await expect(toggle).toHaveAttribute("aria-expanded", "true");
           await expect(body).toHaveRole("region");
           expect(await pageScroll(page)).toBe(0);
@@ -531,11 +540,13 @@ for (const state of STATES) {
             Math.abs(widths.card - Math.min(CARD_WIDTH, widths.viewport - 2 * GUTTER))
           ).toBeLessThanOrEqual(1);
 
-          // The keyboard order, walked back from the toggle and then forward.
+          // The keyboard order, walked back from the switch and then forward.
           const radio = card.getByRole("radio", {
             checked: true,
           });
           const projects = projectsToggle(page, messages);
+          await page.keyboard.press("Shift+Tab");
+          await expect(toggle).toBeFocused();
           await page.keyboard.press("Shift+Tab");
           await expect(projects).toBeFocused();
           if (choiceOf(state)) {
@@ -552,6 +563,7 @@ for (const state of STATES) {
             ...(choiceOf(state) ? [radio] : []),
             projects,
             toggle,
+            card.getByRole("switch"),
             card.getByRole("button", { name: common.cancel, exact: true }),
             card.getByRole("button", {
               name: oauth2.consent["allow-access"],
@@ -608,7 +620,7 @@ for (const state of STATES) {
             await pick(page, state, messages);
             const toggle = fullListToggle(page, messages);
             if (open) {
-              await toggle.click();
+              await openFullList(page, messages);
             }
             const last = open
               ? bodyOf(page).getByText(settings.mcp.ladder.floor.text)
@@ -653,7 +665,7 @@ for (const state of STATES) {
         await pick(page, state, strings);
         const card = cardOf(page);
         const body = bodyOf(page);
-        await fullListToggle(page, strings).click();
+        await openFullList(page, strings);
         // I4, I5 at the narrowest window, with every row Read and write serves.
         expect(await sidewaysScroll(page)).toBe(0);
         expect(
@@ -1052,12 +1064,26 @@ test.describe("OAuth2 consent, motion", () => {
         }
         const projects = projectsToggle(page, messages);
         const list = fullListToggle(page, messages);
+        const { ladder } = messages.settings.mcp;
+        const showRest = card.getByRole("switch", {
+          name: new RegExp(
+            [ladder["show-floor"], ladder["show-refused"].replace("{{refused}}", "\\d+")].join("|")
+          ),
+        });
+        const allProjects = card.getByRole("switch", {
+          name: messages.oauth2.consent.mcp.projects.switch,
+        });
         targets.push(
           ["Full list, open", list, list],
           ["Read only, full list open", readOnly[1]],
           ["Read and write, full list open", readWrite[1]],
+          ["Not allowed, on", showRest, list],
+          ["Read only, not allowed shown", readOnly[1]],
+          ["Not allowed, off", showRest, list],
+          ["Not allowed, on again", showRest, list],
+          ["Read and write, not allowed shown", readWrite[1]],
           ["Projects, open", projects, projects],
-          ["Projects, switch off", card.getByRole("switch"), projects]
+          ["Projects, switch off", allProjects, projects]
         );
         for (const [name, target, fold] of targets) {
           // At the top of what scrolls, so that a short window has room for it.
@@ -1067,7 +1093,9 @@ test.describe("OAuth2 consent, motion", () => {
           });
           const move = await framesOf(page, target, fold);
           const seen = `${name}: ${JSON.stringify(move)}`;
-          expect.soft(move.change, seen).toBeGreaterThan(8);
+          // Only the tallest window has the rows the list's switch adds on screen.
+          const visible = target !== showRest || height > 2000;
+          if (visible) expect.soft(move.change, seen).toBeGreaterThan(8);
           // What a pick or the switch removes is gone before its space closes.
           if (fold !== undefined && fold === target) {
             expect.soft(move.empty, seen).toBeLessThanOrEqual(1);
@@ -1082,17 +1110,20 @@ test.describe("OAuth2 consent, motion", () => {
           if (reducedMotion === "reduce") {
             expect.soft([move.moves, move.fades], seen).toEqual([[], []]);
           } else {
-            expect.soft(move.pace, seen).toBeLessThan(0.022);
+            if (visible) expect.soft(move.pace, seen).toBeLessThan(0.022);
             expect.soft(move.moves, seen).not.toEqual([]);
             expect.soft(Math.min(...move.moves), seen).toBeGreaterThanOrEqual(120);
             expect.soft(Math.max(...move.moves), seen).toBeLessThanOrEqual(300);
             // The words that follow the choice, as they now read.
             const words = {
               radio: [list.locator("span").nth(1)],
-              switch: [
-                projects.locator("span").nth(1),
-                card.getByRole("switch").locator("xpath=following-sibling::span/span[2]"),
-              ],
+              switch:
+                target === allProjects
+                  ? [
+                      projects.locator("span").nth(1),
+                      allProjects.locator("xpath=following-sibling::span/span[2]"),
+                    ]
+                  : [],
               button: [],
             }[(await target.getAttribute("role")) ?? "button"]!;
             for (const word of words) {

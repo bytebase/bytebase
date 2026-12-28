@@ -1,6 +1,9 @@
 import { Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { MCPTierBadge } from "@/components/mcp/MCPCapabilityList";
+import {
+  MCPGroupCount,
+  MCPTierBadge,
+} from "@/components/mcp/MCPCapabilityList";
 import {
   MCP_CAPABILITY_GROUPS,
   type MCPCapabilityRow,
@@ -10,7 +13,6 @@ import {
 } from "@/components/mcp/mcpCapabilityRows";
 import { HelpPopover } from "@/components/ui/help-popover";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
-import { MCPGroupCount } from "./MCPCapabilityLadder";
 
 const BAND_CLASS =
   "flex flex-wrap items-baseline gap-x-2 border-b border-block-border bg-control-bg px-4 py-2 text-sm font-semibold text-main";

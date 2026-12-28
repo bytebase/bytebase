@@ -4452,7 +4452,7 @@
         "example": "Liệt kê tất cả các dự án trong phiên bản Bytebase của tôi"
       },
       "ladder": {
-        "count": "Cho phép {{allowed}} trên {{total}}",
+        "count": "{{allowed}} trên {{total}}",
         "disabled": "Không cho phép gì; không phiên MCP nào có thể kết nối.",
         "docs-link": "Mỗi khả năng bao gồm những gì",
         "floor": {
@@ -4464,7 +4464,6 @@
           "databases": "Truy cập cơ sở dữ liệu",
           "workspace": "Quản trị workspace"
         },
-        "group-count": "{{allowed}} trên {{total}}",
         "heading": "Chính sách này cho phép những gì",
         "mark": {
           "allowed": "Được phép",

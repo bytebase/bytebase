@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChoiceCard } from "@/components/instance/ChoiceCard";
 import { MCPCapabilityList } from "@/components/mcp/MCPCapabilityList";
@@ -69,13 +70,15 @@ export function MCPConsentPermission({
   );
 }
 
-/** Every capability row, folded behind its count (D12). */
+/** The capabilities, folded behind their count (D12). */
 export function MCPConsentFullList({
   allowed,
 }: {
   readonly allowed: readonly MCPCapabilityRow[];
 }) {
   const { t } = useTranslation();
+  // Kept while the row is closed, and when the permission changes.
+  const [showRefused, setShowRefused] = useState(false);
   const total = MCP_CAPABILITY_ROWS.length;
   const count = allowed.length;
   return (
@@ -89,7 +92,12 @@ export function MCPConsentFullList({
         </MCPWords>
       }
     >
-      <MCPCapabilityList allowed={allowed} />
+      <MCPCapabilityList
+        heading="h3"
+        allowed={allowed}
+        showRefused={showRefused}
+        onShowRefusedChange={setShowRefused}
+      />
     </MCPConsentFold>
   );
 }

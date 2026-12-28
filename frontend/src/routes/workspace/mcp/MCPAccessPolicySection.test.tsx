@@ -802,9 +802,9 @@ describe("MCPAccessPolicySection", () => {
           .getAllByRole("heading", { level: 4 })
           .map((node) => node.textContent)
       ).toEqual([
-        "settings.mcp.ladder.group.databases settings.mcp.ladder.group-count(0,5)",
-        "settings.mcp.ladder.group.changes settings.mcp.ladder.group-count(1,6)",
-        "settings.mcp.ladder.group.workspace settings.mcp.ladder.group-count(1,14)",
+        "settings.mcp.ladder.group.databases settings.mcp.ladder.count(0,5)",
+        "settings.mcp.ladder.group.changes settings.mcp.ladder.count(1,6)",
+        "settings.mcp.ladder.group.workspace settings.mcp.ladder.count(1,14)",
         "settings.mcp.ladder.floor.title",
       ]);
       expect(container.textContent).toContain("settings.mcp.ladder.floor.text");
