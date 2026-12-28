@@ -273,6 +273,7 @@ function CredentialSourceForm({
           {dataSource.authenticationType ===
             DataSource_AuthenticationType.AZURE_IAM && (
             <AzureCredentialFields
+              required={isSaaSMode && dataSource.pendingCreate && allowEdit}
               dataSource={dataSource}
               allowEdit={allowEdit}
               onFieldChange={updateAzureField}
@@ -429,10 +430,12 @@ function CloudSQLIPTypeField({
 }
 
 function AzureCredentialFields({
+  required,
   dataSource,
   allowEdit,
   onFieldChange,
 }: {
+  required: boolean;
   dataSource: EditDataSource;
   allowEdit: boolean;
   onFieldChange: (
@@ -450,10 +453,16 @@ function AzureCredentialFields({
     <div className="flex flex-col gap-4">
       <FormField
         validationField="iamExtension.tenantId"
-        title={t("instance.iam-extension.tenant-id")}
+        title={
+          <>
+            {t("instance.iam-extension.tenant-id")}
+            {required && <span className="text-error"> *</span>}
+          </>
+        }
       >
         <Input
           aria-label={t("instance.iam-extension.tenant-id")}
+          required={required}
           className="w-full"
           disabled={!allowEdit}
           value={azure?.tenantId ?? ""}
@@ -462,10 +471,16 @@ function AzureCredentialFields({
       </FormField>
       <FormField
         validationField="iamExtension.clientId"
-        title={t("instance.iam-extension.client-id")}
+        title={
+          <>
+            {t("instance.iam-extension.client-id")}
+            {required && <span className="text-error"> *</span>}
+          </>
+        }
       >
         <Input
           aria-label={t("instance.iam-extension.client-id")}
+          required={required}
           className="w-full"
           disabled={!allowEdit}
           value={azure?.clientId ?? ""}
@@ -474,10 +489,16 @@ function AzureCredentialFields({
       </FormField>
       <FormField
         validationField="iamExtension.clientSecret"
-        title={t("instance.iam-extension.client-secret")}
+        title={
+          <>
+            {t("instance.iam-extension.client-secret")}
+            {required && <span className="text-error"> *</span>}
+          </>
+        }
       >
         <Input
           aria-label={t("instance.iam-extension.client-secret")}
+          required={required}
           type="password"
           className="w-full"
           disabled={!allowEdit}

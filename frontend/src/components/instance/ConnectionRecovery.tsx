@@ -45,11 +45,15 @@ export function ConnectionRecovery({
   className,
   evidence,
   actions,
+  compact = false,
+  refused = false,
 }: Readonly<{
   category: ConnectionFailureCategory;
   className?: string;
   evidence?: ReactNode;
   actions?: ReactNode;
+  compact?: boolean;
+  refused?: boolean;
 }>) {
   const { t } = useTranslation();
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
@@ -129,11 +133,25 @@ export function ConnectionRecovery({
     },
   }[category];
 
+  const details = (
+    <>
+      {evidence}
+      <ul className="mt-2 list-disc pl-5 text-sm leading-5">
+        {recovery.steps.slice(compact ? 1 : 0).map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ul>
+    </>
+  );
   return (
     <Alert
       variant="warning"
-      title={recovery.title}
-      description={recovery.description}
+      title={
+        refused
+          ? t("instance.connection-recovery.network.refused")
+          : recovery.title
+      }
+      description={compact ? recovery.steps[0] : recovery.description}
       className={className}
       actions={
         <AlertActions>
@@ -154,12 +172,16 @@ export function ConnectionRecovery({
         </AlertActions>
       }
     >
-      <ul className="mt-2 list-disc pl-5 text-sm leading-5">
-        {recovery.steps.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ul>
-      {evidence}
+      {compact ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer w-fit font-medium">
+            {t("error-page.error-details")}
+          </summary>
+          {details}
+        </details>
+      ) : (
+        details
+      )}
     </Alert>
   );
 }

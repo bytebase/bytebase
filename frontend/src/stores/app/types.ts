@@ -474,7 +474,7 @@ export type InstanceSlice = {
   createInstance: (
     instance: Instance,
     validateOnly?: boolean,
-    options?: { parent?: string }
+    options?: { parent?: string; report?: ErrorReport }
   ) => Promise<Instance>;
   prepareSampleProjectInstance: (parent: string) => Promise<Instance>;
   updateInstance: (

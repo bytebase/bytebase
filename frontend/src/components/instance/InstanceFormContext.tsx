@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import type { ResourceIdFieldRef } from "@/components/ResourceIdField";
 import { SecretInputProvider } from "@/components/SecretInput";
 import { pushNotification } from "@/stores";
 import { useAppStore } from "@/stores/app";
@@ -22,6 +23,7 @@ import type {
   Instance,
 } from "@/types/proto-es/v1/instance_service_pb";
 import {
+  DataSource_AuthenticationType,
   DataSourceType,
   InstanceSchema,
 } from "@/types/proto-es/v1/instance_service_pb";
@@ -74,6 +76,7 @@ type TestConnectionResult = {
   success: boolean;
   message: string;
   failureCategory: ConnectionFailureCategory;
+  isConnectionFailure: boolean;
 };
 
 export interface InstanceFormContextValue {
@@ -110,6 +113,7 @@ export interface InstanceFormContextValue {
     React.SetStateAction<PlanFeature | undefined>
   >;
   setResourceIdValidated: React.Dispatch<React.SetStateAction<boolean>>;
+  resourceIdFieldRef: React.RefObject<ResourceIdFieldRef | null>;
   labelErrors: string[];
   setLabelErrors: React.Dispatch<React.SetStateAction<string[]>>;
   getDataSourceErrors: (dataSource: EditDataSource) => ValidationErrors;
@@ -205,6 +209,7 @@ export function InstanceFormProvider({
     PlanFeature | undefined
   >();
   const [resourceIdValidated, setResourceIdValidated] = useState(false);
+  const resourceIdFieldRef = useRef<ResourceIdFieldRef>(null);
   const [labelErrors, setLabelErrors] = useState<string[]>([]);
   const [dataSourceResetEvent, setDataSourceResetEvent] = useState(0);
   const syncedInstanceRef = useRef({
@@ -326,6 +331,7 @@ export function InstanceFormProvider({
       const ds = cloneDeep(
         omit(
           edit,
+          "sshEnabled",
           "pendingCreate",
           "updatedSecretFields",
           "updatedPassword",
@@ -346,6 +352,10 @@ export function InstanceFormProvider({
       if (isIAMAuthentication(ds.authenticationType)) {
         ds.password = "";
         ds.externalSecret = undefined;
+      } else if (isCreating) {
+        ds.iamExtension = { case: undefined };
+        if (ds.externalSecret || ds.saslConfig?.mechanism.case)
+          ds.password = "";
       }
       ds.port = effectivePortForEngine(engine, ds.port, ds.srv);
       if (!hasConnectionDatabase(engine, ds.type)) ds.database = "";
@@ -357,21 +367,32 @@ export function InstanceFormProvider({
         ds.srv = false;
         ds.authenticationDatabase = "";
       }
-      if (!specs.showSSH) {
+      if (
+        !specs.showSSH ||
+        (isCreating &&
+          (hideAdvancedFeatures ||
+            edit.sshEnabled === false ||
+            ds.authenticationType !== DataSource_AuthenticationType.PASSWORD))
+      ) {
         ds.sshHost = "";
         ds.sshPort = "";
         ds.sshUser = "";
         ds.sshPassword = "";
         ds.sshPrivateKey = "";
       }
-      if (!specs.showSSL) {
+      if (!specs.showSSL || (isCreating && !ds.useSsl)) {
         ds.sslCa = "";
         ds.sslCert = "";
         ds.sslKey = "";
+        if (isCreating) {
+          ds.sslCaPath = "";
+          ds.sslCertPath = "";
+          ds.sslKeyPath = "";
+        }
       }
       return ds;
     },
-    [specs]
+    [specs, isCreating, hideAdvancedFeatures]
   );
 
   // Asks movesKeytabToNewDestination about one data source of the form,
@@ -395,12 +416,16 @@ export function InstanceFormProvider({
         engine: basicInfo.engine,
         vendor: basicInfo.vendor,
         isSaaSMode,
+        validateTunnel: isCreating && specs.showSSH && !hideAdvancedFeatures,
         stored: instance?.dataSources.find((stored) => stored.id === ds.id),
         keytabResupply: needsKeytabResupply(ds),
       }),
     [
       basicInfo.engine,
       basicInfo.vendor,
+      isCreating,
+      specs.showSSH,
+      hideAdvancedFeatures,
       isSaaSMode,
       instance,
       needsKeytabResupply,
@@ -464,10 +489,6 @@ export function InstanceFormProvider({
     extractDataSourceFromEdit,
   ]);
 
-  // Use ref for testConnection to avoid stale closures
-  const stateRef = useRef(state);
-  stateRef.current = state;
-
   const testConnection = useCallback(
     async (
       editingDS: EditDataSource,
@@ -482,14 +503,25 @@ export function InstanceFormProvider({
           });
         }
         setState((prev) => ({ ...prev, isTestingConnection: false }));
-        return { success: true, message: "", failureCategory: "unknown" };
+        return {
+          success: true,
+          message: "",
+          failureCategory: "unknown",
+          isConnectionFailure: false,
+        };
       };
       const fail = (host: string, err: unknown): TestConnectionResult => {
-        let failureCategory = normalizeConnectionFailureCategory(
+        // Only the database driver check sets this header. A rejected API
+        // request (including a permission failure) must not be overridable.
+        const category =
           err instanceof ConnectError
             ? err.metadata.get(connectionFailureCategoryHeader)
-            : undefined
-        );
+            : undefined;
+        let failureCategory = normalizeConnectionFailureCategory(category);
+        const isConnectionFailure =
+          !!category &&
+          err instanceof ConnectError &&
+          (err.code === Code.InvalidArgument || err.code === Code.Internal);
         // Gateways may return a bare HTTP error without Bytebase's category.
         // Connect maps 504 to Unavailable, which also covers non-timeout errors.
         if (
@@ -503,7 +535,7 @@ export function InstanceFormProvider({
           err instanceof ConnectError
             ? err.rawMessage
             : extractGrpcErrorMessage(err);
-        if (!silent) {
+        if (!silent || (isCreating && isConnectionFailure)) {
           const normalizedHost = host.trim().toLowerCase();
           if (isSaaSMode && isLocalConnectionHost(normalizedHost)) {
             error = `${error}\n\n${t(
@@ -516,6 +548,8 @@ export function InstanceFormProvider({
           ) {
             error = `${error}\n\n${t("instance.failed-to-connect-instance-localhost")}`;
           }
+        }
+        if (!silent) {
           pushNotification({
             module: "bytebase",
             style: "CRITICAL",
@@ -535,16 +569,25 @@ export function InstanceFormProvider({
           });
         }
         setState((prev) => ({ ...prev, isTestingConnection: false }));
-        return { success: false, message: error, failureCategory };
+        return {
+          success: false,
+          message: error,
+          failureCategory,
+          isConnectionFailure,
+        };
       };
 
       setState((prev) => ({ ...prev, isTestingConnection: true }));
 
       if (isCreating) {
+        // ValidateOnly still requires a syntactically valid instance ID.
+        // The connection check must not depend on unfinished creation fields.
         const inst: Instance = create(InstanceSchema, {
-          ...basicInfo,
-          engineVersion: "",
-          dataSources: [],
+          name: parent
+            ? `${parent}/instances/connection-test`
+            : "instances/connection-test",
+          engine: basicInfo.engine,
+          vendor: basicInfo.vendor,
         });
         const dataSourceCreate = extractDataSourceFromEdit(
           inst.engine,
@@ -660,6 +703,7 @@ export function InstanceFormProvider({
       hasReadonlyReplicaFeature,
       setMissingFeature,
       setResourceIdValidated,
+      resourceIdFieldRef,
       labelErrors,
       setLabelErrors,
       checkDataSource,

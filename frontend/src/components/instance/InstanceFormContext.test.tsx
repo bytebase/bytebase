@@ -795,6 +795,29 @@ describe("InstanceFormProvider", () => {
   });
 
   test.each([
+    [Code.PermissionDenied, undefined, false],
+    [Code.PermissionDenied, "permission_denied", false],
+    [Code.InvalidArgument, undefined, false],
+    [Code.InvalidArgument, "auth_failed", true],
+    [Code.Internal, "unknown", true],
+  ] as const)("only identifies database failures for %s / %s", async (code, category, isConnectionFailure) => {
+    mocks.createInstance.mockRejectedValue(new ConnectError("rejected",code,
+      category ? {"bytebase-connection-failure-category":category} : undefined));
+    const onResult = vi.fn();
+    const harness = renderIntoContainer();
+    await harness.render(<InstanceFormProvider>
+      <ConnectionProbe host="db.example.com" silent onResult={onResult} />
+    </InstanceFormProvider>);
+    await act(async () => (harness.container.firstElementChild as HTMLButtonElement).click());
+    expect(mocks.createInstance).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({name:"instances/connection-test",labels:{},dataSources:[expect.objectContaining({host:"db.example.com"})]}),
+      true,undefined
+    );
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({isConnectionFailure}));
+    harness.unmount();
+  });
+
+  test.each([
     ["HTTP 504", Code.Unavailable, false, false],
     ["HTTP 504", Code.Unavailable, true, false],
     ["the operation timed out", Code.DeadlineExceeded, false, false],
@@ -1127,12 +1150,16 @@ describe("InstanceFormProvider", () => {
         host: "project:region:instance",
         region: "us-east-1",
         password: "{{inactive-password}}",
+        sshHost: "jump.example.com",
+        sshPassword: "inactive-tunnel",
         externalSecret: { secretType: DataSourceExternalSecret_SecretType.AZURE_KEY_VAULT },
       }));
       expect(context.checkDataSource([draft])).toBe(true);
       const payload = context.extractDataSourceFromEdit(Engine.MYSQL, draft);
       expect(payload.externalSecret).toBeUndefined();
       expect(payload.password).toBe("");
+      expect(payload.sshPassword).toBe("");
+      expect(payload.sshHost).toBe("");
       expect(draft.externalSecret).toBeDefined();
       expect(draft.password).toBe("{{inactive-password}}");
     } finally {

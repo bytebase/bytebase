@@ -1812,6 +1812,7 @@
       "network": {
         "description-saas": "Xác nhận host và port có thể truy cập từ Bytebase Cloud. Kiểm tra firewall, allowlist, proxy, tunnel và liệu cơ sở dữ liệu có chỉ nhận lưu lượng mạng riêng hay không.",
         "description-self-hosted": "Xác nhận host và port có thể truy cập từ môi trường triển khai Bytebase. Kiểm tra firewall, định tuyến mạng, proxy, tunnel và liệu cơ sở dữ liệu có chỉ nhận lưu lượng từ mạng khác hay không.",
+        "refused": "Kết nối bị từ chối",
         "steps": {
           "address": "Xác minh host hoặc socket và port khớp với endpoint cơ sở dữ liệu.",
           "firewall-saas": "Thêm IP của Bytebase Cloud vào allowlist của firewall cơ sở dữ liệu.",
@@ -2664,6 +2665,7 @@
       "oracle-service": "Nhập tên dịch vụ hoặc SID.",
       "pem-certificate": "Nhập chứng chỉ PEM, bao gồm các dòng BEGIN và END CERTIFICATE.",
       "pem-key": "Nhập khóa riêng PEM (PKCS#1, PKCS#8 hoặc EC).",
+      "port": "Nhập cổng từ 1 đến 65535.",
       "required": "Trường này là bắt buộc.",
       "specific-credential": "Cung cấp thông tin xác thực cụ thể. Bytebase Cloud không hỗ trợ thông tin xác thực mặc định.",
       "tls-pair": "Cung cấp cả chứng chỉ máy khách và khóa riêng.",

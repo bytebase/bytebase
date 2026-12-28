@@ -19,7 +19,6 @@ import {
   FormFieldGroup,
   ResponsiveFormLayout,
 } from "@/components/ui/form";
-import { Input as SharedInput } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -255,6 +254,16 @@ export function DataSourceForm({
     instanceName: instance?.name,
     resetEvent: dataSourceResetEvent,
   });
+  const iamDrafts = useRef(
+    new Map<DataSource_AuthenticationType, EditDataSource["iamExtension"]>()
+  );
+  const kerberosDraft = useRef<EditDataSource["saslConfig"]>(undefined);
+  const [keytabFileName, setKeytabFileName] = useState("");
+  useEffect(() => {
+    iamDrafts.current.clear();
+    kerberosDraft.current = undefined;
+    setKeytabFileName("");
+  }, [dataSourceResetEvent, dataSource.id, basicInfo.engine]);
 
   useEffect(() => {
     sourceDraftStateRef.current = invalidateSourceDrafts(
@@ -533,6 +542,7 @@ export function DataSourceForm({
 
   const handleSSHChange = (
     value: Partial<{
+      sshEnabled: boolean;
       sshHost: string;
       sshPort: string;
       sshUser: string;
@@ -632,8 +642,6 @@ export function DataSourceForm({
     dataSource.authenticationType ===
     DataSource_AuthenticationType.GOOGLE_CLOUD_SQL_IAM;
   const isIAM = isAzureIAM || isAwsIAM || isGoogleIAM;
-
-  const [keytabFileName, setKeytabFileName] = useState("");
 
   // The stored keytab cannot follow the data source to a new destination, so
   // the operator has to upload it again before this edit can be saved.
@@ -780,25 +788,47 @@ export function DataSourceForm({
         onValueChange={(value) => {
           if (!value) return;
           const [kind, type] = value.split(":");
+          if (isCreating && isIAM) {
+            iamDrafts.current.set(
+              dataSource.authenticationType,
+              dataSource.iamExtension
+            );
+          }
           if (kind === "secret") {
+            if (
+              isCreating &&
+              dataSource.saslConfig?.mechanism.case === "krbConfig"
+            ) {
+              kerberosDraft.current = dataSource.saslConfig;
+            }
             changeSecretType(
               Number(type) as DataSourceExternalSecret_SecretType
             );
           } else if (kind === "sasl") {
             onDataSourceChange({
               ...deactivateExternalSecret(dataSource, sourceDraftsRef.current),
-              saslConfig: create(SASLConfigSchema, {
-                mechanism: {
-                  case: "krbConfig",
-                  value: create(KerberosConfigSchema, {
-                    kdcTransportProtocol: "tcp",
-                  }),
-                },
-              }),
+              saslConfig:
+                kerberosDraft.current ??
+                create(SASLConfigSchema, {
+                  mechanism: {
+                    case: "krbConfig",
+                    value: create(KerberosConfigSchema, {
+                      kdcTransportProtocol: "tcp",
+                    }),
+                  },
+                }),
             });
           } else {
+            const authenticationType = Number(
+              type
+            ) as DataSource_AuthenticationType;
             update({
-              authenticationType: Number(type) as DataSource_AuthenticationType,
+              authenticationType,
+              ...(isCreating && {
+                iamExtension: iamDrafts.current.get(authenticationType) ?? {
+                  case: undefined,
+                },
+              }),
             });
           }
         }}
@@ -1050,14 +1080,20 @@ export function DataSourceForm({
                             >
                               <div
                                 className={cn(
-                                  "mt-3 border-2 border-dashed rounded-sm p-6 text-center",
+                                  "mt-3 border-2 border-dashed rounded-sm p-6 text-center focus-within:border-indicator",
                                   keytabResupplyRequired && "border-error"
                                 )}
                               >
-                                <SharedInput
+                                <Input
                                   type="file"
                                   accept=".keytab"
-                                  className="hidden"
+                                  className="sr-only"
+                                  disabled={!allowEdit}
+                                  aria-required={
+                                    dataSource.pendingCreate ||
+                                    keytabResupplyRequired
+                                  }
+                                  aria-label={t("instance.keytab-file")}
                                   id="keytab-upload"
                                   onChange={handleKeytabUpload}
                                 />
@@ -2003,6 +2039,8 @@ export function DataSourceForm({
                       }
                     >
                       <Input
+                        required
+                        aria-label="Warehouse ID"
                         value={dataSource.warehouseId ?? ""}
                         disabled={!allowEdit}
                         onChange={(e) =>
@@ -2237,6 +2275,7 @@ export function DataSourceForm({
                   }
                   value={dataSource}
                   isCreating={isCreating || dataSource.pendingCreate}
+                  preserveDraft={isCreating}
                   secretValues={{
                     sshPassword: getDataSourceSecretValue(
                       dataSource,

@@ -1144,7 +1144,15 @@ third column for section titles.
 - Empty optional collections MAY start as an add action. Existing entries and
   validation errors MUST remain discoverable.
 - A connection-creation footer MAY place Test Connection beside Create, with
-  Cancel on the left. Test feedback MUST remain visible and reachable.
+  Cancel on the left. Show one result in the scrollable form above the
+  actions. Keep the diagnosis short, with redacted technical details on
+  demand. Keep the actions reachable without dismissing the result.
+- Test only valid connection inputs, independently of creation metadata.
+  Reveal invalid fields before focusing the first one. Preserve inactive
+  drafts locally and send only the active credentials. Changing connection
+  inputs clears the result and invalidates any pending check. Test Connection
+  never creates an instance. A failed Create check requires explicit
+  confirmation for that same draft; Cancel preserves the form.
 
 ### Page Forms
 

@@ -58,6 +58,7 @@ const SECRET_MASK_PATHS: Record<DataSourceSecretField, string> = {
 };
 
 export type EditDataSource = DataSource & {
+  sshEnabled?: boolean;
   pendingCreate: boolean;
   updatedSecretFields?: DataSourceSecretField[];
   updatedPassword: string;
