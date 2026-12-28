@@ -29,6 +29,7 @@ const alertVariants = cva(
       },
       appearance: {
         default: "",
+        compact: "items-center px-3 py-2.5",
         caption:
           "gap-x-1 rounded-none border-0 bg-transparent p-0 text-xs leading-4 shadow-none",
       },
@@ -49,6 +50,7 @@ const alertIconVariants = cva("shrink-0", {
     },
     appearance: {
       default: "mt-0.5 size-5",
+      compact: "size-5",
       caption: "size-3.5",
     },
   },
@@ -122,6 +124,18 @@ function Alert({
   ...props
 }: AlertProps) {
   const Icon = iconMap[variant ?? "info"];
+  const compact = appearance === "compact";
+  const message = (
+    <>
+      {title !== undefined && <h5 className="font-semibold">{title}</h5>}
+      {description !== undefined && (
+        <div className={title !== undefined ? "mt-1" : undefined}>
+          {description}
+        </div>
+      )}
+      {children}
+    </>
+  );
 
   return (
     <div
@@ -135,16 +149,26 @@ function Alert({
           className={alertIconVariants({ appearance, variant })}
         />
       )}
-      <div className="min-w-0 flex-1 wrap-anywhere">
-        {title !== undefined && <h5 className="font-semibold">{title}</h5>}
-        {description !== undefined && (
-          <div className={title !== undefined ? "mt-1" : undefined}>
-            {description}
-          </div>
+      <div
+        className={cn(
+          "min-w-0 flex-1 wrap-anywhere",
+          compact && "flex flex-wrap items-center gap-2"
         )}
-        {children}
+      >
+        {compact ? (
+          <div className="min-w-0 grow basis-48">{message}</div>
+        ) : (
+          message
+        )}
         {actions ? (
-          <div className="w-full min-w-0" data-slot="alert-footer">
+          <div
+            className={
+              compact
+                ? "min-w-0 max-w-full [&>[data-slot=alert-actions]]:mt-0"
+                : "w-full min-w-0"
+            }
+            data-slot="alert-footer"
+          >
             {actions}
           </div>
         ) : null}

@@ -2907,6 +2907,20 @@
       "yours": "你的快捷链接"
     }
   },
+  "list": {
+    "instances-append-failed": "无法加载更多实例。",
+    "instances-refresh-failed": "无法刷新实例。当前显示的是之前的结果。",
+    "issues-append-failed": "无法加载更多工单。",
+    "issues-failed": "无法加载工单。",
+    "issues-refresh-failed": "无法刷新工单。当前显示的是之前的结果。",
+    "no-approvals": "没有等待你审批的工单。",
+    "no-instances": "未找到实例。",
+    "no-issues": "未找到工单。",
+    "no-matches": "没有符合筛选条件的结果。",
+    "projects-append-failed": "无法加载更多项目。",
+    "projects-failed": "无法加载项目。",
+    "projects-refresh-failed": "无法刷新项目。当前显示的是之前的结果。"
+  },
   "masking": {
     "algorithms": {
       "full-mask": "全遮掩",

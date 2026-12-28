@@ -3,6 +3,7 @@ import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
 import { chunk } from "lodash-es";
 import { projectServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { invalidatePagedDataCacheScope } from "@/hooks/pagedDataCache";
 import { getProjectName, isValidProjectName } from "@/lib/resourceName";
 import { UNKNOWN_ID } from "@/types/const";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -106,6 +107,11 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       }
       return { projectsByName: next };
     });
+  };
+
+  const cacheProjectMutation = (projects: Project[]) => {
+    invalidatePagedDataCacheScope("projects");
+    upsertProjects(projects);
   };
 
   const slice: ProjectSlice = {
@@ -300,7 +306,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
         }),
         callOptions(report)
       );
-      upsertProjects([created]);
+      cacheProjectMutation([created]);
       return created;
     },
 
@@ -384,7 +390,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
         }),
         callOptions(report)
       );
-      upsertProjects([response]);
+      cacheProjectMutation([response]);
       return response;
     },
 
@@ -392,20 +398,24 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       await projectServiceClientConnect.deleteProject(
         createProto(DeleteProjectRequestSchema, { name: project.name })
       );
-      upsertProjects([{ ...project, state: State.DELETED }]);
+      invalidatePagedDataCacheScope("instances");
+      cacheProjectMutation([{ ...project, state: State.DELETED }]);
     },
 
     restoreProject: async (project) => {
       const response = await projectServiceClientConnect.undeleteProject(
         createProto(UndeleteProjectRequestSchema, { name: project.name })
       );
-      upsertProjects([response]);
+      invalidatePagedDataCacheScope("instances");
+      cacheProjectMutation([response]);
     },
 
     deleteProject: async (project) => {
       await projectServiceClientConnect.deleteProject(
         createProto(DeleteProjectRequestSchema, { name: project, purge: true })
       );
+      invalidatePagedDataCacheScope("instances");
+      invalidatePagedDataCacheScope("projects");
       set((state) => {
         const { [project]: _removed, ...projectsByName } = state.projectsByName;
         return { projectsByName };
@@ -416,11 +426,12 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
       await projectServiceClientConnect.batchDeleteProjects(
         createProto(BatchDeleteProjectsRequestSchema, { names: projectNames })
       );
+      invalidatePagedDataCacheScope("instances");
       const deleted = projectNames
         .map((name) => get().projectsByName[name])
         .filter((project): project is Project => Boolean(project))
         .map((project) => ({ ...project, state: State.DELETED }));
-      upsertProjects(deleted);
+      cacheProjectMutation(deleted);
     },
 
     batchPurgeProjects: async (projectNames) => {
@@ -430,6 +441,8 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
           purge: true,
         })
       );
+      invalidatePagedDataCacheScope("instances");
+      invalidatePagedDataCacheScope("projects");
       set((state) => {
         const next = { ...state.projectsByName };
         for (const name of projectNames) {
@@ -440,7 +453,7 @@ export const createProjectSlice: AppSliceCreator<ProjectSlice> = (set, get) => {
     },
 
     updateProjectCache: (project) => {
-      upsertProjects([project]);
+      cacheProjectMutation([project]);
     },
   };
 

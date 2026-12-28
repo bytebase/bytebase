@@ -2907,6 +2907,20 @@
       "yours": "Liên kết nhanh của bạn"
     }
   },
+  "list": {
+    "instances-append-failed": "Không thể tải thêm phiên bản.",
+    "instances-refresh-failed": "Không thể làm mới phiên bản. Đang hiển thị kết quả trước đó.",
+    "issues-append-failed": "Không thể tải thêm issue.",
+    "issues-failed": "Không thể tải danh sách issue.",
+    "issues-refresh-failed": "Không thể làm mới issue. Đang hiển thị kết quả trước đó.",
+    "no-approvals": "Không có yêu cầu nào đang chờ bạn phê duyệt.",
+    "no-instances": "Không tìm thấy instance nào.",
+    "no-issues": "Không tìm thấy issue nào.",
+    "no-matches": "Không có kết quả phù hợp với bộ lọc.",
+    "projects-append-failed": "Không thể tải thêm dự án.",
+    "projects-failed": "Không thể tải dự án.",
+    "projects-refresh-failed": "Không thể làm mới dự án. Đang hiển thị kết quả trước đó."
+  },
   "masking": {
     "algorithms": {
       "full-mask": "Che giấu toàn bộ",

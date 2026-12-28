@@ -770,8 +770,9 @@ solely because that content appears inside a button.
   suggestion has another valid application mode.
 - Keep recovery feedback scoped to its proposal across response remounts. A
   freshly prepared proposal must not inherit an older proposal's failure.
-- Actions belonging to an alert or diagnostic result MUST appear below its
-  message and evidence, aligned with the leading edge of the copy. Use
+- Actions MUST appear below the alert message or diagnostic evidence,
+  aligned with the leading edge of the copy. The exception is the single
+  Retry command in [list recovery](#loading-empty-and-error-states). Use
   `AlertActions` from `components/ui/alert.tsx` for the wrapping action row.
   When there is a primary action, put it last, after secondary actions, in
   both visual and keyboard order.
@@ -784,7 +785,7 @@ solely because that content appears inside a button.
   sections 16px apart and reserve 24px for the header and footer.
 - Framed alerts MUST keep their own actions inside the alert. Pass an
   `AlertActions` row through the shared `Alert`'s `actions` prop for a
-  footer aligned with the title and body copy, not the severity icon.
+  footer aligned with the title and body copy or a compact list retry.
   This includes recovery commands supplied by a parent and draft actions
   that become Retry. Keep unrelated form decisions and unaffected draft
   modes outside the alert.
@@ -848,7 +849,7 @@ inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dia
   coexist. Home, Issues, plans, deployments, split views and operational tables
   MUST NOT inherit a reading-column maximum. Preserve the existing Home layouts.
 - **Alignment.** Align filters, rows and pagination. Use a single 16px gap before
-  the pager. Keep table scrolling local and center loading, empty and retry states
+  the pager. Keep table scrolling local and center loading and empty states
   in the visible scroll area. Align plan metadata and phases with the sticky title,
   keeping phase markers inside that boundary.
 - **Forms.** Center the Add instance form and actions in the same `max-w-5xl`
@@ -1408,8 +1409,20 @@ A resource table is composed in this order:
   appropriate create action when the user has permission.
 - An empty filtered result preserves the filters and offers a clear-filter
   action; it does not present resource creation as the primary remedy.
-- A fetch error preserves useful context and offers retry where recovery is
-  possible.
+- Keep the toolbar, filters and active query visible. For a failed initial
+  load or changed query, replace the results and pager with one compact
+  alert directly below the toolbar. Use [ListResults](../../frontend/src/components/ListFeedback.tsx)
+  around the results and pager so the alert stays aligned with the toolbar
+  as columns scroll. Place Retry beside the message when it fits, wrapping
+  below the copy on narrow screens.
+- If refreshing the same query fails, keep its last valid rows and selection.
+  Use the same alert above the results to explain that previous results are
+  shown. Retry repeats only the read, including after a successful write.
+- If access is denied, clear unavailable rows, selection and pagination.
+  Show the access message in the same position without Retry.
+- If Load more fails, show one notification naming the resource. Preserve
+  rows, selection, scroll position and the page token. Re-enable Load more
+  so the next attempt requests the same page. Ignore superseded requests.
 - Empty, error, and permission states use shared status components rather than
   ad hoc centered cards.
 

@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { projectServiceClientConnect } from "@/api";
-import { router, useCurrentRoute } from "@/app/router";
+import { router } from "@/app/router";
 import { PROJECT_V1_ROUTE_DETAIL } from "@/app/router/handles";
 import {
   markListScrollRestorationEntry,
@@ -20,9 +20,9 @@ import {
   AdvancedSearch,
   getValueFromScopes,
   type ScopeOption,
-  type SearchParams,
 } from "@/components/AdvancedSearch";
 import { ProjectCreateDialog } from "@/components/header/ProjectCreateDialog";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { ProjectTable } from "@/components/ProjectTable";
 import { projectSelection } from "@/components/projectSelection";
@@ -57,23 +57,20 @@ import {
   WorkspacePageLayout,
   WorkspacePageToolbar,
 } from "@/components/WorkspacePageLayout";
-import { PagedTableFooter } from "@/hooks/usePagedData";
 import {
-  getPageSizeOptions,
-  useSessionPageSize,
-} from "@/hooks/useSessionPageSize";
-import {
-  createAdvancedSearchParser,
-  serializeAdvancedSearch,
-  useURLSearchParam,
-} from "@/hooks/useURLSearchParam";
+  PagedTableFooter,
+  type PageRequest,
+  usePagedData,
+} from "@/hooks/usePagedData";
+import { useResourceListQuery } from "@/hooks/useResourceListQuery";
+import { createAdvancedSearchParser } from "@/hooks/useURLSearchParam";
 import {
   CREATE_PROJECT_PRODUCT_INTRO,
   useProductIntro,
 } from "@/lib/productIntro";
 import {
-  defaultActiveStateSearchParams,
   getResourceStateFilter,
+  reconcileResourceState,
 } from "@/lib/resourceStateFilter";
 import { cn } from "@/lib/utils";
 import { pushNotification } from "@/stores";
@@ -338,18 +335,16 @@ function ProjectActionDropdown({
 export function ProjectsPage() {
   const { t } = useTranslation();
   const isLoggedIn = useAppStore((s) => s.isLoggedIn());
-  const route = useCurrentRoute();
-
-  const defaultSearchParams = useMemo<SearchParams>(
-    () => defaultActiveStateSearchParams(route.query.state),
-    [route.query.state]
-  );
-  const [searchParams, setSearchParams] = useURLSearchParam<SearchParams>({
-    param: "q",
-    parse: parseProjectSearch,
-    serialize: serializeAdvancedSearch,
-    defaultValue: defaultSearchParams,
-  });
+  const {
+    searchParams,
+    setSearchParams,
+    sortKey,
+    sortOrder,
+    orderBy,
+    toggleSort,
+    onClear,
+    ...cache
+  } = useResourceListQuery("projects", parseProjectSearch);
 
   // Scope options for the AdvancedSearch
   const canUndelete = hasWorkspacePermissionV2("bb.projects.undelete");
@@ -401,63 +396,15 @@ export function ProjectsPage() {
     [searchParams]
   );
 
-  // Data fetching state
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true);
-  const nextPageTokenRef = useRef("");
-  const [hasMore, setHasMore] = useState(false);
-  const [isFetchingMore, setIsFetchingMore] = useState(false);
-  const [pageSize, setPageSize] = useSessionPageSize("bb.project-table");
-  const abortRef = useRef<AbortController | null>(null);
-  const fetchIdRef = useRef(0);
-
-  // Sort state
-  const [sortKey, setSortKey] = useState<string | null>(null);
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
-
-  const orderBy = useMemo(() => {
-    if (!sortKey) return "";
-    return `${sortKey} ${sortOrder}`;
-  }, [sortKey, sortOrder]);
-
-  const toggleSort = useCallback(
-    (key: string) => {
-      if (sortKey === key) {
-        if (sortOrder === "asc") setSortOrder("desc");
-        else {
-          setSortKey(null);
-          setSortOrder("asc");
-        }
-      } else {
-        setSortKey(key);
-        setSortOrder("asc");
-      }
-    },
-    [sortKey, sortOrder]
-  );
-
   const selectedState = getResourceStateFilter(stateFilter);
 
   const fetchProjects = useCallback(
-    async (isRefresh: boolean) => {
-      if (!isLoggedIn) return;
-
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const currentFetchId = ++fetchIdRef.current;
-
-      if (isRefresh) {
-        setLoading(true);
-      } else {
-        setIsFetchingMore(true);
-      }
-
-      try {
-        const token = isRefresh ? "" : nextPageTokenRef.current;
-        const result = await useAppStore.getState().fetchProjectList({
-          signal: controller.signal,
-          pageToken: token,
+    async ({ pageSize, pageToken, signal }: PageRequest) => {
+      const { projects, nextPageToken } = await useAppStore
+        .getState()
+        .fetchProjectList({
+          signal,
+          pageToken,
           pageSize,
           filter: {
             query: searchText,
@@ -468,64 +415,29 @@ export function ProjectsPage() {
           orderBy,
           cache: true,
         });
-
-        if (controller.signal.aborted || currentFetchId !== fetchIdRef.current)
-          return;
-
-        if (isRefresh) {
-          setProjects(result.projects);
-        } else {
-          setProjects((prev) => [...prev, ...result.projects]);
-        }
-        nextPageTokenRef.current = result.nextPageToken ?? "";
-        setHasMore(Boolean(result.nextPageToken));
-      } catch (e) {
-        if (controller.signal.aborted) return;
-        if (e instanceof Error && e.name === "AbortError") return;
-        console.error(e);
-      } finally {
-        if (currentFetchId === fetchIdRef.current) {
-          setLoading(false);
-          setIsFetchingMore(false);
-        }
-      }
+      return { list: projects, nextPageToken };
     },
-    [isLoggedIn, pageSize, searchText, selectedState, selectedLabels, orderBy]
+    [searchText, selectedState, selectedLabels, orderBy]
   );
-
-  // AdvancedSearch owns text debounce; settled filter and table changes fetch immediately.
-  const prevDepsRef = useRef<string>("");
-  useEffect(() => {
-    const depsKey = `${searchText}|${stateFilter}|${selectedLabels.join(",")}|${pageSize}|${orderBy}`;
-    if (prevDepsRef.current === depsKey) return;
-    prevDepsRef.current = depsKey;
-
-    fetchProjects(true);
-    return () => {
-      prevDepsRef.current = "";
-      abortRef.current?.abort();
-    };
-  }, [
-    searchText,
-    stateFilter,
-    selectedLabels,
-    pageSize,
-    orderBy,
-    fetchProjects,
-  ]);
-
-  const loadMore = useCallback(() => {
-    if (nextPageTokenRef.current && !isFetchingMore) {
-      fetchProjects(false);
-    }
-  }, [isFetchingMore, fetchProjects]);
-  useListScrollRestorationLoadMore({
-    dataList: projects,
-    hasMore,
-    isFetchingMore,
-    isLoading: loading,
-    loadMore,
+  const paged = usePagedData<Project>({
+    sessionKey: "bb.project-table",
+    loadMoreErrorMessage: t("list.projects-append-failed"),
+    ...cache,
+    fetchList: fetchProjects,
+    enabled: isLoggedIn,
   });
+  useListScrollRestorationLoadMore(paged);
+  const { dataList: projects, refresh, failure } = paged;
+  const refreshAfterChange = useCallback(
+    (names: string[], state?: State) => {
+      const changed = new Set(names);
+      return refresh({
+        reconcile: (rows) =>
+          reconcileResourceState(rows, changed, selectedState, state),
+      });
+    },
+    [refresh, selectedState]
+  );
 
   // Selection state
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
@@ -535,19 +447,21 @@ export function ProjectsPage() {
     if (selectedNames.size === 0) return [];
     return Array.from(selectedNames)
       .map((name) => useAppStore.getState().getProjectByName(name))
-      .filter((p): p is Project => p !== undefined);
+      .filter((p): p is Project => !!p && selectedNames.has(p.name));
   }, [selectedNames]);
-
-  const handleBatchOperation = useCallback(() => {
-    setSelectedNames(new Set());
-    fetchProjects(true);
-  }, [fetchProjects]);
 
   // Batch confirm dialog state + handlers (lifted from old BatchOperationsBar)
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<Project[]>();
   const [restoring, setRestoring] = useState(false);
   const restoringRef = useRef(false);
+
+  useEffect(() => {
+    if (failure !== "denied") return;
+    setSelectedNames(new Set());
+    setShowArchiveConfirm(false);
+    setDeleteTargets(undefined);
+  }, [failure]);
 
   const hasActiveProjects = selectedProjectList.some(
     (p) => p.state === State.ACTIVE
@@ -561,13 +475,14 @@ export function ProjectsPage() {
     selectedProjectList.every(isPurgeableProject);
 
   const handleBatchArchive = useCallback(async () => {
+    if (failure === "denied") return false;
     try {
       const activeProjects = selectedProjectList.filter(
         (p) => p.state === State.ACTIVE
       );
-      await useAppStore
-        .getState()
-        .batchDeleteProjects(activeProjects.map((p) => p.name));
+      const names = activeProjects.map((p) => p.name);
+      if (!names.length) return false;
+      await useAppStore.getState().batchDeleteProjects(names);
       pushNotification({
         module: "bytebase",
         style: "SUCCESS",
@@ -576,7 +491,8 @@ export function ProjectsPage() {
         }),
       });
       setShowArchiveConfirm(false);
-      handleBatchOperation();
+      setSelectedNames(new Set());
+      void refreshAfterChange(names, State.DELETED);
     } catch (error: unknown) {
       const err = error as { message?: string };
       pushNotification({
@@ -587,7 +503,7 @@ export function ProjectsPage() {
       });
       throw error;
     }
-  }, [selectedProjectList, t, handleBatchOperation]);
+  }, [selectedProjectList, t, refreshAfterChange, failure]);
 
   const handleBatchRestore = useCallback(async () => {
     if (restoringRef.current) return;
@@ -604,14 +520,19 @@ export function ProjectsPage() {
               create(GetProjectRequestSchema, { name })
             );
           const project = await read();
-          if (project.state === State.ACTIVE) return;
+          if (project.state === State.ACTIVE) {
+            useAppStore.getState().updateProjectCache(project);
+            return;
+          }
           if (project.state !== State.DELETED)
             throw new Error(t("common.failed"));
           try {
             await useAppStore.getState().restoreProject(project);
           } catch (error) {
             // A lost response can mean the restore already succeeded.
-            if ((await read()).state !== State.ACTIVE) throw error;
+            const current = await read();
+            if (current.state !== State.ACTIVE) throw error;
+            useAppStore.getState().updateProjectCache(current);
           }
         })
       );
@@ -627,7 +548,10 @@ export function ProjectsPage() {
         }
         return next;
       });
-      await fetchProjects(true);
+      await refreshAfterChange(
+        targets.map((p) => p.name).filter((name) => !failedNames.has(name)),
+        State.ACTIVE
+      );
       const failure = results.find((result) => result.status === "rejected");
       if (failure?.status === "rejected") {
         pushNotification({
@@ -647,10 +571,11 @@ export function ProjectsPage() {
       restoringRef.current = false;
       setRestoring(false);
     }
-  }, [selectedProjectList, t, fetchProjects]);
+  }, [selectedProjectList, t, refreshAfterChange]);
 
   const handleBatchDelete = useCallback(async () => {
     if (
+      failure === "denied" ||
       !deleteTargets?.length ||
       !hasWorkspacePermissionV2("bb.projects.delete")
     )
@@ -667,7 +592,8 @@ export function ProjectsPage() {
         }),
       });
       setDeleteTargets(undefined);
-      handleBatchOperation();
+      setSelectedNames(new Set());
+      void refreshAfterChange(names);
     } catch (error: unknown) {
       const err = error as { message?: string };
       pushNotification({
@@ -678,7 +604,7 @@ export function ProjectsPage() {
       });
       throw error;
     }
-  }, [deleteTargets, t, handleBatchOperation]);
+  }, [deleteTargets, t, refreshAfterChange, failure]);
 
   const batchActions: SelectionAction[] = [
     {
@@ -744,12 +670,6 @@ export function ProjectsPage() {
     []
   );
 
-  const handleProjectAction = useCallback(() => {
-    fetchProjects(true);
-  }, [fetchProjects]);
-
-  const pageSizeOptions = getPageSizeOptions();
-
   return (
     <WorkspacePageLayout>
       {/* Header: Search + Create */}
@@ -773,44 +693,65 @@ export function ProjectsPage() {
         </PermissionGuard>
       </WorkspacePageToolbar>
 
-      <WorkspacePageContent className="@container overflow-x-auto border rounded-sm">
-        <ProjectTable
-          className="min-w-[700px]"
-          projectList={projects}
-          keyword={searchText}
-          loading={loading}
-          showSelection={canDelete}
-          showLabels
-          showState
-          showActions
-          renderActions={(project) => (
-            <ProjectActionDropdown
-              project={project}
-              onAction={handleProjectAction}
-            />
-          )}
-          selectedProjectNames={Array.from(selectedNames)}
-          onSelectedChange={(names) => setSelectedNames(new Set(names))}
-          sortKey={sortKey}
-          sortOrder={sortOrder}
-          onSortChange={(key) => toggleSort(key)}
-          onRowClick={(project, e) => handleRowClick(project, e)}
-        />
-      </WorkspacePageContent>
+      <ListResults resource="projects" failure={failure} onRetry={paged.retry}>
+        <WorkspacePageContent className="@container overflow-x-auto border rounded-sm">
+          <ProjectTable
+            className="min-w-[700px]"
+            projectList={projects}
+            keyword={searchText}
+            loading={paged.isLoading}
+            emptyContent={
+              <ListEmpty
+                message={t("project.picker.no-projects")}
+                onClear={onClear}
+              />
+            }
+            showSelection={canDelete}
+            showLabels
+            showState
+            showActions
+            renderActions={(project) => (
+              <ProjectActionDropdown
+                project={project}
+                onAction={() => {
+                  setSelectedNames((current) => {
+                    if (!current.has(project.name)) return current;
+                    const next = new Set(current);
+                    next.delete(project.name);
+                    return next;
+                  });
+                  void refreshAfterChange(
+                    [project.name],
+                    project.state === State.ACTIVE
+                      ? State.DELETED
+                      : State.ACTIVE
+                  );
+                }}
+              />
+            )}
+            selectedProjectNames={Array.from(selectedNames)}
+            onSelectedChange={(names) => setSelectedNames(new Set(names))}
+            sortKey={sortKey}
+            sortOrder={sortOrder}
+            onSortChange={(key) => toggleSort(key)}
+            onRowClick={(project, e) => handleRowClick(project, e)}
+          />
+        </WorkspacePageContent>
 
-      <WorkspacePageFooter nested={false}>
-        <PagedTableFooter
-          pageSize={pageSize}
-          pageSizeOptions={pageSizeOptions}
-          onPageSizeChange={setPageSize}
-          hasMore={hasMore}
-          isFetchingMore={isFetchingMore}
-          onLoadMore={loadMore}
-        />
-      </WorkspacePageFooter>
+        <WorkspacePageFooter nested={false}>
+          <PagedTableFooter
+            pageSize={paged.pageSize}
+            pageSizeOptions={paged.pageSizeOptions}
+            onPageSizeChange={paged.onPageSizeChange}
+            hasMore={paged.hasMore && failure !== "refresh"}
+            isFetchingMore={paged.isFetchingMore}
+            onLoadMore={paged.loadMore}
+          />
+        </WorkspacePageFooter>
+      </ListResults>
 
       {/* Batch operations bar is fixed within the visible main content. */}
-      {canDelete && (
+      {canDelete && failure !== "denied" && (
         <SelectionActionBar
           count={selectedProjectList.length}
           label={t("common.n-selected", { n: selectedProjectList.length })}
@@ -829,7 +770,7 @@ export function ProjectsPage() {
       />
 
       <ConfirmDialog
-        open={showArchiveConfirm}
+        open={showArchiveConfirm && failure !== "denied"}
         variant="warning"
         title={t("project.batch.archive.title", {
           count: selectedProjectList.length,
@@ -847,7 +788,7 @@ export function ProjectsPage() {
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={!!deleteTargets}
+        open={!!deleteTargets && failure !== "denied"}
         variant="error"
         title={t("project.batch.delete.title", {
           count: deleteTargets?.length ?? 0,

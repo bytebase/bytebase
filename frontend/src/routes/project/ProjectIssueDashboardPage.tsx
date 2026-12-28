@@ -102,16 +102,17 @@ export function ProjectIssueDashboardPage({
     param: "order",
     defaultValue: "",
   });
-  const viewCacheKey = useMemo(
-    () =>
-      JSON.stringify([
-        "project-issues",
-        projectName,
-        serializeSearchParams(searchParams),
-        orderBy,
-      ]),
-    [orderBy, projectName, searchParams]
-  );
+  const search = serializeSearchParams(searchParams);
+  const viewCacheKey = JSON.stringify([
+    "project-issues",
+    projectName,
+    me?.workspace,
+    me?.email,
+    search,
+    orderBy,
+  ]);
+  const filtered =
+    search !== "" && search !== serializeSearchParams(defaultSearchParams);
 
   // Issue filter
   const issueFilter = useMemo(() => {
@@ -125,6 +126,7 @@ export function ProjectIssueDashboardPage({
       const { nextPageToken, issues } = await useAppStore
         .getState()
         .listIssues({
+          report: { byCaller: true },
           find: issueFilter,
           pageSize: params.pageSize,
           pageToken: params.pageToken,
@@ -136,6 +138,7 @@ export function ProjectIssueDashboardPage({
 
   const paged = usePagedData<Issue>({
     sessionKey: "bb.issue-table.project-issues",
+    loadMoreErrorMessage: t("list.issues-append-failed"),
     cacheKey: viewCacheKey,
     cacheScope: projectIssuesPagedDataCacheScope(projectId),
     cacheRestoreToken: listScrollRestorationKey,
@@ -219,6 +222,11 @@ export function ProjectIssueDashboardPage({
         <IssueListPanel
           params={searchParams}
           onParamsChange={setSearchParams}
+          onClear={
+            filtered ? () => setSearchParams(defaultSearchParams) : undefined
+          }
+          failure={paged.failure}
+          onRetry={paged.retry}
           isLoading={paged.isLoading}
           issues={paged.dataList}
           selectedNames={selectedNames}
@@ -231,7 +239,7 @@ export function ProjectIssueDashboardPage({
               pageSize={paged.pageSize}
               pageSizeOptions={paged.pageSizeOptions}
               onPageSizeChange={paged.onPageSizeChange}
-              hasMore={paged.hasMore}
+              hasMore={paged.hasMore && paged.failure !== "refresh"}
               isFetchingMore={paged.isFetchingMore}
               onLoadMore={paged.loadMore}
             />

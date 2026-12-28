@@ -20,6 +20,7 @@ import {
   celTimestampString,
 } from "@/utils/v1/celLiteral";
 import type { AppSliceCreator, IssueSlice } from "./types";
+import { listCallOptions } from "./utils";
 
 // Resource names are `projects/{project}/issues/{issue}` — yank the project
 // resource out of the head.
@@ -88,7 +89,7 @@ export const createIssueSlice: AppSliceCreator<IssueSlice> = (_set, get) => ({
     return issue;
   },
 
-  listIssues: async ({ find, pageSize, pageToken }) => {
+  listIssues: async ({ find, pageSize, pageToken, report }) => {
     const resp = await issueServiceClientConnect.searchIssues(
       createProto(SearchIssuesRequestSchema, {
         parent: find.project,
@@ -97,13 +98,15 @@ export const createIssueSlice: AppSliceCreator<IssueSlice> = (_set, get) => ({
         pageSize,
         pageToken,
         orderBy: find.orderBy,
-      })
+      }),
+      listCallOptions(report)
     );
     const issues = resp.issues;
     await get().batchFetchProjects(
       uniq(
         issues.map((issue) => projectResourceFromIssueName(issue.name))
-      ).filter(Boolean)
+      ).filter(Boolean),
+      report?.byCaller
     );
     await get().batchGetOrFetchUsers(
       uniq(issues.map((issue) => issue.creator))

@@ -23,3 +23,20 @@ export const getResourceStateFilter = (
   }
   return undefined;
 };
+
+// An absent next state means permanent deletion, even in the All view.
+export function reconcileResourceState<
+  T extends { name: string; state: State },
+>(
+  rows: T[],
+  changed: Set<string>,
+  filter: State | undefined,
+  next?: State
+): T[] {
+  return rows.flatMap((row) => {
+    if (!changed.has(row.name)) return [row];
+    if (next === undefined || (filter !== undefined && filter !== next))
+      return [];
+    return [{ ...row, state: next }];
+  });
+}

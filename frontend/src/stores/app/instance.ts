@@ -2,6 +2,7 @@ import { create as createProto } from "@bufbuild/protobuf";
 import { createContextValues } from "@connectrpc/connect";
 import { instanceServiceClientConnect } from "@/api";
 import { silentContextKey } from "@/api/context-key";
+import { invalidatePagedDataCacheScope } from "@/hooks/pagedDataCache";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import { Engine, State } from "@/types/proto-es/v1/common_pb";
 import {
@@ -43,6 +44,7 @@ import {
   activationChangedInWorkspace,
   callOptions,
   getLabelFilter,
+  listCallOptions,
   toError,
 } from "./utils";
 
@@ -126,7 +128,10 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
   ) => {
     const revision = get().activationRevision;
     const instance = await request;
-    if (!validateOnly) upsertInstances(revision, [instance]);
+    if (!validateOnly) {
+      invalidatePagedDataCacheScope("instances");
+      upsertInstances(revision, [instance]);
+    }
     return instance;
   };
 
@@ -299,6 +304,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
         })
       );
       if (workspaceRevision !== get().workspaceRevision) return;
+      invalidatePagedDataCacheScope("instances");
       set((state) => {
         const { [instance]: _removed, ...instancesByName } =
           state.instancesByName;
@@ -328,6 +334,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
       const response = await instanceServiceClientConnect.batchUpdateInstances(
         createProto(BatchUpdateInstancesRequestSchema, { parent, requests })
       );
+      invalidatePagedDataCacheScope("instances");
       return upsertInstances(revision, response.instances);
     },
 
@@ -397,7 +404,7 @@ export const createInstanceSlice: AppSliceCreator<InstanceSlice> = (
           filter: getListInstanceFilter(params.filter ?? {}),
           showDeleted: params.filter?.state !== State.ACTIVE,
         }),
-        callOptions(params.report) ?? {
+        listCallOptions(params.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             params.silent

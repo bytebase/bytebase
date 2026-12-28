@@ -2907,6 +2907,20 @@
       "yours": "Your quick links"
     }
   },
+  "list": {
+    "instances-append-failed": "Could not load more instances.",
+    "instances-refresh-failed": "Could not refresh instances. Showing previous results.",
+    "issues-append-failed": "Could not load more issues.",
+    "issues-failed": "Could not load issues.",
+    "issues-refresh-failed": "Could not refresh issues. Showing previous results.",
+    "no-approvals": "No issues are waiting for your approval.",
+    "no-instances": "No instances found.",
+    "no-issues": "No issues found.",
+    "no-matches": "No results match your filters.",
+    "projects-append-failed": "Could not load more projects.",
+    "projects-failed": "Could not load projects.",
+    "projects-refresh-failed": "Could not refresh projects. Showing previous results."
+  },
   "masking": {
     "algorithms": {
       "full-mask": "Full mask",

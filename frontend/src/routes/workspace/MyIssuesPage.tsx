@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   markListScrollRestorationEntry,
   useListScrollRestorationKey,
@@ -36,6 +37,7 @@ const serializeSearchParams = (params: SearchParams): string =>
   buildSearchTextBySearchParams(params);
 
 export function MyIssuesPage() {
+  const { t } = useTranslation();
   const listScrollRestorationKey = useListScrollRestorationKey();
   const batchGetOrFetchUsers = useAppStore(
     (state) => state.batchGetOrFetchUsers
@@ -67,15 +69,16 @@ export function MyIssuesPage() {
     param: "order",
     defaultValue: "",
   });
-  const viewCacheKey = useMemo(
-    () =>
-      JSON.stringify([
-        "my-issues",
-        serializeSearchParams(searchParams),
-        orderBy,
-      ]),
-    [orderBy, searchParams]
-  );
+  const search = serializeSearchParams(searchParams);
+  const viewCacheKey = JSON.stringify([
+    "my-issues",
+    me?.workspace,
+    me?.email,
+    search,
+    orderBy,
+  ]);
+  const filtered =
+    search !== "" && search !== serializeSearchParams(defaultSearchParams);
 
   // Issue filter
   const issueFilter = useMemo(() => {
@@ -89,6 +92,7 @@ export function MyIssuesPage() {
       const { nextPageToken, issues } = await useAppStore
         .getState()
         .listIssues({
+          report: { byCaller: true },
           find: issueFilter,
           pageSize: params.pageSize,
           pageToken: params.pageToken,
@@ -100,7 +104,9 @@ export function MyIssuesPage() {
 
   const paged = usePagedData<Issue>({
     sessionKey: "bb.issue-table.my-issues",
+    loadMoreErrorMessage: t("list.issues-append-failed"),
     cacheKey: viewCacheKey,
+    cacheScope: "my-issues",
     cacheRestoreToken: listScrollRestorationKey,
     fetchList: fetchIssueList,
   });
@@ -179,6 +185,11 @@ export function MyIssuesPage() {
         <IssueListPanel
           params={searchParams}
           onParamsChange={setSearchParams}
+          onClear={
+            filtered ? () => setSearchParams(defaultSearchParams) : undefined
+          }
+          failure={paged.failure}
+          onRetry={paged.retry}
           isLoading={paged.isLoading}
           issues={paged.dataList}
           selectedNames={selectedNames}
@@ -192,7 +203,7 @@ export function MyIssuesPage() {
               pageSize={paged.pageSize}
               pageSizeOptions={paged.pageSizeOptions}
               onPageSizeChange={paged.onPageSizeChange}
-              hasMore={paged.hasMore}
+              hasMore={paged.hasMore && paged.failure !== "refresh"}
               isFetchingMore={paged.isFetchingMore}
               onLoadMore={paged.loadMore}
             />

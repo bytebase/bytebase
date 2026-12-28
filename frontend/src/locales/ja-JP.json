@@ -2907,6 +2907,20 @@
       "yours": "クイックリンク"
     }
   },
+  "list": {
+    "instances-append-failed": "追加のインスタンスを読み込めませんでした。",
+    "instances-refresh-failed": "インスタンスを更新できませんでした。前回の結果を表示しています。",
+    "issues-append-failed": "追加の課題を読み込めませんでした。",
+    "issues-failed": "課題を読み込めませんでした。",
+    "issues-refresh-failed": "課題を更新できませんでした。前回の結果を表示しています。",
+    "no-approvals": "あなたの承認待ちの課題はありません。",
+    "no-instances": "インスタンスが見つかりません。",
+    "no-issues": "課題が見つかりません。",
+    "no-matches": "フィルターに一致する結果はありません。",
+    "projects-append-failed": "追加のプロジェクトを読み込めませんでした。",
+    "projects-failed": "プロジェクトを読み込めませんでした。",
+    "projects-refresh-failed": "プロジェクトを更新できませんでした。前回の結果を表示しています。"
+  },
   "masking": {
     "algorithms": {
       "full-mask": "完全マスク",

@@ -1,3 +1,5 @@
+import { Code, ConnectError } from "@connectrpc/connect";
+import { uniqBy } from "lodash-es";
 import {
   useCallback,
   useEffect,
@@ -19,8 +21,10 @@ import {
   getPageSizeOptions,
   useSessionPageSize,
 } from "@/hooks/useSessionPageSize";
+import { pushNotification } from "@/lib/toast";
 import {
   deletePagedDataCache,
+  invalidatePagedDataCacheScope,
   type PagedDataCacheSnapshot,
   readPagedDataCache,
   writePagedDataCache,
@@ -30,13 +34,17 @@ import {
 // usePagedData hook
 // ============================================================
 
+type Reconcile<T> = (rows: T[]) => T[];
+
 export type PagedDataResult<T> = {
   dataList: T[];
+  failure?: ListFailure;
+  retry: () => void;
   isLoading: boolean;
   isFetchingMore: boolean;
   hasMore: boolean;
   loadMore: () => void;
-  refresh: () => void;
+  refresh: (options?: { reconcile: Reconcile<T> }) => Promise<void>;
   updateCache: (items: T[]) => void;
   removeCache: (item: T) => void;
   pageSize: number;
@@ -45,12 +53,19 @@ export type PagedDataResult<T> = {
 };
 
 type FetchMode = "refresh" | "append";
+export type ListFailure = "initial" | "refresh" | "append" | "denied";
+export type PageRequest = {
+  pageSize: number;
+  pageToken: string;
+  signal: AbortSignal;
+};
 
 type PagedDataState<T> = {
   cacheKey?: string;
   cacheWriteState: "clean" | "dirty";
   dataList: T[];
   status: "idle" | "loading" | "ready" | "loadingMore";
+  failure?: ListFailure;
   hasMore: boolean;
 };
 
@@ -60,7 +75,12 @@ type PagedDataAction<T> =
       cacheKey?: string;
       snapshot?: PagedDataCacheSnapshot<T>;
     }
-  | { type: "fetch-start"; mode: FetchMode; cacheKey?: string }
+  | {
+      type: "fetch-start";
+      mode: FetchMode;
+      cacheKey?: string;
+      reconcile?: Reconcile<T>;
+    }
   | {
       type: "fetch-success";
       mode: FetchMode;
@@ -68,7 +88,7 @@ type PagedDataAction<T> =
       list: T[];
       hasMore: boolean;
     }
-  | { type: "fetch-error" }
+  | { type: "fetch-error"; mode: FetchMode; denied: boolean }
   | { type: "update-cache"; items: T[] }
   | { type: "remove-cache"; item: T }
   | { type: "cache-persisted"; cacheKey?: string };
@@ -94,6 +114,11 @@ const pagedDataReducer = <T extends { name: string }>(
     case "fetch-start":
       return {
         ...state,
+        // A failed follow-up read must not undo a confirmed write.
+        dataList: action.reconcile
+          ? action.reconcile(state.dataList)
+          : state.dataList,
+        failure: undefined,
         cacheKey: action.cacheKey,
         status: action.mode === "refresh" ? "loading" : "loadingMore",
       };
@@ -101,16 +126,24 @@ const pagedDataReducer = <T extends { name: string }>(
       return {
         cacheKey: action.cacheKey,
         cacheWriteState: "dirty",
+        // Offset-based pages can overlap when records change between requests.
         dataList:
           action.mode === "refresh"
             ? action.list
-            : [...state.dataList, ...action.list],
+            : uniqBy([...state.dataList, ...action.list], "name"),
         status: "ready",
         hasMore: action.hasMore,
       };
     case "fetch-error":
       return {
-        ...state,
+        ...(action.denied ? stateFromSnapshot<T>(state.cacheKey) : state),
+        failure: action.denied
+          ? "denied"
+          : action.mode === "append"
+            ? "append"
+            : state.dataList.length
+              ? "refresh"
+              : "initial",
         cacheWriteState: "clean",
         status: "ready",
       };
@@ -151,16 +184,17 @@ export function usePagedData<T extends { name: string }>({
   cacheScope,
   cacheRestoreToken,
   fetchList,
+  loadMoreErrorMessage,
   enabled = true,
 }: {
   sessionKey: string;
   cacheKey?: string;
   cacheScope?: string;
   cacheRestoreToken?: string;
-  fetchList: (params: {
-    pageSize: number;
-    pageToken: string;
-  }) => Promise<{ list: T[]; nextPageToken?: string }>;
+  loadMoreErrorMessage?: string;
+  fetchList: (
+    params: PageRequest
+  ) => Promise<{ list: T[]; nextPageToken?: string }>;
   enabled?: boolean;
 }): PagedDataResult<T> {
   const [pageSize, setPageSize] = useSessionPageSize(sessionKey);
@@ -192,9 +226,17 @@ export function usePagedData<T extends { name: string }>({
   const activeCacheRestoreTokenRef = useRef(initialCache.cacheRestoreToken);
   const consumedCacheRestoreTokenRef = useRef(initialCache.cacheRestoreToken);
   const skipNextFetchRef = useRef(Boolean(initialCache.snapshot));
+  const activeFetch = useRef(fetchList);
+  const activeSize = useRef(pageSize);
 
   const doFetch = useCallback(
-    async (isRefresh: boolean) => {
+    async (isRefresh: boolean, reconcile?: Reconcile<T>) => {
+      if (
+        !enabled ||
+        activeFetch.current !== fetchList ||
+        activeSize.current !== pageSize
+      )
+        return;
       const currentFetchId = ++fetchIdRef.current;
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -202,11 +244,20 @@ export function usePagedData<T extends { name: string }>({
 
       const mode: FetchMode = isRefresh ? "refresh" : "append";
       const activeCacheKey = activeCacheKeyRef.current;
-      dispatch({ type: "fetch-start", mode, cacheKey: activeCacheKey });
+      dispatch({
+        type: "fetch-start",
+        mode,
+        cacheKey: activeCacheKey,
+        reconcile,
+      });
 
       try {
         const token = isRefresh ? "" : nextPageTokenRef.current;
-        const result = await fetchList({ pageSize, pageToken: token });
+        const result = await fetchList({
+          pageSize,
+          pageToken: token,
+          signal: controller.signal,
+        });
         if (controller.signal.aborted || currentFetchId !== fetchIdRef.current)
           return;
         nextPageTokenRef.current = result.nextPageToken ?? "";
@@ -218,26 +269,41 @@ export function usePagedData<T extends { name: string }>({
           hasMore: Boolean(result.nextPageToken),
         });
       } catch (e) {
-        if (e instanceof Error && e.name === "AbortError") return;
-        console.error(e);
-        if (currentFetchId === fetchIdRef.current) {
-          dispatch({ type: "fetch-error" });
+        if (controller.signal.aborted || currentFetchId !== fetchIdRef.current)
+          return;
+        const denied =
+          e instanceof ConnectError &&
+          (e.code === Code.PermissionDenied || e.code === Code.Unauthenticated);
+        if (denied) {
+          nextPageTokenRef.current = "";
+          deletePagedDataCache(activeCacheKey);
+          if (cacheScope) invalidatePagedDataCacheScope(cacheScope);
+        } else if (mode === "append" && loadMoreErrorMessage) {
+          pushNotification({
+            module: "bytebase",
+            style: "CRITICAL",
+            title: loadMoreErrorMessage,
+          });
         }
+        dispatch({ type: "fetch-error", mode, denied });
       }
     },
-    [fetchList, pageSize]
+    [enabled, fetchList, pageSize, cacheScope, loadMoreErrorMessage]
   );
 
   const loadMore = useCallback(() => {
-    if (state.hasMore && state.status === "ready") {
+    if (nextPageTokenRef.current && state.hasMore && state.status === "ready") {
       doFetch(false);
     }
   }, [doFetch, state.hasMore, state.status]);
 
-  const refresh = useCallback(() => {
-    deletePagedDataCache(activeCacheKeyRef.current);
-    doFetch(true);
-  }, [doFetch]);
+  const refresh = useCallback(
+    (options?: { reconcile: Reconcile<T> }) => {
+      deletePagedDataCache(resolvedCacheKey);
+      return doFetch(true, options?.reconcile);
+    },
+    [doFetch, resolvedCacheKey]
+  );
 
   const updateCache = useCallback((items: T[]) => {
     dispatch({ type: "update-cache", items });
@@ -248,7 +314,14 @@ export function usePagedData<T extends { name: string }>({
   }, []);
 
   useLayoutEffect(() => {
+    // Uncached lists express a new query through their memoized fetch callback.
+    const queryChanged =
+      activeSize.current !== pageSize ||
+      (!resolvedCacheKey && activeFetch.current !== fetchList);
+    activeSize.current = pageSize;
+    activeFetch.current = fetchList;
     if (
+      !queryChanged &&
       activeCacheKeyRef.current === resolvedCacheKey &&
       activeCacheRestoreTokenRef.current === cacheRestoreToken
     ) {
@@ -273,7 +346,7 @@ export function usePagedData<T extends { name: string }>({
       cacheKey: resolvedCacheKey,
       snapshot,
     });
-  }, [cacheRestoreToken, resolvedCacheKey]);
+  }, [cacheRestoreToken, resolvedCacheKey, pageSize, fetchList]);
 
   useEffect(() => {
     if (
@@ -297,33 +370,26 @@ export function usePagedData<T extends { name: string }>({
   }, [cacheScope, resolvedCacheKey, state]);
 
   // Fetch on mount and when fetchList/pageSize changes (handles search text reactivity)
-  const isFirstLoad = useRef(true);
   useEffect(() => {
     if (!enabled) return;
     if (skipNextFetchRef.current) {
-      isFirstLoad.current = false;
       // Keep the guard through React Strict Mode's immediate effect replay.
       const timer = window.setTimeout(() => {
         skipNextFetchRef.current = false;
       });
-      return () => window.clearTimeout(timer);
-    }
-    if (isFirstLoad.current) {
-      isFirstLoad.current = false;
-      doFetch(true);
-      return;
+      return () => {
+        window.clearTimeout(timer);
+        abortRef.current?.abort();
+      };
     }
     doFetch(true);
+    return () => abortRef.current?.abort();
   }, [cacheRestoreToken, doFetch, enabled, resolvedCacheKey]);
-
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
 
   return {
     dataList: state.dataList,
+    failure: state.failure,
+    retry: state.failure === "append" ? loadMore : refresh,
     isLoading:
       enabled && (state.status === "idle" || state.status === "loading"),
     isFetchingMore: state.status === "loadingMore",

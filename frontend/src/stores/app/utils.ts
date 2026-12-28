@@ -1,5 +1,8 @@
 import { Code, ConnectError, createContextValues } from "@connectrpc/connect";
-import { skipErrorNotificationContextKey } from "@/api/context-key";
+import {
+  ignoredCodesContextKey,
+  skipErrorNotificationContextKey,
+} from "@/api/context-key";
 
 // The per-resource failures the all-or-nothing BatchGet contract introduces.
 // Only these are worth a per-name retry; anything else is a real error.
@@ -293,6 +296,13 @@ export function callOptions(report: ErrorReport | undefined) {
         ),
       }
     : undefined;
+}
+
+// Lists render access denial in place. Other auth errors still need session recovery.
+export function listCallOptions(report: ErrorReport | undefined) {
+  const options = callOptions(report);
+  options?.contextValues.set(ignoredCodesContextKey, [Code.PermissionDenied]);
+  return options;
 }
 
 export function isConnectAlreadyExists(error: unknown): error is ConnectError {

@@ -2907,6 +2907,20 @@
       "yours": "Tus enlaces rápidos"
     }
   },
+  "list": {
+    "instances-append-failed": "No se pudieron cargar más instancias.",
+    "instances-refresh-failed": "No se pudieron actualizar las instancias. Se muestran los resultados anteriores.",
+    "issues-append-failed": "No se pudieron cargar más incidencias.",
+    "issues-failed": "No se pudieron cargar las incidencias.",
+    "issues-refresh-failed": "No se pudieron actualizar las incidencias. Se muestran los resultados anteriores.",
+    "no-approvals": "No hay incidencias pendientes de tu aprobación.",
+    "no-instances": "No se encontraron instancias.",
+    "no-issues": "No se encontraron incidencias.",
+    "no-matches": "Ningún resultado coincide con tus filtros.",
+    "projects-append-failed": "No se pudieron cargar más proyectos.",
+    "projects-failed": "No se pudieron cargar los proyectos.",
+    "projects-refresh-failed": "No se pudieron actualizar los proyectos. Se muestran los resultados anteriores."
+  },
   "masking": {
     "algorithms": {
       "full-mask": "Enmascaramiento completo",
