@@ -362,7 +362,7 @@ export function DataClassificationPage() {
                     disabled={!hasClassificationFeature}
                     onClick={() => setEditing(true)}
                   >
-                    <Pencil className="w-4 h-4 mr-1" />
+                    <Pencil />
                     {t("common.edit")}
                   </Button>
                 </>

@@ -293,7 +293,7 @@ export function ProjectPlanDashboardPage({ projectId }: { projectId: string }) {
                 disabled={!canCreate}
                 onClick={() => setShowAddSpecDrawer(true)}
               >
-                <Plus className="size-4 mr-1" />
+                <Plus />
                 {t("plan.new-plan")}
               </Button>
             </PermissionGuard>

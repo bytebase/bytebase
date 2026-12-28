@@ -412,7 +412,7 @@ export function IMPage() {
                 disabled={!allowEdit}
                 onClick={() => handleAdd(availableTypes[0].type)}
               >
-                <Plus className="h-4 w-4 mr-1" />
+                <Plus />
                 {t("common.create")}
               </Button>
             </PermissionGuard>

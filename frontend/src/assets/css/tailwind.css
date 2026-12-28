@@ -2,6 +2,15 @@
 @import "@fontsource-variable/zalando-sans";
 @import "@fontsource-variable/roboto-mono";
 
+@layer components {
+  /* Size only default Lucide glyphs; explicit size utilities still win. */
+  .bb-button > svg.lucide[width="24"][height="24"] {
+    width: var(--button-icon-size);
+    height: var(--button-icon-size);
+    flex-shrink: 0;
+  }
+}
+
 @utility px-page {
   padding-inline: var(--page-inset);
 }

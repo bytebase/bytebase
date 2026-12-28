@@ -251,6 +251,15 @@ Choose emphasis independently of size. Use the existing
 custom colors. Give a group at most one primary command. A row of utilities
 may have none.
 
+For the primary command in a page toolbar, use one leading icon for a
+recognizable action. Use `Plus` for Create, Add, New Plan, Connect instance
+and Grant Access; `Download` for Export; `Pencil` for Edit; `Workflow` for
+Change a database; `ShieldCheck` for Grant Exemption; and `ShieldUser` for
+Request role. Keep setup, step and confirmation actions such as Set up
+GitOps, Next and Save text-only. A feature badge replaces the leading icon.
+Let Button supply the icon size and gap (16px and 6px for `md`); omit extra
+icon margins. A labeled new-tab action uses a single trailing arrow instead.
+
 | Appearance | Use |
 | --- | --- |
 | `solid` | The main action in a group, such as Update or Run. |

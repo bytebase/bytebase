@@ -465,7 +465,7 @@ function ExportDropdown({
           <DropdownMenuTrigger
             render={
               <Button disabled={disabled}>
-                <Download className="size-4 mr-1" />
+                <Download />
                 {t("common.export")}
               </Button>
             }

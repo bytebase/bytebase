@@ -2,6 +2,22 @@ import { describe, expect, test } from "vitest";
 import { scanCssSource, scanSource } from "./check-ui-guideline.mjs";
 
 describe("check-ui-guideline", () => {
+  test("solid commands use the button gap instead of extra icon margins", () => {
+    const path = "src/Toolbar.tsx";
+    const source = `
+      import { Plus as Add } from "lucide-react";
+      const actions = <>
+        <Button><Add className="size-4 mr-1" />Create</Button>
+        <Button appearance="solid"><Add />Create</Button>
+        <Button><span className="mr-1">Note</span></Button>
+        <div><Add className="mr-1" /></div>
+      </>;
+    `;
+    expect(scanSource(source, path)).toEqual([
+      { path, rule: "no-primary-icon-margin", token: "mr-1", count: 1 },
+    ]);
+  });
+
   test.each([
     ["text-xl!", "no-off-scale-type"],
     ["text-3xl/9", "no-off-scale-type"],

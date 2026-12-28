@@ -123,7 +123,7 @@ export function ProjectDatabaseGroupsPage({
               <FeatureBadge
                 feature={PlanFeature.FEATURE_DATABASE_GROUPS}
                 className="text-inherit"
-                fallback={<Plus className="size-4 mr-1" />}
+                fallback={<Plus className="size-4" />}
               />
               {t("common.create")}
             </Button>

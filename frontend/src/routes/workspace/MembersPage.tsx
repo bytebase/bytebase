@@ -2472,12 +2472,11 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                     onClick={() => setShowRequestRoleDialog(true)}
                   >
                     {hasRequestRoleFeature ? (
-                      <ShieldUser className="size-4 mr-1" />
+                      <ShieldUser />
                     ) : (
                       <FeatureBadge
                         feature={PlanFeature.FEATURE_REQUEST_ROLE_WORKFLOW}
                         clickable={false}
-                        className="mr-1"
                       />
                     )}
                     {t("issue.title.request-role")}
@@ -2494,7 +2493,7 @@ export function MembersPage({ projectId }: { projectId?: string }) {
                     disabled={disabled}
                     onClick={() => setShowRequestRoleDialog(true)}
                   >
-                    <ShieldUser className="size-4 mr-1" />
+                    <ShieldUser />
                     {t("issue.title.request-role")}
                   </Button>
                 )}

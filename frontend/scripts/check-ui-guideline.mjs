@@ -251,7 +251,7 @@ const scanSheetWidth = (node, path, counts) => {
   }
 };
 
-const scanButtonDimensions = (node, path, counts) => {
+const scanButtonDimensions = (node, path, counts, icons) => {
   if (isSharedPrimitive(path) || getTagName(node.tagName) !== "Button") return;
   for (const token of attributeTokens(node, new Set(["class", "className"]))) {
     const isDimensionOverride = /(?:^|:)(?:h|size)-/.test(token);
@@ -262,6 +262,17 @@ const scanButtonDimensions = (node, path, counts) => {
       );
     if (isDimensionOverride && !isIntrinsicHeight && !isResponsiveOverride) {
       addViolation(counts, path, "no-button-dimension-override", token);
+    }
+  }
+  if (!ts.isJsxOpeningElement(node)) return;
+  const appearance = attributeTokens(node, new Set(["appearance"]));
+  if (appearance.length && !appearance.includes("solid")) return;
+  for (const child of node.parent.children) {
+    if (!ts.isJsxSelfClosingElement(child) || !icons.has(getTagName(child.tagName))) continue;
+    for (const token of attributeTokens(child, new Set(["className"]))) {
+      if (/^m[lrsex]-/.test(tailwindUtility(token))) {
+        addViolation(counts, path, "no-primary-icon-margin", token);
+      }
     }
   }
 };
@@ -460,6 +471,14 @@ export function scanSource(source, path) {
   if (isGeneratedPath(path)) return [];
 
   const sourceFile = createSourceFile(source, path);
+  const icons = new Set();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== "lucide-react") continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const specifier of bindings.elements) icons.add(specifier.name.text);
+    }
+  }
   const counts = new Map();
   const mustBeFlat = flatPrimitive.test(path) &&
     (isSharedPrimitive(path) || path.startsWith("src/modules/agent/components/ui/"));
@@ -501,7 +520,7 @@ export function scanSource(source, path) {
         addViolation(counts, path, "no-raw-table", tagName);
       }
       scanSheetWidth(node, path, counts);
-      scanButtonDimensions(node, path, counts);
+      scanButtonDimensions(node, path, counts, icons);
       scanTextPill(node, path, counts);
       scanAlertContract(node, path, counts);
     }

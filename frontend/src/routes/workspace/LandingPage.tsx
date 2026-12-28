@@ -65,6 +65,7 @@ import {
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { IconButton } from "@/components/ui/icon-button";
 import { QuickLinkButton, QuickLinkLink } from "@/components/ui/quick-link";
 import {
   Sheet,
@@ -73,7 +74,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Tooltip } from "@/components/ui/tooltip";
 import { WorkspacePageLayout } from "@/components/WorkspacePageLayout";
 import {
   useOptionalCurrentUser,
@@ -451,40 +451,28 @@ function ConfigSheet({
                 <span className="min-w-0 break-words">{item.title}</span>
               </label>
               <div className="flex shrink-0 items-center gap-2">
-                <Tooltip
-                  content={t("landing.quick-link.move-up", {
+                <IconButton
+                  type="button"
+                  icon={ArrowUp}
+                  size="md"
+                  tooltip
+                  aria-label={t("landing.quick-link.move-up", {
                     name: item.title ?? item.id,
                   })}
-                >
-                  <Button
-                    type="button"
-                    appearance="secondary"
-                    aria-label={t("landing.quick-link.move-up", {
-                      name: item.title ?? item.id,
-                    })}
-                    disabled={i === 0}
-                    onClick={() => reorder(i, i - 1)}
-                  >
-                    <ArrowUp />
-                  </Button>
-                </Tooltip>
-                <Tooltip
-                  content={t("landing.quick-link.move-down", {
+                  disabled={i === 0}
+                  onClick={() => reorder(i, i - 1)}
+                />
+                <IconButton
+                  type="button"
+                  icon={ArrowDown}
+                  size="md"
+                  tooltip
+                  aria-label={t("landing.quick-link.move-down", {
                     name: item.title ?? item.id,
                   })}
-                >
-                  <Button
-                    type="button"
-                    appearance="secondary"
-                    aria-label={t("landing.quick-link.move-down", {
-                      name: item.title ?? item.id,
-                    })}
-                    disabled={i === selected.length - 1}
-                    onClick={() => reorder(i, i + 1)}
-                  >
-                    <ArrowDown />
-                  </Button>
-                </Tooltip>
+                  disabled={i === selected.length - 1}
+                  onClick={() => reorder(i, i + 1)}
+                />
                 <GripVertical className="size-5 shrink-0 text-control-light" />
               </div>
             </div>

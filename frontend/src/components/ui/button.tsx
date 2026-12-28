@@ -4,12 +4,13 @@ import type { ClassValue } from "clsx";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-const mediumButton = "h-8 px-3 text-compact leading-5 gap-1.5";
+const mediumButton =
+  "h-8 px-3 text-compact leading-5 gap-1.5 [--button-icon-size:16px]";
 const disabledTransparent =
   "disabled:bg-transparent aria-disabled:bg-transparent";
 
 const buttonStyles = cva(
-  "inline-flex items-center justify-center rounded-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
+  "bb-button inline-flex items-center justify-center rounded-xs font-medium whitespace-nowrap cursor-pointer transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indicator focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
@@ -28,10 +29,10 @@ const buttonStyles = cva(
       },
       size: {
         default: mediumButton,
-        xs: "h-6 px-1.5 text-xs leading-4 gap-1.5",
-        sm: "h-7 px-2 text-xs leading-4 gap-1.5",
+        xs: "h-6 px-1.5 text-xs leading-4 gap-1.5 [--button-icon-size:14px]",
+        sm: "h-7 px-2 text-xs leading-4 gap-1.5 [--button-icon-size:16px]",
         md: mediumButton,
-        lg: "h-10 px-4 text-sm leading-5 gap-2",
+        lg: "h-10 px-4 text-sm leading-5 gap-2 [--button-icon-size:20px]",
       },
     },
     compoundVariants: [
