@@ -8,6 +8,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,7 +38,7 @@ import {
 } from "@/types/proto-es/v1/setting_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { isDev } from "@/utils";
-import type { SectionHandle } from "./useSettingSection";
+import { type SectionHandle, saveProfile } from "./useSettingSection";
 
 const DEFAULT_MIN_LENGTH = 8;
 
@@ -302,17 +303,21 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
 
       if (updateMaskPaths.length === 0) return;
 
-      await useAppStore.getState().updateWorkspaceProfile({
+      await saveProfile({
         report: { byCaller: true },
         payload,
         updateMask: create(FieldMaskSchema, { paths: updateMaskPaths }),
       });
 
-      // Reset local state from the (now-updated) app store so isDirty clears
-      // and the parent's bottom bar disappears.
-      setToggleState(getInitialToggleState());
-      setPasswordState(getInitialPasswordRestriction());
-      setTokenState(getInitialTokenState());
+      setToggleState((draft) =>
+        draft === toggleState ? getInitialToggleState() : draft
+      );
+      setPasswordState((draft) =>
+        draft === passwordState ? getInitialPasswordRestriction() : draft
+      );
+      setTokenState((draft) =>
+        draft === tokenState ? getInitialTokenState() : draft
+      );
     }, [
       toggleState,
       passwordState,
@@ -339,7 +344,7 @@ export const AccountSection = forwardRef<SectionHandle, AccountSectionProps>(
       revert: handleRevert,
     }));
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       onDirtyChange();
     }, [toggleState, passwordState, tokenState, onDirtyChange]);
 

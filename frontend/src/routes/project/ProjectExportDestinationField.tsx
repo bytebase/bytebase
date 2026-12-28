@@ -21,6 +21,7 @@ interface Props {
   // Clearing needs no license, so it stays available after a license lapses.
   canClear: boolean;
   error?: string;
+  announceError?: boolean;
 }
 
 // One row per destination provider, so another provider adds a row.
@@ -30,6 +31,7 @@ export function ProjectExportDestinationField({
   disabled,
   canClear,
   error,
+  announceError = true,
 }: Props) {
   const { t } = useTranslation();
 
@@ -62,7 +64,14 @@ export function ProjectExportDestinationField({
           invalid={!!error}
         />
       </FormControlGroup>
-      {error && <FormError>{error}</FormError>}
+      {error && (
+        <FormError
+          role={announceError ? "alert" : "note"}
+          id="project-export-destination-error"
+        >
+          {error}
+        </FormError>
+      )}
     </FormField>
   );
 }
@@ -104,6 +113,9 @@ function DestinationRow({
           value={value}
           disabled={disabled}
           aria-invalid={invalid}
+          aria-describedby={
+            invalid ? "project-export-destination-error" : undefined
+          }
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
         />

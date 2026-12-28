@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   dirty: new Set<string>(),
   failures: new Map<string, Error>(),
   attempts: vi.fn(),
+  savedField:"",
   pushNotification: vi.fn(),
 }));
 
@@ -63,8 +64,9 @@ const section = vi.hoisted(() => async (name: string) => {
       useImperativeHandle(ref, () => ({
         isDirty: () => mocks.dirty.has(name),
         revert: () => mocks.dirty.delete(name),
-        update: async () => {
-          mocks.attempts(name);
+        update: async (onSaved?:(name:string)=>void) => {
+          if(mocks.savedField)onSaved?.(mocks.savedField);
+          await mocks.attempts(name);
           if (mocks.failures.has(name)) throw mocks.failures.get(name);
           mocks.dirty.delete(name);
           // Saving re-renders the page, as the store update does in the app.
@@ -139,6 +141,7 @@ const save = async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.savedField="";
   mocks.dirty.clear();
   mocks.failures.clear();
   mocks.isSaaSMode = false;
@@ -146,6 +149,33 @@ beforeEach(async () => {
 });
 
 describe("GeneralPage", () => {
+  test("does not announce a late success after leaving Workspace General", async () => {
+    const pending = Promise.withResolvers<void>();
+    mocks.dirty.add("general");
+    mocks.attempts.mockReturnValueOnce(pending.promise);
+    const view = render(<GeneralPage />);
+    fireEvent.click(view.getByText("common.update"));
+    expect(mocks.attempts).toHaveBeenCalledOnce();
+    view.unmount();
+    pending.resolve();
+    await pending.promise;
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+  });
+
+  test("names confirmed fields even when a second update in the same section fails",async()=>{
+    mocks.dirty.add("general");
+    mocks.savedField="External URL";
+    mocks.failures.set("general",new ConnectError("Landing page failed",Code.InvalidArgument));
+    const view=render(<GeneralPage/>);
+    fireEvent.click(view.getByText("common.update"));
+    const alert=await view.findByRole("alert");
+    expect(alert).toHaveTextContent("config-partly-updated:External URL");
+    expect(alert).toHaveTextContent("Landing page failed");
+    expect(mocks.pushNotification).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   test("one inline alert names the unsaved sections and retry only saves those sections", async () => {
     mocks.ha = true;
     for (const name of ["general", "branding", "log"]) mocks.dirty.add(name);

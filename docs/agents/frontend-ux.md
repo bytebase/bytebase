@@ -860,11 +860,9 @@ inside the [navigation shell](#dashboard-navigation), not to the SQL Editor, dia
 - **Scrolling.** Preserve the dashboard main scroller, scroll restoration and
   independent form or split-pane scrolling. Measure wrapped sticky headers and
   footers rather than subtracting a fixed height from the viewport.
-- **Saving.** Leave the draft and actions available after a failed settings save.
-  Show one [recovery alert](#alerts-and-recovery-messages) above the actions.
-  Identify failed sections separately from unconfirmed writes. Never automatically
-  retry a write or duplicate its alert in a toast. On short screens let long
-  feedback scroll while the last field, its error and actions remain reachable.
+- **Saving.** Follow the [settings form](#page-forms) validation and recovery
+  rules. On short screens let long feedback scroll while the last field, its
+  error and actions remain reachable.
 
 **Acceptance checks.** Verify 320px, 390px, both sides of 768px and 1024px, 1440px,
 wide desktops, short screens, 200% zoom and long translations. Check both sidebar
@@ -1191,6 +1189,20 @@ part of a broader detail page.
   belongs on the right.
 - The primary action is disabled while invalid or saving. Update is also
   disabled while unchanged.
+- Compare the normalized draft to the last confirmed values. Treat whitespace-only
+  required names as empty. Show corrections on blur or submit, clear them as soon
+  as valid, and associate the message with its input. Keep IDs and copy actions
+  in place. Only offer editing when the user can submit the change.
+- While saving, keep the footer visible, prevent duplicate submissions and
+  disable Cancel. Lock the submitted controls or preserve newer edits.
+- Show a field rejection beside its field. For a failed save, keep the draft
+  and show one [recovery alert](#alerts-and-recovery-messages) above the actions.
+  Do not repeat the message in a toast or add a second Retry button.
+- For a partial save, name the saved and pending changes. Update submits only
+  pending changes; Cancel restores confirmed values, including successful writes.
+- If a response is lost, read the affected settings again and compare the
+  submitted fields. If verification is inconclusive, keep the draft and explain
+  what still needs checking. Never automatically retry a write.
 - Navigation with unsaved changes MUST warn the user when losing the changes
   would be costly or surprising.
 - SHOULD NOT use a sticky footer for read-only, auto-save, or trivial

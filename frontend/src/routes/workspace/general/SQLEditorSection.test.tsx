@@ -113,6 +113,7 @@ vi.mock("@/components/PermissionGuard", () => ({
 
 const storeState = {
   getWorkspaceProfile: () => mocks.profile,
+  getPolicyByParentAndType:()=>({policy:{case:"queryDataPolicy"}}),
   getQueryDataPolicyByParent: () => mocks.policy,
   getOrFetchPolicyByParentAndType: mocks.getOrFetchPolicyByParentAndType,
   updateWorkspaceProfile: mocks.updateWorkspaceProfile,
@@ -447,10 +448,12 @@ describe("SQLEditorSection query data policy toggles", () => {
     });
     expect(ref.current?.isDirty()).toBe(true);
 
+    const saved=vi.fn();
     await act(async () => {
-      await ref.current?.update();
+      await ref.current?.update(saved);
     });
 
+    expect(saved).toHaveBeenCalledExactlyOnceWith("settings.general.workspace.data-copy");
     expect(mocks.upsertPolicy).toHaveBeenCalledTimes(1);
     expect(mocks.upsertPolicy.mock.calls[0][0]).toMatchObject({
       policy: {

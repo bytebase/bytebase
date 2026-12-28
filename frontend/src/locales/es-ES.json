@@ -2885,8 +2885,10 @@
     "empty-label-value": "Valor",
     "error": {
       "key-duplicated": "Claves duplicadas",
+      "key-format": "Empieza con una letra minúscula. Usa hasta 63 letras minúsculas, dígitos, guiones bajos o guiones.",
       "key-necessary": "Se requiere una clave",
       "max-value-length-exceeded": "La longitud del valor no puede exceder {{length}} caracteres",
+      "value-format": "Usa solo letras, dígitos, guiones bajos o guiones.",
       "value-necessary": "Se requiere un valor"
     },
     "remove-label": "Quitar la etiqueta {{key}}",
@@ -3632,7 +3634,10 @@
       "confirm-delete-project": "Elimina permanentemente este proyecto y su historial.",
       "confirm-delete-project-title": "¿Eliminar \"{{name}}\"?",
       "export-destination": {
+        "credentials": "Microsoft Entra rechazó las credenciales de SharePoint. Pide a un administrador que las revise.",
         "description": "Dónde se suben las exportaciones de este proyecto.",
+        "not-accessible": "Comprueba que la carpeta de SharePoint exista y que Bytebase pueda acceder a ella.",
+        "not-configured": "SharePoint no está configurado en este espacio de trabajo. Pide a un administrador que lo configure.",
         "self": "Destinos de exportación",
         "sharepoint-placeholder": "https://contoso.sharepoint.com/sites/Finance/Shared Documents/Exports",
         "update-failed": "No se guardó el destino de exportación"
@@ -3707,6 +3712,7 @@
         "self": "Problema Relacionado",
         "view-approval-flow": "Ver flujo de aprobación"
       },
+      "permission-required": "No tienes permiso para guardar este cambio. Solicita acceso a un administrador.",
       "project-labels": {
         "description": "Organizar proyectos con etiquetas clave-valor (máximo 64)",
         "self": "Etiquetas de proyecto"
@@ -3715,8 +3721,9 @@
         "btn-text": "Restaurar este @.lower:{'common.project'}",
         "title": "Restaurar proyecto"
       },
+      "review-enforcement": "Aplicación de la revisión SQL",
       "success-updated": "La configuración del proyecto se actualizó correctamente.",
-      "update-failed": "No se pudo actualizar la configuración del proyecto."
+      "update-failed": "No se pudo guardar la configuración del proyecto. Tus cambios siguen aquí. Revísalos y vuelve a intentarlo."
     },
     "table": {
       "name": "Nombre"
@@ -4061,6 +4068,7 @@
           "api-key": {
             "description": "Proporcionar clave API, solo lectura. {{viewDoc}}",
             "find-my-key": "Encuentra mi llave",
+            "required": "Introduce una clave de API para habilitar el asistente de IA.",
             "self": "Clave de API"
           },
           "available-in-saas": "El Asistente de IA está disponible en este espacio de trabajo y lo administra Bytebase.",
@@ -4069,6 +4077,7 @@
           "endpoint": {
             "description": "Introduzca el endpoint de API para el modelo personalizado.",
             "openai-description": "Use un endpoint /responses para la API Responses o /chat/completions para la API Chat Completions.",
+            "required": "Introduce un endpoint de API.",
             "self": "Punto de conexión de API"
           },
           "model": {
@@ -4077,6 +4086,7 @@
             "deployment-description": "El nombre de la implementación de Azure OpenAI. Puede diferir del modelo.",
             "description": "Seleccione un modelo compatible o elija un modelo personalizado para introducir otro modelo y endpoint.",
             "name": "Nombre del modelo",
+            "required": "Introduce un nombre de modelo o de implementación.",
             "self": "Modelo"
           },
           "provider": {
@@ -4129,7 +4139,7 @@
           "enable": "Habilitar el registro de auditoría en la salida estándar"
         },
         "branding": "Marca",
-        "config-partly-updated": "Configuración parcialmente actualizada.",
+        "config-partly-updated": "Guardado: {{title}}.",
         "config-updated": "La configuración se ha actualizado.",
         "danger-zone": {
           "confirm-description": "Esto eliminará permanentemente el espacio de trabajo \"{{workspace}}\" y todos sus datos. Esta acción no se puede deshacer. Escriba el nombre del espacio de trabajo para confirmar.",
@@ -4229,6 +4239,7 @@
           }
         },
         "no-limit": "0 significa sin límite.",
+        "not-saved": "Sin guardar: {{title}}.",
         "password-restriction": {
           "min-length": "La longitud mínima de la contraseña no debe ser inferior a {{min}} caracteres",
           "password-rotation": "Requerir que los usuarios restablezcan su contraseña cada {{day}} días",
