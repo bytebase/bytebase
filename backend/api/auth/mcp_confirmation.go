@@ -263,7 +263,10 @@ func IsMCPFormPreview(ctx context.Context) bool {
 
 // MCPFormPreviewActions returns the actions the preview named, if any.
 func MCPFormPreviewActions(ctx context.Context) []MCPAction {
-	covered, _ := ctx.Value(mcpFormPreviewKey{}).([]MCPAction)
+	covered, ok := ctx.Value(mcpFormPreviewKey{}).([]MCPAction)
+	if !ok {
+		return nil
+	}
 	return covered
 }
 

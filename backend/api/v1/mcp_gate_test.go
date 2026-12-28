@@ -819,6 +819,8 @@ func TestMCPGateServesOnlyAllowedRows(t *testing.T) {
 
 // TestMCPRowsThatStoredDataSettles covers the requests the gate serves because
 // one of two rows is on, and that turn out to use the other.
+//
+//nolint:tparallel // Subtests share one store and one record of the audit stream.
 func TestMCPRowsThatStoredDataSettles(t *testing.T) {
 	t.Parallel()
 	const (
