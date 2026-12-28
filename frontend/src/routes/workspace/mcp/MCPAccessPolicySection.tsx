@@ -93,6 +93,7 @@ export function MCPAccessPolicySection() {
   const [readSettled, setReadSettled] = useState(false);
   // Held here rather than in the ladder so the open state carries from the view
   // into the editor, which renders the ladder in a different place.
+  const [opening, setOpening] = useState(false);
   const [ladderOpen, setLadderOpen] = useState(false);
   // The scope as read when editing opened, and the admin's draft of it.
   const [storedScope, setStoredScope] = useState<MCPProjectScope>();
@@ -178,6 +179,7 @@ export function MCPAccessPolicySection() {
   // replacing an admin's unsaved pick is worse than showing it stale. It is
   // read again first, since a save replaces a list with what is shown here.
   const startEditing = async () => {
+    setOpening(true);
     const [stored] = await Promise.all([
       readStoredPolicy("fetchSettingByName"),
       refreshServerInfo().catch(() => undefined),
@@ -198,6 +200,7 @@ export function MCPAccessPolicySection() {
     setPickedUnread(stored === undefined && kept === undefined);
     setPick(mode);
     setEditing(true);
+    setOpening(false);
   };
 
   // Disabled has no projects to limit, so its save keeps the stored list.
@@ -415,7 +418,7 @@ export function MCPAccessPolicySection() {
                 ? "h-auto min-h-7 min-w-0 max-w-full justify-start py-1 text-left whitespace-normal wrap-anywhere"
                 : undefined
             }
-            disabled={disabled}
+            disabled={disabled || opening}
             onClick={() => void startEditing()}
           >
             {t("settings.mcp.policy.edit")}

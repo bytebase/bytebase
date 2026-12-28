@@ -358,6 +358,7 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
 test.describe("Customized allows the capabilities the admin picks (X6)", () => {
   const CONSENT = enUS.oauth2.consent;
   let plan: string | undefined;
+  let issue: string | undefined;
 
   for (const width of [375, 1280]) {
     test(`the Save bar never covers a focused switch at ${width}px`, async ({
@@ -380,6 +381,7 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
   }
 
   test.afterAll(async () => {
+    if (issue) await env.api.cancelIssue(issue);
     if (plan) await env.api.closePlan(plan);
   });
 
@@ -475,7 +477,7 @@ test.describe("Customized allows the capabilities the admin picks (X6)", () => {
       issue: { title: "Add a database", type: "DATABASE_CHANGE", plan },
     });
     expect(filed).toContain(`${env.project}/issues/`);
-    const issue = filed.match(/projects\/[^/"\\]+\/issues\/\d+/)![0];
+    issue = filed.match(/projects\/[^/"\\]+\/issues\/\d+/)![0];
     expect((await env.api.getIssue(issue)).status).toBe("OPEN");
 
     const refused = await env.api.mcpCallAPI(token, "SQLService/Query", {

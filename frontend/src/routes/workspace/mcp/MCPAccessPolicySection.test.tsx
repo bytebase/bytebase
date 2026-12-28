@@ -917,6 +917,29 @@ describe("MCPAccessPolicySection", () => {
       unmount();
     });
 
+    test("Edit opens once however often it is clicked", async () => {
+      storePolicy(READ_ONLY, undefined, ["read-workspace", "propose"]);
+      const { container, unmount } = await render();
+      mocks.fetchSettingByName.mockClear();
+      let finish = () => {};
+      mocks.refreshServerInfo.mockImplementation(
+        () => new Promise<void>((resolve) => (finish = resolve))
+      );
+      clickText(container, "settings.mcp.policy.edit");
+      await flush();
+      const edit = within(container).getByRole("button", {
+        name: "settings.mcp.policy.edit",
+      });
+      expect(edit).toHaveProperty("disabled", true);
+      edit.click();
+      expect(mocks.fetchSettingByName).toHaveBeenCalledOnce();
+
+      finish();
+      await flush();
+      expect(saveButton(container)).toBeInTheDocument();
+      unmount();
+    });
+
     test("a list that could not be read is not replaced", async () => {
       storePolicy(READ_ONLY, undefined, ["read-workspace", "propose"]);
       mocks.fetchSettingByName.mockResolvedValue(undefined);
