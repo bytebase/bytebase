@@ -1,7 +1,7 @@
 import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { MCP_FADE_IN_CLASS, MCPReveal } from "@/components/mcp/MCPMotion";
+import { MCPReveal } from "@/components/mcp/MCPMotion";
 import type {
   MCPCapabilityRow,
   MCPCapabilityTier,
@@ -94,7 +94,7 @@ export function MCPCapabilityList({
                   key={rest.map(({ id }) => id).join()}
                   shown={showRefused && rest.length > 0}
                 >
-                  <ul role="list" className={cn("-ml-1", MCP_FADE_IN_CLASS)}>
+                  <ul role="list" className="-ml-1">
                     {items(rest, false)}
                   </ul>
                 </MCPReveal>
@@ -103,7 +103,7 @@ export function MCPCapabilityList({
           })}
         </div>
         <MCPReveal shown={showRefused}>
-          <section className={cn("flex flex-col pt-3", MCP_FADE_IN_CLASS)}>
+          <section className="flex flex-col pt-3">
             <Heading className={HEADING_CLASS}>
               {t("settings.mcp.ladder.floor.title")}
             </Heading>

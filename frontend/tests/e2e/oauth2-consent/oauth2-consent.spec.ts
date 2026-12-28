@@ -1101,6 +1101,12 @@ test.describe("OAuth2 consent, motion", () => {
             expect.soft(move.empty, seen).toBeLessThanOrEqual(1);
           }
           await expect.soft(target, seen).toBeInViewport({ ratio: 0.9 });
+          // Rows that change sides swap, and only the words that follow fade.
+          if (name.endsWith("not allowed shown")) {
+            expect
+              .soft(move.fades.join(), seen)
+              .not.toContain(ladder.row["run-statements"].title);
+          }
           // Two sections that move with one click never work against each other.
           expect.soft(move.back, seen).toBeGreaterThanOrEqual(-1);
           expect.soft(move.card.back, seen).toBeGreaterThanOrEqual(-1);

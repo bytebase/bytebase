@@ -56,8 +56,8 @@ async function readCapability(): Promise<string> {
 async function setCapability(capability: string): Promise<void> {
   await env.api.upsertSetting(
     "MCP",
-    { mcp: { capability } },
-    "value.mcp.capability"
+    { mcp: { capability, projectScope: "ALL_PROJECTS" } },
+    "value.mcp.capability,value.mcp.project_scope"
   );
 }
 
@@ -164,10 +164,17 @@ test.afterAll(async () => {
       "value.mcp.capability,value.mcp.customized"
     );
   }
+  // Likewise the project list, only with a scope that limits projects.
+  const limited = originalMCPSetting.projectScope === "SELECTED_PROJECTS";
   await env.api.upsertSetting(
     "MCP",
-    { mcp: originalMCPSetting },
-    "value.mcp.capability"
+    {
+      mcp: {
+        ...originalMCPSetting,
+        projectScope: limited ? "SELECTED_PROJECTS" : "ALL_PROJECTS",
+      },
+    },
+    `value.mcp.capability,value.mcp.project_scope${limited ? ",value.mcp.allowed_projects" : ""}`
   );
   expect(await readCapability()).toBe(originalMCPSetting.capability);
 });
@@ -279,16 +286,15 @@ test.describe("MCP access policy capability ladder", () => {
       await page.setViewportSize({ width, height: 800 });
       await setCapability("READ_ONLY");
       await gotoMCPPage(page);
-      const lines = [COPY.ladder.heading, COPY.policy.projects.title].map(
-        (title) => foldLine(page, title)
-      );
+      const titles = [COPY.ladder.heading, COPY.policy.projects.title];
+      const lines = titles.map((title) => foldLine(page, title));
       const alike = async () => {
         const [first, second] = await Promise.all(
-          lines.map(async (line) => ({
+          lines.map(async (line, i) => ({
             left: (await line.boundingBox())!.x,
             height: (await line.boundingBox())!.height,
             type: await line
-              .locator(".text-main")
+              .getByText(titles[i], { exact: true })
               .evaluate((el) => {
                 const { font, color } = getComputedStyle(el);
                 return `${font} ${color}`;

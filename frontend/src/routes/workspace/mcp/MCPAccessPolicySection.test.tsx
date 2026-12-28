@@ -1209,15 +1209,30 @@ describe("MCPAccessPolicySection", () => {
       const scrollHeight = vi
         .spyOn(HTMLElement.prototype, "scrollHeight", "get")
         .mockReturnValue(96);
+      // Billing is past the two lines.
+      const rect = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          const top = this.textContent === "Billing" ? 68 : 0;
+          return { top, bottom: top + 62 } as DOMRect;
+        });
+      const unreachable = () =>
+        [...container.querySelectorAll("li")]
+          .filter((tag) => tag.closest("[inert]"))
+          .map((tag) => tag.textContent);
       const { container, unmount } = await render();
+      expect(unreachable()).toEqual(["Billing"]);
       clickText(container, "settings.mcp.policy.projects.show-all(2)");
       await flush();
+      expect(unreachable()).toEqual([]);
       clickText(container, "settings.mcp.policy.projects.show-fewer");
       await flush();
+      expect(unreachable()).toEqual(["Billing"]);
       expect(container.textContent).toContain(
         "settings.mcp.policy.projects.show-all(2)"
       );
       scrollHeight.mockRestore();
+      rect.mockRestore();
       unmount();
     });
 
@@ -1275,6 +1290,39 @@ describe("MCPAccessPolicySection", () => {
       await flush();
 
       expect(projectTags(container)).toEqual(["Catalog", "Billing"]);
+      unmount();
+    });
+
+    test("a changed list shows as loading, never as the list before it", async () => {
+      storePolicy(MCPSetting_Capability.READ_ONLY, ["projects/catalog"]);
+      let answer = () => {};
+      mocks.upsertSetting.mockImplementation(async () => {
+        storePolicy(MCPSetting_Capability.READ_WRITE, [
+          "projects/catalog",
+          "projects/billing",
+        ]);
+        mocks.batchGetOrFetchProjects.mockReturnValue(
+          new Promise<void>((resolve) => {
+            answer = resolve;
+          })
+        );
+      });
+      const { container, unmount } = await render();
+      await openEditor(container);
+      selectCapability(container, MCPSetting_Capability.READ_WRITE);
+      clickText(container, "settings.mcp.policy.save");
+      await flush();
+      await flush();
+
+      expect(container).not.toHaveTextContent("Catalog");
+      expect(projectsLine(container)).not.toHaveTextContent("some(1)");
+      expect(container.querySelector('[role="status"]')).toHaveTextContent(
+        "common.loading"
+      );
+      await act(async () => answer());
+      await flush();
+      expect(projectTags(container)).toEqual(["Catalog", "Billing"]);
+      expect(container.querySelector('[role="status"]')).toBeNull();
       unmount();
     });
 

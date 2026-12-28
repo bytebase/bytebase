@@ -155,6 +155,8 @@ export function MCPAccessPolicySection() {
   );
 
   useEffect(() => {
+    // The list before this one is no longer the policy.
+    setViewProjects(undefined);
     if (!selectedProjects) return;
     let cancelled = false;
     void (async () => {

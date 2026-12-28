@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { EllipsisText } from "@/components/ui/ellipsis-text";
@@ -53,8 +53,14 @@ export function MCPProjectTags({
   const defaultLast = projects.toSorted(
     (a, b) => Number(a.name === defaultName) - Number(b.name === defaultName)
   );
+  const rowRef = useRef<HTMLDivElement>(null);
+  // The button goes with its tag, so the focus moves on before it does.
+  const focusNext = (tag: Element | null) => {
+    const neighbor = tag?.nextElementSibling ?? tag?.previousElementSibling;
+    (neighbor ?? rowRef.current)?.querySelector("button")?.focus();
+  };
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div ref={rowRef} className="flex flex-wrap items-center gap-1.5">
       {picker}
       {projects.length > 0 && (
         <ul role="list" aria-label={t("common.projects")} className="contents">
@@ -91,7 +97,10 @@ export function MCPProjectTags({
                     aria-label={t("settings.mcp.policy.projects.remove", {
                       project: text,
                     })}
-                    onClick={() => onRemove(name)}
+                    onClick={(event) => {
+                      focusNext(event.currentTarget.closest("li"));
+                      onRemove(name);
+                    }}
                   />
                 )}
               </li>

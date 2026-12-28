@@ -35,7 +35,8 @@ export function MCPProjectScopeView({ allProjects, projects }: Props) {
     if (projects?.length === 0) {
       return t("settings.mcp.policy.projects.none-left");
     }
-    return projects && <TwoLines projects={projects} />;
+    if (!projects) return <span role="status">{t("common.loading")}</span>;
+    return <TwoLines projects={projects} />;
   };
 
   return (
@@ -63,9 +64,17 @@ function TwoLines({
 
   useLayoutEffect(() => {
     const lines = linesRef.current;
-    if (!lines || all) return;
-    const measure = () =>
-      setOverflows(lines.scrollHeight > lines.clientHeight + 1);
+    if (!lines) return;
+    const measure = () => {
+      const clips = !all && lines.scrollHeight > lines.clientHeight + 1;
+      if (!all) setOverflows(clips);
+      // A shortened title takes the focus, and no one would see it down there.
+      const { bottom } = lines.getBoundingClientRect();
+      for (const tag of lines.querySelectorAll("li")) {
+        const unseen = clips && tag.getBoundingClientRect().top >= bottom;
+        tag.toggleAttribute("inert", unseen);
+      }
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(lines);

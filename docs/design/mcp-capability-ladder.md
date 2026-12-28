@@ -509,8 +509,8 @@ Peter Zhu dropped that clause: the line is about who the session acts as, and pe
 docs material (Out of scope). The engine axis is in the docs alone since the summary
 sentence went (D1): they carry the data read row's sub-item: how deeply a statement can be checked varies by engine, and
 on some engines no query runs at all. The cost, accepted with the choice: on a workspace whose only
-engine refuses every statement under Read-only, both surfaces show "Read database schemas and
-data ✓" with no qualifier beside it. Schema reads still work there; queries do not. Under Read-write the same
+engine refuses every statement under Read-only, both surfaces show "Run read-only queries ✓" with
+no qualifier beside it. Under Read-write the same
 holds for "Run DML and DDL statements ✓": where an engine's query validator refuses writes in every
 mode, a write runs only as a rollout, and neither surface says so beside the row.
 

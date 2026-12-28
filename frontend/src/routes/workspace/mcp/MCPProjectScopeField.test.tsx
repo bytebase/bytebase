@@ -234,6 +234,32 @@ describe("MCPProjectScopeField", () => {
     ]);
   });
 
+  test("removing a tag moves the focus to a neighbor, or to the add button", async () => {
+    let projects = ["projects/catalog", "projects/billing"];
+    const onChange = (next: { projects: string[] }) => {
+      projects = next.projects;
+    };
+    const remove = async (title: string) => {
+      const button = container.querySelector<HTMLElement>(
+        `[aria-label="settings.mcp.policy.projects.remove(${title})"]`
+      );
+      await act(async () => {
+        button?.focus();
+        button?.click();
+      });
+      await renderField({ allProjects: false, projects, onChange });
+      return document.activeElement;
+    };
+    await renderField({ allProjects: false, projects, onChange });
+    expect(await remove("Billing")).toHaveAttribute(
+      "aria-label",
+      "settings.mcp.policy.projects.remove(Catalog)"
+    );
+    expect(await remove("Catalog")).toHaveTextContent(
+      "settings.mcp.policy.projects.add"
+    );
+  });
+
   test("two projects with one title also show their IDs", async () => {
     mocks.getProjectByName.mockImplementation((name: string) => ({
       name,
