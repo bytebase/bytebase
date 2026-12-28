@@ -38,6 +38,7 @@ import type { Issue } from "@/types/proto-es/v1/issue_service_pb";
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import {
   type AccessGrantDisplayStatus,
+  getAccessGrantDisplayStatus,
   getDefaultPagination,
   hasProjectPermissionV2,
 } from "@/utils";
@@ -385,7 +386,18 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
     fetchList,
     enabled: canList && hasJITFeature,
   });
-  const refreshRef = useLatestRef(paged.refresh);
+  const refreshRef = useLatestRef((updated: AccessGrant) => {
+    const statuses = getValuesFromScopes(searchParams, "status");
+    const matches =
+      !statuses.length ||
+      statuses.includes(getAccessGrantDisplayStatus(updated));
+    return paged.refresh({
+      reconcile: (rows) =>
+        matches
+          ? rows.map((row) => (row.name === updated.name ? updated : row))
+          : rows.filter((row) => row.name !== updated.name),
+    });
+  });
 
   useEffect(() => {
     const pendingWithMissingIssue = paged.dataList.filter(
@@ -435,10 +447,7 @@ export function ProjectAccessGrantsPage({ projectId }: { projectId: string }) {
         title:
           type === "activate" ? t("common.activated") : t("common.revoked"),
       });
-      void refreshRef.current({
-        reconcile: (rows) =>
-          rows.map((row) => (row.name === updated.name ? updated : row)),
-      });
+      void refreshRef.current(updated);
     },
     [activateAccessGrant, revokeAccessGrant, t, refreshRef]
   );

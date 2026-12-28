@@ -195,6 +195,35 @@ describe("ProjectAccessGrantsPage refresh", () => {
     expect(revokeAccessGrant).toHaveBeenCalledTimes(1);
   });
 
+  test("a confirmed revoke leaves the active filter even if the refresh fails", async () => {
+    const grant = create(AccessGrantSchema, {
+      name: "projects/p1/accessGrants/1",
+      creator: "users/alice@example.com",
+      status: AccessGrant_Status.ACTIVE,
+      query: "SELECT id FROM orders",
+    });
+    const listAccessGrants = vi.fn()
+      .mockResolvedValueOnce({ accessGrants: [grant], nextPageToken: "" })
+      .mockResolvedValueOnce({ accessGrants: [grant], nextPageToken: "" })
+      .mockRejectedValueOnce(new Error("offline"));
+    const revokeAccessGrant = vi.fn(async () => ({ ...grant, status: AccessGrant_Status.REVOKED }));
+    useAppStore.setState({ listAccessGrants, revokeAccessGrant });
+    render(<ProjectAccessGrantsPage projectId="p1" />);
+    await screen.findByRole("table");
+    fireEvent.change(screen.getByPlaceholderText("issue.advanced-search.filter"), { target: { value: "status:" } });
+    fireEvent.click(screen.getByText("common.active"));
+    await waitFor(() => expect(listAccessGrants).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: "common.more" }));
+    const name = "sql-editor.revoke-access";
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+    const popup = await screen.findByRole("dialog", { name });
+    fireEvent.click(within(popup).getByRole("button", { name }));
+    await waitFor(() => expect(listAccessGrants).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("list.load-failed")).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(revokeAccessGrant).toHaveBeenCalledTimes(1);
+  });
+
   test("preserves resized columns across a server-side sort", async () => {
     const grant = create(AccessGrantSchema, {
       name: "projects/p1/accessGrants/1",

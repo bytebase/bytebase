@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useTimeReading } from "@/hooks/useTimeReading";
+import { pushNotification } from "@/lib/toast";
 import {
   type AccessGrantDisplayStatus,
   accessGrantExpirationReading,
@@ -74,16 +75,22 @@ export function AccessGrantActions({
     try {
       await (action === "activate" ? onActivate() : onRevoke());
     } catch (error) {
-      if (
-        error instanceof ConnectError &&
-        [
-          Code.InvalidArgument,
-          Code.FailedPrecondition,
-          Code.PermissionDenied,
-          Code.Unauthenticated,
-        ].includes(error.code)
-      ) {
-        throw error;
+      if (error instanceof ConnectError) {
+        switch (error.code) {
+          case Code.InvalidArgument:
+          case Code.FailedPrecondition:
+            pushNotification({
+              module: "bytebase",
+              style: "CRITICAL",
+              title: t("common.failed"),
+              description: error.rawMessage,
+            });
+            throw error;
+          case Code.NotFound:
+          case Code.PermissionDenied:
+          case Code.Unauthenticated:
+            throw error;
+        }
       }
       setUnconfirmed(true);
       return "keep-open" as const;
