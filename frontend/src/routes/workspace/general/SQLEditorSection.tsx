@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { DurationSchema, FieldMaskSchema } from "@bufbuild/protobuf/wkt";
 import { isEqual } from "lodash-es";
+import { ChevronRight } from "lucide-react";
 import {
   forwardRef,
   useCallback,
@@ -18,23 +19,20 @@ import {
   getAvailableEditorThemes,
 } from "@/components/monaco/editorThemes";
 import { PermissionGuard } from "@/components/PermissionGuard";
+import { Button } from "@/components/ui/button";
 import { FormField, FormFieldGroup, FormSection } from "@/components/ui/form";
 import { NumberInput } from "@/components/ui/number-input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { SwitchField, SwitchList } from "@/components/ui/switch-field";
 import {
   usePlanFeature,
   useServerState,
   useWorkspaceResourceName,
 } from "@/hooks/useAppState";
+import { cn } from "@/lib/utils";
 import {
   deriveThemeFromAnchors,
+  isDarkTheme,
   type ThemeAnchors,
   themeToAnchors,
 } from "@/modules/sql-editor/components/theme/derive";
@@ -59,6 +57,7 @@ import { SQLEditorThemeSettingSchema } from "@/types/proto-es/v1/setting_service
 import { PlanFeature } from "@/types/proto-es/v1/subscription_service_pb";
 import { hasWorkspacePermissionV2, hexToColor } from "@/utils";
 import { ThemeAnchorEditor } from "./sql-editor-theme/ThemeAnchorEditor";
+import { ThemeCard } from "./sql-editor-theme/ThemeCard";
 import { ThemePreview } from "./sql-editor-theme/ThemePreview";
 import type { SectionHandle } from "./useSettingSection";
 
@@ -204,6 +203,8 @@ export const SQLEditorSection = forwardRef<
     () => getInitialTheme().customDraft
   );
 
+  const [showThemeDetails, setShowThemeDetails] = useState(false);
+
   // Re-sync theme state when the profile loads/changes.
   const prevInitialThemeRef = useRef(getInitialTheme());
   useEffect(() => {
@@ -222,8 +223,15 @@ export const SQLEditorSection = forwardRef<
     ? customDraft
     : (PRESET_BY_ID[selectedThemeId] ?? PRESET_BY_ID.light);
 
+  // A custom theme can pair a dark background with a light syntax theme.
+  const syntaxOf = (theme: SQLEditorTheme) =>
+    editorThemes.find((option) => option.id === theme.monacoBase)?.type ??
+    (isDarkTheme(theme) ? "dark" : "light");
+
   const handleSelectTheme = (value: string) => {
     if (value === CUSTOM_THEME_OPTION) {
+      // A new custom theme looks like the theme it copies, so show its colors.
+      setShowThemeDetails(true);
       if (customDraft) {
         setSelectedThemeId(customDraft.id);
         return;
@@ -246,6 +254,7 @@ export const SQLEditorSection = forwardRef<
       setSelectedThemeId(draft.id);
       return;
     }
+    if (isCustomSelected) setShowThemeDetails(false);
     setSelectedThemeId(value);
   };
 
@@ -314,6 +323,7 @@ export const SQLEditorSection = forwardRef<
     const initTheme = getInitialTheme();
     setSelectedThemeId(initTheme.selectedThemeId);
     setCustomDraft(initTheme.customDraft);
+    setShowThemeDetails(false);
   }, [getInitialState, getInitialTheme]);
 
   const update = useCallback(async () => {
@@ -616,51 +626,76 @@ export const SQLEditorSection = forwardRef<
               "settings.general.workspace.sql-editor-theme.description"
             )}
           >
-            <Select
+            <RadioGroup
+              aria-label={t("settings.general.workspace.sql-editor-theme.self")}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4"
               disabled={!canSetWorkspaceProfile}
-              value={isCustomSelected ? CUSTOM_THEME_OPTION : selectedThemeId}
-              onValueChange={(value) => {
-                if (value) handleSelectTheme(value);
-              }}
+              value={isCustomSelected ? CUSTOM_THEME_OPTION : previewTheme.id}
+              onValueChange={(value) => handleSelectTheme(value as string)}
             >
-              <SelectTrigger
-                aria-label={t(
-                  "settings.general.workspace.sql-editor-theme.self"
-                )}
-                className="w-full sm:w-80"
-              >
-                <SelectValue>
-                  {isCustomSelected
-                    ? t("settings.general.workspace.sql-editor-theme.custom")
-                    : PRESET_BY_ID[selectedThemeId]?.name}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {PRESETS.map((preset) => (
-                  <SelectItem key={preset.id} value={preset.id}>
-                    {preset.name}
-                  </SelectItem>
-                ))}
-                <SelectItem value={CUSTOM_THEME_OPTION}>
-                  {t("settings.general.workspace.sql-editor-theme.custom")}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-
-            {isCustomSelected && customDraft && (
-              <ThemeAnchorEditor
-                value={themeToAnchors(customDraft)}
-                editorTheme={customDraft.monacoBase}
-                editorThemes={editorThemes}
-                disabled={!canSetWorkspaceProfile}
-                onChange={handleAnchorsChange}
-                onEditorThemeChange={handleEditorThemeChange}
+              {PRESETS.map((preset) => (
+                <ThemeCard
+                  key={preset.id}
+                  value={preset.id}
+                  title={preset.name}
+                  theme={preset}
+                  syntax={syntaxOf(preset)}
+                />
+              ))}
+              <ThemeCard
+                value={CUSTOM_THEME_OPTION}
+                title={t("settings.general.workspace.sql-editor-theme.custom")}
+                theme={customDraft ?? previewTheme}
+                syntax={syntaxOf(customDraft ?? previewTheme)}
               />
-            )}
+            </RadioGroup>
 
-            <FormField title={t("common.preview")}>
-              <ThemePreview theme={previewTheme} />
-            </FormField>
+            <Button
+              type="button"
+              appearance="outline"
+              size="sm"
+              className="self-start"
+              aria-expanded={showThemeDetails}
+              aria-controls={
+                showThemeDetails ? "sql-editor-theme-details" : undefined
+              }
+              onClick={() => setShowThemeDetails((shown) => !shown)}
+            >
+              <ChevronRight
+                className={cn(
+                  "size-4 transition-transform",
+                  showThemeDetails && "rotate-90"
+                )}
+              />
+              {isCustomSelected
+                ? t(
+                    "settings.general.workspace.sql-editor-theme.colors-and-preview"
+                  )
+                : t("common.preview")}
+            </Button>
+
+            {showThemeDetails && (
+              <div
+                id="sql-editor-theme-details"
+                className="flex flex-col gap-6 xl:flex-row xl:items-start"
+              >
+                {isCustomSelected && (
+                  <div className="shrink-0">
+                    <ThemeAnchorEditor
+                      value={themeToAnchors(customDraft)}
+                      editorTheme={customDraft.monacoBase}
+                      editorThemes={editorThemes}
+                      disabled={!canSetWorkspaceProfile}
+                      onChange={handleAnchorsChange}
+                      onEditorThemeChange={handleEditorThemeChange}
+                    />
+                  </div>
+                )}
+                <div className="min-w-0 max-w-xl flex-1">
+                  <ThemePreview theme={previewTheme} />
+                </div>
+              </div>
+            )}
           </FormField>
         </PermissionGuard>
       </FormFieldGroup>

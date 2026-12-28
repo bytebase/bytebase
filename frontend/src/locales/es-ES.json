@@ -4274,6 +4274,7 @@
             "text": "Texto",
             "text-tip": "Texto principal, controles y fondo de los botones principales."
           },
+          "colors-and-preview": "Colores y vista previa",
           "custom": "Personalizado",
           "description": "Elija un tema integrado o defina uno personalizado para el Editor SQL del espacio de trabajo.",
           "editor-theme": "Sintaxis del editor",
