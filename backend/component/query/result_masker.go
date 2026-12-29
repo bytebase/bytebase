@@ -15,12 +15,10 @@ import (
 	metadatapb "github.com/bytebase/omni/metadata"
 
 	"github.com/bytebase/bytebase/backend/common"
-	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
-	"github.com/bytebase/bytebase/backend/plugin/db"
 	"github.com/bytebase/bytebase/backend/plugin/parser"
 	"github.com/bytebase/bytebase/backend/store"
 	"github.com/bytebase/bytebase/backend/utils"
@@ -165,9 +163,6 @@ func (m *queryMasker) invalidateSchemas(synced map[string]bool) {
 }
 
 func (m *queryMasker) preloadColumns(ctx context.Context, instance *store.InstanceMessage, cols omnianalysis.ColumnSet, user *store.UserMessage) error {
-	if instance == nil || len(cols) == 0 {
-		return nil
-	}
 	dbNames := make([]string, 0, len(cols))
 	for col := range cols {
 		dbNames = append(dbNames, col.Database)
@@ -176,9 +171,6 @@ func (m *queryMasker) preloadColumns(ctx context.Context, instance *store.Instan
 }
 
 func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis.ResolvedSpan, instance *store.InstanceMessage, user *store.UserMessage) (string, error) {
-	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
-		return "", nil
-	}
 	allCols := make(omnianalysis.ColumnSet)
 	for _, span := range spans {
 		if span != nil {
@@ -194,7 +186,7 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 		}
 		var names []string
 		for col := range span.PredicateColumns {
-			mk, _, err := m.columnMasker(instance, col)
+			mk, _, err := m.columnMasker(col)
 			if err != nil {
 				return "", connect.NewError(connect.CodeInternal, err.Error())
 			}
@@ -210,25 +202,8 @@ func (m *queryMasker) checkPredicates(ctx context.Context, spans []*omnianalysis
 	return "", nil
 }
 
-// check refuses spans whose conditions read masked columns or fields, and plans
-// the masking of document results when documents is set.
-func (m *queryMasker) check(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string, columns, documents bool) (*documentMaskingPlan, string, error) {
-	if columns {
-		if refusal, err := m.checkPredicates(ctx, spans, instance, user); err != nil || refusal != "" {
-			return nil, refusal, err
-		}
-	}
-	if !documents {
-		return nil, "", nil
-	}
-	return prepareDocumentMasking(ctx, m, instance.Metadata.GetEngine(), database, user, driver, spans, container)
-}
-
 // MaskResults masks query results in-place based on dynamic masking policies.
 func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, instance *store.InstanceMessage, user *store.UserMessage) error {
-	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
-		return nil
-	}
 	// A result set beyond the resolved spans, such as a procedure's second one,
 	// has no lineage to mask by.
 	for _, result := range results[min(len(spans), len(results)):] {
@@ -250,10 +225,11 @@ func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.Res
 			}
 		}
 		// Reject before error handling or masking: partial rows with unresolved lineage cannot be safely masked.
-		if maskingBlockedByUnresolvedColumns(span, instance) {
-			return errors.Errorf("masking cannot be applied: %v, so the query was not returned", span.UnresolvedColumnsError)
+		if err := unresolvedColumnsError(span); err != nil {
+			return err
 		}
-		if result.Error != "" || columnsMisalignedWithSpan(span, result) {
+		misaligned := columnsMisaligned(span, len(result.ColumnNames), len(result.Rows) > 0)
+		if result.Error != "" || misaligned {
 			touches, err := m.spanTouchesMaskedColumns(ctx, instance, user, span)
 			if err != nil {
 				return err
@@ -268,8 +244,8 @@ func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.Res
 					continue
 				}
 			}
-			if touches && columnsMisalignedWithSpan(span, result) {
-				return errors.Errorf("masking cannot be applied: the query returned %d columns but Bytebase resolved %d from the synced schema, so the query was not returned", len(result.ColumnNames), len(span.Results))
+			if touches && misaligned {
+				return misalignedColumnsError(span, len(result.ColumnNames))
 			}
 		}
 		maskers, reasons, err := m.spanMaskers(ctx, instance, user, span)
@@ -294,7 +270,7 @@ func (m *queryMasker) spanTouchesMaskedColumns(ctx context.Context, instance *st
 		return false, err
 	}
 	for col := range cols {
-		mk, _, err := m.columnMasker(instance, col)
+		mk, _, err := m.columnMasker(col)
 		if err != nil || masker.MasksValues(mk) {
 			return masker.MasksValues(mk), err
 		}
@@ -311,7 +287,7 @@ func (m *queryMasker) spanMaskers(ctx context.Context, instance *store.InstanceM
 		var eff []masker.Masker
 		var firstReason *v1pb.MaskingReason
 		for col := range r.SourceColumns {
-			mk, reason, err := m.columnMasker(instance, col)
+			mk, reason, err := m.columnMasker(col)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -342,10 +318,7 @@ func (m *queryMasker) spanMaskers(ctx context.Context, instance *store.InstanceM
 	return maskers, reasons, nil
 }
 
-func (m *queryMasker) columnMasker(instance *store.InstanceMessage, col omnianalysis.ColumnResource) (masker.Masker, *v1pb.MaskingReason, error) {
-	if instance == nil || !engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking) {
-		return masker.NewNoneMasker(), nil, nil
-	}
+func (m *queryMasker) columnMasker(col omnianalysis.ColumnResource) (masker.Masker, *v1pb.MaskingReason, error) {
 	scope := m.dbs[col.Database]
 	if scope == nil || scope.db == nil {
 		return masker.NewNoneMasker(), nil, nil
@@ -387,13 +360,22 @@ func returnsPlan(engine storepb.Engine, queryType omnianalysis.QueryType, explai
 	return queryType == omnianalysis.Explain || explainAnalyze && engine != storepb.Engine_MSSQL
 }
 
-// maskingBlockedByUnresolvedColumns keeps the re-sync trigger and masking refusal aligned.
-func maskingBlockedByUnresolvedColumns(span *omnianalysis.ResolvedSpan, instance *store.InstanceMessage) bool {
-	return span != nil && span.UnresolvedColumnsError != nil && instance != nil && engines.Supports(instance.Metadata.GetEngine(), engines.ColumnMasking)
+// unresolvedColumnsError refuses the result of a span whose columns the synced
+// schema does not resolve, or returns nil.
+func unresolvedColumnsError(span *omnianalysis.ResolvedSpan) error {
+	if span.UnresolvedColumnsError == nil {
+		return nil
+	}
+	return errors.Errorf("masking cannot be applied: %v, so the query was not returned", span.UnresolvedColumnsError)
 }
 
-// columnsMisalignedWithSpan includes DML, whose RETURNING or OUTPUT columns are
-// masked by position like a query's.
-func columnsMisalignedWithSpan(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult) bool {
-	return span.Type != omnianalysis.DDL && len(result.Rows) > 0 && len(result.ColumnNames) != len(span.Results)
+// columnsMisaligned reports whether a result's number of columns is not its
+// span's. It includes DML, whose RETURNING or OUTPUT columns are masked by
+// position like a query's.
+func columnsMisaligned(span *omnianalysis.ResolvedSpan, columns int, hasRows bool) bool {
+	return span.Type != omnianalysis.DDL && hasRows && columns != len(span.Results)
+}
+
+func misalignedColumnsError(span *omnianalysis.ResolvedSpan, columns int) error {
+	return errors.Errorf("masking cannot be applied: the query returned %d columns but Bytebase resolved %d from the synced schema, so the query was not returned", columns, len(span.Results))
 }

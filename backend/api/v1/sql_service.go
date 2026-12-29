@@ -400,7 +400,7 @@ func (s *SQLService) Query(ctx context.Context, req *v1pb.QueryRequest) (*v1pb.Q
 		return nil, err
 	}
 
-	dataSource, err := checkAndGetDataSourceQueriable(ctx, s.store, s.licenseService, database, resolvedDataSourceID)
+	dataSource, err := checkAndGetDataSourceQueriable(ctx, s.store, s.licenseService, instance, database, resolvedDataSourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -510,7 +510,7 @@ func getEffectiveQueryDataPolicy(
 	}
 	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
+		return nil, featureAccessError(err)
 	}
 	if entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		policy, err := stores.GetEffectiveQueryDataPolicy(ctx, common.GetWorkspaceIDFromContext(ctx), common.FormatProject(projectID))
@@ -650,7 +650,7 @@ func (s *SQLService) Export(ctx context.Context, req *v1pb.ExportRequest) (*v1pb
 		return nil, err
 	}
 
-	dataSource, err := checkAndGetDataSourceQueriable(ctx, s.store, s.licenseService, database, resolvedDataSourceID)
+	dataSource, err := checkAndGetDataSourceQueriable(ctx, s.store, s.licenseService, instance, database, resolvedDataSourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -669,11 +669,7 @@ func (s *SQLService) Export(ctx context.Context, req *v1pb.ExportRequest) (*v1pb
 	// The JIT grant satisfies bb.sql.export only on its target databases, so
 	// span-level ACL still runs for every other database.
 	optionalAccessCheck := s.accessCheckWithGrant(accessGrant, true /* export */)
-	skipMasking := false
-	if accessGrant != nil {
-		skipMasking = accessGrant.Payload.Unmask
-	}
-	exportResponse, duration, exportErr := s.doExport(ctx, request, user, instance, database, optionalAccessCheck, dataSource, skipMasking, sharePointTarget, exportTime)
+	exportResponse, duration, exportErr := s.doExport(ctx, request, user, instance, database, optionalAccessCheck, dataSource, accessGrant != nil && accessGrant.Payload.Unmask, sharePointTarget, exportTime)
 
 	s.createQueryHistory(instance, database, store.QueryHistoryTypeExport, statement, user.Email, duration, exportErr)
 
@@ -806,7 +802,7 @@ func (s *SQLService) doExport(
 		sink = zipSink
 	}
 
-	duration, queryErr := s.queryEnv().StreamExport(ctx, user, instance, database, driver, statements, request.Statement, queryContext, optionalAccessCheck, len(statements) > 1, sink)
+	duration, queryErr := s.queryEnv().StreamExport(ctx, user, instance, database, driver, statements, request.Statement, queryContext, optionalAccessCheck, sink)
 	// Release the database session and snapshot before uploading to SharePoint.
 	closeDriver()
 	if queryErr != nil {
@@ -1848,6 +1844,7 @@ func checkAndGetDataSourceQueriable(
 	ctx context.Context,
 	storeInstance *store.Store,
 	licenseService *enterprise.LicenseService,
+	instance *store.InstanceMessage,
 	database *store.DatabaseMessage,
 	dataSourceID string,
 ) (*storepb.DataSource, error) {
@@ -1855,24 +1852,12 @@ func checkAndGetDataSourceQueriable(
 		return nil, connect.NewError(connect.CodeInvalidArgument, "data source id is required")
 	}
 
-	instance, err := storeInstance.GetInstance(ctx, &store.FindInstanceMessage{Workspace: common.GetWorkspaceIDFromContext(ctx), ResourceID: &database.InstanceID})
-	if err != nil {
-		return nil, connect.Errorf(connect.CodeInternal, "failed to get instance %v with error: %v", database.InstanceID, err.Error())
-	}
-	if instance == nil {
-		return nil, connect.Errorf(connect.CodeNotFound, "instance %q not found", database.InstanceID)
-	}
-	dataSource := func() *storepb.DataSource {
-		for _, ds := range instance.Metadata.GetDataSources() {
-			if ds.GetId() == dataSourceID {
-				return ds
-			}
-		}
-		return nil
-	}()
-	if dataSource == nil {
+	dataSources := instance.Metadata.GetDataSources()
+	i := slices.IndexFunc(dataSources, func(ds *storepb.DataSource) bool { return ds.GetId() == dataSourceID })
+	if i < 0 {
 		return nil, connect.Errorf(connect.CodeNotFound, "data source %q not found", dataSourceID)
 	}
+	dataSource := dataSources[i]
 
 	if dataSource.GetType() != storepb.DataSourceType_ADMIN {
 		if err := licenseService.IsFeatureEnabled(ctx, common.GetWorkspaceIDFromContext(ctx), v1pb.PlanFeature_FEATURE_INSTANCE_READ_ONLY_CONNECTION); err != nil {
@@ -1883,7 +1868,7 @@ func checkAndGetDataSourceQueriable(
 
 	entitlements, err := licenseService.FeaturePolicy(ctx, common.GetWorkspaceIDFromContext(ctx))
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
+		return nil, featureAccessError(err)
 	}
 	if !entitlements.HasFeature(v1pb.PlanFeature_FEATURE_QUERY_POLICY) {
 		return dataSource, nil

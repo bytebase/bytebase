@@ -21,7 +21,6 @@ import (
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/export"
 	"github.com/bytebase/bytebase/backend/component/query"
-	"github.com/bytebase/bytebase/backend/enterprise"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/plugin/sharepoint"
@@ -129,7 +128,7 @@ func (s *SQLService) prepareExportDestination(ctx context.Context, request *v1pb
 	if in.destination == v1pb.ExportDestination_SHAREPOINT {
 		policy, err := s.licenseService.FeaturePolicy(ctx, workspaceID)
 		if err != nil {
-			return nil, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
+			return nil, featureAccessError(err)
 		}
 		in.sharePointFeatureEnabled = policy.HasFeature(v1pb.PlanFeature_FEATURE_SHAREPOINT_EXPORT)
 		project, err := s.store.GetProject(ctx, &store.FindProjectMessage{Workspace: workspaceID, ResourceID: &database.ProjectID})

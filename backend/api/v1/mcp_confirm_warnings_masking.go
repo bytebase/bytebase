@@ -67,10 +67,11 @@ type unmasking struct {
 // inputs go from before to after. The new catalog and classification are nil
 // when the change keeps each database's own.
 func (b *mcpFormBuilder) countUnmasked(ctx context.Context, before, after maskingInputs, moves []databaseMove, catalog *storepb.DatabaseConfig, classificationID *string) (unmasking, error) {
-	if len(moves) == 0 {
+	workspaceID := common.GetWorkspaceIDFromContext(ctx)
+	licensed := b.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_MASKING) == nil
+	if len(moves) == 0 || !licensed {
 		return unmasking{}, nil
 	}
-	workspaceID := common.GetWorkspaceIDFromContext(ctx)
 	var instanceIDs, projectIDs []string
 	for _, move := range moves {
 		instanceIDs = append(instanceIDs, move.before.InstanceID)
@@ -83,8 +84,7 @@ func (b *mcpFormBuilder) countUnmasked(ctx context.Context, before, after maskin
 	masks := map[string]bool{}
 	for _, instance := range instances {
 		engine := instance.Metadata.GetEngine()
-		masks[instance.ResourceID] = (engines.Supports(engine, engines.ColumnMasking) || engines.Supports(engine, engines.DocumentMasking)) &&
-			b.licenseService.IsFeatureEnabled(ctx, workspaceID, v1pb.PlanFeature_FEATURE_DATA_MASKING) == nil
+		masks[instance.ResourceID] = engines.Supports(engine, engines.ColumnMasking) || engines.Supports(engine, engines.DocumentMasking)
 	}
 	moves = slices.DeleteFunc(slices.Clone(moves), func(move databaseMove) bool { return !masks[move.before.InstanceID] })
 	if len(moves) > maxCountedSchemas {

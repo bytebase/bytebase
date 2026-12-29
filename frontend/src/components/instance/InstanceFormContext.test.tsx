@@ -1092,7 +1092,7 @@ describe("InstanceFormProvider", () => {
   });
 
   // Regression test for BYT-9696: setting missingFeature (e.g. saving a
-  // read-only connection on an unlicensed instance) must surface the
+  // read-only connection without a license for it) must surface the
   // FeatureModal paywall instead of failing silently.
   test("renders the FeatureModal when missingFeature is set", async () => {
     const instance = create(InstanceSchema, {

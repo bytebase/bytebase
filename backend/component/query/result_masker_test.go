@@ -55,45 +55,18 @@ func newTestQueryMaskerIn(engine storepb.Engine, database, schema, table, env st
 	}
 }
 
-func TestMaskingBlockedByUnresolvedColumns(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		span     *omnianalysis.ResolvedSpan
-		instance *store.InstanceMessage
-		want     bool
-	}{
-		{unresolvedSpan(), instanceOn(storepb.Engine_POSTGRES), true},
-		{unresolvedSpan(), instanceOn(storepb.Engine_COCKROACHDB), false},
-		{&omnianalysis.ResolvedSpan{Type: omnianalysis.Select}, instanceOn(storepb.Engine_POSTGRES), false},
-		{nil, instanceOn(storepb.Engine_POSTGRES), false},
-		{unresolvedSpan(), nil, false},
-	} {
-		require.Equal(t, tc.want, maskingBlockedByUnresolvedColumns(tc.span, tc.instance))
-	}
-	for _, engine := range []storepb.Engine{storepb.Engine_MYSQL, storepb.Engine_ORACLE, storepb.Engine_MSSQL, storepb.Engine_REDSHIFT} {
-		require.True(t, maskingBlockedByUnresolvedColumns(unresolvedSpan(), instanceOn(engine)), engine)
-	}
-}
-
-func TestColumnsMisalignedWithSpan(t *testing.T) {
+func TestColumnsMisaligned(t *testing.T) {
 	t.Parallel()
 	spanOf := func(n int) *omnianalysis.ResolvedSpan {
 		return &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, Results: make([]omnianalysis.QuerySpanResult, n)}
 	}
-	resOf := func(cols, rows int) *v1pb.QueryResult {
-		r := &v1pb.QueryResult{ColumnNames: make([]string, cols)}
-		for range rows {
-			r.Rows = append(r.Rows, &v1pb.QueryRow{Values: make([]*v1pb.RowValue, cols)})
-		}
-		return r
-	}
-	require.False(t, columnsMisalignedWithSpan(spanOf(3), resOf(3, 2)))
-	require.True(t, columnsMisalignedWithSpan(spanOf(4), resOf(5, 2)))
-	require.True(t, columnsMisalignedWithSpan(spanOf(3), resOf(2, 2)))
-	require.False(t, columnsMisalignedWithSpan(spanOf(3), resOf(0, 0)))
-	require.True(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, resOf(1, 1)))
-	require.False(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, resOf(1, 0)))
-	require.False(t, columnsMisalignedWithSpan(&omnianalysis.ResolvedSpan{Type: omnianalysis.DDL}, resOf(1, 1)))
+	require.False(t, columnsMisaligned(spanOf(3), 3, true))
+	require.True(t, columnsMisaligned(spanOf(4), 5, true))
+	require.True(t, columnsMisaligned(spanOf(3), 2, true))
+	require.False(t, columnsMisaligned(spanOf(3), 0, false))
+	require.True(t, columnsMisaligned(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, 1, true))
+	require.False(t, columnsMisaligned(&omnianalysis.ResolvedSpan{Type: omnianalysis.DML}, 1, false))
+	require.False(t, columnsMisaligned(&omnianalysis.ResolvedSpan{Type: omnianalysis.DDL}, 1, true))
 }
 
 func TestReturnsPlan(t *testing.T) {
@@ -171,7 +144,7 @@ func TestCheckPredicatesAndColumnOnlyClassification(t *testing.T) {
 	require.Empty(t, refusal)
 
 	prodQM := newTestQueryMasker("prod", policy, classSetting, cols)
-	mk, reason, err := prodQM.columnMasker(pg, secretCol)
+	mk, reason, err := prodQM.columnMasker(secretCol)
 	require.NoError(t, err)
 	require.True(t, masker.MasksValues(mk))
 	require.Equal(t, int32(3), reason.ClassificationLevel)
@@ -346,11 +319,10 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	qmErr.eval.querySaltErr = errors.New("salt failure")
 	require.ErrorContains(t, qmErr.MaskResults(ctx, []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, PredicateColumns: omnianalysis.ColumnSet{emailCol: true}}}, []*v1pb.QueryResult{{Error: "raw"}}, pg, nil), "salt failure")
 
-	// LookupFailure enforced on masking engine (including partial-row streaming errors), skipped on non-masking engine.
+	// LookupFailure is enforced, including on partial-row streaming errors.
 	badSpan := &omnianalysis.ResolvedSpan{Type: omnianalysis.Select, LookupError: errors.New("unknown table")}
 	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{}}, pg, nil), "unknown table")
 	require.ErrorContains(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{Error: "mid-stream fail", Rows: res.Rows}}, pg, nil), "unknown table")
-	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{badSpan}, []*v1pb.QueryResult{{}}, instanceOn(storepb.Engine_COCKROACHDB), nil))
 
 	// Zero-row error with LookupFailure redacts error details fail-closed.
 	notFoundSpan := &omnianalysis.ResolvedSpan{
@@ -364,15 +336,6 @@ func TestMaskResultsErrorRedactionAndFailClosed(t *testing.T) {
 	require.NoError(t, qm.MaskResults(ctx, []*omnianalysis.ResolvedSpan{notFoundSpan}, []*v1pb.QueryResult{resLookupErr}, pg, nil))
 	require.Equal(t, maskedQueryErrorMessage, resLookupErr.Error)
 	require.Nil(t, resLookupErr.DetailedError)
-
-	// Non-column-masking engines return early without preloading schemas from store.
-	unpreloaded := &omnianalysis.ResolvedSpan{
-		Type:    omnianalysis.Select,
-		Results: []omnianalysis.QuerySpanResult{{Name: "email", IsPlainField: true, SourceColumns: omnianalysis.ColumnSet{{Database: "other", Schema: "public", Table: "users", Column: "email"}: true}}},
-	}
-	for _, engine := range []storepb.Engine{storepb.Engine_COCKROACHDB, storepb.Engine_MONGODB} {
-		require.NoError(t, (&queryMasker{}).MaskResults(ctx, []*omnianalysis.ResolvedSpan{unpreloaded}, []*v1pb.QueryResult{{ColumnNames: []string{"email"}}}, instanceOn(engine), nil), engine)
-	}
 }
 
 func TestMaskResultsDMLAndExtraResultSets(t *testing.T) {
@@ -424,7 +387,7 @@ func TestColumnMaskerWithoutLoadedProject(t *testing.T) {
 	}}}
 	qm := newTestQueryMasker("prod", policy, nil, []*storepb.ColumnCatalog{{Name: "email", SemanticType: masker.EmailSemanticTypeID}})
 	qm.projects = map[string]*projectMaskScope{}
-	mk, reason, err := qm.columnMasker(instanceOn(storepb.Engine_POSTGRES), omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"})
+	mk, reason, err := qm.columnMasker(omnianalysis.ColumnResource{Database: "app", Schema: "public", Table: "users", Column: "email"})
 	require.NoError(t, err)
 	require.True(t, masker.MasksEveryValue(mk))
 	require.NotNil(t, reason)

@@ -40,11 +40,6 @@ func TestMaskingFeatures(t *testing.T) {
 		if document {
 			_, hasDocumentMasker := parser.Capability[omnianalysis.DocumentMasker](engine)
 			require.True(t, hasDocumentMasker, engine)
-		} else {
-			plan, refusal, err := prepareDocumentMasking(context.Background(), nil, engine, &store.DatabaseMessage{}, nil, nil, nil, "")
-			require.NoError(t, err)
-			require.Empty(t, refusal)
-			require.Nil(t, plan, engine)
 		}
 	}
 }
@@ -154,7 +149,14 @@ func TestCheckRebuildsDocumentPlanFromSyncedMetadata(t *testing.T) {
 	const doc = `{"_id":"1","email":"alice@example.com"}`
 
 	qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, usersWithEmail(""), rules, nil)
-	plan, refusal, err := qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({})`), "", false, true)
+	check := func(stmt string) (*documentMaskingPlan, string, error) {
+		r := (Env{}).newRequest(nil, mongo, dbMsg, nil, db.QueryContext{}, nil)
+		r.masker = qm
+		masking := &resultMasking{documents: true, lineage: lineage{spans: spansOf(stmt)}}
+		refusal, err := r.checkMasking(ctx, masking)
+		return masking.docPlan, refusal, err
+	}
+	plan, refusal, err := check(`db.users.find({})`)
 	require.NoError(t, err)
 	require.Empty(t, refusal)
 	stale := queryResultStrings(nil, doc)
@@ -167,14 +169,14 @@ func TestCheckRebuildsDocumentPlanFromSyncedMetadata(t *testing.T) {
 	require.NotContains(t, qm.dbs, "shop")
 	qm.dbs["shop"] = newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, usersWithEmail(masker.EmailSemanticTypeID), rules, nil).dbs["shop"]
 
-	plan, refusal, err = qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({})`), "", false, true)
+	plan, refusal, err = check(`db.users.find({})`)
 	require.NoError(t, err)
 	require.Empty(t, refusal)
 	synced := queryResultStrings(nil, doc)
 	require.NoError(t, plan.maskResults(synced))
 	require.Equal(t, `{"_id":"1","email":"******"}`, synced[0].Rows[0].Values[0].GetStringValue())
 
-	plan, refusal, err = qm.check(ctx, mongo, dbMsg, nil, nil, spansOf(`db.users.find({email: "alice@example.com"})`), "", false, true)
+	plan, refusal, err = check(`db.users.find({email: "alice@example.com"})`)
 	require.NoError(t, err)
 	require.Nil(t, plan)
 	require.Contains(t, refusal, "email")

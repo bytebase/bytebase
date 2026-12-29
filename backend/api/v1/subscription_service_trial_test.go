@@ -377,9 +377,9 @@ func TestCloudSeatsAfterBillingOnlyWrite(t *testing.T) {
 		sub, err := s.GetSubscription(ctx, &v1pb.GetSubscriptionRequest{})
 		require.NoError(t, err)
 		require.EqualValues(t, want, sub.Entitlements.MaximumSeatCount)
-		limit, err := s.licenseService.GetUserLimitUncached(ctx, workspace)
+		state, err := s.licenseService.GetVerifiedStateUncached(ctx, workspace)
 		require.NoError(t, err)
-		require.Equal(t, want, limit)
+		require.Equal(t, want, state.UserLimit)
 		requireSeatGuardLimit(ctx, t, s, want)
 	}
 	check(20)

@@ -127,15 +127,18 @@ func (f *untracedFixture) execution() execution {
 	}
 }
 
-func (f *untracedFixture) env() Env {
-	return Env{maskingLicensed: map[string]bool{"inst-1": !f.unlicensed}}
+func (f *untracedFixture) request(driver db.Driver) *request {
+	r := (Env{}).newRequest(nil, instanceOn(storepb.Engine_MSSQL), &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}, driver, db.QueryContext{SkipMasking: f.jit}, nil)
+	r.syncDBs = func(context.Context, map[string]bool) error { return nil }
+	r.maskerLoaded = true
+	if !f.unlicensed {
+		r.masker = f.masker()
+	}
+	return r
 }
 
 func (f *untracedFixture) run(ctx context.Context) ([]*v1pb.QueryResult, error) {
-	qm := f.masker()
-	results, _, err := f.env().executeStatements(ctx, nil, instanceOn(storepb.Engine_MSSQL),
-		&store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}, &f.driver,
-		make([]omnianalysis.QuerySpanStatement, len(f.accesses)), f.execution(), "script", db.QueryContext{SkipMasking: f.jit}, nil, false, &qm)
+	results, _, err := f.request(&f.driver).execute(ctx, f.execution(), "script")
 	return results, err
 }
 
@@ -172,23 +175,8 @@ func (f *untracedFixture) export(ctx context.Context, results ...*v1pb.QueryResu
 		return f.driver.err
 	}}
 	sink := &capturingSink{}
-	// As streamStatements does, with the fixture's masker.
-	qm := f.masker()
-	queryContext := db.QueryContext{SkipMasking: f.jit}
-	instance, database := instanceOn(storepb.Engine_MSSQL), &store.DatabaseMessage{InstanceID: "inst-1", DatabaseName: "app"}
-	masking, refusal, err := f.env().prepare(ctx, nil, instance, database, driver, make([]omnianalysis.QuerySpanStatement, len(f.accesses)), f.execution(), &queryContext, nil, false, &qm)
-	if err != nil {
-		return nil, err
-	}
-	if refusal != "" {
-		return nil, errors.New(refusal)
-	}
-	stream := &exportResultStream{
-		ctx: ctx, instance: instance, database: database, driver: driver, queryContext: queryContext,
-		lineage: masking.lineage, qm: qm, columnMasking: masking.columns, sink: sink, syncDBs: func(context.Context, map[string]bool) error { return nil },
-	}
-	err = driver.QueryStream(ctx, "script", queryContext, stream)
-	return sink, stream.resolveError(err)
+	_, err := f.request(driver).stream(ctx, f.execution(), "script", sink)
+	return sink, err
 }
 
 func exportedValues(statement *capturedStatement) []string {

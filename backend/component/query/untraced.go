@@ -146,11 +146,9 @@ func (m *queryMasker) masksUntraced(ctx context.Context, instance *store.Instanc
 // readsAnotherServer reports a statement that reads a table of another server,
 // whose masking policies are not this instance's.
 func readsAnotherServer(access StatementAccess) bool {
-	for _, tables := range []omnianalysis.ColumnSet{access.Tables, access.TablesBehindViews} {
-		for table := range tables {
-			if table.Server != "" {
-				return true
-			}
+	for table := range LinkReads(access.StatementAccess) {
+		if table.Server != "" {
+			return true
 		}
 	}
 	return false

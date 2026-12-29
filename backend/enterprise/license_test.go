@@ -481,7 +481,7 @@ func TestCloudFeatureChecksDoNotReadBilling(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Entitlements(ctx, workspace)
 	require.ErrorIs(t, err, ErrPolicyUnavailable)
-	_, err = s.GetUserLimitUncached(ctx, workspace)
+	_, err = s.GetVerifiedStateUncached(ctx, workspace)
 	require.ErrorIs(t, err, ErrPolicyUnavailable)
 	require.NoError(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_CUSTOM_ROLES))
 	require.NoError(t, s.IsFeatureEnabled(ctx, workspace, v1pb.PlanFeature_FEATURE_DATA_MASKING))
@@ -531,7 +531,7 @@ func TestVerifiedStateBeforeWorkspaceCreation(t *testing.T) {
 	require.ErrorIs(t, err, ErrPolicyUnavailable)
 }
 
-func TestGetUserLimitUncached(t *testing.T) {
+func TestGetVerifiedStateUncached(t *testing.T) {
 	ctx := context.Background()
 	_, s, _ := testcontainer.NewMetadataDB(t)
 
@@ -558,16 +558,16 @@ func TestGetUserLimitUncached(t *testing.T) {
 	licenseService.replicaCache.Store(&replicaCacheState{replicaCount: 1, loadedAt: time.Now()})
 
 	// No workspace: the Free plan limit applies.
-	limit, err := licenseService.GetUserLimitUncached(ctx, "")
+	state, err := licenseService.GetVerifiedStateUncached(ctx, "")
 	require.NoError(t, err)
-	require.Equal(t, 20, limit)
+	require.Equal(t, 20, state.UserLimit)
 
 	// Workspace without a license: the Free plan limit applies.
 	_, err = s.CreateWorkspace(ctx, &store.WorkspaceMessage{ResourceID: "ws-a"}, "admin@example.com")
 	require.NoError(t, err)
-	limit, err = licenseService.GetUserLimitUncached(ctx, "ws-a")
+	state, err = licenseService.GetVerifiedStateUncached(ctx, "ws-a")
 	require.NoError(t, err)
-	require.Equal(t, 20, limit)
+	require.Equal(t, 20, state.UserLimit)
 
 	storeLicense := func(t *testing.T, params *LicenseParams) {
 		t.Helper()
@@ -580,10 +580,7 @@ func TestGetUserLimitUncached(t *testing.T) {
 	storeLicense(t, &LicenseParams{
 		Plan: v1pb.PlanType_ENTERPRISE.String(), Seats: 100, WorkspaceID: "ws-a",
 	})
-	limit, err = licenseService.GetUserLimitUncached(ctx, "ws-a")
-	require.NoError(t, err)
-	require.Equal(t, 100, limit)
-	state, err := licenseService.GetVerifiedStateUncached(ctx, "ws-a")
+	state, err = licenseService.GetVerifiedStateUncached(ctx, "ws-a")
 	require.NoError(t, err)
 	require.Nil(t, state.ExpiresAt)
 	require.Equal(t, 100, state.UserLimit)
@@ -593,9 +590,9 @@ func TestGetUserLimitUncached(t *testing.T) {
 	storeLicense(t, &LicenseParams{
 		Plan: v1pb.PlanType_ENTERPRISE.String(), Seats: 0, WorkspaceID: "ws-a",
 	})
-	limit, err = licenseService.GetUserLimitUncached(ctx, "ws-a")
+	state, err = licenseService.GetVerifiedStateUncached(ctx, "ws-a")
 	require.NoError(t, err)
-	require.Equal(t, math.MaxInt, limit)
+	require.Equal(t, math.MaxInt, state.UserLimit)
 
 	// Expired Enterprise license: falls back to the Free plan limit.
 	expiresAt := time.Now().Add(-time.Hour)
@@ -603,9 +600,6 @@ func TestGetUserLimitUncached(t *testing.T) {
 		Plan: v1pb.PlanType_ENTERPRISE.String(), Seats: 100, WorkspaceID: "ws-a",
 		ExpiresAt: expiresAt,
 	})
-	limit, err = licenseService.GetUserLimitUncached(ctx, "ws-a")
-	require.NoError(t, err)
-	require.Equal(t, 20, limit)
 	state, err = licenseService.GetVerifiedStateUncached(ctx, "ws-a")
 	require.NoError(t, err)
 	require.WithinDuration(t, expiresAt, *state.ExpiresAt, time.Second)

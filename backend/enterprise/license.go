@@ -362,7 +362,8 @@ func (s *LicenseService) Entitlements(ctx context.Context, workspaceID string) (
 	return pricing.Resolve(sub), nil
 }
 
-// Feature and instance checks do not depend on paid seat counts.
+// FeaturePolicy returns a policy snapshot for feature checks, which do not
+// depend on paid seats, so it does not count them.
 func (s *LicenseService) FeaturePolicy(ctx context.Context, workspaceID string) (pricing.Entitlements, error) {
 	sub, err := s.resolveSubscription(ctx, workspaceID, subscriptionRead{profileOnly: true})
 	if err != nil {
@@ -389,19 +390,6 @@ func checkFeature(policy pricing.Entitlements, f v1pb.PlanFeature) error {
 		return errors.Errorf("feature %s is unavailable in this workspace", f.String())
 	}
 	return errors.Errorf("feature %s is a %s feature, please upgrade to access it", f.String(), target.String())
-}
-
-// GetUserLimitUncached returns the effective user limit read directly from the
-// database, bypassing the per-replica subscription cache. Metrics
-// collection uses this so replicas derive equivalent values from shared
-// metadata. A metadata read failure is returned as an error instead of silently
-// falling back to the Free plan.
-func (s *LicenseService) GetUserLimitUncached(ctx context.Context, workspaceID string) (int, error) {
-	state, err := s.GetVerifiedStateUncached(ctx, workspaceID)
-	if err != nil {
-		return 0, err
-	}
-	return state.UserLimit, nil
 }
 
 // VerifiedState is the effective license state read directly from shared

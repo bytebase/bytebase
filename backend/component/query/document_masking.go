@@ -14,7 +14,6 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	"github.com/bytebase/omni/document"
 
-	"github.com/bytebase/bytebase/backend/common/engines"
 	"github.com/bytebase/bytebase/backend/component/masker"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
@@ -125,9 +124,6 @@ func numberRowValue(n json.Number) *v1pb.RowValue {
 }
 
 func prepareDocumentMasking(ctx context.Context, qm *queryMasker, engine storepb.Engine, database *store.DatabaseMessage, user *store.UserMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, string, error) {
-	if !engines.Supports(engine, engines.DocumentMasking) {
-		return nil, "", nil
-	}
 	docMasker, ok := parser.Capability[omnianalysis.DocumentMasker](engine)
 	if !ok {
 		return nil, "", connect.Errorf(connect.CodeInternal, "engine %v offers document masking but omni has no DocumentMasker for it", engine)

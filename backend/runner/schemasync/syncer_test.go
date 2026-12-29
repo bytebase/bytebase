@@ -528,7 +528,7 @@ func TestTrySyncAllStopsInstancesOfProjectArchivedMidRound(t *testing.T) {
 	const instanceCount = MaximumOutstanding + 50
 	_, err := stores.GetDB().ExecContext(ctx, `
 		INSERT INTO instance (resource_id, workspace, project, metadata)
-		SELECT 'instance-' || i, 'default', 'project-a', '{"activation":true,"syncInterval":"60s","dataSources":[{"id":"admin","type":"ADMIN"}]}'
+		SELECT 'instance-' || i, 'default', 'project-a', '{"syncInterval":"60s","dataSources":[{"id":"admin","type":"ADMIN"}]}'
 		FROM generate_series(1, $1::int) i
 	`, instanceCount)
 	require.NoError(t, err)
