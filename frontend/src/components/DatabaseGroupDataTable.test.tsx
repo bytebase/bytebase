@@ -59,7 +59,7 @@ describe("DatabaseGroupDataTable", () => {
     const onDelete = vi.fn();
     const { container, render, unmount } = renderIntoContainer(<DatabaseGroupDataTable databaseGroupList={[group]} showActions onDelete={onDelete} />);
     render();
-    const trigger = container.querySelector('[aria-label="common.actions"]') as HTMLButtonElement;
+    const trigger = container.querySelector('[aria-label="common.more-actions-for"]') as HTMLButtonElement;
     await act(async () => { trigger.click(); });
     const item = document.querySelector('[role="menuitem"]') as HTMLElement;
     await act(async () => { item.click(); });
@@ -108,7 +108,7 @@ describe("DatabaseGroupDataTable", () => {
       <DatabaseGroupDataTable databaseGroupList={[]} />
     );
     render();
-    expect(container.textContent).toContain("common.no-data");
+    expect(container.textContent).toContain("list.no-groups");
     unmount();
   });
 
@@ -176,6 +176,11 @@ describe("DatabaseGroupDataTable", () => {
     });
     expect(onRowClick).toHaveBeenCalledTimes(1);
     expect(onRowClick.mock.calls[0][1]).toBe(group);
+    const title = row.querySelector("button")!;
+    expect(title.textContent).toBe("A");
+    act(()=>title.click());
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+    expect(onRowClick.mock.calls[1][1]).toBe(group);
     unmount();
   });
 
@@ -193,7 +198,7 @@ describe("DatabaseGroupDataTable", () => {
     );
     render();
     const linkBtn = container.querySelector(
-      "button[aria-label='common.view-details']"
+      "button[aria-label^='common.view-details:']"
     ) as HTMLButtonElement;
     act(() => {
       linkBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));

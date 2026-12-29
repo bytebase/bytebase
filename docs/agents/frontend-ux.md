@@ -1412,8 +1412,8 @@ A resource table is composed in this order:
 6. Selection action bar when rows are selected.
 
 - Toolbars MUST use shared controls at `sm` or `md` size and an 8px action gap.
-- Search and filters stay visually grouped; the create action stays at the end
-  of the toolbar.
+- Group search and filters together. Keep the create action at the trailing
+  edge of the toolbar, even when it wraps onto a second line.
 - Operational tables SHOULD use the available page width. Do not center them in
   a marketing-style narrow column.
 - A border and `rounded-sm` container MAY frame a genuinely contained table.
@@ -1450,6 +1450,9 @@ A resource table is composed in this order:
   appropriate create action when the user has permission.
 - An empty filtered result preserves the filters and offers a clear-filter
   action; it does not present resource creation as the primary remedy.
+  Keep the database query in the list URL so Back restores it. Clearing a
+  filter restores the original workspace or project scope. Show connection
+  and setup hints only for an unfiltered list with a successful read.
 - Keep the toolbar, filters and active query visible. For a failed initial
   load or changed query, replace the results and pager with one compact
   alert directly below the toolbar. Use [ListResults](../../frontend/src/components/ListFeedback.tsx)
@@ -1521,7 +1524,13 @@ A resource table is composed in this order:
   rows, show the outside-results count instead. Hidden rows must not check
   the header. Preserve each list's existing selection retention policy.
 - Keep the most frequent safe row action visible when space permits. Put
-  secondary and destructive actions in the shared dropdown menu.
+  secondary and destructive actions in the shared dropdown menu. Name each
+  menu trigger for its row, including the resource ID when titles can repeat.
+- When a row opens a resource, make its name a keyboard target for the same
+  action. Keep selection and the action menu independent of navigation.
+- In database history, link the plan title or revision version to the record.
+  Use the changelog ID when the plan has no title. Keep the link separate from
+  the selection checkbox so keyboard users can open a record without selecting it.
 - Destructive bulk actions require confirmation. Use the same eligible targets
   for the count, preview, and request, including hidden selections. Cancel
   preserves the query and selection. Identify partial failures and retry only
@@ -1539,6 +1548,10 @@ A resource table is composed in this order:
 - Keep horizontal scrolling local to the table and row actions reachable in
   every view. Center loading and empty states in the visible scroll area, not
   across offscreen columns.
+- In Sync Schema, stack targets above the preview when the two panes cannot
+  share the available width. Keep removal separate from target selection
+  and available without hover. Select all applies to loaded targets only
+  and preserves selections outside the current search.
 - Sticky headers and columns MAY be used when they materially improve long or
   wide comparisons. Their layers remain local to the table and below semantic
   overlays.

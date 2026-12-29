@@ -3,6 +3,7 @@ import { TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { router } from "@/app/router";
 import i18n from "@/lib/i18n";
 import { DatabaseSchema$ } from "@/types/proto-es/v1/database_service_pb";
 import { Revision_Type, RevisionSchema } from "@/types/proto-es/v1/revision_service_pb";
@@ -23,11 +24,11 @@ vi.mock("@/hooks/useSessionPageSize", () => ({
   getPageSizeOptions: () => [1, 50],
   useSessionPageSize: () => [1, vi.fn()],
 }));
-vi.mock("@/app/router", () => ({ router: { push: vi.fn() } }));
+vi.mock("@/app/router", () => ({ router: { push: vi.fn(), resolve: (href: string) => ({ href }) } }));
 vi.mock("@/api", () => ({ revisionServiceClientConnect: { getRevision: mocks.getRevision } }));
 vi.mock("../revision/ImportRevisionSheet", () => ({ ImportRevisionSheet: () => null }));
 vi.mock("@/components/HumanizeTs", () => ({ HumanizeTs: () => null }));
-vi.mock("@/utils/v1/revision", () => ({ getRevisionType: () => "Versioned", revisionLink: () => "/" }));
+vi.mock("@/utils/v1/revision", () => ({ getRevisionType: () => "Versioned", revisionLink: (revision: {name: string}) => `/${revision.name}` }));
 
 const database = create(DatabaseSchema$, { name: "instances/i/databases/db", project: "projects/p" });
 
@@ -42,6 +43,22 @@ beforeEach(() => {
   mocks.getRevision.mockImplementation(async ({ name }: { name: string }) => revisions.find((revision) => revision.name === name));
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); for (const revision of revisions) revision.type = Revision_Type.VERSIONED; });
+
+test("names loaded and individual checkboxes and keeps selection separate from revision links", async () => {
+  render(<DatabaseRevisionPanel database={database} />);
+  const first = await screen.findByRole("checkbox", { name: "1" });
+  const all = screen.getByRole("checkbox", { name: /loaded rows \(2\)/ });
+  fireEvent.click(first);
+  expect(all).toHaveAttribute("aria-checked", "mixed");
+  expect(router.push).not.toHaveBeenCalled();
+  const link = screen.getByRole("link", { name: "2" });
+  const destination = `/${revisions[1].name}`;
+  expect(link).toHaveAttribute("href", destination);
+  fireEvent.click(link);
+  expect(router.push).toHaveBeenCalledExactlyOnceWith(destination);
+  expect(first).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "2" })).not.toBeChecked();
+});
 
 test.each(deleteSurfaces)("$surface shows one failure alert and retries only failed revisions", async ({ type }) => {
   for (const revision of revisions) revision.type = type;

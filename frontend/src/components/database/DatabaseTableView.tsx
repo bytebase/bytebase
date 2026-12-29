@@ -13,8 +13,8 @@ import { EnvironmentBadge } from "@/components/EnvironmentLabel";
 import { LabelsDisplay } from "@/components/LabelsDisplay";
 import { loadedSelection } from "@/components/loadedSelection";
 import { ProjectLabel } from "@/components/ProjectLabel";
+import { ResourceTableName } from "@/components/ResourceTableName";
 import { Checkbox } from "@/components/ui/checkbox";
-import { EllipsisText } from "@/components/ui/ellipsis-text";
 import {
   Table,
   TableBody,
@@ -219,7 +219,10 @@ export function DatabaseTableView({
         return (
           <div className="flex items-center gap-x-2 min-w-0">
             <EngineIcon engine={instanceResource.engine} className="h-5 w-5" />
-            <EllipsisText text={databaseName} className="min-w-0 flex-1" />
+            <ResourceTableName
+              text={databaseName}
+              onOpen={onRowClick ? (event) => onRowClick(db, event) : undefined}
+            />
           </div>
         );
       },
@@ -315,7 +318,7 @@ export function DatabaseTableView({
         ),
     });
     return cols;
-  }, [showProjectColumn, t, resolveEnvironment, hasEnvTierFeature]);
+  }, [showProjectColumn, t, resolveEnvironment, hasEnvTierFeature, onRowClick]);
 
   const { widths, totalWidth, onResizeStart } = useColumnWidths(columns);
 

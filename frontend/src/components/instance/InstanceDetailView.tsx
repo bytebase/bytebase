@@ -33,6 +33,7 @@ import {
   InstanceSyncButton,
   useInstanceFormContext,
 } from "@/components/instance";
+import { ListEmpty } from "@/components/ListFeedback";
 import { loadedSelection } from "@/components/loadedSelection";
 import { SampleExpirationAlert } from "@/components/SampleExpirationAlert";
 import { Alert, AlertActions, AlertRetryButton } from "@/components/ui/alert";
@@ -159,9 +160,16 @@ export function InstanceDetailView({
     () => new URLSearchParams(location.search),
     [location.search]
   );
+  const [unavailable, setUnavailable] = useState(false);
+  const filtered =
+    !!searchParams.query.trim() ||
+    searchParams.scopes.some((scope) => !scope.readonly);
   const syncingInstanceId = useMemo(
-    () => locationQuery.get("syncingInstance") || undefined,
-    [locationQuery]
+    () =>
+      filtered || unavailable
+        ? undefined
+        : locationQuery.get("syncingInstance") || undefined,
+    [locationQuery, filtered, unavailable]
   );
   const showPrepareDatabaseTip =
     locationQuery.get(PRODUCT_INTRO_TIP_QUERY_KEY) ===
@@ -753,6 +761,23 @@ export function InstanceDetailView({
             <DatabaseTable
               filter={filter}
               parent={instance.name}
+              onUnavailableChange={setUnavailable}
+              emptyPlaceholder={
+                <ListEmpty
+                  message={t("db.instance-no-databases-title")}
+                  onClear={
+                    filtered
+                      ? () =>
+                          setSearchParams({
+                            query: "",
+                            scopes: searchParams.scopes.filter(
+                              (scope) => scope.readonly
+                            ),
+                          })
+                      : undefined
+                  }
+                />
+              }
               mode="ALL"
               selectedNames={selectedNames}
               onSelectedNamesChange={setSelectedNames}

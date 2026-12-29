@@ -34,6 +34,54 @@ test("Workspace Home fills the pane at both sidebar and inset breakpoints", asyn
   }
 });
 
+test("environment role removal identifies its target and works by keyboard", async ({
+  page,
+}) => {
+  const env = loadTestEnv();
+  await page.goto(env.baseURL + "/environments");
+  const main = page.locator("#bb-layout-main");
+  await main.getByRole("button", { name: "Add", exact: true }).click();
+  const role = page.getByRole("menuitem").first();
+  const name = await role.innerText();
+  await role.click();
+  const remove = main.getByRole("button", {
+    name: `Remove ${name}`,
+    exact: true,
+  });
+  await remove.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(`Remove ${name}`);
+  await remove.press("Enter");
+  await expect(remove).toHaveCount(0);
+});
+
+for (const scope of ["workspace", "project"]) {
+  test(`${scope} database creation stays at the end of the toolbar when filters wrap`, async ({
+    page,
+  }) => {
+    const env = loadTestEnv();
+    const prefix = scope === "project" ? `/${env.project}` : "";
+    await page.goto(`${env.baseURL}${prefix}/databases`);
+    const toolbar = page.locator(`[data-slot="${scope}-page-toolbar"]`);
+    const create = toolbar.getByRole("button", { name: /^Create/ });
+    const search = toolbar.getByRole("textbox");
+    await expect(create).toBeVisible();
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect
+        .poll(async () => {
+          const frame = await edges(toolbar);
+          const button = (await create.boundingBox())!;
+          const input = (await search.boundingBox())!;
+          return {
+            aligned: Math.abs(button.x + button.width - frame.right) < 1,
+            stacked: button.y >= input.y + input.height,
+          };
+        })
+        .toEqual({ aligned: true, stacked: width < 640 });
+    }
+  });
+}
+
 test("both Issues lists and their pagers reclaim the full sidebar width", async ({
   page,
 }) => {

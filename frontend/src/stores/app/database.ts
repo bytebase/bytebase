@@ -32,6 +32,7 @@ import type { AppSliceCreator, DatabaseSlice } from "./types";
 import {
   activationChangedInWorkspace,
   buildDatabaseFilter,
+  listCallOptions,
   toError,
 } from "./utils";
 
@@ -313,7 +314,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
           orderBy: orderBy ?? "",
           showDeleted,
         }),
-        {
+        listCallOptions(params.report) ?? {
           contextValues: createContextValues().set(
             silentContextKey,
             silent ?? false
@@ -321,7 +322,7 @@ export const createDatabaseSlice: AppSliceCreator<DatabaseSlice> = (
         }
       );
       const composed = await upsertDatabases(revision, response.databases, {
-        silent,
+        silent: params.report?.byCaller || silent,
         replaceInstance:
           !skipCacheRemoval &&
           /^(?:projects\/[^/]+\/)?instances\/[^/]+$/.test(parent)
