@@ -66,7 +66,34 @@ async function gotoNewPostgresInstance(): Promise<void> {
   await expect(hostname()).toHaveValue("");
 }
 
-for (const width of [1440, 390]) {
+for (const width of [1440, 960, 390, 320]) {
+  test(`Hosted on matches the engine control while retaining its touch area at ${width}px`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    try {
+      await gotoNewPostgresInstance();
+      const engine = (await page.getByRole("button", { name: /^Engine:/ }).boundingBox())!;
+      expect(engine.height).toBe(32);
+      const group = page.getByRole("radiogroup", { name: INSTANCE.vendor.self });
+      for (const name of [INSTANCE.vendor.neon, INSTANCE.vendor.generic]) {
+        const radio = group.getByRole("radio", { name, exact: true });
+        const label = group.locator("label").filter({ hasText: name });
+        const box = (await label.boundingBox())!;
+        expect(box.height).toBe(engine.height);
+        if (width === 1440) expect(box.y).toBeCloseTo(engine.y, 0);
+        await expect(label.getByText(name, { exact: true })).toHaveCSS("font-size", "13px");
+        await expect(label.locator("svg, img")).toHaveCSS("width", "16px");
+        if (width < 768) {
+          // Hit the outer edges of the 44px target, outside the visible border.
+          const y = name === INSTANCE.vendor.neon ? box.y - 5 : box.y + box.height + 5;
+          await page.mouse.click(box.x + box.width / 2, y);
+          await expect(radio).toBeChecked();
+        }
+      }
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+  });
+
   test(`manual setup keeps TLS outside the options and retains collapsed drafts at ${width}px`, async () => {
     await page.setViewportSize({ width, height: 900 });
     try {
@@ -86,24 +113,41 @@ for (const width of [1440, 390]) {
       });
       const a = (await auth.boundingBox())!;
       const b = (await tls.boundingBox())!;
-      if (width === 1440) {
+      if (width === 1440 || width === 390) {
         expect(b.y).toBeCloseTo(a.y, 0);
-        expect(b.x - a.x - a.width).toBeGreaterThanOrEqual(15);
-        await expect(
-          page
-            .getByRole("complementary")
-            .filter({ hasText: INSTANCE["before-connect"] })
-        ).toContainText("CREATE USER");
+        expect(b.x - a.x - a.width).toBeGreaterThanOrEqual(12);
       } else {
         expect(b.y).toBeGreaterThan(a.y + a.height);
-        await page
-          .locator("summary")
-          .filter({ hasText: INSTANCE["before-connect"] })
-          .click();
-        await expect(
-          page.locator("pre").filter({ hasText: "CREATE USER" })
-        ).toBeVisible();
       }
+      const name = page.locator("#name");
+      const field = (await name.boundingBox())!;
+      if (width === 1440) expect(field.width).toBe(736);
+      if (width === 390) expect(field.width).toBe(358);
+      for (const input of [
+        username(),
+        page.locator("input[type=password]").first(),
+      ]) {
+        const box = (await input.boundingBox())!;
+        expect(box.x).toBeCloseTo(field.x, 0);
+        expect(box.width).toBeCloseTo(field.width, 0);
+      }
+      const guide = page.getByRole("button", { name: INSTANCE["setup-guide"] });
+      const example = page.locator("pre").filter({ hasText: "CREATE USER" });
+      await expect(guide).toHaveAttribute("aria-expanded", "false");
+      await expect(example).toBeHidden();
+      await guide.press("Enter");
+      await expect(guide).toHaveAttribute("aria-expanded", "true");
+      await expect(example).toBeVisible();
+      const preview = (await example.boundingBox())!;
+      expect(preview.x).toBeCloseTo(field.x, 0);
+      expect(preview.width).toBeCloseTo(field.width, 0);
+      expect(preview.y + preview.height).toBeLessThan(
+        (await auth.boundingBox())!.y
+      );
+      await guide.press("Space");
+      await expect(example).toBeHidden();
+      await expect(summary).toContainText(INSTANCE["connection-database"]);
+      await expect(summary).not.toContainText("0");
       await summary.click();
       const database = options.getByPlaceholder(COMMON.database, {
         exact: true,
@@ -111,6 +155,7 @@ for (const width of [1440, 390]) {
       await database.fill("orders");
       await summary.click();
       await expect(summary).toContainText("orders");
+      await expect(summary).not.toContainText(COMMON.labels);
       await expect(database).toBeHidden();
       await summary.click();
       await expect(database).toHaveValue("orders");
@@ -154,6 +199,10 @@ for (const message of [
       ).toHaveCount(1);
       expect((await alert.boundingBox())!.y).toBeLessThan(
         (await page.locator("[data-instance-options]").boundingBox())!.y
+      );
+      expect((await alert.boundingBox())!.x).toBeCloseTo(
+        (await hostname().boundingBox())!.x,
+        0
       );
       await expect(hostname()).toHaveAttribute("aria-invalid", "true");
       await expect(hostname()).toHaveAccessibleDescription(

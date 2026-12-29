@@ -2527,7 +2527,6 @@
     "no-params-yet-add-above": "No parameters configured yet. Add parameters using the form above.",
     "open-data-source": "Open this data source to see what it needs.",
     "options": {
-      "off": "Off",
       "title": "More options"
     },
     "parameter-name-placeholder": "Parameter name",
@@ -2637,6 +2636,7 @@
     "service-name": "Service name",
     "service-name-placeholder": "e.g. sales.example.com",
     "set-up-ssh-tunnel": "Set up SSH tunnel",
+    "setup-guide": "Setup guide",
     "show-how-to-create": "Show how to create",
     "sid": "SID",
     "sid-placeholder": "e.g. ORCL",

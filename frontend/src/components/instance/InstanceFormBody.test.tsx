@@ -757,8 +757,11 @@ test("PostgreSQL reveals where it is hosted, with self-managed as the default", 
   const generic = hosting(/^instance.vendor.generic/);
   const neon = hosting(/^instance.vendor.neon/);
   expect(generic).toHaveAttribute("aria-checked", "true");
-  expect(generic.closest("label")).toHaveClass("min-h-9");
-  expect(neon.closest("label")).toHaveClass("min-h-9");
+  for (const radio of [generic, neon]) {
+    const label = radio.closest("label");
+    expect(label).toHaveClass("min-h-8", "py-1");
+    expect(label?.querySelector("img, svg")).toHaveClass("size-4");
+  }
   expect(generic.closest("label")?.textContent).toBe("instance.vendor.generic");
   expect(neon.closest("label")?.textContent).toBe("instance.vendor.neon");
 

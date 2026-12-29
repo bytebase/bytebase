@@ -2527,7 +2527,6 @@
     "no-params-yet-add-above": "Chưa có thông số nào được cấu hình. \nThêm tham số bằng cách sử dụng biểu mẫu trên.",
     "open-data-source": "Mở nguồn dữ liệu này để xem nó cần gì.",
     "options": {
-      "off": "Tắt",
       "title": "Tùy chọn khác"
     },
     "parameter-name-placeholder": "Tên tham số",
@@ -2637,6 +2636,7 @@
     "service-name": "Tên dịch vụ",
     "service-name-placeholder": "Ví dụ: sales.example.com",
     "set-up-ssh-tunnel": "Thiết lập đường hầm SSH",
+    "setup-guide": "Hướng dẫn thiết lập",
     "show-how-to-create": "Hiển thị cách tạo",
     "sid": "SID",
     "sid-placeholder": "Ví dụ: ORCL",

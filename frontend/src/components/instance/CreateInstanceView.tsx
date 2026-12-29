@@ -342,7 +342,6 @@ function CreateInstanceFormInner({
       adminDataSource.type,
       adminDataSource.authenticationType
     );
-  const dockGuide = hasGuide && !showDockedInfoPanel && layoutWidth >= 1024;
   const guide = hasGuide && (
     <CreateDataSourceExample
       createInstanceFlag
@@ -395,154 +394,117 @@ function CreateInstanceFormInner({
         {/* Body */}
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
           <ResponsiveFormLayout
-            layout={showNeonImport ? "responsive" : "vertical"}
             density="compact"
             className="mx-auto flex w-full max-w-5xl flex-col gap-y-4 px-page py-4"
           >
-            <div
-              className={
-                dockGuide
-                  ? "grid grid-cols-[minmax(0,1fr)_16rem] items-start gap-4"
-                  : "min-w-0"
-              }
-            >
+            <div className="@container flex min-w-0 flex-col gap-4 max-md:gap-2">
+              {canPrepareSampleProjectInstance && !hideNeonEntryHeader && (
+                <Alert
+                  className="w-full"
+                  title={t("instance.sample-project-instance-title")}
+                  description={
+                    isSaaSMode
+                      ? t("instance.sample-project-instance-description")
+                      : t(
+                          "instance.sample-project-instance-description-self-host"
+                        )
+                  }
+                  actions={
+                    <AlertActions>
+                      <Button
+                        appearance="outline"
+                        size="sm"
+                        className="h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere"
+                        disabled={sampleActionDisabled}
+                        onClick={handlePrepareSampleProjectInstance}
+                      >
+                        {isPreparingSampleProjectInstance
+                          ? t("instance.preparing-sample-instance")
+                          : isSaaSMode
+                            ? t("instance.use-sample-instance")
+                            : t("instance.use-sample-instance-self-host")}
+                      </Button>
+                    </AlertActions>
+                  }
+                />
+              )}
               <div
-                className={
-                  showNeonImport
-                    ? "flex flex-col gap-4"
-                    : "@container flex min-w-0 flex-col gap-4 md:rounded-sm md:border md:border-block-border md:p-4"
-                }
+                hidden={hideNeonEntryHeader}
+                className="flex w-full flex-col gap-4"
               >
-                {canPrepareSampleProjectInstance && !hideNeonEntryHeader && (
-                  <Alert
-                    className="w-full"
-                    title={t("instance.sample-project-instance-title")}
-                    description={
-                      isSaaSMode
-                        ? t("instance.sample-project-instance-description")
-                        : t(
-                            "instance.sample-project-instance-description-self-host"
-                          )
-                    }
-                    actions={
-                      <AlertActions>
-                        <Button
-                          appearance="outline"
-                          size="sm"
-                          className="h-auto min-h-7 min-w-0 max-w-full justify-start bg-background py-1 text-left whitespace-normal wrap-anywhere"
-                          disabled={sampleActionDisabled}
-                          onClick={handlePrepareSampleProjectInstance}
-                        >
-                          {isPreparingSampleProjectInstance
-                            ? t("instance.preparing-sample-instance")
-                            : isSaaSMode
-                              ? t("instance.use-sample-instance")
-                              : t("instance.use-sample-instance-self-host")}
-                        </Button>
-                      </AlertActions>
-                    }
-                  />
-                )}
-                <div
-                  hidden={hideNeonEntryHeader}
-                  className="flex w-full flex-col gap-4"
-                >
-                  <InstanceFormBody
-                    engineOnly
-                    disabled={neonBusy || state.isRequesting}
-                  />
-                  {isNeon && (
-                    <>
-                      <FormField title={t("instance.neon.method.title")}>
-                        <RadioGroup
-                          aria-label={t("instance.neon.method.title")}
-                          value={method}
-                          disabled={neonBusy || state.isRequesting}
-                          onValueChange={(value) =>
-                            setMethod(
-                              value === "manual" ? "manual" : "discover"
-                            )
-                          }
-                          className="grid w-full grid-cols-1 items-stretch gap-3 sm:grid-cols-2"
-                        >
-                          <ChoiceCard
-                            value="discover"
-                            title={t("instance.neon.method.discover")}
-                            description={t(
-                              "instance.neon.method.discover-help"
-                            )}
-                          />
-                          <ChoiceCard
-                            value="manual"
-                            title={t("instance.neon.method.manual")}
-                            description={t("instance.neon.method.manual-help")}
-                          />
-                        </RadioGroup>
-                      </FormField>
-                      {neonCapacity.remaining === 0 && (
-                        <NeonWarning
-                          {...neonLimitWarning(
-                            t,
-                            neonCapacity.activationLimited
-                          )}
+                <InstanceFormBody
+                  engineOnly
+                  disabled={neonBusy || state.isRequesting}
+                />
+                {isNeon && (
+                  <>
+                    <FormField title={t("instance.neon.method.title")}>
+                      <RadioGroup
+                        aria-label={t("instance.neon.method.title")}
+                        value={method}
+                        disabled={neonBusy || state.isRequesting}
+                        onValueChange={(value) =>
+                          setMethod(value === "manual" ? "manual" : "discover")
+                        }
+                        className="grid w-full grid-cols-1 items-stretch gap-3 sm:grid-cols-2"
+                      >
+                        <ChoiceCard
+                          value="discover"
+                          title={t("instance.neon.method.discover")}
+                          description={t("instance.neon.method.discover-help")}
                         />
-                      )}
-                    </>
-                  )}
-                  <Separator />
-                  {showNeonImport && (
-                    <>
-                      <NeonStepIndicator step={0} />
-                      <h1 data-step-heading tabIndex={-1} className="sr-only">
-                        {t("instance.neon.steps.connect")}
-                      </h1>
-                    </>
-                  )}
-                </div>
-                <div hidden={showNeonImport} inert={state.isRequesting}>
-                  <AttemptedFields.Provider value={attempted}>
-                    <InstanceFormBody
-                      hideEngine
-                      hostNotFound={hostNotFound}
-                      feedbackRef={setFeedbackSlot}
-                      onOpenInfoPanel={handleOpenInfoPanel}
-                      onAskAgent={() => handleAskAgent()}
-                    />
-                  </AttemptedFields.Provider>
-                </div>
-                {(isNeon || neonVisited) && (
-                  <div hidden={!showNeonImport} inert={state.isRequesting}>
-                    <NeonImportForm
-                      parent={parent}
-                      project={project}
-                      active={showNeonImport && !created}
-                      hasManualDraft={valueChanged || state.isRequesting}
-                      footerContainer={footerSlot}
-                      actionBarContainer={actionBarSlot}
-                      onDismiss={() => onDismiss?.()}
-                      onStepChange={setNeonStep}
-                      onBusyChange={setNeonBusy}
-                      onDirtyChange={setNeonDirty}
-                    />
-                  </div>
+                        <ChoiceCard
+                          value="manual"
+                          title={t("instance.neon.method.manual")}
+                          description={t("instance.neon.method.manual-help")}
+                        />
+                      </RadioGroup>
+                    </FormField>
+                    {neonCapacity.remaining === 0 && (
+                      <NeonWarning
+                        {...neonLimitWarning(t, neonCapacity.activationLimited)}
+                      />
+                    )}
+                  </>
+                )}
+                <Separator />
+                {showNeonImport && (
+                  <>
+                    <NeonStepIndicator step={0} />
+                    <h1 data-step-heading tabIndex={-1} className="sr-only">
+                      {t("instance.neon.steps.connect")}
+                    </h1>
+                  </>
                 )}
               </div>
-              {hasGuide &&
-                (dockGuide ? (
-                  <aside className="min-w-0">
-                    <h2 className="mb-2 text-base font-semibold">
-                      {t("instance.before-connect")}
-                    </h2>
-                    {guide}
-                  </aside>
-                ) : (
-                  <details className="mt-4 min-w-0">
-                    <summary className="cursor-pointer text-sm font-medium">
-                      {t("instance.before-connect")}
-                    </summary>
-                    {guide}
-                  </details>
-                ))}
+              <div hidden={showNeonImport} inert={state.isRequesting}>
+                <AttemptedFields.Provider value={attempted}>
+                  <InstanceFormBody
+                    hideEngine
+                    hostNotFound={hostNotFound}
+                    setupGuide={guide}
+                    feedbackRef={setFeedbackSlot}
+                    onOpenInfoPanel={handleOpenInfoPanel}
+                    onAskAgent={() => handleAskAgent()}
+                  />
+                </AttemptedFields.Provider>
+              </div>
+              {(isNeon || neonVisited) && (
+                <div hidden={!showNeonImport} inert={state.isRequesting}>
+                  <NeonImportForm
+                    parent={parent}
+                    project={project}
+                    active={showNeonImport && !created}
+                    hasManualDraft={valueChanged || state.isRequesting}
+                    footerContainer={footerSlot}
+                    actionBarContainer={actionBarSlot}
+                    onDismiss={() => onDismiss?.()}
+                    onStepChange={setNeonStep}
+                    onBusyChange={setNeonBusy}
+                    onDirtyChange={setNeonDirty}
+                  />
+                </div>
+              )}
             </div>
           </ResponsiveFormLayout>
         </div>

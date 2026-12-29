@@ -871,19 +871,13 @@ export function DataSourceForm({
   );
 
   const showTls = showSSL && (isPasswordAuth || dataSource.useSsl);
-  const pairFields =
+  const pairTls =
     isCreating &&
-    ((authOnly &&
-      tlsWithAuth &&
-      authenticationTypeControl &&
-      showTls &&
-      !dataSource.useSsl) ||
-      (hideAuthentication &&
-        showMainFields &&
-        isPasswordAuth &&
-        dataSource.saslConfig?.mechanism?.case !== "krbConfig" &&
-        passwordType ===
-          DataSourceExternalSecret_SecretType.SECRET_TYPE_UNSPECIFIED));
+    authOnly &&
+    tlsWithAuth &&
+    authenticationTypeControl &&
+    showTls &&
+    !dataSource.useSsl;
 
   return (
     <ValidationProvider errors={ctx.getDataSourceErrors(dataSource)}>
@@ -891,8 +885,8 @@ export function DataSourceForm({
         density="compact"
         className={cn(
           "empty:hidden",
-          pairFields &&
-            "@min-[540px]:grid! @min-[540px]:grid-cols-2 @min-[540px]:gap-x-4! @min-[540px]:items-start"
+          pairTls &&
+            "@min-[344px]:@max-[560px]:items-start @min-[808px]:items-start @min-[344px]:@max-[560px]:grid! @min-[344px]:@max-[560px]:grid-cols-2 @min-[344px]:@max-[560px]:gap-x-3! @min-[808px]:grid! @min-[808px]:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] @min-[808px]:gap-x-8!"
         )}
       >
         {authOnly
@@ -2172,6 +2166,11 @@ export function DataSourceForm({
         {/* Connection options (SSL, SSH, Extra params) */}
         {showTls && (tlsWithAuth ? authOnly : !authOnly && !hideOptions) && (
           <FormField
+            className={
+              pairTls
+                ? "w-full @min-[808px]:grid-cols-[auto_minmax(0,1fr)]!"
+                : undefined
+            }
             title={
               <span className="flex min-h-6 items-center justify-start gap-x-1">
                 {t("data-source.ssl.connection-security")}

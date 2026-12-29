@@ -1101,15 +1101,23 @@ before removing it.
 **Files:** `components/instance/`, mainly `InstanceFormBody.tsx`, `DataSourceForm.tsx`,
 `InstanceFormButtons.tsx`, `ConnectionRecovery.tsx`, `CreateDataSourceExample.tsx`.
 
-- Start with the selected engine. Expand the three-column engine grid on request;
-  keep the same grid with or without a guide and stack it on phones. Keep
-  both hosting choices visible for PostgreSQL. Put labels above fields and
-  pair simple fields in one desktop frame. Stack fields when space is limited.
-- Rare options (SSH tunnel, parameters, labels, databases to sync) fold into one line that shows their
-  current values. TLS stays visible, because it's a security choice.
-- Put the engine-specific user setup example beside the form when available.
-  Keep Copy above the independently scrolling SQL preview. On narrow
-  screens, offer it below the form in **Before you connect**.
+- Keep the full form width available for connection details. Align the form
+  and footer without an enclosing card or a permanent help column. Use
+  horizontal labels on desktop and stacked labels on phones. Give instance
+  name, environment, username and password their own rows.
+- Start with the selected engine. Expand the engine grid on request, up to
+  three columns on desktop and one on phones. Keep both PostgreSQL **Hosted
+  on** choices visible, alongside the collapsed engine selector when they fit.
+  Align the bordered radio choices with the 32px Engine trigger on desktop
+  and use the same compact appearance on phones. Keep the 44px tap area
+  independent of the visible border. Stack choices when space is limited.
+- At **Connection**, open the engine-specific **Setup guide** in place
+  above the fields. The SQL example scrolls independently while Copy stays
+  visible at the top right. Omit the disclosure for engines without examples.
+- Keep TLS visible alongside authentication when space permits. Group host
+  and port together. **More options** lists available settings such as SSH
+  tunnel, connection database, sync scope, parameters and labels. Once set,
+  summarize only configured options, using counts for collections.
 - The button says **Add instance**.
 - A failed test shows one actionable message after the connection fields,
   before **More options**. A direct DNS failure marks the host and links it

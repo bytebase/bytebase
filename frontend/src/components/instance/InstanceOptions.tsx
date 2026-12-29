@@ -10,7 +10,7 @@ import {
 import { useInstanceFormContext } from "./InstanceFormContext";
 
 export function InstanceOptions({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const {
     isCreating,
     basicInfo,
@@ -21,57 +21,58 @@ export function InstanceOptions({ children }: { children: ReactNode }) {
   } = useInstanceFormContext();
   if (!isCreating) return children;
 
-  const rows: [string, string | number][] = [];
+  const options: string[] = [];
+  const configured: string[] = [];
+  const add = (label: string, value?: string | number) => {
+    options.push(label);
+    if (value) configured.push(`${label}: ${value}`);
+  };
   if (source && basicInfo.engine !== Engine.DYNAMODB) {
-    if (!hideAdvancedFeatures && source.type === DataSourceType.ADMIN) {
-      rows.push([
-        t("instance.sync-databases.self"),
-        basicInfo.syncDatabases?.databases.length ?? t("common.all"),
-      ]);
-    }
-    if (specs.showDatabase) {
-      rows.push([
-        t("instance.connection-database"),
-        source.database || t("common.default"),
-      ]);
-    }
     if (
       !hideAdvancedFeatures &&
       specs.showSSH &&
       source.authenticationType === DataSource_AuthenticationType.PASSWORD
     ) {
-      rows.push([
+      add(
         t("data-source.ssh-connection"),
         (source.sshEnabled ?? !!source.sshHost)
           ? t("common.enabled")
-          : t("instance.options.off"),
-      ]);
+          : undefined
+      );
+    }
+    if (specs.showDatabase) {
+      add(t("instance.connection-database"), source.database);
+    }
+    if (!hideAdvancedFeatures && source.type === DataSourceType.ADMIN) {
+      add(
+        t("instance.sync-databases.self"),
+        basicInfo.syncDatabases?.databases.length
+      );
     }
     if (specs.hasExtraParameters) {
-      rows.push([
+      add(
         t("data-source.extra-params.self"),
-        Object.keys(source.extraConnectionParameters ?? {}).length,
-      ]);
+        Object.keys(source.extraConnectionParameters ?? {}).length
+      );
     }
   }
-  rows.push([t("common.labels"), labelKVList.length]);
+  add(t("common.labels"), labelKVList.length);
+  const summary = new Intl.ListFormat(i18n?.language).format(
+    configured.length ? configured : options
+  );
 
   return (
     <details
       data-instance-options
-      className="group/options min-w-0 border-t border-block-border pt-4"
+      className="group/options min-w-0 border-t border-block-border pt-3"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xs focus-visible:outline-2 focus-visible:outline-focus">
-        <span className="min-w-0 flex-1">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xs focus-visible:outline-2 focus-visible:outline-focus">
+        <span className="grid min-w-0 flex-1 gap-y-1 @min-[560px]:grid-cols-[14rem_minmax(0,1fr)] @min-[560px]:gap-x-4">
           <span className="text-sm font-medium">
             {t("instance.options.title")}
           </span>
-          <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-control-light">
-            {rows.map(([label, value]) => (
-              <span key={label} className="min-w-0 wrap-anywhere">
-                {label} <span className="font-medium text-main">{value}</span>
-              </span>
-            ))}
+          <span className="text-compact text-control-light wrap-anywhere @min-[560px]:text-sm">
+            {summary}
           </span>
         </span>
         <ChevronDown

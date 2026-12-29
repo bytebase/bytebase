@@ -439,7 +439,7 @@ export function CreateDataSourceExample({
           <div
             className={
               createInstanceFlag
-                ? "mt-2 flex flex-col items-end gap-2"
+                ? "relative mt-2"
                 : "mt-2 flex flex-row-reverse items-start gap-x-2"
             }
           >
@@ -447,7 +447,11 @@ export function CreateDataSourceExample({
               content={grantStatement}
               size="sm"
               label={t("common.copy-sql")}
-              className="shrink-0"
+              className={
+                createInstanceFlag
+                  ? "absolute top-1 right-1 bg-control-bg"
+                  : "shrink-0"
+              }
             />
             <pre
               tabIndex={createInstanceFlag ? 0 : undefined}
@@ -456,7 +460,7 @@ export function CreateDataSourceExample({
               }
               className={cn(
                 "min-w-0 w-full px-3 py-2 border border-control-border bg-control-bg/50 text-compact whitespace-pre-line wrap-anywhere rounded-xs font-mono overflow-auto focus-visible:outline-2 focus-visible:outline-focus",
-                createInstanceFlag ? "max-h-[min(24rem,45dvh)]" : "flex-1"
+                createInstanceFlag ? "max-h-[min(24rem,45dvh)] pr-11" : "flex-1"
               )}
             >
               {grantStatement}

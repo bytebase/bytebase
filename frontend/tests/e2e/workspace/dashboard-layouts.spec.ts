@@ -303,7 +303,7 @@ for (const width of [390, 1440]) {
       }
     });
 
-    test("Snowflake setup SQL scrolls independently below Copy", async ({
+    test("Snowflake setup SQL scrolls independently while Copy stays in place", async ({
       page,
     }) => {
       await page.goto(loadTestEnv().baseURL + "/instances/new");
@@ -312,18 +312,15 @@ for (const width of [390, 1440]) {
         .getByRole("radiogroup", { name: "Engine" })
         .getByText("Snowflake", { exact: true })
         .click();
-      if (width === 390) {
-        await page
-          .locator("summary")
-          .filter({ hasText: "Before you connect" })
-          .click();
-      }
+      await page.getByRole("button", { name: "Setup guide" }).click();
       const preview = page.locator("pre").filter({ hasText: "ACCOUNTADMIN" });
       const copy = page.getByRole("button", { name: "Copy SQL", exact: true });
       await expect(preview).toBeVisible();
       await copy.scrollIntoViewIfNeeded();
       const top = (await copy.boundingBox())!.y;
-      expect(top).toBeLessThan((await preview.boundingBox())!.y);
+      const box = (await preview.boundingBox())!;
+      expect(top).toBeGreaterThanOrEqual(box.y);
+      expect(top).toBeLessThan(box.y + 12);
       expect(await preview.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(
         384
       );
@@ -334,6 +331,11 @@ for (const width of [390, 1440]) {
         .poll(() => preview.evaluate((el) => el.scrollTop))
         .toBeGreaterThan(0);
       await expect(copy).toBeInViewport();
+      await expect
+        .poll(async () =>
+          (await copy.boundingBox())!.y - (await preview.boundingBox())!.y
+        )
+        .toBeCloseTo(top - box.y, 0);
     });
 
     test("a save failure leaves the draft, scroll position and actions accessible", async ({

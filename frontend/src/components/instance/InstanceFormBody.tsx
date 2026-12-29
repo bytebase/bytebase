@@ -3,6 +3,7 @@ import type { Duration } from "@bufbuild/protobuf/wkt";
 import { isEqual, omit } from "lodash-es";
 import {
   AlertCircle,
+  ChevronDown,
   ExternalLink,
   Info,
   Link,
@@ -10,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -363,27 +365,31 @@ function BigQueryHostInput({
   );
 }
 
-function VendorIcon({
-  vendor,
-  className,
+function HostingChoice({
+  value,
+  children,
 }: {
-  vendor: Vendor;
-  className?: string;
+  value: "generic" | "neon";
+  children: ReactNode;
 }) {
-  if (vendor === Vendor.NEON) {
-    return (
-      <img
-        src={neonIcon}
-        alt=""
-        className={cn("shrink-0 object-contain", className)}
-      />
-    );
-  }
   return (
-    <Server
-      aria-hidden="true"
-      className={cn("shrink-0 text-control-light", className)}
-    />
+    <RadioGroupItem
+      value={value}
+      card
+      className="relative min-h-8 items-center py-1 before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2"
+      radioClassName="relative mt-0"
+      contentClassName="relative flex items-center gap-2 text-compact font-medium text-main"
+    >
+      {value === "neon" ? (
+        <img src={neonIcon} alt="" className="size-4 shrink-0 object-contain" />
+      ) : (
+        <Server
+          aria-hidden="true"
+          className="size-4 shrink-0 text-control-light"
+        />
+      )}
+      <span className="min-w-0">{children}</span>
+    </RadioGroupItem>
   );
 }
 
@@ -896,7 +902,7 @@ function ConnectionStringImportPopover({
             appearance="soft"
             size="sm"
             disabled={disabled}
-            className="group relative gap-1.5 pl-2 pr-2.5 transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.97] data-[popup-open]:bg-control-bg-hover data-[popup-open]:text-control-hover after:absolute after:-inset-y-2 after:inset-x-0 motion-reduce:transition-none"
+            className="group relative gap-1.5 pl-2 pr-2.5 @min-[560px]:order-first transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.97] data-[popup-open]:bg-control-bg-hover data-[popup-open]:text-control-hover after:absolute after:-inset-y-2 after:inset-x-0 motion-reduce:transition-none"
           />
         }
       >
@@ -1122,6 +1128,7 @@ interface InstanceFormBodyProps {
   engineOnly?: boolean;
   hideEngine?: boolean;
   hostNotFound?: boolean;
+  setupGuide?: ReactNode;
   feedbackRef?: (element: HTMLDivElement | null) => void;
 }
 
@@ -1140,6 +1147,7 @@ export function InstanceFormBody({
   engineOnly = false,
   hideEngine = false,
   hostNotFound = false,
+  setupGuide,
   feedbackRef,
 }: InstanceFormBodyProps) {
   const { t } = useTranslation();
@@ -1174,6 +1182,8 @@ export function InstanceFormBody({
   const currentPlan = useAppStore((s) => s.currentPlan());
   const isSaaSMode = useAppStore((s) => s.isSaaSMode());
 
+  const guideId = useId();
+  const [guideOpen, setGuideOpen] = useState(false);
   const [isEngineSelectorCollapsed, setIsEngineSelectorCollapsed] =
     useState(engineOnly);
 
@@ -1618,7 +1628,11 @@ export function InstanceFormBody({
           </FormLabel>
         )}
         <FormField
-          className="w-20 shrink-0"
+          className={
+            isCreating
+              ? "shrink-0 grid-cols-[auto_5rem]! gap-x-2!"
+              : "w-20 shrink-0"
+          }
           validationField="port"
           title={
             isCreating ? (
@@ -1650,10 +1664,17 @@ export function InstanceFormBody({
     </FormField>
   );
 
+  const pairHosting =
+    engineOnly &&
+    basicInfo.engine === Engine.POSTGRES &&
+    isEngineSelectorCollapsed;
   const engineSelection = (
     <>
       {isCreating && (
-        <FormField title={t("database.engine")}>
+        <FormField
+          title={t("database.engine")}
+          className={pairHosting ? "@min-[900px]:items-center!" : undefined}
+        >
           <CollapsibleTilePicker
             label={t("database.engine")}
             value={String(basicInfo.engine)}
@@ -1690,11 +1711,18 @@ export function InstanceFormBody({
         </FormField>
       )}
       {isCreating && basicInfo.engine === Engine.POSTGRES && (
-        <FormField title={t("instance.vendor.self")}>
+        <FormField
+          title={t("instance.vendor.self")}
+          className={
+            pairHosting
+              ? "@min-[900px]:grid-cols-[auto_minmax(0,1fr)]! @min-[900px]:items-center!"
+              : undefined
+          }
+        >
           <RadioGroup
             aria-label={t("instance.vendor.self")}
             value={isNeon ? "neon" : "generic"}
-            className="grid grid-cols-1 items-stretch gap-2 @min-[420px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+            className="grid grid-cols-1 items-stretch gap-x-2 gap-y-3 @min-[344px]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
             disabled={!allowEdit || disabled}
             onValueChange={(value) =>
               changeVendor(
@@ -1702,23 +1730,12 @@ export function InstanceFormBody({
               )
             }
           >
-            <TileRadioItem
-              value="generic"
-              icon={
-                <VendorIcon
-                  vendor={Vendor.VENDOR_UNSPECIFIED}
-                  className="size-5"
-                />
-              }
-            >
+            <HostingChoice value="generic">
               {t("instance.vendor.generic")}
-            </TileRadioItem>
-            <TileRadioItem
-              value="neon"
-              icon={<VendorIcon vendor={Vendor.NEON} className="size-5" />}
-            >
+            </HostingChoice>
+            <HostingChoice value="neon">
               {t("instance.vendor.neon")}
-            </TileRadioItem>
+            </HostingChoice>
           </RadioGroup>
         </FormField>
       )}
@@ -1729,9 +1746,8 @@ export function InstanceFormBody({
       <div
         className={cn(
           "grid w-full min-w-0 grid-cols-1 gap-4",
-          basicInfo.engine === Engine.POSTGRES &&
-            isEngineSelectorCollapsed &&
-            "@min-[600px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+          pairHosting &&
+            "@min-[900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @min-[900px]:gap-6"
         )}
       >
         {engineSelection}
@@ -1748,16 +1764,16 @@ export function InstanceFormBody({
       }}
     >
       <div className="w-full max-w-5xl flex flex-col">
-        {/* Basic Info Card */}
-        <FormSection layout="stacked" title={t("instance.section.basic-info")}>
-          <div
-            className={cn(
-              "gap-4",
-              isCreating
-                ? "grid grid-cols-1 @min-[540px]:grid-cols-2"
-                : "flex flex-col"
-            )}
-          >
+        <FormSection
+          layout="stacked"
+          title={t("instance.section.basic-info")}
+          className={
+            isCreating
+              ? "pt-2! @max-[560px]:pt-1! @max-[560px]:pb-3!"
+              : undefined
+          }
+        >
+          <div className="flex flex-col gap-4">
             {!hideEngine && engineSelection}
 
             {/* Instance Name */}
@@ -1926,41 +1942,73 @@ export function InstanceFormBody({
           </div>
         </FormSection>
 
-        {/* Connection Card */}
         <FormSection
           ref={connectionSectionRef}
           layout="stacked"
+          className={isCreating ? "@max-[560px]:pt-2!" : undefined}
           title={t("instance.section.connection")}
           action={
             (isCreating && supportsConnectionString(basicInfo.engine)) ||
-            showAskAgent ? (
-              <div className="flex min-w-0 grow basis-full flex-wrap items-center gap-2 sm:basis-0">
-                {isCreating && supportsConnectionString(basicInfo.engine) && (
-                  <ConnectionStringImportPopover
-                    key={`${basicInfo.engine}-${basicInfo.vendor}`}
-                    engine={basicInfo.engine}
-                    vendor={basicInfo.vendor}
-                    disabled={!allowEdit || disabled}
-                    resolvePasswordInput={resolvePasswordInput}
-                    resolveHostInput={resolveHostInput}
-                    onParsed={fillFromConnectionString}
-                  />
-                )}
-                {showAskAgent && (
-                  <AgentHelpButton
+            showAskAgent ||
+            setupGuide ? (
+              <div className="contents @min-[560px]:flex @min-[560px]:flex-wrap @min-[560px]:items-center @min-[560px]:gap-3">
+                {setupGuide && (
+                  <Button
                     type="button"
                     size="sm"
-                    className="ml-auto"
-                    onClick={() => onAskAgent()}
+                    appearance="ghost"
+                    className="relative ml-auto after:absolute after:inset-x-0 after:-inset-y-2"
+                    aria-expanded={guideOpen}
+                    aria-controls={guideId}
+                    onClick={() => setGuideOpen((open) => !open)}
                   >
-                    {t("instance.ask-agent")}
-                  </AgentHelpButton>
+                    {t("instance.setup-guide")}
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={cn(guideOpen && "rotate-180")}
+                    />
+                  </Button>
                 )}
+                <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 @min-[560px]:contents">
+                  {isCreating && supportsConnectionString(basicInfo.engine) && (
+                    <ConnectionStringImportPopover
+                      key={`${basicInfo.engine}-${basicInfo.vendor}`}
+                      engine={basicInfo.engine}
+                      vendor={basicInfo.vendor}
+                      disabled={!allowEdit || disabled}
+                      resolvePasswordInput={resolvePasswordInput}
+                      resolveHostInput={resolveHostInput}
+                      onParsed={fillFromConnectionString}
+                    />
+                  )}
+                  {showAskAgent && (
+                    <AgentHelpButton
+                      type="button"
+                      size="sm"
+                      className={cn(
+                        "ml-auto",
+                        setupGuide && "@min-[560px]:ml-0"
+                      )}
+                      onClick={() => onAskAgent()}
+                    >
+                      {t("instance.ask-agent")}
+                    </AgentHelpButton>
+                  )}
+                </div>
               </div>
             ) : undefined
           }
         >
           <FormFieldGroup density="compact">
+            {setupGuide && (
+              <div
+                id={guideId}
+                hidden={!guideOpen}
+                className="min-w-0 @min-[560px]:ml-60"
+              >
+                {setupGuide}
+              </div>
+            )}
             <DataSourceSection
               hideOptions
               hideAuthentication
@@ -2281,7 +2329,12 @@ export function InstanceFormBody({
               </div>
             </DataSourceSection>
 
-            {feedbackRef && <div ref={feedbackRef} className="empty:hidden" />}
+            {feedbackRef && (
+              <div
+                ref={feedbackRef}
+                className="empty:hidden @min-[560px]:ml-60"
+              />
+            )}
             <InstanceOptions>
               {basicInfo.engine !== Engine.DYNAMODB && editingDataSource && (
                 <DataSourceForm

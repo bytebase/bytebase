@@ -2527,7 +2527,6 @@
     "no-params-yet-add-above": "No hay parámetros configurados todavía. \nAgregue parámetros usando el formulario anterior.",
     "open-data-source": "Abra esta fuente de datos para ver qué necesita.",
     "options": {
-      "off": "Desactivado",
       "title": "Más opciones"
     },
     "parameter-name-placeholder": "Nombre de parámetro",
@@ -2637,6 +2636,7 @@
     "service-name": "Nombre del servicio",
     "service-name-placeholder": "p. ej., sales.example.com",
     "set-up-ssh-tunnel": "Configurar túnel SSH",
+    "setup-guide": "Guía de configuración",
     "show-how-to-create": "Mostrar cómo crear",
     "sid": "SID",
     "sid-placeholder": "p. ej., ORCL",

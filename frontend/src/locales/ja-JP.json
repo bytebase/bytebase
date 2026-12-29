@@ -2527,7 +2527,6 @@
     "no-params-yet-add-above": "まだ構成されていません。\n上記のフォームを使用してパラメーターを追加します。",
     "open-data-source": "このデータソースを開いて、何が必要か確認してください。",
     "options": {
-      "off": "オフ",
       "title": "その他のオプション"
     },
     "parameter-name-placeholder": "パラメーター名",
@@ -2637,6 +2636,7 @@
     "service-name": "サービス名",
     "service-name-placeholder": "例: sales.example.com",
     "set-up-ssh-tunnel": "SSH トンネルを設定",
+    "setup-guide": "セットアップガイド",
     "show-how-to-create": "作成方法",
     "sid": "SID",
     "sid-placeholder": "例: ORCL",
