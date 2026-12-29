@@ -317,7 +317,7 @@ func TestStaleColumnSyncDatabases(t *testing.T) {
 		return &v1pb.QueryResult{ColumnNames: names, Rows: []*v1pb.QueryRow{{Values: make([]*v1pb.RowValue, len(names))}}}
 	}
 	stale := func(span *omnianalysis.ResolvedSpan, result *v1pb.QueryResult, synced map[string]bool) map[string]bool {
-		databases, err := qm.staleColumnSyncDatabases(ctx, instanceOn(storepb.Engine_POSTGRES), nil, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{result}, synced)
+		databases, err := qm.staleColumnSyncDatabases(ctx, []*omnianalysis.ResolvedSpan{span}, []*v1pb.QueryResult{result}, synced)
 		require.NoError(t, err)
 		return databases
 	}

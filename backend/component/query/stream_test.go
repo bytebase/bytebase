@@ -650,7 +650,7 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 		require.Empty(t, sink.statements, "sink must not be opened when post-sync predicate check refuses")
 	})
 
-	t.Run("skips lazy metadata sync when statement fails", func(t *testing.T) {
+	t.Run("skips lazy metadata sync and hides the error when statement fails", func(t *testing.T) {
 		t.Parallel()
 		qm := maskedUsersMasker()
 		syncCalled := false
@@ -673,7 +673,7 @@ func TestStreamExportLazyMetadataSync(t *testing.T) {
 
 		err := driver.QueryStream(context.Background(), "SELECT * FROM reporting.missing", db.QueryContext{MaskingEnabled: true}, stream)
 		stream.closeConsumer()
-		require.EqualError(t, err, `failed to exec the SQL with error: relation "missing" does not exist`)
+		require.EqualError(t, err, "failed to exec the SQL with error: "+maskedQueryErrorMessage)
 		require.False(t, syncCalled)
 		require.Empty(t, sink.statements)
 	})

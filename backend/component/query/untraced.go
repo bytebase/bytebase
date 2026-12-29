@@ -114,9 +114,9 @@ func (l *lineage) untracedAccesses() []StatementAccess {
 // masked in full, unless one has conditions: the rows it returns would tell
 // about the values the conditions use, so refusal says why it is not run.
 // Where nothing can be masked, masks is false and nothing is withheld.
-func (m *queryMasker) withholdUntraced(ctx context.Context, instance *store.InstanceMessage, known *lineage) (masks bool, refusal string, err error) {
+func (m *queryMasker) withholdUntraced(ctx context.Context, known *lineage) (masks bool, refusal string, err error) {
 	untraced := known.untracedAccesses()
-	if masks, err = m.masksUntraced(ctx, instance, untraced); err != nil {
+	if masks, err = m.masksUntraced(ctx, untraced); err != nil {
 		return false, "", err
 	}
 	if !masks {
@@ -136,11 +136,11 @@ func (m *queryMasker) withholdUntraced(ctx context.Context, instance *store.Inst
 
 // masksUntraced reports whether a column that untraced statements read may be
 // masked.
-func (m *queryMasker) masksUntraced(ctx context.Context, instance *store.InstanceMessage, untraced []StatementAccess) (bool, error) {
+func (m *queryMasker) masksUntraced(ctx context.Context, untraced []StatementAccess) (bool, error) {
 	if slices.ContainsFunc(untraced, readsAnotherServer) {
 		return true, nil
 	}
-	return m.masksOnInstance(ctx, instance)
+	return m.masksOnInstance(ctx)
 }
 
 // readsAnotherServer reports a statement that reads a table of another server,
@@ -209,14 +209,14 @@ func untracedErrorMessage(accesses []StatementAccess) string {
 // hides it when it may quote a masked value. A statement that runs alone
 // reports its failure in its result, but SQL Server fails a batch of several as
 // a whole and does not say which failed, so any of them may be quoted.
-func (m *queryMasker) maskExecutionError(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, known *lineage, err error) error {
+func (m *queryMasker) maskExecutionError(ctx context.Context, known *lineage, err error) error {
 	var timedOut *queryTimeoutError
 	if len(known.accesses) < 2 || errors.As(err, &timedOut) || connect.CodeOf(err) == connect.CodeCanceled {
 		return err
 	}
-	engine := instance.Metadata.GetEngine()
+	engine := m.instance.Metadata.GetEngine()
 	if known.cutUntraced(engine) {
-		masks, checkErr := m.masksUntraced(ctx, instance, known.untracedAccesses())
+		masks, checkErr := m.masksUntraced(ctx, known.untracedAccesses())
 		if checkErr != nil {
 			return connect.NewError(connect.CodeInternal, checkErr.Error())
 		}
@@ -229,7 +229,7 @@ func (m *queryMasker) maskExecutionError(ctx context.Context, instance *store.In
 		if span == nil {
 			continue
 		}
-		touches, checkErr := m.spanTouchesMaskedColumns(ctx, instance, user, span)
+		touches, checkErr := m.spanTouchesMaskedColumns(ctx, span)
 		if checkErr != nil {
 			return connect.NewError(connect.CodeInternal, checkErr.Error())
 		}
@@ -242,12 +242,12 @@ func (m *queryMasker) maskExecutionError(ctx context.Context, instance *store.In
 
 // masksOnInstance reports whether a column of any database on the instance can
 // be masked. A statement that is untraced may read any of them.
-func (m *queryMasker) masksOnInstance(ctx context.Context, instance *store.InstanceMessage) (bool, error) {
+func (m *queryMasker) masksOnInstance(ctx context.Context) (bool, error) {
 	if m.masksInstance != nil {
 		return *m.masksInstance, nil
 	}
 	workspace := common.GetWorkspaceIDFromContext(ctx)
-	databases, err := m.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &instance.ResourceID})
+	databases, err := m.store.ListDatabases(ctx, &store.FindDatabaseMessage{Workspace: workspace, InstanceID: &m.instance.ResourceID})
 	if err != nil {
 		return false, errors.Wrap(err, "failed to list databases")
 	}
@@ -256,7 +256,7 @@ func (m *queryMasker) masksOnInstance(ctx context.Context, instance *store.Insta
 		return m.eval.canMask(database, store.CatalogTags{})
 	})
 	if !masks {
-		tags, err := m.store.ListCatalogTags(ctx, workspace, instance.ResourceID)
+		tags, err := m.store.ListCatalogTags(ctx, workspace, m.instance.ResourceID)
 		if err != nil {
 			return false, errors.Wrap(err, "failed to list the databases with tagged columns")
 		}

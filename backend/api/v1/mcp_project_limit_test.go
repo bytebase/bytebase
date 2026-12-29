@@ -1328,7 +1328,8 @@ func TestMCPProjectLimitRefusalWithoutAResult(t *testing.T) {
 		t.Run(tc.engine.String(), func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
-			results, _, err := service.queryEnv().Run(limited, &store.UserMessage{}, instance, orders, nil, tc.statement, db.QueryContext{}, service.accessCheckWithGrant(nil, false))
+			results, _, err := service.queryEnv().Run(limited, &store.UserMessage{}, instance, orders, nil, tc.statement, db.QueryContext{},
+				service.accessCheckWithGrant(&store.UserMessage{}, instance, orders, db.QueryContext{}, nil, false))
 			require.Empty(t, results)
 			err = queryConnectError(err)
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), err)

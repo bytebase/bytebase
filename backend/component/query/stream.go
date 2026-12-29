@@ -156,7 +156,7 @@ func (s *exportResultStream) resolveError(queryErr error) error {
 			return interruptedQueryError(context.Canceled, s.timeout)
 		}
 		if s.masking.columns {
-			return s.masker.maskExecutionError(s.ctx, s.instance, s.user, &s.masking.lineage, queryErr)
+			return s.masker.maskExecutionError(s.ctx, &s.masking.lineage, queryErr)
 		}
 		return queryErr
 	}
@@ -210,7 +210,7 @@ func (s *exportResultStream) withholdIfUntraced() error {
 	if !s.masking.lineage.cutUntraced(engine) {
 		return nil
 	}
-	masks, refusal, err := s.masker.withholdUntraced(s.ctx, s.instance, &s.masking.lineage)
+	masks, refusal, err := s.masker.withholdUntraced(s.ctx, &s.masking.lineage)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())
 	}
@@ -417,27 +417,9 @@ func (s *exportResultStream) prepareColumnMaskers(hasRows bool) error {
 	if span == nil || returnsPlan(s.instance.Metadata.GetEngine(), span.Type, span.ExplainAnalyze) {
 		return nil
 	}
-	if span.FunctionNotSupportedError != nil {
-		return connect.Errorf(connect.CodeInternal, "masking error: %v", span.FunctionNotSupportedError)
-	}
-	if err := span.LookupFailure(); err != nil {
-		return connect.Errorf(connect.CodeInternal, "masking error: %v", err)
-	}
-	if err := unresolvedColumnsError(span); err != nil {
-		return connect.NewError(connect.CodeInternal, err.Error())
-	}
-	if columnsMisaligned(span, len(s.colNames), hasRows) {
-		touches, err := s.masker.spanTouchesMaskedColumns(s.ctx, s.instance, s.user, span)
-		if err != nil {
-			return connect.NewError(connect.CodeInternal, err.Error())
-		}
-		if touches {
-			return connect.NewError(connect.CodeInternal, misalignedColumnsError(span, len(s.colNames)).Error())
-		}
-	}
-	maskers, _, err := s.masker.spanMaskers(s.ctx, s.instance, s.user, span)
+	maskers, _, err := s.masker.resultMaskers(s.ctx, span, len(s.colNames), hasRows)
 	if err != nil {
-		return connect.Errorf(connect.CodeInternal, "failed to get maskers for query span: %v", err).WithCause(err)
+		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
 	s.maskers = maskers
 	return nil
@@ -452,14 +434,11 @@ func (s *exportResultStream) formatStatementError(stmtErr error) (string, error)
 		errMsg = untracedErrorMessage(s.masking.lineage.untracedAccesses())
 	} else if s.masking.columns {
 		if span, ok := s.currentSpan(); ok && span != nil && !returnsPlan(s.instance.Metadata.GetEngine(), span.Type, span.ExplainAnalyze) {
-			if err := unresolvedColumnsError(span); err != nil {
-				return "", connect.NewError(connect.CodeInternal, err.Error())
-			}
-			touches, err := s.masker.spanTouchesMaskedColumns(s.ctx, s.instance, s.user, span)
+			hides, err := s.masker.hidesError(s.ctx, span)
 			if err != nil {
 				return "", connect.NewError(connect.CodeInternal, err.Error())
 			}
-			if touches {
+			if hides {
 				errMsg = maskedQueryErrorMessage
 			}
 		}

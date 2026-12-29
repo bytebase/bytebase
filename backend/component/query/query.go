@@ -67,10 +67,10 @@ func (s *requestSchemas) get(ctx context.Context, find *store.FindDBSchemaMessag
 	return schema, nil
 }
 
-// AccessCheck refuses statements whose access the user may not have. isExplain
-// marks an explain request, and multiStatement a statement of a batch that can
-// change the session schema mid-batch.
-type AccessCheck func(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, user *store.UserMessage, accesses []StatementAccess, isExplain bool, statements []omnianalysis.QuerySpanStatement, requestSchema string, multiStatement bool) error
+// AccessCheck refuses statements of a request whose access its user may not
+// have. multiStatement marks a statement of a batch that can change the session
+// schema mid-batch.
+type AccessCheck func(ctx context.Context, accesses []StatementAccess, statements []omnianalysis.QuerySpanStatement, multiStatement bool) error
 
 // request is one run or export of a script.
 type request struct {
@@ -188,7 +188,7 @@ func (r *request) maskingModes(ctx context.Context) (columns, documents bool, er
 			return false, false, connect.NewError(connect.CodeUnavailable, enterprise.ErrPolicyUnavailable.Error()).WithCause(enterprise.ErrPolicyUnavailable)
 		}
 		if err == nil {
-			if r.masker, err = newQueryMasker(ctx, r.Store, r.schemas.get); err != nil {
+			if r.masker, err = newQueryMasker(ctx, r.Store, r.schemas.get, r.instance, r.user); err != nil {
 				return false, false, connect.NewError(connect.CodeInternal, err.Error())
 			}
 		}
@@ -222,7 +222,7 @@ func (r *request) prepare(ctx context.Context, run execution) (masking *resultMa
 	if r.accessCheck != nil {
 		// A smuggled write (EXPLAIN ANALYZE of a write) is refused earlier, in
 		// the Query handler, before it reaches execution.
-		if err := r.accessCheck(ctx, r.instance, r.database, r.user, known.accesses, r.queryContext.Explain, run.statements, r.queryContext.Schema, run.multiStatement); err != nil {
+		if err := r.accessCheck(ctx, known.accesses, run.statements, run.multiStatement); err != nil {
 			return nil, "", err
 		}
 		slog.Debug("optional access check", slog.String("instance", r.instance.ResourceID), slog.String("database", r.database.DatabaseName))
@@ -245,7 +245,7 @@ func (r *request) prepare(ctx context.Context, run execution) (masking *resultMa
 			}
 		}
 		if known.untraced {
-			if masking.columns, refusal, err = r.masker.withholdUntraced(ctx, r.instance, known); err != nil || refusal != "" {
+			if masking.columns, refusal, err = r.masker.withholdUntraced(ctx, known); err != nil || refusal != "" {
 				return nil, refusal, err
 			}
 		}
@@ -264,12 +264,12 @@ func (r *request) prepare(ctx context.Context, run execution) (masking *resultMa
 // fields, and plans the masking of its document results.
 func (r *request) checkMasking(ctx context.Context, masking *resultMasking) (refusal string, err error) {
 	if masking.columns {
-		if refusal, err = r.masker.checkPredicates(ctx, masking.lineage.spans, r.instance, r.user); err != nil || refusal != "" {
+		if refusal, err = r.masker.checkPredicates(ctx, masking.lineage.spans); err != nil || refusal != "" {
 			return refusal, err
 		}
 	}
 	if masking.documents {
-		masking.docPlan, refusal, err = prepareDocumentMasking(ctx, r.masker, r.instance.Metadata.GetEngine(), r.database, r.user, r.driver, masking.lineage.spans, r.queryContext.Container)
+		masking.docPlan, refusal, err = r.planDocumentMasking(ctx, masking.lineage.spans)
 	}
 	return refusal, err
 }
@@ -298,7 +298,7 @@ func (r *request) execute(ctx context.Context, run execution, text string) ([]*v
 	results, duration, err := ExecuteWithTimeout(ctx, r.driver, text, r.queryContext)
 	if err != nil {
 		if masking.columns {
-			err = r.masker.maskExecutionError(ctx, r.instance, r.user, &masking.lineage, err)
+			err = r.masker.maskExecutionError(ctx, &masking.lineage, err)
 		}
 		return nil, duration, err
 	}
@@ -312,7 +312,7 @@ func (r *request) execute(ctx context.Context, run execution, text string) ([]*v
 		return nil, duration, err
 	}
 	if masking.columns && masking.lineage.cutUntraced(r.instance.Metadata.GetEngine()) {
-		if masking.columns, refusal, err = r.masker.withholdUntraced(ctx, r.instance, &masking.lineage); err != nil {
+		if masking.columns, refusal, err = r.masker.withholdUntraced(ctx, &masking.lineage); err != nil {
 			return nil, duration, err
 		}
 	}
@@ -341,7 +341,7 @@ func (r *request) syncMissingMetadata(ctx context.Context, masking *resultMaskin
 	for {
 		pending := notFoundSyncDatabases(masking.lineage.spans, results, synced)
 		if masking.columns {
-			stale, err := r.masker.staleColumnSyncDatabases(ctx, r.instance, r.user, masking.lineage.spans, results, synced)
+			stale, err := r.masker.staleColumnSyncDatabases(ctx, masking.lineage.spans, results, synced)
 			if err != nil {
 				return false, err
 			}
@@ -371,7 +371,7 @@ func (r *request) maskResults(ctx context.Context, masking *resultMasking, resul
 		traced = results[:min(len(known.spans), len(results))]
 		known.maskUntraced(r.instance.Metadata.GetEngine(), results)
 	}
-	if err := r.masker.MaskResults(ctx, known.spans, traced, r.instance, r.user); err != nil {
+	if err := r.masker.maskResults(ctx, known.spans, traced); err != nil {
 		return connect.NewError(connect.CodeInternal, err.Error())
 	}
 	return nil
@@ -559,10 +559,10 @@ func addMissingDatabases(databases map[string]bool, span *omnianalysis.ResolvedS
 // span lacks, which proves the synced schema stale. A mismatch of known names,
 // such as hidden columns the span expands, is refused without a sync, since a
 // sync there could repeat on every query.
-func (m *queryMasker) staleColumnSyncDatabases(ctx context.Context, instance *store.InstanceMessage, user *store.UserMessage, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, synced map[string]bool) (map[string]bool, error) {
+func (m *queryMasker) staleColumnSyncDatabases(ctx context.Context, spans []*omnianalysis.ResolvedSpan, results []*v1pb.QueryResult, synced map[string]bool) (map[string]bool, error) {
 	databases := make(map[string]bool)
 	for i, result := range results {
-		if i >= len(spans) || !returnsUnresolvedColumn(instance.Metadata.GetEngine(), spans[i], result) {
+		if i >= len(spans) || !returnsUnresolvedColumn(m.instance.Metadata.GetEngine(), spans[i], result) {
 			continue
 		}
 		reads := make(map[string]bool)
@@ -570,7 +570,7 @@ func (m *queryMasker) staleColumnSyncDatabases(ctx context.Context, instance *st
 		if len(reads) == 0 {
 			continue
 		}
-		touches, err := m.spanTouchesMaskedColumns(ctx, instance, user, spans[i])
+		touches, err := m.spanTouchesMaskedColumns(ctx, spans[i])
 		if err != nil {
 			return nil, err
 		}

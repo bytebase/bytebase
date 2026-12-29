@@ -414,6 +414,12 @@ func (d fakeMappingDriver) FieldMappings(context.Context, []string) (document.Ma
 	return d.mappings, nil
 }
 
+func planDocuments(ctx context.Context, qm *queryMasker, database *store.DatabaseMessage, driver db.Driver, spans []*omnianalysis.ResolvedSpan, container string) (*documentMaskingPlan, string, error) {
+	r := (Env{}).newRequest(nil, qm.instance, database, driver, db.QueryContext{Container: container}, nil)
+	r.masker = qm
+	return r.planDocumentMasking(ctx, spans)
+}
+
 func newTestDocumentQueryMasker(engine storepb.Engine, dbMsg *store.DatabaseMessage, protoMeta *metadatapb.DatabaseSchemaMetadata, tables []*storepb.TableCatalog, rules []*storepb.MaskingRulePolicy_MaskingRule, exemptions []*storepb.MaskingExemptionPolicy_Exemption) *queryMasker {
 	config := &storepb.DatabaseConfig{
 		Schemas: []*storepb.SchemaCatalog{{Tables: tables}},
@@ -421,7 +427,8 @@ func newTestDocumentQueryMasker(engine storepb.Engine, dbMsg *store.DatabaseMess
 	schema := store.NewDatabaseMetadata(protoMeta, nil, config, engine, true)
 	stSetting := &storepb.SemanticTypeSetting{Types: masker.WithBuiltinSemanticTypes(nil)}
 	return &queryMasker{
-		eval: newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: rules}, nil, stSetting),
+		instance: instanceOn(engine),
+		eval:     newMaskingEvaluator(&storepb.MaskingRulePolicy{Rules: rules}, nil, stSetting),
 		dbs: map[string]*dbMaskScope{
 			dbMsg.DatabaseName: {db: dbMsg, schema: schema},
 		},
@@ -487,7 +494,7 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 		qm := newTestDocumentQueryMasker(storepb.Engine_MONGODB, dbMsg, protoMeta, tables, rules, exemptions)
 		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_MONGODB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "")
 		require.NoError(t, err)
 		return plan, refusal
 	}
@@ -554,7 +561,7 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 			{Text: `db.orders.aggregate([{$lookup: {from: {db: "hr", coll: "staff"}, localField: "staff_id", foreignField: "_id", as: "staff"}}])`},
 		})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "")
 		require.Nil(t, plan)
 		require.Empty(t, refusal)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -580,7 +587,7 @@ func TestDocumentMaskingMongoDB(t *testing.T) {
 			{Text: `db.users.aggregate([{$unwind: "$emails"}])`},
 		})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_MONGODB, dbMsg, nil, nil, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "")
 		require.NoError(t, err)
 		require.Empty(t, refusal)
 		res := queryResultStrings(nil, `{"_id":"1","emails":"alice@example.com"}`)
@@ -626,7 +633,7 @@ func TestDocumentMaskingCosmosDB(t *testing.T) {
 		qm := newTestDocumentQueryMasker(storepb.Engine_COSMOSDB, dbMsg, protoMeta, tables, rules, exemptions)
 		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_COSMOSDB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_COSMOSDB, dbMsg, nil, nil, spans, container)
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, container)
 		require.NoError(t, err)
 		return plan, refusal
 	}
@@ -677,7 +684,7 @@ func TestDocumentMaskingCosmosDB(t *testing.T) {
 			qm := newTestDocumentQueryMasker(storepb.Engine_COSMOSDB, dbMsg, protoMeta, inferredTables, rules, exemptions)
 			spans, err := parser.GetQuerySpan(ctx, storepb.Engine_COSMOSDB, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 			require.NoError(t, err)
-			plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_COSMOSDB, dbMsg, nil, nil, spans, "users")
+			plan, refusal, err := planDocuments(ctx, qm, dbMsg, nil, spans, "users")
 			require.NoError(t, err)
 			return plan, refusal
 		}
@@ -766,7 +773,7 @@ func TestDocumentMaskingElasticsearch(t *testing.T) {
 		qm := newTestDocumentQueryMasker(storepb.Engine_ELASTICSEARCH, dbMsg, protoMeta, tables, rules, exemptions)
 		spans, err := parser.GetQuerySpan(ctx, storepb.Engine_ELASTICSEARCH, omnianalysis.QuerySpanRequest{}, []omnianalysis.QuerySpanStatement{{Text: stmt}})
 		require.NoError(t, err)
-		plan, refusal, err := prepareDocumentMasking(ctx, qm, storepb.Engine_ELASTICSEARCH, dbMsg, nil, driver, spans, "")
+		plan, refusal, err := planDocuments(ctx, qm, dbMsg, driver, spans, "")
 		require.NoError(t, err)
 		return plan, refusal
 	}
@@ -852,7 +859,7 @@ func TestLoadDocumentDatabaseFindLast(t *testing.T) {
 			},
 			projects: map[string]*projectMaskScope{dbMsg.ProjectID: {}},
 		}
-		got, err := loadDocumentDatabase(ctx, qm, dbMsg.InstanceID, dbMsg.DatabaseName, nil, newDocumentMaskerSet())
+		got, err := qm.documentDatabase(ctx, dbMsg.DatabaseName, newDocumentMaskerSet())
 		require.NoError(t, err)
 		return got
 	}

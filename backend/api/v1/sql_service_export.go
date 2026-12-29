@@ -114,6 +114,8 @@ func sharePointErrorReason(err error) string {
 type sharePointExportTarget struct {
 	client   sharepoint.Client
 	location *sharepoint.Location
+	// exportTime names the folder the export is uploaded into.
+	exportTime time.Time
 }
 
 // prepareExportDestination decides the destination and, for SharePoint,
@@ -184,7 +186,7 @@ func resolveSharePointExportTarget(ctx context.Context, newClient func(sharepoin
 		}
 		return nil, sharePointExportError(connect.CodeFailedPrecondition, err, reason, "")
 	}
-	return &sharePointExportTarget{client: client, location: location}, nil
+	return &sharePointExportTarget{client: client, location: location, exportTime: time.Now()}, nil
 }
 
 // uploadSharePointExport uploads files into folderName under the captured
@@ -501,12 +503,12 @@ func (c *zipRowConsumer) Close() error {
 }
 
 // sendExport uploads the export's files to the captured SharePoint target.
-func sendExport(ctx context.Context, target *sharePointExportTarget, user *store.UserMessage, database *store.DatabaseMessage, files []sharepoint.File, exportTime time.Time) (*v1pb.ExportResponse, error) {
+func sendExport(ctx context.Context, target *sharePointExportTarget, user *store.UserMessage, database *store.DatabaseMessage, files []sharepoint.File) (*v1pb.ExportResponse, error) {
 	exportID, err := newExportID()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	folderName := sharePointExportFolderName(exportTime, user.Email, database.DatabaseName, exportID)
+	folderName := sharePointExportFolderName(target.exportTime, user.Email, database.DatabaseName, exportID)
 	uri, err := uploadSharePointExport(ctx, target, folderName, files)
 	if err != nil {
 		return nil, err
