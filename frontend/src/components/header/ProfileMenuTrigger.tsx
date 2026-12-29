@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowUpRight,
   Check,
   ChevronRight,
   Ellipsis,
@@ -12,9 +13,7 @@ import { behaviorAnalytics } from "@/app/analytics/provider";
 import { DashboardSwitchContext } from "@/app/dashboard-shell";
 import {
   ACCOUNT_ROUTE,
-  INSTANCE_ROUTE_DASHBOARD,
   isSqlEditorRouteName,
-  SETTING_ROUTE_WORKSPACE_GENERAL,
   useCurrentRoute,
   useNavigate,
   WORKSPACE_ROUTE_LANDING,
@@ -40,7 +39,6 @@ import {
   useSubscription,
   useWorkspace,
   useWorkspaceList,
-  useWorkspacePermission,
   useWorkspaceSetupGuideResume,
 } from "@/hooks/useAppState";
 import { cn } from "@/lib/utils";
@@ -51,6 +49,7 @@ import {
   readSelectedGuideScenarioId,
 } from "@/modules/workspace-setup-guide/selection";
 import { useAppStore } from "@/stores/app";
+import { BASIC_WORKSPACE_PERMISSIONS } from "@/types/iam";
 import { planTitleKey } from "@/types/plan";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 import { isDev } from "@/utils/util";
@@ -62,6 +61,7 @@ const phoneMenuTargets = "max-md:[&_[role=menuitem]]:min-h-11!";
 
 export interface ProfileMenuProps {
   sidebar?: boolean;
+  projectContext?: boolean;
   onSwitchWorkspace?: (
     name: string,
     event: React.MouseEvent<HTMLElement>
@@ -73,6 +73,7 @@ export interface ProfileMenuProps {
 
 export function ProfileMenuTrigger({
   sidebar = false,
+  projectContext = false,
   onSwitchWorkspace,
   size = "medium",
   link = true,
@@ -84,9 +85,9 @@ export function ProfileMenuTrigger({
   const workspace = useWorkspace();
   const dashboard = useContext(DashboardSwitchContext);
   const workspaces = useWorkspaceList();
-  const instances = useWorkspacePermission("bb.instances.list");
-  const settings = useWorkspacePermission("bb.settings.getWorkspaceProfile");
-  const policies = useWorkspacePermission("bb.policies.get");
+  const canOpenHome = useAppStore((s) =>
+    BASIC_WORKSPACE_PERMISSIONS.every((p) => s.hasWorkspacePermission(p))
+  );
   const [choosing, setChoosing] = useState(false);
   const backRef = useRef<HTMLDivElement>(null);
   const switchRef = useRef<HTMLDivElement>(null);
@@ -153,34 +154,14 @@ export function ProfileMenuTrigger({
   const logoClass = size === "small" ? "mr-2" : "mr-4";
 
   const isInSQLEditor = isSqlEditorRouteName(route.name);
-  const sqlEditorMenuLabel = isInSQLEditor
-    ? t("settings.general.workspace.default-landing-page.go-to-workspace")
-    : t("settings.general.workspace.default-landing-page.go-to-sql-editor");
+  const showHome = (projectContext || isInSQLEditor) && canOpenHome;
+  const showSwitch =
+    workspaces.length > 1 && !!(dashboard || onSwitchWorkspace);
 
   const handleProfileNavigate = () => {
     if (!link) return;
     setOpen(false);
     void navigate.push({ name: ACCOUNT_ROUTE });
-  };
-
-  const openWorkspacePage = (name: string) => {
-    if (isInSQLEditor) {
-      window.open(
-        navigate.resolve({ name }).fullPath,
-        "_blank",
-        "noopener,noreferrer"
-      );
-    } else {
-      void navigate.push({ name });
-    }
-  };
-
-  const handleWorkspaceToggle = () => {
-    const target = navigate.resolve({
-      name: WORKSPACE_ROUTE_LANDING,
-    });
-    setOpen(false);
-    window.open(target.fullPath, "_blank", "noopener,noreferrer");
   };
 
   const switchPlan = (license: string) => {
@@ -345,30 +326,37 @@ export function ProfileMenuTrigger({
 
               <DropdownMenuSeparator className="mx-0" />
 
-              {sidebar && (
-                <DropdownMenuItem
-                  onClick={() => openWorkspacePage(WORKSPACE_ROUTE_LANDING)}
-                >
-                  {t("common.workspace-home")}
-                </DropdownMenuItem>
-              )}
-              {instances && (
-                <DropdownMenuItem
-                  onClick={() => openWorkspacePage(INSTANCE_ROUTE_DASHBOARD)}
-                >
-                  {t("project.picker.workspace-instances")}
-                </DropdownMenuItem>
-              )}
-              {settings && policies && (
-                <DropdownMenuItem
-                  onClick={() =>
-                    openWorkspacePage(SETTING_ROUTE_WORKSPACE_GENERAL)
-                  }
-                >
-                  {t("common.workspace-settings")}
-                </DropdownMenuItem>
-              )}
-              {workspaces.length > 1 && (dashboard || onSwitchWorkspace) && (
+              {showHome &&
+                (isInSQLEditor ? (
+                  <DropdownMenuItem
+                    render={
+                      <a
+                        href={
+                          navigate.resolve({ name: WORKSPACE_ROUTE_LANDING })
+                            .fullPath
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-description={t("sql-editor.open-in-new-tab")}
+                      >
+                        {t("common.workspace-home")}
+                        <ArrowUpRight
+                          className="size-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                      </a>
+                    }
+                  />
+                ) : (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      void navigate.push({ name: WORKSPACE_ROUTE_LANDING })
+                    }
+                  >
+                    {t("common.workspace-home")}
+                  </DropdownMenuItem>
+                ))}
+              {showSwitch && (
                 <DropdownMenuItem
                   ref={switchRef}
                   closeOnClick={false}
@@ -382,7 +370,9 @@ export function ProfileMenuTrigger({
                   />
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator className="mx-0" />
+              {(showHome || showSwitch) && (
+                <DropdownMenuSeparator className="mx-0" />
+              )}
               <DropdownMenuSubmenu>
                 <DropdownMenuSubmenuTrigger className="justify-between">
                   {t("common.language")}
@@ -492,11 +482,7 @@ export function ProfileMenuTrigger({
                 </DropdownMenuItem>
               ) : null}
 
-              {isInSQLEditor ? (
-                <DropdownMenuItem onClick={handleWorkspaceToggle}>
-                  {sqlEditorMenuLabel}
-                </DropdownMenuItem>
-              ) : (
+              {!isInSQLEditor && (
                 <DropdownMenuItem
                   render={
                     <SQLEditorButton
@@ -504,7 +490,9 @@ export function ProfileMenuTrigger({
                       appearance="secondary"
                       size="sm"
                       className="w-full justify-start"
-                      label={sqlEditorMenuLabel}
+                      label={t(
+                        "settings.general.workspace.default-landing-page.go-to-sql-editor"
+                      )}
                     />
                   }
                 />

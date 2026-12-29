@@ -577,7 +577,11 @@ test("canceling navigation preserves unsaved settings and the active workspace d
     await prompt.dismiss();
     return message;
   });
+  const historyKey = storageKeyRecentVisit("",env.adminEmail);
+  const visits = () => page.evaluate(key=>localStorage.getItem(key),historyKey);
+  const before = await visits();
   await navigation.getByRole("link", { name: "Projects", exact: true }).click();
+  expect(await visits()).toEqual(before);
   expect(await dialog).toMatch(/leave without saving/i);
   await expect(page).toHaveURL(`${env.baseURL}/setting/general`);
   await expect(field).toHaveValue("https://console.example.com");
@@ -650,10 +654,8 @@ for (const width of [390, 1440]) {
         await page.goto(env.baseURL + "/landing");
         if (width < 768) await page.getByRole("button", { name: "Open mobile sidebar" }).click();
         await expect(picker).toHaveCount(0);
-        const back = page.getByRole("link", {name:"Back to Sample Project"});
-        await expect(back).toHaveAttribute("href","/" + env.project);
-        await back.click();
-        await expect(page).toHaveURL(env.baseURL + "/" + env.project);
+        await expect(page.getByRole("link", {name:"Back to Sample Project"})).toHaveCount(0);
+        await expect(page.getByRole("link", {name:"Select project",exact:true})).toHaveAttribute("href","/choose-project");
       }
     }
   });
@@ -873,7 +875,19 @@ test("returning from workspace settings and skipping a stale recent project", as
   await page.getByRole("link", {name:"My Issues", exact:true}).click();
   await expect(page).toHaveURL(env.baseURL + "/issues");
   await page.locator('button[aria-haspopup="menu"]:visible').first().click();
-  await page.getByRole("menuitem", {name:"Workspace settings"}).click();
+  await expect(page.getByRole("menuitem", {name:/Workspace (settings|instances)/})).toHaveCount(0);
+  await page.getByRole("menuitem", {name:"Workspace home"}).click();
+  await expect(page).toHaveURL(env.baseURL+"/landing");
+  const account = page.locator('button[aria-haspopup="menu"]:visible').first();
+  await account.click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Logout" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", {name:"Workspace home"})).toHaveCount(0);
+  await account.click();
+  await expect(menu).toBeHidden();
+  await page.getByRole("navigation", { name: "Navigation", exact: true })
+    .getByRole("link", { name: "General", exact: true }).click();
+  await expect(page).toHaveURL(env.baseURL+"/setting/general");
   await page.getByRole("link", {name:"Back to Sample Project"}).click();
   await expect(page.getByRole("main").getByRole("group", {name:"Actions", exact:true})).toBeVisible();
   await page.goto(env.baseURL + "/");
@@ -883,6 +897,19 @@ test("returning from workspace settings and skipping a stale recent project", as
   }, {key: storageKeyRecentProjects("",env.adminEmail), project:projectName});
   await page.goto(env.baseURL + "/choose-project?resume=1");
   await expect(page).toHaveURL(env.baseURL + "/" + projectName);
+});
+
+test("editor opens workspace Home in a separate tab without changing projects", async ({page})=>{
+  const url=env.baseURL + "/sql-editor/" + env.project;
+  await page.goto(url);
+  await page.locator('header button[aria-haspopup="menu"]').first().click();
+  await expect(page.getByRole("menuitem",{name:/Workspace (instances|settings)|Go to workspace/})).toHaveCount(0);
+  const tab=page.context().waitForEvent("page");
+  await page.getByRole("menuitem",{name:"Workspace home"}).click();
+  const dashboard=await tab;
+  await expect(dashboard).toHaveURL(env.baseURL+"/landing");
+  await expect(page).toHaveURL(url);
+  await dashboard.close();
 });
 
 test("short editor windows keep all account commands reachable", async ({page}) => {

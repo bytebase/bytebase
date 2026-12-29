@@ -110,6 +110,19 @@ describe("ProjectPicker", () => {
     expect(mocks.select).toHaveBeenCalledWith(expect.objectContaining({name:"projects/tax-3"}),expect.objectContaining({metaKey:true}));
   });
 
+  test("keeps verified recents selectable when the first directory page fails", async () => {
+    const orders = project("orders", "Orders");
+    recentNames([orders.name]);
+    mocks.searchRecentProjects.mockResolvedValue({projects:[orders]});
+    mocks.searchProjects.mockRejectedValueOnce(new ConnectError("unavailable", Code.Unavailable));
+    render(<ProjectPicker navigation onSelectProject={mocks.select} />);
+    await screen.findByRole("button", { name: "common.retry" });
+    expect(screen.getByText("project.picker.recent-only")).toBeVisible();
+    expect(within(screen.getByRole("group",{name:"common.all-projects"})).queryByRole("button",{name:"common.retry"})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Orders"}));
+    expect(mocks.select).toHaveBeenCalledWith(orders,expect.anything());
+  });
+
   test("navigation retries a failed next page without losing the loaded rows", async () => {
     mocks.searchProjects
       .mockResolvedValueOnce({ projects: [project("one", "First")], nextPageToken: "more" })

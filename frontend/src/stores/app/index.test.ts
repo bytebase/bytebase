@@ -4093,6 +4093,19 @@ describe("useAppStore", () => {
     addSpy.mockRestore();
   });
 
+  test("removes all visits to an inaccessible project but not similarly named projects", () => {
+    const store = createAppStore();
+    store.setState({ currentUser: user });
+    const { recordRecentVisit, removeRecentVisit } = store.getState();
+    recordRecentVisit("/projects/abc");
+    recordRecentVisit("/projects/a/issues?state=open");
+    recordRecentVisit("/projects/a#details");
+    removeRecentVisit("/projects/a", true);
+    expect(
+      JSON.parse(localStorage.getItem(storageKeyRecentVisit("", user.email))!)
+    ).toEqual(["/projects/abc"]);
+  });
+
   test("keeps user-scoped preferences in localStorage", () => {
     const store = createAppStore();
     store.setState({ currentUser: user });

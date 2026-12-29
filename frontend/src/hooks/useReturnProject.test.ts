@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { State } from "@/types/proto-es/v1/common_pb";
 import { storageKeyRecentProjects } from "@/utils/storage-keys";
@@ -9,7 +9,10 @@ const app = vi.hoisted(() => ({
   currentUser: { workspace: "workspaces/one", email: "dev@example.com" },
   serverInfo: { defaultProject: "projects/default" },
   projectsByName: {} as Record<string, { name: string; state: number }>,
-  getOrFetchProjectByName: vi.fn(),
+  searchProjects: vi.fn(),
+}));
+vi.mock("@/api", () => ({
+  projectServiceClientConnect: { searchProjects: app.searchProjects },
 }));
 vi.mock("@/stores/app", () => ({
   useAppStore: Object.assign(
@@ -22,10 +25,12 @@ beforeEach(() => {
   localStorage.clear();
   app.currentUser.workspace = "workspaces/one";
   app.projectsByName = {};
-  app.getOrFetchProjectByName.mockReset().mockResolvedValue(undefined);
+  app.searchProjects.mockReset().mockImplementation(async () => ({
+    projects: Object.values(app.projectsByName),
+  }));
 });
 
-test("retains the visited project in this tab but not across workspaces", () => {
+test("retains the visited project in this tab but not across workspaces", async () => {
   const name = "projects/orders";
   app.projectsByName[name] = { name, state: State.ACTIVE };
   const view = renderHook(({ id }: { id?: string }) => useReturnProject(id), {
@@ -35,7 +40,9 @@ test("retains the visited project in this tab but not across workspaces", () => 
     storageKeyRecentProjects(app.currentUser.workspace, app.currentUser.email),
     JSON.stringify(["projects/another"])
   );
+  act(() => view.result.current.onProjectVisit(name));
   view.rerender({});
+  await waitFor(() => expect(view.result.current.pending).toBe(false));
   expect(view.result.current.projectId).toBe("orders");
   app.currentUser.workspace = "workspaces/two";
   view.rerender({});
@@ -55,10 +62,10 @@ test("resumes the next accessible project after missing and archived entries", a
     name: "projects/checkout",
     state: State.ACTIVE,
   };
-  const view = renderHook(() => useReturnProject());
+  const view = renderHook(() => useReturnProject(undefined, true));
   await waitFor(() => expect(view.result.current.projectId).toBe("checkout"));
   expect(view.result.current.pending).toBe(false);
-  expect(app.getOrFetchProjectByName).toHaveBeenCalledTimes(1);
+  expect(app.searchProjects).toHaveBeenCalledTimes(1);
 });
 
 test("unavailable projects fall back to the chooser without retry loops", async () => {
@@ -66,11 +73,45 @@ test("unavailable projects fall back to the chooser without retry loops", async 
     storageKeyRecentProjects(app.currentUser.workspace, app.currentUser.email),
     JSON.stringify(["projects/default", "projects/lost"])
   );
-  const view = renderHook(() => useReturnProject());
+  const view = renderHook(() => useReturnProject(undefined, true));
   await waitFor(() => expect(view.result.current.pending).toBe(false));
   expect(view.result.current.projectId).toBeUndefined();
-  expect(app.getOrFetchProjectByName).toHaveBeenCalledExactlyOnceWith(
-    "projects/lost",
-    true
+  expect(app.searchProjects).toHaveBeenCalledTimes(1);
+});
+
+test("a direct workspace visit has no Back destination even with valid history", () => {
+  localStorage.setItem(
+    storageKeyRecentProjects(app.currentUser.workspace, app.currentUser.email),
+    JSON.stringify(["projects/orders"])
   );
+  const view = renderHook(() => useReturnProject());
+  expect(view.result.current.projectId).toBeUndefined();
+  expect(app.searchProjects).not.toHaveBeenCalled();
+});
+
+test("revoked cached origin does not silently switch to a different recent project", async () => {
+  const name = "projects/orders";
+  app.projectsByName[name] = { name, state: State.ACTIVE };
+  app.searchProjects.mockResolvedValue({
+    projects: [{ name: "projects/other", state: State.ACTIVE }],
+  });
+  const view = renderHook(() => useReturnProject());
+  act(() => view.result.current.onProjectVisit(name));
+  await waitFor(() => expect(view.result.current.pending).toBe(false));
+  expect(view.result.current.projectId).toBeUndefined();
+  expect(app.searchProjects).toHaveBeenCalledOnce();
+});
+
+test("uses a fresh title and distinguishes identical accessible titles", async () => {
+  app.searchProjects.mockResolvedValue({
+    projects: ["projects/one", "projects/two"].map((name) => ({
+      name,
+      state: State.ACTIVE,
+      title: "Orders",
+    })),
+  });
+  const view = renderHook(() => useReturnProject());
+  act(() => view.result.current.onProjectVisit("projects/two"));
+  await waitFor(() => expect(view.result.current.duplicate).toBe(true));
+  expect(view.result.current.title).toBe("Orders");
 });

@@ -20,6 +20,7 @@ type Props = Pick<
   fetchingMore: boolean;
   loadMore?: () => void;
   retryRecent?: () => void;
+  recentOnly: boolean;
   retry?: () => void;
 };
 
@@ -53,6 +54,7 @@ export function ProjectPickerMenu({
   fetchingMore,
   loadMore,
   retryRecent,
+  recentOnly,
   retry,
 }: Props) {
   const { t } = useTranslation();
@@ -191,6 +193,9 @@ export function ProjectPickerMenu({
               onRetry={retryRecent}
             />
           )}
+          {recentOnly && retry && (
+            <Retry message={t("project.picker.recent-only")} onRetry={retry} />
+          )}
           <div
             role="group"
             aria-label={t("common.all-projects")}
@@ -201,7 +206,7 @@ export function ProjectPickerMenu({
               <div role="status" className="p-3 text-control-light">
                 {t("common.loading")}
               </div>
-            ) : retry ? (
+            ) : recentOnly ? null : retry ? (
               <Retry message={t("project.picker.load-error")} onRetry={retry} />
             ) : loadMore ? (
               <Button

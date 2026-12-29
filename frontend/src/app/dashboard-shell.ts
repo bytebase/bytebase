@@ -1,5 +1,6 @@
 import { createContext } from "react";
 
+export const SidebarVisitContext = createContext<string | undefined>(undefined);
 export const SidebarVisibilityContext = createContext(true);
 export const DashboardSwitchContext = createContext<{
   requestSwitch: (workspace: string) => void;
@@ -8,6 +9,9 @@ export const DashboardSwitchContext = createContext<{
 export const ReturnProjectContext = createContext<{
   projectId?: string;
   pending: boolean;
+  title?: string;
+  duplicate?: boolean;
+  onProjectVisit?: (name: string) => void;
 }>({ pending: false });
 
 export type DashboardFrameShellTargets = {

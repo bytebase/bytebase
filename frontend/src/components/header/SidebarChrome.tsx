@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, GalleryHorizontalEnd } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -16,7 +16,6 @@ import { RouterLink } from "@/components/RouterLink";
 import { MyIssuesLink } from "@/components/SidebarNavigation";
 import { Separator } from "@/components/ui/separator";
 import { useProject, useWorkspace } from "@/hooks/useAppState";
-import { useRecentVisit } from "@/hooks/useRecentVisit";
 import { projectNamePrefix } from "@/lib/resourceName";
 import { HeaderBreadcrumb } from "./HeaderBreadcrumb";
 import { ProfileMenuTrigger } from "./ProfileMenuTrigger";
@@ -34,13 +33,18 @@ function WorkspaceContext() {
   const project = useProject(
     projectId ? projectNamePrefix + projectId : undefined
   );
+  const { title, duplicate, pending } = useContext(ReturnProjectContext);
+  const projectTitle = title || project?.title || projectId;
+  const Icon = projectId ? ChevronLeft : GalleryHorizontalEnd;
   const chooser = useCurrentRoute().name === WORKSPACE_ROUTE_CHOOSE_PROJECT;
   const label = projectId
-    ? t("project.picker.back-to", { project: project?.title || projectId })
+    ? t("project.picker.back-to", {
+        project: duplicate ? `${projectTitle} (${projectId})` : projectTitle,
+      })
     : t("project.select");
   return (
     <div className="shrink-0">
-      {(!chooser || projectId) && (
+      {!pending && (!chooser || projectId) && (
         <RouterLink
           className="flex min-h-8 items-center gap-1 rounded-xs px-1 text-sm text-control hover:bg-link-hover no-underline max-md:min-h-11"
           to={
@@ -49,8 +53,11 @@ function WorkspaceContext() {
               : { name: WORKSPACE_ROUTE_CHOOSE_PROJECT }
           }
         >
-          <ChevronLeft aria-hidden="true" className="size-4 shrink-0" />
-          <span className="truncate" title={label}>
+          <Icon aria-hidden="true" className="size-4 shrink-0" />
+          <span
+            className="truncate"
+            title={projectId && !duplicate ? `${label} (${projectId})` : label}
+          >
             {label}
           </span>
         </RouterLink>
@@ -87,7 +94,6 @@ export function SidebarChrome({
   visible: boolean;
   children: ReactNode;
 }) {
-  const { record } = useRecentVisit();
   const route = useCurrentRoute();
   const previous = useContext(ReturnProjectContext).projectId;
   const project =
@@ -102,8 +108,8 @@ export function SidebarChrome({
       )}
       {children}
       <Separator />
-      {project && <MyIssuesLink record={record} />}
-      {visible && <ProfileMenuTrigger sidebar />}
+      {project && <MyIssuesLink />}
+      {visible && <ProfileMenuTrigger sidebar projectContext={!!project} />}
     </SidebarVisibilityContext.Provider>
   );
 }

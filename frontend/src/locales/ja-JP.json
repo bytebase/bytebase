@@ -3639,9 +3639,9 @@
       "no-projects": "アクセス可能なプロジェクトはまだありません。",
       "no-recent-projects": "最近のプロジェクトはありません。",
       "recent-error": "最近のプロジェクトを読み込めませんでした。",
+      "recent-only": "すべてのプロジェクトを読み込めませんでした。最近のプロジェクトを表示しています。",
       "resume": "次回はこのプロジェクトに戻ります。",
-      "search": "プロジェクトを検索…",
-      "workspace-instances": "ワークスペースのインスタンス"
+      "search": "プロジェクトを検索…"
     },
     "select": "プロジェクトを選択",
     "settings": {
@@ -4176,7 +4176,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "ワークスペースのデフォルト ビューが SQL エディターに変更されました。",
           "go-to-sql-editor": "SQLエディタに移動",
-          "go-to-workspace": "ワークスペースへ移動",
           "self": "デフォルトのランディングページ",
           "sql-editor": {
             "description": "SQL エディターを使用してデータベースの変更を直接実行します。これは、1 人で使用する場合や、監視を必要としない環境に適しています。",

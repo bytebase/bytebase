@@ -371,8 +371,11 @@ header on each page. See the
   use the workspace sidebar.
 - **Logo and return.** The dashboard logo opens the current or last accessible
   project Home, or the project chooser if none. The SQL Editor logo stays
-  noninteractive. Workspace pages show a return link above the workspace name
-  instead of a project picker. Keep workspace Home available at /landing.
+  noninteractive. In workspace navigation, show **Back to {project}** above the
+  workspace name only for a project visited in this tab and verified accessible
+  in the current workspace. Include the ID for duplicate recent titles. On direct
+  entry or after losing access, show **Select project**, not a different recent
+  project. Omit that link on the chooser itself.
 - **Entry.** Honor setup, the default editor setting and meaningful visits.
   Otherwise show the [project chooser](../../frontend/src/routes/workspace/ChooseProjectPage.tsx).
   Only resume projects for the signed-in user in the active workspace.
@@ -385,13 +388,18 @@ header on each page. See the
   row; add a muted inline ID for duplicate titles and ID-only matches.
   Use 32px desktop rows and 44px phone targets. Search all accessible projects
   by title or ID. Only results scroll. Append pages, preserve loaded rows on
-  failure and support Load more, Retry and Clear. Arrow keys move between
+  failure (including verified recents when the directory fails) and support
+  Load more, Retry and Clear. Arrow keys move between
   results; Enter chooses a result and Escape returns focus to the trigger.
 - **Destinations.** Open project Home on the dashboard and the project's editor
   in SQL Editor. Pin New project below dashboard results only with create
   permission. Pin SQL Editor home instead in the editor.
-- **Account.** Show the workspace under the person's name. Keep Free-plan help,
-  workspace Home and permitted workspace destinations in the account menu.
+- **Account.** Show the workspace under the person's name. Keep Free-plan help.
+  With basic workspace access, offer **Workspace home** (/landing) as the single
+  workspace destination in project navigation and SQL Editor. Open it in the
+  current dashboard tab or a new tab from the editor. Omit it in workspace
+  navigation where Home is already visible. Leave administrative destinations
+  in the workspace sidebar.
   Only show Switch workspace for multiple memberships. Replace the menu contents
   in place, focus Back and mark the current workspace. Back, Escape or selecting
   the current workspace restores focus to Switch workspace. A dashboard switch
@@ -400,7 +408,8 @@ header on each page. See the
   available height at every width. When verification is required, ask for an
   authenticator or recovery code in a dialog. Keep the current page and edits
   available on cancellation or failure. Reload other tabs only after success.
-  Record project Home on arrival, not when the user requests navigation.
+  Record dashboard sidebar destinations and project Home only on permitted
+  arrival. Remove saved subpages when a project becomes inaccessible.
   Skip unavailable projects and transient visits when restoring a destination.
 - **Unsaved work.** In the dashboard, honor the page's leave guard before
   switching the session. Cancel preserves the draft; confirm switches once.

@@ -3639,9 +3639,9 @@
       "no-projects": "Chưa có dự án nào bạn có thể truy cập.",
       "no-recent-projects": "Không có dự án gần đây.",
       "recent-error": "Không thể tải các dự án gần đây.",
+      "recent-only": "Không thể tải tất cả dự án. Đang hiển thị các dự án gần đây.",
       "resume": "Lần sau bạn sẽ quay lại dự án này.",
-      "search": "Tìm dự án…",
-      "workspace-instances": "Phiên bản trong không gian làm việc"
+      "search": "Tìm dự án…"
     },
     "select": "Chọn dự án",
     "settings": {
@@ -4176,7 +4176,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "Chế độ xem mặc định của không gian làm việc đã được thay đổi thành SQL Editor.",
           "go-to-sql-editor": "Đi tới Trình soạn thảo SQL",
-          "go-to-workspace": "Đi tới workspace",
           "self": "Trang đích mặc định",
           "sql-editor": {
             "description": "Sử dụng SQL Editor để thực hiện trực tiếp các thay đổi cơ sở dữ liệu, phù hợp cho mục đích sử dụng của một người hoặc môi trường không yêu cầu giám sát.",

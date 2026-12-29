@@ -10,7 +10,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 import { SidebarVisibilityContext } from "@/app/dashboard-shell";
-import { router, useCurrentRoute } from "@/app/router";
+import { useCurrentRoute } from "@/app/router";
 import { WORKSPACE_ROUTE_MY_ISSUES } from "@/app/router/handles";
 import { navigationStyles as styles } from "@/components/ui/styles.stylex";
 import { cn } from "@/lib/utils";
@@ -58,8 +58,7 @@ export function currentDestination(items: SidebarItem[], name: string) {
   }
 }
 
-type RecordVisit = (path: string) => void;
-export function MyIssuesLink({ record }: { record: RecordVisit }) {
+export function MyIssuesLink() {
   const { t } = useTranslation();
   const route = useCurrentRoute();
   return (
@@ -70,7 +69,6 @@ export function MyIssuesLink({ record }: { record: RecordVisit }) {
         icon: Inbox,
         name: WORKSPACE_ROUTE_MY_ISSUES,
       }}
-      record={record}
     />
   );
 }
@@ -79,13 +77,11 @@ function SidebarLink({
   item,
   projectId,
   active,
-  record,
   indent,
 }: {
   item: Destination;
   projectId?: string;
   active?: boolean;
-  record: RecordVisit;
   indent?: boolean;
 }) {
   const Icon = item.icon;
@@ -95,6 +91,7 @@ function SidebarLink({
   return (
     <RouterLink
       to={to}
+      sidebarVisit
       className={cn(
         styles.row,
         "no-underline whitespace-nowrap",
@@ -104,7 +101,6 @@ function SidebarLink({
       aria-current={active ? "page" : undefined}
       title={item.title}
       onClick={() => {
-        record(router.resolve(to).fullPath);
         if (item.name === WORKSPACE_ROUTE_MY_ISSUES) {
           try {
             localStorage.setItem(STORAGE_KEY_MY_ISSUES_TAB, uuidv4());
@@ -120,7 +116,7 @@ function SidebarLink({
   );
 }
 
-type NavProps = { mobile?: boolean; projectId?: string; record: RecordVisit };
+type NavProps = { mobile?: boolean; projectId?: string };
 
 // Both portals can be mounted at once. Storage events only notify other tabs.
 const changes = new EventTarget();
@@ -159,7 +155,6 @@ function SidebarGroup({
   routeName,
   storageKey,
   projectId,
-  record,
 }: NavProps & {
   group: Group;
   routeName: string;
@@ -204,7 +199,6 @@ function SidebarGroup({
               item={child}
               projectId={projectId}
               indent
-              record={record}
               active={matches(child, routeName)}
             />
           ))}
@@ -218,7 +212,6 @@ export function SidebarNavigation({
   items,
   mobile,
   projectId,
-  record,
 }: NavProps & { items: SidebarItem[] }) {
   const { t } = useTranslation();
   const route = useCurrentRoute();
@@ -271,7 +264,6 @@ export function SidebarNavigation({
                 group={item}
                 routeName={name}
                 projectId={projectId}
-                record={record}
               />
             );
           return (
@@ -279,7 +271,6 @@ export function SidebarNavigation({
               key={item.name}
               item={item}
               projectId={projectId}
-              record={record}
               active={matches(item, name)}
             />
           );

@@ -356,7 +356,8 @@ describe("DashboardSidebar", () => {
     )!;
     expect(link.textContent).toContain(t("issue.my-issues"));
     act(() => link.click());
-    expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.my-issues" });
+    expect(mocks.push).toHaveBeenCalledWith({ name: "workspace.my-issues" }, expect.objectContaining({state:{sidebarPath:"/workspace.my-issues"}}));
+    expect(mocks.record).not.toHaveBeenCalled();
     expect(localStorage.getItem("bb.components.MY_ISSUES.id")).not.toBeNull();
     unmount();
   });

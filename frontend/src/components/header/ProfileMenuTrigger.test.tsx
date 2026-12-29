@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { WORKSPACE_ROUTE_LANDING } from "@/app/router";
 import { getLayerRoot } from "@/components/ui/layer";
+import { BASIC_WORKSPACE_PERMISSIONS } from "@/types/iam";
 import { PlanType } from "@/types/proto-es/v1/subscription_service_pb";
 
 (
@@ -54,8 +55,6 @@ vi.mock("react-i18next", () => ({
         "common.license": "License",
         "workspace-setup-guide.getting-started": "Getting started",
         "common.logout": "Logout",
-        "settings.general.workspace.default-landing-page.go-to-workspace":
-          "Go to workspace",
         "settings.general.workspace.default-landing-page.go-to-sql-editor":
           "Go to SQL Editor",
         "subscription.plan.free.title": "Free",
@@ -129,8 +128,6 @@ vi.mock("@/app/router", () => ({
   AUTH_SIGNIN_MODULE: "auth.signin",
   WORKSPACE_ROUTE_LANDING: "workspace.landing",
   ACCOUNT_ROUTE: "account",
-  INSTANCE_ROUTE_DASHBOARD: "instances",
-  SETTING_ROUTE_WORKSPACE_GENERAL: "settings",
   SQL_EDITOR_DATABASE_MODULE: "sql-editor.database",
   SQL_EDITOR_HOME_MODULE: "sql-editor.home",
   SQL_EDITOR_PROJECT_MODULE: "sql-editor.project",
@@ -146,7 +143,6 @@ vi.mock("@/hooks/useAppState", () => ({
     uploadLicense: mocks.uploadLicense,
   }),
   useWorkspaceList: () => mocks.workspaces,
-  useWorkspacePermission: (name: string) => mocks.permissions.has(name),
   useWorkspace: () => ({
     name: "workspaces/one",
     title: "One",
@@ -172,6 +168,7 @@ vi.mock("@/stores/app", () => ({
   useAppStore: Object.assign(
     (selector: (state: unknown) => unknown) =>
       selector({
+        hasWorkspacePermission: (name:string)=>mocks.permissions.has(name),
         workspaceSetupGuideEnabled: (allowMultipleMembers = false) =>
           !mocks.hideQuickStart &&
           mocks.canReadSetupResources &&
@@ -212,6 +209,7 @@ const renderIntoContainer = (element: ReactElement) => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.permissions = new Set(BASIC_WORKSPACE_PERMISSIONS);
   mocks.hideQuickStart = false;
   mocks.canReadSetupResources = true;
   mocks.userCountInIam = 1;
@@ -265,7 +263,7 @@ describe("ProfileMenuTrigger", () => {
     try {
       view.render();
       const menu=within(view.container);
-      expect(menu.getByText("project.picker.workspace-instances")).toBeVisible();
+      expect(menu.queryByText("project.picker.workspace-instances")).toBeNull();
       expect(menu.queryByText("common.workspace-settings")).toBeNull();
       act(()=>menu.getByText("common.switch-workspace").click());
       expect(view.container.querySelector('[aria-current="true"]')).toHaveTextContent("One");
@@ -279,6 +277,28 @@ describe("ProfileMenuTrigger", () => {
       mocks.workspaces=[];
       mocks.permissions.clear();
     }
+  });
+
+  test.each([
+    [true,true,true], [true,false,false], [false,true,false],
+  ])("project context %s with basic permissions %s exposes Home: %s", (projectContext, permitted, visible) => {
+    mocks.currentRoute.name=projectContext?"workspace.project.detail":"workspace.landing";
+    mocks.permissions.add("bb.instances.list");
+    mocks.permissions.add("bb.policies.get");
+    if (!permitted) mocks.permissions.delete("bb.settings.getWorkspaceProfile");
+    const view=renderIntoContainer(<ProfileMenuTrigger sidebar projectContext={projectContext}/>);
+    view.render();
+    const menu=within(view.container);
+    expect(menu.queryByText("common.workspace-settings")).toBeNull();
+    expect(menu.queryByText("project.picker.workspace-instances")).toBeNull();
+    const home = menu.queryByText("common.workspace-home");
+    expect(!!home).toBe(visible);
+    if (home) {
+      act(()=>home.click());
+      expect(mocks.push).toHaveBeenCalledWith({name:WORKSPACE_ROUTE_LANDING});
+      expect(window.open).not.toHaveBeenCalled();
+    }
+    view.unmount();
   });
 
   test("keeps Free-plan help reachable from the sidebar account", () => {
@@ -326,17 +346,12 @@ describe("ProfileMenuTrigger", () => {
     });
     expect(mocks.emitStorageChangedEvent).toHaveBeenCalled();
 
-    const workspaceButton = Array.from(
-      container.querySelectorAll("button")
-    ).find((button) => button.textContent?.includes("Go to workspace"));
-    act(() => {
-      workspaceButton?.click();
-    });
-    expect(window.open).toHaveBeenCalledWith(
-      `/${WORKSPACE_ROUTE_LANDING}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
+    const workspaceButton = within(container).getByText("common.workspace-home");
+    expect(container.textContent).not.toContain("Go to workspace");
+    expect(workspaceButton).toHaveAttribute("href", `/${WORKSPACE_ROUTE_LANDING}`);
+    expect(workspaceButton).toHaveAttribute("target","_blank");
+    expect(workspaceButton).toHaveAttribute("rel","noopener noreferrer");
+    expect(workspaceButton).toHaveAccessibleDescription("sql-editor.open-in-new-tab");
 
     const logoutButton = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("Logout")

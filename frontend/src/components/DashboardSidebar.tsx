@@ -37,7 +37,7 @@ import {
   WORKSPACE_ROUTE_USERS,
   WORKSPACE_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
-import { useIsSaaSMode, useRecentVisit } from "@/hooks/useAppState";
+import { useIsSaaSMode } from "@/hooks/useAppState";
 import { type SidebarItem, SidebarNavigation } from "./SidebarNavigation";
 
 export function useWorkspaceNavigation(): SidebarItem[] {
@@ -192,6 +192,5 @@ export function useWorkspaceNavigation(): SidebarItem[] {
 
 export function DashboardSidebar({ mobile = false }: { mobile?: boolean }) {
   const items = useWorkspaceNavigation();
-  const { record } = useRecentVisit();
-  return <SidebarNavigation items={items} mobile={mobile} record={record} />;
+  return <SidebarNavigation items={items} mobile={mobile} />;
 }

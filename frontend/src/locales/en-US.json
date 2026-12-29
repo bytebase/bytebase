@@ -3639,9 +3639,9 @@
       "no-projects": "No accessible projects yet.",
       "no-recent-projects": "No recent projects.",
       "recent-error": "Couldn't load recent projects.",
+      "recent-only": "Couldn’t load all projects. Showing recent projects.",
       "resume": "Next time, you’ll return to it.",
-      "search": "Find project…",
-      "workspace-instances": "Workspace instances"
+      "search": "Find project…"
     },
     "select": "Select project",
     "settings": {
@@ -4176,7 +4176,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "The workspace's default view has been changed to SQL Editor.",
           "go-to-sql-editor": "Go to SQL Editor",
-          "go-to-workspace": "Go to workspace",
           "self": "Default landing page",
           "sql-editor": {
             "description": "Use SQL Editor to execute database changes directly, suitable for single-person use or environments that do not require supervision.",

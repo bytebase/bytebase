@@ -30,7 +30,6 @@ import {
   PROJECT_V1_ROUTE_WEBHOOKS,
   PROJECT_V1_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
-import { useRecentVisit } from "@/hooks/useRecentVisit";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import { type SidebarItem, SidebarNavigation } from "./SidebarNavigation";
@@ -182,7 +181,6 @@ export function ProjectSidebar({
   const route = useCurrentRoute();
   const projectId =
     override ?? (route.params.projectId as string | undefined) ?? "";
-  const { record } = useRecentVisit();
   // Ensure the project is fetched into the store cache.
   // ProjectRouteGate also fetches it, but this guards against race conditions.
   useEffect(() => {
@@ -199,7 +197,6 @@ export function ProjectSidebar({
       items={items}
       mobile={mobile}
       projectId={projectId}
-      record={record}
     />
   );
 }

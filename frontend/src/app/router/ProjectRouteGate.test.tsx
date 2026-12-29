@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   // function each render would make the load effect's deps unstable and loop.
   notify: vi.fn(),
   recordRecentVisit: vi.fn(),
+  setRecentProject:vi.fn(),
+  removeRecentVisit:vi.fn(),
 }));
 
 vi.mock("react-router", () => ({
@@ -79,8 +81,8 @@ vi.mock("@/stores/app", () => {
     loadWorkspacePermissionState: vi.fn(async () => {}),
     loadProjectIamPolicy: vi.fn(async () => undefined),
     loadSubscription: vi.fn(async () => undefined),
-    setRecentProject: vi.fn(),
-    removeRecentVisit: vi.fn(),
+    setRecentProject: mocks.setRecentProject,
+    removeRecentVisit: mocks.removeRecentVisit,
     hasWorkspacePermission: (permission: Permission) =>
       mocks.workspacePermissions.has(permission),
     hasProjectPermission: (_project: unknown, permission: Permission) =>
@@ -109,6 +111,8 @@ let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
   mocks.recordRecentVisit.mockClear();
+  mocks.setRecentProject.mockClear();
+  mocks.removeRecentVisit.mockClear();
   mocks.route.name = "workspace.project.database";
   mocks.route.fullPath = "/projects/prod/databases";
   mocks.route.requiredPermissions = ["bb.projects.get", "bb.databases.list"];
@@ -151,7 +155,11 @@ describe("ProjectRouteGate", () => {
     if (allowed) mocks.projectPermissions.add("bb.projects.get");
     await render();
     if (allowed) expect(mocks.recordRecentVisit).toHaveBeenCalledExactlyOnceWith("/projects/prod");
-    else expect(mocks.recordRecentVisit).not.toHaveBeenCalled();
+    else {
+      expect(mocks.recordRecentVisit).not.toHaveBeenCalled();
+      expect(mocks.setRecentProject).not.toHaveBeenCalled();
+      expect(mocks.removeRecentVisit).toHaveBeenCalledWith("/projects/prod",true);
+    }
   });
   test("renders the Outlet when project route permissions pass", async () => {
     mocks.projectPermissions = new Set([

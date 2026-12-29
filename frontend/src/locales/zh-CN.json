@@ -3639,9 +3639,9 @@
       "no-projects": "暂无可访问的项目。",
       "no-recent-projects": "暂无最近访问的项目。",
       "recent-error": "无法加载最近访问的项目。",
+      "recent-only": "无法加载所有项目。仅显示最近访问的项目。",
       "resume": "下次访问时将返回此项目。",
-      "search": "查找项目…",
-      "workspace-instances": "工作区实例"
+      "search": "查找项目…"
     },
     "select": "选择项目",
     "settings": {
@@ -4176,7 +4176,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "工作区的默认视图已更改为 SQL 编辑器。",
           "go-to-sql-editor": "转到 SQL 编辑器",
-          "go-to-workspace": "前往工作区",
           "self": "默认首页",
           "sql-editor": {
             "description": "使用 SQL 编辑器直接执行数据库更改，适合单人使用或不需要管控的环境。",

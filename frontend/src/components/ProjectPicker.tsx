@@ -12,8 +12,11 @@ import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { PagedTableFooter, usePagedData } from "@/hooks/usePagedData";
-import { readRecentNames, validProjectName } from "@/lib/recentProjects";
-import { getProjectName } from "@/lib/resourceName";
+import {
+  fetchRecentProjects,
+  readRecentNames,
+  validProjectName,
+} from "@/lib/recentProjects";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app";
 import { getListProjectFilter } from "@/stores/app/project";
@@ -24,7 +27,6 @@ import {
   SearchProjectsRequestSchema,
 } from "@/types/proto-es/v1/project_service_pb";
 import { workspaceCacheScope } from "@/utils/storage-keys";
-import { celStringList } from "@/utils/v1/celLiteral";
 
 export interface ProjectPickerProps {
   navigation?: boolean;
@@ -60,21 +62,6 @@ function staleRequestError() {
   const error = new Error("Project picker request is no longer current");
   error.name = "AbortError";
   return error;
-}
-
-async function fetchRecentProjects(names: string[], signal: AbortSignal) {
-  const response = await projectServiceClientConnect.searchProjects(
-    create(SearchProjectsRequestSchema, {
-      filter: `resource_id in ${celStringList(names.map(getProjectName))}`,
-      pageSize: names.length,
-      showDeleted: false,
-    }),
-    {
-      signal,
-      contextValues: createContextValues().set(silentContextKey, true),
-    }
-  );
-  return response.projects;
 }
 
 export function ProjectPicker(props: ProjectPickerProps) {
@@ -295,7 +282,7 @@ function ProjectPickerContent({
       return actualSelectedTab === "recent"
         ? filteredRecentProjects
         : allProjects;
-    if (failed && !failure.pageToken) return [];
+    if (failed && !failure.pageToken) return query ? [] : recent.projects;
     if (query || !recent.projects.length) return allProjects;
     // The same project can be in both the recent batch and any directory page.
     const ordered = new Map(
@@ -360,6 +347,9 @@ function ProjectPickerContent({
         }
         fetchingMore={paged.isFetchingMore}
         loadMore={paged.hasMore ? paged.loadMore : undefined}
+        recentOnly={
+          failed && !failure.pageToken && !query && visibleProjects.length > 0
+        }
         retry={failed ? retryAll : undefined}
       />
     );

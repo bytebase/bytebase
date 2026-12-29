@@ -654,8 +654,9 @@ as specified in the [original design](https://github.com/bytebase/bytebase/pull/
 Keep SQL Editor beside Agent in both states. Allow project groups to collapse, use 14px labels
 in 30px desktop rows and keep My Issues visible above the account rather than inside its menu.
 The Stage 2.3 mockups illustrate sidebar geometry. For project and workspace switching,
-follow the [project switcher prototype](https://claude.ai/artifact/9KPD1rcJhCsuhAAEtcdX6L#page-dcb81aee8d83)
-and the updated [interaction contract](#shared-scope-picker) below.
+use the [interaction contract](#shared-scope-picker) below. It follows the
+[project switcher prototype](https://claude.ai/artifact/9KPD1rcJhCsuhAAEtcdX6L#page-dcb81aee8d83)
+with one workspace destination in the account menu instead of separate admin shortcuts.
 
 ![Project Issues at 1440px: full-height project navigation, visible My Issues shortcut and a page-specific top bar](product-ui-redesign/navigation-project.webp)
 
@@ -667,8 +668,11 @@ page. Use `bg-sidebar`, one `block-border` line on the right and 10px side inset
 1. Link the logo to the current or last accessible project Home, falling back to the
    project chooser. Keep the hide button separate. The editor logo is not a link.
 2. Show a single-line [project switcher](#shared-scope-picker) in project navigation.
-   In workspace administration, replace it with **Back to {project}** above the
-   workspace label and name. Offer **Select project** if there is no project to return to.
+   In workspace administration, show **Back to {project}** above the workspace
+   label and name for a project visited in this tab. Check access before showing
+   it and include the ID for duplicate recent titles. On direct entry or if that
+   project is unavailable, show **Select project** instead (except on the chooser).
+   The return link opens project Home, not the browser's previous page.
 3. Scroll the destinations independently. Keep the switcher and footer in reach on short screens.
 4. Pin the person's avatar, name and workspace at the bottom with the existing
    [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include Want help
@@ -740,6 +744,8 @@ search and footer visible while results scroll.
   ID-only search match. Preserve access to truncated names.
 - Search the entire accessible directory by title or ID. Load subsequent pages
   on scroll or with Load more. Preserve earlier results if loading more fails.
+  If the first directory page fails, explain that only recent projects are shown
+  above the verified recents and keep those projects selectable.
   Support Retry, Clear, arrows, Enter and Escape. Use 32px rows on desktop
   and at least 44px touch targets on phones.
 - Selecting a project opens its Home in the dashboard or its SQL Editor in
@@ -748,11 +754,17 @@ search and footer visible while results scroll.
 
 **Entry.** Keep onboarding, explicit links, the default editor preference and last
 meaningful visit. When there is no destination, show **Choose a project to open**
-with the same search, results and permitted creation action. Keep workspace Home
-available from the dashboard account menu and at /landing.
+with the same search, results and permitted creation action. Record sidebar visits
+and project Home after the destination opens and permission checks pass.
+Remove stale visits to unavailable projects, including their subpages.
 
-**Workspace access.** Provide workspace instances and settings from the account
-menu when permitted. With multiple memberships, **Switch workspace** replaces the
+**Workspace access.** In project navigation and SQL Editor, the account menu
+offers one destination, **Workspace home** (/landing), to users with basic
+workspace access. Open it in the current dashboard tab or a new tab from the
+editor. In workspace navigation use the sidebar's Home instead. Instances and
+settings stay in the workspace sidebar with their normal route permissions.
+
+With multiple memberships, **Switch workspace** replaces the
 menu in place with Back and a checked workspace list. Focus Back. Escape, Back or
 choosing the current workspace restores the menu and focus to the switch action.
 Keep all account actions reachable by scrolling on short screens. An MFA challenge

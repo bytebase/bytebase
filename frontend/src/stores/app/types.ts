@@ -960,7 +960,7 @@ export type PreferencesSlice = {
   introStateVersion: number;
   setRecentProject: (name: string) => void;
   recordRecentVisit: (path: string, workspaceName?: string) => void;
-  removeRecentVisit: (path: string) => void;
+  removeRecentVisit: (path: string, includeDescendants?: boolean) => void;
   resumeWorkspaceSetupGuide: () => void;
   getIntroStateByKey: (key: string) => boolean;
   saveIntroStateByKey: (params: { key: string; newState: boolean }) => void;
