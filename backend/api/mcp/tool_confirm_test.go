@@ -781,12 +781,12 @@ func TestAProposedChangeStaysFiledWhereItCannotBeRolledOut(t *testing.T) {
 				require.NotNil(t, changes.capturedIssue, "the change is filed")
 				require.Nil(t, changes.capturedRollout)
 				require.Zero(t, user.asked.Load())
+				next := "AWAIT_USER_REQUEST"
 				if approval == "PENDING" {
-					require.Contains(t, text, "Next action: AWAIT_HUMAN_APPROVAL")
-					return
+					next = "AWAIT_HUMAN_APPROVAL"
 				}
+				require.Contains(t, text, "Next action: "+next)
 				require.Equal(t, 1, strings.Count(text, off), text)
-				require.Contains(t, text, "Next action: AWAIT_USER_REQUEST")
 				structured, ok := res.StructuredContent.(map[string]any)
 				require.True(t, ok)
 				require.Equal(t, "ROLLOUT_NOT_ALLOWED", structured["rolloutDeferredReason"], "a client may show the model the structured result alone")

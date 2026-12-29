@@ -318,13 +318,16 @@ func (s *Server) rollOutProposal(ctx context.Context, req *mcp.CallToolRequest, 
 }
 
 // changeResult reports output with its console links. A session that may not roll
-// out is never told to, whichever step set the next action.
+// out hears it whatever the change waits for, so the agent promises no rollout.
 func (s *Server) changeResult(ctx context.Context, output *ChangeOutput, warnings []string) (*mcp.CallToolResult, *ChangeOutput) {
-	if output.NextAction == nextActionCreateRollout {
+	if !output.RolloutCreated && output.NextAction != nextActionFixSQLRetry {
 		const row = storepb.MCPSetting_Customized_ROLL_OUT_CHANGES
 		if allowed, err := s.rowAllowed(ctx, row); err == nil && !allowed {
-			output.NextAction = nextActionAwaitUser
-			if output.RolloutDeferredReason == rolloutNotRequested {
+			if output.NextAction == nextActionCreateRollout {
+				output.NextAction = nextActionAwaitUser
+			}
+			// A failed attempt already left the refusal in warnings.
+			if output.RolloutDeferredReason != rolloutCreateFailed {
 				warnings = append(slices.Clone(warnings), fmt.Sprintf(
 					"rolling the change out uses %q, which this workspace's MCP access policy does not allow: the user can roll it out in the Bytebase console", auth.MCPRowLabel(row)))
 			}

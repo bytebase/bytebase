@@ -871,7 +871,7 @@ func TestQueryDatabase_DenialNamesTheConsoleWhereRequestingIsOff(t *testing.T) {
 			_, _, session := connectToGatedServer(t, handler, newCustomizedStore(tt.off...), nil)
 			text := resultText(t, callConfirmedTool(t, session, call))
 			require.Equal(t, !tt.console, strings.Contains(text, "request_access_grant"), text)
-			require.Equal(t, tt.console, strings.Contains(text, "the user can request access to failedStatement in the SQL Editor"), text)
+			require.Equal(t, tt.console, strings.Contains(text, "this session may not request access over MCP, so the user requests access to failedStatement in the SQL Editor"), text)
 		})
 	}
 }

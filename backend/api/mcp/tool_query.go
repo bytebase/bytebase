@@ -624,7 +624,7 @@ func withinDatabase(resources []string, database string) bool {
 // exact read-only statement it names (hashAccessGrantQuery).
 const (
 	grantAdvice        = "request an access grant for failedStatement with request_access_grant and, " + grantUse
-	consoleGrantAdvice = "the user can request access to failedStatement in the SQL Editor and, " + grantUse
+	consoleGrantAdvice = "this session may not request access over MCP, so the user requests access to failedStatement in the SQL Editor and, " + grantUse
 	grantUse           = "once approved, run it by itself (the project must allow just-in-time access)"
 )
 
