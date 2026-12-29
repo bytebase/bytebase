@@ -103,6 +103,11 @@ workspace basics.
   where one is off. A tool's description is the same for every session, so each line that names another
   tool says that the policy has to allow it. The structured result carries the reason too, since some
   clients show the model nothing else.
+- **R8. A refusal to propose a change does not turn into a direct write.** With "Propose database
+  changes" off and direct writes on, an agent that meant to file a change could run it instead. So
+  the refusal says that the change cannot be sent for review from here, and that the agent tells the
+  user and makes the change another way only if they choose to. It names no other way, since that row
+  may be off too (R7).
 
 ## Enforcement
 
@@ -292,7 +297,7 @@ One pull request holds the backend and the pages together (Peter Zhu).
 
 | Layer | What it proves |
 |---|---|
-| Pure functions, `backend/api/v1` and `backend/api/auth` | Every served request uses at least one row. A method that writes uses a write row. Every action belongs to one row. The rows of the server, the proto and the frontend are the same. For each mode and permission, the allowed rows are the ones above |
+| Pure functions, `backend/api/v1` and `backend/api/auth` | Every served request uses at least one row. A method that writes uses a write row. Every action belongs to one row. The rows of the server, the proto and the frontend are the same. For each mode and permission, the allowed rows are the ones above. With proposing off, the refusal keeps the agent from writing directly unasked (R8) |
 | Gate, `backend/api/v1` | For each row: with every other row on and this one off, its requests are refused, through `call_api` too, and the refusal names it. Customized with the read rows answers as Read-only does, and with every row as Read-write does. A request that uses two rows is refused when either is off |
 | Tools, `backend/api/mcp` | For each row: with only this row and the ones it works with, Bytebase's tools for it finish. With one of those off, the refusal names it. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out. With a row off, no result names a call that uses it (R7) |
 | Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind, a project's members and a retried approval check, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. |

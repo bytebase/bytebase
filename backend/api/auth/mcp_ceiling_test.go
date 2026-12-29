@@ -251,3 +251,22 @@ func TestRefuseMCPRows(t *testing.T) {
 		})
 	}
 }
+
+// TestRefusedProposalKeepsTheUserInCharge covers R8 of the Customized design:
+// an agent that cannot file a change must not write it directly unasked.
+func TestRefusedProposalKeepsTheUserInCharge(t *testing.T) {
+	t.Parallel()
+	const (
+		procedure = "/bytebase.v1.SheetService/CreateSheet"
+		unasked   = "do not make the change another way unless the user chooses to"
+		workspace = storepb.MCPSetting_Customized_READ_WORKSPACE
+		propose   = storepb.MCPSetting_Customized_PROPOSE_CHANGES
+		rollOut   = storepb.MCPSetting_Customized_ROLL_OUT_CHANGES
+		request   = storepb.MCPSetting_Customized_REQUEST_ACCESS
+	)
+	settings := customized(workspace)
+	require.Contains(t, RefuseMCPRows(settings, "", procedure, propose).Reason, unasked)
+	require.NotContains(t, RefuseMCPRows(settings, "", procedure, propose).Reason, MCPRowLabel(storepb.MCPSetting_Customized_RUN_DML_DDL))
+	require.NotContains(t, RefuseMCPRows(settings, "", procedure, rollOut).Reason, unasked)
+	require.NotContains(t, RefuseMCPRowChoice(settings, "", procedure, request, propose).Reason, unasked, "the request may not be a change")
+}

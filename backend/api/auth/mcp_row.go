@@ -120,10 +120,15 @@ func RefuseMCPRowChoice(settings *storepb.MCPSetting, grantScope, procedure stri
 }
 
 func refuseMCPRowsOff(procedure string, rows ...MCPRow) *MCPCeilingRefusal {
-	return &MCPCeilingRefusal{Reason: fmt.Sprintf(
+	reason := fmt.Sprintf(
 		"%s uses %s, which this workspace's MCP access policy does not allow. "+
 			"Ask a workspace admin to turn it on under %s, or perform this action signed in to the Bytebase console instead",
-		procedure, quoteMCPRows(rows), MCPCeilingLocation)}
+		procedure, quoteMCPRows(rows), MCPCeilingLocation)
+	// Direct writes may still be on, and an agent would fall back to one.
+	if len(rows) == 1 && rows[0] == storepb.MCPSetting_Customized_PROPOSE_CHANGES {
+		reason += ". Tell the user that the change cannot be sent for review from here, and do not make the change another way unless the user chooses to"
+	}
+	return &MCPCeilingRefusal{Reason: reason}
 }
 
 func refuseMCPRowsByGrant(procedure string, rows ...MCPRow) *MCPCeilingRefusal {
