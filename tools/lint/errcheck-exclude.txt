@@ -1,0 +1,12 @@
+// Standard library helpers (matches the former golangci-lint std-error-handling preset).
+fmt.Fprint
+fmt.Fprintf
+fmt.Fprintln
+os.Remove
+os.RemoveAll
+os.Setenv
+os.Unsetenv
+
+// Deferred Rollback after a successful commit always errors; that is the idiom, not a bug.
+(*database/sql.Tx).Rollback
+(github.com/jackc/pgx/v5.Tx).Rollback

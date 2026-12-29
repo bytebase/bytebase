@@ -1505,7 +1505,7 @@ func (s *SQLService) resolveWriteTargets(
 
 	stmts, err := parser.ParseStatements(engine, statement)
 	if err != nil {
-		//nolint:nilerr // unparseable here → fall back to database-level check (already parsed once for the span)
+		//lint:ignore nilerr Unparseable here; fall back to database-level check (already parsed once for the span).
 		return nil, nil
 	}
 	if len(stmts) == 0 {
@@ -1526,7 +1526,7 @@ func (s *SQLService) resolveWriteTargets(
 		engine, database.DatabaseName, targetSchema, dbMeta, stmts, statement,
 	)
 	if err != nil {
-		//nolint:nilerr // unsupported engine → fall back to database-level check
+		//lint:ignore nilerr Unsupported engine; fall back to database-level check.
 		return nil, nil
 	}
 	return writeTargetsFromChangeSummary(changeSummary), nil

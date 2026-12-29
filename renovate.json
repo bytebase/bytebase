@@ -49,8 +49,8 @@
     },
     {
       "groupName": "go-toolchain",
-      "description": "Group Go version and golangci-lint to avoid version mismatch",
-      "matchPackageNames": ["go", "golangci/golangci-lint"]
+      "description": "Group Go version and staticcheck to avoid version mismatch",
+      "matchPackageNames": ["go", "honnef.co/go/tools"]
     },
     {
       "groupName": "connectrpc",

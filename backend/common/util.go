@@ -50,7 +50,7 @@ var letters = []rune("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV
 
 // ProtojsonMarshaler is a global protojson marshaler with DiscardUnknown set to true.
 //
-//nolint:forbidigo
+//lint:ignore forbidigo Defines the shared unmarshaler.
 var ProtojsonUnmarshaler = protojson.UnmarshalOptions{DiscardUnknown: true}
 
 // RandomString returns a random string with length n.
