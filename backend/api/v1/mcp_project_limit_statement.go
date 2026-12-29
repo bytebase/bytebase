@@ -139,7 +139,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 				return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 			}
 			if schema == nil {
-				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(database))
+				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(database, console))
 			}
 			if missesSyncedObject(accesses, database.DatabaseName, schema) {
 				return permissionDeniedError(ctx, errors.Errorf(

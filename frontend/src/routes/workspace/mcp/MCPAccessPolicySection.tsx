@@ -637,11 +637,16 @@ function Progress({
 }) {
   return (
     <span className="relative">
-      <span className={cn(shown && "opacity-0 transition-opacity delay-200")}>
+      <span
+        className={cn(
+          shown &&
+            "opacity-0 transition-opacity delay-200 motion-reduce:duration-0"
+        )}
+      >
         {children}
       </span>
       {shown && (
-        <span className="absolute inset-0 flex items-center justify-center transition-opacity delay-200 starting:opacity-0">
+        <span className="absolute inset-0 flex items-center justify-center transition-opacity delay-200 starting:opacity-0 motion-reduce:duration-0">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
         </span>
       )}

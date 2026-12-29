@@ -265,9 +265,10 @@ wider Read-write.
 - **What the page cannot name, nobody approves here.** If the policy allows a row this page does not
   know, or is Customized with no row, the page offers no Allow access, as for a mode it does not know.
 - **A page sentence names only what is allowed.** Under Projects, "Workspace settings, users and roles
-  are not limited" shows only when a row for one of them is allowed. Service accounts count as users.
-  The caution above the buttons shows when Read and write is selected. It mentions users, roles and
-  sign-in only when one of those rows is allowed, and write queries and rollouts only when theirs are.
+  are not limited" shows only when a row for one of them is allowed. The caution above the buttons
+  shows when Read and write is selected. It mentions users, roles and sign-in only when one of those
+  rows is allowed, and write queries and rollouts only when theirs are. Service accounts count as
+  users in both.
 - **Projects do not change.** The person picks among the projects the policy allows. The rows and the
   projects are separate limits, and a call must pass both.
 

@@ -24,14 +24,15 @@ func (e *unsyncedDatabaseError) Error() string { return e.message }
 
 // UnsyncedDatabaseError tells a user why SQL cannot run on a database Bytebase
 // holds no schema of, and what to do. Bytebase does not record that a sync is
-// running, so the first message covers one that was lost too.
-func UnsyncedDatabaseError(database *store.DatabaseMessage) error {
+// running, so the first message covers one that was lost too. The place, such as
+// " in the Bytebase console", says where to sync for a caller that cannot.
+func UnsyncedDatabaseError(database *store.DatabaseMessage, place string) error {
 	if database.Metadata.GetSyncStatus() == storepb.SyncStatus_SYNC_STATUS_FAILED {
 		return &unsyncedDatabaseError{message: fmt.Sprintf("Bytebase could not sync database %q, so it cannot run SQL on it. "+
-			"The database page shows the error. Fix it, sync the database, and try again.", database.DatabaseName)}
+			"The database page shows the error. Fix it, sync the database%s, and try again.", database.DatabaseName, place)}
 	}
 	return &unsyncedDatabaseError{message: fmt.Sprintf("Bytebase has not finished the first sync of database %q, so it cannot run SQL on it yet. "+
-		"Try again in a moment. If it still fails, sync the database and try again.", database.DatabaseName)}
+		"Try again in a moment. If it still fails, sync the database%s and try again.", database.DatabaseName, place)}
 }
 
 // explainUnsynced replaces omni's not-synced error with UnsyncedDatabaseError
@@ -46,7 +47,7 @@ func explainUnsynced(ctx context.Context, stores *store.Store, database *store.D
 		return spanErr
 	}
 	if name == database.DatabaseName {
-		return UnsyncedDatabaseError(database)
+		return UnsyncedDatabaseError(database, "")
 	}
 	other, err := stores.GetDatabase(ctx, &store.FindDatabaseMessage{
 		Workspace:    common.GetWorkspaceIDFromContext(ctx),
@@ -56,5 +57,5 @@ func explainUnsynced(ctx context.Context, stores *store.Store, database *store.D
 	if err != nil || other == nil {
 		return spanErr
 	}
-	return UnsyncedDatabaseError(other)
+	return UnsyncedDatabaseError(other, "")
 }

@@ -111,7 +111,7 @@ export function MCPConsentWriteCaution({
   const { t } = useTranslation();
   const has = (...ids: MCPCapabilityRowId[]) =>
     allowed.some((row) => ids.includes(row.id));
-  const changes = has("users", "custom-roles", "sign-in")
+  const changes = has("accounts", "users", "custom-roles", "sign-in")
     ? t("oauth2.consent.mcp.write-caution.changes-identity")
     : t("oauth2.consent.mcp.write-caution.changes");
   // The two that run without a question where the client cannot ask one.

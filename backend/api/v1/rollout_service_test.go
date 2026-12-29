@@ -797,7 +797,12 @@ func TestMCPAsksBeforeAReleaseRolloutWithNoIssue(t *testing.T) {
 	_, err = service.CreateRollout(unasked, createRollout(202))
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	require.ErrorContains(t, err, "plan with no issue")
-	require.ErrorContains(t, err, "Bytebase console")
+	require.ErrorContains(t, err, "Create an issue for the plan and have it approved, or perform this action signed in to the Bytebase console instead")
+	policy := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, nil, false)
+	policy.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowPropose)}
+	_, err = service.CreateRollout(withMCPSettings(unasked, policy), createRollout(202))
+	require.ErrorContains(t, err, mcpConsoleWayOut)
+	require.NotContains(t, err.Error(), "Create an issue")
 
 	_, err = service.CreateRollout(confirmedRollout(ctx, v1connect.RolloutServiceCreateRolloutProcedure, asked), createRollout(202))
 	require.NoError(t, err)

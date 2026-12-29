@@ -837,7 +837,7 @@ func TestFailuresThatAreNotTheStatements(t *testing.T) {
 	}{
 		"canceled":       {canceled, errors.New("canceled")},
 		"schema store":   {context.Background(), errors.Wrap(&catalogError{err: errors.New("connection lost")}, "failed to get database")},
-		"first sync due": {context.Background(), UnsyncedDatabaseError(&store.DatabaseMessage{DatabaseName: "app"})},
+		"first sync due": {context.Background(), UnsyncedDatabaseError(&store.DatabaseMessage{DatabaseName: "app"}, "")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

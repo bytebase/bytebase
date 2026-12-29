@@ -1125,6 +1125,14 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(mcpCtx(without), instance("shared"), synced, query.SpanAccesses(missing)),
 				`in the Bytebase console and try again`)
 		}
+		for status, want := range map[storepb.SyncStatus]string{
+			storepb.SyncStatus_SYNC_STATUS_UNSPECIFIED: "If it still fails, sync the database in the Bytebase console and try again.",
+			storepb.SyncStatus_SYNC_STATUS_FAILED:      "Fix it, sync the database in the Bytebase console, and try again.",
+		} {
+			never := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "msdb", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{SyncStatus: status}}
+			require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(mcpCtx(without), instance("shared"), never, query.SpanAccesses(spans)), want)
+			require.NotContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), never, query.SpanAccesses(spans)).Error(), "console")
+		}
 		// A sync would not let these through.
 		write := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("msdb")}}
 		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, query.SpanAccesses(write)), cannotPlace)

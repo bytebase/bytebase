@@ -764,7 +764,7 @@ describe("OAuth2ConsentPage", () => {
 
   // The consent page table of docs/design/mcp-customized-mode.md.
   describe("a Customized workspace", () => {
-    const { READ_WORKSPACE, READ_SCHEMAS, READ_CHANGES, RUN_READ_ONLY_QUERIES, RUN_DML_DDL, PROPOSE_CHANGES, ROLL_OUT_CHANGES, MANAGE_USERS, MANAGE_CUSTOM_ROLES, MANAGE_SIGN_IN } =
+    const { READ_WORKSPACE, READ_SCHEMAS, READ_CHANGES, RUN_READ_ONLY_QUERIES, RUN_DML_DDL, PROPOSE_CHANGES, ROLL_OUT_CHANGES, MANAGE_SERVICE_ACCOUNTS, MANAGE_USERS, MANAGE_CUSTOM_ROLES, MANAGE_SIGN_IN } =
       MCPSetting_Customized_Row;
     const renderCustomized = async (
       allowedRows: MCPSetting_Customized_Row[],
@@ -837,6 +837,7 @@ describe("OAuth2ConsentPage", () => {
     test.each([
       ["proposing alone", [PROPOSE_CHANGES], "changes", null],
       ["managing users", [MANAGE_USERS], "changes-identity", null],
+      ["service accounts", [MANAGE_SERVICE_ACCOUNTS], "changes-identity", null],
       ["custom roles", [MANAGE_CUSTOM_ROLES], "changes-identity", null],
       ["sign-in", [MANAGE_SIGN_IN], "changes-identity", null],
       ["DML and DDL", [RUN_READ_ONLY_QUERIES, RUN_DML_DDL], "changes", "unasked-queries"],

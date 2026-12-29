@@ -443,6 +443,57 @@ test.describe("The policy editor holds the mode cards and the project limit (X4)
     expect(await readCapability()).toBe("READ_ONLY");
   });
 
+  test("a save under way changes nothing on hover, and nothing moves with reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setCapability("READ_ONLY");
+    await gotoMCPPage(page);
+    await page.getByRole("button", { name: COPY.policy.edit }).click();
+    await page.getByRole("switch", { name: COPY.policy.projects["allow-all"] }).click();
+    await page.getByRole("button", { name: COPY.policy.projects.add }).click();
+    await page
+      .getByRole("dialog", { name: COPY.policy.projects.add })
+      .getByRole("checkbox")
+      .first()
+      .click();
+    await page.keyboard.press("Escape");
+    const release = Promise.withResolvers<void>();
+    await page.route(/SettingService\/UpdateSetting/, async (route) => {
+      await release.promise;
+      await route.abort();
+    });
+    const save = page.getByRole("button", { name: COPY.policy.save });
+    await save.click();
+    await expect(save).toBeDisabled();
+
+    // The label and the spinner still wait, and then swap at once.
+    expect(
+      await save.locator('[class*="delay-200"]').evaluateAll((parts) =>
+        parts.map((part) => {
+          const { transitionDelay, transitionDuration } = getComputedStyle(part);
+          return [transitionDelay, transitionDuration];
+        })
+      )
+    ).toEqual([["0.2s", "0s"], ["0.2s", "0s"]]);
+
+    const remove = page.getByRole("list", { name: enUS.common.projects }).getByRole("button");
+    const colors = () =>
+      remove.evaluate(async (el) => {
+        await Promise.all(el.getAnimations().map(({ finished }) => finished));
+        const { color, backgroundColor } = getComputedStyle(el);
+        return { color, backgroundColor };
+      });
+    await expect(remove).toBeDisabled();
+    const rest = await colors();
+    await remove.hover({ force: true });
+    expect(await remove.evaluate((el) => el.matches(":hover"))).toBe(true);
+    expect(await colors()).toEqual(rest);
+
+    release.resolve();
+    await expect(remove).toBeEnabled();
+    expect(await colors()).not.toEqual(rest);
+    expect(await readCapability()).toBe("READ_ONLY");
+  });
+
   test("picking projects moves neither the button nor its panel", async ({ page }) => {
     await setCapability("READ_ONLY");
     await gotoMCPPage(page);

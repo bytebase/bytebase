@@ -56,9 +56,12 @@ func (s *RolloutService) refuseUnconfirmedMCPRollout(ctx context.Context, r *mcp
 	ok = ok && confirmed.Procedure == r.procedure
 	if ok && confirmed.Unasked {
 		if r.skipsApproval() {
+			wayOut := mcpConsoleWayOut
+			if mcpRowAllowed(ctx, mcpRowPropose) {
+				wayOut = "Create an issue for the plan and have it approved, or perform this action signed in to the Bytebase console instead"
+			}
 			return permissionDeniedError(ctx, errors.New(
-				"an MCP session may not roll out a plan with no issue without asking the user: this project requires issue approval, and this client cannot show the confirmation form. "+
-					"Create an issue for the plan and have it approved, or perform this action signed in to the Bytebase console instead"))
+				"an MCP session may not roll out a plan with no issue without asking the user: this project requires issue approval, and this client cannot show the confirmation form. "+wayOut))
 		}
 		return nil
 	}
