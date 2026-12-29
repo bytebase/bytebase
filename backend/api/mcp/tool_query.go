@@ -368,7 +368,8 @@ func (s *Server) executeQuery(ctx context.Context, resolved *resolvedDatabase, i
 	}
 
 	if failed := failedResult(qr.Results); failed >= 0 {
-		return nil, queryFailure(qr.Results, failed, resolved.resourceName, s.mayAdvise(ctx, storepb.MCPSetting_Customized_REQUEST_ACCESS))
+		request, _ := s.nextStep(ctx, auth.MCPStepRequestAccess)
+		return nil, queryFailure(qr.Results, failed, resolved.resourceName, request)
 	}
 	result := qr.Results[0]
 
@@ -446,8 +447,8 @@ func failedResult(results []queryResult) int {
 }
 
 // queryFailure reports a request whose failed result is results[failed].
-// mayRequest is whether this session may request access.
-func queryFailure(results []queryResult, failed int, database string, mayRequest bool) *queryError {
+// request is the tool that requests access, or "" when the session may not use it.
+func queryFailure(results []queryResult, failed int, database, request string) *queryError {
 	qe := &queryError{
 		Code:            "QUERY_ERROR",
 		Message:         results[failed].Error,
@@ -470,8 +471,8 @@ func queryFailure(results []queryResult, failed int, database string, mayRequest
 	// A grant covers this one statement. A role would give more than the denial
 	// is about, so the advice does not offer one.
 	if denied != nil && grantLifts(denied.RequiredPermissions) && withinDatabase(denied.Resources, database) {
-		if mayRequest {
-			advice = append(advice, grantAdvice)
+		if request != "" {
+			advice = append(advice, "request an access grant for failedStatement with "+request+" and, "+grantUse)
 		} else {
 			advice = append(advice, consoleGrantAdvice)
 		}
@@ -623,7 +624,6 @@ func withinDatabase(resources []string, database string) bool {
 // These advise on a refusal an access grant lifts. A grant applies only to the
 // exact read-only statement it names (hashAccessGrantQuery).
 const (
-	grantAdvice        = "request an access grant for failedStatement with request_access_grant and, " + grantUse
 	consoleGrantAdvice = "this session may not request access over MCP, so the user requests access to failedStatement in the SQL Editor and, " + grantUse
 	grantUse           = "once approved, run it by itself (the project must allow just-in-time access)"
 )

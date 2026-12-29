@@ -245,11 +245,15 @@ func (s *Server) rowAllowed(ctx context.Context, row auth.MCPRow) (bool, error) 
 	return auth.MCPRowAllowed(settings, delegated.Scope, row), nil
 }
 
-// mayAdvise reports whether advice may name a call that uses row. Advice names
-// the console instead when the policy cannot be read.
-func (s *Server) mayAdvise(ctx context.Context, row auth.MCPRow) bool {
-	allowed, err := s.rowAllowed(ctx, row)
-	return err == nil && allowed
+// nextStep returns the name of the call to send the agent to, and whether this
+// session may make it. It may not when the policy cannot be read.
+func (s *Server) nextStep(ctx context.Context, step auth.MCPStep) (string, bool) {
+	settings, err := s.store.GetMCPSettings(ctx, getWorkspaceID(ctx))
+	if err != nil {
+		return "", false
+	}
+	delegated, _ := getDelegatedIdentity(ctx)
+	return auth.MCPStepName(settings, delegated.Scope, step)
 }
 
 func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, grantProjects []string, unasked unaskedWrite) error {

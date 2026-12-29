@@ -14,6 +14,7 @@ import (
 	omnianalysis "github.com/bytebase/omni/analysis"
 	pganalysis "github.com/bytebase/omni/pg/analysis"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/query"
@@ -125,7 +126,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 	}
 	if unplaced {
 		console := ""
-		if !mcpRowAllowed(ctx, mcpRowDatabases) {
+		if _, ok := mcpStepName(ctx, auth.MCPStepSyncDatabase); !ok {
 			console = " in the Bytebase console"
 		}
 		newTable := ""
@@ -148,8 +149,8 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			}
 		}
 		readSchema := ""
-		if mcpRowAllowed(ctx, mcpRowReadSchemas) {
-			readSchema = ", or use get_schema to read a schema"
+		if tool, ok := mcpStepName(ctx, auth.MCPStepGetSchema); ok {
+			readSchema = ", or use " + tool + " to read a schema"
 		}
 		return permissionDeniedError(ctx, errors.Errorf(
 			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project %s. Read a table with a plain SELECT%s.%s %s",

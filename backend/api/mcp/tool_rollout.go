@@ -14,7 +14,6 @@ import (
 
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -290,15 +289,18 @@ func (s *Server) administerRollout(ctx context.Context, req *mcp.CallToolRequest
 	if resp.Status >= http.StatusBadRequest {
 		outcome := "nothing ran"
 		if resp.Status >= http.StatusInternalServerError {
-			outcome = "the server failed and may have started some of this, so read the rollout and its task runs before you retry"
+			outcome = "the server failed and may have started some of this, so the user checks the plan in the Bytebase console before you retry"
+			if _, ok := s.nextStep(ctx, auth.MCPStepListTaskRuns); ok {
+				outcome = "the server failed and may have started some of this, so read the rollout and its task runs before you retry"
+			}
 		}
 		return formatToolError(&toolError{Code: "ROLLOUT_FAILED", Message: outcome + ": " + parseError(resp.Body), Suggestion: "see the plan: " + link}), nil, nil
 	}
 	text := "Created the rollout."
 	if procedure == v1connect.RolloutServiceBatchRunTasksProcedure {
 		text = "Bytebase accepted the tasks to run now, or at the run time if one was set. A task that is done or already running does not run again. "
-		if s.mayAdvise(ctx, storepb.MCPSetting_Customized_READ_CHANGES) {
-			text += "Read RolloutService/ListTaskRuns for what started."
+		if list, ok := s.nextStep(ctx, auth.MCPStepListTaskRuns); ok {
+			text += "Read " + list + " for what started."
 		} else {
 			text += "The plan in the Bytebase console shows what started."
 		}

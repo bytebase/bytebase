@@ -2,15 +2,22 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,10 +67,100 @@ func (s *ceilingStore) set(capability storepb.MCPSetting_Capability) {
 
 func (s *ceilingStore) GetMCPSettings(context.Context, string) (*storepb.MCPSetting, error) {
 	s.reads.Add(1)
+	return s.settings(), nil
+}
+
+func (s *ceilingStore) settings() *storepb.MCPSetting {
 	return &storepb.MCPSetting{
 		Capability: storepb.MCPSetting_Capability(s.current.Load()),
 		Customized: &storepb.MCPSetting_Customized{AllowedRows: s.rows},
-	}, nil
+	}
+}
+
+// stepNeeds is every word a result may send an agent on with, and the rows the
+// step needs. TestToolsRunWithTheirRowsOnly holds the tools' rows to the tools.
+var stepNeeds = map[string][]auth.MCPRow{
+	"query_database":               auth.MCPStepQuery.Rows(),
+	"SQLService/Export":            auth.MCPStepExport.Rows(),
+	"get_schema":                   auth.MCPStepGetSchema.Rows(),
+	"request_access_grant":         auth.MCPStepRequestAccess.Rows(),
+	"decide_issue":                 auth.MCPStepDecideIssue.Rows(),
+	"set_just_in_time_access":      auth.MCPStepSetJIT.Rows(),
+	"grant_masking_exemption":      auth.MCPStepGrantExemption.Rows(),
+	"revoke_masking_exemption":     auth.MCPStepChangeExemption.Rows(),
+	"RolloutService/ListTaskRuns":  auth.MCPStepListTaskRuns.Rows(),
+	"RolloutService/CreateRollout": {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
+	"SettingService/GetSetting":    {storepb.MCPSetting_Customized_READ_POLICIES},
+	"OrgPolicyService/GetPolicy":   {storepb.MCPSetting_Customized_READ_POLICIES},
+	"get_gitops_workflow":          {storepb.MCPSetting_Customized_READ_POLICIES},
+	"propose_database_change":      {storepb.MCPSetting_Customized_PROPOSE_CHANGES},
+	nextActionCreateRollout:        {storepb.MCPSetting_Customized_ROLL_OUT_CHANGES},
+	nextActionMonitorRollout:       {storepb.MCPSetting_Customized_READ_CHANGES},
+	nextActionWaitPlanCheck:        {storepb.MCPSetting_Customized_READ_CHANGES},
+	// These work with every row off, and refuse a request by its own row.
+	"administer_workspace": nil, "call_api": nil, "search_api": nil, "reauthorize": nil,
+	"DatabaseService/ListDatabases": nil, "DatabaseService/SearchDatabases": nil, "DatabaseGroupService/ListDatabaseGroups": nil,
+	"WorkloadIdentityService/ListWorkloadIdentities": nil, "ProjectService/GetProject": nil, "ActuatorService/GetActuatorInfo": nil,
+}
+
+var (
+	stepWord         = regexp.MustCompile(`\b[A-Z][A-Za-z]+Service/[A-Z][A-Za-z]+\b|\b[a-z]+(?:_[a-z]+)+\b|\b[A-Z]+(?:_[A-Z]+)+\b`)
+	refusedProcedure = regexp.MustCompile(`/bytebase\.v1\.[A-Za-z]+/[A-Za-z]+`)
+)
+
+func rowsThatCloseAStep() []auth.MCPRow {
+	var rows []auth.MCPRow
+	for _, needs := range stepNeeds {
+		rows = append(rows, needs...)
+	}
+	slices.Sort(rows)
+	return slices.Compact(rows)
+}
+
+// closedSteps returns the steps text names that a connection may not take, and
+// the operations it names that stepNeeds does not list.
+func closedSteps(text string, settings *storepb.MCPSetting, scope string) []string {
+	var closed []string
+	for _, word := range stepWord.FindAllString(refusedProcedure.ReplaceAllString(text, ""), -1) {
+		needs, known := stepNeeds[word]
+		if !known && strings.Contains(word, "Service/") {
+			closed = append(closed, word+" (not in stepNeeds)")
+		}
+		for _, row := range needs {
+			if !auth.MCPRowAllowed(settings, scope, row) {
+				closed = append(closed, fmt.Sprintf("%s without %q", word, auth.MCPRowLabel(row)))
+			}
+		}
+	}
+	return closed
+}
+
+// namesOnlyOpenSteps fails the test on a tool result that sends the agent to a
+// step its session may not take. search_api describes every operation, whatever
+// the policy, so its texts are held to the policy's name instead.
+func namesOnlyOpenSteps(t *testing.T, settings func() *storepb.MCPSetting, scope string) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, req)
+			called, isCall := req.GetParams().(*mcp.CallToolParams)
+			res, ok := result.(*mcp.CallToolResult)
+			if !ok || !isCall || called.Name == "search_api" {
+				return result, err
+			}
+			text, encodeErr := json.Marshal(res)
+			if encodeErr != nil {
+				t.Errorf("cannot read the result of %s: %v", called.Name, encodeErr)
+			}
+			// A result repeats what was called, which is no next step.
+			arguments, _ := called.Arguments.(map[string]any)
+			sent, _ := arguments["operationId"].(string)
+			others := strings.NewReplacer(called.Name, "", cmp.Or(sent, called.Name), "").Replace(string(text))
+			if closed := closedSteps(others, settings(), scope); len(closed) > 0 {
+				t.Errorf("%s sends the agent to a step its session may not take: %v\n%s", called.Name, closed, text)
+			}
+			return result, err
+		}
+	}
 }
 
 // newCustomizedStore is a workspace whose policy allows every row but off.
@@ -325,7 +422,7 @@ func connectToGatedServerWithScope(t *testing.T, api http.Handler, stores *ceili
 		opts = &mcp.ClientOptions{ElicitationHandler: user.handle}
 	}
 	token := mintMCPToken(t, "alice@example.com", "client-A", "ws-test", scope, time.Hour, projects...)
-	return s, gated, connectLegacy(t, ts.URL+mcpResourcePath, token, opts)
+	return s, gated, connectLegacy(t, ts.URL+mcpResourcePath, token, opts, namesOnlyOpenSteps(t, stores.settings, scope))
 }
 
 func callConfirmedTool(t *testing.T, session *mcp.ClientSession, params *mcp.CallToolParams) *mcp.CallToolResult {
@@ -511,7 +608,57 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 		"grant_masking_exemption": changes, "revoke_masking_exemption": changes,
 		"administer_workspace rollout": changes,
 	}
-	tools := append(confirmedTools(t),
+	steps := map[string]auth.MCPStep{
+		"decide_issue": auth.MCPStepDecideIssue, "set_just_in_time_access": auth.MCPStepSetJIT,
+		"grant_masking_exemption": auth.MCPStepGrantExemption, "revoke_masking_exemption": auth.MCPStepChangeExemption,
+		"request_access_grant": auth.MCPStepRequestAccess, "query_database": auth.MCPStepQuery, "get_schema": auth.MCPStepGetSchema,
+	}
+	for _, tool := range everyTool(t) {
+		require.Contains(t, worksWith, tool.row)
+		rows := append([]auth.MCPRow{workspace, tool.row}, worksWith[tool.row]...)
+		call := func(t *testing.T, rows []auth.MCPRow) *mcp.CallToolResult {
+			t.Helper()
+			stores := newCustomizedStore()
+			stores.rows = rows
+			_, _, session := connectToGatedServer(t, tool.api, stores, &asker{answer: tool.accept()})
+			return callConfirmedTool(t, session, tool.call)
+		}
+		for _, off := range worksWith[tool.row] {
+			t.Run(fmt.Sprintf("%s/without %s", tool.name, auth.MCPRowLabel(off)), func(t *testing.T) {
+				res := call(t, slices.DeleteFunc(slices.Clone(rows), func(row auth.MCPRow) bool { return row == off }))
+				finishes := finishesWithout[tool.name] == off
+				if step, ok := steps[tool.name]; ok {
+					require.Equal(t, !finishes, slices.Contains(step.Rows(), off), "the step's rows are what the tool needs")
+				}
+				if finishes {
+					require.False(t, res.IsError, resultText(t, res))
+					return
+				}
+				require.Contains(t, resultText(t, res), auth.MCPRowLabel(off))
+			})
+		}
+		t.Run(tool.name, func(t *testing.T) {
+			if step, ok := steps[tool.name]; ok {
+				require.Subset(t, rows, step.Rows())
+				require.Contains(t, step.Rows(), tool.row)
+			}
+			res := call(t, rows)
+			require.False(t, res.IsError, resultText(t, res))
+		})
+	}
+}
+
+func (c confirmedTool) accept() *mcp.ElicitResult {
+	if c.row == storepb.MCPSetting_Customized_RUN_DML_DDL {
+		return runAnswer(runChoiceRun)
+	}
+	return confirmAnswer(confirmChoiceApply)
+}
+
+// everyTool lists a call of each tool that a row can turn off.
+func everyTool(t *testing.T) []confirmedTool {
+	t.Helper()
+	return append(confirmedTools(t),
 		confirmedTool{
 			name: "propose_database_change", row: storepb.MCPSetting_Customized_PROPOSE_CHANGES, api: newChangeMock(employeeDatabase()).handler(),
 			call: &mcp.CallToolParams{Name: "propose_database_change", Arguments: map[string]any{"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c"}},
@@ -520,45 +667,167 @@ func TestToolsRunWithTheirRowsOnly(t *testing.T) {
 			name: "request_access_grant", row: storepb.MCPSetting_Customized_REQUEST_ACCESS, api: &accessGrantMock{project: "projects/hr"},
 			call: &mcp.CallToolParams{Name: "request_access_grant", Arguments: map[string]any{"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "report", "durationHours": 1}},
 		},
-		confirmedTool{name: "query_database", row: queries, api: newConfirmingQueryMock(employeeDatabase()), call: queryParams("SELECT 1")},
+		confirmedTool{name: "query_database", row: storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES, api: newConfirmingQueryMock(employeeDatabase()), call: queryParams("SELECT 1")},
 		confirmedTool{name: "query_database write", row: storepb.MCPSetting_Customized_RUN_DML_DDL, api: newConfirmingQueryMock(employeeDatabase()), call: queryParams("INSERT INTO employee VALUES (1)")},
 		confirmedTool{
 			name: "administer_workspace rollout", row: storepb.MCPSetting_Customized_ROLL_OUT_CHANGES, api: newRolloutAPI(),
 			call: &mcp.CallToolParams{Name: "administer_workspace", Arguments: map[string]any{"operationId": "RolloutService/CreateRollout", "body": map[string]any{"parent": "projects/hr-system/plans/2002"}}},
 		},
 		confirmedTool{
-			name: "get_schema", row: schemas, api: newMetadataMock(employeeDatabase(), makeMetadataResponse()).handler(),
+			name: "get_schema", row: storepb.MCPSetting_Customized_READ_SCHEMAS, api: newMetadataMock(employeeDatabase(), makeMetadataResponse()).handler(),
 			call: &mcp.CallToolParams{Name: "get_schema", Arguments: map[string]any{"database": "employee_db"}},
 		},
 	)
-	for _, tool := range tools {
-		require.Contains(t, worksWith, tool.row)
-		rows := append([]auth.MCPRow{workspace, tool.row}, worksWith[tool.row]...)
-		call := func(t *testing.T, rows []auth.MCPRow) *mcp.CallToolResult {
-			t.Helper()
-			stores := newCustomizedStore()
-			stores.rows = rows
-			answer := confirmAnswer(confirmChoiceApply)
-			if tool.row == storepb.MCPSetting_Customized_RUN_DML_DDL {
-				answer = runAnswer(runChoiceRun)
-			}
-			_, _, session := connectToGatedServer(t, tool.api, stores, &asker{answer: answer})
-			return callConfirmedTool(t, session, tool.call)
-		}
-		for _, off := range worksWith[tool.row] {
-			t.Run(fmt.Sprintf("%s/without %s", tool.name, auth.MCPRowLabel(off)), func(t *testing.T) {
-				res := call(t, slices.DeleteFunc(slices.Clone(rows), func(row auth.MCPRow) bool { return row == off }))
-				if finishesWithout[tool.name] == off {
-					require.False(t, res.IsError, resultText(t, res))
-					return
+}
+
+// A result names a next step only where the session may take it, whichever row is
+// off and however the user answers. namesOnlyOpenSteps checks each call.
+func TestNoResultNamesAStepTheSessionMayNotTake(t *testing.T) {
+	decline := &mcp.ElicitResult{Action: "decline"}
+	extra := func(name string, row auth.MCPRow, api http.Handler, arguments map[string]any) confirmedTool {
+		return confirmedTool{name: name, row: row, api: api, call: &mcp.CallToolParams{Name: name, Arguments: arguments}}
+	}
+	calls := func(t *testing.T) []confirmedTool {
+		access := map[string]any{"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1", "reason": "report", "durationHours": 1, "export": true, "unmask": true}
+		return append(everyTool(t),
+			extra("request_access_grant", storepb.MCPSetting_Customized_REQUEST_ACCESS, &accessGrantMock{project: "projects/hr"}, access),
+			extra("propose_database_change", storepb.MCPSetting_Customized_PROPOSE_CHANGES, newRolloutAPI(),
+				map[string]any{"database": "employee_db", "sql": "ALTER TABLE t ADD COLUMN c INT", "title": "Add c", "createRollout": true}),
+			extra("administer_workspace", storepb.MCPSetting_Customized_ROLL_OUT_CHANGES, newRolloutAPI(),
+				map[string]any{"operationId": "RolloutService/BatchRunTasks", "body": map[string]any{"parent": "projects/hr-system/plans/2002/rollout/stages/prod", "tasks": []any{"projects/hr-system/plans/2002/rollout/stages/prod/tasks/1"}}}),
+			extra("administer_workspace", storepb.MCPSetting_Customized_MANAGE_CHANGE_POLICIES, http.NotFoundHandler(),
+				map[string]any{"operationId": "SettingService/UpdateSetting", "body": map[string]any{"setting": map[string]any{"name": "settings/WORKSPACE_APPROVAL"}}}),
+			extra("administer_workspace", storepb.MCPSetting_Customized_MANAGE_DATA_POLICIES, http.NotFoundHandler(),
+				map[string]any{"operationId": "OrgPolicyService/UpdatePolicy", "body": map[string]any{"policy": map[string]any{"name": "workspaces/ws-test/policies/masking_rule", "type": "MASKING_RULE"}}}),
+		)
+	}
+	for _, off := range rowsThatCloseAStep() {
+		t.Run(auth.MCPRowLabel(off), func(t *testing.T) {
+			t.Parallel()
+			for answer, answerOf := range map[string]func(confirmedTool) *mcp.ElicitResult{
+				"accepts": confirmedTool.accept, "declines": func(confirmedTool) *mcp.ElicitResult { return decline }, "sees no form": nil,
+			} {
+				for _, tool := range calls(t) {
+					var user *asker
+					if answerOf != nil {
+						user = &asker{answer: answerOf(tool)}
+					}
+					s, _, session := connectToGatedServer(t, tool.api, newCustomizedStore(off), user)
+					if tool.call.Arguments.(map[string]any)["export"] == true && answer == "declines" {
+						s.findUnapprovableStep = func(context.Context, string, string) (*review.UnapprovableStep, error) {
+							return &review.UnapprovableStep{Position: 1, Role: "roles/projectOwner"}, nil
+						}
+					}
+					callConfirmedTool(t, session, tool.call)
 				}
-				require.Contains(t, resultText(t, res), auth.MCPRowLabel(off))
-			})
-		}
-		t.Run(tool.name, func(t *testing.T) {
-			res := call(t, rows)
-			require.False(t, res.IsError, resultText(t, res))
+			}
 		})
+	}
+}
+
+// Every operation is sent as call_api sends it, without a confirmation.
+func TestNoRefusalNamesAStepTheSessionMayNotTake(t *testing.T) {
+	index, err := NewOpenAPIIndex()
+	require.NoError(t, err)
+	bodies := map[string][]map[string]any{
+		"SettingService/UpdateSetting": {{"setting": map[string]any{"name": "settings/WORKSPACE_APPROVAL"}}},
+		"OrgPolicyService/UpdatePolicy": {
+			{"policy": map[string]any{"name": "projects/hr/policies/masking_exemption"}},
+			{"policy": map[string]any{"name": "workspaces/ws-test/policies/masking_rule"}},
+		},
+		"ProjectService/UpdateProject":                   {{"project": map[string]any{"name": "projects/hr"}, "updateMask": "allowJustInTimeAccess"}},
+		"WorkloadIdentityService/CreateWorkloadIdentity": {identityBody(t, nil)},
+		"IssueService/CreateIssue":                       {{"issue": map[string]any{"type": "ACCESS_GRANT"}}, {"issue": map[string]any{"type": "ROLE_GRANT"}}},
+	}
+	for _, off := range rowsThatCloseAStep() {
+		t.Run(auth.MCPRowLabel(off), func(t *testing.T) {
+			t.Parallel()
+			_, _, session := connectToGatedServer(t, http.NotFoundHandler(), newCustomizedStore(off), nil)
+			for _, service := range index.Services() {
+				for _, endpoint := range index.GetServiceEndpoints(service) {
+					operation := endpoint.Service + "/" + endpoint.Method
+					for _, body := range append(bodies[operation], map[string]any{}) {
+						callConfirmedTool(t, session, &mcp.CallToolParams{Name: "call_api", Arguments: map[string]any{"operationId": operation, "body": body}})
+					}
+				}
+			}
+		})
+	}
+}
+
+// A fixed text is the same for every session, so a line that names a step a row
+// can turn off says that the policy has to allow it.
+func requireNamesThePolicy(t *testing.T, source, text, self string) {
+	t.Helper()
+	for line := range strings.Lines(text) {
+		if strings.HasPrefix(line, "|") || strings.Contains(line, "MCP access policy") {
+			continue
+		}
+		for _, word := range stepWord.FindAllString(line, -1) {
+			require.True(t, word == self || len(stepNeeds[word]) == 0, "%s names %s and not the MCP access policy: %s", source, word, line)
+		}
+	}
+}
+
+// A result's text takes the name of a step from auth.MCPStepName, which checks
+// it. A name written into the code would skip that.
+func TestOnlyFixedTextsSpellOutAStep(t *testing.T) {
+	// allowed are texts of a tool that has already taken the step in this call,
+	// the server instructions, whose first line names the policy, and the refusal
+	// that says how to open the step.
+	allowed := map[string][]string{
+		"server.go":                   {"query_database", "get_schema", "propose_database_change", "RolloutService/CreateRollout"},
+		"tool_change.go":              {"RolloutService/CreateRollout"},
+		"tool_rollout.go":             {"RolloutService/CreateRollout"},
+		"tool_administer.go":          {"SettingService/GetSetting"},
+		"tool_administer_masking.go":  {"OrgPolicyService/GetPolicy"},
+		"tool_administer_identity.go": {"get_gitops_workflow"},
+		"tool_query_confirm.go":       {"query_database"},
+		"mcp_sql_write.go":            {"query_database"},
+		"mcp_gate.go":                 {"request_access_grant"},
+	}
+	var files []string
+	for _, pattern := range []string{"*.go", "../auth/mcp*.go", "../v1/*.go", "../../component/query/*.go"} {
+		matches, err := filepath.Glob(pattern)
+		require.NoError(t, err)
+		files = append(files, matches...)
+	}
+	require.NotEmpty(t, files)
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") || strings.HasSuffix(file, "mcp_step.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		require.NoError(t, err)
+		var texts, own []string
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			literal, ok := node.(*ast.BasicLit)
+			if !ok || literal.Kind != token.STRING {
+				return true
+			}
+			text, err := strconv.Unquote(literal.Value)
+			require.NoError(t, err)
+			if stepNeeds[text] != nil {
+				// A word alone is the tool's or the value's own name.
+				own = append(own, text)
+				return true
+			}
+			texts = append(texts, refusedProcedure.ReplaceAllString(text, ""))
+			return true
+		})
+		own = append(own, allowed[filepath.Base(file)]...)
+		for _, text := range texts {
+			for line := range strings.Lines(text) {
+				if strings.HasPrefix(line, "|") || strings.Contains(line, "MCP access policy") {
+					continue
+				}
+				for _, word := range stepWord.FindAllString(line, -1) {
+					if len(stepNeeds[word]) > 0 && !slices.Contains(own, word) {
+						t.Errorf("%s spells out %s: take the name from auth.MCPStepName, or say that the MCP access policy has to allow it\n%s", file, word, line)
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -684,20 +953,8 @@ func TestToolDescriptionsNameAnotherToolOnlyWhereThePolicyAllowsIt(t *testing.T)
 	_, _, session := connectToGatedServer(t, http.NotFoundHandler(), newCustomizedStore(), nil)
 	listed, err := session.ListTools(context.Background(), &mcp.ListToolsParams{})
 	require.NoError(t, err)
-	// These work with every row off, and refuse each request by its own row.
-	always := []string{"search_api", "call_api", "administer_workspace"}
 	for _, tool := range listed.Tools {
-		for line := range strings.Lines(tool.Description) {
-			if strings.HasPrefix(line, "|") {
-				continue
-			}
-			for _, other := range listed.Tools {
-				if other.Name == tool.Name || slices.Contains(always, other.Name) || !strings.Contains(line, other.Name) {
-					continue
-				}
-				require.Contains(t, line, "MCP access policy", "%s names %s", tool.Name, other.Name)
-			}
-		}
+		requireNamesThePolicy(t, tool.Name, tool.Description, tool.Name)
 	}
 }
 

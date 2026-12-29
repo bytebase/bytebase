@@ -9,9 +9,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/errors"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/review"
-	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -119,9 +119,9 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 		DurationHours: input.DurationHours,
 		Link:          link,
 	}
-	use := useGrant(input.Export,
-		s.mayAdvise(ctx, storepb.MCPSetting_Customized_RUN_READ_ONLY_QUERIES),
-		s.mayAdvise(ctx, storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS))
+	query, _ := s.nextStep(ctx, auth.MCPStepQuery)
+	export, _ := s.nextStep(ctx, auth.MCPStepExport)
+	use := useGrant(input.Export, query, export)
 	if grant.Status == v1pb.AccessGrant_ACTIVE.String() {
 		output.Message = fmt.Sprintf(
 			"Granted %s: %s for %s. It applies now, since no approval rule sends it to a person.\nIssue: %s\n%s",
@@ -130,8 +130,8 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 	}
 	approval, next := "A person approves it in Bytebase before it takes effect.", "Once it is approved, "+use
 	if step := s.unapprovableStep(ctx, grant.Issue); step != nil {
-		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask,
-			s.mayAdvise(ctx, storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS) && s.mayAdvise(ctx, storepb.MCPSetting_Customized_READ_POLICIES))
+		exempt, _ := s.nextStep(ctx, auth.MCPStepGrantExemption)
+		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask, exempt)
 	}
 	output.Message = fmt.Sprintf(
 		"Requested %s: %s for %s from approval. %s\nIssue: %s\n%s",
@@ -158,13 +158,14 @@ func describeUnapprovableStep(step *review.UnapprovableStep) string {
 }
 
 // wayAroundUnapprovableStep never suggests allowing self-approval: the setting
-// covers every issue type in the project, not only this request.
-func wayAroundUnapprovableStep(unmask, mayExempt bool) string {
+// covers every issue type in the project, not only this request. exempt is the
+// tool that grants an exemption, or "" when the session may not use it.
+func wayAroundUnapprovableStep(unmask bool, exempt string) string {
 	way := "An approver can be added only in the Bytebase console, by granting someone that role."
 	if unmask {
 		with := "in the Bytebase console"
-		if mayExempt {
-			with = "with grant_masking_exemption"
+		if exempt != "" {
+			with = "with " + exempt
 		}
 		way += " If the statement already runs for you with the values masked, a project owner can grant a masking exemption " + with + " to read them without this request."
 	}
@@ -173,22 +174,23 @@ func wayAroundUnapprovableStep(unmask, mayExempt bool) string {
 
 // useGrant says how to run the statement once the grant applies. Only
 // SQLService/Export uses a grant's export, and query_database caps its rows.
-// Both need the row for running queries.
-func useGrant(export, mayQuery, mayExport bool) string {
-	if !mayQuery {
+// query and exporting are the calls that do so, or "" for one the session may
+// not make.
+func useGrant(export bool, query, exporting string) string {
+	if query == "" {
 		where := "the user runs the statement in the SQL Editor, unchanged and with the same schema and container"
 		if export {
 			where += ", and can export the results there"
 		}
 		return where + ". This session may not run queries over MCP."
 	}
-	if export && !mayExport {
-		return fmt.Sprintf("pass the statement unchanged, with the same schema and container, to query_database to read up to %d rows. This workspace does not allow exporting over MCP: the user can export in the SQL Editor.", maxQueryLimit)
+	if export && exporting == "" {
+		return fmt.Sprintf("pass the statement unchanged, with the same schema and container, to %s to read up to %d rows. This session may not export over MCP: the user can export in the SQL Editor.", query, maxQueryLimit)
 	}
 	if export {
-		return fmt.Sprintf(`pass the statement unchanged, with the same schema and container, to call_api(operationId="SQLService/Export") to export the results, or to query_database to read up to %d rows.`, maxQueryLimit)
+		return fmt.Sprintf("pass the statement unchanged, with the same schema and container, to %s to export the results, or to %s to read up to %d rows.", exporting, query, maxQueryLimit)
 	}
-	return "rerun the statement unchanged with query_database, with the same schema and container."
+	return "rerun the statement unchanged with " + query + ", with the same schema and container."
 }
 
 func hours(n int32) string {

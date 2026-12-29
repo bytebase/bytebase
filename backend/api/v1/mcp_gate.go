@@ -320,7 +320,8 @@ func grantIssueRefusal(ctx context.Context, issueType v1pb.Issue_Type) (reason, 
 		}
 		reason = fmt.Sprintf("an ACCESS_GRANT issue is filed by %s, not created directly",
 			v1connect.AccessGrantServiceCreateAccessGrantProcedure)
-		return reason, "Request the access with the request_access_grant tool instead"
+		tool, _ := mcpStepName(ctx, auth.MCPStepRequestAccess)
+		return reason, "Request the access with the " + tool + " tool instead"
 	default:
 		return fmt.Sprintf("MCP sessions create DATABASE_CHANGE and ROLE_GRANT issues only, not %v", issueType), mcpConsoleWayOut
 	}

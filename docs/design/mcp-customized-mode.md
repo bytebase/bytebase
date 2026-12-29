@@ -98,15 +98,20 @@ workspace basics.
   allowed row,** and follows the policy when it changes.
 - **R6. A refusal names the row that is off and where an admin changes it.** When the connection's
   own Read only permission is the cause, it says that instead, as today.
-- **R7. No text sends an agent to an action whose row is off.** A tool's result checks every row the
-  next call needs before it names that call, since exporting needs two, and names the Bytebase console
-  where one is off. A tool's description is the same for every session, so each line that names another
-  tool says that the policy has to allow it. The structured result carries the reason too, since some
-  clients show the model nothing else. The server's own refusals and the notes of
-  search_api follow the rule as well. Where the tool that asks the user to confirm cannot read what it asks
-  about, the refusal names the row that is off instead of the tool (R6). A project's
-  members change under "Manage service accounts and workload identities" only as part of creating a
-  workload identity, so any other such request needs "Manage users, groups and role assignments".
+- **R7. No text sends an agent to an action whose row is off.** Naming a next step promises that it
+  works, and only the policy knows that. So three kinds of text each have one way to keep the promise:
+  - **A result or a refusal** depends on the session. It takes the name of the next step from one table
+    (`backend/api/auth/mcp_step.go`), which lists every row the step needs to finish, and gives no name
+    when one is off. The text then names the Bytebase console.
+  - **A refusal of the call itself** names the row that is off and where an admin turns it on (R6). This
+    includes a change whose confirming tool cannot read what it asks about.
+  - **A fixed text**, such as a tool's description or a note of search_api, is the same for every session.
+    Where it names a step that a row can turn off, it says that the policy has to allow it.
+
+  Tests hold this for every tool, operation and row, so a new text is covered without a case of its own.
+  A project's members change under "Manage service accounts and workload identities" only as part of
+  creating a workload identity, so any other such request needs "Manage users, groups and role
+  assignments".
 - **R8. A refusal to propose a change does not turn into a direct write.** With "Propose database
   changes" off and direct writes on, an agent that meant to file a change could run it instead. So
   the refusal says that, if the request was to send a change for review, the agent tells the user that

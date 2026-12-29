@@ -1333,6 +1333,12 @@ func TestAdministerWorkspaceRunsConfirmedTasks(t *testing.T) {
 		require.True(t, result.IsError, text)
 		require.Contains(t, text, want)
 	}
+
+	failing := newRolloutAPI()
+	failing.fails = connect.NewError(connect.CodeInternal, "broken")
+	_, _, session = connectToGatedServer(t, failing, newCustomizedStore(storepb.MCPSetting_Customized_READ_CHANGES), &asker{answer: confirmAnswer(confirmChoiceApply)})
+	_, text = callRolloutTool(t, session, "administer_workspace", arguments)
+	require.Contains(t, text, "the user checks the plan in the Bytebase console before you retry")
 }
 
 func TestRolloutFormStatesWhatRuns(t *testing.T) {

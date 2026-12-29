@@ -180,7 +180,7 @@ const (
 
 	asksFirst = "Send it through the administer_workspace tool, which asks the user to confirm first; call_api is refused. "
 
-	approvalRulesNote = "The approval rules (settings/WORKSPACE_APPROVAL) are replaced whole: read them first with SettingService/GetSetting, " +
+	approvalRulesNote = "The approval rules (settings/WORKSPACE_APPROVAL) are replaced whole: read them first with SettingService/GetSetting where the MCP access policy allows it, " +
 		"make the user's change, and send every other rule as stored, in its order, in setting.value.workspaceApproval.rules. " +
 		"Send a rule's source, condition.expression, template.title, template.description and template.flow.roles, with any other field of its " +
 		"condition as stored, since leaving one out changes the rule, and name each approver " +
@@ -189,8 +189,8 @@ const (
 		"the rules with no source, such as the Fallback Rule, decide, and a request that no rule matches needs no approval. "
 
 	maskingRulesNote = "The masking rules are the policy \"workspaces/{workspace}/policies/masking_rule\" with type MASKING_RULE, replaced whole in " +
-		"policy.maskingRulePolicy.rules: read them first with OrgPolicyService/GetPolicy, and semantic types with SettingService/GetSetting on " +
-		"settings/SEMANTIC_TYPES. Set allowMissing when none are stored yet. Send each rule's id, condition.expression, condition.title and " +
+		"policy.maskingRulePolicy.rules: read them first with OrgPolicyService/GetPolicy where the MCP access policy allows it, " +
+		"and semantic types with SettingService/GetSetting on settings/SEMANTIC_TYPES where the MCP access policy allows it. Set allowMissing when none are stored yet. Send each rule's id, condition.expression, condition.title and " +
 		"algorithm (fullMask, rangeMask, innerOuterMask or sha256Mask) rather than deprecated semanticType or md5Mask; untouched stored legacy rules are " +
 		"preserved verbatim. Keep each stored rule's id, and give each new rule a new UUID. The first match decides a column's mask. Conditions can match " +
 		"resource.semantic_type and resource.schema_name, and upper bounds on resource.classification_level (< or <=) must guard " +
@@ -224,7 +224,7 @@ func endpointNote(ep *EndpointInfo) string {
 			"A workflow signs in with the identity's email. An identity for another pattern or provider is created without a role; " +
 			"grant it one with ProjectService/SetIamPolicy where the MCP access policy allows managing users and role assignments, otherwise in the Bytebase console."
 	case v1connect.ProjectServiceSetIamPolicyProcedure, v1connect.WorkspaceServiceSetIamPolicyProcedure:
-		return asksFirst + "It replaces the whole policy, so read it first with GetIamPolicy and send every binding back, with its condition, " +
+		return asksFirst + "It replaces the whole policy, so read it first with GetIamPolicy where the MCP access policy allows it, and send every binding back, with its condition, " +
 			"after the user's change. Send the etag you read."
 	case v1connect.DatabaseCatalogServiceUpdateDatabaseCatalogProcedure:
 		return asksFirst + "Name only the columns the user wants changed: the tool keeps everything the request leaves out. " +

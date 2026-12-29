@@ -57,7 +57,7 @@ func (s *RolloutService) refuseUnconfirmedMCPRollout(ctx context.Context, r *mcp
 	if ok && confirmed.Unasked {
 		if r.skipsApproval() {
 			wayOut := mcpConsoleWayOut
-			if mcpRowAllowed(ctx, mcpRowPropose) {
+			if _, ok := mcpStepName(ctx, auth.MCPStepCreateIssue); ok {
 				wayOut = "Create an issue for the plan and have it approved, or perform this action signed in to the Bytebase console instead"
 			}
 			return permissionDeniedError(ctx, errors.New(

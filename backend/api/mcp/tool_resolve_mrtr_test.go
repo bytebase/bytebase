@@ -83,9 +83,10 @@ func (t *bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // connectLegacy opens a session against the production /mcp route.
-func connectLegacy(t *testing.T, endpoint, token string, opts *mcp.ClientOptions) *mcp.ClientSession {
+func connectLegacy(t *testing.T, endpoint, token string, opts *mcp.ClientOptions, sending ...mcp.Middleware) *mcp.ClientSession {
 	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "probe", Version: "0"}, opts)
+	client.AddSendingMiddleware(sending...)
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint:   endpoint,
 		HTTPClient: &http.Client{Transport: &bearerTransport{token: token}},

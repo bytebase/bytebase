@@ -681,6 +681,15 @@ func mcpRowAllowed(ctx context.Context, row mcpRow) bool {
 	return ok && slices.Contains(auth.MCPAllowedRows(settings, mcpGrantScope(ctx)), row)
 }
 
+// mcpStepName returns what to call for step, and whether the session may.
+func mcpStepName(ctx context.Context, step auth.MCPStep) (string, bool) {
+	settings, ok := mcpSettingsFromContext(ctx)
+	if !ok {
+		return "", false
+	}
+	return auth.MCPStepName(settings, mcpGrantScope(ctx), step)
+}
+
 // refuseMCPIssueRow holds an MCP session's request to have issue approved to the
 // row of what the issue asks for, whatever the request calls it.
 func refuseMCPIssueRow(ctx context.Context, procedure string, issue *store.IssueMessage) error {
@@ -763,51 +772,56 @@ func confirmedOverMCP(ctx context.Context, procedure string, msg any, required, 
 // refuseUnconfirmed names the tool that asks the user, or the row that keeps
 // that tool from asking.
 func refuseUnconfirmed(ctx context.Context, procedure string, msg any, actions []auth.MCPAction) error {
-	tool, reads := confirmingTool(msg)
-	if err := refuseMCPRows(ctx, procedure, reads); err != nil {
-		return err
+	step, wayOut := confirmingStep(msg)
+	tool, ok := mcpStepName(ctx, step)
+	if !ok {
+		return refuseMCPRows(ctx, procedure, step.Rows()...)
 	}
 	labels := make([]string, 0, len(actions))
 	for _, action := range actions {
 		labels = append(labels, fmt.Sprintf("%q", action.Label()))
 	}
-	return requestRefused(procedure, "the user confirms it first in the MCP client, under "+strings.Join(labels, " or ")+", and this request carries no such confirmation", tool)
+	return requestRefused(procedure, "the user confirms it first in the MCP client, under "+strings.Join(labels, " or ")+", and this request carries no such confirmation",
+		fmt.Sprintf(wayOut, tool))
 }
 
-// confirmingTool names the tool that asks about a request: its own where it has
-// one, since that one also checks and explains what it changes. reads is the row
-// of what that tool reads before it asks, or the one every session has.
-func confirmingTool(msg any) (tool string, reads mcpRow) {
-	const general = "Send the same operation and body with the administer_workspace tool, which asks the user to confirm"
+// confirmingStep is the tool that asks about a request: its own where it has one,
+// since that one also checks and explains what it changes. wayOut says how to
+// use it, with %s for its name.
+func confirmingStep(msg any) (step auth.MCPStep, wayOut string) {
+	const (
+		general = "Send the same operation and body with the %s tool, which asks the user to confirm"
+		own     = "Use the %s tool, which asks the user to confirm"
+	)
 	switch request := msg.(type) {
 	case *v1pb.ApproveIssueRequest, *v1pb.RejectIssueRequest:
-		return "Use the decide_issue tool, which asks the user to confirm", mcpRowReadChanges
+		return auth.MCPStepDecideIssue, own
 	case *v1pb.UpdateProjectRequest:
 		if slices.Equal(request.GetUpdateMask().GetPaths(), []string{"allow_just_in_time_access"}) {
-			return "Use the set_just_in_time_access tool, which asks the user to confirm", mcpRowReadWorkspace
+			return auth.MCPStepSetJIT, own
 		}
 	case *v1pb.UpdatePolicyRequest:
 		switch policyTypeInName(request.GetPolicy().GetName()) {
 		case v1pb.PolicyType_MASKING_EXEMPTION:
-			return "Use the grant_masking_exemption or revoke_masking_exemption tool, which asks the user to confirm", mcpRowReadPolicies
+			return auth.MCPStepChangeExemption, own
 		case v1pb.PolicyType_MASKING_RULE:
-			return general, mcpRowReadPolicies
+			return auth.MCPStepAdministerStored, general
 		default:
 		}
 	case *v1pb.UpdateSettingRequest:
 		if request.GetSetting().GetName() == common.SettingNamePrefix+v1pb.Setting_WORKSPACE_APPROVAL.String() {
-			return general, mcpRowReadPolicies
+			return auth.MCPStepAdministerStored, general
 		}
 	case *v1pb.UpdateDatabaseCatalogRequest:
-		return general, mcpRowReadPolicies
+		return auth.MCPStepAdministerStored, general
 	case *v1pb.CreateWorkloadIdentityRequest:
 		// The tool also grants the identity of one repository its role.
 		if ofOneRepository(request.GetWorkloadIdentity().GetWorkloadIdentityConfig()) {
-			return general, mcpRowReadPolicies
+			return auth.MCPStepAdministerStored, general
 		}
 	default:
 	}
-	return general, mcpRowReadWorkspace
+	return auth.MCPStepAdminister, general
 }
 
 func ofOneRepository(config *v1pb.WorkloadIdentityConfig) bool {

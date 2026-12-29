@@ -2139,6 +2139,21 @@ func TestMCPGateNamesAConfirmingToolOnlyWhereItCanFinish(t *testing.T) {
 	}
 }
 
+// A step that is one operation needs the rows the gate asks for it.
+func TestMCPStepsNeedTheRowsOfTheirOperation(t *testing.T) {
+	t.Parallel()
+	for procedure, step := range map[string]auth.MCPStep{
+		v1connect.SQLServiceExportProcedure:                    auth.MCPStepExport,
+		v1connect.RolloutServiceListTaskRunsProcedure:          auth.MCPStepListTaskRuns,
+		v1connect.DatabaseServiceSyncDatabaseProcedure:         auth.MCPStepSyncDatabase,
+		v1connect.IssueServiceCreateIssueProcedure:             auth.MCPStepCreateIssue,
+		v1connect.DatabaseServiceGetDatabaseMetadataProcedure:  auth.MCPStepGetSchema,
+		v1connect.AccessGrantServiceCreateAccessGrantProcedure: auth.MCPStepRequestAccess,
+	} {
+		require.ElementsMatch(t, rowsOf(mcpRequestKindTable[procedure](nil).all), step.Rows(), procedure)
+	}
+}
+
 func TestMCPGateServesAnIssueDecisionOnlyWithItsConfirmation(t *testing.T) {
 	const issue = "projects/p/issues/1"
 	write := classContext(v1pb.MCPMethodClass_WRITE)

@@ -283,7 +283,7 @@ func parseApprovalRulesChange(body map[string]any) (*approvalRulesChange, error)
 		return nil, &toolError{
 			Code:       "INVALID_REQUEST",
 			Message:    "the request has no setting.value.workspaceApproval, so it holds no rule list",
-			Suggestion: "send the whole rule list in setting.value.workspaceApproval.rules: the rules GetSetting returns, with the user's change made",
+			Suggestion: "send the whole rule list in setting.value.workspaceApproval.rules: the stored rules, with the user's change made",
 		}
 	}
 	if unlistedField(request.ProtoReflect(), "", approvalRequestFields) != "" {

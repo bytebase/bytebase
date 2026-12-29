@@ -182,7 +182,12 @@ func (w *administration) call(t *testing.T, user *asker, tool, operation string,
 	if user != nil {
 		options.ElicitationHandler = user.handle
 	}
-	res, err := connectLegacy(t, w.endpoint, w.token, options).CallTool(context.Background(), &mcp.CallToolParams{
+	settings := func() *storepb.MCPSetting {
+		current, err := w.stores.GetMCPSettings(context.Background(), "ws-test")
+		require.NoError(t, err)
+		return current
+	}
+	res, err := connectLegacy(t, w.endpoint, w.token, options, namesOnlyOpenSteps(t, settings, "")).CallTool(context.Background(), &mcp.CallToolParams{
 		Name: tool, Arguments: map[string]any{"operationId": operation, "body": body},
 	})
 	require.NoError(t, err)
