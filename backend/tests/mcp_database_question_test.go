@@ -71,7 +71,6 @@ func TestMCPDatabaseQuestionWithoutAPick(t *testing.T) {
 		a.Len(user.asked(), len(calls), "a named database is not asked about")
 	}
 
-	// A client that cannot show a form still gets the listing.
 	plain := openMCPSession(ctx, t, ctl, token)
 	t.Cleanup(func() { plain.Close() })
 	for tool, arguments := range calls {
@@ -79,8 +78,8 @@ func TestMCPDatabaseQuestionWithoutAPick(t *testing.T) {
 		a.True(isError, tool)
 		a.Contains(text, "AMBIGUOUS_TARGET", tool)
 		a.Contains(text, "If the user has not said which one, ask them; do not choose one for them.", tool)
-		a.Contains(text, prod.Name, tool)
-		a.Contains(text, test.Name, tool)
+		a.Contains(text, `"database": "`+name+`_prod"`, tool)
+		a.Contains(text, `"database": "`+name+`_test"`, tool)
 	}
 
 	a.EqualValues(3, rowsIn(prod))

@@ -40,6 +40,7 @@ This covers every tool that looks a database up by name, today `query_database`,
 |---|---|
 | Picked, still matches | The tool goes on with it. For a statement that may write, `query_database` tells the agent to call again with that database, which shows the confirmation form |
 | Picked, no longer matches, whether or not others do | Nothing was done: the user's pick no longer matches. Ask which one they mean, do not choose |
+| Picked, but its project is kept out of MCP by then | The same, with "is not accessible from MCP" |
 | Picked, but the second lookup fails | The lookup's own error |
 | Declined | Nothing was done: the user declined. Ask which one they mean, do not choose |
 | Cancelled | The same, with "cancelled" |
@@ -49,8 +50,12 @@ This covers every tool that looks a database up by name, today `query_database`,
 
 **When another match is in a project kept out of MCP**
 ([mcp-allowed-projects.md](mcp-allowed-projects.md)), the form asks whether to use one of the listed
-databases instead. A user who declines or cancels has not agreed to any of them. The result says that
-too, and how to open the other project to MCP.
+databases instead. A user who declines or cancels has not agreed to any of them. The result is the
+same, and its list ends with a line that says another match is not accessible and why. It never names
+that database.
+
+A result describes the matches as the second lookup found them, and never which form the user saw:
+the matches, or the projects MCP may reach, can change while the form is open.
 
 A declined, cancelled or unreadable answer is a plain result, not an error, as for the confirmation
 forms: the tool did what the user asked. A pick that no longer matches, and the list for a client

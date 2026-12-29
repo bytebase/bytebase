@@ -115,9 +115,9 @@ func TestMCPAllowedProjectsOnASharedInstance(t *testing.T) {
 	// "ed" is part of both databases' names.
 	result = queryDatabaseOnSession(ctx, t, session, "ed", "SELECT * FROM t")
 	a.True(result.isError, result.text)
-	a.Contains(result.text, allowedDB.Name)
+	a.Contains(result.text, allowedName)
 	a.Contains(result.text, "keeps out of MCP")
-	a.NotContains(result.text, excludedDB.Name)
+	a.NotContains(result.text, excludedName)
 
 	callAPI := func(operationID string, body map[string]any) (int, string) {
 		out, err := session.CallTool(ctx, &mcp.CallToolParams{

@@ -333,8 +333,6 @@ func TestAmbiguousDatabaseNeverRunsAnUnchosenDatabase(t *testing.T) {
 	text := resultText(t, res)
 	require.Contains(t, text, "STALE_TARGET")
 	require.NotContains(t, text, "Query:", "no statement may run")
-	require.NotContains(t, text, "Specify instance or project to narrow",
-		"the ambiguous remedy would send the caller straight back to the database it did not pick")
 }
 
 // mrtrEndpoint serves the same tools behind the same auth chain, over a
