@@ -100,14 +100,14 @@ describe("ProjectSwitchPanel", () => {
     }));
   });
 
-  test("records the generic project route and closes after ordinary selection", () => {
+  test("lets the destination record the visit only after the guard accepts navigation", () => {
     render(view());
     fireEvent.click(screen.getByRole("button", { name: "Choose project" }));
     expect(mocks.resolve).toHaveBeenCalledWith({
       name: "workspace.project.detail",
       params: { projectId: "selected" },
     });
-    expect(mocks.record).toHaveBeenCalledExactlyOnceWith("/projects/selected");
+    expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.push).toHaveBeenCalledExactlyOnceWith({ fullPath: "/projects/selected" });
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -116,7 +116,7 @@ describe("ProjectSwitchPanel", () => {
     render(view());
     fireEvent.click(screen.getByRole("button", { name: "Choose project" }), { [modifier]: true });
     expect(window.open).toHaveBeenCalledWith("/projects/selected", "_blank");
-    expect(mocks.record).toHaveBeenCalledWith("/projects/selected");
+    expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.push).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
@@ -141,7 +141,12 @@ describe("ProjectSwitchPanel", () => {
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  test("opens project creation from the shared toolbar", () => {
+  test("keeps project creation out of the SQL Editor switcher", () => {
+    render(view({ onSelectProject: vi.fn() }));
+    expect(screen.queryByRole("button",{name:"quick-action.new-project"})).toBeNull();
+  });
+
+  test("offers project creation below dashboard results", () => {
     render(view());
     const toolbar = screen.getByRole("toolbar", { name: "Project toolbar" });
     fireEvent.click(within(toolbar).getByRole("button", { name: "quick-action.new-project" }));

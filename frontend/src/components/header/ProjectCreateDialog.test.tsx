@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   onClose: vi.fn(),
   setRecentProject: vi.fn(),
+  record: vi.fn(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -15,7 +16,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("@/app/router", () => ({
-  useNavigate: () => ({ push: mocks.navigatePush }),
+  useNavigate: () => ({ push: mocks.navigatePush, resolve: () => ({fullPath:"/projects/new-project"}) }),
 }));
 vi.mock("@/hooks/useAppState", () => ({
   isConnectAlreadyExists: () => false,
@@ -24,6 +25,7 @@ vi.mock("@/hooks/useAppState", () => ({
     setRecentProject: mocks.setRecentProject,
   }),
   useNotify: () => mocks.notify,
+  useRecentVisit: () => ({record:mocks.record}),
   useWorkspacePermission: () => true,
 }));
 vi.mock("@/stores/app", () => ({
@@ -84,7 +86,8 @@ describe("ProjectCreateDialog", () => {
         params: { projectId: "new-project" },
       })
     );
-    expect(mocks.setRecentProject).toHaveBeenCalledWith("projects/new-project");
+    expect(mocks.setRecentProject).not.toHaveBeenCalled();
+    expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.onClose).toHaveBeenCalledOnce();
   });
 });

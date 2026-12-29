@@ -79,6 +79,7 @@ import {
   SQL_EDITOR_HOME_MODULE,
   WORKSPACE_ROOT_MODULE,
   WORKSPACE_ROUTE_404,
+  WORKSPACE_ROUTE_CHOOSE_PROJECT,
   WORKSPACE_ROUTE_LANDING,
 } from "./handles";
 import { setRouteNameIndex } from "./navigation";
@@ -110,6 +111,7 @@ beforeEach(() => {
       [WORKSPACE_ROUTE_404, "/404"],
       [SQL_EDITOR_HOME_MODULE, "/sql-editor"],
       [WORKSPACE_ROUTE_LANDING, "/landing"],
+      [WORKSPACE_ROUTE_CHOOSE_PROJECT, "/choose-project"],
     ])
   );
 });
@@ -175,11 +177,32 @@ describe("rootGuard", () => {
   // navigates: this guard cannot tell "not loaded" from "PIPELINE", and the
   // last-visit fallback ignores /sql-editor, so an EDITOR workspace whose
   // profile is still unloaded lands here instead of the editor.
-  test("root falls back to landing while the workspace profile is unloaded", () => {
+  test("root falls back to the project chooser while the workspace profile is unloaded", () => {
     session.isLoggedIn = true;
     session.databaseChangeMode = DatabaseChangeMode.PIPELINE;
 
-    expect(location(run(WORKSPACE_ROOT_MODULE, "/"))).toBe("/landing");
+    expect(location(run(WORKSPACE_ROOT_MODULE, "/"))).toBe("/choose-project");
+  });
+
+  test("restores the previous dashboard visit after editor or transient entries", () => {
+    session.isLoggedIn = true;
+    const read = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockReturnValue(
+        JSON.stringify([
+          "/sql-editor/projects/billing",
+          "/choose-project",
+          "/projects/checkout",
+          "/issues",
+        ])
+      );
+    try {
+      expect(location(run(WORKSPACE_ROOT_MODULE, "/"))).toBe(
+        "/projects/checkout"
+      );
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test("logged-out user on an unknown URL matched by the 404 catch-all is redirected to signin", () => {

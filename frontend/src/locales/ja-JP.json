@@ -896,6 +896,7 @@
     "created-at": "作成日時",
     "creating": "作成...",
     "creator": "作成者",
+    "current-workspace": "現在のワークスペース",
     "custom": "カスタマイズ",
     "danger-zone": "危険ゾーン",
     "database": "データベース",
@@ -1137,7 +1138,6 @@
     "warning": "警告する",
     "webhooks": "Webhook",
     "wecom": "WeCom",
-    "workspace": "ワークスペース",
     "workspace-home": "ワークスペースのホーム",
     "workspace-settings": "ワークスペース設定",
     "write-only": "書き込み専用",
@@ -3635,14 +3635,16 @@
       "revoke-role-from-member": "'{{member}}' から '{{role}}' を取り消しますか？"
     },
     "picker": {
+      "choose": "開くプロジェクトを選択",
       "editor-home": "SQL エディターのホーム",
       "load-error": "プロジェクトを読み込めませんでした。",
       "no-matches": "検索に一致するプロジェクトはありません。",
       "no-projects": "アクセス可能なプロジェクトはまだありません。",
       "no-recent-projects": "最近のプロジェクトはありません。",
       "recent-error": "最近のプロジェクトを読み込めませんでした。",
-      "search": "プロジェクト名または ID で検索",
-      "switch": "切り替え"
+      "recent-only": "すべてのプロジェクトを読み込めませんでした。最近のプロジェクトを表示しています。",
+      "resume": "次回はこのプロジェクトに戻ります。",
+      "search": "プロジェクトを検索…"
     },
     "select": "プロジェクトを選択",
     "settings": {
@@ -4177,7 +4179,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "ワークスペースのデフォルト ビューが SQL エディターに変更されました。",
           "go-to-sql-editor": "SQLエディタに移動",
-          "go-to-workspace": "ワークスペースへ移動",
           "self": "デフォルトのランディングページ",
           "sql-editor": {
             "description": "SQL エディターを使用してデータベースの変更を直接実行します。これは、1 人で使用する場合や、監視を必要としない環境に適しています。",

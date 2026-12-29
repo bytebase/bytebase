@@ -896,6 +896,7 @@
     "created-at": "创建于",
     "creating": "创建中...",
     "creator": "创建人",
+    "current-workspace": "当前工作空间",
     "custom": "自定义",
     "danger-zone": "危险区域",
     "database": "数据库",
@@ -1137,7 +1138,6 @@
     "warning": "警告",
     "webhooks": "Webhook",
     "wecom": "企业微信",
-    "workspace": "工作空间",
     "workspace-home": "工作空间首页",
     "workspace-settings": "工作区设置",
     "write-only": "仅写入",
@@ -3635,14 +3635,16 @@
       "revoke-role-from-member": "从 '{{member}}' 撤销 '{{role}}' 角色？"
     },
     "picker": {
+      "choose": "选择要打开的项目",
       "editor-home": "SQL 编辑器首页",
       "load-error": "无法加载项目。",
       "no-matches": "没有匹配搜索条件的项目。",
       "no-projects": "暂无可访问的项目。",
       "no-recent-projects": "暂无最近访问的项目。",
       "recent-error": "无法加载最近访问的项目。",
-      "search": "按名称或 ID 查找项目",
-      "switch": "切换"
+      "recent-only": "无法加载所有项目。仅显示最近访问的项目。",
+      "resume": "下次访问时将返回此项目。",
+      "search": "查找项目…"
     },
     "select": "选择项目",
     "settings": {
@@ -4177,7 +4179,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "工作区的默认视图已更改为 SQL 编辑器。",
           "go-to-sql-editor": "转到 SQL 编辑器",
-          "go-to-workspace": "前往工作区",
           "self": "默认首页",
           "sql-editor": {
             "description": "使用 SQL 编辑器直接执行数据库更改，适合单人使用或不需要管控的环境。",

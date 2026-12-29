@@ -1,6 +1,7 @@
 import { Menu, PanelLeftOpen } from "lucide-react";
-import { type Ref, useSyncExternalStore } from "react";
+import { type Ref, useContext, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import { ReturnProjectContext } from "@/app/dashboard-shell";
 import { useCurrentRoute } from "@/app/router";
 import {
   ACCOUNT_ROUTE,
@@ -14,6 +15,7 @@ import {
   PROJECT_V1_ROUTE_WEBHOOK_CREATE,
   SETTING_ROUTE_WORKSPACE_GENERAL,
   WORKSPACE_ROUTE_LANDING,
+  WORKSPACE_ROUTE_MY_ISSUES,
 } from "@/app/router/handles";
 import { useWorkspaceNavigation } from "@/components/DashboardSidebar";
 import { useProjectNavigation } from "@/components/ProjectSidebar";
@@ -62,7 +64,7 @@ function HomeLocation({
         className="min-w-0 text-sm font-semibold leading-5 text-main"
         aria-label={inline ? title : undefined}
       >
-        {inline ? <HeaderBreadcrumb inline /> : title}
+        {inline && projectId ? <HeaderBreadcrumb inline /> : title}
       </h1>
       {projectName && (
         <span className="min-w-0 font-mono text-xs text-control-light">
@@ -82,6 +84,7 @@ function PageLocation({
 }) {
   const { t } = useTranslation();
   const { name = "", params } = useCurrentRoute();
+  const previous = useContext(ReturnProjectContext).projectId;
   if (name === PROJECT_V1_ROUTE_DETAIL || name === WORKSPACE_ROUTE_LANDING) {
     return (
       <HomeLocation
@@ -129,7 +132,10 @@ function PageLocation({
       : name === ACCOUNT_ROUTE
         ? t("settings.account.self")
         : destination?.title;
-  const showScope = inline && params.projectId;
+  const scopeId =
+    (params.projectId as string | undefined) ||
+    (name === WORKSPACE_ROUTE_MY_ISSUES ? previous : undefined);
+  const showScope = inline && scopeId;
   const nested = destination && detail && destination.name !== name;
   const LocationTag =
     !nested ||
@@ -142,7 +148,7 @@ function PageLocation({
       : "div";
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm leading-5 wrap-anywhere text-main">
-      {showScope && <HeaderBreadcrumb inline />}
+      {showScope && <HeaderBreadcrumb inline projectId={scopeId} />}
       {title && (
         <LocationTag className="flex min-w-0 max-w-full items-center gap-2">
           {showScope && (

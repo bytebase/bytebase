@@ -896,6 +896,7 @@
     "created-at": "Thời gian tạo",
     "creating": "Đang tạo...",
     "creator": "Người tạo",
+    "current-workspace": "Không gian làm việc hiện tại",
     "custom": "Tùy chỉnh",
     "danger-zone": "Vùng nguy hiểm",
     "database": "Cơ sở dữ liệu",
@@ -1137,7 +1138,6 @@
     "warning": "Cảnh báo",
     "webhooks": "Webhook",
     "wecom": "WeCom",
-    "workspace": "Không gian làm việc",
     "workspace-home": "Trang chủ không gian làm việc",
     "workspace-settings": "Cài đặt không gian làm việc",
     "write-only": "chỉ ghi",
@@ -3635,14 +3635,16 @@
       "revoke-role-from-member": "Thu hồi '{{role}}' từ '{{member}}'?"
     },
     "picker": {
+      "choose": "Chọn một dự án để mở",
       "editor-home": "Trang chủ trình soạn thảo SQL",
       "load-error": "Không thể tải dự án.",
       "no-matches": "Không có dự án khớp với tìm kiếm.",
       "no-projects": "Chưa có dự án nào bạn có thể truy cập.",
       "no-recent-projects": "Không có dự án gần đây.",
       "recent-error": "Không thể tải các dự án gần đây.",
-      "search": "Tìm dự án theo tên hoặc ID",
-      "switch": "Chuyển"
+      "recent-only": "Không thể tải tất cả dự án. Đang hiển thị các dự án gần đây.",
+      "resume": "Lần sau bạn sẽ quay lại dự án này.",
+      "search": "Tìm dự án…"
     },
     "select": "Chọn dự án",
     "settings": {
@@ -4177,7 +4179,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "Chế độ xem mặc định của không gian làm việc đã được thay đổi thành SQL Editor.",
           "go-to-sql-editor": "Đi tới Trình soạn thảo SQL",
-          "go-to-workspace": "Đi tới workspace",
           "self": "Trang đích mặc định",
           "sql-editor": {
             "description": "Sử dụng SQL Editor để thực hiện trực tiếp các thay đổi cơ sở dữ liệu, phù hợp cho mục đích sử dụng của một người hoặc môi trường không yêu cầu giám sát.",

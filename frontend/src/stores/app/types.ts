@@ -224,6 +224,10 @@ export type AuthSlice = {
   sendEmailLoginCode: (email: string, workspace?: string) => Promise<void>;
 };
 
+export type WorkspaceVerification = {
+  mfaTempToken: string;
+} & ({ otpCode: string } | { recoveryCode: string });
+
 export type WorkspaceSlice = {
   serverInfo?: ActuatorInfo;
   serverInfoRequest?: Promise<ActuatorInfo | undefined>;
@@ -258,9 +262,10 @@ export type WorkspaceSlice = {
   switchWorkspace: (
     workspaceName: string,
     // Use a resolved route for a custom destination, or false to switch in place.
-    redirect?: boolean | string,
-    recordVisit?: boolean
-  ) => Promise<void>;
+    redirect?: boolean | string | (() => void),
+    recordVisit?: boolean,
+    verification?: WorkspaceVerification
+  ) => Promise<string | undefined>;
   loadWorkspaceProfile: (
     force?: boolean,
     report?: ErrorReport
@@ -942,7 +947,7 @@ export type PreferencesSlice = {
   introStateVersion: number;
   setRecentProject: (name: string) => void;
   recordRecentVisit: (path: string, workspaceName?: string) => void;
-  removeRecentVisit: (path: string) => void;
+  removeRecentVisit: (path: string, includeDescendants?: boolean) => void;
   resumeWorkspaceSetupGuide: () => void;
   getIntroStateByKey: (key: string) => boolean;
   saveIntroStateByKey: (params: { key: string; newState: boolean }) => void;

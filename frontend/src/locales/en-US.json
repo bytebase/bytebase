@@ -896,6 +896,7 @@
     "created-at": "Created",
     "creating": "Creating",
     "creator": "Creator",
+    "current-workspace": "Current workspace",
     "custom": "Custom",
     "danger-zone": "Danger Zone",
     "database": "Database",
@@ -1137,7 +1138,6 @@
     "warning": "Warning",
     "webhooks": "Webhooks",
     "wecom": "WeCom",
-    "workspace": "Workspace",
     "workspace-home": "Workspace home",
     "workspace-settings": "Workspace settings",
     "write-only": "write only",
@@ -3635,14 +3635,16 @@
       "revoke-role-from-member": "Revoke '{{role}}' from '{{member}}'?"
     },
     "picker": {
+      "choose": "Choose a project to open",
       "editor-home": "SQL Editor home",
       "load-error": "Couldn't load projects.",
       "no-matches": "No projects match your search.",
       "no-projects": "No accessible projects yet.",
       "no-recent-projects": "No recent projects.",
       "recent-error": "Couldn't load recent projects.",
-      "search": "Find a project by name or ID",
-      "switch": "Switch"
+      "recent-only": "Couldn’t load all projects. Showing recent projects.",
+      "resume": "Next time, you’ll return to it.",
+      "search": "Find project…"
     },
     "select": "Select project",
     "settings": {
@@ -4177,7 +4179,6 @@
         "default-landing-page": {
           "default-view-changed-to-sql-editor": "The workspace's default view has been changed to SQL Editor.",
           "go-to-sql-editor": "Go to SQL Editor",
-          "go-to-workspace": "Go to workspace",
           "self": "Default landing page",
           "sql-editor": {
             "description": "Use SQL Editor to execute database changes directly, suitable for single-person use or environments that do not require supervision.",

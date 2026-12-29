@@ -48,6 +48,7 @@ function LeaveGuardBlocker() {
         snapshotLocation(currentLocation),
         {
           historyAction,
+          state: nextLocation.state ?? undefined,
           reset: () => blockerRef.current?.reset?.(),
           retry: () => blockerRef.current?.proceed?.(),
         }

@@ -15,6 +15,7 @@ export type RouterState = {
   preventScrollReset?: boolean;
 };
 export type NavigationOptions = {
+  state?: { sidebarPath: string };
   replace?: boolean;
   preventScrollReset?: boolean;
 };

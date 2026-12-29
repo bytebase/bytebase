@@ -30,18 +30,17 @@ import {
   PROJECT_V1_ROUTE_WEBHOOKS,
   PROJECT_V1_ROUTE_WORKLOAD_IDENTITIES,
 } from "@/app/router/handles";
-import { useRecentVisit } from "@/hooks/useRecentVisit";
 import { useAppStore } from "@/stores/app";
 import { projectNamePrefix } from "@/stores/modules/v1/common";
 import { type SidebarItem, SidebarNavigation } from "./SidebarNavigation";
 
-export function useProjectNavigation(): SidebarItem[] {
+export function useProjectNavigation(override?: string): SidebarItem[] {
   const { t } = useTranslation();
   const defaultProject = useAppStore((s) => s.serverInfo?.defaultProject ?? "");
 
   const sidebarRoute = useCurrentRoute();
   const sidebarProjectId =
-    (sidebarRoute.params.projectId as string | undefined) ?? "";
+    override ?? (sidebarRoute.params.projectId as string | undefined) ?? "";
   const sidebarProjectName = sidebarProjectId
     ? `${projectNamePrefix}${sidebarProjectId}`
     : "";
@@ -171,11 +170,17 @@ export function useProjectNavigation(): SidebarItem[] {
   );
 }
 
-export function ProjectSidebar({ mobile = false }: { mobile?: boolean }) {
-  const items = useProjectNavigation();
+export function ProjectSidebar({
+  mobile = false,
+  projectId: override,
+}: {
+  mobile?: boolean;
+  projectId?: string;
+}) {
+  const items = useProjectNavigation(override);
   const route = useCurrentRoute();
-  const projectId = (route.params.projectId as string | undefined) ?? "";
-  const { record } = useRecentVisit();
+  const projectId =
+    override ?? (route.params.projectId as string | undefined) ?? "";
   // Ensure the project is fetched into the store cache.
   // ProjectRouteGate also fetches it, but this guards against race conditions.
   useEffect(() => {
@@ -192,7 +197,6 @@ export function ProjectSidebar({ mobile = false }: { mobile?: boolean }) {
       items={items}
       mobile={mobile}
       projectId={projectId}
-      record={record}
     />
   );
 }
