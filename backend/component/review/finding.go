@@ -81,8 +81,8 @@ func evaluateApprovalTemplateForIssue(
 			if errors.Is(err, enterprise.ErrPolicyUnavailable) {
 				return nil, nil, approvalInputVersion, false, err
 			}
-			// An unavailable approval-workflow feature intentionally falls back to no approval template.
-			return nil, nil, approvalInputVersion, true, nil //nolint:nilerr
+			//lint:ignore nilerr An unavailable approval-workflow feature intentionally falls back to no approval template.
+			return nil, nil, approvalInputVersion, true, nil
 		}
 
 		approvalSource, err := getApprovalSourceFromIssue(ctx, stores, issue)

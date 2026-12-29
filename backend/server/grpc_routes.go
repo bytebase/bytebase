@@ -57,7 +57,7 @@ func configureGrpcRouters(
 	gatewayMarshaler := &grpcruntime.HTTPBodyMarshaler{
 		Marshaler: newSuggestingMarshaler(&grpcruntime.JSONPb{
 			MarshalOptions: protojson.MarshalOptions{},
-			//nolint:forbidigo
+			//lint:ignore forbidigo gRPC gateway keeps strict request unmarshaling.
 			UnmarshalOptions: protojson.UnmarshalOptions{},
 		}),
 	}

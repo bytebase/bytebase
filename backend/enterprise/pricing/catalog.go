@@ -48,7 +48,7 @@ func loadCatalog(data []byte) (*catalog, error) {
 		return nil, err
 	}
 	conf := &v1pb.PlanConfig{}
-	//nolint:forbidigo // Reject unknown catalog fields instead of silently dropping them.
+	//lint:ignore forbidigo Reject unknown catalog fields instead of silently dropping them.
 	if err := protojson.Unmarshal(b, conf); err != nil {
 		return nil, err
 	}
