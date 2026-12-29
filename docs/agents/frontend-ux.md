@@ -369,13 +369,17 @@ header on each page. See the
   and retain the last accessible project's sidebar without changing filters or
   permissions. Opening an issue adopts that issue's project. Without a project,
   use the workspace sidebar.
-- **Logo and return.** The dashboard logo opens the current or last accessible
-  project Home, or the project chooser if none. The SQL Editor logo stays
-  noninteractive. In workspace navigation, show **Back to {project}** above the
-  workspace name only for a project visited in this tab and verified accessible
-  in the current workspace. Include the ID for duplicate recent titles. On direct
-  entry or after losing access, show **Select project**, not a different recent
-  project. Omit that link on the chooser itself.
+- **Logo and return.** The dashboard logo opens the current project Home. From
+  workspace navigation, return to the project visited in this tab only after
+  verifying access in the current workspace. Fall back to the chooser, not a
+  different recent project. The SQL Editor logo stays noninteractive.
+- **Dashboard sidebar and drawer.** Reserve the same row directly below the
+  logo for the project picker (34px desktop, 44px phone). In workspace
+  navigation, use an unboxed **Select project** button with a project icon
+  and disclosure chevron above the static workspace label and name. In project
+  navigation, show the current project name in that row instead. Open the
+  picker in place in both cases. Only mark a project current in project
+  context. Omit the sidebar picker on the dedicated chooser.
 - **Entry.** Honor setup, the default editor setting and meaningful visits.
   Otherwise show the [project chooser](../../frontend/src/routes/workspace/ChooseProjectPage.tsx).
   Only resume projects for the signed-in user in the active workspace.

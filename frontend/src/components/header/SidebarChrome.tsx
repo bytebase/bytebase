@@ -1,4 +1,3 @@
-import { ChevronLeft, GalleryHorizontalEnd } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,11 +11,9 @@ import {
   WORKSPACE_ROUTE_MY_ISSUES,
 } from "@/app/router/handles";
 import { BytebaseLogo } from "@/components/BytebaseLogo";
-import { RouterLink } from "@/components/RouterLink";
 import { MyIssuesLink } from "@/components/SidebarNavigation";
 import { Separator } from "@/components/ui/separator";
-import { useProject, useWorkspace } from "@/hooks/useAppState";
-import { projectNamePrefix } from "@/lib/resourceName";
+import { useWorkspace } from "@/hooks/useAppState";
 import { HeaderBreadcrumb } from "./HeaderBreadcrumb";
 import { ProfileMenuTrigger } from "./ProfileMenuTrigger";
 
@@ -29,46 +26,11 @@ function useBackProjectId() {
 function WorkspaceContext() {
   const { t } = useTranslation();
   const workspace = useWorkspace();
-  const projectId = useBackProjectId();
-  const project = useProject(
-    projectId ? projectNamePrefix + projectId : undefined
-  );
-  const { title, duplicate, pending } = useContext(ReturnProjectContext);
-  const projectTitle = title || project?.title || projectId;
-  const Icon = projectId ? ChevronLeft : GalleryHorizontalEnd;
-  const chooser = useCurrentRoute().name === WORKSPACE_ROUTE_CHOOSE_PROJECT;
-  const label = projectId
-    ? t("project.picker.back-to", {
-        project: duplicate ? `${projectTitle} (${projectId})` : projectTitle,
-      })
-    : t("project.select");
   return (
-    <div className="shrink-0">
-      {!pending && (!chooser || projectId) && (
-        <RouterLink
-          className="flex min-h-8 items-center gap-1 rounded-xs px-1 text-sm text-control hover:bg-link-hover no-underline max-md:min-h-11"
-          to={
-            projectId
-              ? { name: PROJECT_V1_ROUTE_DETAIL, params: { projectId } }
-              : { name: WORKSPACE_ROUTE_CHOOSE_PROJECT }
-          }
-        >
-          <Icon aria-hidden="true" className="size-4 shrink-0" />
-          <span
-            className="truncate"
-            title={projectId && !duplicate ? `${label} (${projectId})` : label}
-          >
-            {label}
-          </span>
-        </RouterLink>
-      )}
-      <div className="px-2 py-1">
-        <div className="text-xs text-control-light">
-          {t("common.workspace")}
-        </div>
-        <div className="truncate text-sm font-medium" title={workspace?.title}>
-          {workspace?.title}
-        </div>
+    <div className="shrink-0 px-2 py-1">
+      <div className="text-xs text-control-light">{t("common.workspace")}</div>
+      <div className="truncate text-sm font-medium" title={workspace?.title}>
+        {workspace?.title}
       </div>
     </div>
   );
@@ -101,11 +63,10 @@ export function SidebarChrome({
     (route.name === WORKSPACE_ROUTE_MY_ISSUES ? previous : undefined);
   return (
     <SidebarVisibilityContext.Provider value={visible}>
-      {project ? (
+      {route.name !== WORKSPACE_ROUTE_CHOOSE_PROJECT && (
         <HeaderBreadcrumb projectId={project} />
-      ) : (
-        <WorkspaceContext />
       )}
+      {!project && <WorkspaceContext />}
       {children}
       <Separator />
       {project && <MyIssuesLink />}

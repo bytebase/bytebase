@@ -79,7 +79,7 @@ test("unavailable projects fall back to the chooser without retry loops", async 
   expect(app.searchProjects).toHaveBeenCalledTimes(1);
 });
 
-test("a direct workspace visit has no Back destination even with valid history", () => {
+test("a direct workspace visit has no project logo destination even with valid history", () => {
   localStorage.setItem(
     storageKeyRecentProjects(app.currentUser.workspace, app.currentUser.email),
     JSON.stringify(["projects/orders"])
@@ -102,7 +102,11 @@ test("revoked cached origin does not silently switch to a different recent proje
   expect(app.searchProjects).toHaveBeenCalledOnce();
 });
 
-test("uses a fresh title and distinguishes identical accessible titles", async () => {
+test("only verifies the visited ID when recent projects share a title", async () => {
+  localStorage.setItem(
+    storageKeyRecentProjects(app.currentUser.workspace, app.currentUser.email),
+    JSON.stringify(["projects/one", "projects/two"])
+  );
   app.searchProjects.mockResolvedValue({
     projects: ["projects/one", "projects/two"].map((name) => ({
       name,
@@ -112,6 +116,9 @@ test("uses a fresh title and distinguishes identical accessible titles", async (
   });
   const view = renderHook(() => useReturnProject());
   act(() => view.result.current.onProjectVisit("projects/two"));
-  await waitFor(() => expect(view.result.current.duplicate).toBe(true));
-  expect(view.result.current.title).toBe("Orders");
+  await waitFor(() => expect(view.result.current.projectId).toBe("two"));
+  expect(app.searchProjects.mock.calls[0][0]).toMatchObject({
+    pageSize: 1,
+    filter: expect.stringContaining("two"),
+  });
 });

@@ -9,8 +9,6 @@ export const DashboardSwitchContext = createContext<{
 export const ReturnProjectContext = createContext<{
   projectId?: string;
   pending: boolean;
-  title?: string;
-  duplicate?: boolean;
   onProjectVisit?: (name: string) => void;
 }>({ pending: false });
 

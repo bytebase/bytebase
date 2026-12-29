@@ -3631,7 +3631,6 @@
       "revoke-role-from-member": "'{{member}}' から '{{role}}' を取り消しますか？"
     },
     "picker": {
-      "back-to": "{{project}} に戻る",
       "choose": "開くプロジェクトを選択",
       "editor-home": "SQL エディターのホーム",
       "load-error": "プロジェクトを読み込めませんでした。",

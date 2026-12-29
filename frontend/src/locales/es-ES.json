@@ -3631,7 +3631,6 @@
       "revoke-role-from-member": "¿Revocar '{{role}}' de '{{member}}'?"
     },
     "picker": {
-      "back-to": "Volver a {{project}}",
       "choose": "Elige un proyecto para abrir",
       "editor-home": "Inicio del editor SQL",
       "load-error": "No se pudieron cargar los proyectos.",

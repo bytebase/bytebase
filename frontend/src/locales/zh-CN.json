@@ -3631,7 +3631,6 @@
       "revoke-role-from-member": "从 '{{member}}' 撤销 '{{role}}' 角色？"
     },
     "picker": {
-      "back-to": "返回 {{project}}",
       "choose": "选择要打开的项目",
       "editor-home": "SQL 编辑器首页",
       "load-error": "无法加载项目。",

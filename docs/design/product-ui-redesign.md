@@ -665,14 +665,17 @@ with one workspace destination in the account menu instead of separate admin sho
 Keep the existing 208px desktop width. Run the sidebar the full height beside the top bar and
 page. Use `bg-sidebar`, one `block-border` line on the right and 10px side insets. From top to bottom:
 
-1. Link the logo to the current or last accessible project Home, falling back to the
-   project chooser. Keep the hide button separate. The editor logo is not a link.
-2. Show a single-line [project switcher](#shared-scope-picker) in project navigation.
-   In workspace administration, show **Back to {project}** above the workspace
-   label and name for a project visited in this tab. Check access before showing
-   it and include the ID for duplicate recent titles. On direct entry or if that
-   project is unavailable, show **Select project** instead (except on the chooser).
-   The return link opens project Home, not the browser's previous page.
+1. Link the logo to the current project Home. In workspace navigation, return
+   to the project visited in this tab after verifying access in this workspace.
+   Fall back to the project chooser if none is available. Keep the hide button
+   separate. The editor logo is not a link.
+2. Keep the [project switcher](#shared-scope-picker) directly below the logo in
+   both the desktop sidebar and the mobile drawer. Use the same position and
+   height (34px desktop, 44px phone) across contexts. In workspace navigation,
+   show an unboxed **Select project** button with a project icon and chevron
+   above the static workspace label and name. In project navigation, show the
+   project name in a single-line trigger instead. Omit the trigger on the
+   dedicated project chooser.
 3. Scroll the destinations independently. Keep the switcher and footer in reach on short screens.
 4. Pin the person's avatar, name and workspace at the bottom with the existing
    [account menu](../../frontend/src/components/header/ProfileMenuTrigger.tsx). Include Want help
@@ -732,8 +735,12 @@ visibility. Omit empty groups. A GitOps plan still highlights Releases, not Plan
 
 ### Shared scope picker
 
-**Project selection.** Use one compact project name below the logo in the dashboard,
-in the top bar when the sidebar is hidden, and beside the logo in SQL Editor.
+**Project selection.** Both dashboard triggers open the same popup without
+leaving the page. In workspace context, no project is checked, even after
+visiting a project. Dismissing the popup keeps the page, draft and scroll
+position intact. Navigate only when a project is selected. When the sidebar
+is hidden, keep the project name in the project page's top bar. In SQL Editor,
+keep the trigger beside the logo.
 The [switcher](../../frontend/src/components/header/HeaderBreadcrumb.tsx) opens a
 272px popup constrained to the viewport. Focus project search on open. Keep the
 search and footer visible while results scroll.

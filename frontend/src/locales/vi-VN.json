@@ -3631,7 +3631,6 @@
       "revoke-role-from-member": "Thu hồi '{{role}}' từ '{{member}}'?"
     },
     "picker": {
-      "back-to": "Quay lại {{project}}",
       "choose": "Chọn một dự án để mở",
       "editor-home": "Trang chủ trình soạn thảo SQL",
       "load-error": "Không thể tải dự án.",

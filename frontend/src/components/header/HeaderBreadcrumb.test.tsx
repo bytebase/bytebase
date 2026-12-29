@@ -250,6 +250,21 @@ describe("HeaderBreadcrumb", () => {
     }
   });
 
+  test("workspace opens the picker without marking a recent project as current", () => {
+    const view = renderIntoContainer(<HeaderBreadcrumb currentProjectName="" />);
+    view.render();
+    try {
+      const trigger = view.container.querySelector("button")!;
+      expect(trigger).toHaveTextContent("Select project");
+      expect(trigger).not.toHaveAttribute("aria-description");
+      act(() => trigger.click());
+      expect(mocks.projectSwitchPanelProps).toMatchObject({ currentProjectName: "" });
+      expect(view.container).not.toHaveTextContent("project.picker.editor-home");
+    } finally {
+      view.unmount();
+    }
+  });
+
   test.each([true,false])("uses a single picker trigger for dashboard scope (inline: %s)",(inline)=>{
     const view=renderIntoContainer(<HeaderBreadcrumb inline={inline}/>);
     view.render();

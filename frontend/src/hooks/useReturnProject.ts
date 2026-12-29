@@ -8,8 +8,6 @@ import { workspaceCacheScope } from "@/utils/storage-keys";
 type ReturnTarget = {
   key: string;
   projectId?: string;
-  title?: string;
-  duplicate?: boolean;
 };
 
 export function useReturnProject(projectId?: string, resume = false) {
@@ -40,7 +38,7 @@ export function useReturnProject(projectId?: string, resume = false) {
   useEffect(() => {
     setTarget(undefined);
     if (!key) return;
-    const recent = readRecentNames(scope, email, excluded);
+    const recent = resume ? readRecentNames(scope, email, excluded) : [];
     const names = from ? [...new Set([from, ...recent])] : recent;
     if (!names.length) {
       setTarget({ key });
@@ -52,22 +50,13 @@ export function useReturnProject(projectId?: string, resume = false) {
       (projects) => {
         if (controller.signal.aborted) return;
         const active = projects.filter((p) => p.state === State.ACTIVE);
-        const candidates = resume ? names : [from];
-        const project = candidates
+        const project = names
           .map((name) => active.find((p) => p.name === name))
           .find(Boolean);
-        setTarget(
-          project
-            ? {
-                key,
-                projectId: getProjectName(project.name),
-                title: project.title,
-                duplicate: active.some(
-                  (p) => p.name !== project.name && p.title === project.title
-                ),
-              }
-            : { key }
-        );
+        setTarget({
+          key,
+          projectId: project ? getProjectName(project.name) : undefined,
+        });
       },
       () => {
         if (!controller.signal.aborted) setTarget({ key });
@@ -79,8 +68,6 @@ export function useReturnProject(projectId?: string, resume = false) {
   const current = key && target?.key === key ? target : undefined;
   return {
     projectId: current?.projectId,
-    title: current?.title,
-    duplicate: current?.duplicate,
     pending: !!key && !current,
     onProjectVisit,
   };
