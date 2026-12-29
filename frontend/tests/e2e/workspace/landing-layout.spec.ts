@@ -1,9 +1,11 @@
 import { create, fromBinary, fromJsonString, toBinary, toJsonString } from "@bufbuild/protobuf";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { ActuatorInfoSchema } from "../../../src/types/proto-es/v1/actuator_service_pb";
 import { ListProjectsResponseSchema, SearchProjectsResponseSchema } from "../../../src/types/proto-es/v1/project_service_pb";
 import { ListWorkspacesResponseSchema, WorkspaceSchema } from "../../../src/types/proto-es/v1/workspace_service_pb";
 import {
   storageKeyIntroState,
+  storageKeyRecentVisit,
   storageKeyRecentProjects,
   storageKeyWorkspaceSetupGuideScenario,
   storageKeyWorkspaceSetupGuideWorkspaceUsage,
@@ -80,7 +82,15 @@ for (const width of [320, 390, 768, 1280]) {
     const work = page.getByRole("region", { name: "Your active issues", exact: true });
     const databases = page.getByRole("region", { name: "Databases", exact: true });
     const setup = page.getByRole("region", { name: "Next step", exact: true });
-    await expect(setup.getByRole("link", { name: "Connect an instance", exact: true })).toBeVisible();
+    const connect = setup.getByRole("link", { name: "Connect an instance", exact: true });
+    await expect(connect).toBeVisible();
+    if (width < 768) {
+      const title = setup.getByRole("heading", { name: "Connect an instance", exact: true });
+      expect((await connect.boundingBox())!.y).toBeGreaterThan((await title.boundingBox())!.y);
+      await expectCompactTarget(connect, 28);
+      await expectCompactTarget(query, 32);
+      await expectCompactTarget(change, 32);
+    }
     const setupBox = await setup.boundingBox();
     const workBox = await work.boundingBox();
     const databasesBox = await databases.boundingBox();
@@ -300,6 +310,104 @@ for (const width of [390, 1440]) {
   });
 }
 
+async function expectCompactTarget(target: Locator, height: number) {
+  await target.scrollIntoViewIfNeeded();
+  await expect(target).toHaveCSS("height", `${height}px`);
+  // The visible outline is smaller than the hit area. Test the actual recipient.
+  expect(await target.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    const edges = [-22, 0, 21];
+    return edges.every(dx => edges.every(dy => element.contains(document.elementFromPoint(
+      Math.round(x + width / 2) + dx,
+      Math.round(y + height / 2) + dy
+    ))));
+  })).toBe(true);
+}
+
+for (const width of [390, 1440]) {
+  test(`Workspace Home keeps alert actions below the copy and shortcuts separate at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(({ key, path }) => {
+      localStorage.setItem(key, JSON.stringify([path]));
+    }, { key: storageKeyRecentVisit("", env.adminEmail), path: `/${projectName}` });
+    await page.goto(`${env.baseURL}/landing`);
+    const main = page.getByRole("main");
+    const alert = main.getByRole("region", { name: "Set up AI Assistant" });
+    const configure = alert.getByRole("link", { name: "Configure AI" });
+    await expect(configure).toBeVisible();
+    const copy = (await alert.locator("p").boundingBox())!;
+    const action = (await configure.boundingBox())!;
+    expect(action.x).toBeCloseTo(copy.x, 0);
+    expect(action.y).toBeGreaterThanOrEqual(copy.y + copy.height);
+
+    const title = main.getByRole("heading", { name: "Your quick links" });
+    const section = main.locator("section").filter({ has: page.getByRole("heading", { name: "Your quick links" }) });
+    const last = main.getByRole("link", { name: `Last visit: ${projectTitle}` });
+    await expect(last).toBeVisible();
+    const grid = section.locator(":scope > .grid");
+    await expect(grid).toHaveCSS("gap", "12px");
+    await expect(grid.locator(":scope > *").first()).toHaveCSS("border-top-width", "1px");
+    if (width < 768) {
+      expect((await last.boundingBox())!.y).toBeGreaterThan((await title.boundingBox())!.y);
+      await expectCompactTarget(configure, 28);
+      await expectCompactTarget(section.getByRole("button", { name: "Customize" }), 28);
+    }
+  });
+}
+
+async function mockHomeActuator(page: Page, overrides: { aiEnabled?: boolean; saas?: boolean; userCountInIam?: number }) {
+  await page.route("**/bytebase.v1.ActuatorService/GetActuatorInfo*", async route => {
+    const response = await route.fetch();
+    const json = response.headers()["content-type"]?.includes("json");
+    const info = json
+      ? fromJsonString(ActuatorInfoSchema, await response.text())
+      : fromBinary(ActuatorInfoSchema, await response.body());
+    Object.assign(info, overrides);
+    await route.fulfill({
+      response,
+      body: json ? toJsonString(ActuatorInfoSchema, info) : Buffer.from(toBinary(ActuatorInfoSchema, info)),
+    });
+  });
+}
+
+test("phone Home keeps the prompt and Send targets clear of the editor", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockHomeActuator(page, { aiEnabled: true, saas: true });
+  await page.goto(`${env.baseURL}/landing`);
+  const composer = page.getByRole("main").locator("[data-agent-composer]");
+  const input = composer.getByRole("textbox");
+  await input.fill("Show my open issues");
+  const starter = composer.getByTestId("landing-starter-primary");
+  const send = composer.getByRole("button", { name: "Send" });
+  await expectCompactTarget(starter, 28);
+  await expectCompactTarget(send, 28);
+  const field = (await input.boundingBox())!;
+  const action = (await send.boundingBox())!;
+  const scope = (await composer.locator("[data-agent-composer-footer] span[title]").first().boundingBox())!;
+  expect(scope.y + scope.height / 2).toBeCloseTo(action.y + action.height / 2, 0);
+  expect((await starter.boundingBox())!.y + 28 + 8).toBeLessThanOrEqual(field.y);
+  expect(action.y - 8).toBeGreaterThanOrEqual(field.y + field.height);
+});
+
+test("Project Home fits the Spanish placeholder without expanding typed drafts", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bb.language", JSON.stringify("es-ES")));
+  await mockHomeActuator(page, { aiEnabled: true, saas: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${env.baseURL}/${projectName}`);
+  const input = page.getByRole("main").locator("[data-agent-composer] textarea");
+  await expect(input).toHaveAttribute("placeholder", /Pregunta sobre este proyecto/);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [390, 320, 1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => input.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+    if (width === 1440) await expect(input).toHaveCSS("height", "48px");
+  }
+  await input.fill("Draft\n".repeat(10));
+  await expect(input).toHaveCSS("height", "48px");
+  await input.clear();
+  await expect.poll(() => input.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
 test("the mobile header keeps touch targets and preserves a project draft across breakpoints", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${env.baseURL}/${env.project}/issues`);
@@ -308,10 +416,15 @@ test("the mobile header keeps touch targets and preserves a project draft across
   for (const target of [
     bar.getByRole("button", { name: "Open mobile sidebar" }),
     picker,
+  ]) {
+    await expectPhoneTarget(target);
+  }
+  for (const target of [
     bar.getByRole("link", { name: "SQL Editor" }),
     bar.getByRole("button", { name: "Agent" }),
   ]) {
-    await expectPhoneTarget(target);
+    await expect(target).toHaveCSS("width", "28px");
+    await expectCompactTarget(target, 28);
   }
   await picker.click();
   await page.getByRole("button", { name: "New Project" }).click();
@@ -753,8 +866,7 @@ test("phone account menus have touch-sized actions in both shells", async ({ pag
   }
 });
 
-test("the phone setup step and its SQL Editor action both open the same database in a new tab", async ({ page }) => {
-  const { workspace } = await env.api.getActuatorInfo();
+async function useGuideProject(page: Page) {
   // The guide uses the first project, which may otherwise belong to a concurrent test.
   const projects = JSON.stringify({ projects: [await env.api.getProject(env.project)] });
   await page.route("**/bytebase.v1.ProjectService/ListProjects*", (route) => {
@@ -766,6 +878,44 @@ test("the phone setup step and its SQL Editor action both open the same database
         : projects,
     });
   });
+}
+
+test("completed phone onboarding keeps Dismiss beside the message", async ({ page }) => {
+  const { workspace } = await env.api.getActuatorInfo();
+  await useGuideProject(page);
+  await mockHomeActuator(page, { userCountInIam: 1 });
+  await page.addInitScript(({ scenario, usage, progress }) => {
+    localStorage.removeItem(scenario);
+    localStorage.removeItem(usage);
+    localStorage.setItem(progress, JSON.stringify({ "workspace-setup-guide.database-explored": true }));
+  }, {
+    scenario: storageKeyWorkspaceSetupGuideScenario(workspace, env.adminEmail),
+    usage: storageKeyWorkspaceSetupGuideWorkspaceUsage(workspace, env.adminEmail),
+    progress: storageKeyIntroState(workspace, env.adminEmail),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${env.baseURL}/landing`);
+  const guide = page.getByTestId("workspace-home-getting-started");
+  const message = guide.getByText("All steps completed", { exact: true });
+  const dismiss = guide.getByRole("button", { name: "Dismiss guide" });
+  await expect(message).toBeVisible();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectCompactTarget(dismiss, 28);
+    const box = (await dismiss.boundingBox())!;
+    const label = (await message.boundingBox())!;
+    expect(box.width).toBe(28);
+    expect(box.x).toBeGreaterThan(label.x + label.width);
+    expect(box.y + box.height / 2).toBeCloseTo(label.y + label.height / 2, 0);
+  }
+  await dismiss.focus();
+  await page.keyboard.press("Enter");
+  await expect(guide).toBeHidden();
+});
+
+test("the phone setup step and its SQL Editor action both open the same database in a new tab", async ({ page }) => {
+  const { workspace } = await env.api.getActuatorInfo();
+  await useGuideProject(page);
   await page.addInitScript(({ scenario, usage, progress }) => {
     localStorage.setItem(scenario, JSON.stringify("query-data"));
     localStorage.setItem(usage, JSON.stringify("team"));

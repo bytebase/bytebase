@@ -241,19 +241,22 @@ export function DashboardHeader({
         )
       )}
       <Location inline={inline} />
-      <div className="flex shrink-0 items-center gap-2">
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-2",
+          compact && "touch-ui:gap-6 touch-ui:px-2"
+        )}
+      >
         <SQLEditorButton
           size="sm"
-          className={
-            compact ? "w-7 px-0 max-md:min-h-11 max-md:min-w-11" : undefined
-          }
+          className={cn("touch-ui:hit-area", compact && "w-7 px-0")}
           appearance={compact ? "outline" : "secondary"}
           openInNewTab
           label={compact ? null : t("sql-editor.self")}
         />
         <AgentHelpButton
           size="sm"
-          className="max-md:min-h-11 max-md:min-w-11"
+          className="touch-ui:hit-area"
           appearance="outline"
           iconOnly={compact}
           aria-label={t("agent.self")}

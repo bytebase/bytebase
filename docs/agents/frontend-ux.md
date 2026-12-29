@@ -474,6 +474,41 @@ destinations. Verify all groups start open with empty storage. Collapse the
 current group, reload, deep-link to a child and reopen the drawer. Check
 that the group stays closed until toggled and other scopes are unaffected.
 
+## Home and Onboarding
+
+Stage 3 page proposals MUST follow the existing [foundations](#foundations)
+and shared component contracts. A mockup does not create an exception. Review
+any necessary change to a shared pattern separately before adopting it on a page.
+
+The [Home review](../design/product-ui-redesign.md#f5-home) covers presentation
+only. Keep the existing [dashboard layouts](#dashboard-layouts), section order,
+permissions, requests, destinations and keyboard behavior.
+
+- Keep the [Agent starter](#agent-controls) inside the composer. Retain its
+  wrapping 12px label and the [compact composer](#compact-composer) footer.
+  Let the empty field fit the translated placeholder. Preserve the existing
+  draft height and scrolling once the user starts typing.
+- For eligible administrators without AI, keep the setup alert first. Follow
+  [Alerts and recovery messages](#alerts-and-recovery-messages): put Configure
+  AI inside the alert, below the message and aligned with the start of the copy
+  at every width.
+- Preserve the [Quick link components](../../frontend/src/components/ui/quick-link.tsx),
+  individual borders, 12px grid gaps, responsive columns and saved order.
+  Let Last visit wrap below the heading without squeezing Customize.
+- Keep Getting started inline above Quick links, with the same progress and
+  bottom guide. At narrow widths let the setup and project next-step actions
+  wrap below their descriptions. Keep the completed guide's dismiss
+  [IconButton](#buttons-and-icon-buttons) beside its message.
+- Keep the project actions, composer, issue and database lists and next steps.
+  Wrap issue metadata without leaving a separator at the end of a line.
+
+**Review checks.** Compare the same data and permissions at 1440px and 390px.
+Check the AI, setup and project states shown in F5, long translations, empty
+shortcuts, both sidebar states, keyboard focus and archived or restricted
+projects. Check visible [control sizes](#controls) separately from tap targets.
+Verify adjacent targets do not overlap each other or the text input. Keep
+[SQL Editor entry](#sql-editor-entry) unchanged.
+
 ## SQL Editor Entry
 
 - Links from outside SQL Editor MUST open in a new browser tab. Use
