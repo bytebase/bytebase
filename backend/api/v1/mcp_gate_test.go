@@ -1496,6 +1496,22 @@ func TestMCPGateServesARoleGrantOnlyWithItsConfirmation(t *testing.T) {
 		require.True(t, got.auditMarked)
 	})
 
+	t.Run("the row for accounts serves it only for a new identity", func(t *testing.T) {
+		accounts := customizedCeiling(mcpRowsWithout(mcpRowUsers)...)
+		got := invokeMCPGate(t, accounts, write, procedure, request("projects/hr"))
+		require.False(t, got.dispatched)
+		require.ErrorContains(t, got.err, `"`+auth.MCPRowLabel(mcpRowUsers)+`"`)
+		require.NotContains(t, got.err.Error(), "administer_workspace", "that tool refuses it too")
+		require.NotContains(t, got.err.Error(), auth.MCPRowLabel(mcpRowAccounts), "that row does not allow it")
+
+		for name, ctx := range map[string]context.Context{
+			"its form":         auth.WithMCPFormPreview(context.Background(), auth.MCPActionManageServiceAccounts),
+			"its confirmation": confirmed(procedure, "projects/hr"),
+		} {
+			require.NoError(t, invokeMCPGateFrom(ctx, t, accounts, write, procedure, request("projects/hr")).err, name)
+		}
+	})
+
 	t.Run("the confirmed request is served", func(t *testing.T) {
 		got := invokeMCPGateFrom(confirmed(procedure, "projects/hr"), t, readWriteCeiling(), write, procedure, request("projects/hr"))
 		require.NoError(t, got.err)
@@ -2007,6 +2023,14 @@ func TestMCPGateRefusesGrantIssues(t *testing.T) {
 			require.True(t, got.auditMarked)
 		})
 	}
+
+	t.Run("CreateIssue names no tool the policy refuses", func(t *testing.T) {
+		got := invokeMCPGate(t, customizedCeiling(mcpRowsWithout(mcpRowRequestAccess)...), write, v1connect.IssueServiceCreateIssueProcedure,
+			&v1pb.CreateIssueRequest{Parent: "projects/p", Issue: &v1pb.Issue{Type: v1pb.Issue_ACCESS_GRANT}})
+		require.False(t, got.dispatched)
+		require.ErrorContains(t, got.err, mcpConsoleWayOut)
+		require.NotContains(t, got.err.Error(), "request_access_grant")
+	})
 
 	t.Run("an issue type this build does not know is refused", func(t *testing.T) {
 		// The allow-list's whole point: a type added after this build shipped
@@ -2558,8 +2582,10 @@ func TestLintDenialRequestsAreReviewedForRedaction(t *testing.T) {
 }
 
 func TestRejectMCPOriginatedGrantIssue(t *testing.T) {
-	mcpCtx := context.WithValue(context.Background(), common.AuthContextKey,
+	session := context.WithValue(context.Background(), common.AuthContextKey,
 		&common.AuthContext{DelegatedGrant: &common.DelegatedGrant{CorrelationID: "corr-issue"}})
+	mcpCtx := withMCPSettings(session, &storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
+	noRequests := withMCPSettings(session, customizedCeiling(mcpRowsWithout(mcpRowRequestAccess)...).setting)
 	console := context.WithValue(context.Background(), common.AuthContextKey, &common.AuthContext{})
 
 	for name, tt := range map[string]struct {
@@ -2572,11 +2598,12 @@ func TestRejectMCPOriginatedGrantIssue(t *testing.T) {
 		"an MCP session files a role request": {mcpCtx, v1pb.Issue_ROLE_GRANT, nil, ""},
 		"an MCP session may not create an access grant": {mcpCtx, v1pb.Issue_ACCESS_GRANT,
 			[]string{v1connect.AccessGrantServiceCreateAccessGrantProcedure, "request_access_grant"}, mcpConsoleWayOut},
-		"an MCP session may not create an unknown type": {mcpCtx, v1pb.Issue_Type(9999), []string{mcpConsoleWayOut}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
-		"an MCP session composes database changes":      {mcpCtx, v1pb.Issue_DATABASE_CHANGE, nil, ""},
-		"an unset type is left to buildIssueMessage":    {mcpCtx, v1pb.Issue_TYPE_UNSPECIFIED, nil, ""},
-		"the console creates a role grant":              {console, v1pb.Issue_ROLE_GRANT, nil, ""},
-		"a request with no auth context at all":         {context.Background(), v1pb.Issue_ROLE_GRANT, nil, ""},
+		"an MCP session that may not request access either": {noRequests, v1pb.Issue_ACCESS_GRANT, []string{mcpConsoleWayOut}, "request_access_grant"},
+		"an MCP session may not create an unknown type":     {mcpCtx, v1pb.Issue_Type(9999), []string{mcpConsoleWayOut}, v1connect.AccessGrantServiceCreateAccessGrantProcedure},
+		"an MCP session composes database changes":          {mcpCtx, v1pb.Issue_DATABASE_CHANGE, nil, ""},
+		"an unset type is left to buildIssueMessage":        {mcpCtx, v1pb.Issue_TYPE_UNSPECIFIED, nil, ""},
+		"the console creates a role grant":                  {console, v1pb.Issue_ROLE_GRANT, nil, ""},
+		"a request with no auth context at all":             {context.Background(), v1pb.Issue_ROLE_GRANT, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := rejectMCPOriginatedGrantIssue(tt.ctx, tt.issueType)

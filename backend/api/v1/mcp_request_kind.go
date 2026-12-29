@@ -57,6 +57,9 @@ const (
 type mcpRequestKind struct {
 	row    mcpRow
 	action auth.MCPAction
+	// ownForm marks a kind that counts only when a tool's own form or
+	// confirmation names the action.
+	ownForm bool
 }
 
 // mcpRequestKinds is what a request does, as far as the request says.
@@ -85,6 +88,18 @@ func (k mcpRequestKinds) and(other mcpRequestKinds) mcpRequestKinds {
 		}
 	}
 	k.oneOf = append(k.oneOf, other.oneOf...)
+	return k
+}
+
+// under drops from oneOf the ownForm kinds whose action ctx does not name.
+func (k mcpRequestKinds) under(ctx context.Context) mcpRequestKinds {
+	named := auth.MCPFormPreviewActions(ctx)
+	if confirmed, ok := auth.MCPConfirmedDecisionFromContext(ctx); ok {
+		named = append(slices.Clone(named), confirmed.Actions...)
+	}
+	k.oneOf = slices.DeleteFunc(slices.Clone(k.oneOf), func(kind mcpRequestKind) bool {
+		return kind.ownForm && !slices.Contains(named, kind.action)
+	})
 	return k
 }
 
@@ -380,7 +395,8 @@ var mcpRequestKindTable = map[string]mcpKindsOf{
 	v1connect.ProjectServiceTestWebhookProcedure:         always(manageProjects),
 	// The first is a change of members, the second the role a new CI identity is
 	// created with.
-	v1connect.ProjectServiceSetIamPolicyProcedure: oneOfKinds(manageUsers, manageAccounts),
+	v1connect.ProjectServiceSetIamPolicyProcedure: oneOfKinds(manageUsers,
+		mcpRequestKind{row: mcpRowAccounts, action: auth.MCPActionManageServiceAccounts, ownForm: true}),
 
 	v1connect.ServiceAccountServiceCreateServiceAccountProcedure:       always(manageAccounts),
 	v1connect.ServiceAccountServiceUpdateServiceAccountProcedure:       byMask(manageAccounts, "title"),
@@ -623,7 +639,7 @@ func refuseByRequestRow(ctx context.Context, procedure string, msg any) error {
 	if !ok {
 		return nil
 	}
-	kinds := kindsOf(msg)
+	kinds := kindsOf(msg).under(ctx)
 	if kinds.refused != "" {
 		return nil
 	}
@@ -702,7 +718,7 @@ func refuseByRequestKind(ctx context.Context, procedure string, msg any) (reason
 	if !ok {
 		return "MCP does not know what it changes", mcpConsoleWayOut
 	}
-	kinds := kindsOf(msg)
+	kinds := kindsOf(msg).under(ctx)
 	if kinds.refused != "" {
 		return kinds.refused, kinds.wayOut
 	}

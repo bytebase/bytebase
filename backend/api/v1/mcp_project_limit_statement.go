@@ -143,9 +143,13 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 					database.DatabaseName))
 			}
 		}
+		readSchema := ""
+		if mcpRowAllowed(ctx, mcpRowReadSchemas) {
+			readSchema = ", or use get_schema to read a schema"
+		}
 		return permissionDeniedError(ctx, errors.Errorf(
-			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project %s. Read a table with a plain SELECT, or use get_schema to read a schema.%s %s",
-			limit.cause.KeptOut(), newTable, limit.cause.WayOut()))
+			"Bytebase cannot tell which databases this statement reaches, and this instance also holds databases of a project %s. Read a table with a plain SELECT%s.%s %s",
+			limit.cause.KeptOut(), readSchema, newTable, limit.cause.WayOut()))
 	}
 	return nil
 }

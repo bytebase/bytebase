@@ -1078,6 +1078,20 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		})
 	}
 
+	t.Run("the way out names get_schema only where the policy allows it", func(t *testing.T) {
+		t.Parallel()
+		without := store.NewMCPSetting(storepb.MCPSetting_CUSTOMIZED, []string{"allowed"}, true)
+		without.Customized = &storepb.MCPSetting_Customized{AllowedRows: mcpRowsWithout(mcpRowReadSchemas)}
+		for setting, named := range map[*storepb.MCPSetting]bool{
+			store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, []string{"allowed"}, true): true,
+			without: false,
+		} {
+			err := service.refuseStatementOutsideMCPProjects(mcpCtx(setting), instance("shared"), nil, []*omnianalysis.ResolvedSpan{{Type: omnianalysis.SelectInfoSchema}})
+			require.ErrorContains(t, err, "Read a table with a plain SELECT")
+			require.Equal(t, named, strings.Contains(err.Error(), "get_schema"), err)
+		}
+	})
+
 	t.Run("a linked server for a connection held to some projects", func(t *testing.T) {
 		t.Parallel()
 		held := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: []string{"allowed"}}})

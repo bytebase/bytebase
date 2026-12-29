@@ -645,7 +645,7 @@ func rejectMCPOriginatedGrantIssue(ctx context.Context, issueType v1pb.Issue_Typ
 	if !mcpSession(ctx) {
 		return nil
 	}
-	reason, wayOut := grantIssueRefusal(issueType)
+	reason, wayOut := grantIssueRefusal(ctx, issueType)
 	if reason == "" {
 		return nil
 	}

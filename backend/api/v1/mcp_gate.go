@@ -294,7 +294,7 @@ func requestRefused(procedure, reason, wayOut string) error {
 
 // refuseGrantIssueCreation applies grantIssueRefusal to CreateIssue. UpdateIssue's
 // allow_missing creation is guarded in its handler (rejectMCPOriginatedGrantIssue).
-func refuseGrantIssueCreation(_ context.Context, msg any) (string, string) {
+func refuseGrantIssueCreation(ctx context.Context, msg any) (string, string) {
 	request, ok := msg.(*v1pb.CreateIssueRequest)
 	if !ok {
 		// The table is keyed by procedure, so the request type is fixed. A
@@ -302,17 +302,21 @@ func refuseGrantIssueCreation(_ context.Context, msg any) (string, string) {
 		// closed.
 		return fmt.Sprintf("its request could not be read as an issue (%T)", msg), mcpConsoleWayOut
 	}
-	return grantIssueRefusal(request.GetIssue().GetType())
+	return grantIssueRefusal(ctx, request.GetIssue().GetType())
 }
 
 // grantIssueRefusal is the issue-type allow-list both MCP creation guards share,
 // so a type added later is refused until someone decides otherwise. An unset
 // type is left to buildIssueMessage, which rejects it as invalid.
-func grantIssueRefusal(issueType v1pb.Issue_Type) (reason, wayOut string) {
+func grantIssueRefusal(ctx context.Context, issueType v1pb.Issue_Type) (reason, wayOut string) {
 	switch issueType {
 	case v1pb.Issue_DATABASE_CHANGE, v1pb.Issue_ROLE_GRANT, v1pb.Issue_TYPE_UNSPECIFIED:
 		return "", ""
 	case v1pb.Issue_ACCESS_GRANT:
+		if !mcpRowAllowed(ctx, mcpRowRequestAccess) {
+			return fmt.Sprintf("an ACCESS_GRANT issue uses %q, which this workspace's MCP access policy does not allow", auth.MCPRowLabel(mcpRowRequestAccess)),
+				fmt.Sprintf("%s, or ask a workspace admin to turn it on under %s", mcpConsoleWayOut, auth.MCPCeilingLocation)
+		}
 		reason = fmt.Sprintf("an ACCESS_GRANT issue is filed by %s, not created directly",
 			v1connect.AccessGrantServiceCreateAccessGrantProcedure)
 		return reason, "Request the access with the request_access_grant tool instead"
