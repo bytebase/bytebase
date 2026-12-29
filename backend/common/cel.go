@@ -195,27 +195,56 @@ func EvalMaskingExemptionCondition(expression string, requestTime time.Time) (bo
 // evalCondition reports whether expression can hold given attributes. An
 // attribute left out may have any value.
 func evalCondition(env func() (*cel.Env, error), expression string, attributes map[string]any) (bool, error) {
+	condition, err := compilePartialCondition(env, expression)
+	if err != nil {
+		return false, err
+	}
+	return condition.CanHold(attributes)
+}
+
+// PartialCondition is a condition evaluated with some of its attributes.
+type PartialCondition struct {
+	// env is nil for an empty condition, which always holds.
+	env     *cel.Env
+	program cel.Program
+}
+
+// CompilePartialMaskingRule compiles the condition of a masking rule.
+func CompilePartialMaskingRule(expression string) (*PartialCondition, error) {
+	return compilePartialCondition(MaskingRuleCELEnv, expression)
+}
+
+func compilePartialCondition(env func() (*cel.Env, error), expression string) (*PartialCondition, error) {
 	if expression == "" {
-		return true, nil
+		return &PartialCondition{}, nil
 	}
 	e, err := env()
 	if err != nil {
-		return false, errors.Wrap(err, "failed to new cel env")
+		return nil, errors.Wrap(err, "failed to new cel env")
 	}
 	ast, iss := e.Compile(expression)
 	if iss != nil && iss.Err() != nil {
-		return false, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
+		return nil, errors.Wrapf(iss.Err(), "failed to compile expr %q", expression)
 	}
-	// Enable partial evaluation because only some attributes are supplied here.
-	prg, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
+	// Enable partial evaluation because only some attributes are supplied.
+	program, err := e.Program(ast, cel.EvalOptions(cel.OptPartialEval))
 	if err != nil {
-		return false, errors.Wrap(err, "failed to construct program")
+		return nil, errors.Wrap(err, "failed to construct program")
 	}
-	vars, err := e.PartialVars(attributes)
+	return &PartialCondition{env: e, program: program}, nil
+}
+
+// CanHold reports whether the condition can hold given attributes. An
+// attribute left out may have any value.
+func (c *PartialCondition) CanHold(attributes map[string]any) (bool, error) {
+	if c.env == nil {
+		return true, nil
+	}
+	vars, err := c.env.PartialVars(attributes)
 	if err != nil {
 		return false, errors.Wrap(err, "failed to get vars")
 	}
-	out, _, err := prg.Eval(vars)
+	out, _, err := c.program.Eval(vars)
 	if err != nil {
 		return false, errors.Wrap(err, "failed to eval cel expr")
 	}

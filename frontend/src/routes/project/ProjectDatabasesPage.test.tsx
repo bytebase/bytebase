@@ -69,6 +69,11 @@ vi.mock("react-i18next", async (importOriginal) => {
   };
 });
 
+vi.mock("react-router",async(importOriginal)=>({
+  ...await importOriginal<typeof import("react-router")>(),
+  useSearchParams:()=>[new URLSearchParams(mocks.routerCurrentQuery as Record<string,string>),vi.fn()],
+}));
+
 vi.mock("@/app/router", () => ({
   router: {
     push: mocks.routerPush,
@@ -379,6 +384,18 @@ describe("ProjectDatabasesPage", () => {
     act(() => root.unmount());
     container.remove();
   });
+  test("a filtered empty result is not a new project or a syncing instance",async()=>{
+    mocks.routerCurrentQuery={q:"missing", syncingInstance:"prod"};
+    const container=document.createElement("div");
+    const root=createRoot(container);
+    await act(async()=>root.render(<ProjectDatabasesPage projectId="demo"/>));
+    expect(container.textContent).toContain("list.no-matches");
+    expect(container.textContent).toContain("common.clear-filters");
+    expect(container.textContent).not.toContain("project.connect-instance");
+    expect(container.textContent).not.toContain("db.project-instance-syncing");
+    act(()=>root.unmount());
+  });
+
   test("shows a connect instance action when the project has no databases and no workspace instances", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);

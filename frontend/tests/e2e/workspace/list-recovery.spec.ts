@@ -1,6 +1,8 @@
 import { create, toBinary, toJsonString } from "@bufbuild/protobuf";
 import { expect, type Route, test } from "@playwright/test";
+import { ChangelogSchema } from "../../../src/types/proto-es/v1/changelog_service_pb";
 import { IssueStatus } from "../../../src/types/proto-es/v1/common_pb";
+import { DiffSchemaResponseSchema } from "../../../src/types/proto-es/v1/database_service_pb";
 import { SearchIssuesResponseSchema } from "../../../src/types/proto-es/v1/issue_service_pb";
 import { loadTestEnv } from "../framework/env";
 
@@ -18,6 +20,152 @@ const emptyResponse = (route: Route) =>
 for (const width of [390, 1440]) {
   test.describe(`List recovery at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 } });
+
+    test("Sync Schema keeps the preview readable and the target controls keyboard accessible", async ({
+      page,
+    }) => {
+      const { baseURL, project, database, databaseId } = loadTestEnv();
+      const name = database + "/changelogs/42";
+      const changelog = create(ChangelogSchema, {
+        name,
+        schema: "CREATE TABLE sample (id integer);",
+      });
+      const diff = create(DiffSchemaResponseSchema, {
+        diff: "CREATE TABLE sample (id integer);",
+      });
+      await page.route(
+        "**/bytebase.v1.ChangelogService/GetChangelog*",
+        (route) =>
+          route
+            .request()
+            .headers()
+            ["content-type"]?.includes("application/proto")
+            ? route.fulfill({
+                contentType: "application/proto",
+                body: Buffer.from(toBinary(ChangelogSchema, changelog)),
+              })
+            : route.fulfill({
+                contentType: "application/json",
+                body: toJsonString(ChangelogSchema, changelog),
+              })
+      );
+      await page.route("**/bytebase.v1.DatabaseService/DiffSchema*", (route) =>
+        route.request().headers()["content-type"]?.includes("application/proto")
+          ? route.fulfill({
+              contentType: "application/proto",
+              body: Buffer.from(toBinary(DiffSchemaResponseSchema, diff)),
+            })
+          : route.fulfill({
+              contentType: "application/json",
+              body: toJsonString(DiffSchemaResponseSchema, diff),
+            })
+      );
+      await page.goto(
+        `${baseURL}/${project}/sync-schema?changelog=${encodeURIComponent(name)}`
+      );
+      const main = page.locator("#bb-layout-main");
+      const select = main.getByRole("button", {
+        name: "Select target databases",
+      });
+      await select.press("Enter");
+      const sheet = page.getByRole("dialog");
+      const row = sheet.getByRole("checkbox", { name: database, exact: true });
+      await row.press("Space");
+      await expect(row).toBeChecked();
+      await sheet.getByRole("button", { name: "Please Select" }).press("Enter");
+      const remove = main
+        .getByRole("button", { name: /^Remove / })
+        .filter({ visible: true })
+        .first();
+      await expect(remove).toHaveAccessibleName(new RegExp(databaseId));
+      const preview = main.getByRole("tablist", { name: "Sync Schema" });
+      await expect(preview).toBeInViewport();
+      const box = (await preview.boundingBox())!;
+      const target = (await remove.boundingBox())!;
+      if (width === 390) {
+        expect(box.y).toBeGreaterThanOrEqual(target.y + target.height);
+        expect(box.width).toBeGreaterThan(300);
+      } else {
+        expect(box.x).toBeGreaterThanOrEqual(target.x + target.width);
+      }
+      await expect(
+        main.getByRole("button", { name: "Next change" })
+      ).toBeVisible();
+      await main
+        .getByRole("tab", { name: "Generated DDL statement" })
+        .press("Enter");
+      await expect(
+        main.getByRole("tab", { name: "Generated DDL statement" })
+      ).toHaveAttribute("aria-selected", "true");
+      await remove.press("Enter");
+      await expect(main.getByText("No target databases")).toBeVisible();
+    });
+
+    test("Databases restores the project filter on Back and replaces stale results on failure", async ({
+      page,
+    }) => {
+      const { baseURL, project, databaseId } = loadTestEnv();
+      const url = `${baseURL}/${project}/databases`;
+      await page.goto(url);
+      const main = page.locator("#bb-layout-main");
+      const search = main.getByRole("textbox").first();
+      const row = main.getByRole("row").filter({ hasText: databaseId }).first();
+      await search.fill(databaseId);
+      await search.press("Enter");
+      await expect(page).toHaveURL(/\?q=/);
+      const title = row.getByRole("button", { name: databaseId, exact: true });
+      await expect(title).toHaveCSS("font-size", "14px");
+      await expect(title).toHaveCSS("line-height", "20px");
+      await expect(title).toHaveCSS("font-weight", "500");
+      await title.press("Enter");
+      await expect(main.getByRole("tab", { name: "Changelog" })).toBeVisible();
+      await page.goBack();
+      await expect(search).toHaveValue(databaseId);
+      await row.getByRole("checkbox").click();
+      const selection = page.getByRole("group", { name: "1 selected" });
+      await expect(selection).toBeVisible();
+      const list = "**/bytebase.v1.DatabaseService/ListDatabases*";
+      await page.route(list, unavailable);
+      await search.fill("missing_database");
+      await search.press("Enter");
+      const alert = main
+        .getByRole("alert")
+        .filter({ hasText: "Could not load results" });
+      await expect(alert).toBeInViewport();
+      await expect(main.getByRole("table")).toHaveCount(0);
+      await expect(main.getByLabel("Rows per page")).toHaveCount(0);
+      await expect(selection).toHaveCount(0);
+      await page.unroute(list);
+      await alert.getByRole("button", { name: "Retry" }).click();
+      await expect(search).toHaveValue("missing_database");
+      await expect(
+        main.getByText("No results match your filters.")
+      ).toBeInViewport();
+      await main.getByRole("button", { name: "Clear filters" }).click();
+      await expect(page).toHaveURL(url);
+      await expect(row).toBeVisible();
+    });
+
+    test("Database groups recover from an unavailable list without losing the search", async ({
+      page,
+    }) => {
+      const { baseURL, project } = loadTestEnv();
+      const list = "**/bytebase.v1.DatabaseGroupService/ListDatabaseGroups*";
+      await page.route(list, unavailable);
+      await page.goto(`${baseURL}/${project}/database-groups`);
+      const main = page.locator("#bb-layout-main");
+      const retry = main.getByRole("button", { name: "Retry" });
+      await expect(retry).toBeInViewport();
+      await expect(main.getByRole("table")).toHaveCount(0);
+      await main.getByRole("textbox").fill("missing_group");
+      await page.unroute(list);
+      await retry.press("Enter");
+      await expect(
+        main.getByText("No results match your filters.")
+      ).toBeVisible();
+      await main.getByRole("button", { name: "Clear filters" }).click();
+      await expect(main.getByRole("textbox")).toHaveValue("");
+    });
 
     for (const resource of ["projects", "instances"]) {
       test(`${resource} treats archived links as filters and clears them to Active`, async ({

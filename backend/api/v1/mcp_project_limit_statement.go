@@ -27,7 +27,7 @@ import (
 // the statement's analysis places it in. Where the analysis cannot place a
 // statement, the statement is refused on an instance that holds a database of
 // a project not allowed.
-func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, spans []*omnianalysis.ResolvedSpan) error {
+func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, instance *store.InstanceMessage, database *store.DatabaseMessage, accesses []query.StatementAccess) error {
 	authCtx, ok := common.GetAuthContextFromContext(ctx)
 	if !ok || authCtx.DelegatedGrant == nil {
 		return nil
@@ -37,8 +37,8 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 		return err
 	}
 
-	// An engine with no span analysis returns no spans.
-	unplaced := len(spans) == 0
+	// An engine whose statements are not analyzed returns no accesses.
+	unplaced := len(accesses) == 0
 	tracked := map[string]*store.DatabaseMessage{}
 	if database != nil {
 		tracked[database.DatabaseName] = database
@@ -67,53 +67,44 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 	engine := instance.Metadata.GetEngine()
 	// Objects that may be views whose reads the analysis does not fully report.
 	var maybeViews []omnianalysis.ColumnResource
-	for _, span := range spans {
-		if span == nil {
-			unplaced = true
-			continue
-		}
+	for _, access := range accesses {
 		switch {
-		case span.Document != nil,
-			span.LookupFailure() != nil,
-			span.UnresolvedColumnsError != nil,
-			span.FunctionNotSupportedError != nil:
+		case hidesReads(access):
 			unplaced = true
-		case span.Type == omnianalysis.SelectInfoSchema:
-			if !catalogReadPlaceable(engine, span.SourceColumns) {
+		case access.Type == omnianalysis.SelectInfoSchema:
+			if !catalogReadPlaceable(engine, access.Tables) {
 				unplaced = true
 			}
-		case (span.Type == omnianalysis.Select || span.Type == omnianalysis.Explain) && len(span.SourceColumns) == 0:
+		case (access.Type == omnianalysis.Select || access.Type == omnianalysis.Explain) && len(access.Tables) == 0:
 			// The analysis drops relations it cannot resolve, so reporting no
 			// table does not show the statement reads none.
 			unplaced = true
-		case span.Type == omnianalysis.Explain && explainHidesReads(engine),
-			span.Type != omnianalysis.Select && span.Type != omnianalysis.Explain:
+		case access.Type == omnianalysis.Explain && explainHidesReads(engine),
+			access.Type != omnianalysis.Select && access.Type != omnianalysis.Explain:
 			// The analysis does not report everything these read.
 			unplaced = true
 		default:
 		}
 		// Empty unless a USE ran.
-		if span.Database != "" {
-			if err := place(span.Database); err != nil {
+		if access.Database != "" {
+			if err := place(access.Database); err != nil {
 				return err
 			}
 		}
-		for _, tables := range []omnianalysis.ColumnSet{span.SourceColumns, span.TablesBehindViews} {
-			for table := range tables {
-				if table.Instance != "" || table.Server != "" {
-					return permissionDeniedError(ctx, errors.Errorf(
-						"This statement reads through a database link or linked server, which reaches another server, and %s. %s",
-						limit.cause.Limits(), limit.cause.WayOutOfAnyLimit()))
-				}
-				if objectUnplaceable(engine, table) {
-					unplaced = true
-				}
-				if viewsHideReads(engine) && !systemObject(engine, table) {
-					maybeViews = append(maybeViews, table)
-				}
-				if err := place(table.Database); err != nil {
-					return err
-				}
+		for table := range query.LinkReads(access.StatementAccess) {
+			if table.Instance != "" || table.Server != "" {
+				return permissionDeniedError(ctx, errors.Errorf(
+					"This statement reads through a database link or linked server, which reaches another server, and %s. %s",
+					limit.cause.Limits(), limit.cause.WayOutOfAnyLimit()))
+			}
+			if objectUnplaceable(engine, table) {
+				unplaced = true
+			}
+			if viewsHideReads(engine) && !systemObject(engine, table) {
+				maybeViews = append(maybeViews, table)
+			}
+			if err := place(table.Database); err != nil {
+				return err
 			}
 		}
 	}
@@ -134,11 +125,11 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 	}
 	if unplaced {
 		newTable := ""
-		if database != nil && slices.ContainsFunc(spans, reportsNoTable) {
+		if database != nil && slices.ContainsFunc(accesses, reportsNoTable) {
 			newTable = fmt.Sprintf(" If it reads a new table, sync database %q and try again.", database.DatabaseName)
 		}
 		// A sync would let these reads be placed.
-		if database != nil && readsTables(spans) {
+		if database != nil && readsTables(accesses) {
 			schema, err := s.store.GetDBSchemaSnapshot(ctx, limit.workspace, instance.ResourceID, database.DatabaseName)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
@@ -146,7 +137,7 @@ func (s *SQLService) refuseStatementOutsideMCPProjects(ctx context.Context, inst
 			if schema == nil {
 				return permissionDeniedError(ctx, query.UnsyncedDatabaseError(database))
 			}
-			if missesSyncedObject(spans, database.DatabaseName) {
+			if missesSyncedObject(accesses, database.DatabaseName, schema) {
 				return permissionDeniedError(ctx, errors.Errorf(
 					"This statement reads a table or column that is not in Bytebase's synced schema of database %q. If it exists, sync the database and try again",
 					database.DatabaseName))
@@ -167,35 +158,61 @@ func (s *SQLService) refuseScriptOutsideMCPProjects(ctx context.Context, instanc
 	if err != nil || limit == nil {
 		return err
 	}
-	spans, err := s.queryEnv().ScriptSpans(ctx, instance, database, script, schema)
+	accesses, err := s.queryEnv().ScriptAccesses(ctx, instance, database, script, schema)
 	if err != nil {
 		slog.Debug("failed to analyze a script before asking the user to run it", log.BBError(err))
 		return nil
 	}
-	return s.refuseStatementOutsideMCPProjects(ctx, instance, database, spans)
+	return s.refuseStatementOutsideMCPProjects(ctx, instance, database, accesses)
 }
 
-// readsTables reports whether every span is a SELECT that reads a table, found
-// or not.
-func readsTables(spans []*omnianalysis.ResolvedSpan) bool {
-	return len(spans) > 0 && !slices.ContainsFunc(spans, func(span *omnianalysis.ResolvedSpan) bool {
-		return span == nil || span.Type != omnianalysis.Select || reportsNoTable(span)
+// hidesReads reports a statement that may read more than its access names: an
+// object whose own reads are unknown or, where a span states the access, one
+// the span did not resolve.
+func hidesReads(access query.StatementAccess) bool {
+	if len(access.Unexpanded) > 0 {
+		return true
+	}
+	span := access.Span
+	return span != nil && (span.Document != nil ||
+		span.LookupFailure() != nil ||
+		span.UnresolvedColumnsError != nil ||
+		span.FunctionNotSupportedError != nil)
+}
+
+// readsTables reports whether every statement is a SELECT that reads a table,
+// found or not.
+func readsTables(accesses []query.StatementAccess) bool {
+	return len(accesses) > 0 && !slices.ContainsFunc(accesses, func(access query.StatementAccess) bool {
+		return access.Type != omnianalysis.Select || reportsNoTable(access)
 	})
 }
 
 // reportsNoTable reports a SELECT the analysis found no table in. It may read
 // one: PostgreSQL's analysis drops a table that is not in the synced schema.
-func reportsNoTable(span *omnianalysis.ResolvedSpan) bool {
-	return span != nil && span.Type == omnianalysis.Select && len(span.SourceColumns) == 0 && span.LookupFailure() == nil
+func reportsNoTable(access query.StatementAccess) bool {
+	return access.Type == omnianalysis.Select && len(access.Tables) == 0 && (access.Span == nil || access.Span.LookupFailure() == nil)
 }
 
-// missesSyncedObject reports whether a span did not find an object of the
-// database in its synced schema.
-func missesSyncedObject(spans []*omnianalysis.ResolvedSpan, database string) bool {
-	return slices.ContainsFunc(spans, func(span *omnianalysis.ResolvedSpan) bool {
-		missing := span.NotFoundError
-		return missing != nil && missing.Server == nil && missing.DatabaseLink == nil &&
-			(missing.Database == nil || *missing.Database == "" || *missing.Database == database)
+// missesSyncedObject reports whether the analysis did not find an object of
+// the database in schema, its synced one.
+func missesSyncedObject(accesses []query.StatementAccess, database string, schema *store.DatabaseMetadata) bool {
+	return slices.ContainsFunc(accesses, func(access query.StatementAccess) bool {
+		if access.Span != nil {
+			missing := access.Span.NotFoundError
+			return missing != nil && missing.Server == nil && missing.DatabaseLink == nil &&
+				(missing.Database == nil || *missing.Database == "" || *missing.Database == database)
+		}
+		for object := range access.Unexpanded {
+			if object.Server != "" || object.Database != database {
+				continue
+			}
+			// A view the schema has is unexpanded for its definition.
+			if objects := schema.Schema(object.Schema); objects.View(object.Table) == nil && objects.Function(object.Table) == nil {
+				return true
+			}
+		}
+		return false
 	})
 }
 

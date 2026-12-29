@@ -52,6 +52,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
   WorkspacePageContent,
   WorkspacePageFooter,
@@ -283,17 +285,22 @@ function ProjectActionDropdown({
   if (!canDelete && !canUndelete) return null;
 
   const isActive = project.state === State.ACTIVE;
+  const actionLabel = t("common.more-actions-for", {
+    name: `${project.title} (${getProjectName(project.name)})`,
+  });
 
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          ref={triggerRef}
-          className="p-1 rounded-xs hover:bg-control-bg outline-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <EllipsisVertical className="h-4 w-4" />
-        </DropdownMenuTrigger>
+        <Tooltip content={actionLabel}>
+          <DropdownMenuTrigger
+            ref={triggerRef}
+            render={
+              <IconButton icon={EllipsisVertical} aria-label={actionLabel} />
+            }
+            onClick={(e) => e.stopPropagation()}
+          />
+        </Tooltip>
         <DropdownMenuContent>
           {isActive && canDelete && (
             <DropdownMenuItem
@@ -682,7 +689,7 @@ export function ProjectsPage() {
   return (
     <WorkspacePageLayout>
       {/* Header: Search + Create */}
-      <WorkspacePageToolbar>
+      <WorkspacePageToolbar align="end">
         <AdvancedSearch
           className="grow basis-64"
           params={searchParams}

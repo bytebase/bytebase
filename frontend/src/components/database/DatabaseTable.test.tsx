@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -12,6 +13,7 @@ import { DatabaseTable } from "./DatabaseTable";
 const mocks = vi.hoisted(() => ({
   fetchDatabases: vi.fn(),
   routerPush: vi.fn(),
+  notify: vi.fn(),
 }));
 
 vi.mock("@/stores/app", () => {
@@ -40,7 +42,10 @@ vi.mock("@/hooks/useSessionPageSize", () => ({
   useSessionPageSize: () => [50, vi.fn()],
 }));
 
-vi.mock("@/hooks/usePagedData", () => ({
+vi.mock("@/lib/toast",()=>({pushNotification:mocks.notify}));
+vi.mock("react-i18next",()=>({useTranslation:()=>({t:(key:string)=>key}),initReactI18next:{type:"3rdParty",init:vi.fn()}}));
+vi.mock("@/hooks/usePagedData", async(importOriginal) => ({
+  ...await importOriginal<typeof import("@/hooks/usePagedData")>(),
   PagedTableFooter: ({
     hasMore,
     isFetchingMore,
@@ -125,6 +130,46 @@ describe("DatabaseTable", () => {
     document.body.innerHTML = "";
     mocks.fetchDatabases.mockReset();
     mocks.routerPush.mockReset();
+  });
+
+  test("a failed new query drops previous results, pager and selection and retries only the current query",async()=>{
+    container=document.createElement("div");
+    root=createRoot(container);
+    const change=vi.fn();
+    const render=(query:string)=>act(async()=>{root!.render(<DatabaseTable filter={{query}} selectedNames={new Set([db1.name])} onSelectedNamesChange={change}/>)});
+    mocks.fetchDatabases.mockResolvedValueOnce({databases:[db1],nextPageToken:"next"}).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({databases:[db2]});
+    await render("");
+    await render("db2");
+    expect(container.textContent).toContain("list.load-failed");
+    expect(container.textContent).not.toContain("load more");
+    expect(container.textContent).not.toContain(db1.name);
+    expect(change).toHaveBeenCalledWith(new Set());
+    await act(async()=>{container?.querySelector<HTMLButtonElement>("button")?.click()});
+    expect(mocks.fetchDatabases).toHaveBeenLastCalledWith(expect.objectContaining({filter:{query:"db2"},pageToken:"",report:{byCaller:true}}));
+    expect(container.textContent).toBe(db2.name);
+  });
+
+  test("refresh retains rows, append notifies once and denial clears access",async()=>{
+    container=document.createElement("div");
+    root=createRoot(container);
+    const change=vi.fn();
+    const render=(refreshToken:number)=>act(async()=>{root!.render(<DatabaseTable filter={{}} selectedNames={new Set([db1.name])} onSelectedNamesChange={change} refreshToken={refreshToken}/>)});
+    mocks.fetchDatabases.mockResolvedValueOnce({databases:[db1],nextPageToken:"next"}).mockRejectedValueOnce(new Error("refresh")).mockRejectedValueOnce(new Error("append")).mockRejectedValueOnce(new ConnectError("denied",Code.PermissionDenied));
+    await render(0);
+    await render(1);
+    expect(container.textContent).toContain("list.refresh-failed");
+    expect(container.textContent).toContain(db1.name);
+    expect(change).not.toHaveBeenCalled();
+    const more=Array.from(container.querySelectorAll("button")).find(b=>b.textContent==="load more")!;
+    await act(async()=>more.click());
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain(db1.name);
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    await act(async()=>more.click());
+    expect(mocks.fetchDatabases).toHaveBeenLastCalledWith(expect.objectContaining({pageToken:"next"}));
+    expect(container.textContent).toContain("common.access-denied");
+    expect(container.querySelector("button")).toBeNull();
+    expect(change).toHaveBeenCalledWith(new Set());
   });
 
   test("keeps appended rows when the parent rerenders with an equivalent filter", async () => {

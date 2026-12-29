@@ -192,7 +192,7 @@ describe("ProjectsPage", () => {
     const view = render(<ProjectsPage />);
     try {
       const actions = await view.findByRole("group", { name: `Actions for ${archived.name}` });
-      fireEvent.click(within(actions).getByRole("button"));
+      fireEvent.click(within(actions).getByRole("button", { name: "common.more-actions-for" }));
       fireEvent.click(await view.findByRole("menuitem", { name: "common.archive" }));
       fireEvent.click(within(await view.findByRole("dialog")).getByRole("button", {name:"common.archive"}));
       const retry = await view.findByRole("button", {name:"common.retry"});

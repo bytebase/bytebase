@@ -28,6 +28,7 @@ import {
   ProjectPageFooter,
   ProjectPageToolbar,
 } from "@/components/ProjectPageLayout";
+import { ResourceTableName } from "@/components/ResourceTableName";
 import {
   type SelectionAction,
   SelectionActionBar,
@@ -37,7 +38,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { EllipsisText } from "@/components/ui/ellipsis-text";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Sheet,
@@ -671,7 +671,10 @@ export function InstanceDashboard({
       render: (instance) => (
         <div className="flex items-center gap-x-2 min-w-0">
           <EngineIcon engine={instance.engine} className="size-5" />
-          <EllipsisText text={instance.title} />
+          <ResourceTableName
+            text={instance.title}
+            onOpen={(event) => handleRowClick(instance, event)}
+          />
           {instance.vendor === Vendor.NEON && (
             <Badge>{t("instance.vendor.neon")}</Badge>
           )}

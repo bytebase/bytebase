@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { useListScrollRestorationLoadMore } from "@/app/router/NavigationScrollRestoration";
-import { PagedTableFooter } from "@/hooks/usePagedData";
+import { ListResults } from "@/components/ListFeedback";
 import {
-  getPageSizeOptions,
-  useSessionPageSize,
-} from "@/hooks/useSessionPageSize";
+  PagedTableFooter,
+  type PageRequest,
+  usePagedData,
+} from "@/hooks/usePagedData";
 import type { DatabaseFilter } from "@/lib/databaseFilter";
 import { useAppStore } from "@/stores/app";
 import type { Database } from "@/types/proto-es/v1/database_service_pb";
@@ -37,6 +39,7 @@ export interface DatabaseTableProps {
   onDatabasesChange?: (databases: Database[]) => void;
   onLoadingChange?: (loading: boolean) => void;
   refreshToken?: number;
+  onUnavailableChange?: (unavailable: boolean) => void;
   emptyPlaceholder?: React.ReactNode;
   selectionColumnIntroTarget?: string;
 }
@@ -75,18 +78,12 @@ export function DatabaseTable({
   onSelectedNamesChange,
   onDatabasesChange,
   onLoadingChange,
+  onUnavailableChange,
   refreshToken,
   emptyPlaceholder,
   selectionColumnIntroTarget,
 }: DatabaseTableProps) {
-  const [databases, setDatabases] = useState<Database[]>([]);
-  const [loading, setLoading] = useState(true);
-  const nextPageTokenRef = useRef("");
-  const [hasMore, setHasMore] = useState(false);
-  const [isFetchingMore, setIsFetchingMore] = useState(false);
-  const [pageSize, setPageSize] = useSessionPageSize("bb.databases-table");
-  const fetchIdRef = useRef(0);
-
+  const { t } = useTranslation();
   const [sort, setSort] = useState<DatabaseTableSort | null>(null);
   const orderBy = sort ? `${sort.key} ${sort.order}` : "";
   const filterRef = useRef(filter);
@@ -95,52 +92,59 @@ export function DatabaseTable({
 
   const workspaceResourceName = useAppStore((s) => s.workspaceResourceName());
 
-  const fetchDatabases = useCallback(
-    async (isRefresh: boolean) => {
-      const currentFetchId = ++fetchIdRef.current;
-
-      if (isRefresh) {
-        setLoading(true);
-      } else {
-        setIsFetchingMore(true);
-      }
-
-      try {
-        const token = isRefresh ? "" : nextPageTokenRef.current;
-        const result = await useAppStore.getState().fetchDatabases({
-          pageToken: token,
+  const label = t("common.databases");
+  const fetchList = useCallback(
+    async ({ pageToken, pageSize }: PageRequest) => {
+      const { databases, nextPageToken } = await useAppStore
+        .getState()
+        .fetchDatabases({
+          pageToken,
           pageSize,
           parent: parent || workspaceResourceName,
           filter: filterRef.current,
           orderBy,
-          skipCacheRemoval: !isRefresh,
+          skipCacheRemoval: !!pageToken,
+          report: { byCaller: true },
         });
-
-        if (currentFetchId !== fetchIdRef.current) return;
-
-        if (isRefresh) {
-          setDatabases(result.databases);
-        } else {
-          setDatabases((prev) => [...prev, ...result.databases]);
-        }
-        nextPageTokenRef.current = result.nextPageToken ?? "";
-        setHasMore(Boolean(result.nextPageToken));
-      } catch (e) {
-        if (e instanceof Error && e.name === "AbortError") return;
-        console.error(e);
-      } finally {
-        if (currentFetchId === fetchIdRef.current) {
-          setLoading(false);
-          setIsFetchingMore(false);
-        }
-      }
+      return { list: databases, nextPageToken };
     },
-    [pageSize, filterKey, orderBy, parent, workspaceResourceName]
+    [filterKey, orderBy, parent, workspaceResourceName]
   );
-
+  const {
+    dataList: databases,
+    isLoading: loading,
+    failure,
+    retry,
+    refresh,
+    hasMore,
+    isFetchingMore,
+    loadMore,
+    pageSize,
+    pageSizeOptions,
+    onPageSizeChange,
+  } = usePagedData({
+    sessionKey: "bb.databases-table",
+    fetchList,
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
+  });
+  const unavailable = failure === "initial" || failure === "denied";
   useEffect(() => {
-    fetchDatabases(true);
-  }, [fetchDatabases]);
+    onUnavailableChange?.(unavailable);
+    if (
+      unavailable &&
+      selectedNames?.size &&
+      (!selectOnRowClick || failure === "denied")
+    ) {
+      onSelectedNamesChange?.(new Set());
+    }
+  }, [
+    unavailable,
+    failure,
+    selectedNames,
+    selectOnRowClick,
+    onSelectedNamesChange,
+    onUnavailableChange,
+  ]);
 
   // Support external refresh trigger
   const prevRefreshToken = useRef(refreshToken);
@@ -150,18 +154,13 @@ export function DatabaseTable({
       refreshToken !== prevRefreshToken.current
     ) {
       prevRefreshToken.current = refreshToken;
-      fetchDatabases(true);
+      void refresh();
     }
-  }, [refreshToken, fetchDatabases]);
+  }, [refreshToken, refresh]);
 
-  const loadMore = useCallback(() => {
-    if (nextPageTokenRef.current && !isFetchingMore) {
-      fetchDatabases(false);
-    }
-  }, [isFetchingMore, fetchDatabases]);
   useListScrollRestorationLoadMore({
     dataList: databases,
-    hasMore: !selectOnRowClick && hasMore,
+    hasMore: !selectOnRowClick && hasMore && !failure,
     isFetchingMore,
     isLoading: loading,
     loadMore,
@@ -188,10 +187,8 @@ export function DatabaseTable({
     [onOpenDatabase]
   );
 
-  const pageSizeOptions = getPageSizeOptions();
-
   return (
-    <>
+    <ListResults resource={{ label }} failure={failure} onRetry={retry}>
       <DatabaseTableView
         databases={databases}
         mode={mode}
@@ -213,12 +210,12 @@ export function DatabaseTable({
         <PagedTableFooter
           pageSize={pageSize}
           pageSizeOptions={pageSizeOptions}
-          onPageSizeChange={setPageSize}
+          onPageSizeChange={onPageSizeChange}
           hasMore={hasMore}
           isFetchingMore={isFetchingMore}
           onLoadMore={loadMore}
         />
       </div>
-    </>
+    </ListResults>
   );
 }

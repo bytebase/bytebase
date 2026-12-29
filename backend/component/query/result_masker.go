@@ -51,6 +51,12 @@ type queryMasker struct {
 	eval      *maskingEvaluator
 	dbs       map[string]*dbMaskScope
 	projects  map[string]*projectMaskScope
+	// masksInstance is masksOnInstance's answer, nil until it is asked. A masker
+	// serves one request, which runs on one instance.
+	masksInstance *bool
+	// untraced is set once a statement of the script whose columns are not
+	// traced has run, which leaves those after it untraced too.
+	untraced bool
 }
 
 func newQueryMasker(ctx context.Context, stores *store.Store, getSchema parser.GetDBSchemaFunc) (*queryMasker, error) {
@@ -232,7 +238,7 @@ func (m *queryMasker) MaskResults(ctx context.Context, spans []*omnianalysis.Res
 	}
 	for i := range min(len(spans), len(results)) {
 		span, result := spans[i], results[i]
-		if span == nil || returnsPlan(span) {
+		if span == nil || returnsPlan(instance.Metadata.GetEngine(), span.Type, span.ExplainAnalyze) {
 			continue
 		}
 		if result.Error == "" || len(result.Rows) > 0 {
@@ -373,8 +379,12 @@ func spanColumns(span *omnianalysis.ResolvedSpan) omnianalysis.ColumnSet {
 	return cols
 }
 
-func returnsPlan(span *omnianalysis.ResolvedSpan) bool {
-	return span.Type == omnianalysis.Explain || span.ExplainAnalyze
+// returnsPlan reports whether a statement returns its plan in place of its
+// rows. SQL Server returns both for one it marks explainAnalyze, under SET
+// STATISTICS XML or PROFILE: the rows as the statement's result and the plan as
+// an extra one.
+func returnsPlan(engine storepb.Engine, queryType omnianalysis.QueryType, explainAnalyze bool) bool {
+	return queryType == omnianalysis.Explain || explainAnalyze && engine != storepb.Engine_MSSQL
 }
 
 // maskingBlockedByUnresolvedColumns keeps the re-sync trigger and masking refusal aligned.

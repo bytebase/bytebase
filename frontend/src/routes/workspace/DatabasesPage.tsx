@@ -22,6 +22,7 @@ import {
 import { EditEnvironmentSheet } from "@/components/EditEnvironmentSheet";
 import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentLabel } from "@/components/EnvironmentLabel";
+import { ListEmpty } from "@/components/ListFeedback";
 import { loadedSelection } from "@/components/loadedSelection";
 import { PermissionGuard } from "@/components/PermissionGuard";
 import { Alert } from "@/components/ui/alert";
@@ -301,7 +302,14 @@ export function DatabasesPage() {
   const pageSelection = loadedSelection(visibleDatabases, selectedNames);
   const [databaseTableLoading, setDatabaseTableLoading] = useState(true);
 
+  const [unavailable, setUnavailable] = useState(false);
+  const filtered =
+    (searchParams.scopes.length > 0 || !!searchParams.query.trim()) &&
+    serializeAdvancedSearch(searchParams) !==
+      serializeAdvancedSearch(defaultSearchParams);
   const shouldShowTransferIntro =
+    !unavailable &&
+    !filtered &&
     showPrepareDatabaseTip &&
     !databaseTableLoading &&
     visibleDatabases.length > 0;
@@ -316,7 +324,9 @@ export function DatabasesPage() {
     description: shouldShowTransferIntro
       ? t("workspace-setup-guide.intro.transfer-description")
       : t("workspace-setup-guide.intro.database-description"),
-    ...(showPrepareDatabaseTip && databaseTableLoading
+    ...(unavailable ||
+    filtered ||
+    (showPrepareDatabaseTip && databaseTableLoading)
       ? { disabled: true }
       : {}),
   });
@@ -472,9 +482,9 @@ export function DatabasesPage() {
 
   return (
     <WorkspacePageLayout className="relative">
-      <WorkspacePageToolbar className="flex-col items-start gap-2 sm:flex-row sm:items-end">
+      <WorkspacePageToolbar align="end">
         <AdvancedSearch
-          className="sm:grow sm:basis-64"
+          className="grow basis-full sm:basis-64"
           params={searchParams}
           onParamsChange={setSearchParams}
           placeholder={t("database.filter-database")}
@@ -514,6 +524,15 @@ export function DatabasesPage() {
         selectedNames={selectedNames}
         onSelectedNamesChange={setSelectedNames}
         onDatabasesChange={setVisibleDatabases}
+        onUnavailableChange={setUnavailable}
+        emptyPlaceholder={
+          <ListEmpty
+            message={t("db.instance-no-databases-title")}
+            onClear={
+              filtered ? () => setSearchParams(defaultSearchParams) : undefined
+            }
+          />
+        }
         onLoadingChange={setDatabaseTableLoading}
         refreshToken={refreshToken}
         selectionColumnIntroTarget={

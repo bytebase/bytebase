@@ -64,6 +64,19 @@ for (const width of [1440, 390]) {
       const catalog = main.getByRole("checkbox", { name: /Catalog/ });
       const first = main.locator("tbody").getByRole("checkbox").first();
       await expect(all).toHaveAccessibleName(/loaded rows \(2\)/);
+      const actionLabel = `More actions for Billing ${suffix} (billing-${suffix})`;
+      const moreActions = main.getByRole("button", { name: actionLabel });
+      await moreActions.focus();
+      await expect(moreActions).toHaveCSS("width", "28px");
+      await moreActions.hover();
+      await expect(page.getByRole("tooltip")).toHaveText(actionLabel);
+      await moreActions.press("Enter");
+      await expect(
+        page.getByRole("menuitem", { name: "Archive" })
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(moreActions).toBeFocused();
+      await expect(billing).not.toBeChecked();
       await all.focus();
       await page.keyboard.press("Tab");
       await expect(sort).toBeFocused();

@@ -1,12 +1,15 @@
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import {
   PROJECT_V1_ROUTE_DATABASE_GROUP_DETAIL,
   PROJECT_V1_ROUTE_DATABASE_GROUPS_CREATE,
 } from "@/app/router/handles";
-import { DatabaseGroupTable } from "@/components/DatabaseGroupTable";
+import {
+  DatabaseGroupTableView,
+  useDatabaseGroups,
+} from "@/components/DatabaseGroupTable";
 import { FeatureAttention } from "@/components/FeatureAttention";
 import { FeatureBadge } from "@/components/FeatureBadge";
 import {
@@ -39,23 +42,9 @@ export function ProjectDatabaseGroupsPage({
   const projectName = `${projectNamePrefix}${projectId}`;
   const project = useProjectByName(projectName);
 
-  const [dbGroupList, setDbGroupList] = useState<DatabaseGroup[]>([]);
-  const [loading, setLoading] = useState(true);
+  const groups = useDatabaseGroups(projectName, DatabaseGroupView.BASIC);
   const [deleteTarget, setDeleteTarget] = useState<DatabaseGroup | null>(null);
   const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
-
-  // Fetch database groups for this project.
-  useEffect(() => {
-    setLoading(true);
-    setDbGroupList([]);
-    useAppStore
-      .getState()
-      .fetchDBGroupListByProjectName(projectName, DatabaseGroupView.BASIC)
-      .then((list) => {
-        setDbGroupList(list);
-        setLoading(false);
-      });
-  }, [projectName]);
 
   const canCreate = useMemo(
     () =>
@@ -96,21 +85,19 @@ export function ProjectDatabaseGroupsPage({
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
     await useAppStore.getState().deleteDatabaseGroup(deleteTarget.name);
-    setDbGroupList((prev) => prev.filter((g) => g.name !== deleteTarget.name));
+    groups.removeCache(deleteTarget);
     setDeleteTarget(null);
-  }, [deleteTarget]);
+  }, [deleteTarget, groups.removeCache]);
 
   return (
     <ProjectPageLayout>
       <FeatureAttention feature={PlanFeature.FEATURE_DATABASE_GROUPS} />
 
       <ProjectPageContent>
-        <DatabaseGroupTable
+        <DatabaseGroupTableView
+          key={projectName}
+          groups={groups}
           className="gap-y-4"
-          projectName={projectName}
-          view={DatabaseGroupView.BASIC}
-          externalList={dbGroupList}
-          externalLoading={loading}
           showActions={canDelete}
           pageSize={20}
           onRowClick={handleRowClick}

@@ -8,6 +8,7 @@ import {
   Maximize2,
   Minus,
   Plus,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,6 +19,8 @@ import { EngineIcon } from "@/components/EngineIcon";
 import { EnvironmentSelect } from "@/components/EnvironmentSelect";
 import { HumanizeTs } from "@/components/HumanizeTs";
 import { LearnMoreLink } from "@/components/LearnMoreLink";
+import { ListEmpty, ListResults } from "@/components/ListFeedback";
+import { loadedSelection } from "@/components/loadedSelection";
 import {
   createMonacoDiffEditor,
   createMonacoEditor,
@@ -33,13 +36,16 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { EllipsisText } from "@/components/ui/ellipsis-text";
 import { FormField } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SearchInput } from "@/components/ui/search-input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   Sheet,
   SheetBody,
@@ -49,8 +55,19 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { StepIndicator } from "@/components/ui/step-indicator";
-import { Table } from "@/components/ui/table";
+import { TabScroller } from "@/components/ui/tab-scroller";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { TableCellContent } from "@/components/ui/table-cell-content";
+import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { type PageRequest, usePagedData } from "@/hooks/usePagedData";
 import { useProjectByName } from "@/hooks/useProjectByName";
 import { saveInitialSQL } from "@/lib/plan/initialSQLStorage";
 import { applyPlanTitleToQuery } from "@/lib/plan/title";
@@ -797,19 +814,21 @@ function SourceSchemaInfo({
       <Button
         appearance="secondary"
         size="md"
-        className="h-auto inline-flex items-center gap-x-1 px-2.5 py-0.5 rounded-xs bg-control-bg text-sm transition-colors hover:bg-control-bg-hover"
+        className="min-w-0 max-w-full bg-control-bg font-normal"
         onClick={gotoDatabase}
       >
         <span className="opacity-60">{t("common.database")}</span>
         <EngineIcon engine={sourceEngine} className="w-4 h-4" />
-        <span>
-          {extractDatabaseResourceName(databaseFromChangelog.name).databaseName}
-        </span>
+        <EllipsisText
+          text={
+            extractDatabaseResourceName(databaseFromChangelog.name).databaseName
+          }
+        />
       </Button>
       <Button
         appearance="secondary"
         size="md"
-        className="h-auto inline-flex items-center gap-x-1 px-2.5 py-0.5 rounded-xs bg-control-bg text-sm transition-colors hover:bg-control-bg-hover"
+        className="min-w-0 max-w-full bg-control-bg font-normal"
         onClick={gotoChangelog}
       >
         <span className="opacity-60 mr-1">{t("common.changelog")}</span>
@@ -916,11 +935,11 @@ function SelectTargetDatabasesView({
       (db) => db.name === selectedDatabaseName
     );
     if (!database) return "";
-    const environment = useAppStore
-      .getState()
-      .getEnvironmentByName(database.effectiveEnvironment ?? "");
+    const environment = database.effectiveEnvironment
+      ? getDatabaseEnvironment(database).title
+      : t("database.select-no-environment");
     return t("database.sync-schema.schema-change-preview", {
-      database: `${extractDatabaseResourceName(database.name).databaseName} (${environment?.title} - ${getInstanceResource(database).title})`,
+      database: `${extractDatabaseResourceName(database.name).databaseName} (${environment} - ${getInstanceResource(database).title})`,
     });
   }, [selectedDatabaseName, targetDatabaseList, environmentList, t]);
 
@@ -1102,111 +1121,94 @@ function SelectTargetDatabasesView({
   );
 
   return (
-    <div className="select-target-database-view h-full overflow-y-hidden flex flex-col gap-y-2">
+    <div className="select-target-database-view @container h-full min-h-[26rem] flex flex-col gap-y-2">
       <SourceSchemaInfo
         sourceEngine={sourceEngine}
         changelogSourceSchema={changelogSourceSchema}
       />
-      <div className="relative border rounded-sm w-full flex flex-row flex-1 overflow-hidden">
+      <div className="relative border rounded-sm w-full flex flex-col @2xl:flex-row flex-1 min-h-0 overflow-hidden">
         {/* Left panel: target database list */}
-        <div className="w-1/4 min-w-[256px] max-w-xs h-full border-r">
-          <div className="w-full h-full relative flex flex-col justify-start items-start overflow-y-auto pb-2">
-            <div className="w-full h-auto flex flex-col justify-start items-start sticky top-0 z-1">
+        <div className="w-full shrink-0 overflow-y-auto max-h-[45%] @2xl:max-h-none @2xl:w-1/4 @2xl:min-w-64 @2xl:max-w-xs @2xl:h-full border-b @2xl:border-b-0 @2xl:border-r">
+          <div className="w-full min-h-full relative flex flex-col pb-2">
+            <div className="w-full shrink-0 bg-background sticky top-0 z-1">
               <div className="w-full bg-background border-b p-2 px-3 flex flex-row justify-between items-center sticky top-0 z-1">
                 <span className="text-sm">
                   {t("database.sync-schema.target-databases")}
                 </span>
-                <Button
-                  appearance="secondary"
-                  size="xs"
-                  className="p-0.5 rounded-xs bg-control-bg hover:opacity-80"
+                <IconButton
+                  icon={Plus}
+                  tooltip
+                  aria-label={t("database.sync-schema.select-target-databases")}
                   onClick={() => setShowSelectPanel(true)}
-                >
-                  <Plus className="w-4 h-auto" />
-                </Button>
+                />
               </div>
               {targetDatabaseList.length > 0 && (
                 <div className="w-full mt-2 px-2">
-                  <div className="flex rounded-xs bg-control-bg p-0.5">
-                    <Button
-                      appearance="secondary"
-                      size="xs"
-                      className={cn(
-                        "flex-1 text-xs px-2 py-1 rounded-xs transition-colors",
-                        showDatabaseWithDiff
-                          ? "bg-background font-medium"
-                          : "text-control-light hover:text-control"
-                      )}
-                      onClick={() => setShowDatabaseWithDiff(true)}
-                    >
-                      {t("database.sync-schema.with-diff")}{" "}
-                      <span className="text-control-placeholder">
-                        ({databaseListWithDiff.length})
-                      </span>
-                    </Button>
-                    <Button
-                      appearance="secondary"
-                      size="xs"
-                      className={cn(
-                        "flex-1 text-xs px-2 py-1 rounded-xs transition-colors",
-                        !showDatabaseWithDiff
-                          ? "bg-background font-medium"
-                          : "text-control-light hover:text-control"
-                      )}
-                      onClick={() => setShowDatabaseWithDiff(false)}
-                    >
-                      {t("database.sync-schema.no-diff")}{" "}
-                      <span className="text-control-placeholder">
-                        ({databaseListWithoutDiff.length})
-                      </span>
-                    </Button>
-                  </div>
+                  <SegmentedControl
+                    ariaLabel={t("database.sync-schema.target-databases")}
+                    className="w-full"
+                    size="sm"
+                    value={showDatabaseWithDiff ? "with" : "without"}
+                    options={[
+                      {
+                        value: "with",
+                        label: `${t("database.sync-schema.with-diff")} (${databaseListWithDiff.length})`,
+                      },
+                      {
+                        value: "without",
+                        label: `${t("database.sync-schema.no-diff")} (${databaseListWithoutDiff.length})`,
+                      },
+                    ]}
+                    onValueChange={(value) =>
+                      setShowDatabaseWithDiff(value === "with")
+                    }
+                  />
                 </div>
               )}
             </div>
-            <div className="w-full grow flex flex-col justify-start items-start px-2 gap-1">
-              {shownDatabaseList.map((database) => (
-                <div
-                  key={database.name}
-                  className={cn(
-                    "w-full group flex flex-row justify-start items-center px-2 py-1 leading-8 cursor-pointer text-sm text-ellipsis whitespace-nowrap rounded-xs hover:bg-control-bg",
-                    database.name === selectedDatabaseName
-                      ? "bg-control-bg"
-                      : ""
-                  )}
-                  onClick={() => onSelectedDatabaseNameChange(database.name)}
-                >
-                  <EngineIcon
-                    engine={getInstanceResource(database).engine}
-                    className="w-4 h-4"
-                  />
-                  <span className="truncate ml-1">
-                    <span className="mx-0.5 text-control-placeholder">
-                      ({getDatabaseEnvironment(database).title})
-                    </span>
-                    <span>
-                      {extractDatabaseResourceName(database.name).databaseName}
-                    </span>
-                    <span className="ml-0.5 text-control-placeholder">
-                      ({getInstanceResource(database).title})
-                    </span>
-                  </span>
-                  <div className="grow" />
-                  <Button
-                    appearance="secondary"
-                    size="xs"
-                    className="hidden shrink-0 group-hover:block ml-1 p-0.5 rounded-xs bg-background"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleUnselectDatabase(database);
-                    }}
+            <div className="w-full grow flex flex-col px-2 gap-1 pt-2">
+              {shownDatabaseList.map((database) => {
+                const instance = getInstanceResource(database);
+                const name = extractDatabaseResourceName(
+                  database.name
+                ).databaseName;
+                const label = `(${database.effectiveEnvironment ? getDatabaseEnvironment(database).title : t("database.select-no-environment")}) ${name} (${instance.title})`;
+                const active = database.name === selectedDatabaseName;
+                return (
+                  <div
+                    key={database.name}
+                    className={cn(
+                      "flex items-center gap-1 rounded-xs pr-1",
+                      active
+                        ? "bg-selected text-selected-text"
+                        : "hover:bg-control-bg"
+                    )}
                   >
-                    <Minus className="w-4 h-auto text-control-light" />
-                  </Button>
-                </div>
-              ))}
+                    <Button
+                      appearance="secondary"
+                      aria-pressed={active}
+                      className="min-w-0 flex-1 justify-start font-normal text-left text-sm text-inherit"
+                      onClick={() =>
+                        onSelectedDatabaseNameChange(database.name)
+                      }
+                    >
+                      <EngineIcon
+                        engine={instance.engine}
+                        className="size-4 shrink-0"
+                      />
+                      <EllipsisText text={label} />
+                    </Button>
+                    <IconButton
+                      tooltip
+                      icon={Minus}
+                      aria-label={t("common.remove-target", { name: label })}
+                      onClick={() => handleUnselectDatabase(database)}
+                    />
+                  </div>
+                );
+              })}
               {targetDatabaseList.length === 0 && (
-                <div className="w-full h-full -mt-4 flex flex-col justify-center items-center">
+                <div className="w-full grow flex flex-col justify-center items-center py-2">
                   <span className="text-control-placeholder">
                     {t("database.sync-schema.message.no-target-databases")}
                   </span>
@@ -1224,7 +1226,7 @@ function SelectTargetDatabasesView({
         </div>
 
         {/* Right panel: diff view */}
-        <div className="flex-1 h-full overflow-hidden p-2">
+        <div className="flex-1 min-w-0 min-h-0 overflow-auto p-2">
           {selectedDatabaseName ? (
             <DiffViewPanel
               selectedDatabaseName={selectedDatabaseName}
@@ -1237,7 +1239,7 @@ function SelectTargetDatabasesView({
               onStatementChange={onStatementChange}
             />
           ) : (
-            <div className="w-full h-full flex flex-col justify-center items-center">
+            <div className="w-full h-full flex flex-col justify-center items-center text-center text-control-light">
               {t("database.sync-schema.message.select-a-target-database-first")}
             </div>
           )}
@@ -1287,79 +1289,58 @@ function DiffViewPanel({
   onStatementChange: (statement: string) => void;
 }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<"diff" | "ddl">("diff");
 
   return (
-    <div className="w-full h-full flex flex-col gap-y-2">
-      {/* Tabs */}
-      <div className="flex border-b border-control-border gap-x-4">
-        <Button
-          appearance="secondary"
-          size="md"
-          className={cn(
-            "relative h-auto px-1 pb-2 text-sm font-medium transition-colors cursor-pointer",
-            tab === "diff"
-              ? "text-accent after:absolute after:inset-x-0 after:-bottom-px after:border-b-2 after:border-accent"
-              : "text-control-light hover:text-control"
-          )}
-          onClick={() => setTab("diff")}
+    <Tabs defaultValue="diff" className="h-full flex flex-col">
+      <TabScroller className="shrink-0">
+        <TabsList
+          className="w-max min-w-full"
+          aria-label={t("database.sync-schema.title")}
         >
-          {t("database.sync-schema.schema-change")}
-        </Button>
-        <Button
-          appearance="secondary"
-          size="md"
-          className={cn(
-            "relative h-auto px-1 pb-2 text-sm font-medium transition-colors cursor-pointer",
-            tab === "ddl"
-              ? "text-accent after:absolute after:inset-x-0 after:-bottom-px after:border-b-2 after:border-accent"
-              : "text-control-light hover:text-control"
-          )}
-          onClick={() => setTab("ddl")}
-        >
-          {t("database.sync-schema.generated-ddl-statement")}
-        </Button>
-      </div>
-
-      <div className="flex-1 w-full flex flex-col gap-y-2 overflow-hidden">
-        {tab === "diff" &&
-          (shouldShowDiff ? (
-            <SchemaDiffViewer
-              key={selectedDatabaseName ?? "unknown"}
-              title={previewSchemaChangeMessage}
-              original={targetDatabaseSchema}
-              modified={sourceDatabaseSchema}
-              showFullscreen
-            />
-          ) : (
-            <div className="w-full flex-1 border flex items-center justify-center">
-              <p>{t("database.sync-schema.message.no-diff-found")}</p>
-            </div>
-          ))}
-        {tab === "ddl" && (
-          <>
-            <div className="w-full flex flex-col justify-start">
-              <div className="flex flex-row justify-start items-center gap-x-2">
-                <span>{t("database.sync-schema.synchronize-statements")}</span>
-                <CopyButton
-                  content={statement}
-                  size="sm"
-                  label={t("common.copy-sql")}
-                />
-              </div>
-              <div className="textinfolabel">
-                {t("database.sync-schema.synchronize-statements-description")}
-              </div>
-            </div>
-            <MonacoEditorPanel
-              content={statement}
-              language={languageOfEngineV1(engine)}
-              onChange={onStatementChange}
-            />
-          </>
+          <TabsTrigger value="diff">
+            {t("database.sync-schema.schema-change")}
+          </TabsTrigger>
+          <TabsTrigger value="ddl">
+            {t("database.sync-schema.generated-ddl-statement")}
+          </TabsTrigger>
+        </TabsList>
+      </TabScroller>
+      <TabsPanel value="diff" className="min-h-0 flex-1 flex flex-col">
+        {shouldShowDiff ? (
+          <SchemaDiffViewer
+            key={selectedDatabaseName ?? "unknown"}
+            title={previewSchemaChangeMessage}
+            original={targetDatabaseSchema}
+            modified={sourceDatabaseSchema}
+            showFullscreen
+          />
+        ) : (
+          <div className="w-full flex-1 border flex items-center justify-center">
+            <p>{t("database.sync-schema.message.no-diff-found")}</p>
+          </div>
         )}
-      </div>
-    </div>
+      </TabsPanel>
+      <TabsPanel value="ddl" className="min-h-60 flex-1 flex flex-col gap-y-2">
+        <div className="w-full flex flex-col justify-start">
+          <div className="flex flex-row justify-start items-center gap-x-2">
+            <span>{t("database.sync-schema.synchronize-statements")}</span>
+            <CopyButton
+              content={statement}
+              size="sm"
+              label={t("common.copy-sql")}
+            />
+          </div>
+          <div className="textinfolabel">
+            {t("database.sync-schema.synchronize-statements-description")}
+          </div>
+        </div>
+        <MonacoEditorPanel
+          content={statement}
+          language={languageOfEngineV1(engine)}
+          onChange={onStatementChange}
+        />
+      </TabsPanel>
+    </Tabs>
   );
 }
 
@@ -1378,6 +1359,7 @@ function SchemaDiffViewer({
   modified: string;
   showFullscreen?: boolean;
 }) {
+  const { t } = useTranslation();
   const normalizedOriginal = useMemo(
     () => original.replace(/\r\n?/g, "\n"),
     [original]
@@ -1466,35 +1448,35 @@ function SchemaDiffViewer({
 
   return (
     <div className="w-full h-full flex flex-col gap-2">
-      <div className="w-full flex flex-row justify-between items-center">
-        <span>{title}</span>
-        <div className="flex gap-x-2 shrink-0">
-          <Button
+      <div className="flex min-w-0 items-center gap-2">
+        {title && <EllipsisText text={title} className="min-w-0" />}
+        <div className="ml-auto flex gap-2 shrink-0">
+          <IconButton
+            tooltip
+            icon={ArrowUp}
+            aria-label={t("database.sync-schema.previous-change")}
             appearance="outline"
-            size="sm"
             onClick={() => handleNavigate("previous")}
-          >
-            <ArrowUp className="w-5 h-auto" />
-          </Button>
-          <Button
+          />
+          <IconButton
+            tooltip
+            icon={ArrowDown}
+            aria-label={t("database.sync-schema.next-change")}
             appearance="outline"
-            size="sm"
             onClick={() => handleNavigate("next")}
-          >
-            <ArrowDown className="w-5 h-auto" />
-          </Button>
+          />
           {showFullscreen && (
-            <Button
+            <IconButton
+              tooltip
+              icon={Maximize2}
+              aria-label={t("common.maximize")}
               appearance="outline"
-              size="sm"
               onClick={() => setShowModal(true)}
-            >
-              <Maximize2 className="w-5 h-auto" />
-            </Button>
+            />
           )}
         </div>
       </div>
-      <div className="w-full flex-1 overflow-y-scroll border">
+      <div className="w-full min-h-32 flex-1 overflow-hidden border">
         <div ref={containerRef} className="h-full" />
       </div>
 
@@ -1525,14 +1507,20 @@ function SchemaDiffViewerModal({
   modified: string;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-screen max-h-screen w-full max-w-none flex-col rounded-none p-4 2xl:max-w-none">
         <div className="flex items-center justify-between mb-2">
-          <DialogTitle>{title}</DialogTitle>
-          <Button appearance="secondary" size="sm" onClick={onClose}>
-            &times;
-          </Button>
+          <DialogTitle className="min-w-0">
+            <EllipsisText text={title} />
+          </DialogTitle>
+          <IconButton
+            icon={X}
+            tooltip
+            aria-label={t("common.close")}
+            onClick={onClose}
+          />
         </div>
         <div className="flex-1 overflow-hidden">
           <SchemaDiffViewer title="" original={original} modified={modified} />
@@ -1658,59 +1646,46 @@ function TargetDatabasesSelectPanel({
     new Set(initialSelected || [])
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [databases, setDatabases] = useState<Database[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [dbNextPageToken, setDbNextPageToken] = useState("");
-  const requestGenerationRef = useRef(0);
-
   useEscapeKey(true, onClose);
-
-  const fetchDatabasePage = useCallback(
-    async (pageToken?: string) => {
-      const generation = pageToken
-        ? requestGenerationRef.current
-        : ++requestGenerationRef.current;
-      if (!pageToken) {
-        setDatabases([]);
-        setDbNextPageToken("");
-      }
-      setLoading(true);
-      try {
-        const { databases: fetched, nextPageToken: token } = await useAppStore
-          .getState()
-          .fetchDatabases({
-            parent: project,
-            pageSize: getDefaultPagination(),
-            ...(pageToken ? { pageToken } : {}),
-            filter: {
-              query: searchQuery,
-              engines:
-                engine === Engine.ENGINE_UNSPECIFIED ? undefined : [engine],
-            },
-          });
-        if (generation !== requestGenerationRef.current) return;
-        setDatabases((current) =>
-          pageToken ? [...current, ...fetched] : fetched
-        );
-        setDbNextPageToken(token);
-      } finally {
-        if (generation === requestGenerationRef.current) {
-          setLoading(false);
-        }
-      }
+  const label = t("common.databases");
+  const fetchList = useCallback(
+    async ({ pageToken, pageSize }: PageRequest) => {
+      const { databases, nextPageToken } = await useAppStore
+        .getState()
+        .fetchDatabases({
+          parent: project,
+          pageSize,
+          pageToken,
+          report: { byCaller: true },
+          filter: {
+            query: searchQuery,
+            engines:
+              engine === Engine.ENGINE_UNSPECIFIED ? undefined : [engine],
+          },
+        });
+      return { list: databases, nextPageToken };
     },
     [engine, project, searchQuery]
   );
-
-  // Fetch first page of databases
+  const {
+    dataList: databases,
+    isLoading,
+    hasMore,
+    isFetchingMore,
+    loadMore,
+    failure,
+    retry,
+  } = usePagedData({
+    sessionKey: "bb.sync-schema-targets",
+    fetchList,
+    loadMoreErrorMessage: t("list.append-failed", { resource: label }),
+  });
+  const selection = loadedSelection(databases, selected, {
+    outside: "preserve",
+  });
   useEffect(() => {
-    void fetchDatabasePage();
-  }, [fetchDatabasePage]);
-
-  const loadMoreDatabases = useCallback(() => {
-    if (!dbNextPageToken || loading) return;
-    void fetchDatabasePage(dbNextPageToken);
-  }, [dbNextPageToken, fetchDatabasePage, loading]);
+    if (failure === "denied") setSelected(new Set());
+  }, [failure]);
 
   const toggleDatabase = useCallback((name: string) => {
     setSelected((prev) => {
@@ -1723,20 +1698,6 @@ function TargetDatabasesSelectPanel({
       return next;
     });
   }, []);
-
-  const toggleAll = useCallback(() => {
-    const allDatabaseNames = databases.map((db) => db.name);
-    setSelected((prev) => {
-      const allSelected = allDatabaseNames.every((name) => prev.has(name));
-      const next = new Set(prev);
-      if (allSelected) {
-        allDatabaseNames.forEach((name) => next.delete(name));
-      } else {
-        allDatabaseNames.forEach((name) => next.add(name));
-      }
-      return next;
-    });
-  }, [databases]);
 
   const handleConfirm = useCallback(() => {
     onUpdate(Array.from(selected));
@@ -1754,6 +1715,7 @@ function TargetDatabasesSelectPanel({
         <div className="px-6 pt-4">
           <SearchInput
             placeholder={t("database.filter-database")}
+            aria-label={t("database.filter-database")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -1761,84 +1723,114 @@ function TargetDatabasesSelectPanel({
 
         {/* Database list */}
         <SheetBody className="px-6 py-2">
-          {loading && databases.length === 0 ? (
-            <div className="flex items-center justify-center py-8">
-              <div className="animate-spin rounded-full size-6 border-b-2 border-control-placeholder" />
-            </div>
-          ) : (
-            <>
-              <Table>
-                <thead className="text-xs">
-                  <tr className="border-b">
-                    <th className="py-2 px-2 w-8 text-left">
-                      <Checkbox
-                        checked={
-                          databases.length > 0 &&
-                          databases.every((db) => selected.has(db.name))
-                        }
-                        onCheckedChange={toggleAll}
-                      />
-                    </th>
-                    <th className="py-2 px-2 text-left font-medium">
-                      {t("common.database")}
-                    </th>
-                    <th className="py-2 px-2 text-left font-medium">
-                      {t("common.environment")}
-                    </th>
-                    <th className="py-2 px-2 text-left font-medium">
-                      {t("common.instance")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {databases.map((db) => (
-                    <tr
-                      key={db.name}
-                      className="border-b hover:bg-control-bg cursor-pointer"
-                      onClick={() => toggleDatabase(db.name)}
-                    >
-                      <td
-                        className="py-2 px-2"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+          <ListResults resource={{ label }} failure={failure} onRetry={retry}>
+            {isLoading ? (
+              <div
+                role="status"
+                className="py-8 text-center text-control-light"
+              >
+                {t("common.loading")}
+              </div>
+            ) : databases.length === 0 && !hasMore ? (
+              <div className="py-8">
+                <ListEmpty
+                  message={t("db.instance-no-databases-title")}
+                  onClear={
+                    searchQuery.trim() ? () => setSearchQuery("") : undefined
+                  }
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto border rounded-sm">
+                <Table className="table-fixed min-w-[32rem]">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-12">
                         <Checkbox
-                          checked={selected.has(db.name)}
-                          onCheckedChange={() => toggleDatabase(db.name)}
+                          checked={selection.checked}
+                          disabled={selection.disabled}
+                          aria-label={t("list.select-loaded", {
+                            n: selection.eligibleCount,
+                          })}
+                          onCheckedChange={() =>
+                            setSelected(selection.toggle())
+                          }
                         />
-                      </td>
-                      <td className="py-2 px-2">
-                        <div className="flex items-center gap-x-1">
-                          <EngineIcon
-                            engine={getInstanceResource(db).engine}
-                            className="w-4 h-4"
+                      </TableHead>
+                      <TableHead>{t("common.database")}</TableHead>
+                      <TableHead className="w-32">
+                        {t("common.environment")}
+                      </TableHead>
+                      <TableHead>{t("common.instance")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {databases.map((db) => (
+                      <TableRow
+                        key={db.name}
+                        className="cursor-pointer"
+                        data-state={
+                          selected.has(db.name) ? "selected" : undefined
+                        }
+                        onClick={() => toggleDatabase(db.name)}
+                      >
+                        <TableCell onClick={(e) => e.stopPropagation()}>
+                          <TableCellContent>
+                            <Checkbox
+                              aria-label={db.name}
+                              checked={selected.has(db.name)}
+                              onCheckedChange={() => toggleDatabase(db.name)}
+                            />
+                          </TableCellContent>
+                        </TableCell>
+                        <TableCell>
+                          <TableCellContent>
+                            <div className="flex min-w-0 items-center gap-2">
+                              <EngineIcon
+                                engine={getInstanceResource(db).engine}
+                                className="size-4 shrink-0"
+                              />
+                              <EllipsisText
+                                text={
+                                  extractDatabaseResourceName(db.name)
+                                    .databaseName
+                                }
+                              />
+                            </div>
+                          </TableCellContent>
+                        </TableCell>
+                        <TableCell>
+                          <EllipsisText
+                            text={
+                              db.effectiveEnvironment
+                                ? getDatabaseEnvironment(db).title
+                                : t("database.select-no-environment")
+                            }
                           />
-                          {extractDatabaseResourceName(db.name).databaseName}
-                        </div>
-                      </td>
-                      <td className="py-2 px-2">
-                        {getDatabaseEnvironment(db).title}
-                      </td>
-                      <td className="py-2 px-2">
-                        {getInstanceResource(db).title}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-              {dbNextPageToken && (
-                <div className="flex justify-center py-3">
-                  <Button
-                    appearance="secondary"
-                    size="sm"
-                    disabled={loading}
-                    onClick={loadMoreDatabases}
-                  >
-                    {loading ? t("common.loading") : t("common.load-more")}
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
+                        </TableCell>
+                        <TableCell>
+                          <EllipsisText text={getInstanceResource(db).title} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+            {hasMore && (
+              <div className="flex justify-end py-3">
+                <Button
+                  appearance="secondary"
+                  size="sm"
+                  aria-busy={isFetchingMore}
+                  disabled={isFetchingMore}
+                  onClick={loadMore}
+                >
+                  {isFetchingMore ? t("common.loading") : t("common.load-more")}
+                </Button>
+              </div>
+            )}
+          </ListResults>
         </SheetBody>
 
         {/* Footer */}
@@ -1850,7 +1842,14 @@ function TargetDatabasesSelectPanel({
             <Button appearance="outline" onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button disabled={selected.size === 0} onClick={handleConfirm}>
+            <Button
+              disabled={
+                selected.size === 0 ||
+                failure === "denied" ||
+                failure === "initial"
+              }
+              onClick={handleConfirm}
+            >
               {t("common.select")}
             </Button>
           </div>

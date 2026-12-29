@@ -61,6 +61,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FormField } from "@/components/ui/form";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -260,15 +261,16 @@ function RolloutPolicyConfig({
               >
                 {displayPolicyRoleTitle(role)}
                 {canUpdatePolicy && (
-                  <Button
-                    appearance="secondary"
+                  <IconButton
+                    icon={X}
+                    tooltip
+                    aria-label={t("common.remove-target", {
+                      name: displayPolicyRoleTitle(role),
+                    })}
                     size="xs"
                     type="button"
-                    className="text-control-placeholder hover:text-control-light-hover"
                     onClick={() => removeRole(role)}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </Button>
+                  />
                 )}
               </span>
             ))}
@@ -458,18 +460,19 @@ function SQLReviewSectionInner(
                 {pendingPolicy.name}
               </RouterLink>
               {canUpdatePolicy && (
-                <Button
-                  appearance="secondary"
+                <IconButton
+                  icon={X}
+                  tooltip
+                  aria-label={t("common.remove-target", {
+                    name: pendingPolicy.name,
+                  })}
                   size="xs"
                   type="button"
-                  className="p-0.5 text-control-placeholder hover:text-control-light-hover"
                   onClick={() => {
                     setPendingPolicy(undefined);
                     setEnforce(false);
                   }}
-                >
-                  <X className="w-4 h-4" />
-                </Button>
+                />
               )}
             </div>
           </div>
@@ -1198,6 +1201,7 @@ function SortableEnvironmentRow({
   env: Environment;
   index: number;
 }) {
+  const { t } = useTranslation();
   const {
     attributes,
     listeners,
@@ -1226,17 +1230,15 @@ function SortableEnvironmentRow({
         <span className="textinfo">{index + 1}.</span>
         <EnvironmentLabel environment={env} />
       </div>
-      <Button
-        appearance="secondary"
-        size="xs"
+      <IconButton
+        icon={GripVertical}
+        tooltip
         type="button"
-        className="cursor-grab active:cursor-grabbing touch-none p-1 text-control-light hover:text-control"
-        aria-label="Drag to reorder"
+        className="cursor-grab active:cursor-grabbing touch-none"
+        aria-label={t("common.reorder-target", { name: env.title })}
         {...attributes}
         {...listeners}
-      >
-        <GripVertical className="size-5" />
-      </Button>
+      />
     </div>
   );
 }

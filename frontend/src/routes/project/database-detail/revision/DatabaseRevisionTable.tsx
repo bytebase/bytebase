@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { router } from "@/app/router";
 import { HumanizeTs } from "@/components/HumanizeTs";
+import { RouterLink } from "@/components/RouterLink";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
@@ -67,6 +68,8 @@ export function DatabaseRevisionTable({
             }}
           >
             <Checkbox
+              aria-label={t("list.select-loaded", { n: revisions.length })}
+              disabled={revisions.length === 0}
               checked={someSelected ? "indeterminate" : allSelected}
               onCheckedChange={toggleSelectAll}
               onClick={(e) => e.stopPropagation()}
@@ -95,13 +98,20 @@ export function DatabaseRevisionTable({
               }}
             >
               <Checkbox
+                aria-label={revision.version || revision.name}
                 checked={selectedNames.has(revision.name)}
                 onCheckedChange={() => toggleSelection(revision.name)}
                 onClick={(e) => e.stopPropagation()}
               />
             </TableCell>
             <TableCell className="text-main">
-              {revision.version || revision.name}
+              <RouterLink
+                to={revisionLink(revision)}
+                className="rounded-xs hover:underline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                onClick={(event) => event.stopPropagation()}
+              >
+                {revision.version || revision.name}
+              </RouterLink>
             </TableCell>
             <TableCell>{getRevisionType(revision.type)}</TableCell>
             <TableCell>
