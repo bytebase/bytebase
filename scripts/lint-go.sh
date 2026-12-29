@@ -52,16 +52,22 @@ else
   build_tools
 fi
 
+is_generated_pkg() {
+  [[ "$1" == */backend/generated-go || "$1" == */backend/generated-go/* ]]
+}
+
 PKGS=()
 GO_FILES=()
 
 if ((${#TARGET_PKGS[@]} == 0)); then
+  raw_pkgs=$(go list ./...)
   while IFS= read -r pkg; do
+    [[ -z "$pkg" ]] && continue
+    is_generated_pkg "$pkg" && continue
     PKGS+=("$pkg")
-  done < <(go list ./... | grep -vE "/backend/generated-go(/|$)" || true)
-  while IFS= read -r file; do
-    GO_FILES+=("$file")
-  done < <(
+  done <<< "$raw_pkgs"
+
+  raw_files=$(
     find . -name "*.go" \
       -not -path "./backend/generated-go/*" \
       -not -path "./tools/lint/testdata/*" \
@@ -69,20 +75,26 @@ if ((${#TARGET_PKGS[@]} == 0)); then
       -not -path "./.worktrees/*" \
       | sort
   )
-else
-  while IFS= read -r pkg; do
-    PKGS+=("$pkg")
-  done < <(go list "${TARGET_PKGS[@]}" | grep -vE "/backend/generated-go(/|$)" || true)
   while IFS= read -r file; do
-    GO_FILES+=("$file")
-  done < <(
-    go list -f "{{.Dir}}" "${TARGET_PKGS[@]}" \
-      | grep -vE "/backend/generated-go(/|$)" \
-      | while IFS= read -r dir; do
-          find "$dir" -maxdepth 1 -name "*.go"
-        done \
-      | sort -u || true
-  )
+    [[ -n "$file" ]] && GO_FILES+=("$file")
+  done <<< "$raw_files"
+else
+  raw_pkgs=$(go list "${TARGET_PKGS[@]}")
+  while IFS= read -r pkg; do
+    [[ -z "$pkg" ]] && continue
+    is_generated_pkg "$pkg" && continue
+    PKGS+=("$pkg")
+  done <<< "$raw_pkgs"
+
+  raw_dirs=$(go list -f "{{.Dir}}" "${TARGET_PKGS[@]}")
+  while IFS= read -r dir; do
+    [[ -z "$dir" ]] && continue
+    is_generated_pkg "$dir" && continue
+    dir_files=$(find "$dir" -maxdepth 1 -name "*.go" | sort)
+    while IFS= read -r file; do
+      [[ -n "$file" ]] && GO_FILES+=("$file")
+    done <<< "$dir_files"
+  done <<< "$raw_dirs"
 fi
 
 if ((${#PKGS[@]} == 0)); then
