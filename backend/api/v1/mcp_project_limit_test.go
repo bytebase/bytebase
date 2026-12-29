@@ -25,6 +25,7 @@ import (
 	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/common/testcontainer"
+	"github.com/bytebase/bytebase/backend/component/query"
 	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
@@ -175,7 +176,7 @@ func TestMCPGrantProjectsReachEveryCheck(t *testing.T) {
 
 	statement := (&SQLService{store: in.store}).refuseStatementOutsideMCPProjects(ctx,
 		&store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: storepb.Engine_MYSQL}}, nil,
-		[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "payroll", Table: "t"}: true}}})
+		query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Database: "payroll", Table: "t"}: true}}}))
 	require.ErrorContains(t, statement, reason)
 
 	instance, database := "shared", "payroll"
@@ -968,7 +969,15 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 			Views:             []*omnimetadata.ViewMetadata{{Name: "active_queries"}},
 			MaterializedViews: []*omnimetadata.MaterializedViewMetadata{{Name: "mv"}},
 		},
-		{Name: "", Views: []*omnimetadata.ViewMetadata{{Name: "v"}}},
+		{
+			Name:   "",
+			Tables: []*omnimetadata.TableMetadata{{Name: "t", Columns: []*omnimetadata.ColumnMetadata{{Name: "id", Type: "int"}}}},
+			Views: []*omnimetadata.ViewMetadata{
+				{Name: "v"},
+				{Name: "unreadable_view", Definition: "not a query"},
+				{Name: "view_over_an_excluded_database", Definition: "SELECT id FROM payroll.t"},
+			},
+		},
 	}}, nil, time.Now())
 	require.NoError(t, err)
 	allProjects := mcpCtx(&storepb.MCPSetting{Capability: storepb.MCPSetting_READ_WRITE})
@@ -1059,7 +1068,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), nil, tc.spans)
+			err := service.refuseStatementOutsideMCPProjects(tc.ctx, instance(tc.instance), nil, query.SpanAccesses(tc.spans))
 			if tc.want == ok {
 				require.NoError(t, err)
 				return
@@ -1074,7 +1083,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		held := context.WithValue(ctx, common.AuthContextKey, &common.AuthContext{DelegatedGrant: &common.DelegatedGrant{Projects: []string{"allowed"}}})
 		held = withMCPSettings(held, store.NewMCPSetting(storepb.MCPSetting_READ_WRITE, nil, false))
 		err := service.refuseStatementOutsideMCPProjects(held, instance("solo"), nil,
-			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Server: "remote", Database: "orders", Table: "t"}: true}}})
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: omnianalysis.ColumnSet{{Server: "remote", Database: "orders", Table: "t"}: true}}}))
 		require.ErrorContains(t, err, "this connection is limited to selected projects. To allow it, connect again and leave all available projects on")
 	})
 
@@ -1082,23 +1091,48 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		t.Parallel()
 		spans := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{}}}
 		unsynced := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "msdb", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{}}
-		err := service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, spans)
+		err := service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, query.SpanAccesses(spans))
 		require.ErrorContains(t, err, `has not finished the first sync of database "msdb"`)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		synced := &store.DatabaseMessage{InstanceID: "shared", DatabaseName: "orders", ProjectID: "allowed", Metadata: &storepb.DatabaseMetadata{}}
-		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, spans),
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(spans)),
 			`not in Bytebase's synced schema of database "orders"`)
 		otherDatabase := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, NotFoundError: &omnianalysis.ResourceNotFoundError{Database: new("ghost")}}}
-		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, otherDatabase), cannotPlace)
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(otherDatabase)), cannotPlace)
 		// PostgreSQL reports a table it did not find as no table at all.
 		noTable := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select}}
-		err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, noTable)
+		err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), synced, query.SpanAccesses(noTable))
 		require.ErrorContains(t, err, cannotPlace)
 		require.ErrorContains(t, err, `If it reads a new table, sync database "orders" and try again.`)
 		// A sync would not let these through.
 		write := []*omnianalysis.ResolvedSpan{{Type: omnianalysis.DML, SourceColumns: reads("msdb")}}
-		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, write), cannotPlace)
+		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, query.SpanAccesses(write)), cannotPlace)
 		require.ErrorContains(t, service.refuseStatementOutsideMCPProjects(limited, instance("shared"), unsynced, nil), cannotPlace)
+	})
+
+	t.Run("a read the analysis cannot follow on a shared instance", func(t *testing.T) {
+		t.Parallel()
+		orders, err := in.store.GetDatabase(ctx, &store.FindDatabaseMessage{Workspace: "default", InstanceID: new("shared"), DatabaseName: new("orders")})
+		require.NoError(t, err)
+		for _, tc := range []struct{ statement, want string }{
+			{"SELECT * FROM t", ok},
+			{"SELECT * FROM t WHERE no_such_column = 1", ok},
+			{"SELECT * FROM created_after_the_sync", `not in Bytebase's synced schema of database "orders"`},
+			{"SELECT * FROM unreadable_view", cannotPlace},
+			{"SELECT * FROM view_over_an_excluded_database", excluded},
+			{"SELECT * FROM ghost.t", cannotPlace},
+			{"SELECT * FROM t; SELECT * FROM unreadable_view", cannotPlace},
+		} {
+			accesses, err := service.queryEnv().ScriptAccesses(limited, instance("shared"), orders, tc.statement, "")
+			require.NoError(t, err, tc.statement)
+			err = service.refuseStatementOutsideMCPProjects(limited, instance("shared"), orders, accesses)
+			if tc.want == ok {
+				require.NoError(t, err, tc.statement)
+				continue
+			}
+			require.ErrorContains(t, err, tc.want, tc.statement)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), tc.statement)
+		}
 	})
 
 	catalog := func(objects ...omnianalysis.ColumnResource) []*omnianalysis.ResolvedSpan {
@@ -1242,7 +1276,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		t.Run("catalog read: "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			shared := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
-			err := service.refuseStatementOutsideMCPProjects(limited, shared, nil, tc.spans)
+			err := service.refuseStatementOutsideMCPProjects(limited, shared, nil, query.SpanAccesses(tc.spans))
 			if tc.want == ok {
 				require.NoError(t, err)
 				return
@@ -1262,7 +1296,7 @@ func TestMCPProjectLimitStatementCheck(t *testing.T) {
 		canceled, cancel := context.WithCancel(limited)
 		cancel()
 		err = service.refuseStatementOutsideMCPProjects(canceled, instance("shared"), orders,
-			[]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders")}})
+			query.SpanAccesses([]*omnianalysis.ResolvedSpan{{Type: omnianalysis.Select, SourceColumns: reads("orders")}}))
 		require.NoError(t, err)
 	})
 }
@@ -1294,7 +1328,7 @@ func TestMCPProjectLimitRefusalWithoutAResult(t *testing.T) {
 		t.Run(tc.engine.String(), func(t *testing.T) {
 			t.Parallel()
 			instance := &store.InstanceMessage{ResourceID: "shared", Workspace: "default", Metadata: &storepb.Instance{Engine: tc.engine}}
-			results, _, _, err := service.queryEnv().Run(limited, &store.UserMessage{}, instance, orders, nil, tc.statement, db.QueryContext{}, service.accessCheckWithGrant(nil, false))
+			results, _, err := service.queryEnv().Run(limited, &store.UserMessage{}, instance, orders, nil, tc.statement, db.QueryContext{}, service.accessCheckWithGrant(nil, false))
 			require.Empty(t, results)
 			err = queryConnectError(err)
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), err)

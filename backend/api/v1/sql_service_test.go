@@ -780,7 +780,7 @@ func newExplainAccessFixture(ctx context.Context, t *testing.T, engine storepb.E
 
 func (f *explainAccessFixture) check(ctx context.Context, email string, isExplain bool, statement string, span *omnianalysis.ResolvedSpan) error {
 	user := &store.UserMessage{Email: email}
-	return f.service.accessCheckWithGrant(nil, false)(ctx, f.instance, f.database, user, []*omnianalysis.ResolvedSpan{span}, isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
+	return f.service.accessCheckWithGrant(nil, false)(ctx, f.instance, f.database, user, query.SpanAccesses([]*omnianalysis.ResolvedSpan{span}), isExplain, []omnianalysis.QuerySpanStatement{{Text: statement}}, "", false)
 }
 
 func reads(databases ...string) omnianalysis.ColumnSet {
