@@ -103,7 +103,8 @@ client can decide an issue. A `query_database` form can also offer to create an 
 statement; an agent that wants a review calls `propose_database_change`, where the policy allows it.
 
 `call_api` never asks. Where it is refused today for lacking a confirmation, it still is, and the
-refusal names the tool to use, or the row that keeps that tool from working.
+refusal names the tool to use, or the row that keeps that tool from working. In a client without forms
+it still runs a rollout, as today, and the reconnect rule [below](#what-the-agent-reads) covers it too.
 
 ### Rollouts
 
@@ -115,9 +116,15 @@ question when all of these hold:**
   `userAskedToRollOut`. The agent sets it when the user asked for this rollout, or told it beforehand
   to roll out changes like this one. Left out, the question is asked, so an agent that starts a
   rollout on its own idea still stops for the person.
-- **The project's approval rules are met.** The server refuses a rollout whose issue waits for
-  approval, as today. A rollout of a plan with no issue, in a project that requires approval, always
-  asks, and is refused in a client without forms.
+- **It bypasses no required approval.** In a project that requires approval, the server refuses a
+  rollout whose issue waits for it, as today, and a rollout of a plan with no issue always asks, or is
+  refused in a client without forms. In a project that does not require approval, a rollout runs even
+  while its issue waits for one, as in the console.
+
+Only the server knows what a rollout's question would say. So when the connection skips it and the
+user asked, the tool first sends the request with no decision, in a client without forms too, where it
+sends `Unasked` today. The server answers with the question, and the tool attaches the skipped
+decision with that digest. Without the user's request, a client without forms does what it does today.
 
 `userAskedToRollOut` is the agent's word. Bytebase does not see the conversation and cannot check it,
 and the action's line on the settings and consent pages says so.
@@ -133,8 +140,8 @@ starts the rollout, and no form asks.
   connection skips it".
 - **`userAskedToRollOut`'s description** says when to set it, and never to set it to avoid the
   question.
-- **In a client without forms, a refusal** for an action that the admin lets people skip adds that the
-  user can skip it by signing in again and ticking it on the consent page.
+- **In a client without forms, a refusal** adds that the user can sign in again and tick the action on
+  the consent page, when the admin lets people skip every name the question asks under.
 - **These texts keep Customized's rules R7 and R8.** None names a tool or an action whose row is off.
   With "Propose database changes" off, the refusal to propose still tells the agent not to write
   directly unless the user chooses to, whether or not `run_dml_ddl` is skipped.
@@ -282,8 +289,9 @@ repeated MCPSetting.Customized.Row skip_confirmations;
   | `NOT_ASKED` | Not asked: this AI tool can't show the question | DML, DDL or a rollout ran in an AI tool without forms. The agent was told to ask in chat, and Bytebase cannot tell whether it did |
 
   - **Where it shows.** On the audit log page, as a line in the details that open from an entry's MCP
-    badge, beside the client and the scope. There is no new column. In the audit API and the stdout
-    stream, as `confirmation` in the entry's `mcpDelegation` JSON (`MCPDelegation`, field 5).
+    badge, beside the client and the scope. There is no new column. In the audit API, as `confirmation`
+    in the entry's `mcpDelegation` JSON (`MCPDelegation`, field 5). In the stdout stream, as
+    `mcp_confirmation`, beside `mcp_scope`.
   - **Finding them.** The filter `mcp_confirmation` lists, for example, every skipped call.
   - **How it is set.** It is unset on every other entry, such as a read. A tool attaches a decision only
     after it knows that the write asks, in clients without forms too, so the decision a request carries
@@ -331,7 +339,8 @@ Each action still needs the user's own permission. What bounds the rest:
   person ticks the actions there (S6).
 - **The admin's list takes effect at once,** for every connection.
 - **A person who wants to take a skip away** signs in again without ticking it. The earlier approval
-  keeps its skips until its refresh token expires or is revoked.
+  keeps its skips until its refresh token expires or is revoked, and its last access token up to an
+  hour more. Taking the action off the admin's list stops it at once.
 - **Proposing off, direct writes skippable.** An agent that cannot file a change is told to ask the
   person before it writes directly, and today the form makes sure of it in AI tools that show forms.
   With `run_dml_ddl` skipped, only the text is left.
@@ -370,7 +379,8 @@ form closes that gap, and a skipped decision has it, as the console does. It is 
 | Downgrade | Every action asks |
 | An older server saves the policy, or purges an allowed project | The list is dropped, and every action asks until an admin saves it again |
 
-No mixed state skips a confirmation. Finish the upgrade before relying on skips.
+An older replica never skips. While both serve, the same call can skip on one replica and ask on
+another, so finish the upgrade before relying on skips.
 
 ## Decisions
 
@@ -445,7 +455,7 @@ Not in this pull request:
 | Rule, `backend/api/auth` | The skipped names over the three sets. The one that always asks never. A question under two names, with one or both skipped |
 | Setting, `backend/api/v1` and `backend/store` | Round trip, refusals, and that saving another field, changing the mode or purging a project keeps the list. Actuator info returns the ones in force. MCP can neither read nor write it through settings |
 | Sign-in, `backend/api/oauth2` | The grant stores the posted names that the list and the permission's rows allow, and nothing else: none under Read only, none the admin removed, and an unknown name is refused. The names reach the refresh token, every refresh and the access token |
-| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with any one set lacking it, it asks or is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A skipped rollout runs with `userAskedToRollOut`, asks without it, and asks either way when it would bypass a required approval. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
+| Tools, `backend/api/mcp` | For each name, with and without forms: skipped, it runs and says that Bytebase did not ask; with any one set lacking it, it asks or is refused. A decline wins over a skip. A digest that no longer matches is refused. A change too long for its form runs. A skipped rollout runs with `userAskedToRollOut` and is recorded as skipped, with and without forms. Without the flag it asks, or in a client without forms runs as not asked. When it would bypass a required approval, it asks or is refused either way. With `manage_service_accounts` skipped and `manage_users` not, a new workload identity gets its role unasked, and any other change of members asks |
 | Agent text, `backend/api/mcp` | No text names a tool or action whose row is off, for a skipped action too. The instruction for a client without forms, with and without the skip, and the refusal after the skip is removed. The tools without Claude Code's mark only where their action is skipped |
 | Audit, `backend/api/v1`, `backend/component/audit`, `backend/store` | Each value on the write's row only, in the API, the stdout stream and the filter |
 | End to end, `backend/tests` | Two users: one proposes, the other's connection approves with no form, in a client without forms, and rolls it out on the user's instruction. Removing a name from the admin's list makes the open session's next call ask, or be refused in a client without forms. With one shared user, each self-approval setting alone refuses the change |
