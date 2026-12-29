@@ -787,6 +787,9 @@ func TestAProposedChangeStaysFiledWhereItCannotBeRolledOut(t *testing.T) {
 				}
 				require.Equal(t, 1, strings.Count(text, off), text)
 				require.Contains(t, text, "Next action: AWAIT_USER_REQUEST")
+				structured, ok := res.StructuredContent.(map[string]any)
+				require.True(t, ok)
+				require.Equal(t, "ROLLOUT_NOT_ALLOWED", structured["rolloutDeferredReason"], "a client may show the model the structured result alone")
 			})
 		}
 	}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,9 +18,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
 	"github.com/bytebase/bytebase/backend/component/config"
 	"github.com/bytebase/bytebase/backend/component/review"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
 
@@ -166,6 +170,44 @@ func TestRequestAccessGrantFilesTheRequest(t *testing.T) {
 		"durationHours": json.Number("4"), "link": "https://bb.example.com/projects/hr/issues/7",
 	}, res.StructuredContent)
 	require.Equal(t, []string{"ws-test projects/hr/issues/7"}, mock.checked(), "the filed issue's approval flow is checked in the session's workspace")
+}
+
+func TestRequestAccessGrantNamesOnlyWhatThePolicyAllows(t *testing.T) {
+	for name, tt := range map[string]struct {
+		off          auth.MCPRow
+		unapprovable *review.UnapprovableStep
+		names        string
+		instead      string
+	}{
+		"exporting": {
+			off: storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS, names: "SQLService/Export", instead: "the user can export in the SQL Editor",
+		},
+		"masking exemptions": {
+			off: storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS, names: "grant_masking_exemption", instead: "a project owner can grant a masking exemption in the Bytebase console",
+			unapprovable: &review.UnapprovableStep{Position: 1, Role: "roles/projectOwner"},
+		},
+	} {
+		for _, off := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/off %t", name, off), func(t *testing.T) {
+				mock := &accessGrantMock{project: "projects/hr", unapprovable: tt.unapprovable}
+				stores := newCustomizedStore()
+				if off {
+					stores = newCustomizedStore(tt.off)
+				}
+				s, _, session := connectToGatedServer(t, mock, stores, nil)
+				s.findUnapprovableStep = mock.findUnapprovableStep
+
+				res := callRequestAccessGrant(t, session, map[string]any{
+					"database": "projects/hr/instances/prod/databases/hr", "statement": "SELECT 1",
+					"unmask": true, "export": true, "reason": "Review", "durationHours": 4,
+				})
+				text := resultText(t, res)
+				require.False(t, res.IsError, text)
+				require.Equal(t, !off, strings.Contains(text, tt.names), text)
+				require.Equal(t, off, strings.Contains(text, tt.instead), text)
+			})
+		}
+	}
 }
 
 func TestRequestAccessGrantSaysWhenNoOneCanApprove(t *testing.T) {

@@ -68,7 +68,10 @@ type GitOpsIdentity struct {
 // namedDatabases is how many databases a stage or the skipped list names.
 const namedDatabases = 10
 
-const findIdentitySuggestion = "list the project's workload identities with call_api WorkloadIdentityService/ListWorkloadIdentities, or create one with administer_workspace"
+// createIdentity names the capability, since these texts are the same for every session.
+const createIdentity = "with administer_workspace where the MCP access policy allows managing workload identities, otherwise in the Bytebase console"
+
+const findIdentitySuggestion = "list the project's workload identities with call_api WorkloadIdentityService/ListWorkloadIdentities, or create one " + createIdentity
 
 const gitopsWorkflowDescription = `Return the workflow files that set up GitOps for a project. With them in the repository, every pull request that changes the migration folder gets a Bytebase SQL review, and merging it deploys. The tool reads only; it changes nothing in Bytebase.
 
@@ -82,7 +85,7 @@ const gitopsWorkflowDescription = `Return the workflow files that set up GitOps 
 To set up GitOps from the team's repository:
 1. Read the repository. The git remote gives the provider (GitHub or GitLab), the owner and the repository. Look for the folder that holds the SQL migration files.
 2. Ask the owner which databases to deploy to. List the project's database groups and databases with call_api (DatabaseGroupService/ListDatabaseGroups, DatabaseService/ListDatabases). Offer a group first: a database that joins it later is deployed with no change to the files, when its environment is one the files already deploy to.
-3. Find the workload identity with call_api WorkloadIdentityService/ListWorkloadIdentities on the project. Use one whose subject pattern names this repository. If there is none, create one with administer_workspace.
+3. Find the workload identity with call_api WorkloadIdentityService/ListWorkloadIdentities on the project. Use one whose subject pattern names this repository. If there is none, create one ` + createIdentity + `.
 4. Call this tool. Write each file at its path, and on GitLab add the include line the result gives to .gitlab-ci.yml. Ask before you replace a file that exists. Open a pull request into the default branch.
 
 The jobs sign in with their own ID token, so the repository needs no secret. The workflows run only when a file in the migration folder changes, so the setup pull request runs neither, and the first pull request with a migration file is the test. With the GitOps Service Agent role, the identity's rollouts carry no issue, so no approval rule holds them: tell the owner that merging deploys.
@@ -273,7 +276,7 @@ func (s *Server) readGitOpsIdentity(ctx context.Context, email, project string) 
 		return nil, &toolError{
 			Code:       "UNSUPPORTED_PROVIDER",
 			Message:    fmt.Sprintf("the workload identity %q is for %s, and Bytebase has workflow files for GitHub Actions and GitLab CI", email, config.GetProviderType()),
-			Suggestion: "use a workload identity for GitHub Actions or GitLab CI, or create one with administer_workspace",
+			Suggestion: "use a workload identity for GitHub Actions or GitLab CI, or create one " + createIdentity,
 		}
 	}
 	// The jobs request this audience, and sign-in matches it exactly.

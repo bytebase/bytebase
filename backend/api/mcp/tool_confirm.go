@@ -238,6 +238,13 @@ func (s *Server) rowAllowed(ctx context.Context, row auth.MCPRow) (bool, error) 
 	return auth.MCPRowAllowed(settings, delegated.Scope, row), nil
 }
 
+// mayAdvise reports whether advice may name a call that uses row. Advice names
+// the console instead when the policy cannot be read.
+func (s *Server) mayAdvise(ctx context.Context, row auth.MCPRow) bool {
+	allowed, err := s.rowAllowed(ctx, row)
+	return err == nil && allowed
+}
+
 func (s *Server) checkWriteProjects(ctx context.Context, w askedWrite, workspace string, settings *storepb.MCPSetting, grantProjects []string, unasked unaskedWrite) error {
 	err := s.checkProjectLimit(ctx, workspace, settings, grantProjects, w.confirmedProcedure(), w.confirmedRequest())
 	if err == nil {

@@ -98,6 +98,10 @@ workspace basics.
   allowed row,** and follows the policy when it changes.
 - **R6. A refusal names the row that is off and where an admin changes it.** When the connection's
   own Read only permission is the cause, it says that instead, as today.
+- **R7. No text sends an agent to an action whose row is off.** A tool's result checks the row before
+  it names the next call, and names the Bytebase console where the row is off. A tool's description is
+  the same for every session, so it says which capability the next call needs. The structured result
+  carries the reason too, since some clients show the model nothing else.
 
 ## Enforcement
 
@@ -234,9 +238,10 @@ wider Read-write.
 | Read rows only, some or all | "Permission: Read only", with no choice. The connection stores Read only | "3 of 25" |
 
 - **A tool that asked for read-only** gets "Permission: Read only" with no choice, as today.
-- **A page sentence names only what is allowed.** The caution above the buttons shows when Read and
-  write is selected. It mentions users, roles and sign-in only when one of those rows is allowed, and
-  write queries and rollouts only when theirs are.
+- **A page sentence names only what is allowed.** Under Projects, "Workspace settings, users and roles
+  are not limited" shows only when a row for one of them is allowed. The caution above the buttons
+  shows when Read and write is selected. It mentions users, roles and sign-in only when one of those
+  rows is allowed, and write queries and rollouts only when theirs are.
 - **Projects do not change.** The person picks among the projects the policy allows. The rows and the
   projects are separate limits, and a call must pass both.
 
@@ -288,7 +293,7 @@ One pull request holds the backend and the pages together (Peter Zhu).
 |---|---|
 | Pure functions, `backend/api/v1` and `backend/api/auth` | Every served request uses at least one row. A method that writes uses a write row. Every action belongs to one row. The rows of the server, the proto and the frontend are the same. For each mode and permission, the allowed rows are the ones above |
 | Gate, `backend/api/v1` | For each row: with every other row on and this one off, its requests are refused, through `call_api` too, and the refusal names it. Customized with the read rows answers as Read-only does, and with every row as Read-write does. A request that uses two rows is refused when either is off |
-| Tools, `backend/api/mcp` | For each row: with only this row and the ones it works with, Bytebase's tools for it finish. With one of those off, the refusal names it. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out |
+| Tools, `backend/api/mcp` | For each row: with only this row and the ones it works with, Bytebase's tools for it finish. With one of those off, the refusal names it. With the row off, no tool asks for a confirmation. A change proposed with a rollout is still filed when rolling out is off, and the answer says why it was not rolled out. With a row off, no result names a call that uses it (R7) |
 | Handlers on PostgreSQL, `backend/api/v1` | Each request that stored data settles, such as approval rules of each kind, a project's members and a retried approval check, is refused when the row it turns out to use is off. With DML and DDL off, a write in a query is refused as under Read-only, alone and in a batch. |
 | Store on PostgreSQL, `backend/store` | The mode and its list are read back with and without a project limit. The list survives a change of mode and the purge of an allowed project. A mode or row value the server does not know narrows or refuses, and never widens |
 | Settings API, `backend/api/v1` | A list without the row that is always on, or under another mode, is refused. A list with a row but not the ones it works with is saved. A save of the projects alone keeps the list |

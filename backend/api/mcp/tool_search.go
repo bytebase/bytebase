@@ -244,7 +244,7 @@ func endpointNote(ep *EndpointInfo) string {
 	}
 	// Masking adds the built-in types to the saved ones
 	// (SemanticTypesSetting, backend/component/query/result_masker.go).
-	return "MCP sessions read every setting but the MCP access policy (settings/MCP), with keys, passwords and tokens left blank. " + allowedRowsNote +
+	return "MCP sessions read every setting but the MCP access policy (settings/MCP), where READ_POLICIES is allowed, with keys, passwords and tokens left blank. " + allowedRowsNote +
 		"The user's own Bytebase permissions still apply. " +
 		"A setting the workspace has never saved returns \"setting <NAME> not found\". " +
 		"SEMANTIC_TYPES lists the saved types only, without the MD5 masking salt. " +

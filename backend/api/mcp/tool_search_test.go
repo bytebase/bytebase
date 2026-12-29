@@ -383,6 +383,7 @@ func TestSearchAPINamesWhatMCPCannotDo(t *testing.T) {
 		detail := searchText(t, s, SearchInput{OperationID: "SettingService/GetSetting"})
 		require.Contains(t, detail, "call ActuatorService/GetActuatorInfo and read mcpSetting.customized.allowedRows")
 		require.Contains(t, detail, "every setting but the MCP access policy")
+		require.Contains(t, detail, `where READ_POLICIES is allowed`)
 		require.Contains(t, detail, "own Bytebase permissions still apply")
 		require.Contains(t, detail, `returns "setting <NAME> not found"`)
 		require.Contains(t, detail, "bb.default (full mask) and bb.default-partial (partial mask) always exist")

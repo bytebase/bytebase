@@ -93,7 +93,7 @@ query_database(database="employee_db", statement="UPDATE employee SET active = f
 - Show the user the statement each answer came from, so they can check it read what they asked about.
 - When the user asks for an issue or a review of a change, call propose_database_change instead. It takes no schema, so when the request named one, qualify each name with it.
 - Masked data: masking replaces a value fully (by default "******"), partly (e.g. "**rn**"), or with a hash. maskedColumns in the result names each masked column and why (not reported for MongoDB, CosmosDB or Elasticsearch). A masked value is a placeholder, not a value anything holds, so never write it back and never filter on it. Any statement containing "******" is refused. When showing a partly masked value, wrap it in backticks: "**rn**" renders as bold Markdown.
-- Seeing masked values: the user can ask a project owner for a masking exemption, or, if the project allows just-in-time access, request an access grant with Unmask for this exact statement, schema and container. In a Read-write session, file the request with request_access_grant; otherwise the user requests it in the SQL Editor. Once it is approved, find the grant among the user's access grants, then rerun the granted statement unchanged with the grant's schema and container. appliedAccessGrant in the result names the grant that applied.
+- Seeing masked values: the user can ask a project owner for a masking exemption, or, if the project allows just-in-time access, request an access grant with Unmask for this exact statement, schema and container. Where the MCP access policy allows requesting access, file the request with request_access_grant; otherwise the user requests it in the SQL Editor. Once it is approved, find the grant among the user's access grants, then rerun the granted statement unchanged with the grant's schema and container. appliedAccessGrant in the result names the grant that applied.
 `
 
 func (s *Server) registerQueryTool() {
@@ -368,7 +368,7 @@ func (s *Server) executeQuery(ctx context.Context, resolved *resolvedDatabase, i
 	}
 
 	if failed := failedResult(qr.Results); failed >= 0 {
-		return nil, queryFailure(qr.Results, failed, resolved.resourceName)
+		return nil, queryFailure(qr.Results, failed, resolved.resourceName, s.mayAdvise(ctx, storepb.MCPSetting_Customized_REQUEST_ACCESS))
 	}
 	result := qr.Results[0]
 
@@ -446,7 +446,8 @@ func failedResult(results []queryResult) int {
 }
 
 // queryFailure reports a request whose failed result is results[failed].
-func queryFailure(results []queryResult, failed int, database string) *queryError {
+// mayRequest is whether this session may request access.
+func queryFailure(results []queryResult, failed int, database string, mayRequest bool) *queryError {
 	qe := &queryError{
 		Code:            "QUERY_ERROR",
 		Message:         results[failed].Error,
@@ -469,7 +470,11 @@ func queryFailure(results []queryResult, failed int, database string) *queryErro
 	// A grant covers this one statement. A role would give more than the denial
 	// is about, so the advice does not offer one.
 	if denied != nil && grantLifts(denied.RequiredPermissions) && withinDatabase(denied.Resources, database) {
-		advice = append(advice, grantAdvice)
+		if mayRequest {
+			advice = append(advice, grantAdvice)
+		} else {
+			advice = append(advice, consoleGrantAdvice)
+		}
 	}
 	if refused := results[failed].MaskingRefusal; refused != nil {
 		switch {
@@ -615,10 +620,13 @@ func withinDatabase(resources []string, database string) bool {
 	return true
 }
 
-// grantAdvice advises on a refusal an access grant lifts. A grant applies only
-// to the exact read-only statement it names (hashAccessGrantQuery).
-const grantAdvice = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
-	"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+// These advise on a refusal an access grant lifts. A grant applies only to the
+// exact read-only statement it names (hashAccessGrantQuery).
+const (
+	grantAdvice        = "request an access grant for failedStatement with request_access_grant and, " + grantUse
+	consoleGrantAdvice = "the user can request access to failedStatement in the SQL Editor and, " + grantUse
+	grantUse           = "once approved, run it by itself (the project must allow just-in-time access)"
+)
 
 // unmaskGrantAdvice advises on a refusal by masking.
 const unmaskGrantAdvice = "to run it as written, in a Read-write session, request an access grant with unmask for failedStatement with request_access_grant and, " +

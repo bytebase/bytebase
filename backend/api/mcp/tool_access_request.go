@@ -11,6 +11,7 @@ import (
 
 	"github.com/bytebase/bytebase/backend/common/log"
 	"github.com/bytebase/bytebase/backend/component/review"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 	"github.com/bytebase/bytebase/backend/generated-go/v1/v1connect"
 )
@@ -53,7 +54,7 @@ const requestAccessGrantDescription = `Request an access grant: time-boxed permi
 | reason        | Yes      | Why the access is needed; the approver reads it |
 | durationHours | Yes      | Hours of access, counted from approval. The SQL Editor offers 1, 4, 24 and 168; the workspace maximum applies |
 
-The project must allow just-in-time access. Check allowJustInTimeAccess with call_api(operationId="ProjectService/GetProject") first; a missing field means off, and set_just_in_time_access turns it on.
+The project must allow just-in-time access. Check allowJustInTimeAccess with call_api(operationId="ProjectService/GetProject") first; a missing field means off. set_just_in_time_access turns it on where the MCP access policy allows managing policies for data access.
 
 Clients such as Claude Code ask the user to approve each call of this tool, so do not ask in chat first. Once the request is approved, rerun the statement unchanged with query_database, with the same schema and container; appliedAccessGrant in its result names the grant that applied. To use an export grant, pass the statement the same way to call_api(operationId="SQLService/Export"); query_database returns at most 1000 rows.`
 
@@ -118,15 +119,16 @@ func (s *Server) handleRequestAccessGrant(ctx context.Context, req *mcp.CallTool
 		DurationHours: input.DurationHours,
 		Link:          link,
 	}
+	use := useGrant(input.Export, s.mayAdvise(ctx, storepb.MCPSetting_Customized_EXPORT_QUERY_RESULTS))
 	if grant.Status == v1pb.AccessGrant_ACTIVE.String() {
 		output.Message = fmt.Sprintf(
 			"Granted %s: %s for %s. It applies now, since no approval rule sends it to a person.\nIssue: %s\n%s",
-			grant.Name, describeRequestedAccess(input), hours(input.DurationHours), link, useNow(input.Export))
+			grant.Name, describeRequestedAccess(input), hours(input.DurationHours), link, "To use it, "+use)
 		return textResult(output.Message), output, nil
 	}
-	approval, next := "A person approves it in Bytebase before it takes effect.", useAfterApproval(input.Export)
+	approval, next := "A person approves it in Bytebase before it takes effect.", "Once it is approved, "+use
 	if step := s.unapprovableStep(ctx, grant.Issue); step != nil {
-		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask)
+		approval, next = describeUnapprovableStep(step), wayAroundUnapprovableStep(input.Unmask, s.mayAdvise(ctx, storepb.MCPSetting_Customized_MANAGE_DATA_ACCESS))
 	}
 	output.Message = fmt.Sprintf(
 		"Requested %s: %s for %s from approval. %s\nIssue: %s\n%s",
@@ -154,25 +156,24 @@ func describeUnapprovableStep(step *review.UnapprovableStep) string {
 
 // wayAroundUnapprovableStep never suggests allowing self-approval: the setting
 // covers every issue type in the project, not only this request.
-func wayAroundUnapprovableStep(unmask bool) string {
+func wayAroundUnapprovableStep(unmask, mayExempt bool) string {
 	way := "An approver can be added only in the Bytebase console, by granting someone that role."
 	if unmask {
-		way += " If the statement already runs for you with the values masked, a project owner can grant a masking exemption with grant_masking_exemption to read them without this request."
+		with := "in the Bytebase console"
+		if mayExempt {
+			with = "with grant_masking_exemption"
+		}
+		way += " If the statement already runs for you with the values masked, a project owner can grant a masking exemption " + with + " to read them without this request."
 	}
 	return way
 }
 
-// useAfterApproval says how to run the statement once the grant applies. Only
+// useGrant says how to run the statement once the grant applies. Only
 // SQLService/Export uses a grant's export, and query_database caps its rows.
-func useAfterApproval(export bool) string {
-	return "Once it is approved, " + useGrant(export)
-}
-
-func useNow(export bool) string {
-	return "To use it, " + useGrant(export)
-}
-
-func useGrant(export bool) string {
+func useGrant(export, mayExport bool) string {
+	if export && !mayExport {
+		return fmt.Sprintf("pass the statement unchanged, with the same schema and container, to query_database to read up to %d rows. This workspace does not allow exporting over MCP: the user can export in the SQL Editor.", maxQueryLimit)
+	}
 	if export {
 		return fmt.Sprintf(`pass the statement unchanged, with the same schema and container, to call_api(operationId="SQLService/Export") to export the results, or to query_database to read up to %d rows.`, maxQueryLimit)
 	}

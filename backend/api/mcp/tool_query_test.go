@@ -14,7 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/bytebase/bytebase/backend/api/auth"
 	"github.com/bytebase/bytebase/backend/common"
+	storepb "github.com/bytebase/bytebase/backend/generated-go/store"
 	v1pb "github.com/bytebase/bytebase/backend/generated-go/v1"
 )
 
@@ -693,8 +695,8 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 	databases := []map[string]any{
 		makeDatabase("projects/hr/instances/prod-pg/databases/employee_db", "projects/hr/instances/prod-pg", "projects/hr", "POSTGRES", "ds-admin-1"),
 	}
-	const wantGrant = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
-		"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+	const wantGrant = "request an access grant for failedStatement with request_access_grant and, " +
+		"once approved, run it by itself (the project must allow just-in-time access)"
 	for name, tt := range map[string]struct {
 		statement string
 		result    map[string]any
@@ -842,6 +844,38 @@ func TestQueryDatabase_TableAccessDenialAdvisesAnAccessGrant(t *testing.T) {
 	}
 }
 
+func TestQueryDatabase_DenialNamesTheConsoleWhereRequestingIsOff(t *testing.T) {
+	const table = "projects/hr/instances/prod-pg/databases/employee_db/schemas/public/tables/employee"
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "SQLService/Query") {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{map[string]any{
+				"error": "permission denied", "statement": "SELECT 1 FROM employee",
+				"permissionDenied": map[string]any{"requiredPermissions": []string{"bb.sql.select"}, "resources": []string{table}},
+			}}})
+			return
+		}
+		mockListDatabases([]map[string]any{
+			makeDatabase("projects/hr/instances/prod-pg/databases/employee_db", "projects/hr/instances/prod-pg", "projects/hr", "POSTGRES", "ds-admin-1"),
+		}).ServeHTTP(w, r)
+	})
+	call := &mcpsdk.CallToolParams{Name: "query_database", Arguments: map[string]any{"database": "employee_db", "statement": "SELECT 1 FROM employee"}}
+	for name, tt := range map[string]struct {
+		off     []auth.MCPRow
+		console bool
+	}{
+		"requesting is off": {off: []auth.MCPRow{storepb.MCPSetting_Customized_REQUEST_ACCESS}, console: true},
+		"requesting is on":  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, session := connectToGatedServer(t, handler, newCustomizedStore(tt.off...), nil)
+			text := resultText(t, callConfirmedTool(t, session, call))
+			require.Equal(t, !tt.console, strings.Contains(text, "request_access_grant"), text)
+			require.Equal(t, tt.console, strings.Contains(text, "the user can request access to failedStatement in the SQL Editor"), text)
+		})
+	}
+}
+
 // --- Task 6 tests: masked values and timeout ---
 
 func TestQueryDatabase_MaskedValues(t *testing.T) {
@@ -909,8 +943,8 @@ func TestQueryDatabase_FailureReportsWhatRan(t *testing.T) {
 		ranAdvice     = "Bytebase ran the statements in ran, in a session that has since closed; check the data before you retry"
 		unknownAdvice = "Bytebase cannot always tell which statements of a failed request ran; if it held a write, check the data before you retry"
 		withheld      = "Rows returned by a procedure call or an OUTPUT clause are hidden because data masking can't be applied to them."
-		wantGrant     = "in a Read-write session, request an access grant for failedStatement with request_access_grant and, " +
-			"once approved, run it by itself (the project must allow just-in-time access); otherwise the user requests access in the SQL Editor"
+		wantGrant     = "request an access grant for failedStatement with request_access_grant and, " +
+			"once approved, run it by itself (the project must allow just-in-time access)"
 	)
 	for name, tt := range map[string]struct {
 		statement      string
